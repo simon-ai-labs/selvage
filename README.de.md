@@ -124,6 +124,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Pruefung im Release-Build abgeschaltet | `SEL4020` |
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Release-Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
+| Projekt nimmt seinen Compiler aus dem Paket `Microsoft.Net.Compilers.Toolset` statt aus dem .NET SDK | `SEL4027`; das Paket entfernen |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
 | Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |

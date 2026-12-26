@@ -219,7 +219,7 @@ public static class CodeCatalog
 
     /// <summary>
     /// Compares the bound sources with the DLL handed over for the assembly, otherwise with the one the project builds: its methods, and the sources and compiler options its PDB records.
-    /// The files are read after the build, so a target of the project or an editor can have changed them in between, and the list of them. Without a PDB a DLL is refused, except for a check:
+    /// The files are read after the build, so a target of the project or an editor can have changed them in between, and the list of them. Without a PDB, or without the compiler to compare it with, a DLL is refused, except for a check:
     /// that proves nothing and accepts only evidence for this DLL and this contract. The DLL is read once, and the digest of what was read goes to <paramref name="compared"/>.
     /// </summary>
     private static void Compare(string assembly, Microsoft.CodeAnalysis.Compilation compilation, BoundContracts bound, ProjectAccess access,
@@ -247,7 +247,12 @@ public static class CodeCatalog
             errors.Add(undeclared);
         }
 
-        if (PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation, required: access.MayBuild, bytes: image) is { } difference)
+        // Only the inputs of an earlier build can name a compiler that is not there: MSBuild names the SDK it has just run from.
+        var compiler = PdbOrigin.VersionOf(bound.CompilerPath);
+        var difference = compiler is null && access.MayBuild
+            ? $"the version of the compiler of its .NET SDK cannot be read from '{bound.CompilerPath}', so nothing says whether the DLL was compiled with it. Build the project again"
+            : PdbOrigin.Difference(dll, compilation, compiler, bound.CodePage, bound.OwnCompilation, required: access.MayBuild, bytes: image);
+        if (difference is not null)
         {
             foreign.Add($"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}.");
         }

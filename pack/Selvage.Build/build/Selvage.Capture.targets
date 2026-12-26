@@ -91,6 +91,8 @@
   <!--
     The compiler inputs, one key=value each (CompilationInputs in the CLI). The build writes them to a file, the CLI asks for
     the item. What the options mean is not worked out here: the CLI has the parser of the compiler read the command line.
+    The compiler of the SDK is found next to the file that names the version of the SDK. RoslynTargetsPath does not say which one
+    ran: with the package Microsoft.Net.Compilers.Toolset it still names that of the SDK, and a project can set it to another one. The PDB says it.
   -->
   <Target Name="_SelvageCollectInputs" DependsOnTargets="_SelvageCollectGenerated">
     <ItemGroup>
@@ -99,6 +101,7 @@
       <_SelvageInput Include="assemblyName=$(AssemblyName)" />
       <_SelvageInput Include="targetPath=$(TargetPath)" />
       <_SelvageInput Include="sdk=$(NETCoreSdkVersion)" />
+      <_SelvageInput Include="compilerPath=$([MSBuild]::NormalizePath('$(NETCoreSdkBundledVersionsProps)', '..', 'Roslyn', 'bincore', 'csc.dll'))" />
       <_SelvageInput Include="@(IntermediateAssembly->'output=%(FullPath)')" />
       <_SelvageInput Include="generatedDirectory=$(_SelvageGeneratedDirectory)" />
       <_SelvageInput Include="@(_SelvageAmbiguousPath->'ambiguous=%(Identity)')" />

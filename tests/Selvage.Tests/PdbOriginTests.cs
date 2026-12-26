@@ -625,9 +625,13 @@ public sealed class PdbOriginTests
     }
 
     [TestMethod]
-    public void CompilerOfAnSdkThatIsNotInstalledIsUnknown()
+    public void VersionOfACompilerThatIsNotInstalledIsUnknown()
     {
-        Assert.IsNull(PdbOrigin.CompilerOf("0.0.1"));
-        Assert.IsNull(PdbOrigin.CompilerOf(null));
+        var compiler = typeof(CSharpCompilation).Assembly.Location;
+        var directory = NewDirectory();
+
+        Assert.IsNull(PdbOrigin.VersionOf(null));
+        Assert.IsNull(PdbOrigin.VersionOf(compiler + ".gone"));
+        Assert.IsNull(PdbOrigin.Difference(Emit(Compilation(directory), directory), Compilation(directory), PdbOrigin.VersionOf(compiler), required: true), "Neighbouring case, the compiler that made the DLL.");
     }
 }

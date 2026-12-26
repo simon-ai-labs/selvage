@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 40}
+\docdate{26\,Dec\,2026, revision 41}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -500,7 +500,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
   \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
-  \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources or compiler options than the project as it was read.\\
+  \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options or another compiler than the project as it was read. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one.\\
   \code{SEL4029} & The proof library in the project is not the one that came with the tool.\\
 \end{labstable}
 

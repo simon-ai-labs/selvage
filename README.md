@@ -245,6 +245,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Verification switched off in a Release build | `SEL4020` |
 | Project builds no `net11.0` | `SEL4021` |
 | Release build that writes no portable PDB, or in which a tool such as Fody rewrites the DLL after the compiler, so nothing shows from which sources the DLL was compiled | `SEL4027` |
+| Project that takes its compiler from the package `Microsoft.Net.Compilers.Toolset` instead of from the .NET SDK | `SEL4027`; remove the package |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
 | Verifier ended without an error but proved nothing in this run | `SEL4023` |
 | Publishing or packing a Release output, also with `--no-build`, whose bytes the last verification did not prove | `SEL4024` |

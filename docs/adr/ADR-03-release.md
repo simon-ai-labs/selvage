@@ -152,6 +152,15 @@ evidence, for example before delivery with `--delivered`.
     `check` without a DLL argument looks at the DLL of the last build and refuses it after an edit of a source, also of a comment, until the project is built again.
   - *The way out.* Keep the methods with `[Verify]` in a project of their own without the tool.
   - *Rejected.* To compare only the number of files: a file the tool dropped can have changed. To compare with the PDB of the compiler from before the tool ran: only the order of the targets would tie it to the rewritten DLL.
+- **The compiler that made the DLL has to be that of the .NET SDK the project is read with** (SEL4027). The PDB names its version, with the commit it was built from. MSBuild names the compiler of the SDK: it lies next to
+  [the file with the version of the SDK](https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.BeforeCommon.props#L14-L16).
+  Up to 1.1.0 the tool looked for it below `DOTNET_ROOT`. It sets this variable itself if it runs through `dotnet`, but not if it runs through its own executable. Without the variable it left the comparison out and did not say so
+  ([issue 318](https://github.com/simon-ai-labs/selvage/issues/318)).
+  `verify` and `accept` refuse a DLL if this compiler is not there. That happens only with the inputs of an earlier build (`--compilation`). `check` then leaves out this comparison (assumption A12).
+  - *What it costs.* A project that takes its compiler from the package `Microsoft.Net.Compilers.Toolset` is refused, also if it is correct. The toolchain lock admits a .NET SDK with its compiler, and with the package another one runs. The same number is not enough:
+    the package 5.12.0 and the SDK 11.0.101 both say 5.12.0 and were built from different commits.
+  - *The way out.* Remove the package.
+  - *Rejected.* The version from `RoslynTargetsPath`: with the package the property still names the compiler of the SDK, so it does not say which one ran, and a project can set it to any other.
 - To read a signed project, its key file must be there, also where nothing is built (`check`). A missing one is an error
   (SEL4019) and not read as "no key", because then a clause could name another member than the compiler saw.
 - Observations on the DLL can refute, never prove. At least one admissible input must be

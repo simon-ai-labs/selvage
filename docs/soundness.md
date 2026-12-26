@@ -195,6 +195,8 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   `AssemblyVersion` with a `*`, or a text that is written otherwise than by the SDK or as a plain C# string, is refused. So is a DLL of another commit if a source generator wrote the commit into
   such a file and several generated files hold the same attribute in another order than that of their paths.
   The DLL also holds attributes with the same texts only once. If two of them were one there and are not equal now, or if only some of those that are equal now were one, it is not known which is which, and the DLL is refused.
+- **A project that takes its compiler from the package `Microsoft.Net.Compilers.Toolset` is refused** (SEL4027), also if it is correct, unless the package holds the very compiler of the SDK. The toolchain lock admits
+  a .NET SDK with its compiler, and with the package another one runs. Remove the package ([ADR-03](adr/ADR-03-release.md)).
 - **A project whose DLL is rewritten after the compiler by a tool such as Fody is refused** (SEL4027), also if it is correct. Such a tool writes the PDB again and leaves out the files without code. The SDK adds
   one with attributes to every project, and a file of constants is one as well, so what was compiled from it is not known ([ADR-03](adr/ADR-03-release.md)). The same happens if a `PathMap` gives two source files one path, because the compiler then lists only one of them.
 - **The severities of an `.editorconfig` are not read.** An error that only such a file switches off, for example for the

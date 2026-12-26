@@ -114,6 +114,7 @@ public sealed class ApprovalAndInputsTests
         public string Root { get; } = Directory.CreateTempSubdirectory("selvage-inputs-").FullName;
         public string Source => Path.Combine(Root, "A=B.cs");
         public string Library => Path.Combine(Root, "L.dll");
+        public string Compiler { get; set; } = typeof(CSharpCompilation).Assembly.Location;
 
         public Handover()
         {
@@ -123,7 +124,7 @@ public sealed class ApprovalAndInputsTests
 
         public string[] Lines(params string[] last) =>
         [
-            "project=" + Path.Combine(Root, "A.csproj"), "assemblyName=A", "targetPath=A.dll", "sdk=11.0.100", "output=" + Path.Combine(Root, "obj", "A.dll"),
+            "project=" + Path.Combine(Root, "A.csproj"), "assemblyName=A", "targetPath=A.dll", "sdk=11.0.100", "compilerPath=" + Compiler, "output=" + Path.Combine(Root, "obj", "A.dll"),
             "generatedDirectory=" + Path.Combine(Root, "obj", "generated"),
             "argument=/noconfig", "argument=/checked-", "argument=/define:STRICT;TRACE", "argument=/reference:L.dll",
             "argument=/generatedfilesout:" + Path.Combine("obj", "generated"), "argument=/out:obj/A.dll", "argument=/target:library", "argument=A=B.cs",
@@ -176,8 +177,9 @@ public sealed class ApprovalAndInputsTests
         Assert.AreEqual(build.Library, read.References.Single().Path);
         Assert.IsFalse(read.Compiler.CompilationOptions.CheckOverflow);
         Assert.AreEqual("11.0.100", read.SdkVersion);
+        Assert.AreEqual(build.Compiler, read.CompilerPath);
         Assert.AreEqual("A", read.AssemblyName);
-        foreach (var key in new[] { "project", "assemblyName", "targetPath", "sdk", "output", "generatedDirectory" })
+        foreach (var key in new[] { "project", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory" })
         {
             string[] others = [.. lines.Where(l => !l.StartsWith(key + "=", StringComparison.Ordinal))];
             StringAssert.Contains(build.Read(others).Problem, $"'{key}' 0 times", key);
@@ -488,5 +490,52 @@ public sealed class ApprovalAndInputsTests
         var gone = await Read();
         Assert.IsEmpty(gone.Compared);
         Assert.IsEmpty(gone.ForeignAssemblies, "The decision reports that the DLL is missing.");
+    }
+
+    /// <summary>
+    /// The PDB names the version of the compiler, and it has to be that of the SDK the project was read with (issue 318). If that compiler is not there, nothing can be compared. A run that
+    /// proves refuses the DLL then, a check does not (assumption A12). The DLL is always the same; it is compiled with the Roslyn of this test.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, "own", null)]
+    [DataRow(true, "other", "it was compiled with the compiler version '")]
+    [DataRow(true, "gone", "the version of the compiler of its .NET SDK cannot be read from '{0}', so nothing says whether the DLL was compiled with it. Build the project again.")]
+    [DataRow(true, "unversioned", "the version of the compiler of its .NET SDK cannot be read from '{0}', so nothing says whether the DLL was compiled with it. Build the project again.")]
+    [DataRow(false, "own", null)]
+    [DataRow(false, "other", "it was compiled with the compiler version '")]
+    [DataRow(false, "gone", null)]
+    public async Task DllIsComparedWithTheCompilerOfTheSdkThatMSBuildNames(bool mayBuild, string compiler, string? expected)
+    {
+        using var build = new Handover();
+        build.Compiler = compiler switch
+        {
+            "own" => build.Compiler,
+            "other" => typeof(TestMethodAttribute).Assembly.Location,
+            "gone" => build.Compiler + ".gone",
+            _ => build.Source,
+        };
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        var inputs = build.Read(build.Lines()).Inputs;
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+        var dll = Handover.Write(Path.Combine(build.Root, "handed", "A.dll"), "");
+        using (var image = File.Create(dll))
+        using (var pdb = File.Create(Path.ChangeExtension(dll, ".pdb")))
+        {
+            Assert.IsTrue(bound.Compilation!.Emit(image, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: "A.pdb")).Success);
+        }
+
+        var access = new ProjectAccess(mayBuild, new Dictionary<string, string> { ["A"] = dll }, [Path.Combine(build.Root, "compilation.txt")]);
+        var read = await CodeCatalog.ForCatalogAsync(null, project, "Release", null, "net11-release", access);
+
+        Assert.IsEmpty(read.Errors, string.Join('\n', read.Errors));
+        if (expected is null)
+        {
+            Assert.IsEmpty(read.ForeignAssemblies, string.Join('\n', read.ForeignAssemblies));
+        }
+        else
+        {
+            StringAssert.StartsWith(read.ForeignAssemblies.Single(), $"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: " + expected.Replace("{0}", build.Compiler, StringComparison.Ordinal));
+        }
     }
 }
