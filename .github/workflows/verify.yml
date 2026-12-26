@@ -1,4 +1,4 @@
-# Fast tests without the verifier, then the full evidence in the verifier image: the acceptance runs and three
+# Fast tests without the verifier, then the full evidence in the verifier image: the acceptance runs and five
 # parts of the end-to-end tests side by side, and the packages of this commit used on Windows as a user does. The job proofs
 # passes only if every one of them did.
 name: verify
@@ -82,7 +82,7 @@ jobs:
       # Every part runs to its end, so that one run names all failures.
       fail-fast: false
       matrix:
-        part: [e2e-1, e2e-2, e2e-3]
+        part: [e2e-1, e2e-2, e2e-3, e2e-4, e2e-5]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the verifier image
