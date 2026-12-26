@@ -15,7 +15,10 @@
    say what the metadata of the DLL says: which method, field or class a token names, the types and the base classes,
    which override a virtual call reaches, and which static fields only ever hold one cached lambda, one constant or one object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)).
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
-7. The rules at the methods.
+7. The rules at the methods and the translation of each C# clause into the contract.
+8. The reading of compiler inputs (sources, options and references) and their comparison with the portable PDB.
+
+A mistake in either the translation or the compiler inputs can change the question being proved. No later stage detects that change reliably. The counterexample search also uses the translated contract. See [false proofs of published versions](status.md#false-proofs-of-published-versions).
 
 Not trusted: the C# decoder and path check, except for two questions about a program (see "The tables of a program" below). The proof file contains the method it read as a readable program, and
 Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted

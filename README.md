@@ -55,7 +55,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: published is version `1.1.0`; this checkout is `1.1.1-dev`, without a review by an outside party. `1.1.0` can prove a false rule in several known cases, for example about a struct with `[ExtendedLayout]` or a type that .NET cannot load; [docs/status.md](docs/status.md) names each one and what this checkout does about it. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: published is version `1.1.0`; this checkout is `1.1.1-dev`, without a review by an outside party. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 

@@ -2,6 +2,8 @@
 
 **Status:** accepted and implemented (2026-12-24). It adds a dependency to five projects. The proof library, the lock and the axioms are unchanged.
 
+The [comparison recorded in #144](https://github.com/simon-ai-labs/selvage/issues/144) found identical translations for the 112 contracts then on main with and without the five clause translation fixes.
+
 ## Decision
 
 `Selvage.Frontend`, `Selvage.Evidence`, `Selvage.Backend.Lean`, `Selvage.Reporting` and `Selvage.Cli` reference the package `Selvage.Build` `1.1.0` from nuget.org
