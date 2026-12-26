@@ -18,7 +18,7 @@ public static long Outstanding(long total, long paid)
 
 ```text
 $ dotnet build -c Release
-  Selvage: alle Regeln von Invoice sind fuer .../Invoice.dll bewiesen.
+  Invoice net11.0 succeeded (6.6s) → bin/Release/net11.0/Invoice.dll (Selvage: all rules proven)
 
 # nach einem Fehler im Code (Begrenzung auf null entfernt):
 Amounts.cs(25,9): error SEL2001: Methode Outstanding ist widerlegt. Eingabe (total = 0, paid = 1):

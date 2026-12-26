@@ -103,6 +103,68 @@ public sealed class BuildTests
         Assert.HasCount(2, digests);
     }
 
+    /// <summary>What the terminal logger shows behind the arrow in the line with the result of a project.</summary>
+    private const string Shown = "(Selvage: all rules proven)";
+
+    /// <summary>Whether a build with '-v:d' ran this target. One whose condition is false is not in the output.</summary>
+    private static bool Ran(ProcessResult build, string target) => build.StandardOutput.Contains($"Target \"{target}\" in file", StringComparison.Ordinal);
+
+    /// <summary>The terminal logger, which '-tl:on' also forces on a redirected output, shows no message of the build but this one.</summary>
+    [TestMethod]
+    public async Task TerminalShowsThatAllRulesAreProven()
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="ChangePublished" AfterTargets="CopyFilesToPublishDirectory" Condition="'$(ChangePublished)' == 'true'">
+                <WriteLinesToFile File="$(PublishDir)Delivery.dll" Lines="another file" Overwrite="true" />
+              </Target>
+            </Project>
+            """);
+
+        async Task<string> Terminal(string command, params string[] extra)
+        {
+            var run = await DotnetAsync(command, fixture, ["-c", "Release", "-tl:on", .. extra]);
+            Assert.AreEqual(0, run.ExitCode, run.StandardOutput);
+            Assert.IsFalse(run.StandardOutput.Contains("are proven for", StringComparison.Ordinal), "The terminal logger is in use: " + run.StandardOutput);
+            return run.StandardOutput;
+        }
+
+        StringAssert.Contains(await Terminal("build"), "Delivery.dll " + Shown);
+        StringAssert.Contains(await Terminal("pack"), "Delivery.dll " + Shown);
+        StringAssert.Contains(await Terminal("publish"), $"publish{Path.DirectorySeparatorChar} {Shown}");
+        // Nothing was verified in this run, and here another file than the proven one lies in the directory.
+        Assert.DoesNotContain(Shown, await Terminal("publish", "--no-build"));
+        Assert.DoesNotContain(Shown, await Terminal("publish", "-p:ChangePublished=true"));
+
+        var console = await BuildAsync(fixture, "-c", "Release", "-v:d");
+        Assert.AreEqual(0, console.ExitCode, console.StandardOutput);
+        StringAssert.Contains(console.StandardOutput, "Selvage: all rules of Delivery are proven for " + fixture.AssemblyPath);
+        Assert.IsTrue(Ran(console, "SelvageSetup"));
+        Assert.IsFalse(Ran(console, "SelvageDownloadsLean"), "Lean is there.");
+    }
+
+    /// <summary>A refuted rule, a verification that was switched off, a configuration that is not verified, and no net11.0.</summary>
+    [TestMethod]
+    [DataRow("1L", "SEL2001", "-c", "Release")]
+    [DataRow("0L", "SEL4020", "-c", "Release", "-p:SelvageVerifyOnBuild=false")]
+    [DataRow("0L", "SEL4021", "-c", "Release", "-p:TargetFramework=net10.0")]
+    [DataRow("0L", "Delivery.dll (Selvage: nothing verified)", "-c", "Production")]
+    [DataRow("0L", "succeeded", "-c", "Debug")]
+    public async Task TerminalNamesNoProofWhereThereIsNone(string result, string expected, params string[] arguments)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", result, StringComparison.Ordinal));
+
+        foreach (var command in new[] { "build", "publish" })
+        {
+            var run = await DotnetAsync(command, fixture, ["-tl:on", .. arguments]);
+
+            Assert.DoesNotContain("rules proven", run.StandardOutput);
+            Assert.AreEqual(command == "build" && !expected.StartsWith("SEL", StringComparison.Ordinal), run.ExitCode == 0, run.StandardOutput);
+            StringAssert.Contains(run.StandardOutput, command == "build" || expected.StartsWith("SEL", StringComparison.Ordinal) ? expected : "SEL4024");
+        }
+    }
+
     /// <summary>Adds properties at the end of the project file, so that they see what the SDK has set.</summary>
     internal static void AddProperties(Fixture fixture, string properties, string items = "")
         => File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath)
@@ -240,15 +302,26 @@ public sealed class BuildTests
         Assert.AreEqual(0, init.ExitCode, init.ToString());
 
         var package = AsPackage(fixture, proofs);
+        File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="BeforeInit" BeforeTargets="SelvageInit"><Message Importance="high" Text="Hook before SelvageInit" /></Target>
+              <Target Name="AfterInit" AfterTargets="SelvageInit"><Message Importance="high" Text="Hook after SelvageInit" /></Target>
+            </Project>
+            """);
 
-        var build = await BuildAsync(fixture, "-c", "Release");
+        var build = await BuildAsync(fixture, "-c", "Release", "-v:d");
 
         Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
         Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(OutDir(fixture)).Results.Single().Status);
         Assert.IsTrue(ProofWorkspace.HasLibrary(proofs, Path.Combine(package, "lean")));
         StringAssert.Contains(build.StandardOutput, "Building the Lean library");
+        Assert.IsTrue(Ran(build, "SelvagePreparesLeanLibrary"));
+        var order = new[] { "Hook before SelvageInit", "Building the Lean library", "Hook after SelvageInit" }.Select(t => build.StandardOutput.IndexOf(t, StringComparison.Ordinal)).ToList();
+        CollectionAssert.DoesNotContain(order, -1);
+        CollectionAssert.AreEqual(order.Order().ToList(), order, "A target hooked to the name runs on its side of the step.");
 
-        var again = await BuildAsync(fixture, "-c", "Release");
+        var again = await BuildAsync(fixture, "-c", "Release", "-v:d");
+        Assert.IsFalse(Ran(again, "SelvagePreparesLeanLibrary"));
         Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
         Assert.DoesNotContain("Building the Lean library", again.StandardOutput);
     }
@@ -2037,11 +2110,19 @@ public sealed class BuildTests
         Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(OutDir(fixture)).Results.Single().Status);
     }
 
+    /// <summary>The archive comes from a target that is hooked before SelvageSetup, as a project does it that fetches it itself.</summary>
     [TestMethod]
     public async Task BuildWithoutLeanStopsBeforeTheVerification()
     {
         var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
         var absent = Path.Combine(fixture.Directory, "absent.zip");
+        File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.targets"), $"""
+            <Project>
+              <Target Name="NameArchive" BeforeTargets="SelvageSetup">
+                <PropertyGroup><SelvageLeanArchive>{absent}</SelvageLeanArchive></PropertyGroup>
+              </Target>
+            </Project>
+            """);
         var empty = E2E.NewDirectory("home");
         var saved = new[] { "SELVAGE_HOME", "ELAN_HOME" }.ToDictionary(n => n, Environment.GetEnvironmentVariable);
         try
@@ -2051,10 +2132,12 @@ public sealed class BuildTests
                 Environment.SetEnvironmentVariable(name, empty);
             }
 
-            var build = await BuildAsync(fixture, "-c", "Release", "-p:SelvageLeanArchive=" + absent);
+            var build = await BuildAsync(fixture, "-c", "Release", "-v:d", "-p:SelvageLeanArchive=" + absent + ".other");
 
             Assert.AreNotEqual(0, build.ExitCode);
+            Assert.IsTrue(Ran(build, "SelvageDownloadsLean"), build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, "error SEL4001: Lean could not be installed");
+            StringAssert.Contains(build.StandardOutput, $"--archive \"{absent}\"");
             StringAssert.Contains(build.StandardOutput, "error SEL4000");
             Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "The verification did not start.");
         }

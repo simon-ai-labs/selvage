@@ -9,6 +9,8 @@ public static class HelpText
           selvage setup     [--lock <file>] [--archive <lean.zip>] [--sdk <version>]
                               Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
                               --sdk names the .NET SDK of the build; nothing is installed if the lock does not admit it.
+          selvage setup     --check [--lock <file>] [--sdk <version>]
+                              Only looks and installs nothing: exit code 0 if the pinned Lean is there, 3 if it still has to be installed.
           selvage init      --proofs <directory> [--name <Assembly>] [--lock <file>] [--library <directory>]
                               Creates the Lean package of a project and builds the Selvage library. No proof depends on the name.
           selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]

@@ -4,13 +4,15 @@ namespace Selvage.Cli.Commands;
 /// Installs the pinned Lean unless it is there. The build calls this before every verification, so
 /// failures are written as build errors, and a lock or an SDK that would be refused in the end is refused here,
 /// before Lean is fetched. With SELVAGE_LAKE the caller brings Lean; nothing is installed.
+/// With --check it only answers whether Lean still has to be installed, so that the build can give the download a step of its own.
 /// </summary>
 public static class SetupCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
-        var archive = a.SinglePath(OptionNames.Archive);
+        var check = a.Flag(OptionNames.Check);
+        var archive = check ? null : a.SinglePath(OptionNames.Archive);
         var sdk = a.Single(OptionNames.Sdk);
         a.RejectUnused();
 
@@ -35,6 +37,12 @@ public static class SetupCommand
         if (Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null)
         {
             return 0;
+        }
+
+        if (check)
+        {
+            Console.Out.WriteLine($"Selvage: Lean ({toolLock.LeanToolchain}) is not installed yet; 'selvage setup' installs it.");
+            return ExitCodes.Open;
         }
 
         if (Toolchain.LeanDirectory(toolLock.LeanToolchain) is not { } target)

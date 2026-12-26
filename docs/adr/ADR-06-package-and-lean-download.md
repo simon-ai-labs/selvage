@@ -9,11 +9,11 @@ are outside it:
 - **The .NET SDK 11 is a precondition.** It runs the build, so no package can bring it. A build with an older
   SDK stops with `SEL4001`, or, when a `net11.0` project uses `Selvage.Build`, with the SDK's own `NETSDK1045`: that comes
   from the restore, which loads no targets of a package. A later one that the toolchain lock does not admit, such as another feature band, stops a
-  Release build with `SEL4009`: the build names its SDK to `selvage setup` (`--sdk`), which refuses it before Lean is fetched. The rule is only in
+  Release build with `SEL4009`: the build names its SDK to `selvage setup --check` (`--sdk`), which refuses it before Lean is fetched. The rule is only in
   the tool (`LockedSdk.Accepts`); the targets do not read the lock. `selvage doctor` does not start Lean with such an SDK either, because elan would fetch it.
 - **Lean is fetched by the first Release build on a machine.** Its archive (about 860 MB) is too large for a
-  package. `selvage setup`, which the build calls before every verification, takes the address and the SHA-256
-  from `toolchain.lock.json` and unpacks nothing with another digest.
+  package. Before every verification the build asks `selvage setup --check` whether the pinned Lean is there. Only if it is not (exit code 3), it calls
+  `selvage setup`, which takes the address and the SHA-256 from `toolchain.lock.json` and unpacks nothing with another digest.
 
 The setup script `eng/setup/install.ps1` is removed. `Selvage.Sdk` has the same content as an MSBuild SDK; both
 packages are put together by `pack/Contents.targets` and share their build targets.
@@ -61,3 +61,22 @@ project does not know Selvage otherwise. The build does it, because NuGet runs n
   touched, so an edited one stays, and after an update of the package an old one stays until it is deleted. `SelvageSkill=false` turns it off.
 - The skill has no part in the verification and is in no evidence. If it cannot be written, that is a warning of MSBuild (`MSB3021`) and not an error.
 - What the skill says about the contract language, limits and diagnostics is documentation and changes together with them.
+
+## Addition of 25 December 2026: what a terminal shows
+
+**Context.** In a terminal `dotnet build` uses the terminal logger of MSBuild. It shows errors and warnings, but no other message, so neither the
+result nor the download of Lean was visible ([issue 204](https://github.com/simon-ai-labs/selvage/issues/204)).
+
+**Decision.** Two things reach the terminal without a warning, and the build uses both.
+
+- **The text behind the arrow.** The last message of the form `project -> path` is shown in the line with the result of the project. After the line
+  `all rules of ... are proven`, and under the same condition, the build writes `project -> DLL (Selvage: all rules proven)`. `Publish` writes such a message of its own
+  later, so a target after it repeats the text, if this build verified the rules and the published DLL has the proven bytes. A build that verifies nothing and is not called Debug ends in `(Selvage: nothing verified)`.
+- **The names of the targets.** The download and the compilation of the library are targets of their own, `SelvageDownloadsLean` and `SelvagePreparesLeanLibrary`, which run only when there is something to do.
+  `SelvageSetup` and `SelvageInit` stay as the names to hook into: a target of the project with `BeforeTargets` on one of them runs before its step, so it can still set `SelvageLeanArchive`,
+  and after them Lean and the Lean package of the project are there. They therefore call the new targets (`CallTarget`). With `DependsOnTargets` the step would come before such a target.
+
+**Consequences.**
+- `selvage setup --check` ends with `3` and not with `4` if Lean is missing, because `4` is a lock or an SDK that is refused. With the same code the build would go on to the download after an error.
+- The form `project -> path` is not a documented interface. If a later SDK drops it, the text is missing and nothing else changes; `BuildTests.TerminalShowsThatAllRulesAreProven` notices it.
+- A warning with the result was rejected: `TreatWarningsAsErrors` makes it an error, and a proven build would never be free of warnings.

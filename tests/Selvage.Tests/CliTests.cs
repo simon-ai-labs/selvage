@@ -1062,6 +1062,7 @@ public sealed class CommandLineTests
         AssertUsageError("Unknown option: --bogus", "catalog", "--project", "a.csproj", "--bogus", "1");
         AssertUsageError("Unknown option: --bogus", "init", "--lock", "l.json", "--proofs", "p", "--name", "N", "--bogus", "1");
         AssertUsageError("Unknown option: --bogus", "setup", "--lock", "l.json", "--bogus", "1");
+        AssertUsageError("Unknown option: --archive", "setup", "--check", "--lock", "l.json", "--archive", "lean.zip");
         AssertUsageError("Unknown option: --bogus", "doctor", "--lock", "l.json", "--bogus", "1");
     }
 

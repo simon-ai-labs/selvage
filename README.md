@@ -29,7 +29,7 @@ public static long Outstanding(long total, long paid)
 
 ```text
 $ dotnet build -c Release
-  Selvage: all rules of Invoice are proven for .../Invoice.dll.
+  Invoice net11.0 succeeded (6.6s) → bin/Release/net11.0/Invoice.dll (Selvage: all rules proven)
 
 # after a defect in the code (the clamp to zero removed):
 Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
@@ -122,6 +122,8 @@ dotnet build -c Release
 Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`, with a runtime identifier to `obj/selvage/<identifier>/net11-release/` and with a platform to `obj/selvage/<platform>/net11-release/`: `result.json` (schema 6), `report.md` and the evidence per rule. A configuration of your own that sets `Optimize`, such as `Production`, is verified in the same way, with its results in `obj/selvage-Production/`. A build without `Optimize`, so also a Debug build, verifies nothing, and its output can be neither published nor packed.
 
 A green build shows that code and rule agree. That nobody removed a rule or changed it together with the code is noticed only against a recorded set: as long as there is none, the build says so. Record it with `selvage approve` as soon as the first rules are proven (see [Release](#release)).
+
+A terminal shows the result behind the DLL, as above. `dotnet build -c Release -tl:off` shows every line of Selvage, and so does output that goes to a file. The first Release build on a machine also fetches Lean; `dotnet selvage setup` does that before.
 
 Every Release build proves all rules again. With `-p:SelvageReuseProofs=true` it keeps the proof of an earlier build whose evidence still fits: same DLL, contract, library and tools ([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md)). `selvage accept` always proves from scratch.
 

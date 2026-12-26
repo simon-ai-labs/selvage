@@ -175,7 +175,7 @@ dotnet build -c Release
 ```
 
 Only a build that optimises proves, as Release does; Debug and `dotnet test` in Debug prove nothing, and their output cannot be published or packed (`SEL4024`). The proof is done when the output says
-`all rules of <project> are proven`. Say "proven" only then, and only about methods with `[Verify]`. Details are in
+`all rules of <project> are proven`; a terminal shows `(Selvage: all rules proven)` behind the DLL instead, and every line with `-tl:off`. Say "proven" only then, and only about methods with `[Verify]`. Details are in
 `obj/selvage/net11-release/report.md`, after a build with a runtime identifier in
 `obj/selvage/<identifier>/net11-release/report.md`. If the build notes that no approved rules are recorded, pass that on to the user.
 

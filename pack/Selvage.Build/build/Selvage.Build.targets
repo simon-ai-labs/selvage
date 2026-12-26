@@ -48,6 +48,12 @@
     </ItemGroup>
     <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageConfirmed)' == ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run proved $(TargetPath). The rules are not proven." />
     <Message Condition="'$(SelvageExitCode)' == '0'" Importance="high" Text="Selvage: all rules of $(MSBuildProjectName) are proven for $(TargetPath)." />
+    <!-- The terminal logger of dotnet build shows no message, only what follows the arrow in the last one of the form 'project -> path': in the
+         line with the result of the project. No slash after the DLL, because its link to the directory ends at the last one. -->
+    <Message Condition="'$(SelvageExitCode)' == '0'" Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: all rules proven)" />
+    <PropertyGroup Condition="'$(SelvageExitCode)' == '0'">
+      <_SelvageProvenHash>$(_SelvageHash)</_SelvageProvenHash>
+    </PropertyGroup>
   </Target>
 
   <!--
@@ -128,6 +134,19 @@
   <Target Name="_SelvageVerifyAfterBuild" AfterTargets="Build"
           Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and ('$(Optimize)' == 'true' or '$(Configuration)' == 'Release')">
     <CallTarget Targets="SelvageVerify" />
+  </Target>
+
+  <!-- Publishing writes its own 'project -> directory', which takes the place of the line above. The result is repeated only if this build proved
+       the rules and the DLL in the directory has the proven bytes: trimming or ReadyToRun writes another one, and a single file has none. -->
+  <Target Name="_SelvageShowPublished" AfterTargets="Publish" Condition="'$(_SelvageProvenHash)' != ''">
+    <ItemGroup>
+      <_SelvageShown Include="@(ResolvedFileToPublish->'$(PublishDir)%(RelativePath)')" Condition="'%(ResolvedFileToPublish.RelativePath)' == '$(TargetFileName)'" />
+      <_SelvageShown Remove="@(_SelvageShown)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageShown)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageShownHash" />
+    </GetFileHash>
+    <Message Condition="'@(_SelvageShownHash->'%(FileHash)')' == '$(_SelvageProvenHash)'" Importance="high" Text="$(MSBuildProjectName) -> $([System.IO.Path]::GetFullPath('$(PublishDir)')) (Selvage: all rules proven)" />
   </Target>
 
   <!-- A project that builds only other frameworks gets no evidence. This is stated, not concealed. -->

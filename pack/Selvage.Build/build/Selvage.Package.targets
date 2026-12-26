@@ -65,6 +65,8 @@
   <Target Name="_SelvageNothingVerified" AfterTargets="Build"
           Condition="'$(Optimize)' != 'true' and '$(Configuration)' != 'Release' and '$(Configuration)' != 'Debug' and '$(TargetFramework)' == 'net11.0'">
     <Message Importance="high" Text="Selvage: nothing was verified, because the configuration '$(Configuration)' does not set Optimize. The rules of $(MSBuildProjectName) are not proven, and this build is neither published nor packed." />
+    <!-- For the terminal, see SelvageVerify. -->
+    <Message Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: nothing verified)" />
   </Target>
 
   <!--
@@ -188,10 +190,23 @@
     <Touch Files="@(_SelvagePacked)" />
   </Target>
 
+  <!-- The terminal logger of dotnet build shows no output of the tools, only the name of the running target. So the two steps that take minutes
+       on a new machine are targets with a name that says what happens: SelvageDownloadsLean and SelvagePreparesLeanLibrary.
+       SelvageSetup and SelvageInit call them and do not depend on them: a target of the project with BeforeTargets on one of the two would otherwise
+       run after the step it wants to prepare, for example by setting SelvageLeanArchive. -->
+
   <!-- Refuses an SDK that the toolchain lock does not admit (SEL4009), before Lean is fetched and anything is proven.
-       Installs Lean on the first verification on this machine; afterwards it only looks whether it is there.
+       Otherwise it only looks whether Lean is there. -->
+  <Target Name="_SelvageLookForLean">
+    <Exec Command="$(SelvageCommand) setup --check --lock &quot;$(SelvageLock)&quot; --sdk &quot;$(NETCoreSdkVersion)&quot;" StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_SelvageLeanExitCode" />
+    </Exec>
+    <Error Condition="'$(_SelvageLeanExitCode)' != '0' and '$(_SelvageLeanExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+  </Target>
+
+  <!-- Installs Lean on the first verification on this machine.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
-  <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
+  <Target Name="SelvageDownloadsLean" DependsOnTargets="_SelvageLookForLean" Condition="'$(_SelvageLeanExitCode)' == '3'">
     <PropertyGroup>
       <_SelvageArchive Condition="'$(SelvageLeanArchive)' != ''"> --archive "$(SelvageLeanArchive)"</_SelvageArchive>
     </PropertyGroup>
@@ -199,6 +214,11 @@
       <Output TaskParameter="ExitCode" PropertyName="_SelvageSetupExitCode" />
     </Exec>
     <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+  </Target>
+
+  <!-- After this target Lean is there. -->
+  <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
+    <CallTarget Targets="_SelvageLookForLean;SelvageDownloadsLean" />
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
@@ -227,7 +247,12 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="_SelvageCompareLibrary" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage.lean') Or '@(_SelvageLibraryOutdated)' != ''">
+  <Target Name="SelvagePreparesLeanLibrary" DependsOnTargets="_SelvageCompareLibrary" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage.lean') Or '@(_SelvageLibraryOutdated)' != ''">
     <Exec Command="$(SelvageCommand) init --proofs &quot;$(SelvageProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SelvageLock)&quot;" />
+  </Target>
+
+  <!-- After this target the Lean package of the project is there, with the library of this version. -->
+  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="_SelvageCompareLibrary">
+    <CallTarget Targets="SelvagePreparesLeanLibrary" />
   </Target>
 </Project>

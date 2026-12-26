@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 43}
+\docdate{26\,Dec\,2026, revision 44}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -101,7 +101,7 @@ public static long Outstanding(long total, long paid)
 
 \begin{codeblockt}{text}{Build output}
 $ dotnet build -c Release
-  Selvage: all rules of Invoice are proven for .../Invoice.dll.
+  Invoice net11.0 succeeded (6.6s) -> bin/Release/net11.0/Invoice.dll (Selvage: all rules proven)
 
 # after a defect in the code (the clamp to zero removed):
 Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
@@ -230,7 +230,7 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 \code{SEL4001}.
 
 \begin{labsnote}[First run]
-The first Release build on a machine also fetches Lean. It compiles the Lean library as well; measured on
+The first Release build on a machine also fetches Lean; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first Release build compiles the Lean library as well; measured on
 one machine, this took about 15 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
 \end{labsnote}
 

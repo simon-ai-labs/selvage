@@ -319,6 +319,33 @@ public sealed class LeanInstallerTests
             Assert.AreEqual(Path.Combine(home, "lean", "v9.9.9"), Toolchain.FindLean("leanprover/lean4:v9.9.9"));
         });
 
+    /// <summary>The build asks before it starts the target with the download. The answer of a lock or an SDK that is refused is an error and not "missing".</summary>
+    [TestMethod]
+    public void CheckAnswersWhetherLeanIsThereAndInstallsNothing()
+        => WithHome((home, state) =>
+        {
+            var file = Path.Combine(home, "fetched.zip");
+            File.WriteAllBytes(file, Lean());
+            var path = WriteLock(home, sha256: Hashing.Sha256File(file));
+
+            Assert.AreEqual(ExitCodes.Open, Setup("--check", "--lock", path, "--sdk", "11.0.100"));
+            Assert.AreEqual("Selvage: Lean (leanprover/lean4:v9.9.9) is not installed yet; 'selvage setup' installs it.\n", state.Out.ReplaceLineEndings("\n"));
+            Assert.IsFalse(Directory.Exists(Path.Combine(home, "lean")));
+
+            Assert.AreEqual(ExitCodes.TechnicalError, Setup("--check", "--lock", path, "--sdk", "11.0.200"));
+            StringAssert.Contains(state.Out, "Selvage: error SEL4009: This build runs with the .NET SDK 11.0.200;");
+
+            Environment.SetEnvironmentVariable("SELVAGE_LAKE", Path.Combine(home, "own-lake"));
+            Assert.AreEqual(0, Setup("--check", "--lock", path), "The caller brings Lean.");
+            Environment.SetEnvironmentVariable("SELVAGE_LAKE", null);
+
+            Assert.AreEqual(0, Setup("--lock", path, "--archive", file), state.Out);
+            var before = state.Out;
+            Assert.AreEqual(0, Setup("--check", "--lock", path, "--sdk", "11.0.100"));
+            Assert.AreEqual(before, state.Out, "Lean is there, so there is nothing to say.");
+            StringAssert.Contains(Selvage.Cli.HelpText.Usage, "selvage setup     --check");
+        });
+
     /// <summary>The archive is at hand each time, so only the SDK decides whether Lean is unpacked.</summary>
     [TestMethod]
     [DataRow("11.0.200", false)]

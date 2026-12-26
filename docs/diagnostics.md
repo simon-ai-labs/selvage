@@ -86,6 +86,7 @@ second diagnostic is added.
 
 They have no influence on status, exit code or release, and that nothing is said means nothing. `--no-hints` or
 `<SelvageHints>false</SelvageHints>` switches them off. They need the PDB of the DLL for the line, and are not given for the strategies `bool-cases` and `transition-cases`.
+The terminal display of `dotnet build` leaves them out; `-tl:off` shows them ([quickstart](quickstart.md#4-build)).
 
 | Code | Meaning |
 |---|---|
