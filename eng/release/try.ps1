@@ -1,8 +1,9 @@
 <#
   Uses the release files the way a user does, with the real prover and nothing from the repository:
-  an ordinary class library, 'dotnet add package Selvage.Build', 'dotnet build -c Release', and the same
-  with 'dotnet new selvage'. Both projects must be proven, and with one defect in the method the same
-  build must fail with a counterexample. The .NET tool Selvage, installed in between, must approve and
+  an ordinary class library, 'dotnet add package Selvage.Build', a plain 'dotnet build', 'dotnet build -c Release', and
+  the same with 'dotnet new selvage'. Both projects must be proven in both configurations, and with one defect in the
+  method each of these builds must fail with a counterexample. A plain 'dotnet test' of a test project must stop at the
+  defect in the same way, and run the tests once it is corrected. The .NET tool Selvage, installed in between, must approve and
   accept the proven project and reject the one with the defect. The .NET SDK 11 must be installed; the first build fetches Lean.
 
   Packages, templates and Lean go into the work directory, not into the profile of the user.
@@ -78,30 +79,66 @@ Invoke-Dotnet new tool-manifest
 Invoke-Dotnet tool install selvage --version $version
 $toolArguments = '--project', 'FromPackage\FromPackage.csproj', '--proofs', 'FromPackage\proofs', '--required', 'FromPackage\selvage.required.json'
 
+$tests = @'
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Checks;
+
+[TestClass]
+public class AmountsTests
+{
+    [TestMethod]
+    public void NothingIsOwedAfterTheWholeSum() => Assert.AreEqual(0L, FromTemplate.Amounts.Outstanding(5L, 5L));
+}
+'@
+Invoke-Dotnet new mstest -n Checks --framework net11.0
+Get-ChildItem Checks -Filter '*.cs' | Remove-Item
+Set-Content Checks\AmountsTests.cs $tests
+Invoke-Dotnet add Checks reference FromPackage\FromPackage.csproj
+
+# A command that must fail. Its output is shown indented, so that GitHub does not mark the expected errors as errors of
+# the run: the problem matcher of setup-dotnet takes only lines that start without a space. The check reads the original.
+function Assert-Refuted {
+  & dotnet @args | Tee-Object -Variable refuted | ForEach-Object { "  $_" } | Out-Host
+  if ($LASTEXITCODE -eq 0 -or -not ($refuted -match 'Amounts\.cs\(\d+,\d+\): error SEL2001: .*Input \(total = ')) {
+    throw "dotnet $args did not refute the defect with concrete inputs."
+  }
+}
+
+function Assert-Proven([string]$project, [string]$form, [string[]]$options) {
+  & dotnet build $project @options | Tee-Object -Variable proven | Out-Host
+  if ($LASTEXITCODE -ne 0 -or -not ($proven -match "Selvage: all rules of $project are proven for $form")) {
+    throw "dotnet build $project $options did not prove the project with the packages."
+  }
+}
+
 $body = 'return total > paid ? checked(total - paid) : 0L;'
 foreach ($project in 'FromPackage', 'FromTemplate') {
-  dotnet build $project -c Release | Tee-Object -Variable proven
-  if ($LASTEXITCODE -ne 0 -or -not ($proven -match "Selvage: all rules of $project are proven")) {
-    throw "$project was not proven with the packages."
-  }
+  # The first build is the one everybody types: Debug, which proves the optimised form of the build.
+  Assert-Proven $project 'the optimised form of this build'
+  Assert-Proven $project '.*Release' @('-c', 'Release')
 
   if ($project -eq 'FromPackage') {
     Invoke-Dotnet selvage doctor --proofs FromPackage\proofs
     Invoke-Dotnet selvage approve @toolArguments --out tool\approve
     Invoke-Dotnet selvage accept @toolArguments --out tool\accept
+    Invoke-Dotnet test Checks
   }
 
   $source = Get-Content $project\Amounts.cs -Raw
   if (-not $source.Contains($body)) { throw 'The template no longer contains the method body this script breaks.' }
   Set-Content $project\Amounts.cs $source.Replace($body, 'return checked(total - paid);')
-  # This build must fail. Its output is shown indented, so that GitHub does not mark the expected errors as errors of
-  # the run: the problem matcher of setup-dotnet takes only lines that start without a space. The check reads the original.
-  dotnet build $project -c Release | Tee-Object -Variable refuted | ForEach-Object { "  $_" }
-  if ($LASTEXITCODE -eq 0 -or -not ($refuted -match 'Amounts\.cs\(\d+,\d+\): error SEL2001: .*Input \(total = ')) {
-    throw "The defect in $project was not refuted with concrete inputs."
-  }
+  Assert-Refuted build $project
+  Assert-Refuted build $project -c Release
+  if ($project -eq 'FromPackage') { Assert-Refuted test Checks }
+
+  # Corrected, it is proven again, and nothing of the defect is left behind.
+  Set-Content $project\Amounts.cs $source
+  Assert-Proven $project 'the optimised form of this build'
+  if ($project -eq 'FromPackage') { Invoke-Dotnet test Checks }
+  Set-Content $project\Amounts.cs $source.Replace($body, 'return checked(total - paid);')
 }
 dotnet selvage verify @toolArguments --out tool\refuted | Out-Host
 if ($LASTEXITCODE -ne 2) { throw "The tool ended with exit code $LASTEXITCODE instead of 2 for the project with the defect." }
-Write-Output 'The packages are usable: both projects are proven, a defect in each is refuted, and the tool decides the same.'
+Write-Output 'The packages are usable: both projects are proven in Debug and Release, a defect in each is refuted by both, and the tool decides the same.'
 exit 0
