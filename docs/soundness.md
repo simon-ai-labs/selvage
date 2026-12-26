@@ -148,23 +148,29 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that
   is missing, `selvage accept` proves everything again.
-- **The build can be bypassed.** `Selvage.Build` and `Selvage.Sdk` refuse a Release build whose verification was switched off
+- **The build can be bypassed.** `Selvage.Build` and `Selvage.Sdk` refuse an optimised build, and every Release build, whose verification was switched off
   (SEL4020), but whoever controls the build can call the compiler alone or replace the tool. What is
   shipped is decided by `selvage check --delivered`, which does not rely on the build.
+- **A build without `Optimize` verifies nothing.** Every Debug build is one, unless the project sets `Optimize` there. It succeeds with a violated rule, and only the delivery stops it: `dotnet publish` and `dotnet pack` refuse its DLL (SEL4024).
+  Some SDKs compute in every build which files a publish would take, for example those for iOS and Mac Catalyst and for MSIX packages, and put the DLL into an application bundle or package of that build. Without `Optimize` such a build is not stopped.
+  A project that references the one with the rules is therefore stopped in such a configuration only by `dotnet publish`, by `dotnet pack` of a tool, and with `NoBuild` or `DeployOnBuild`; `msbuild -t:Publish` on it copies the unproven DLL.
+  Another configuration than Debug also says in a line of the build that nothing was verified. A test run or a copy of the output directory uses unproven code. A solution can map its configuration
+  to another one of the project: what counts is the configuration in which the project itself is built. [Issue 197](https://github.com/simon-ai-labs/selvage/issues/197) will verify such builds in their optimised form.
 - **A failed build leaves its DLL behind.** `dotnet publish` and `dotnet pack` compare the DLL they take, also with
   `--no-build`, with the receipt of the last verification (SEL4024). The same happens in the project with the rules when
   another one that references it is published. Not covered: `dotnet run --no-build`; copying the file from `bin` or `obj`;
-  another project that is built or packed with `--no-build` and brings the DLL along; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
+  another project that is built with `--no-build` and brings the DLL along; the package of another project that puts the DLL into itself, unless it is a tool (in a configuration
+  that optimises, a refuted rule stops its `dotnet pack` in the build before it, but not with `--no-build`; without `Optimize` nothing does); a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
   frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
   and native publishing change or wrap the DLL after the check: what was compared is their input. Each
-  platform and runtime identifier for which the SDK makes a directory of its own below `obj` has its own receipt, so a build for one leaves the others deliverable.
+  configuration, and each platform and runtime identifier for which the SDK makes a directory of its own below `obj` has its own receipt, so a build of one leaves the others deliverable.
   Builds that write their evidence to the same place do not: `SelvageOutput` with one value for all of them, an `IntermediateOutputPath` that the
   project sets in another form than the SDK, or two projects in one directory. Of those only the last one can be delivered without a build, and two at the same time can make each other fail. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
   and against old results, not against someone who writes the file. `selvage check` keeps it only if it says exactly what follows from the evidence it confirms, but publishing and packing do not run a check.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
   DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
-  does not say which SDK built it; its portable PDB does, and a difference in the compiler, its options or the
+  does not say which SDK built it; its portable PDB does, and a difference in the compiler, its options, its references or the
   sources is refused (SEL4027). `verify` and `accept` also refuse a DLL without one. `check` does not: it relies on evidence for this
   DLL and this contract, and the evidence does not say whether the run that made it compared a PDB. Versions up to 1.1.0 proved without one. The DLL is looked up under the name the compiler gave the assembly,
   and a rule is proven only about the assembly of the project it was read from (SEL4019). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
@@ -172,8 +178,17 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The contract is read with the command line of the compiler, and with the files as they are then.** Options come from
   the command line itself, with response files ([ADR-03](adr/ADR-03-release.md)). The files it names are read after the compilation:
   a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
-  in a response file, which can then match a further file. The PDB uncovers a source that was changed, added or taken away
-  (SEL4027), in a build, for a DLL that is handed over and for one that `selvage verify --project` builds itself, but no changed reference.
+  in a response file, which can then match a further file. The PDB uncovers a source or reference that was changed, added or taken away
+  (SEL4027), in a build, for a DLL that is handed over and for one that `selvage verify --project` builds itself.
+- **A run by hand has to read the references the DLL was compiled with.** If the project takes a library from a place that depends on a property, and the run by hand does not repeat the property,
+  a constant in a clause has another value than in the DLL. The build of another project can also write a library again with other options after the DLL was compiled. The PDB names every reference with its file name, aliases, `EmbedInteropTypes` and module version id, and a difference is refused (SEL4027,
+  [ADR-03](adr/ADR-03-release.md)). A path does not count. The module version id is what the compiler of the library wrote: a tool that changes a library and keeps this id is not noticed.
+  A correct DLL is refused if a project it refers to was compiled again and got another id. The SDK hands over a reference assembly, which gets the same id from the same sources on every machine,
+  also with `Deterministic=false`. It gets another one if a commit, a version or an `AssemblyVersion` with a `*` changes its attributes, and with `ProduceReferenceAssembly=false`, the default for `netstandard2.0`,
+  also in another directory or, without `Deterministic`, at every compilation. Build the DLL again then, or check it at its commit.
+- **A run by hand may read the project with another signing key only if no library makes a difference between the two.** A library can show its internal members to one key alone (`InternalsVisibleTo`), and then a name in a
+  clause means another member. The PDB does not record the key, but the DLL has it. A DLL is refused if a library is open to it and not to the project as it was read, or the other way round (SEL4027,
+  [ADR-03](adr/ADR-03-release.md)). If a tool signs the DLL after the compiler, nothing shows that the compiler had no key: a run by hand with this key is accepted, although the clause can mean a member the compiler did not see (assumption A12).
 - **A DLL that is written again during the run is not released.** The hash of the DLL that was compared with the sources, the one in the evidence and the one of the delivery have to be the same (SEL4002,
   [ADR-03](adr/ADR-03-release.md)). This holds for several projects in one run and for another process. Not noticed is a file that another process replaces and puts back between two reads. For the DLL this can only change what the search for
   counterexamples runs, examples of a catalog included, and the lines of a message; the proof is about the bytes with the hash either way. The hash of a library next to the DLL is that of the bytes its enums are read from; whether it has the members a method names is asked in a read of its own (assumption A28).
@@ -186,12 +201,12 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **A target of the project can replace the DLL after the compiler.** If a target after `CoreCompile` calls the compiler again with other
   options and the same output file, or has a tool rewrite the IL there, the contract is still read with the command line of the first
   call. A clause can then mean something else than in the DLL, for example below an `#if`. A build compares the DLL with its portable PDB (SEL4027),
-  which finds other symbols, arithmetic, language version, code page or source files, and so does `selvage verify --project`. Not found is a difference that the PDB does not show or the
+  which finds other symbols, arithmetic, language version, code page, references or source files, and so does `selvage verify --project`. Not found is a difference that the PDB does not show or the
   comparison does not cover (assumption A12).
 - **Every file that is read has to be one that was compiled, and the other way round.** The compiler lists its source files as the first documents of the PDB and says how
   many they are. Both lists are compared by checksum, each file once, whatever its name and place. The one exception is a file that holds only attributes of the
   assembly: the texts in those that describe the assembly are replaced by the values the DLL has, and then the checksum has to fit. So a DLL of another commit is accepted, and what differs
-  are texts no clause can name. A file of attributes that was built on a system with other line endings, that has another line (as after a property was set for the first time), another
+  are texts no clause can name. If the project refers to another project that has the commit in its attributes, that library is another one for the PDB, and the DLL is refused. A file of attributes that was built on a system with other line endings, that has another line (as after a property was set for the first time), another
   `AssemblyVersion` with a `*`, or a text that is written otherwise than by the SDK or as a plain C# string, is refused. So is a DLL of another commit if a source generator wrote the commit into
   such a file and several generated files hold the same attribute in another order than that of their paths.
   The DLL also holds attributes with the same texts only once. If two of them were one there and are not equal now, or if only some of those that are equal now were one, it is not known which is which, and the DLL is refused.

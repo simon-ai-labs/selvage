@@ -233,7 +233,38 @@ public sealed class OriginTests
             Assert.AreEqual(!replaced, File.Exists(Path.Combine(E2E.ProfileDirectory(result), "verified.txt")), "The receipt permits a delivery.");
         }
 
+        Assert.AreEqual(replaced, run.All.Contains("Give the project the same options in every build.", StringComparison.Ordinal), "What helps. " + run);
         Assert.IsFalse(run.All.Contains(second.AssemblyPath, StringComparison.Ordinal), "Nobody wrote the other DLL again. " + run);
+    }
+
+    /// <summary>
+    /// The DLL of the second project is handed over, so only the first one is built, and that writes the library the DLL was compiled against again with another constant (issues 316 and 329). The clause
+    /// was then read with the new value, and a rule that the DLL breaks was released. A later run of the second project alone reads the same library.
+    /// </summary>
+    [TestMethod]
+    [DataRow("verify", Wide, true)]
+    [DataRow("accept", Wide, true)]
+    [DataRow("verify", "", false)]
+    public async Task DllIsRefusedIfARunWritesALibraryAgainThatItWasCompiledAgainst(string command, string properties, bool replaced)
+    {
+        var (first, second) = TwoProjects(properties);
+        second.WriteSource(Orders.Replace("namespace Shop", "namespace Till", StringComparison.Ordinal));
+        var build = await BuildTests.BuildAsync(second, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        var dll = second.WithImage(File.ReadAllBytes(second.AssemblyPath));
+        var refusal = $"{Codes.SourceMismatch}: The DLL '{dll}' {Changed}it was compiled with another version of the reference 'Shop.dll' than the one the rules were read with.";
+        var before = second.NewOut();
+        Assert.AreEqual(replaced ? ExitCodes.Refuted : 0, (await second.RunAsync("verify", before, "--assembly", "Till=" + dll)).ExitCode, "With the library of its build the rule is refuted.");
+
+        var both = await first.RunAsync(command, first.NewOut(), "--project", second.ProjectPath, "--assembly", "Till=" + dll);
+        var alone = await second.RunAsync("verify", second.NewOut(), "--assembly", "Till=" + dll);
+        var check = await second.RunAsync("check", before, "--assembly", "Till=" + dll);
+
+        foreach (var run in new[] { both, alone, check })
+        {
+            Assert.AreEqual(replaced ? ExitCodes.TechnicalError : 0, run.ExitCode, run.ToString());
+            Assert.AreEqual(replaced, run.All.Contains(refusal, StringComparison.Ordinal), run.ToString());
+        }
     }
 
     /// <summary>The same in a Release build that verifies further projects.</summary>
@@ -398,6 +429,154 @@ public sealed class OriginTests
 
         var check = await fixture.RunAsync("check", BuildTests.OutDir(fixture), "--compilation", file);
         Assert.AreEqual(0, check.ExitCode, check.ToString());
+    }
+
+    private const string Value = """
+        using Selvage;
+
+        namespace Shop
+        {
+            public static class Orders
+            {
+                [Verify]
+                public static long Value(int amount)
+                {
+                    Spec.Ensures((long r) => r == K.E);
+                    return 0L;
+                }
+            }
+        }
+        """;
+
+    private static string Constant(int value) => $"public static class K {{ public const long E = {value}; }}";
+
+    /// <summary>
+    /// The project takes its library from a directory that depends on a property. The constant in the clause is 0 in the first one and 1 in the second, so the DLL built with the second breaks
+    /// the rule (issue 329). For an alias both directories have the same two libraries, and the property says which of them the clause names. The third directory has the files of the first.
+    /// </summary>
+    [TestMethod]
+    [DataRow("version", "it was compiled with another version of the reference 'K.dll' than the one the rules were read with")]
+    [DataRow("module", "it was compiled with another version of the reference 'K.netmodule' than the one the rules were read with")]
+    [DataRow("alias", "it was compiled with other Aliases or another EmbedInteropTypes for the reference 'One.dll' than the rules were read with")]
+    public async Task DllCompiledWithAnotherLibraryIsRefused(string kind, string difference)
+    {
+        var libraries = E2E.NewDirectory("libraries");
+        foreach (var (directory, value) in new[] { ("first", 0), ("second", 1) })
+        {
+            CompilerOptionTests.Library(Path.Combine(libraries, directory), "K", Constant(value));
+            CompilerOptionTests.Library(Path.Combine(libraries, directory), "K", Constant(value), kind: OutputKind.NetModule);
+            CompilerOptionTests.Library(Path.Combine(libraries, directory), "One", Constant(0));
+            CompilerOptionTests.Library(Path.Combine(libraries, directory), "Two", Constant(1));
+        }
+
+        // The compiler makes other bytes each time, so equal libraries are copies.
+        E2E.CopyTree(Path.Combine(libraries, "first"), Path.Combine(libraries, "copy"), _ => true);
+        File.Copy(Path.Combine(libraries, "first", "One.dll"), Path.Combine(libraries, "second", "One.dll"), overwrite: true);
+        File.Copy(Path.Combine(libraries, "first", "Two.dll"), Path.Combine(libraries, "second", "Two.dll"), overwrite: true);
+
+        string At(string file) => Path.Combine(libraries, "$(Flavor)", file);
+        var fixture = Fixture.Create("Shop", Value);
+        BuildTests.AddProperties(fixture, "<Flavor Condition=\"'$(Flavor)' == ''\">first</Flavor><Other>One</Other><Other Condition=\"'$(Flavor)' != 'second'\">Two</Other>", kind switch
+        {
+            "version" => CompilerOptionTests.Reference(At("K.dll")),
+            "module" => $"<AddModules Include=\"{At("K.netmodule")}\" />",
+            _ => CompilerOptionTests.Reference(At("One.dll")) + CompilerOptionTests.Reference(At("Two.dll")) + "<Reference Update=\"$(Other)\" Aliases=\"other\" />",
+        });
+        Task<CliResult> With(string flavor, string command, string outDir, params string[] extra)
+            => Cli.RunAsync(new Dictionary<string, string?> { ["Flavor"] = flavor }, fixture.Args(command, outDir, extra));
+
+        var second = await With("second", "verify", fixture.NewOut());
+        Assert.AreEqual(ExitCodes.Refuted, second.ExitCode, second.ToString());
+        var broken = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        var outDir = fixture.NewOut();
+        var first = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, first.ExitCode, first.ToString());
+        var right = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        var catalog = Path.Combine(E2E.NewDirectory("catalog"), "catalog.json");
+        Assert.AreEqual(0, (await Cli.RunAsync("catalog", "--project", fixture.ProjectPath, "--out", catalog)).ExitCode);
+
+        void Refused(CliResult run)
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.All, $"{Codes.SourceMismatch}: The DLL '{broken}' {Changed}{difference}.");
+        }
+
+        foreach (var command in new[] { "verify", "accept", "check" })
+        {
+            Refused(await fixture.RunAsync(command, command == "check" ? outDir : fixture.NewOut(), "--assembly", "Shop=" + broken));
+        }
+
+        foreach (var command in new[] { "verify", "check" })
+        {
+            Refused(await Cli.RunAsync(command, "--catalog", catalog, "--contracts", fixture.ProjectPath, "--assembly", "Shop=" + broken, "--lock", E2E.LockPath, "--proofs", E2E.ProofRoot,
+                "--out", command == "check" ? outDir : fixture.NewOut()));
+        }
+
+        foreach (var command in new[] { "verify", "check" })
+        {
+            var same = await With("copy", command, outDir, "--assembly", "Shop=" + right);
+            Assert.AreEqual(0, same.ExitCode, "Neighbouring case, the same libraries at another path. " + same);
+        }
+    }
+
+    /// <summary>
+    /// A library shows its internal constant only to the project signed with one key (issue 329). The build does not sign, so its clause names the public constant of the other library. A run by hand with
+    /// <c>SignAssembly</c> reads the internal one, which is nearer. Without the friend the key changes nothing, and a project that only another build signs is accepted.
+    /// </summary>
+    [TestMethod]
+    [DataRow(true, 1)]
+    [DataRow(false, 0)]
+    public async Task DllCompiledWithoutTheKeyThatOpensALibraryIsRefused(bool friend, int constant)
+    {
+        var (key, publicKey) = CompilerOptionTests.Key();
+        var one = CompilerOptionTests.Library(E2E.NewDirectory("one"), "One",
+            (friend ? $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Shop, PublicKey={publicKey}\")] " : "") + "namespace Shop { internal static class K { public const long E = 0; } }", key);
+        var two = CompilerOptionTests.Library(E2E.NewDirectory("two"), "Two", Constant(constant));
+        var fixture = Fixture.Create("Shop", Value);
+        BuildTests.AddProperties(fixture, $"<AssemblyOriginatorKeyFile>{key}</AssemblyOriginatorKeyFile>", CompilerOptionTests.Reference(one) + CompilerOptionTests.Reference(two));
+        var outDir = fixture.NewOut();
+        var build = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(friend ? ExitCodes.Refuted : 0, build.ExitCode, build.ToString());
+        var dll = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+
+        foreach (var command in new[] { "verify", "accept", "check" })
+        {
+            var signed = await Cli.RunAsync(new Dictionary<string, string?> { ["SignAssembly"] = "true" }, fixture.Args(command, command == "check" ? outDir : fixture.NewOut(), "--assembly", "Shop=" + dll));
+
+            Assert.AreEqual(friend ? ExitCodes.TechnicalError : 0, signed.ExitCode, $"{command}: {signed}");
+            Assert.AreEqual(friend, signed.All.Contains($"{Codes.SourceMismatch}: The DLL '{dll}' {Changed}its name and key are 'Shop, PublicKeyToken=null', the project was read as 'Shop, PublicKeyToken=", StringComparison.Ordinal),
+                signed.ToString());
+        }
+    }
+
+    /// <summary>
+    /// A project reference is compiled again after the DLL. Its reference assembly stays the same, also without <c>Deterministic</c>. Without a reference assembly every compilation
+    /// makes another library, and nothing shows that the two mean the same.
+    /// </summary>
+    [TestMethod]
+    [DataRow("", true)]
+    [DataRow("<ProduceReferenceAssembly>false</ProduceReferenceAssembly>", false)]
+    public async Task ProjectReferenceMayBeCompiledAgain(string properties, bool accepted)
+    {
+        var library = Fixture.Create("K", Constant(0));
+        BuildTests.AddProperties(library, "<Deterministic>false</Deterministic>" + properties);
+        var fixture = Fixture.Create("Shop", Value);
+        BuildTests.AddProperties(fixture, "", $"<ProjectReference Include=\"{library.ProjectPath}\" />");
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var before = Hashing.Sha256File(library.AssemblyPath);
+
+        var build = await BuildTests.BuildAsync(library, "-c", "Release", "--no-incremental");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreNotEqual(before, Hashing.Sha256File(library.AssemblyPath), "The library was compiled again.");
+
+        foreach (var command in new[] { "verify", "check" })
+        {
+            var run = await fixture.RunAsync(command, outDir, "--assembly", "Shop=" + fixture.AssemblyPath);
+            Assert.AreEqual(accepted ? 0 : ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            Assert.AreEqual(!accepted, run.All.Contains($"{Codes.SourceMismatch}: The DLL '{fixture.AssemblyPath}' {Changed}it was compiled with another version of the reference 'K.dll' than the one the rules were read with.",
+                StringComparison.Ordinal), run.ToString());
+        }
     }
 
     /// <summary>The table of the documents is the first one in a PDB (ECMA-335 II.24.2.6). The tables behind it move up by one row, and the rest stays where it is.</summary>

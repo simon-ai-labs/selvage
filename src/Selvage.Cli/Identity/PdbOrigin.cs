@@ -3,9 +3,9 @@ using Microsoft.CodeAnalysis.Text;
 namespace Selvage.Cli.Identity;
 
 /// <summary>
-/// What the portable PDB says about the origin of a DLL: how many source files the compiler read, the checksum of each, and the options it
-/// ran with. It is compared with the sources and options the contract was read with. Without a PDB nothing ties the
-/// DLL to the sources, so it is refused where rules are proven. Where only existing evidence is decided on, it stays an assumption (A12).
+/// What the portable PDB says about the origin of a DLL: how many source files the compiler read, the checksum of each, and the options and
+/// references it ran with. It is compared with the sources, options and references the contract was read with. The key the DLL is signed with
+/// stands in the DLL itself. Without a PDB nothing ties the DLL to the sources, so it is refused where rules are proven. Where only existing evidence is decided on, it stays an assumption (A12).
 /// </summary>
 public static class PdbOrigin
 {
@@ -14,6 +14,7 @@ public static class PdbOrigin
 
     private const string NoPdb = "there is no portable PDB of it next to it or inside it, so nothing says which sources it was compiled from. Build it with DebugType portable or embedded and keep the PDB with it";
     private const string NoOptions = "its PDB does not record the options of the compiler, so nothing says how it was compiled. Build it with the compiler of the .NET SDK";
+    private const string NoReferences = "its PDB does not record the references of the compiler, so nothing says which libraries it was compiled with. Build it with the compiler of the .NET SDK";
 
     /// <summary>
     /// The PDB records the name of a code page, not its number. These are all names of .NET that two code pages have. The lists of .NET
@@ -22,6 +23,7 @@ public static class PdbOrigin
     private static readonly Dictionary<string, int[]> SharedNames = new(StringComparer.Ordinal) { ["euc-jp"] = [20932, 51932], ["iso-2022-jp"] = [50220, 50222] };
 
     private static readonly Guid CompilationOptions = new("B5FEEC05-8CD0-4A83-96DA-466284BB4BD8");
+    private static readonly Guid CompilationReferences = new("7E4D4708-096E-4C5C-AEDA-CB10BA6A740D");
 
     /// <summary>The checksums the compiler can write, by the identifier the PDB has for them.</summary>
     private static readonly Dictionary<Guid, Func<byte[], byte[]>> Checksums = new()
@@ -34,8 +36,8 @@ public static class PdbOrigin
 #pragma warning restore CA5350
     };
 
-    /// <summary>The first difference between the PDB of the DLL and what was read, or null.</summary>
-    /// <param name="required">Whether it is a difference too if no portable PDB belongs to the DLL, or one without the options of the compiler. If not, only what is there is compared.</param>
+    /// <summary>The first difference between the DLL with its PDB and what was read, or null.</summary>
+    /// <param name="required">Whether it is a difference too if no portable PDB belongs to the DLL, or one without the options or references of the compiler. If not, only what is there is compared.</param>
     /// <param name="compilerVersion">Version of the compiler of the SDK the project was read with; null if it is not known. It is then not compared, so a caller that proves something refuses the DLL.</param>
     /// <param name="codePage">The code page the project names for its source files; null if it names none.</param>
     /// <param name="ownCompilation">Whether the DLL is known to come from the command line that was read. The number of the code page is then known as well.</param>
@@ -48,7 +50,7 @@ public static class PdbOrigin
             using var pe = new PEReader(new MemoryStream(image, writable: false));
             if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
             {
-                return required ? NoPdb : null;
+                return required ? NoPdb : Friend(image, compilation);
             }
 
             using (provider)
@@ -72,7 +74,7 @@ public static class PdbOrigin
                     read.Add(file);
                 }
 
-                return Option(options, compilation, compilerVersion, codePage?.WebName, read) ?? Source(pdb, image, compilation, read, count)
+                return Option(options, compilation, compilerVersion, codePage?.WebName, read) ?? Source(pdb, image, compilation, read, count) ?? Reference(References(pdb, pe), compilation, required) ?? Friend(image, compilation)
                     ?? (ownCompilation || options.Count == 0 ? null : SharedName(codePage, read));
             }
         }
@@ -89,22 +91,48 @@ public static class PdbOrigin
     private static Dictionary<string, string> Options(MetadataReader pdb)
     {
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var handle in pdb.GetCustomDebugInformation(EntityHandle.ModuleDefinition))
+        var parts = Encoding.UTF8.GetString(pdb.GetBlobBytes(Record(pdb, CompilationOptions))).Split('\0');
+        for (var i = 0; i + 1 < parts.Length; i += 2)
         {
-            var information = pdb.GetCustomDebugInformation(handle);
-            if (pdb.GetGuid(information.Kind) != CompilationOptions)
-            {
-                continue;
-            }
-
-            var parts = Encoding.UTF8.GetString(pdb.GetBlobBytes(information.Value)).Split('\0');
-            for (var i = 0; i + 1 < parts.Length; i += 2)
-            {
-                options[parts[i]] = parts[i + 1];
-            }
+            options[parts[i]] = parts[i + 1];
         }
 
         return options;
+    }
+
+    /// <summary>What the compiler wrote into the PDB about the module under this identifier; nil if there is nothing.</summary>
+    private static BlobHandle Record(MetadataReader pdb, Guid kind)
+        => pdb.GetCustomDebugInformation(EntityHandle.ModuleDefinition).Select(pdb.GetCustomDebugInformation).Where(i => pdb.GetGuid(i.Kind) == kind).Select(i => i.Value).FirstOrDefault();
+
+    /// <summary>
+    /// The references of the compiler, in the format of
+    /// <see href="https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/docs/design/specs/PortablePdb-Metadata.md#compilation-metadata-references-c-and-vb-compilers">Compilation Metadata References</see>.
+    /// Empty if the PDB has no record of them. A module that was added is not in it, but in the table of files of the DLL, with its hash (ECMA-335 II.22.19).
+    /// </summary>
+    private static List<Library> References(MetadataReader pdb, PEReader pe)
+    {
+        var record = pdb.GetBlobReader(Record(pdb, CompilationReferences));
+        if (record.Length == 0)
+        {
+            return [];
+        }
+
+        var libraries = new List<Library>();
+        while (record.RemainingBytes > 0)
+        {
+            var name = record.ReadUTF8(record.IndexOf(0));
+            record.ReadByte();
+            var aliases = record.ReadUTF8(record.IndexOf(0));
+            record.ReadByte();
+            var flags = record.ReadByte();
+            record.ReadInt64(); // Time stamp and size of the image. The identifier of the module says more than both.
+            libraries.Add(new Library(name, aliases, flags, record.ReadGuid().ToString()));
+        }
+
+        var image = pe.GetMetadataReader();
+        libraries.AddRange(image.AssemblyFiles.Select(image.GetAssemblyFile).Where(f => f.ContainsMetadata)
+            .Select(f => new Library(image.GetString(f.Name), "", 0, Convert.ToHexString(image.GetBlobBytes(f.HashValue)))));
+        return libraries;
     }
 
     /// <summary>The file of a tree, or null if it is no longer the one that was parsed. What is compared with the PDB has to be what the rules were read from.</summary>
@@ -164,6 +192,66 @@ public static class PdbOrigin
         static string Text(SourceFile file, Encoding page) => file.Text(page, page, SourceHashAlgorithm.Sha256).ToString();
         return files.FirstOrDefault(f => pages.Any(p => Text(f, Encoding.GetEncoding(p)) != Text(f, codePage))) is { } file
             ? $"its PDB names the code page '{codePage.WebName}', which can be {string.Join(" or ", pages)}, and '{FileName(file.Path)}' has other characters in one than in the other"
+            : null;
+    }
+
+    /// <summary>
+    /// The compiler got the libraries the rules were read with: a constant in a clause can have another value in another version of one, and a name another meaning under another alias.
+    /// A path does not count, because packages lie elsewhere on another machine. The compiler leaves out references that are there twice and joins their aliases, so the record
+    /// to compare with comes from the compiler itself: from a DLL without sources that has the references and options of the project.
+    /// </summary>
+    private static string? Reference(List<Library> built, Compilation compilation, bool required)
+    {
+        if (built.Count == 0)
+        {
+            return required ? NoReferences : null;
+        }
+
+        using var image = new MemoryStream();
+        using var symbols = new MemoryStream();
+        var options = ((CSharpCompilationOptions)compilation.Options).WithOutputKind(OutputKind.DynamicallyLinkedLibrary).WithMainTypeName(null)
+            .WithCryptoKeyFile(null).WithCryptoKeyContainer(null).WithDelaySign(null).WithPublicSign(false);
+        var emitted = compilation.RemoveAllSyntaxTrees().WithOptions(options).Emit(image, symbols, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+        if (!emitted.Success)
+        {
+            return $"its references cannot be compared with those of the project: {emitted.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error)}";
+        }
+
+        using var pe = new PEReader(new MemoryStream(image.ToArray()));
+        using var pdb = MetadataReaderProvider.FromPortablePdbStream(new MemoryStream(symbols.ToArray()));
+        var read = References(pdb.GetMetadataReader(), pe);
+        var compiled = built.Except(read).FirstOrDefault();
+        var instead = read.Except(built).FirstOrDefault(r => compiled is null || r.Name == compiled.Name);
+        if (compiled is null)
+        {
+            return instead is null ? null : $"it was compiled without the reference '{instead.Name}', which the rules were read with";
+        }
+
+        if (instead is null)
+        {
+            return $"it was compiled with the reference '{compiled.Name}', which the rules were not read with";
+        }
+
+        return compiled.Identity != instead.Identity ? $"it was compiled with another version of the reference '{compiled.Name}' than the one the rules were read with"
+            : $"it was compiled with other Aliases or another EmbedInteropTypes for the reference '{compiled.Name}' than the rules were read with";
+    }
+
+    /// <summary>
+    /// A library can show its internal members to assemblies with one name and key (<c>InternalsVisibleTo</c>), and a name in a clause then means another member. The PDB does not record the key, but the
+    /// DLL has it. A project that only its release build signs is no difference as long as every library treats both the same, so each is asked with the rule the compiler itself applies.
+    /// </summary>
+    private static string? Friend(byte[] image, Compilation compilation)
+    {
+        var reference = MetadataReference.CreateFromImage(image);
+        if (CSharpCompilation.Create("Origin", references: [reference]).GetAssemblyOrModuleSymbol(reference) is not IAssemblySymbol built)
+        {
+            return null; // A module has no key, and nothing is proven about it (AssemblyInspector.Inspect).
+        }
+
+        static string Named(IAssemblySymbol assembly)
+            => $"'{assembly.Name}, PublicKeyToken={(assembly.Identity.IsStrongName ? Convert.ToHexStringLower(assembly.Identity.PublicKeyToken.AsSpan()) : "null")}'";
+        return compilation.References.Select(compilation.GetAssemblyOrModuleSymbol).OfType<IAssemblySymbol>().FirstOrDefault(l => l.GivesAccessTo(built) != l.GivesAccessTo(compilation.Assembly)) is { } library
+            ? $"its name and key are {Named(built)}, the project was read as {Named(compilation.Assembly)}, and '{library.Name}' shows its internal members to only one of them"
             : null;
     }
 
@@ -326,4 +414,7 @@ public static class PdbOrigin
         text.Append('"');
         return lines > 1 ? $"({text})" : text.ToString();
     }
+
+    /// <summary>A reference as the compiler records it: the name of its file, its aliases in one order, its kind, and what identifies its content.</summary>
+    private sealed record Library(string Name, string Aliases, byte Flags, string Identity);
 }

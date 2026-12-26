@@ -18,7 +18,7 @@ public static long Outstanding(long total, long paid)
 
 ```text
 $ dotnet build -c Release
-  Selvage: alle Regeln von Invoice sind fuer .../Invoice.dll bewiesen.
+  Invoice net11.0 succeeded (6.6s) → bin/Release/net11.0/Invoice.dll (Selvage: all rules proven)
 
 # nach einem Fehler im Code (Begrenzung auf null entfernt):
 Amounts.cs(25,9): error SEL2001: Methode Outstanding ist widerlegt. Eingabe (total = 0, paid = 1):
@@ -121,20 +121,22 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
-| Pruefung im Release-Build abgeschaltet | `SEL4020` |
+| Pruefung in einem Build mit `Optimize` oder in Release abgeschaltet | `SEL4020` |
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Release-Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
 | Projekt nimmt seinen Compiler aus dem Paket `Microsoft.Net.Compilers.Toolset` statt aus dem .NET SDK | `SEL4027`; das Paket entfernen |
+| DLL wurde mit einer anderen Fassung einer Bibliothek kompiliert, als die Regeln sie lesen, zum Beispiel weil ein Lauf von Hand eine Eigenschaft des Builds nicht wiederholt | `SEL4027` mit dem Namen der Bibliothek |
+| Lauf von Hand mit einem anderen Signaturschluessel als der Build, wenn eine Bibliothek ihre internen Member nur einem der beiden zeigt | `SEL4027`; zum Beispiel `SignAssembly=true` wiederholen |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
-| Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |
+| Veroeffentlichen oder Packen einer DLL, deren Bytes die letzte Pruefung nicht bewiesen hat, in jeder Konfiguration und auch mit `--no-build`; also auch `dotnet publish -c Debug` | `SEL4024` |
 | DLL mit Maschinencode neben dem IL (ReadyToRun), bei der Pruefung oder mit `check --delivered` | `SEL4025` |
 
 Ein fehlgeschlagener Build laesst seine DLL in `bin` und `obj` liegen. `dotnet publish --no-build` und
 `dotnet pack --no-build` liefern eine Release-DLL nur aus, wenn sie Byte fuer Byte die zuletzt bewiesene ist;
 ein neuer Beweislauf findet nicht statt. Das gilt auch, wenn ein anderes Projekt veroeffentlicht wird, das dieses
-referenziert. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt, das mit `--no-build` gebaut oder gepackt
-wird und die DLL mitbringt, und die uebrigen Frameworks
+referenziert. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt, das mit `--no-build` gebaut
+wird und die DLL mitbringt oder sie in sein eigenes Paket legt, und die uebrigen Frameworks
 eines Projekts, das auch `net11.0` baut (siehe [docs/soundness.md](docs/soundness.md)).
 
 **Strukturvergleich im lokalen SDK.** In [Reconciliation](samples/Reconciliation) beschreibt
@@ -202,14 +204,14 @@ Nachweis noch passt: gleiche DLL, gleicher Vertrag, gleiche Bibliothek und Werkz
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere
-Methode oder eine `[Verify]`-Methode, die dort fehlt, blockiert. Ohne `--contracts` gibt es keinen Quelltext, aus
-dem ein Beweis erzeugt werden kann.
+Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Regel verlangt, blockiert. Ohne
+`--contracts` gibt es keinen Quelltext, aus dem ein Beweis erzeugt werden kann.
 
 ## Wichtigste Einschraenkungen
 
 - Was ausserhalb der vier Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
-- Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
+- Geprueft werden nur optimierte Builds von `net11.0`, also keine Debug-Builds ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
   Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)), ebenso der Vergleich von Strings mit `==`, ihre `Length`, Zeichen an festen Stellen und das Zusammensetzen mit `+` und Interpolation aus beliebig vielen und mit `string.Concat` aus zwei bis vier Strings ([ADR-21](docs/adr/ADR-21-strings-by-content.md), [ADR-28](docs/adr/ADR-28-length-and-characters.md), [ADR-31](docs/adr/ADR-31-joined-texts.md), [ADR-40](docs/adr/ADR-40-built-texts.md); nicht in Version `1.1.0`). `catch`, `finally` und `using` sind erfasst ([ADR-26](docs/adr/ADR-26-protected-regions.md)), auch `lock`, wobei die Regel nichts ueber andere Threads sagt ([ADR-27](docs/adr/ADR-27-lock.md)). Structs der Assembly gehoeren als Parameter, Ergebnis und lokale Variable dazu, solange sie niemand an Ort und Stelle aendert ([ADR-23](docs/adr/ADR-23-structs.md)). `BigInteger` ist mit Summen, Produkten, Vergleichen und Umwandlungen von und nach `int` und `long` erfasst ([ADR-36](docs/adr/ADR-36-biginteger-values.md)). Ausserhalb liegen andere Structs von .NET, generische Structs, Structs in Feldern, Arrays und Listen, Interfaces, alles Weitere an Strings, Collections, Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen, Arrays jenseits von [ADR-29](docs/adr/ADR-29-new-arrays.md) (etwa neue, deren Laenge keine Konstante ist, mit drei oder mehr Konstanten in einer Initialisierung oder aus Structs oder Gleitkommazahlen),
   `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14 und denen von `BigInteger`, `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), und auch mit einer solchen, ebenso `using`, wenn ein Wert eines Bibliothekstyps ausserhalb der Kernbibliothek von .NET an die Stelle eines anderen Typs kam ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)), der Vergleich zweier Records, statische Felder ausser `static readonly` mit einer Konstante ([ADR-22](docs/adr/ADR-22-constants-in-static-fields.md)) oder einem neuen Objekt, dessen Inhalt unbekannt bleibt ([ADR-30](docs/adr/ADR-30-objects-in-static-fields.md)), Typen der Assembly, die .NET vielleicht nicht laden kann (ebenfalls ADR-30),
@@ -224,7 +226,7 @@ dem ein Beweis erzeugt werden kann.
 
 ## Selvage an sich selbst
 
-Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 134 Regeln ueber
+Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 136 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
 beweisen kann, darunter alles, was Strings zusammensetzt (das beschreibt `1.1.0` nicht), LINQ nutzt oder Roslyn aufruft.
 Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verification.md).

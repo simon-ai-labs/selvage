@@ -235,13 +235,74 @@ public sealed class CatalogModeTests
         await AssertRejectedAsync(Write(text.Replace("\"net11.0\"", "\"net10.0\"", StringComparison.Ordinal)), $"{Codes.CatalogInvalid}: The catalog describes the profile", Subject(sample));
     }
 
+    /// <summary>The refuted rule leaves the required set by hand: another profile, or a rule that is said to supersede it (issue 331). The run says so and leaves no receipt.</summary>
+    [TestMethod]
+    [DataRow(false, DisplayName = "another profile")]
+    [DataRow(true, DisplayName = "superseded")]
+    public async Task RefutedRuleThatTheCatalogTakesOutOfTheProfileIsNotReleased(bool superseded)
+    {
+        var fixture = Fixture.Create("Prices", """
+            using Selvage;
+
+            public static class Prices
+            {
+                [Verify]
+                public static int Value(int x)
+                {
+                    Spec.Ensures((int r) => r == x);
+
+                    return x;
+                }
+
+                [Verify]
+                public static int Other(int x)
+                {
+                    Spec.Ensures((int r) => r == x);
+
+                    return x == 7 ? 8 : x;
+                }
+            }
+            """);
+        var catalog = E2E.ReadJson(await DerivedAsync(fixture));
+        catalog["profiles"]!["later"] = catalog["profiles"]![E2E.Profile]!.DeepClone();
+        var whole = Write(catalog.ToJsonString());
+        var (value, other) = (catalog["rules"]!.AsArray().Single(r => (string?)r!["title"] == "Value")!, catalog["rules"]!.AsArray().Single(r => (string?)r!["title"] == "Other")!);
+        if (superseded)
+        {
+            other["supersededBy"] = (string?)value["id"];
+        }
+        else
+        {
+            other["profiles"] = new JsonArray("later");
+        }
+
+        var outDir = fixture.NewOut("taken-out");
+        var receipt = Path.Combine(E2E.ProfileDirectory(outDir), VerifyPipeline.ReceiptFile);
+        var changed = Write(catalog.ToJsonString());
+        foreach (var command in new[] { "verify", "check" })
+        {
+            var run = await Cli.RunAsync(Args(command, changed, outDir, Subject(fixture)));
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, $"{Codes.CatalogInvalid}: The method 'System.Int32 Prices::Other(System.Int32)' carries [Verify], but the catalog requires no rule {(string?)other["id"]} for it in the profile '{E2E.Profile}'.");
+            Assert.DoesNotContain("Prices::Value", run.Out);
+            Assert.IsFalse(File.Exists(receipt), command);
+        }
+
+        // The neighbour: a second profile alone changes nothing, and the run gets as far as the refutation.
+        var full = await Cli.RunAsync(Args("verify", whole, outDir, Subject(fixture)));
+        Assert.AreEqual(ExitCodes.Refuted, full.ExitCode, full.ToString());
+        AssertRule(outDir, (string)value["id"]!, ResultStatus.Proven, "SEL0000");
+        AssertRule(outDir, (string)other["id"]!, ResultStatus.Refuted, Codes.Refuted);
+        Assert.IsFalse(File.Exists(receipt));
+    }
+
     [TestMethod]
     public async Task RuleOfTheContractProjectThatTheCatalogDoesNotNameIsRejected()
     {
         // With L01 in the catalog the same project is read and the rule stays open (EachCatalogRuleGetsItsOwnVerdict).
         var legacy = await Shared.LegacyAsync();
 
-        await AssertRejectedAsync(Write(Catalog(Named("N04", Twice))), $"{Codes.CatalogInvalid}: The contract project declares the rule L01 with Verify.For, but the catalog does not name it.", Subject(legacy.Fixture));
+        await AssertRejectedAsync(Write(Catalog(Named("N04", Twice))), $"{Codes.CatalogInvalid}: The contract project declares the rule L01 with Verify.For, but the catalog does not require it in the profile '{E2E.Profile}'.", Subject(legacy.Fixture));
     }
 
     [TestMethod]

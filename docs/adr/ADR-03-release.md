@@ -33,7 +33,9 @@ evidence, for example before delivery with `--delivered`.
   proof is generated from that source as with `--project`; the contract must have the digest and the method
   that the catalog states (SEL4004, SEL4005). Compiler inputs, the methods of the DLL and
   `selvage.required.json` are compared as with `--project`. A method with `[Verify]` or a rule written
-  with `Verify.For` that the catalog does not name, or another description of the profile, is an error (SEL4019). Beside
+  with `Verify.For` that the catalog does not require in the profile of the run is an error (SEL4019), and so is another
+  description of the profile. A rule that is in the file but belongs only to other profiles, or has `supersededBy`, is not
+  required: the run would prove nothing about it and release the DLL all the same (issue 331). Beside
   `--project` neither option is accepted (SEL4022), because the projects are then the required set. Without `--contracts` no contract rule is checked.
 - The profile names a directory in which earlier results are deleted. An invalid or unknown profile is
   rejected before any file is changed (SEL4019). A run deletes only the files that Selvage writes.
@@ -44,8 +46,25 @@ evidence, for example before delivery with `--delivered`.
 - A run that proved every rule itself writes `verified.txt`: its identifier, the profile, and name and digest
   of each DLL. The build gives every verification a new identifier and demands exactly this entry for its own
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
-- Publishing and packing a Release output demand an entry with the digest of the DLL they take, whichever run
-  wrote it (SEL4024); this holds with `--no-build` too. Every Release build deletes the receipt before it compiles.
+- Publishing and packing demand an entry with the digest of the DLL they take, in every configuration, whichever run of that configuration
+  wrote it (SEL4024); this holds with `--no-build` too. Every build deletes the receipt with which its configuration could deliver before it compiles,
+  also a build that verifies nothing.
+- **The name of a configuration decides nothing.** A build of `net11.0` that optimises (`Optimize`) is verified in every configuration, `Production` as well as
+  `Release`, with all that belongs to it: the capture of the compiler inputs, the setup of Lean, SEL4020, SEL4021 and the receipt. The contract is bound with the
+  symbols of that very build, so a clause below `#if PRODUCTION` is the one the compiler saw. The profile keeps its name `net11-release`, and "Release" in the evidence
+  means optimised code, as the DLL itself states it in its `DebuggableAttribute`. A Release build with `Optimize` switched off is verified too and stops (SEL4016).
+- **A build without `Optimize` is not verified yet, and that includes Debug builds as the SDK sets them up.** It succeeds as before; in a configuration other than `Debug` it says in one line that
+  nothing was verified. Its output is neither published nor packed, and `dotnet publish` of a project that references it is refused too. Another project that puts the DLL into its own package
+  is not stopped: `dotnet pack` asks the referenced project nothing that tells this package from one that only depends on it. Because `GeneratePackageOnBuild` packs in every
+  build, such a project ends its Debug build with SEL4024 unless it limits packing to `Optimize`, in the project file and not in `Directory.Build.props`, which is read before `Optimize` is set. Whoever needs an unoptimised build on a test system copies the output
+  directory of the build. [Issue 197](https://github.com/simon-ai-labs/selvage/issues/197) will change this: a build without `Optimize` will be verified in its optimised form, and a
+  violated rule will stop it. The delivery will still demand the proven bytes.
+- **To ask what would be published is no delivery.** The SDKs for iOS, Mac Catalyst and macOS and the one for MSIX packages do it in every build (`ComputeFilesToPublish`), and a Debug build must not fail
+  for that. The project with the rules is therefore checked before a file is copied to the publish directory or bundled, however the target was called, unless the copy is a step
+  of its own `Build` as in the SDK for iOS; a publish after such a build still fails. A referenced project is only asked for its files
+  (`GetCopyToPublishDirectoryItems`) and cannot see what is done with them. In a verified configuration it checks every time. Without `Optimize` it checks if a property of the command line names a delivery, because
+  these reach every project: `_IsPublishing` and `_IsPacking`, which the SDK sets for `dotnet publish` and `dotnet pack`, `NoBuild`, and `DeployOnBuild`. The SDK for MSIX packages sets `_IsPublishing` too, for a reference with `MsixSubfolder`, so that one is refused in Debug. `msbuild -t:Publish` on the referencing project sets none and is the gap
+  that remains ([limits](../soundness.md)). To refuse every question would stop builds that deliver nothing; to look at the list of files instead would need a part of Selvage in the referencing project.
 - The build writes its evidence to `obj/selvage`, and for a platform or runtime identifier to a directory of its own below it, as in
   `obj/selvage/linux-x64` or `obj/selvage/x64/linux-x64`. The SDK builds the identifiers of a tool side by side, and in one directory such builds
   deleted the files of each other. The directory follows `IntermediateOutputPath`: only a part that is in that path is in this one too,
@@ -53,6 +72,14 @@ evidence, for example before delivery with `--delivered`.
   (`AppendRuntimeIdentifierToOutputPath=false`) therefore share the evidence, and an identifier that the SDK infers only for publishing leads
   to the receipt of the build. There is no other place where a missing receipt is looked for; what an earlier version left in `obj/selvage` for a build with an identifier is
   not read for it. `SelvageOutput` replaces the whole directory and is taken as it is.
+- A configuration other than Release has its evidence in `obj/selvage-<configuration>`, for example `obj/selvage-Production/linux-x64`, so no build takes away what another configuration
+  proved. The directory stands beside `obj/selvage` and not in it, where a platform may have the same name. With one `SelvageOutput` for all configurations there is
+  one receipt, and two configurations can compile the same bytes although only one of them is accepted: the PDB records the symbols, but not the rules of a `SelvageProject` or which set `SelvageRequired` names. The tool therefore puts the configuration in which it read
+  the rules into the identifier of the run, behind an `@` as a hash of its name (SHA-256 of the UTF-8 name with `a` to `z` in upper case; other letters stay as they are, because MSBuild and the tool do not agree on them), and a delivery takes only a receipt of its own configuration. A receipt without this mark is one of Release.
+  This holds for a run by hand as for the build, and for `accept`. `--run` accepts no `@`, so the caller cannot name another configuration than the one that was read.
+- `verify`, `accept`, `check` and `approve` read a project whose compiler inputs were not captured in the configuration Release, or in the one that `--configuration` names. The build names
+  its own, for the projects in `SelvageProject`. Captured compiler inputs state their configuration, and if it is not the one the run reads, that is an error (SEL4019): the receipt would name a configuration whose rules were not checked. `selvage.required.json` holds one contract for each rule: where an `#if` gives a configuration another one,
+  its build stops with SEL4004 unless `SelvageRequired` names a set of its own.
 - `selvage check` proves nothing, so it never writes a receipt. It replaces `result.json`, `report.md` and `report.sarif`. If it confirms
   the release, it leaves the receipt as it is, provided that the receipt says exactly what follows from the evidence just confirmed: one run,
   the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
@@ -161,6 +188,31 @@ evidence, for example before delivery with `--delivered`.
     the package 5.12.0 and the SDK 11.0.101 both say 5.12.0 and were built from different commits.
   - *The way out.* Remove the package.
   - *Rejected.* The version from `RoslynTargetsPath`: with the package the property still names the compiler of the SDK, so it does not say which one ran, and a project can set it to any other.
+- **The references of the compiler have to be those the rules are read with** (SEL4027, [issue 329](https://github.com/simon-ai-labs/selvage/issues/329)). A project can take a library from a place that depends on a property.
+  A run by hand without this property read a constant in the clause from another version of the library than the compiler had, proved a DLL the build had refuted, and its receipt let `dotnet publish --no-build` deliver it.
+  The same happened without such a property: if a DLL is handed over and its project refers to another project of the run, the build of that one can write the library again with other options, and every later run finds it like that.
+  The compiler writes every referenced assembly into the PDB
+  ([Compilation Metadata References](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/docs/design/specs/PortablePdb-Metadata.md#compilation-metadata-references-c-and-vb-compilers),
+  [`MetadataWriter`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/Core/Portable/PEWriter/MetadataWriter.PortablePdb.cs#L950-L1014)): file name, aliases,
+  a bit for `EmbedInteropTypes`, time stamp and size of the image, and the module version id. It has no path, so packages may lie anywhere. Time stamp and size are not compared; the id says more. A module that was added is missing there and
+  stands in the table of files of the DLL, with a hash. The compiler records what is left after it joined references to one assembly, so the other side of the comparison is written by the compiler as well: Selvage emits a DLL without sources
+  that has the references and options of the project, and reads its record in the same way.
+  `verify` and `accept` refuse a PDB without this record. `check` leaves the comparison out then.
+  - *What it costs.* A project reference that is compiled again can get another id, and then a correct DLL is refused. For a deterministic library with the default settings the id was the same in the same and in another directory. The same holds with
+    `Deterministic=false`, because the SDK hands over the reference assembly, which the compiler always writes deterministically. The id is another one if the library is compiled from another commit, because the SDK writes the commit into its attributes; with
+    an `AssemblyVersion` with a `*`; and with `ProduceReferenceAssembly=false`, the default for `netstandard2.0`, in another directory or, without `Deterministic`, at every compilation. Each of these was run. The build of the project itself is not affected, because it reads the files it has just compiled with.
+  - *The way out.* Repeat the properties of the build, check the DLL at its commit, or build it again.
+  - *Rejected.* To compare only the constants a clause names: a reference also decides which member a name means and how it is converted. To leave out project references: the constant can stand in such a library too.
+    To read the projects whose DLL is handed over before any other is built, or to refuse only a library that this run wrote: the next run finds the library as this one left it.
+- **No library may make a difference between the DLL and the project as it is read** (SEL4027, [issue 329](https://github.com/simon-ai-labs/selvage/issues/329)). A library can show its internal members to assemblies with one name and one key.
+  A build without `SignAssembly` refuted its DLL, because the constant in the clause was the public one of a library. A run by hand with `SignAssembly=true` read an internal constant of another library, which was nearer, proved this DLL and wrote its receipt.
+  The compiler does not write the key into the PDB, but the DLL has it. So each library is asked whether it shows its internal members to the DLL and to the project as it was read, with
+  [`GivesAccessTo`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/CSharp/Portable/Symbols/PublicModel/AssemblySymbol.cs#L63-L102), the rule of the compiler, which takes the name and the key.
+  This needs no PDB, so `check` asks it of every DLL.
+  - *What it costs.* A DLL is refused also if no clause names such a member. A project that only its release build signs is accepted, unless a library is open to this key alone.
+  - *The way out.* Repeat the properties the build signed with.
+  - *What is left.* If a tool signs the DLL after the compiler, its key is not the one the compiler had, and a run by hand with this key is accepted (assumption A12).
+  - *Rejected.* To compare the key itself: a project that only the CI signs could then not be checked elsewhere, although nothing depends on its key.
 - To read a signed project, its key file must be there, also where nothing is built (`check`). A missing one is an error
   (SEL4019) and not read as "no key", because then a clause could name another member than the compiler saw.
 - Observations on the DLL can refute, never prove. At least one admissible input must be

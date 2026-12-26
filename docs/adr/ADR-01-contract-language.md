@@ -23,7 +23,8 @@ Rattle, in which code and proof are built together.
   is an error at its line (`SEL1017`). There the marked methods are the required set, and in `1.1.0` a rule of the second form
   was bound and then dropped without a word (issue 250). It is refused and not proven, because two forms for the same rule in
   one project would need two answers to what is required. For the same reason `--project` stands neither beside `--contracts`
-  nor beside `--catalog` (`SEL4022`), and a catalog has to name every rule of the project of `--contracts` (`SEL4019`).
+  nor beside `--catalog` (`SEL4022`), and a catalog has to require every rule of the project of `--contracts` in
+  the profile of the run (`SEL4019`).
 
 **What is lost, and the replacement.** The protected catalog prevented someone from weakening
 code and rule together. With the contract in the source code, only the review of the change

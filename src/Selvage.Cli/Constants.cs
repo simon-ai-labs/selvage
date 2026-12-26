@@ -28,6 +28,7 @@ public static class Constants
         public const string Archive = "archive";
         public const string Assembly = "assembly";
         public const string Catalog = "catalog";
+        public const string Check = "check";
         public const string Compilation = "compilation";
         public const string Configuration = "configuration";
         public const string Contracts = "contracts";

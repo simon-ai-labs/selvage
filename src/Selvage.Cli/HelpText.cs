@@ -9,6 +9,8 @@ public static class HelpText
           selvage setup     [--lock <file>] [--archive <lean.zip>] [--sdk <version>]
                               Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
                               --sdk names the .NET SDK of the build; nothing is installed if the lock does not admit it.
+          selvage setup     --check [--lock <file>] [--sdk <version>]
+                              Only looks and installs nothing: exit code 0 if the pinned Lean is there, 3 if it still has to be installed.
           selvage init      --proofs <directory> [--name <Assembly>] [--lock <file>] [--library <directory>]
                               Creates the Lean package of a project and builds the Selvage library. No proof depends on the name.
           selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]
@@ -19,6 +21,8 @@ public static class HelpText
                               [--profile <name>] [--format text|msbuild]
                               [--required <selvage.required.json>] [--assembly <Name>=<path.dll>]
                               [--compilation <file>]   compiler inputs that the build target captured; the project is not built again
+                              [--configuration <name>]   how a project is read or built whose compiler inputs were not captured; otherwise Release.
+                              Only optimised code is verified, whatever the configuration is called.
                               Rules are written as [Verify] with Spec.Requires/Spec.Ensures in the methods; Selvage generates the proof.
           selvage accept    (like verify) release run: two separate fresh runs over all rules (no --rule), both must prove everything
           selvage approve   --project <project.csproj> [--lock <file>] --proofs <directory> --out <directory> --required <file>

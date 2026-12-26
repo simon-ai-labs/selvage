@@ -223,6 +223,7 @@ public sealed class PdbOriginTests
     [DataRow("another build", "there is no portable PDB of it next to it or inside it, ")]
     [DataRow("Windows format", "there is no portable PDB of it next to it or inside it, ")]
     [DataRow("no options", "its PDB does not record the options of the compiler, ")]
+    [DataRow("no references", "its PDB does not record the references of the compiler, ")]
     public void MissingPdbIsADifferenceOnlyIfOneIsRequired(string state, string expected)
     {
         var directory = NewDirectory();
@@ -252,7 +253,7 @@ public sealed class PdbOriginTests
                 break;
             default:
                 var pdb = File.ReadAllBytes(path);
-                var kind = pdb.AsSpan().IndexOf(new Guid("B5FEEC05-8CD0-4A83-96DA-466284BB4BD8").ToByteArray());
+                var kind = pdb.AsSpan().IndexOf(new Guid(state == "no options" ? "B5FEEC05-8CD0-4A83-96DA-466284BB4BD8" : "7E4D4708-096E-4C5C-AEDA-CB10BA6A740D").ToByteArray());
                 Assert.IsGreaterThan(0, kind);
                 pdb[kind]++;
                 File.WriteAllBytes(path, pdb);
@@ -633,5 +634,144 @@ public sealed class PdbOriginTests
         Assert.IsNull(PdbOrigin.VersionOf(null));
         Assert.IsNull(PdbOrigin.VersionOf(compiler + ".gone"));
         Assert.IsNull(PdbOrigin.Difference(Emit(Compilation(directory), directory), Compilation(directory), PdbOrigin.VersionOf(compiler), required: true), "Neighbouring case, the compiler that made the DLL.");
+    }
+
+    /// <summary>
+    /// Compiles a library in a directory of its own. The attributes are those of a library whose types a project can embed. A netmodule is what <c>/addmodule</c> takes.
+    /// </summary>
+    private static string Library(string name, int constant, Platform platform = Platform.AnyCpu)
+    {
+        var module = name.EndsWith(".netmodule", StringComparison.Ordinal);
+        const string embeddable = "[assembly: System.Runtime.InteropServices.Guid(\"6E0C2A2B-0C3B-4C41-9B0C-6C1A7A5E3B10\")]\n[assembly: System.Runtime.InteropServices.ImportedFromTypeLib(\"K\")]\n";
+        var file = Path.Combine(NewDirectory(), name);
+        var compiled = CSharpCompilation.Create(Path.GetFileNameWithoutExtension(name), [CSharpSyntaxTree.ParseText($"{(module ? "" : embeddable)}public static class K {{ public const int E = {constant}; }}")],
+            [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.InteropServices.dll"))],
+            new CSharpCompilationOptions(module ? OutputKind.NetModule : OutputKind.DynamicallyLinkedLibrary, platform: platform, deterministic: true)).Emit(file);
+        Assert.IsTrue(compiled.Success, string.Join("\n", compiled.Diagnostics));
+        return file;
+    }
+
+    /// <summary>Each reference is written as file=constant, with the aliases behind a colon. The alias <c>embed</c> stands for EmbedInteropTypes.</summary>
+    private static CSharpCompilation WithReferences(string directory, params string[] references)
+        => Compilation(directory).AddReferences(references.Select(r =>
+        {
+            var parts = r.Split('=', ':');
+            var file = Library(parts[0], int.Parse(parts[1], CultureInfo.InvariantCulture));
+            var kind = file.EndsWith(".netmodule", StringComparison.Ordinal) ? MetadataImageKind.Module : MetadataImageKind.Assembly;
+            var embedded = parts.Length > 2 && parts[2] == "embed";
+            return MetadataReference.CreateFromFile(file, new MetadataReferenceProperties(kind, parts.Length > 2 && !embedded ? [.. parts[2].Split(',')] : [], embedded));
+        }));
+
+    /// <summary>
+    /// A constant in a clause has the value of the library the rules were read with, and the DLL that of the one it was compiled with (issue 329). Every library is compiled
+    /// into a directory of its own, so none has the path of the other side.
+    /// </summary>
+    [TestMethod]
+    [DataRow("K.dll=1", "K.dll=1", null)]
+    [DataRow("K.dll=1:old,older", "K.dll=1:older,old", null)]
+    [DataRow("K.dll=1|K.dll=1:old", "K.dll=1:global,old", null, DisplayName = "the compiler joins two references to one library")]
+    [DataRow("K.dll=1:embed", "K.dll=1:embed", null)]
+    [DataRow("K.netmodule=1", "K.netmodule=1", null)]
+    [DataRow("K.dll=1", "K.dll=0", "it was compiled with another version of the reference 'K.dll' than the one the rules were read with")]
+    [DataRow("K.netmodule=1", "K.netmodule=0", "it was compiled with another version of the reference 'K.netmodule' than the one the rules were read with")]
+    [DataRow("K.dll=1:old|Near.dll=0", "K.dll=1|Near.dll=0:old", "it was compiled with other Aliases or another EmbedInteropTypes for the reference 'K.dll' than the rules were read with")]
+    [DataRow("K.dll=1:embed", "K.dll=1", "it was compiled with other Aliases or another EmbedInteropTypes for the reference 'K.dll' than the rules were read with")]
+    [DataRow("K.dll=1", "Near.dll=1", "it was compiled with the reference 'K.dll', which the rules were not read with")]
+    [DataRow("", "K.dll=1", "it was compiled without the reference 'K.dll', which the rules were read with")]
+    public void ReferencesAreCompared(string built, string read, string? difference)
+    {
+        var directory = NewDirectory();
+        var dll = Emit(WithReferences(directory, built.Split('|', StringSplitOptions.RemoveEmptyEntries)), directory);
+        var now = WithReferences(directory, read.Split('|'));
+
+        Assert.AreEqual(difference, PdbOrigin.Difference(dll, now, null, required: true));
+        Assert.AreEqual(difference, PdbOrigin.Difference(dll, now, null), "A check compares them too.");
+    }
+
+    /// <summary>A program has a class with its entry point, and the table of files of a DLL also has resources that lie next to it. Neither is a reference.</summary>
+    [TestMethod]
+    public void ReferencesOfAProgramWithALinkedFileAreCompared()
+    {
+        var directory = NewDirectory();
+        var program = Compilation(directory, "public static class T { public static void Main() { } }").AddReferences(MetadataReference.CreateFromFile(Library("K.dll", 1)));
+        program = program.WithOptions(program.Options.WithOutputKind(OutputKind.ConsoleApplication).WithMainTypeName("T"));
+        var dll = Path.Combine(directory, "Pdb.dll");
+        using (var image = File.Create(dll))
+        {
+            Assert.IsTrue(program.Emit(image, manifestResources: [new ResourceDescription("Text", "Text.txt", () => new MemoryStream([1]), isPublic: true)],
+                options: new EmitOptions(debugInformationFormat: DebugInformationFormat.Embedded)).Success);
+        }
+
+        Assert.IsNull(PdbOrigin.Difference(dll, program, null, required: true));
+        Assert.AreEqual("it was compiled with the reference 'K.dll', which the rules were not read with",
+            PdbOrigin.Difference(dll, program.RemoveReferences(program.References.Last()), null, required: true));
+    }
+
+    [TestMethod]
+    public void ReferencesThatCannotBeComparedAreADifference()
+    {
+        var directory = NewDirectory();
+        var compilation = WithReferences(directory, "K.dll=1");
+        var dll = Emit(compilation, directory);
+        var agnostic = compilation.AddReferences(MetadataReference.CreateFromFile(Library("K.netmodule", 1, Platform.X64), new MetadataReferenceProperties(MetadataImageKind.Module)));
+        StringAssert.StartsWith(PdbOrigin.Difference(dll, agnostic, null), "its references cannot be compared with those of the project: error CS8010: ");
+
+        // The last entry of the record: name, no alias, flags, time stamp, size and module version id. Without a zero the name has no end.
+        var path = Path.Combine(directory, "Pdb.pdb");
+        var pdb = File.ReadAllBytes(path);
+        var entry = pdb.AsSpan().IndexOf("K.dll\0\0"u8);
+        Assert.IsGreaterThan(0, entry);
+        pdb.AsSpan(entry, 32).Fill((byte)'x');
+        File.WriteAllBytes(path, pdb);
+        StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null), "its PDB cannot be read: ");
+    }
+
+    /// <summary>
+    /// The PDB does not say which key the DLL is signed with, and a library can show its internal members to one key only (issue 329). Then a clause can mean another member than the compiler saw.
+    /// Where every library treats both the same, the key is no difference: a project can be signed by its release build alone.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Pdb, PublicKey=K", "K", "", "Pdb")]
+    [DataRow("Pdb, PublicKey=K", "", "K", "Pdb")]
+    [DataRow("Pdb, PublicKey=K", "K", "L", "Pdb")]
+    [DataRow("Pdb", "", "", "Other", DisplayName = "the name of the project depends on a property")]
+    [DataRow("Pdb, PublicKey=K", "K", "K", null)]
+    [DataRow("Pdb, PublicKey=K", "", "L", null, DisplayName = "neither of the two is a friend")]
+    [DataRow("Pdb", "K", "", null, DisplayName = "both are friends, because the library names no key")]
+    [DataRow("Other, PublicKey=K", "K", "", null, DisplayName = "the friend is another project")]
+    [DataRow("", "K", "", null)]
+    public void KeyIsADifferenceIfALibraryOpensToOneOfTheTwo(string friend, string builtWith, string readWith, string? name)
+    {
+        var keys = new[] { "K", "L" }.ToDictionary(k => k, _ => NewKey());
+        string Hex(string key) => Convert.ToHexString(keys[key].AsSpan());
+        string Named(string assembly, string key)
+            => $"'{assembly}, PublicKeyToken={(key.Length == 0 ? "null" : Convert.ToHexStringLower(new AssemblyIdentity("A", publicKeyOrToken: keys[key], hasPublicKey: true).PublicKeyToken.AsSpan()))}'";
+        var attribute = friend.Length == 0 ? "" : $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{friend.Replace("=K", "=" + Hex("K"), StringComparison.Ordinal)}\")] ";
+        var directory = NewDirectory();
+        var library = Path.Combine(directory, "Friendly.dll");
+        Assert.IsTrue(CSharpCompilation.Create("Friendly", [CSharpSyntaxTree.ParseText(attribute + "internal static class K { }")], TestAssemblies.Runtime,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(library).Success);
+        CSharpCompilation Signed(string key)
+        {
+            var project = Compilation(directory).AddReferences(MetadataReference.CreateFromFile(library));
+            return key.Length == 0 ? project : project.WithOptions(project.Options.WithCryptoPublicKey(keys[key]).WithDelaySign(true));
+        }
+
+        var dll = Emit(Signed(builtWith), directory);
+        var read = Signed(readWith).WithAssemblyName(name ?? "Pdb");
+        var difference = name is null ? null : $"its name and key are {Named("Pdb", builtWith)}, the project was read as {Named(name, readWith)}, and 'Friendly' shows its internal members to only one of them";
+
+        Assert.AreEqual(difference, PdbOrigin.Difference(dll, read, null, required: true));
+        File.Delete(Path.Combine(directory, "Pdb.pdb"));
+        Assert.AreEqual(difference, PdbOrigin.Difference(dll, read, null), "The key stands in the DLL, so a check compares it without a PDB too.");
+    }
+
+    /// <summary>The public half of a new key, as an assembly has it.</summary>
+    private static ImmutableArray<byte> NewKey()
+    {
+        using var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(1024);
+        var file = Path.Combine(NewDirectory(), "key.snk");
+        File.WriteAllBytes(file, rsa.ExportCspBlob(includePrivateParameters: true));
+        return CSharpCompilation.Create("Signed", options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, cryptoKeyFile: file, strongNameProvider: new DesktopStrongNameProvider())).Assembly.Identity.PublicKey;
     }
 }

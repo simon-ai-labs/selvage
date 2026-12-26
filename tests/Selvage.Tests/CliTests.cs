@@ -907,7 +907,7 @@ public sealed class CommandLineTests
         string[] complete =
         [
             "verify", "--catalog", "c.json", "--project", "a.csproj", "--project", "b.csproj", "--format", "msbuild", "--lock", "l.json", "--profile", "p",
-            "--proofs", "proofs", "--out", "out", "--contracts", "k.csproj", "--framework", "net10.0", "--assembly", "A=a.dll", "--delivered", "A=b.dll",
+            "--proofs", "proofs", "--out", "out", "--contracts", "k.csproj", "--framework", "net10.0", "--configuration", "Production", "--assembly", "A=a.dll", "--delivered", "A=b.dll",
             "--required", "r.json", "--no-probe", "--rule", "I01", "--rule", "I02", "--timeout", "30", "--lake", "lake",
         ];
         AssertUsageError("Unknown option: --bogus", [.. complete, "--bogus", "1"]);
@@ -1062,6 +1062,7 @@ public sealed class CommandLineTests
         AssertUsageError("Unknown option: --bogus", "catalog", "--project", "a.csproj", "--bogus", "1");
         AssertUsageError("Unknown option: --bogus", "init", "--lock", "l.json", "--proofs", "p", "--name", "N", "--bogus", "1");
         AssertUsageError("Unknown option: --bogus", "setup", "--lock", "l.json", "--bogus", "1");
+        AssertUsageError("Unknown option: --archive", "setup", "--check", "--lock", "l.json", "--archive", "lean.zip");
         AssertUsageError("Unknown option: --bogus", "doctor", "--lock", "l.json", "--bogus", "1");
     }
 

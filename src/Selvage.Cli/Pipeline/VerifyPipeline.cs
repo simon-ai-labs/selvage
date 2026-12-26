@@ -41,8 +41,8 @@ public sealed record VerifyOptions
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Identifier of this run; recorded in every piece of evidence and in the head of the result.</summary>
-    public string RunId { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>The name of this run; <see cref="RunId"/> is what stands in the evidence.</summary>
+    public string RunName { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Approved required set (selvage.required.json). If one of its rules is missing in the project, SEL4003 blocks.</summary>
     public string? RequiredPath { get; init; }
@@ -57,7 +57,18 @@ public sealed record VerifyOptions
 
     /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002).</summary>
     public bool Hints { get; init; } = true;
-    public string ContractsConfiguration { get; init; } = Defaults.Configuration;
+
+    /// <summary>The configuration in which a project is read or built whose compiler inputs are not in <see cref="Compilations"/>. The DLL decides whether it is optimised (SEL4016), not this name.</summary>
+    public string Configuration { get; init; } = Defaults.Configuration;
+
+    /// <summary>
+    /// Identifier of this run; recorded in every piece of evidence and in the receipt. It says in which configuration the rules were read, for all but
+    /// Release as a hash: the same bytes can be accepted in one and refused in another, and the build delivers with a receipt of its own alone
+    /// (_SelvageReceiptPath in Selvage.Build.targets makes the same hash, also with only the letters a to z in upper case: the tables of MSBuild and of this
+    /// tool differ for others). No name given with <c>--run</c> contains the character before it.
+    /// </summary>
+    public string RunId => string.Equals(Configuration, Defaults.Configuration, StringComparison.OrdinalIgnoreCase) ? RunName : RunName + "@" + Hashing.Sha256Hex(string.Concat(Configuration.Select(c => char.IsAsciiLetterLower(c) ? char.ToUpperInvariant(c) : c)));
+
     public TextWriter Out { get; init; } = Console.Out;
 }
 
@@ -196,7 +207,7 @@ public static class VerifyPipeline
         var runs = Enumerable.Range(1, 2).Select(i => o with
         {
             OutDir = Path.Combine(o.OutDir, "run-" + i),
-            RunId = o.RunId + "-" + i,
+            RunName = o.RunName + "-" + i,
             Reuse = false,
             SecondKernel = true,
             Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
@@ -267,7 +278,7 @@ public static class VerifyPipeline
             schema = "selvage.acceptance/1",
             accepted,
             profile = o.Profile,
-            runs = documents.Select((d, i) => new { run = o.RunId + "-" + (i + 1), exitCode = d?.ExitCode, released = d?.Released, proven = d?.Results.Count(r => r.Status == ResultStatus.Proven), rules = d?.Results.Count }),
+            runs = documents.Select((d, i) => new { run = runs[i].RunId, exitCode = d?.ExitCode, released = d?.Released, proven = d?.Results.Count(r => r.Status == ResultStatus.Proven), rules = d?.Results.Count }),
             differences,
         };
         await File.WriteAllTextAsync(Path.Combine(o.OutDir, "acceptance.json"), System.Text.Json.JsonSerializer.Serialize(summary, EvidenceJson.Options) + "\n", ct).ConfigureAwait(false);
@@ -373,7 +384,7 @@ public static class VerifyPipeline
         if (o.Projects.Count > 0)
         {
             // Required set from the source code: every method with [Verify] is a required rule.
-            code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, access, ct).ConfigureAwait(false);
+            code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, o.Configuration, access, ct).ConfigureAwait(false);
             errors.AddRange(code.Errors);
             catalog = code.Catalog;
             foreach (var note in code.Notes)
@@ -402,7 +413,7 @@ public static class VerifyPipeline
             if (o.ContractsProject is not null)
             {
                 // The catalog names the rules; their source code comes from the contract project.
-                code = await CodeCatalog.ForCatalogAsync(catalog, Path.GetFullPath(o.ContractsProject), o.ContractsConfiguration, o.ContractsFramework, o.Profile, access, ct).ConfigureAwait(false);
+                code = await CodeCatalog.ForCatalogAsync(catalog, Path.GetFullPath(o.ContractsProject), o.Configuration, o.ContractsFramework, o.Profile, access, ct).ConfigureAwait(false);
                 errors.AddRange(code.Errors);
             }
         }
@@ -1466,7 +1477,8 @@ public static class VerifyPipeline
         foreach (var name in inputs.Sources.Values.Select(s => s.Assembly).Distinct(StringComparer.Ordinal).Where(n => digests.TryGetValue(n, out var digest) && inputs.Compared.GetValueOrDefault(n) != digest))
         {
             problems.Add($"{Codes.SubjectMismatch}: The DLL '{delivered[name].Path}' is not the one that was compared with the sources of its project; it was written again after that, or was not there yet. "
-                + "The build of another project of the run does so if it compiles this project with other options. Verify each project in a run of its own, or build first and hand the DLLs over with --assembly.");
+                + "The build of another project of the run does so if it compiles this project with other options, for example because of a condition on TargetFramework, which not every build names. "
+                + "Give the project the same options in every build. If another process writes the file, let it end first.");
         }
 
         // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.

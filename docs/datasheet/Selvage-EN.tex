@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 41}
+\docdate{26\,Dec\,2026, revision 44}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -101,7 +101,7 @@ public static long Outstanding(long total, long paid)
 
 \begin{codeblockt}{text}{Build output}
 $ dotnet build -c Release
-  Selvage: all rules of Invoice are proven for .../Invoice.dll.
+  Invoice net11.0 succeeded (6.6s) -> bin/Release/net11.0/Invoice.dll (Selvage: all rules proven)
 
 # after a defect in the code (the clamp to zero removed):
 Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
@@ -179,7 +179,7 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 \begin{labstable}{P{38mm}P{48mm}L}
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
   Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched by the first Release build and compared with the pinned SHA-256.\\
-  .NET SDK      & 11.0.1xx, from 11.0.100 on & Precondition, installed by the user. Another feature band is refused before Lean is fetched (\code{SEL4009}). Only \code{net11.0} in Release is verified.\\
+  .NET SDK      & 11.0.1xx, from 11.0.100 on & Precondition, installed by the user. Another feature band is refused before Lean is fetched (\code{SEL4009}). Only optimised builds of \code{net11.0} are verified.\\
   Platform      & Windows (native) or Linux x64 (container) & See the setups below.\\
 \end{labstable}
 
@@ -230,7 +230,7 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 \code{SEL4001}.
 
 \begin{labsnote}[First run]
-The first Release build on a machine also fetches Lean. It compiles the Lean library as well; measured on
+The first Release build on a machine also fetches Lean; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first Release build compiles the Lean library as well; measured on
 one machine, this took about 15 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
 \end{labsnote}
 
@@ -263,11 +263,11 @@ dotnet build -c Release
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
 \code{obj/selvage/net11-release/}, with a runtime identifier or a platform one directory deeper for each
 (\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 6, \code{report.md} and the
-evidence per rule. Debug builds do not verify. As long as no required rules are recorded with
-\code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A Release build with the verification switched off
+evidence per rule. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, Debug included, verifies nothing. As long as no required rules are recorded with
+\code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A verified build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default. A project whose DLL a tool such as Fody rewrites after the compiler is refused in the same way.
-\code{dotnet publish} and \code{dotnet pack} with \code{--no-build} deliver only a DLL that the last verification
-proved (\code{SEL4024}), also when the published project only references the one with the rules.
+\code{dotnet publish} and \code{dotnet pack} deliver only a DLL that the last verification
+proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} is therefore refused, also when the published project only references the one with the rules. A package that another project makes and puts the DLL into is not checked.
 
 Every Release build proves every rule again. With the property \code{SelvageReuseProofs} set to
 \code{true} it keeps the proof of every rule whose method, with everything it calls, contract, library and tools
@@ -495,12 +495,12 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4017} & The evidence was altered.\\
   \code{SEL4018} & The result for a required rule is missing.\\
   \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable.\\
-  \code{SEL4020} & The verification of a Release build was switched off by a property.\\
-  \code{SEL4021} & The Release build builds no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
+  \code{SEL4020} & The verification of a build with \code{Optimize}, or of a Release build, was switched off by a property.\\
+  \code{SEL4021} & The build that has to be verified builds no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
-  \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
-  \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options or another compiler than the project as it was read. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one.\\
+  \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL. This holds in every configuration, so also for Debug.\\
+  \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one.\\
   \code{SEL4029} & The proof library in the project is not the one that came with the tool.\\
 \end{labstable}
 
@@ -806,7 +806,7 @@ public static long ApplyDiscount(long amount, long discount)
 
 \begin{itemize}
   \item Whatever lies outside the four strategies stays open and blocks the build.
-  \item Only \code{net11.0} in Release is verified.
+  \item Only optimised builds of \code{net11.0} are verified, so no Debug build.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
   \item Loops over more than a small range, other than the comparison of two arrays or lists, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
