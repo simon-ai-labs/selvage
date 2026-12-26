@@ -105,6 +105,26 @@ public sealed class EveryBuildTests
         }
     }
 
+    /// <summary>The first build after 'dotnet add package' has no rule yet. Its errors say what to do and name no report, because there is none; those of a refuted rule name one that is there.</summary>
+    [TestMethod]
+    public async Task OnlyAReportThatExistsIsNamed()
+    {
+        foreach (var (source, code, summary) in new[] { ("public static class Delivery { }", "SEL4019", "SEL4000"), (Wrong, "SEL2001", "SEL2000") })
+        {
+            var fixture = Create(source);
+
+            var build = await BuildTests.BuildAsync(fixture);
+
+            Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+            StringAssert.Contains(build.StandardOutput, $"error {code}: ");
+            var line = build.StandardOutput.Split('\n').First(l => l.Contains($"error {summary}: ", StringComparison.Ordinal));
+            var report = Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "report.md");
+            Assert.AreEqual(File.Exists(report), code == "SEL2001");
+            StringAssert.Contains(line, File.Exists(report) ? "Report: " + report : "The error before this one names the reason.");
+            Assert.AreEqual(File.Exists(report), line.Contains("Report: ", StringComparison.Ordinal), line);
+        }
+    }
+
     /// <summary>The proof is one about the bytecode, so the same proof means that the second compilation gave the bytecode of a Release build. A Debug DLL has another one.</summary>
     [TestMethod]
     [DataRow("Programs/Deliveries.cs", "Days")]

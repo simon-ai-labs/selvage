@@ -30,9 +30,15 @@
           IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
     </Exec>
-    <Error Condition="'$(SelvageExitCode)' == '2'" Code="SEL2000" Text="Selvage: at least one rule is refuted. Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
-    <Error Condition="'$(SelvageExitCode)' == '3'" Code="SEL3000" Text="Selvage: at least one rule is not proven. Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
-    <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
+    <!-- A run that stops early, for example without any [Verify], writes no report, and the reader would look for a file that is not there. -->
+    <PropertyGroup>
+      <_SelvageReportFile>$(SelvageOutput)/$(SelvageProfile)/report.md</_SelvageReportFile>
+      <_SelvageReport>The error before this one names the reason.</_SelvageReport>
+      <_SelvageReport Condition="Exists('$(_SelvageReportFile)')">Report: $(_SelvageReportFile)</_SelvageReport>
+    </PropertyGroup>
+    <Error Condition="'$(SelvageExitCode)' == '2'" Code="SEL2000" Text="Selvage: at least one rule is refuted. $(_SelvageReport)" />
+    <Error Condition="'$(SelvageExitCode)' == '3'" Code="SEL3000" Text="Selvage: at least one rule is not proven. $(_SelvageReport)" />
+    <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). $(_SelvageReport)" />
     <!-- An exit code alone is no proof. The run writes a receipt only after it proved every rule itself; it must
          name this run, the profile and the bytes of the DLL that was handed over. An older receipt names another run. -->
     <GetFileHash Condition="'$(SelvageExitCode)' == '0'" Files="$(_SelvageVerifiedFile)" Algorithm="SHA256" HashEncoding="hex">
