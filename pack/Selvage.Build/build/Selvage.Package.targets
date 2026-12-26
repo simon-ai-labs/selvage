@@ -13,6 +13,11 @@
            Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
   </Target>
 
+  <!-- 'dotnet run app.cs' with '#:package Selvage.Build' builds a project that is only in memory. The verifier reads the project from its file. -->
+  <Target Name="_SelvageRequiresProject" BeforeTargets="BeforeBuild" Condition="'$(FileBasedProgram)' == 'true'">
+    <Error Code="SEL4019" Text="Selvage: this is an app of a single file without a project, and only the rules of a project can be verified. Make one of it with 'dotnet project convert &quot;$(EntryPointFilePath)&quot;', or take Selvage out of the file." />
+  </Target>
+
   <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
        the Git repository, or next to the project where there is none. A file that is there is never touched, so it may be
        edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. -->

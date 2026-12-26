@@ -566,6 +566,28 @@ public sealed class EveryBuildTests
         Assert.IsFalse(Directory.Exists(Path.Combine(output, "obj")));
     }
 
+    /// <summary>
+    /// Where a plain build worked before every build was verified and cannot be verified now, the message names the cause and the way out: an app of a single file ('dotnet run app.cs', which hands
+    /// over the first two properties), a project for a platform, and a directory for the evidence that cannot be created, as in a read-only project directory.
+    /// </summary>
+    [TestMethod]
+    [DataRow("SEL4019", "dotnet project convert \"app.cs\"", "-p:FileBasedProgram=true", "-p:EntryPointFilePath=app.cs")]
+    public async Task BuildThatCannotBeVerifiedSaysWhatToDo(string code, string advice, params string[] options)
+    {
+        var fixture = Create(Right);
+
+        var build = await BuildTests.BuildAsync(fixture, options);
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        var error = build.StandardOutput.Split('\n').First(l => l.Contains($"error {code}: ", StringComparison.Ordinal));
+        StringAssert.Contains(error, advice);
+        Assert.DoesNotContain("MSB4018", build.StandardOutput);
+        Assert.DoesNotContain("are proven", build.StandardOutput);
+
+        var neighbour = await BuildTests.BuildAsync(fixture);
+        Assert.AreEqual(0, neighbour.ExitCode, neighbour.StandardOutput);
+    }
+
     /// <summary>The DLL of the project and of what it refers to lie in different directories now. The runtime that tries the inputs still finds them.</summary>
     [TestMethod]
     public async Task ReferencedProjectIsFoundWhenInputsAreTried()
