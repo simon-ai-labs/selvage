@@ -1592,10 +1592,12 @@ public sealed class ToolchainPrepareTests
         });
 
     [TestMethod]
-    public void HostFromTheProcessIsUsedWithoutHostVariable()
+    [DataRow(null, DisplayName = "missing")]
+    [DataRow("", DisplayName = "empty")]
+    public void HostFromTheProcessIsUsedWithoutHostVariable(string? value)
         => WithHome(home =>
         {
-            Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", null);
+            Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", value);
             Environment.SetEnvironmentVariable("PATH", Path.Combine(home, "other"));
             Toolchain.Prepare();
             var process = Environment.ProcessPath!;

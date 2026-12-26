@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 36}
+\docdate{26\,Dec\,2026, revision 37}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -489,7 +489,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4003} & A required rule from \code{selvage.required.json} is no longer marked in the project.\\
   \code{SEL4004} & The contract differs from the bound hash or from the approved contract. In the second case the message says whether it is weaker (with an input), at least as strong or equivalent (proven), or not decided.\\
   \code{SEL4008} & The proof uses an axiom that is not allowed.\\
-  \code{SEL4009} & The tool state differs from \code{toolchain.lock.json}: another Lean, a Lean archive with another SHA-256, or a .NET SDK the lock does not admit. A build, \code{verify} and \code{accept} report the SDK once, before Lean is fetched or started.\\
+  \code{SEL4009} & The tool state differs from \code{toolchain.lock.json}: another Lean, a Lean archive with another SHA-256, or a .NET SDK the lock does not admit. A build, \code{verify} and \code{accept} report the SDK once, before Lean is fetched or started; \code{init} reports another Lean before it compiles the library.\\
   \code{SEL4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
   \code{SEL4012} & A different theorem was checked than the one required.\\
   \code{SEL4017} & The evidence was altered.\\

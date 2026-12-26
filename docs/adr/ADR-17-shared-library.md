@@ -12,7 +12,8 @@ times. The packages themselves cannot be shared, because projects that MSBuild b
 1. **`selvage init` compiles the library once** in `~/.selvage/library/<digest>` (`SELVAGE_HOME` moves it) and copies the result into the package of
    each project. The digest covers the pinned Lean, the platform, and name and content of every source file of the library.
 2. **It is compiled in a directory of its own**, from the sources in the package of Selvage. What a project has compiled never gets there, so an
-   altered file in one project cannot reach another one.
+   altered file in one project cannot reach another one. Before that `init` asks Lean for its version and stops with `SEL4009` if it is not the pinned one, whether the
+   Lake comes from `SELVAGE_LAKE` or from the search path: the digest names the pinned version, so what another one compiled must not lie there.
 3. **Every file is compared before it is copied**, by SHA-256 with the list written after the build. If one does not match, the build says so
    and compiles the library again.
 4. **Lake has the last word.** After the copy `lake build` runs in the project as before: it compares the sources there with the traces and compiles

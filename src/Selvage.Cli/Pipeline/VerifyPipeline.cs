@@ -37,7 +37,7 @@ public sealed record VerifyOptions
     /// <summary>DLLs to be delivered. Empty: the same paths as <see cref="Assemblies"/>, read again at decision time.</summary>
     public Dictionary<string, string> Delivered { get; init; } = new(StringComparer.Ordinal);
     /// <summary>The Lake executable that runs Lean in the proof package.</summary>
-    public string Lake { get; init; } = Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) ?? Tools.Lake;
+    public string Lake { get; init; } = Toolchain.Lake;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
 

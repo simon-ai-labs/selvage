@@ -1978,6 +1978,17 @@ public sealed class VerifyTests
         Assert.IsTrue(result.Results.All(r => r.Code == Codes.EmptyDomain && r.Status == ResultStatus.Error), run.Out);
     }
 
+    /// <summary>Many build servers hand over a variable that is not defined as an empty one.</summary>
+    [TestMethod]
+    public async Task EmptyVariableForLakeCountsAsNotSet()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+
+        var run = await Cli.RunAsync(new Dictionary<string, string?> { ["SELVAGE_LAKE"] = "" }, fixture.Args("verify", fixture.NewOut("a")));
+
+        Assert.AreEqual(ExitCodes.Fulfilled, run.ExitCode, run.ToString());
+    }
+
     [TestMethod]
     public async Task MissingProverIsReportedAsMissingComponent()
     {

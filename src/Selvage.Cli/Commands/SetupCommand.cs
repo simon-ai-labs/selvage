@@ -32,7 +32,7 @@ public static class SetupCommand
             return Fail(Codes.ToolchainMismatch, refused);
         }
 
-        if (Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) is { Length: > 0 } || Toolchain.FindLean(toolLock.LeanToolchain) is not null)
+        if (Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null)
         {
             return 0;
         }
