@@ -4,6 +4,8 @@ namespace Selvage.Frontend.Tests;
 [TestClass]
 public sealed class BinderTests
 {
+    private const string For = "Verify.For<long, long, long>(Calc.Diff)";
+
     private static BindingResult Bind(string rule, string usings = "")
     {
         var compilation = TestCompilation.Create(TestCompilation.Wrap(rule, usings));
@@ -41,6 +43,64 @@ public sealed class BinderTests
         Assert.AreEqual("System.Int64 Shop.Calc::Diff(System.Int64,System.Int64)", rule.Target.Signature);
         Assert.AreEqual("Shop", rule.Target.Assembly);
         Assert.IsTrue(rule.Ensures.Children[1].Checked, "checked must be preserved.");
+    }
+
+    /// <summary>
+    /// The binder looks at the written name before it asks the compiler. Every way to write the call has to pass that look,
+    /// because a rule that does not is gone without a diagnostic.
+    /// </summary>
+    [TestMethod]
+    [DataRow("(" + For + ").Rule(\"R01\")", "")]
+    [DataRow(For + "!.Rule(\"R01\")", "")]
+    [DataRow("checked(" + For + ").Rule(\"R01\")", "")]
+    [DataRow(For + ".@Rule(\"R01\")", "")]
+    [DataRow(For + ".\\u0052ule(\"R01\")", "")]
+    [DataRow(For + ".Ru\\u200Dle(\"R01\")", "")]
+    [DataRow(For + ".Ru\u200Dle(\"R01\")", "")]
+    [DataRow(For + " . /* the rule */ Rule /* its name */ (id: \"R01\")", "")]
+    [DataRow("(" + For + ".Rule)(\"R01\")", "")]
+    [DataRow("((" + For + "!.Rule))(\"R01\")", "")]
+    [DataRow("checked(" + For + ".Rule)(\"R01\")", "")]
+    [DataRow("(" + For + ".Rule(\"R01\"))", "")]
+    [DataRow("V.For<long, long, long>(Calc.Diff).Rule(\"R01\")", "using V = Selvage.Contracts.Verify;")]
+    [DataRow("For<long, long, long>(Calc.Diff).Rule(\"R01\")", "using static Selvage.Contracts.Verify;")]
+    [DataRow("global::Selvage.Contracts.Verify.For<long, long, long>(Calc.Diff).Rule(\"R01\")", "")]
+    public void BindsEveryWayToWriteTheRuleCall(string call, string usings)
+    {
+        const string ensures = ".Ensures((a, b, r) => r == checked(a - b))";
+        var plain = Single(Bind(For + ".Rule(\"R01\")" + ensures));
+        Assert.AreEqual(IrJsonWriter.WriteRule(plain), IrJsonWriter.WriteRule(Single(Bind(call + ensures, usings))));
+    }
+
+    /// <summary>The neighbouring cases: the name or the delegate alone does not make a rule.</summary>
+    [TestMethod]
+    [DataRow("Rule(\"R01\")")]
+    [DataRow("Rule<int>(\"R01\")")]
+    [DataRow("Named.Rule(\"R01\")")]
+    [DataRow("Make()(\"R01\")")]
+    [DataRow("All[0](\"R01\")")]
+    [DataRow("Named(\"R01\")")]
+    [DataRow("Named?.Invoke(\"R01\")")]
+    public void OwnMethodNamedRuleAndDelegateMadeFromRuleAreNoRule(string call)
+    {
+        var compilation = TestCompilation.Create($$"""
+            using Selvage.Contracts;
+            using Shop;
+            public static class Rules
+            {
+                private static readonly System.Func<string, RuleBuilder<long, long, long>> Named = {{For}}.Rule;
+                private static readonly System.Func<string, RuleBuilder<long, long, long>>[] All = { Named };
+                private static System.Func<string, RuleBuilder<long, long, long>> Make() => Named;
+                private static string Rule(string id) => id;
+                private static string Rule<T>(string id) => id;
+                private static string Rule(this System.Delegate named, string id) => id;
+                public static object? Value() => {{call}};
+            }
+            """);
+        Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var result = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(result.Rules);
+        Assert.IsEmpty(result.Diagnostics);
     }
 
     [TestMethod]

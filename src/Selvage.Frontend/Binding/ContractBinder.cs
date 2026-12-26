@@ -80,7 +80,7 @@ namespace Selvage.Frontend.Binding
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var model = compilation.GetSemanticModel(tree);
-                foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
+                foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>().Where(MayBeRuleCall))
                 {
                     if (model.GetOperation(node, cancellationToken) is IInvocationOperation invocation && IsRuleCall(invocation)
                         && !(tree == lowering.Tree && broken.Contains(lowering.RuleAt(node.GetLocation()))))
@@ -136,6 +136,19 @@ namespace Selvage.Frontend.Binding
                where name.Identifier.ValueText == "For" && compilation.GetSemanticModel(tree).GetSymbolInfo(name, cancellationToken).Symbol is IMethodSymbol method
                    && IsContractsType(method.ContainingType, "Verify")
                select Diagnostic.Create(SelDiagnostics.MisplacedChain, (name.Parent as MemberAccessExpressionSyntax ?? (SyntaxNode)name).GetLocation());
+
+        /// <summary>
+        /// Whether the call can be one of a method named <c>Rule</c>. The name is only a cheap filter before the semantic model
+        /// is asked; the symbol decides. A call without a readable name is let through, because a rule dropped here would be
+        /// gone without a diagnostic.
+        /// </summary>
+        private static bool MayBeRuleCall(InvocationExpressionSyntax call) => call.Expression switch
+        {
+            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText == "Rule",
+            MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText == "Rule",
+            SimpleNameSyntax name => name.Identifier.ValueText == "Rule",
+            _ => true,
+        };
 
         /// <summary>True for <c>MethodTarget&lt;...&gt;.Rule(string)</c> from Selvage.Contracts.</summary>
         public static bool IsRuleCall(IInvocationOperation invocation)

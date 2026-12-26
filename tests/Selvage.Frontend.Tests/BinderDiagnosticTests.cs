@@ -135,6 +135,37 @@ public sealed class BinderDiagnosticTests
         StringAssert.Contains(diagnostic.GetMessage(), "R30");
     }
 
+    /// <summary>Shapes in which the called name stands elsewhere than in <c>target.Rule</c>. The call is no rule, and it must be said.</summary>
+    [TestMethod]
+    [DataRow(Diff + "?.Rule(\"R30\").Ensures((a, b, r) => r == a - b)", ".Rule(\"R30\")")]
+    [DataRow(Diff + "?.@Rule(\"R30\").Ensures((a, b, r) => r == a - b)", ".@Rule(\"R30\")")]
+    [DataRow("(" + Diff + "?.Rule(\"R30\"))?.Ensures((a, b, r) => r == a - b)", ".Rule(\"R30\")")]
+    [DataRow("new[] { " + Diff + " }?[0].Rule(\"R30\").Ensures((a, b, r) => r == a - b)", "[0].Rule(\"R30\")")]
+    [DataRow("new[] { " + Diff + " }?[0]?.Rule(\"R30\").Ensures((a, b, r) => r == a - b)", ".Rule(\"R30\")")]
+    [DataRow("new[] { " + Diff + " }?[0]!.Rule(\"R30\").Ensures((a, b, r) => r == a - b)", "[0]!.Rule(\"R30\")")]
+    [DataRow("(true ? " + Diff + " : null!).Rule(\"R30\").Ensures((a, b, r) => r == a - b)", "(true ? " + Diff + " : null!).Rule(\"R30\")")]
+    [DataRow("((MethodTarget<long, long, long>)(object)" + Diff + ").Rule(\"R30\").Ensures((a, b, r) => r == a - b)", "((MethodTarget<long, long, long>)(object)" + Diff + ").Rule(\"R30\")")]
+    public void RuleThatDoesNotDirectlyFollowIsReportedInEveryShape(string rule, string at)
+    {
+        var result = Bind(rule + "!");
+        Assert.IsEmpty(result.Rules);
+        var diagnostic = result.Diagnostics.Single();
+        Assert.AreEqual("SEL1005", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, at);
+        StringAssert.Contains(diagnostic.GetMessage(), "Rule must directly follow Verify.For(...)");
+    }
+
+    /// <summary>The compiler refuses the '!' behind the method. What it calls is known all the same, so the rule is still read.</summary>
+    [TestMethod]
+    public void RuleBehindAMisplacedSuppressionIsStillRead()
+    {
+        var source = TestCompilation.Wrap(Diff + ".Rule!(\"R30\")");
+        Assert.AreEqual("CS8598", TestCompilation.Create(source, product: Product).GetDiagnostics().Single(d => d.Severity == DiagnosticSeverity.Error).Id);
+        var diagnostic = BindSource(source, valid: false).Diagnostics.Single();
+        Assert.AreEqual("SEL1005", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, Diff + ".Rule!(\"R30\")");
+    }
+
     [TestMethod]
     public void PredicateMustBeALambdaWrittenAtTheClause()
     {
