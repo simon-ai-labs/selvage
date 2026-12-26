@@ -167,6 +167,38 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>The image with another number in a row of a table, also as no compiler writes it. The new one is made from the old one.</summary>
+    public static byte[] WithRow(byte[] image, TableIndex table, int row, int offset, Func<int, int> number, int size = 2)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var at = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(table) + (row - 1) * md.GetTableRowSize(table) + offset;
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes(number(size == 2 ? BitConverter.ToUInt16(image, at) : BitConverter.ToInt32(image, at))).AsSpan(0, size).CopyTo(changed.AsSpan(at));
+        return changed;
+    }
+
+    /// <summary>The number of two bytes in a row of a table.</summary>
+    public static int ReadRow(byte[] image, TableIndex table, int row, int offset)
+    {
+        var read = 0;
+        WithRow(image, table, row, offset, n => read = n);
+        return read;
+    }
+
+    /// <summary>The image with other bytes in a signature, not more than it has. All members with the same signature get them.</summary>
+    public static byte[] WithSignature(byte[] image, Func<MetadataReader, BlobHandle> signature, params byte[] bytes)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var at = pe.PEHeaders.MetadataStartOffset + md.GetHeapMetadataOffset(HeapIndex.Blob) + md.GetHeapOffset(signature(md));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(bytes.Length, image[at]);
+        var changed = (byte[])image.Clone();
+        changed[at] = (byte)bytes.Length;
+        bytes.CopyTo(changed, at + 1);
+        return changed;
+    }
+
     /// <summary>The image with one flag of a field (ECMA-335 II.22.15) turned round, also as no compiler writes it.</summary>
     public static byte[] WithFieldFlag(byte[] image, int fieldToken, FieldAttributes turned)
     {

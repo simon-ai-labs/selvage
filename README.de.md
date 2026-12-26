@@ -21,8 +21,8 @@ $ dotnet build -c Release
   Invoice net11.0 succeeded (6.6s) → bin/Release/net11.0/Invoice.dll (Selvage: all rules proven)
 
 # nach einem Fehler im Code (Begrenzung auf null entfernt):
-Amounts.cs(25,9): error SEL2001: Methode Outstanding ist widerlegt. Eingabe (total = 0, paid = 1):
-  die DLL liefert -1. Verletzt: (long result) => result >= 0L in Amounts.cs(18,22).
+Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
+  the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
 ```
 
 Im Projekt liegt keine Lean-Datei. Selvage erzeugt den Beweis selbst und laesst ihn von Lean pruefen;
@@ -63,7 +63,7 @@ dotnet new install selvage
 `Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
 
 Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
-(rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
+(rund 1 GB: Windows 992 MB, Linux 1.018 MB; entpackt 3,8 GB unter Windows und 3,7 GB unter Linux) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
 `-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
 [nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
 Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release` (unter Windows oder Linux, x64).
@@ -72,7 +72,7 @@ Fuer KI-Assistenten bringt das Paket einen Skill mit, [`SKILL.md`](pack/skills/s
 Regel lohnt, was beweisbar ist, wie man sie schreibt und was bei einer Diagnose zu tun ist. Der erste Build, Debug oder
 Release, legt ihn unter `.claude/skills/selvage/` und `.agents/skills/selvage/` im Wurzelverzeichnis des Git-Repositorys ab,
 ohne Git neben dem Projekt; er gehoert eingecheckt. Eine vorhandene Datei bleibt unveraendert; nach einem Update des Pakets
-loescht man sie, um die neue zu bekommen. `SelvageSkill=false` laesst ihn weg. Noch in keiner veroeffentlichten Version.
+loescht man sie, um die neue zu bekommen. `SelvageSkill=false` laesst ihn weg. Die Pakete enthalten ihn ab `1.0.1`.
 
 ## Selvage als Sprache
 
@@ -92,9 +92,12 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 
 In einer Klausel erlaubt sind `+`, `-`, `*` und das Vorzeichen (mit und ohne `checked`), `/`, `%`, `&`, `|`, `^`, `~`, Vergleiche, `&&`, `||`, `!`, `?:`,
 Parameter, Ergebnis, Felder, Literale, Konstanten, Enum-Werte und Umwandlungen, die die Zahl erhalten (`int` oder `uint`
-nach `long`, `uint` nach `ulong`, kleinere Typen nach `int`), sowie zwischen Enum und Zahl. Alles andere ist `SEL1001`, zum
-Beispiel Schiebeoperationen und `char`; eine Umwandlung in einen kleineren Typ ist `SEL1006`. Teilen durch null in einer
-Klausel gilt als Verletzung.
+nach `long`, `uint` nach `ulong`, kleinere Typen nach `int`), sowie zwischen Enum und Zahl. Objekte vergleicht sie mit `null` und mit `ReferenceEquals`. Strings darf sie mit `==`, `!=`, `string.Equals` und `string.IsNullOrEmpty`
+vergleichen, nach ihrer `Length` fragen ([ADR-21](docs/adr/ADR-21-strings-by-content.md), [ADR-28](docs/adr/ADR-28-length-and-characters.md)) und mit `+`, `$"{a}: {b}"` und `string.Concat` zusammensetzen
+([ADR-31](docs/adr/ADR-31-joined-texts.md); nicht in Version `1.1.0`). Bei einem `Nullable<T>` gibt es `HasValue`, `Value`, `GetValueOrDefault` und `a ?? 5` ([ADR-20](docs/adr/ADR-20-nullable-values.md)),
+bei einem Array seine Laenge und Eintraege an festen Stellen (`r.Length`, `r[0]`, [ADR-29](docs/adr/ADR-29-new-arrays.md)), und mit `BigInteger` rechnet und vergleicht sie ohne Ueberlauf ([ADR-36](docs/adr/ADR-36-biginteger-values.md)).
+Alles andere wird abgelehnt: andere Konstrukte, etwa Schiebeoperationen, mit `SEL1001`, jeder andere Aufruf mit `SEL1002` und nicht genannte Umwandlungen mit `SEL1006`, etwa
+in einen kleineren Typ, von `byte` oder `ushort` nach `uint` oder `ulong` und von einem `char` eines Strings. Eine Klausel, die in C# eine Ausnahme wirft, etwa beim Teilen durch null, gilt als verletzt.
 
 Eine Methode mit `[Verify]` hat hoechstens fuenf Parameter (`this` zaehlt nicht mit). Eine statische Methode ueber Werte hat
 mindestens einen (ein statischer Getter hat keinen; Version `1.1.0` lehnt ihn noch ab) und ist samt ihrer Klasse mindestens `internal`; eine private wird abgelehnt (`SEL1009`).
@@ -110,11 +113,11 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Fall | Meldung |
 |---|---|
 | Code verletzt die Regel | `SEL2001` an der erreichten `return`-Zeile, mit benannten Eingaben, Istwert, verletzter Nachbedingung samt Fundstelle |
-| Unzulaessiger zweiter Versand | `SEL2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
+| Unzulaessiger zweiter Versand | `SEL2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
 | Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
 | Statisches Feld oder andere Daten im Vertrag, die weder von einem Parameter, `this` oder dem Ergebnis aus erreichbar noch Konstante sind | `SEL1004` an der Stelle im Ausdruck |
 | Nicht bewiesen, dass eine Eingabe die Vorbedingung erfuellt | `SEL1003` |
-| Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit den Klauseln, die nicht gezeigt werden konnten, je einem Pfad, auf dem sie offen sind, und der Zahl der probierten Eingaben |
+| Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Proof open: ...` mit den Klauseln, die nicht gezeigt werden konnten, je einem Pfad, auf dem sie offen sind, und der Zahl der probierten Eingaben |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | `Spec.Throws` nennt eine Ausnahme, die das Modell nicht unterscheidet | `SEL1016` am Typ |
 | Regel als `Verify.For(...)` statt in der Methode geschrieben, sie wuerde nicht geprueft | `SEL1017` an `Verify.For` |
@@ -127,7 +130,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Projekt nimmt seinen Compiler aus dem Paket `Microsoft.Net.Compilers.Toolset` statt aus dem .NET SDK | `SEL4027`; das Paket entfernen |
 | DLL wurde mit einer anderen Fassung einer Bibliothek kompiliert, als die Regeln sie lesen, zum Beispiel weil ein Lauf von Hand eine Eigenschaft des Builds nicht wiederholt | `SEL4027` mit dem Namen der Bibliothek |
 | Lauf von Hand mit einem anderen Signaturschluessel als der Build, wenn eine Bibliothek ihre internen Member nur einem der beiden zeigt | `SEL4027`; zum Beispiel `SignAssembly=true` wiederholen |
-| Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
+| Unbrauchbares Argument oder unbrauchbare Eigenschaft, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen oder die freigegebenen Regeln nicht verglichen | `SEL4023` |
 | Veroeffentlichen oder Packen einer DLL, deren Bytes die letzte Pruefung nicht bewiesen hat, auch die eines Projekts in `SelvageProject`, in jeder Konfiguration und auch mit `--no-build`; also auch `dotnet publish -c Debug` | `SEL4024` |
 | DLL mit Maschinencode neben dem IL (ReadyToRun), bei der Pruefung oder mit `check --delivered` | `SEL4025` |
@@ -159,7 +162,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (57 Methoden mit lokalen Variablen, `switch`, Objekten, zusammengesetzten Strings, `Spec.Old`, Aufrufen, `new` und Lambdas),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Enums](samples/Enums) (sechs Methoden), [samples/Programs](samples/Programs) (57 Methoden mit lokalen Variablen, `switch`, Objekten, zusammengesetzten Strings, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),
@@ -171,10 +174,12 @@ Native, Examples, Objects, Enums, Payments, Programs und Reconciliation auf dies
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
-Ausserhalb der Automatik (der Build meldet `SEL3001`): Division, Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
-Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder`)
-und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ein Produkt zweier Variablen wird nur
-bewiesen, wenn die Regel nichts darueber braucht, ausser dass es dasselbe Produkt wie im Code ist.
+Ausserhalb der Automatik (der Build meldet `SEL3001`): Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
+Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder` und Schleifen der markierten Methode mit
+`Spec.Invariant` und `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md))
+und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ueber ein Produkt zweier Variablen, einen Quotienten und `&`
+nutzt der Beweis eine feste Menge bewiesener Tatsachen, etwa Grenzen, die aus den Grenzen der Operanden folgen. Was mehr braucht, bleibt offen, ebenso ein Pfad,
+dessen Produkte in einem Schritt auf mehr als 25000 neue lineare Bedingungen fuehren.
 
 Die Suche nach Gegenbeispielen laeuft auch fuer solche Methoden: ein gefundener Verstoss wird als `SEL2001`
 gemeldet, sonst bleibt die Regel bei `SEL3001`. Scheitert die Suche selbst oder endet sie nicht innerhalb von
@@ -198,9 +203,9 @@ Schema 4 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
 Code geaenderte Regel faellt sonst nicht auf.
 
-Jeder Release-Build beweist alles neu. Mit `-p:SelvageReuseProofs=true` behaelt er den Beweis eines frueheren Builds, dessen
-Nachweis noch passt: gleiche DLL, gleicher Vertrag, gleiche Bibliothek und Werkzeuge
-([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md)). `accept` beweist immer neu.
+Jeder Release-Build beweist alles neu. Mit `-p:SelvageReuseProofs=true` behaelt er den Beweis eines frueheren Builds, wenn
+die Methode samt allem, was sie aufruft, der Vertrag, die Bibliothek und die Werkzeuge gleich geblieben sind
+([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md), [ADR-19](docs/adr/ADR-19-reuse-per-method.md)). Der Rest der DLL darf sich geaendert haben. `accept` beweist immer neu.
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere
@@ -213,8 +218,8 @@ Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Reg
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft werden nur optimierte Builds von `net11.0`, also keine Debug-Builds ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
-  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)), ebenso der Vergleich von Strings mit `==`, ihre `Length`, Zeichen an festen Stellen und das Zusammensetzen mit `+` und Interpolation aus beliebig vielen und mit `string.Concat` aus zwei bis vier Strings ([ADR-21](docs/adr/ADR-21-strings-by-content.md), [ADR-28](docs/adr/ADR-28-length-and-characters.md), [ADR-31](docs/adr/ADR-31-joined-texts.md), [ADR-40](docs/adr/ADR-40-built-texts.md); nicht in Version `1.1.0`). `catch`, `finally` und `using` sind erfasst ([ADR-26](docs/adr/ADR-26-protected-regions.md)), auch `lock`, wobei die Regel nichts ueber andere Threads sagt ([ADR-27](docs/adr/ADR-27-lock.md)). Structs der Assembly gehoeren als Parameter, Ergebnis und lokale Variable dazu, solange sie niemand an Ort und Stelle aendert ([ADR-23](docs/adr/ADR-23-structs.md)). `BigInteger` ist mit Summen, Produkten, Vergleichen und Umwandlungen von und nach `int` und `long` erfasst ([ADR-36](docs/adr/ADR-36-biginteger-values.md)). Ausserhalb liegen andere Structs von .NET, generische Structs, Structs in Feldern, Arrays und Listen, Interfaces, alles Weitere an Strings, Collections, Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen, Arrays jenseits von [ADR-29](docs/adr/ADR-29-new-arrays.md) (etwa neue, deren Laenge keine Konstante ist, mit drei oder mehr Konstanten in einer Initialisierung oder aus Structs oder Gleitkommazahlen),
-  `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14 und denen von `BigInteger`, `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), und auch mit einer solchen, ebenso `using`, wenn ein Wert eines Bibliothekstyps ausserhalb der Kernbibliothek von .NET an die Stelle eines anderen Typs kam ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)), der Vergleich zweier Records, statische Felder ausser `static readonly` mit einer Konstante ([ADR-22](docs/adr/ADR-22-constants-in-static-fields.md)) oder einem neuen Objekt, dessen Inhalt unbekannt bleibt ([ADR-30](docs/adr/ADR-30-objects-in-static-fields.md)), Typen der Assembly, die .NET vielleicht nicht laden kann (ebenfalls ADR-30),
+  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)), ebenso der Vergleich von Strings mit `==`, ihre `Length`, Zeichen an festen Stellen und das Zusammensetzen mit `+` und Interpolation aus beliebig vielen und mit `string.Concat` aus zwei bis vier Strings ([ADR-21](docs/adr/ADR-21-strings-by-content.md), [ADR-28](docs/adr/ADR-28-length-and-characters.md), [ADR-31](docs/adr/ADR-31-joined-texts.md), [ADR-40](docs/adr/ADR-40-built-texts.md); nicht in Version `1.1.0`). `catch`, `finally` und `using` sind erfasst ([ADR-26](docs/adr/ADR-26-protected-regions.md)), auch `lock`, wobei die Regel nichts ueber andere Threads sagt ([ADR-27](docs/adr/ADR-27-lock.md)). Structs der Assembly gehoeren als Parameter, Ergebnis und lokale Variable dazu, solange sie niemand an Ort und Stelle aendert ([ADR-23](docs/adr/ADR-23-structs.md)). `BigInteger` ist mit Summen, Produkten, Vergleichen und Umwandlungen von und nach `int` und `long` erfasst ([ADR-36](docs/adr/ADR-36-biginteger-values.md)). Ausserhalb liegen andere Structs von .NET, generische Structs, Structs in Feldern, Arrays und Listen, solche mit explizitem oder erweitertem Layout, Interfaces, alles Weitere an Strings, Collections, Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen, Arrays jenseits von [ADR-29](docs/adr/ADR-29-new-arrays.md) (etwa neue, deren Laenge keine Konstante ist, mit drei oder mehr Konstanten in einer Initialisierung oder aus Structs oder Gleitkommazahlen),
+  `Func`-Parameter, Aufrufe in .NET ausser den Methoden aus [ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md) und [ADR-13](docs/adr/ADR-13-finite-traversal.md) und den Membern von `BigInteger` aus [ADR-36](docs/adr/ADR-36-biginteger-values.md), `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), und auch mit einer solchen, ebenso `using`, wenn ein Wert eines Bibliothekstyps ausserhalb der Kernbibliothek von .NET an die Stelle eines anderen Typs kam ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)), der Vergleich zweier Records, statische Felder ausser `static readonly` mit einer Konstante ([ADR-22](docs/adr/ADR-22-constants-in-static-fields.md)) oder einem neuen Objekt, dessen Inhalt unbekannt bleibt ([ADR-30](docs/adr/ADR-30-objects-in-static-fields.md)), ein Ergebnis, das eine andere Ausnahme als die zwoelf aus [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md) ist, Typen der Assembly, die .NET vielleicht nicht laden kann (ebenfalls ADR-30), Aufrufe nativer Methoden (`DllImport`) einer Bibliothek und in eine Bibliothek, die eine mit `SuppressGCTransition` hat ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)),
   Exception-Filter (`when`), die mehr als den Typ der Exception und lokale Werte benutzen ([ADR-37](docs/adr/ADR-37-exception-filters.md)), und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
   `null` und fuer zwei Parameter, die dasselbe Objekt sind. Ein Feld, das keine Klausel nennt, darf sich aendern. Eine
@@ -226,7 +231,7 @@ Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Reg
 
 ## Selvage an sich selbst
 
-Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 136 Regeln ueber
+Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 137 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
 beweisen kann, darunter alles, was Strings zusammensetzt (das beschreibt `1.1.0` nicht), LINQ nutzt oder Roslyn aufruft.
 Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verification.md).
@@ -240,7 +245,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `src/Selvage.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
 | `src/Selvage.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
 | `src/Selvage.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
-| `src/Selvage.Cli` | `selvage setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
 | `pack/Selvage.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Selvage.Sdk" />`); die Beispiele nutzen es |
 | `src/Selvage.Cli` als Paket | `Selvage`: .NET-Tool und Projektvorlage |
@@ -248,7 +253,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `eng/release`, `eng/docker` | Bauen und Ausprobieren der Pakete; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Selvage` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
 | `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
-| `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
+| `tests/` | Komponenten- und End-to-End-Tests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).
 

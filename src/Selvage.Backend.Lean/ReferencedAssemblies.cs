@@ -182,7 +182,9 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
     /// throws for a reference assembly, which has the members but no code.
     /// </summary>
     private string? Unloadable(PEReader file, MetadataReader library)
-        => library.IsAssembly && library.GetAssemblyDefinition().GetCustomAttributes().Any(a => CilExtractor.IsNamed(library, a, Services, "ReferenceAssemblyAttribute")) ? "is a reference assembly, which has no code"
+        => IsOutOfOrder(file) ? "has metadata that is not in order"
+            : HasOneNameTwice(library) ? "has two types with one name"
+            : library.IsAssembly && library.GetAssemblyDefinition().GetCustomAttributes().Any(a => CilExtractor.IsNamed(library, a, Services, "ReferenceAssemblyAttribute")) ? "is a reference assembly, which has no code"
             // A ReadyToRun file has its own flag in the place of that for pure IL.
             : (file.PEHeaders.CorHeader!.Flags & (CorFlags.ILOnly | CorFlags.ILLibrary)) == 0 ? "is no pure IL"
             : BuiltFor(file) is { } built && built != (BuiltFor(pe) ?? Here) && (int)built != ((int)(BuiltFor(pe) ?? Here) ^ SystemHere.Value) ? "is built for another platform"

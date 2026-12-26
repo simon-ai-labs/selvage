@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 
 namespace Selvage.E2E.Tests;
@@ -237,6 +240,39 @@ public sealed class ReferencedMemberTests
 
     private static void AddReference(Fixture from, Fixture to)
         => File.WriteAllText(from.ProjectPath, File.ReadAllText(from.ProjectPath).Replace("<ItemGroup>", $"<ItemGroup><ProjectReference Include=\"{to.ProjectPath}\" />", StringComparison.Ordinal));
+
+    /// <summary>The example of issue 324: a static method that nobody calls also has the flag for a virtual one. .NET loads no class with such a method, and with a flag that only says something to compilers it does.</summary>
+    [TestMethod]
+    public async Task AClassWithFlagsThatContradictEachOtherIsRefused()
+    {
+        var fixture = Fixture.Create("Shop", Rule("new Box().ToString()") + "\npublic sealed class Box { public int Held; public static int Unused() => 0; }\n");
+        var compiled = await fixture.RunAsync("verify", fixture.NewOut("compiled"));
+        Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, compiled.ToString());
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+
+        var neighbour = WithFlag(MethodAttributes.SpecialName);
+        Assert.AreEqual(true, Call(neighbour));
+        var loaded = await fixture.RunAsync("verify", fixture.NewOut("neighbour"), "--assembly", "Shop=" + fixture.WithImage(neighbour));
+        Assert.AreEqual(ExitCodes.Fulfilled, loaded.ExitCode, "Neighbouring case: " + loaded);
+
+        var changed = WithFlag(MethodAttributes.Virtual);
+        var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(changed));
+        Assert.IsInstanceOfType<TypeLoadException>(thrown.InnerException, "The rule is false for the changed DLL.");
+        IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Shop=" + fixture.WithImage(changed)),
+            "Shop::Slow needs Box, whose Unused is virtual and also static or native in the assembly, as no compiler writes it");
+
+        byte[] WithFlag(MethodAttributes flag)
+        {
+            using var pe = new PEReader(new MemoryStream(image, writable: false));
+            var md = pe.GetMetadataReader();
+            var row = MetadataTokens.GetRowNumber(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "Unused")));
+            // The flags stand behind the address and the flags of the implementation (ECMA-335 II.22.26).
+            var at = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodDef) + (row - 1) * md.GetTableRowSize(TableIndex.MethodDef) + 6;
+            var result = (byte[])image.Clone();
+            BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(image, at) | (int)flag)).CopyTo(result, at);
+            return result;
+        }
+    }
 
     /// <summary>
     /// The DLL names a class of its own that a later version of the library keeps from loading: the example of issue 295, its neighbours, and next to each one another version with which the class loads. A new object of a class of the DLL that derives from one of the

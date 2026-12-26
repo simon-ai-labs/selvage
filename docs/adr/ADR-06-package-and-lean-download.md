@@ -11,7 +11,7 @@ are outside it:
   from the restore, which loads no targets of a package. A later one that the toolchain lock does not admit, such as another feature band, stops a
   Release build with `SEL4009`: the build names its SDK to `selvage setup --check` (`--sdk`), which refuses it before Lean is fetched. The rule is only in
   the tool (`LockedSdk.Accepts`); the targets do not read the lock. `selvage doctor` does not start Lean with such an SDK either, because elan would fetch it.
-- **Lean is fetched by the first Release build on a machine.** Its archive (about 860 MB) is too large for a
+- **Lean is fetched by the first Release build on a machine.** Its archive (about 1 GB) is too large for a
   package. Before every verification the build asks `selvage setup --check` whether the pinned Lean is there. Only if it is not (exit code 3), it calls
   `selvage setup`, which takes the address and the SHA-256 from `toolchain.lock.json` and unpacks nothing with another digest.
 

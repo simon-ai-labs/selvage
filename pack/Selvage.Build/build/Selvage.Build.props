@@ -7,7 +7,7 @@
     <!-- Only this target framework has CIL evidence at the pinned toolchain revision. -->
     <SelvageTargetFramework Condition="'$(SelvageTargetFramework)' == ''">net11.0</SelvageTargetFramework>
     <SelvageTimeoutSeconds Condition="'$(SelvageTimeoutSeconds)' == ''">900</SelvageTimeoutSeconds>
-    <!-- true: a proof of an earlier build is kept if DLL, contract, proof library and tools are the same (ADR-09).
+    <!-- true: a proof of an earlier build is kept if the proof file generated from the new DLL, the proof library and the tools are the same (ADR-09, ADR-19).
          By default every Release build has Lean check every rule. -->
     <SelvageReuseProofs Condition="'$(SelvageReuseProofs)' == ''">false</SelvageReuseProofs>
     <!-- true: a second kernel, independent of Lean, checks every finished proof as well (ADR-11). A release run always does. -->

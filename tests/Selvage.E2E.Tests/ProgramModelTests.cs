@@ -464,16 +464,8 @@ public sealed class ProgramModelTests
         await AgreeAsync(lean.ToString(), expected);
         Assert.Contains(l => l.EndsWith(": invalid", StringComparison.Ordinal), expected);
         Assert.Contains(l => l.EndsWith(": void", StringComparison.Ordinal), expected);
-        // They need a type with an instance method called .cctor.
-        string[] unloadable =
-        [
-            "FieldTests/special.StoreExternalInitField.set_MyProperty_Valid",
-            "FieldTests/Stfld.InitonlyFieldOutsideCtor_Invalid_InitOnly",
-            "FieldTests/special.StoreInitonlyField..ctor_Valid",
-            "FieldTests/special.StoreInitonlyFieldOtherType..ctor_Invalid_InitOnly",
-            "FieldTests/special.StoreInitonlyFieldOtherInstance..ctor_Invalid_InitOnly",
-        ];
-        CollectionAssert.AreEqual(unloadable, expected.Where(l => l.EndsWith(": not loadable", StringComparison.Ordinal)).Select(l => l[..^": not loadable".Length]).ToList());
+        // A type that .NET does not load, such as one with an instance method called .cctor, is refused before (issue 324).
+        Assert.IsEmpty(expected.Where(l => l.EndsWith(": not loadable", StringComparison.Ordinal)));
     }
 
     private static string EndOnTheRuntime(IlCase subject)

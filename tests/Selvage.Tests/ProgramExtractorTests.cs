@@ -3122,7 +3122,8 @@ public sealed class ProgramExtractorTests
     [TestMethod]
     public void RowsThatNoCompilerWritesAreRefused()
     {
-        var image = Compile("public static int M(System.Collections.Generic.List<int> all, Loner one) => 1; public static int N(int a, int b) => Math.Max(a, b); public static int O(Square s) => s.Area();");
+        // The native method gives the assembly a row for a module, which a reference to a member can name.
+        var image = Compile("[System.Runtime.InteropServices.DllImport(\"x\")] public static extern void Native(); public static int M(System.Collections.Generic.List<int> all, Loner one) => 1; public static int N(int a, int b) => Math.Max(a, b); public static int O(Square s) => s.Area();");
         string? Reason(byte[] changed, string method, string type = "T") => ProgramExtractor.Extract(changed, Token(image, type, method), []).Unsupported;
         Assert.IsNull(Reason(image, "M"));
         Assert.AreEqual("The method T::N uses System.Math::Max, which is not part of the assembly (IL offset 2).", Reason(image, "N"));

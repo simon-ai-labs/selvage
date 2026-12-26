@@ -108,7 +108,7 @@ public static class MetadataFlags
 
     /// <summary>
     /// The flags of a class or struct the model does not know, 0 for none. Known is a flag that changes nothing about what the IL does, or that the extractors look at themselves. Whether the
-    /// runtime loads a type whose known flags contradict each other or the rest of the metadata is another question (assumption A28). A number of several bits without a meaning is named only if no other flag is unknown;
+    /// runtime loads a type whose known flags contradict each other or the rest of the metadata is another question (<c>ReferencedAssemblies.RequireFlags</c>). A number of several bits without a meaning is named only if no other flag is unknown;
     /// the same holds for fields and methods.
     /// </summary>
     /// <remarks>

@@ -338,7 +338,9 @@ internal sealed partial class ReferencedAssemblies
     {
         if (type.Parts.IsEmpty || inside.Parts.IsEmpty)
         {
-            return inside.Variable is { } at && at.Module == type.Module && type.Definition.GetGenericParameters().Contains(at.Handle) ? type.Parts[at.Module.Md.GetGenericParameter(at.Handle).Index] : inside;
+            // The number in the row can be another one in a changed DLL, which is refused with the type itself.
+            var place = inside.Variable is { } at && at.Module == type.Module ? type.Definition.GetGenericParameters().ToList().IndexOf(at.Handle) : -1;
+            return place >= 0 && place < type.Parts.Length ? type.Parts[place] : inside;
         }
 
         return new(inside.Form, [.. inside.Parts.Select(p => Put(p, type))]) { Type = inside.Type };
@@ -348,7 +350,8 @@ internal sealed partial class ReferencedAssemblies
     {
         HandleKind.TypeDefinition => new Shapes(this, module).GetTypeFromDefinition(module.Md, (TypeDefinitionHandle)type, 0),
         HandleKind.TypeReference => new Shapes(this, module).GetTypeFromReference(module.Md, (TypeReferenceHandle)type, 0),
-        _ => module.Md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(new Shapes(this, module), place),
+        HandleKind.TypeSpecification => module.Md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(new Shapes(this, module), place),
+        _ => throw new NotLoaded("a member of something that is no type"),
     };
 
     /// <summary>A type of the core library that signatures write as a number of their own.</summary>
@@ -426,6 +429,7 @@ internal sealed partial class ReferencedAssemblies
             once.Add(Open(type.Type!.Value with { Type = definition.GetDeclaringType() }));
         }
 
+        RequireFlags(type);
         RequireLayout(type);
         var (parent, declared) = Parents(type);
         if (parent is not null)
@@ -458,15 +462,24 @@ internal sealed partial class ReferencedAssemblies
             needed.Add(held);
         }
 
-        if (type.Module != own && once.Concat(needed).FirstOrDefault(n => !IsVisible(n, type)) is { } hidden)
+        if (once.Concat(needed).FirstOrDefault(n => !IsVisible(n, type)) is { } hidden)
         {
             throw new NotLoaded($"{type}, which needs {hidden} without access to it");
+        }
+
+        // A constraint, or the base of a type, can only be written with the type parameters around it.
+        if (once.Concat(needed).FirstOrDefault(IsLoose) is { } loose)
+        {
+            throw new NotLoaded($"{type}, which needs {loose} with a type parameter that nothing declares");
         }
 
         RequireVariance(type);
         needed.AddRange(RequireMethods(type));
         return (once, needed);
     }
+
+    /// <summary>Whether a type parameter of a method is in it that stands outside of every method.</summary>
+    private static bool IsLoose(Shape type) => type.Form.StartsWith("!!", StringComparison.Ordinal) || type.Parts.Any(IsLoose);
 
     /// <summary>
     /// Requires that the interfaces a type names stay different ones with its type arguments (<c>InterfacesAmbiguityCheck</c>): with <c>I&lt;T&gt; : J&lt;T&gt;</c>, a type that names <c>I&lt;T&gt;</c> and <c>J&lt;string&gt;</c> does
@@ -575,7 +588,26 @@ internal sealed partial class ReferencedAssemblies
         return code == (int)SignatureTypeCode.GenericTypeInstance ? signature.ReadCompressedInteger() : code;
     }
 
-    private bool IsVisible(Shape type, Shape from) => (type.Type is not { } declared || declared.Module == from.Module || IsVisible(declared, from.Module, outer => IsUnder(from, outer))) && type.Parts.All(p => IsVisible(p, from));
+    private bool IsVisible(Shape type, Shape from) => (type.Type is not { } declared || (declared.Module == from.Module ? IsVisibleInside(declared, from) : IsVisible(declared, from.Module, outer => IsUnder(from, outer)))) && type.Parts.All(p => IsVisible(p, from));
+
+    /// <summary>The same in one assembly, where only what is private or protected is closed: to all but the type it is nested in, what is nested there and, if it is protected, what derives from that.</summary>
+    private bool IsVisibleInside(Declared type, Shape from)
+    {
+        if (type.Definition.GetDeclaringType() is not { IsNil: false } handle)
+        {
+            return true;
+        }
+
+        var outer = type with { Type = handle };
+        return IsVisibleInside(outer, from) && ((type.Definition.Attributes & TypeAttributes.VisibilityMask) switch
+        {
+            TypeAttributes.NestedPrivate => IsInside(from.Type!.Value, outer),
+            TypeAttributes.NestedFamily or TypeAttributes.NestedFamANDAssem => IsInside(from.Type!.Value, outer) || IsUnder(from, outer),
+            _ => true,
+        });
+    }
+
+    private static bool IsInside(Declared type, Declared outer) => type.Type == outer.Type || (type.Definition.GetDeclaringType() is { IsNil: false } next && IsInside(type with { Type = next }, outer));
 
     /// <summary>Whether the type, or one around it, derives from the other one.</summary>
     private bool IsUnder(Shape type, Declared other)
@@ -672,7 +704,7 @@ internal sealed partial class ReferencedAssemblies
 
     private static bool CanBeRefStruct(Shape type) => type.Variable is not null ? (Flags(type) & GenericParameterAttributes.AllowByRefLike) != 0 : IsRefStruct(type);
 
-    private static bool IsRefStruct(Shape type) => type.Type is not null && CilExtractor.HasAttribute(type.Md, type.Definition.GetCustomAttributes(), Services, "IsByRefLikeAttribute");
+    private static bool IsRefStruct(Shape type) => type.IsValue && CilExtractor.HasAttribute(type.Md, type.Definition.GetCustomAttributes(), Services, "IsByRefLikeAttribute");
 
     /// <summary>Whether the type argument is one of the type that the type parameter asks for.</summary>
     private bool Meets(Shape argument, Shape asked) => IsCore(asked, "Object")
@@ -734,7 +766,9 @@ internal sealed partial class ReferencedAssemblies
             GenericParameterAttributes.Contravariant => AreOne(other, one, depth),
             _ => false,
         };
-        return from.Form == to.Form && from.Definition.GetGenericParameters().Select((p, i) => Fits(p, from.Parts[i], to.Parts[i])).All(f => f);
+        var parameters = from.Definition.GetGenericParameters();
+        // One with another number of type arguments is refused when it is loaded itself.
+        return from.Form == to.Form && parameters.Count == from.Parts.Length && parameters.Count == to.Parts.Length && parameters.Select((p, i) => Fits(p, from.Parts[i], to.Parts[i])).All(f => f);
     }
 
     /// <summary>The class above every array, and the interfaces the runtime gives one that starts at 0. Their arguments vary like the entries.</summary>
@@ -839,7 +873,8 @@ internal sealed partial class ReferencedAssemblies
         return known;
     }
 
-    private static MethodDefinitionHandle Body(Shape type, EntityHandle body) => body.Kind == HandleKind.MethodDefinition ? (MethodDefinitionHandle)body : throw new NotLoaded($"{type}, which overrides a method with one that it does not declare itself");
+    private static MethodDefinitionHandle Body(Shape type, EntityHandle body) => body.Kind == HandleKind.MethodDefinition && type.Md.GetMethodDefinition((MethodDefinitionHandle)body).GetDeclaringType() == type.Type!.Value.Type
+        ? (MethodDefinitionHandle)body : throw new NotLoaded($"{type}, which overrides a method with one that it does not declare itself");
 
     private Slot Declaration(Shape type, EntityHandle declaration)
     {
@@ -924,38 +959,35 @@ internal sealed partial class ReferencedAssemblies
         return compared;
     }
 
-    /// <summary>Requires that the runtime takes the flags of the methods (<c>EnumerateClassMethods</c> and <c>ValidateMethods</c>; ECMA-335 II.23.1.11). It sets up those of a delegate itself.</summary>
+    /// <summary>
+    /// Requires that the runtime takes the implementation flags of the methods (<c>EnumerateClassMethods</c> and <c>ValidateMethods</c>; ECMA-335 II.23.1.11). It writes those of a delegate itself. For the other flags see
+    /// <see cref="RequireFlags"/>.
+    /// </summary>
     private void RequireOrdinary(Shape type)
     {
-        if (Parents(type).Base is { } parent && IsCore(parent, "MulticastDelegate"))
-        {
-            return;
-        }
-
+        var isDelegate = IsDelegate(type);
         foreach (var method in type.Definition.GetMethods().Select(type.Md.GetMethodDefinition))
         {
             // A method that is a part of the runtime itself: those of other assemblies load as well, except in a generic type. COM on Windows is as strict with all methods of an imported type; on Linux .NET 11.0.1 took a generic interface of that kind.
             var isInRuntime = (method.ImplAttributes & MethodImplAttributes.InternalCall) != 0;
             var isGeneric = !type.Parts.IsEmpty || method.GetGenericParameters().Count > 0;
+            var isNative = (method.Attributes & MethodAttributes.PinvokeImpl) != 0;
             var allowed = ProgramExtractor.Harmless | (type.IsValue ? 0 : MethodImplAttributes.Synchronized) | (isInRuntime ? MethodImplAttributes.InternalCall : 0);
             var other = method.ImplAttributes & ~allowed;
-            if (Contradicts(type, method) || (other != 0 && !(isInRuntime && other == MethodImplAttributes.Runtime)) || (isInRuntime && method.RelativeVirtualAddress != 0)
-                || (isGeneric && (isInRuntime || (method.Attributes & MethodAttributes.PinvokeImpl) != 0 || (type.Definition.Attributes & TypeAttributes.Import) != 0)))
+            var isTaken = isDelegate ? method.ImplAttributes == MethodImplAttributes.Runtime && method.RelativeVirtualAddress == 0 && (method.Attributes & MethodAttributes.Static) == 0
+                : (other == 0 || (isInRuntime && other == MethodImplAttributes.Runtime)) && !(isInRuntime && method.RelativeVirtualAddress != 0) && !(isGeneric && (isInRuntime || isNative || (type.Definition.Attributes & TypeAttributes.Import) != 0))
+                    && ((method.ImplAttributes & MethodImplAttributes.Async) == 0 || (!isInRuntime && !isNative && !(type.IsInterface && (method.Attributes & MethodAttributes.Abstract) != 0) && ReturnsTask(type, method)));
+            if (!isTaken)
             {
                 throw new NotLoaded($"{type}, whose {type.Md.GetString(method.Name)} has flags in {type.Module.Where} that .NET does not take there");
             }
         }
     }
 
-    /// <summary>Whether the flags of a method do not go with each other, with its body or with its type. No compiler writes such a method.</summary>
-    private static bool Contradicts(Shape type, MethodDefinition method)
-    {
-        bool Has(MethodAttributes flag) => (method.Attributes & flag) != 0;
-        var hasBody = method.RelativeVirtualAddress != 0;
-        return (Has(MethodAttributes.Abstract) && (!type.IsAbstract || hasBody || !Has(VirtualStatic)))
-            || (Has(MethodAttributes.Virtual) && (Has(MethodAttributes.PinvokeImpl) || (Has(MethodAttributes.Static) && !type.IsInterface) || type.Md.StringComparer.Equals(method.Name, ".ctor")))
-            || (hasBody && (type.Definition.Attributes & TypeAttributes.Import) != 0);
-    }
+    /// <summary>Whether the method gives back a task of the core library, as every one with the mark <c>Async</c> does (<c>ClassifyMethodReturnKind</c>).</summary>
+    private bool ReturnsTask(Shape type, MethodDefinition method)
+        => Plain(method.DecodeSignature(new Shapes(this, type.Module), new(type.Parts, [])).ReturnType) is { Type: { } result } && result.Module == Core() && Core().Md.StringComparer.Equals(result.Definition.Namespace, "System.Threading.Tasks")
+            && Core().Md.GetString(result.Definition.Name) is "Task" or "Task`1" or "ValueTask" or "ValueTask`1";
 
     private static NotLoaded Without(Shape type, Slot method) => new($"{type}, which has no code for {method} in {method.Owner.Module.Where}");
 
@@ -1093,7 +1125,7 @@ internal sealed partial class ReferencedAssemblies
         var (own, others) = (method.Method.GetGenericParameters(), above.Method.GetGenericParameters());
         for (var i = 0; i < own.Count; i++)
         {
-            if (!AsksNoMore(method.Owner, own[i], above.Owner, others[i]))
+            if (i >= others.Count || !AsksNoMore(method.Owner, own[i], above.Owner, others[i]))
             {
                 throw new NotLoaded($"{method.Owner}, whose {method.Name} asks more of its type arguments than {above} in {above.Owner.Module.Where}");
             }
@@ -1144,12 +1176,18 @@ internal sealed partial class ReferencedAssemblies
     }
 
     /// <summary>Requires that the method in whose place another one stands is one of the parents, and that both are virtual. A static method is so only in an interface, and the one in its place is not (<c>ValidateMethodImplementations</c>).</summary>
-    private static void RequireDeclared(Slot body, Slot declaration, List<Shape> parents)
+    private void RequireDeclared(Slot body, Slot declaration, List<Shape> parents)
     {
         var (type, owner) = (body.Owner, declaration.Owner);
         if (!parents.Exists(p => p.Key == owner.Key))
         {
             throw new NotLoaded($"{type}, which overrides {declaration}, although it is no {owner} in {owner.Module.Where}");
+        }
+
+        // Another result can be right in a class, see RequireResult.
+        if (Signature(body) is var signed && Signature(declaration) is var wanted && (owner.IsInterface ? !signed.IsSame(wanted) : signed.Parameters != wanted.Parameters))
+        {
+            throw new NotLoaded($"{type}, which overrides {declaration} in {owner.Module.Where} with a method of other types");
         }
 
         var isStatic = declaration.Has(MethodAttributes.Static);

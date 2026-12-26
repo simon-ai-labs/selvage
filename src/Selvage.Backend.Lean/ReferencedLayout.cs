@@ -51,7 +51,9 @@ internal sealed partial class ReferencedAssemblies
     private void RequireLayout(Shape type)
     {
         var (definition, layout) = (type.Definition, Layout(type));
-        if (layout == TypeAttributes.LayoutMask || (layout == TypeAttributes.ExplicitLayout && !type.Parts.IsEmpty) || (InlineArray(type) is { } length && (length == 0 || layout == TypeAttributes.ExplicitLayout || definition.GetLayout().Size != 0)))
+        // C# writes no packing but a power of two up to 128, and no size below 0.
+        var isPacked = layout == TypeAttributes.AutoLayout || definition.GetLayout().PackingSize is 0 or 1 or 2 or 4 or 8 or 16 or 32 or 64 or 128;
+        if (!isPacked || definition.GetLayout().Size < 0 || layout == TypeAttributes.LayoutMask || (layout == TypeAttributes.ExplicitLayout && !type.Parts.IsEmpty) || (InlineArray(type) is { } length && (length == 0 || layout == TypeAttributes.ExplicitLayout || definition.GetLayout().Size != 0)))
         {
             throw new NotLoaded($"{type}, whose fields have a layout in {type.Module.Where} that .NET does not take there");
         }

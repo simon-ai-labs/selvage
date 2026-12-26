@@ -19,8 +19,9 @@ public sealed class MetadataFlagsTests
         {
             var refused = bit switch
             {
-                // A visibility of a nested type at one that is none, and a sequential layout, leave the code as it is. Whether the runtime loads such a type is assumption A28.
-                0 or 1 or 2 or 3 => null,
+                // T is public, which is 1; the next two bits make the visibility of a nested type of it. A sequential layout leaves the code as it is.
+                0 or 3 => null,
+                1 or 2 => "T::M needs T, which has the visibility of a nested type and is none in the assembly, as no compiler writes it; that is outside the profile.",
                 4 => "The fields of T have an explicit or extended layout; that is outside the profile.",
                 5 => "T is not an ordinary class without type parameters; interfaces, generic types and structs with an explicit or extended layout or a static constructor are outside the profile.",
                 // Abstract: the method creates no object. Sealed, SpecialName, Serializable, UnicodeClass, AutoClass, BeforeFieldInit.
@@ -74,6 +75,7 @@ public sealed class MetadataFlagsTests
                     : flag == MethodAttributes.Abstract ? "T::P needs T, a type that may not load; that is outside the profile."
                     // The class is open, so the method called is not known any more.
                     : flag == MethodAttributes.Virtual ? "The method T::P calls T::Get, which a derived class can override (IL offset 1)."
+                    : flag == MethodAttributes.RTSpecialName ? "T::P needs T, whose Get has the name of a constructor or the mark of one, but not both in the assembly, as no compiler writes it; that is outside the profile."
                     : null, Unsupported(image, "P"), $"bit {bit}");
             }
 
@@ -81,7 +83,8 @@ public sealed class MetadataFlagsTests
                 : special ? "The method is synchronized or has another special form; the runtime does more than its IL says."
                 : flag == MethodAttributes.Abstract ? "The method has metadata flags the model does not know (0x400)."
                 // The runtime loads no class with a static method that is virtual (see AStaticMethodOfAClassIsNotVirtual).
-                : flag == MethodAttributes.Virtual ? "The type of the method needs T, whose Q has flags in the assembly that .NET does not take there."
+                : flag == MethodAttributes.Virtual ? "The type of the method needs T, whose Q is virtual and also static or native in the assembly, as no compiler writes it."
+                : flag == MethodAttributes.RTSpecialName ? "The type of the method needs T, whose Q has the name of a constructor or the mark of one, but not both in the assembly, as no compiler writes it."
                 : null, Plain(TestAssemblies.WithMethodFlags(Image, Method(Image, "T", "Q"), MethodImplAttributes.IL, flag), "Q"), $"bit {bit}");
         }
     }
@@ -259,7 +262,8 @@ public sealed class MetadataFlagsTests
         var image = Compile(source);
         Assert.IsNull(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
         var (spare, idle) = (Field(image, type, "Spare"), Method(image, type, "Idle"));
-        Assert.AreEqual(Unknown(type + "::Spare", 7), Unsupported(TestAssemblies.WithFieldFlag(image, spare, (FieldAttributes)1), "M"), "an access without a meaning");
+        // Behind the class of a static field the other check of the flags comes first.
+        Assert.AreEqual(type == "Side" && implementation.Length > 0 ? implementation.Replace("a type that may not load.", "whose Spare has an access or a signature that no field has in the assembly, as no compiler writes it.", StringComparison.Ordinal) : Unknown(type + "::Spare", 7), Unsupported(TestAssemblies.WithFieldFlag(image, spare, (FieldAttributes)1), "M"), "an access without a meaning");
         Assert.AreEqual(Unknown(type + "::Idle", 0x8), Unsupported(TestAssemblies.WithMethodFlags(image, idle, MethodImplAttributes.IL, MethodAttributes.UnmanagedExport), "M"));
         Assert.AreEqual(implementation.Length == 0 ? Unknown(type + "::Idle", 0x1000) : implementation, Unsupported(TestAssemblies.WithMethodFlags(image, idle, MethodImplAttributes.InternalCall), "M"));
         // What only says something to compilers and to the JIT stays accepted there.
@@ -359,7 +363,8 @@ public sealed class MetadataFlagsTests
             {
                 var refused = bit switch { 0 => 7u, 3 or 13 or 15 => 1u << bit, _ => 0u };
                 // An abstract method keeps a class from loading that is not abstract itself.
-                Assert.AreEqual(refused != 0 ? Unknown("Box::Idle", refused) : bit == 10 ? "T::M needs Box, a type that may not load; that is outside the profile." : null, Unsupported(TestAssemblies.WithMethodFlags(image, Method(image, "Box", "Idle"), MethodImplAttributes.IL, (MethodAttributes)(1 << bit)), "M"), $"bit {bit}");
+                Assert.AreEqual(refused != 0 ? Unknown("Box::Idle", refused) : bit == 10 ? "T::M needs Box, a type that may not load; that is outside the profile."
+                    : bit == 12 ? "T::M needs Box, whose Idle has the name of a constructor or the mark of one, but not both in the assembly, as no compiler writes it; that is outside the profile." : null, Unsupported(TestAssemblies.WithMethodFlags(image, Method(image, "Box", "Idle"), MethodImplAttributes.IL, (MethodAttributes)(1 << bit)), "M"), $"bit {bit}");
             }
         }
 
@@ -375,9 +380,13 @@ public sealed class MetadataFlagsTests
                 {
                     Assert.IsNull(Unsupported(changed, method), "A static field is one that nobody uses as well.");
                 }
+                else if (bit == 6 && name == "Low")
+                {
+                    Assert.AreEqual("T::E needs Tone, whose Low is neither a constant nor the number of an enum in the assembly, as no compiler writes it; that is outside the profile.", Unsupported(changed, method));
+                }
                 else if (bit is 6 or 15 && name is "Constant" or "Low")
                 {
-                    // The flag was there and is gone. That the other ones no longer fit is assumption A28.
+                    // The flag was there and is gone. A static field needs neither, and .NET 11.0.1 loads the type.
                     Assert.IsNull(Unsupported(changed, method), $"{type}::{name} bit {bit}");
                 }
                 else
