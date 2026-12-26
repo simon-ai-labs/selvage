@@ -1,12 +1,12 @@
 import Selvage.Program.Texts
-import Lean.Elab.Tactic.Omega
+import Selvage.Program.Bounded
 
 /-!
 # Facts about products, quotients and common digits
 
 `omega` treats a product of two unknowns, a quotient with an unknown divisor and `bitAnd` of two unknowns as names without a meaning.
 `sel_facts` looks for them in the goal and in what is known on the path, and adds what the ranges of their operands say about them. Every
-fact is a theorem below, its conditions are proven by `omega`; which facts are tried proves nothing.
+fact is a theorem below, its conditions are proven by `sel_linear`, which is `omega` with an end; which facts are tried proves nothing.
 -/
 
 namespace Selvage.Program
@@ -136,7 +136,7 @@ def byOmega (type : Lean.Expr) : TacticM (Option Lean.Expr) := do
   let state ← saveState
   let goal ← mkFreshExprMVar type
   try
-    let rest ← Tactic.run goal.mvarId! (evalTactic (← `(tactic| omega)))
+    let rest ← Tactic.run goal.mvarId! (evalTactic (← `(tactic| sel_linear)))
     if rest.isEmpty then return some (← instantiateMVars goal) else state.restore; return none
   catch _ => state.restore; return none
 
@@ -338,7 +338,7 @@ elab "sel_texts" : tactic => do
       let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq x y)
       try
         let bare ← goal.mvarId!.tryClearMany (aliases.map (·.1))
-        let rest ← Tactic.run bare (evalTactic (← `(tactic| omega)))
+        let rest ← Tactic.run bare (evalTactic (← `(tactic| sel_linear)))
         if rest.isEmpty then pure (some (← instantiateMVars goal)) else state.restore; pure none
       catch _ => state.restore; pure none
     if let some same := same then held := held.push (h, same)
@@ -425,7 +425,7 @@ elab "sel_joins" : tactic => do
   if ((← known).foldl (fun f h => textTerms h f) #[]).isEmpty then throwError "no joined text"
   let decided : TacticM Bool := do
     let state ← saveState
-    try settle; evalTactic (← `(tactic| omega)); return true
+    try settle; evalTactic (← `(tactic| sel_linear)); return true
     catch _ => state.restore; return false
   let rec go : Nat → TacticM Unit
     | 0 => do unless (← openLength).isNone && (← decided) do throwError "a path about texts stays open"

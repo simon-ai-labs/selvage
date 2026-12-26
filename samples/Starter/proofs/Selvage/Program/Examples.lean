@@ -1052,4 +1052,35 @@ example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a
     | sel_or_fail simp_all only []
     | omega
 
+/-! ## An end for `omega`
+
+`sel_linear` answers what `omega` answers, but it gives up before a step that makes too many constraints. -/
+
+example (a b : Int) (h : a ≤ b) : a ≤ b := by sel_linear
+example (a : Int) (_ : 0 ≤ a) : a % 8 ≤ a ∧ 8 * (a / 8) ≤ a := by sel_linear
+-- Of the two choices the first one says nothing new, and the second one needs both sides.
+example (a b : Int) (_ : 0 ≤ a) (_ : 0 ≤ a ∨ 1 ≤ a) (_ : a = b ∨ a = b + 1) (_ : ¬a = b) : b < a := by sel_linear
+/-- error: the linear constraints have no contradiction -/
+#guard_msgs in example (a b : Int) (_ : a ≤ b) : b ≤ a := by sel_linear
+/-- error: the linear constraints have no contradiction -/
+#guard_msgs in example (a b : Int) (_ : a = b ∨ a = b + 1) : a = b := by sel_linear
+
+/-- What a method knows that returns `x * x - 2 * x * y + y * y` for two numbers from -1000 to 1000, with what `sel_facts` adds about the three products. -/
+private def products (x y : Int) : Prop :=
+  -1000 ≤ x ∧ x ≤ 1000 ∧ -1000 ≤ y ∧ y ≤ 1000 ∧ 2 * x * y = 2 * (x * y) ∧
+  -2000 * x - 1000000 ≤ x * x ∧ 2000 * x - 1000000 ≤ x * x ∧ x * x ≤ 1000000 ∧
+  -2000 * y - 1000000 ≤ y * y ∧ 2000 * y - 1000000 ≤ y * y ∧ y * y ≤ 1000000 ∧
+  -2000 * y - 2000 * x - 2000000 ≤ 2 * x * y ∧ 2000 * y + 2000 * x - 2000000 ≤ 2 * x * y ∧
+  2 * x * y ≤ -2000 * y + 2000 * x + 2000000 ∧ 2 * x * y ≤ 2000 * y - 2000 * x + 2000000
+
+private def wrap (a : Int) : Int := (a + 2147483648) % 4294967296 - 2147483648
+private def result (x y : Int) : Int := wrap (wrap (wrap (x * x) - wrap (2 * x * y)) + wrap (y * y))
+
+example (x y : Int) (_ : products x y) : result x y ≤ 4000000 := by simp only [products, result, wrap] at *; sel_linear
+/-- error: too many linear constraints -/
+#guard_msgs in example (x y : Int) (_ : products x y) : 0 ≤ result x y := by simp only [products, result, wrap] at *; sel_linear
+/-- error: too many linear constraints -/
+#guard_msgs in example (x y : Int) (_ : products x y) (_ : ¬0 ≤ result x y) : x ≤ 2 * x := by simp only [products, result, wrap] at *; sel_linear
+example (x y : Int) (_ : products x y) (_ : ¬0 ≤ result x y) : x ≤ 2 * x + 1000 := by simp only [products, result, wrap] at *; sel_linear
+
 end Selvage.Program.Examples

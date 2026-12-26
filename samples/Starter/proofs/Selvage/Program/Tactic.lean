@@ -15,6 +15,7 @@ method that may count, and does the same with `countEnter` and `countAround`.
 invariants, from `allVC`. `n` bounds the number of instructions on one path. What a path has already asked is looked
 up first (`sel_compared`, `sel_answered`), and assumptions that leave a choice are given to `omega` only if it needs them (`sel_omega`). Where `omega` alone does not decide, `sel_ranges` removes the wraps and `sel_facts` adds proven facts about products, quotients and
 bits; there is no other strategy, and a statement that is still undecided stays as an open goal.
+Wherever `omega` stands in this text, the scripts call `sel_linear`: the same procedure, which gives up when it needs too many constraints.
 -/
 
 namespace Selvage.Program
@@ -599,7 +600,7 @@ theorem chosen {c : Prop} [Decidable c] {a b : Int} (h : c) : (if c then a else 
 theorem other {c : Prop} [Decidable c] {a b : Int} (h : ¬ c) : (if c then a else b) = b := ite_eq_right h
 
 /-- Removes what does not wrap around on this path, and choices that are decided. -/
-macro "sel_ranges" place:(Parser.Tactic.location)? : tactic => `(tactic| simp (disch := omega) only [↓fits32, ↓fits64, below, chosen, other] $[$place]?)
+macro "sel_ranges" place:(Parser.Tactic.location)? : tactic => `(tactic| simp (disch := sel_linear) only [↓fits32, ↓fits64, below, chosen, other] $[$place]?)
 
 /-! ## Exceptions as a result, and loops with an invariant -/
 
@@ -742,7 +743,7 @@ private def decided? (p : Lean.Expr) (without : Array FVarId := #[]) : TacticM (
     let state ← saveState
     let goal ← mkFreshExprMVar type
     try
-      let rest ← Tactic.run (← goal.mvarId!.tryClearMany without) (evalTactic (← `(tactic| omega)))
+      let rest ← Tactic.run (← goal.mvarId!.tryClearMany without) (evalTactic (← `(tactic| sel_linear)))
       if rest.isEmpty then return some (mkApp2 (mkConst reading) p (← instantiateMVars goal))
     catch _ => pure ()
     state.restore
@@ -816,7 +817,7 @@ elab "sel_omega_stated" : tactic => withMainContext do
   let choices := (← assumptions).filter (leavesChoice ·.2)
   if choices.isEmpty then throwError "no assumption leaves a choice"
   replaceMainGoal [← (← getMainGoal).tryClearMany (choices.map (·.1.fvarId))]
-  evalTactic (← `(tactic| omega))
+  evalTactic (← `(tactic| sel_linear))
 
 /-- One path, first without the assumptions that leave a choice, then with what is left of them. -/
 elab "sel_omega" : tactic => withMainContext do
@@ -826,8 +827,8 @@ elab "sel_omega" : tactic => withMainContext do
       | (sel_or_fail sel_stated
          all_goals first
            | sel_omega_stated
-           | omega)))
-  else evalTactic (← `(tactic| omega))
+           | sel_linear)))
+  else evalTactic (← `(tactic| sel_linear))
 
 /-- Fewer comparisons than this in one goal are left to `omega` together. -/
 private def manyComparisons := 6
@@ -858,14 +859,14 @@ macro "sel_by_facts" : tactic => `(tactic| (
   intro _
   sel_facts
   first
-    | omega
+    | sel_linear
     -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
     | (sel_quotients
        try sel_ranges at *
        try sel_ranges at *
        all_goals (
          sel_facts
-         omega))))
+         sel_linear))))
 
 /-- More choices than this are not taken apart: each one doubles the paths. -/
 private def mostChoices := 4
@@ -896,12 +897,12 @@ macro "sel_harder" : tactic => `(tactic| (
   sel_kept
   try sel_ranges at *
   all_goals first
-    | omega
+    | sel_linear
     | sel_joins
     | sel_by_facts
     | (sel_choices
        all_goals first
-         | omega
+         | sel_linear
          | sel_by_facts)))
 
 /-- Decides every path it can; the others stay as open goals. -/
