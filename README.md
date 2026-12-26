@@ -244,6 +244,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Approved contract changed | `SEL4004` with the clauses that are missing or new, and whether the contract became weaker (with an input), stronger or stayed equivalent |
 | Verification switched off in a Release build | `SEL4020` |
 | Project builds no `net11.0` | `SEL4021` |
+| Release build that writes no portable PDB, or in which a tool such as Fody rewrites the DLL after the compiler, so nothing shows from which sources the DLL was compiled | `SEL4027` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
 | Verifier ended without an error but proved nothing in this run | `SEL4023` |
 | Publishing or packing a Release output, also with `--no-build`, whose bytes the last verification did not prove | `SEL4024` |
@@ -267,7 +268,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 | `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
-`result.json` has schema 6 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run.
+`result.json` has schema 6 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run. `run` in the head is the run that made the decision and wrote the file, `run` of a rule that of its evidence. The two differ after `verify --rule` and after `check`.
 
 Further commands: `selvage verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
 

@@ -151,7 +151,8 @@ public static partial class ProofWorkspace
 
     /// <param name="name">The name of the assembly, whatever characters it has, or empty. No proof depends on it.</param>
     /// <param name="home">Where the compiled library is kept for every project of this machine.</param>
-    public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output, string home)
+    /// <param name="lake">The Lake executable that compiles the library. Its Lean must be the pinned one.</param>
+    public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output, string home, string lake)
     {
         if (!Brings(library))
         {
@@ -205,7 +206,18 @@ public static partial class ProofWorkspace
             ? $"Lean package {proofs} already exists; nothing changed."
             : $"Lean package {proofs} created: {string.Join(", ", created.Order(StringComparer.Ordinal))}");
 
-        static Task<ProcessResult> Build(string directory) => ProcessRunner.RunAsync(Tools.Lake, ["build", "Selvage"], directory, TimeSpan.FromHours(2));
+        // The compiled library is shared under the version in the lock, so no other Lean may fill it. Elan may have to fetch the pinned one first.
+        var limit = TimeSpan.FromHours(2);
+        var version = await new LeanRunner(lake, limit).ToolchainAsync(proofs, limit: limit).ConfigureAwait(false);
+        if (version.Value != toolLock.LeanToolchain)
+        {
+            Console.Error.WriteLine("Error: " + (version.Value is { } other
+                ? $"{Codes.ToolchainMismatch}: '{lake}' runs {other} in '{proofs}'; the toolchain lock pins {toolLock.LeanToolchain}. Let {EnvironmentVariables.SelvageLake} name the Lake of the pinned version, or unset it and run 'selvage setup'."
+                : $"{(version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure)}: lake build Selvage was not started. {version.Diagnostic}"));
+            return ExitCodes.TechnicalError;
+        }
+
+        Task<ProcessResult> Build(string directory) => ProcessRunner.RunAsync(lake, ["build", "Selvage"], directory, limit);
         ProcessResult? failed = null;
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
         if ((await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains($"name = \"{SharedLibrary.PackageName}\"", StringComparison.Ordinal))

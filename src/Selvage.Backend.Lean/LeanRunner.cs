@@ -83,9 +83,10 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     }
 
     /// <summary>The Lean toolchain the proof package resolves to, in the notation of the toolchain lock.</summary>
-    public async Task<ToolCall<string>> ToolchainAsync(string proofRoot, CancellationToken ct = default)
+    /// <param name="limit">Longer than a minute where elan may first have to fetch the toolchain.</param>
+    public async Task<ToolCall<string>> ToolchainAsync(string proofRoot, CancellationToken ct = default, TimeSpan? limit = null)
     {
-        var p = await Run(["env", "lean", "--version"], proofRoot, ct, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        var p = await Run(["env", "lean", "--version"], proofRoot, ct, limit ?? TimeSpan.FromMinutes(1)).ConfigureAwait(false);
         if (p.Outcome != ToolOutcome.Ok)
         {
             return Classify<string>(p, "lake env lean --version");

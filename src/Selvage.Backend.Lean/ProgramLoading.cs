@@ -120,9 +120,10 @@ public static partial class ProgramExtractor
     {
         try
         {
-            var reader = new Reader(pe, md, new Dictionary<string, ProgramKind>(), null, new ReferencedAssemblies(pe, beside));
+            var referenced = new ReferencedAssemblies(pe, beside);
+            var reader = new Reader(pe, md, new Dictionary<string, ProgramKind>(), null, referenced);
             reader.RequireDistinctNames();
-            return reader.MayNotLoad(type) is { } missing ? $"The type of the method needs {missing}." : null;
+            return (reader.MayNotLoad(type) ?? referenced.Unloaded(type)) is { } missing ? $"The type of the method needs {missing}." : null;
         }
         catch (Refused e)
         {
@@ -134,6 +135,9 @@ public static partial class ProgramExtractor
     {
         /// <summary>The same as <see cref="loads"/> for the types of methods.</summary>
         private readonly Dictionary<TypeDefinitionHandle, string?> loadsInMethods = [];
+
+        /// <summary>The methods of the program with the token of their variables and those of the types and members they name.</summary>
+        private readonly List<(MethodDefinitionHandle Method, int Locals, List<EntityHandle> Tokens)> naming = [];
 
         public string? MayNotLoad(TypeDefinitionHandle type)
             => loadsInMethods.TryGetValue(type, out var known) ? known : loadsInMethods[type] = Loads([new Mention(false, type, null, [])], inMethods: true);
@@ -273,7 +277,7 @@ public static partial class ProgramExtractor
         }
 
         /// <summary>Why the type may not load; null if it does. That holds for all types it needs: its base classes, its interfaces, and the types of the values it holds.</summary>
-        private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, null, [])]);
+        private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, null, [])]) ?? referenced.Unloaded(type);
 
         /// <param name="inMethods">
         /// Whether the types are those of a method and not those around a constant. Then a type of a library counts as one that loads, because nothing but its place, access and kind is known here, and generic types of the
@@ -421,7 +425,7 @@ public static partial class ProgramExtractor
         /// <summary>
         /// Refuses a method that names a type the runtime may not load: the type it stands in, those of its parameters, result and variables, and those its instructions and handlers name.
         /// </summary>
-        private void RequireLoaded(MethodDefinition method, ProgramCode code, int localsToken, string name)
+        private void RequireLoaded(MethodDefinitionHandle handle, MethodDefinition method, ProgramCode code, int localsToken, string name)
         {
             var signature = method.DecodeSignature(Mentions, null);
             List<Mention> needed = [new Mention(false, method.GetDeclaringType(), null, []), signature.ReturnType, .. signature.ParameterTypes];
@@ -430,11 +434,9 @@ public static partial class ProgramExtractor
                 needed.AddRange(md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(Mentions, null));
             }
 
-            foreach (var token in code.Instructions.Where(i => i.Op is >= ProgramOp.Ldfld and <= ProgramOp.Ldftn or ProgramOp.Ldflda or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Initobj or ProgramOp.Newarr or ProgramOp.CaughtIs).Select(i => (int)i.Operand)
-                .Concat(code.Regions.Where(r => r.Catches is not null).Select(r => r.Catches!.Value)).Where(t => t != ProgramFilters.AnyType))
-            {
-                needed.AddRange(Named(MetadataTokens.EntityHandle(token)));
-            }
+            var tokens = code.Instructions.Where(i => i.Op is >= ProgramOp.Ldfld and <= ProgramOp.Ldftn or ProgramOp.Ldflda or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Initobj or ProgramOp.Newarr or ProgramOp.CaughtIs).Select(i => (int)i.Operand)
+                .Concat(code.Regions.Where(r => r.Catches is not null).Select(r => r.Catches!.Value)).Where(t => t != ProgramFilters.AnyType).Select(MetadataTokens.EntityHandle).ToList();
+            needed.AddRange(tokens.SelectMany(Named));
 
             // Each for itself: together they can be more than one type may need.
             foreach (var mention in needed)
@@ -452,12 +454,28 @@ public static partial class ProgramExtractor
                 }
             }
 
+            naming.Add((handle, localsToken, tokens));
+
             // The compiler of the runtime takes about 64 KB of arguments. Each of them begins at a multiple of eight, also one of a single byte.
             // A delegate to a static method cannot be created with more than about 37 KB.
             if (code.Instructions.Where(i => i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj).Select(i => Called(MetadataTokens.EntityHandle((int)i.Operand))).Prepend((signature, []))
                 .Any(s => s.Signature.ParameterTypes.Sum(p => (Bytes(p, s.Arguments) + 7L) / 8 * 8) > MostBytes))
             {
                 throw new Refused($"{name} has or passes arguments of more than {MostBytes.ToString(CultureInfo.InvariantCulture)} bytes together; that is outside the profile.");
+            }
+        }
+
+        /// <summary>
+        /// Refuses the program if the runtime cannot load a type that one of its methods names with the libraries next to the DLL. It comes after all other questions, so that the message for another reason does not change.
+        /// </summary>
+        private void RequireLibraries()
+        {
+            foreach (var (handle, locals, tokens) in naming)
+            {
+                if (referenced.Unloaded(handle, locals, tokens) is { } unloaded)
+                {
+                    throw new Refused($"{Name(MetadataTokens.GetToken(handle))} needs {unloaded}; that is outside the profile.");
+                }
             }
         }
 

@@ -71,10 +71,11 @@ public sealed class CheckTests
         var (sample, outDir, job, _) = await EvidenceCopyAsync("check");
         var raw = Path.Combine(job, "lean.raw.json");
         var written = File.GetLastWriteTimeUtc(raw);
+        var proven = E2E.ReadResult(outDir).Run;
         File.Delete(Path.Combine(E2E.ProfileDirectory(outDir), "result.json"));
 
         var text = await sample.Fixture.RunAsync("check", outDir);
-        var build = await sample.Fixture.RunAsync("check", outDir, "--format", "msbuild");
+        var build = await sample.Fixture.RunAsync("check", outDir, "--format", "msbuild", "--run", "later");
 
         Assert.AreEqual(0, text.ExitCode, text.ToString());
         Assert.AreEqual(0, build.ExitCode, build.ToString());
@@ -83,6 +84,9 @@ public sealed class CheckTests
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven));
+        Assert.AreEqual("later", result.Run, "The check made this decision.");
+        Assert.IsNotNull(proven);
+        Assert.IsTrue(result.Results.All(r => r.Run == proven), "It proved nothing: the rules name the run of their evidence.");
         CollectionAssert.Contains(result.Notes, ProofWorkspace.NotCompared, "The tool of a checkout brings no library, and says so.");
         Assert.AreEqual(written, File.GetLastWriteTimeUtc(raw), "check does not run the prover.");
         Assert.IsFalse(text.Out.Split('\n').Any(l => l.StartsWith('[')), "check does not start a job per rule.");
@@ -400,6 +404,154 @@ public sealed class CheckTests
         File.Delete(pdb);
         var without = await fixture.RunAsync("check", outDir, "--delivered", "Ledger=" + copy);
         Assert.AreEqual(0, without.ExitCode, without.ToString());
+    }
+
+    /// <summary>A constant is changed after the compilation, and with it the rule. The older DLL breaks the rule it was compiled with; without its PDB nothing would tell (issue 239).</summary>
+    [TestMethod]
+    public async Task DllWithoutItsPdbIsNotVerified()
+    {
+        const string limit = "public static class Limits { public const int Max = 100; }\n";
+        const string rules = """
+            using Selvage;
+
+            public static class Orders
+            {
+                [Verify]
+                public static int Clamp(int amount)
+                {
+                    Spec.Ensures((int r) => r <= Limits.Max);
+                    return amount > 1000 ? 1000 : amount;
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Orders", rules);
+        var constants = Path.Combine(fixture.Directory, "Limits.cs");
+        File.WriteAllText(constants, limit);
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", fixture.NewOut())).ExitCode);
+        var dll = Path.Combine(E2E.NewDirectory("older"), "Orders.dll");
+        File.Copy(fixture.AssemblyPath, dll);
+        File.WriteAllText(constants, limit.Replace("100", "1000", StringComparison.Ordinal));
+
+        var outDir = fixture.NewOut();
+        var without = await fixture.RunAsync("verify", outDir, "--assembly", "Orders=" + dll);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, without.ExitCode, without.ToString());
+        StringAssert.Contains(without.All, $"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: there is no portable PDB of it next to it or inside it");
+        Assert.IsFalse(E2E.ReadResult(outDir).Released);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), "verified.txt")));
+
+        // Neighbour: with the PDB the DLL of the changed source is proven, and that of the older one names the file.
+        File.Copy(Path.ChangeExtension(fixture.AssemblyPath, ".pdb"), Path.ChangeExtension(dll, ".pdb"));
+        var older = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Orders=" + dll);
+        Assert.AreEqual(ExitCodes.TechnicalError, older.ExitCode, older.ToString());
+        StringAssert.Contains(older.All, "it was compiled from another state of 'Limits.cs'");
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", fixture.NewOut())).ExitCode);
+        var current = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Orders=" + fixture.AssemblyPath);
+        Assert.AreEqual(0, current.ExitCode, current.ToString());
+    }
+
+    private const string Capped = """
+        using Selvage;
+
+        public static class Orders
+        {
+            [Verify]
+            public static int Clamp(int amount)
+            {
+                Spec.Ensures((int r) => r <= Limits.Max);
+                return amount > 1000 ? 1000 : amount;
+            }
+        }
+        """;
+
+    private static void WriteLimit(Fixture fixture, int max)
+        => File.WriteAllText(Path.Combine(fixture.Directory, "Limits.cs"), $"public static class Limits {{ public const int Max = {max}; }}\n");
+
+    /// <summary>The arguments of verify for a catalog file and the project its contracts are read from.</summary>
+    private static string[] FromCatalog(string catalog, Fixture contracts, string outDir, string assembly)
+        => ["verify", "--catalog", catalog, "--contracts", contracts.ProjectPath, "--assembly", assembly, "--lock", E2E.LockPath, "--proofs", E2E.ProofRoot, "--out", outDir];
+
+    private static async Task<string> CatalogOfAsync(Fixture fixture)
+    {
+        var catalog = Path.Combine(E2E.NewDirectory("catalog"), "catalog.json");
+        var written = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath, "--out", catalog);
+        Assert.AreEqual(0, written.ExitCode, written.ToString());
+        return catalog;
+    }
+
+    /// <summary>The compiler names the assembly after the file it writes, so TargetName decides and not AssemblyName. An older DLL is found under that name and compared (issue 239).</summary>
+    [TestMethod]
+    [DataRow("Shop", false, false)]
+    [DataRow("Shop", true, false)]
+    [DataRow("Lib", false, false)]
+    [DataRow("Lib", true, false)]
+    [DataRow("Lib", false, true)]
+    [DataRow("Lib", true, true)]
+    public async Task DllIsComparedUnderTheNameTheCompilerGaveIt(string assemblyName, bool fromCatalog, bool withPdb)
+    {
+        var fixture = Fixture.Create("Shop", Capped);
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath)
+            .Replace("<AssemblyName>Shop</AssemblyName>", $"<AssemblyName>{assemblyName}</AssemblyName><TargetName>Shop</TargetName>", StringComparison.Ordinal));
+        WriteLimit(fixture, 100);
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", fixture.NewOut())).ExitCode);
+        var older = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        if (!withPdb)
+        {
+            File.Delete(Path.ChangeExtension(older, ".pdb"));
+        }
+
+        WriteLimit(fixture, 1000);
+        var catalog = await CatalogOfAsync(fixture);
+        Task<CliResult> Verify(string outDir, string dll)
+            => fromCatalog ? Cli.RunAsync(FromCatalog(catalog, fixture, outDir, "Shop=" + dll)) : fixture.RunAsync("verify", outDir, "--assembly", "Shop=" + dll);
+
+        var outDir = fixture.NewOut();
+        var run = await Verify(outDir, older);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.All, $"{Codes.SourceMismatch}: The DLL '{older}' does not come from the project as it was read: "
+            + (withPdb ? "it was compiled from another state of 'Limits.cs'" : "there is no portable PDB of it"));
+        Assert.IsFalse(E2E.ReadResult(outDir).Released);
+
+        var current = await Verify(fixture.NewOut(), fixture.AssemblyPath);
+        Assert.AreEqual(0, current.ExitCode, "Neighbouring case, the DLL of the sources that are read. " + current);
+    }
+
+    /// <summary>The rule comes from the contract project, so it holds for the assembly of that project and for no other one with such a method: that one is compared with no sources.</summary>
+    [TestMethod]
+    public async Task CatalogCannotNameAnotherAssemblyThanTheOneOfTheContract()
+    {
+        var shop = Fixture.Create("Shop", Capped);
+        WriteLimit(shop, 1000);
+        var other = Fixture.Create("Other", Capped);
+        WriteLimit(other, 100);
+        Assert.AreEqual(ExitCodes.Refuted, (await other.RunAsync("verify", other.NewOut())).ExitCode);
+        var catalog = await CatalogOfAsync(shop);
+        var same = await Cli.RunAsync(FromCatalog(catalog, shop, shop.NewOut(), "Shop=" + shop.AssemblyPath));
+        Assert.AreEqual(0, same.ExitCode, "Neighbouring case, the assembly of the contract. " + same);
+        File.WriteAllText(catalog, File.ReadAllText(catalog).Replace("\"Shop\"", "\"Other\"", StringComparison.Ordinal));
+
+        var run = await Cli.RunAsync(FromCatalog(catalog, shop, shop.NewOut(), "Other=" + other.AssemblyPath));
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.All, $"{Codes.CatalogInvalid}: ");
+        StringAssert.Contains(run.All, "for the assembly 'Other', but its contract is one of the assembly 'Shop'");
+    }
+
+    /// <summary>One DLL stands for a name. If two projects give it, the rule of one would be proven about the DLL of the other.</summary>
+    [TestMethod]
+    [DataRow("Shop", false)]
+    [DataRow("Other", true)]
+    public async Task TwoProjectsCannotBuildAssembliesOfOneName(string name, bool accepted)
+    {
+        var broken = Fixture.Create("Shop", Capped.Replace("return amount > 1000 ? 1000 : amount;", "return amount;", StringComparison.Ordinal));
+        WriteLimit(broken, 1000);
+        var unmarked = Fixture.Create(name, Capped.Replace("[Verify]", "", StringComparison.Ordinal).Replace("Spec.Ensures((int r) => r <= Limits.Max);", "", StringComparison.Ordinal));
+
+        var run = await broken.RunAsync("verify", broken.NewOut(), "--project", unmarked.ProjectPath);
+
+        Assert.AreEqual(accepted ? ExitCodes.Refuted : ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        Assert.AreEqual(!accepted, run.All.Contains($"{Codes.CatalogInvalid}: Several projects build an assembly with the name 'Shop'", StringComparison.Ordinal), run.ToString());
     }
 
     [TestMethod]

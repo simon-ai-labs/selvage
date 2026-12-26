@@ -1017,12 +1017,30 @@ public sealed class ReportFormatTests
     [TestMethod]
     public void ResultDocumentKeepsRunAndSchemaVersionWhenWritten()
     {
-        var doc = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Rerun = "selvage verify --rule I01" }) with { Run = "r1" };
+        var doc = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen)) with { Run = "r1" };
         var read = EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc));
         Assert.AreEqual("r1", read.Run);
         Assert.AreEqual(6, read.SchemaVersion);
-        Assert.AreEqual("selvage verify --rule I01", read.Results[0].Rerun);
         Assert.AreEqual(ResultStatus.Unknown, read.Results[0].Status);
         Assert.IsFalse(read.Released);
+    }
+
+    /// <summary>The format has the run of a rule, but no command that repeats its check. No version ever wrote one (issue 162).</summary>
+    [TestMethod]
+    [DataRow("run", true)]
+    [DataRow("rerun", false)]
+    public void ResultOfARuleHasARunAndNoRerun(string member, bool known)
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(EvidenceJson.Write(Document(Result("I01", ResultStatus.Proven, "SEL0000"))))!;
+        json["results"]![0]![member] = "r1";
+
+        if (known)
+        {
+            Assert.AreEqual("r1", EvidenceJson.Read<ResultDocument>(json.ToJsonString()).Results.Single().Run);
+        }
+        else
+        {
+            StringAssert.Contains(Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<ResultDocument>(json.ToJsonString())).Message, "'rerun'");
+        }
     }
 }

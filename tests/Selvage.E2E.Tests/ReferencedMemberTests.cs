@@ -30,10 +30,10 @@ public sealed class ReferencedMemberTests
         }
         """;
 
-    private static object? Call(byte[] image, byte[]? library = null)
+    private static object? Call(byte[] image, byte[]? library = null, byte[]? middle = null)
     {
         var context = new AssemblyLoadContext("referenced members", isCollectible: false);
-        context.Resolving += (c, name) => library is not null && name.Name == "Domain" ? c.LoadFromStream(new MemoryStream(library)) : null;
+        context.Resolving += (c, name) => (name.Name == "Domain" ? library : name.Name == "Middle" ? middle : null) is { } found ? c.LoadFromStream(new MemoryStream(found)) : null;
         return context.LoadFromStream(new MemoryStream(image)).GetType("Shop")!.GetMethod("Pos")!.Invoke(null, [123456789]);
     }
 
@@ -58,8 +58,7 @@ public sealed class ReferencedMemberTests
         image[image.AsSpan().IndexOf(signature) + 3] = 0x1C;
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image));
         Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false for the changed DLL.");
-        var changed = Path.Combine(E2E.NewDirectory("trimmed"), "Trimmed.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
 
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Trimmed=" + changed),
             "Shop::Slow uses System.String::Trim with parameters or a result that .NET does not have there (IL offset ");
@@ -124,5 +123,72 @@ public sealed class ReferencedMemberTests
 
         Assert.AreEqual(ExitCodes.TechnicalError, (await fixture.RunAsync("check", outDir)).ExitCode, "The proof from before.");
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("later"), "--format", "msbuild", "--assembly", "Shop=" + fixture.AssemblyPath), reason);
+    }
+
+    /// <summary>
+    /// The DLL names a class of its own that a later version of the library keeps from loading: the example of issue 295, its neighbours, and next to each one another version with which the class loads. A new object of a class of the DLL that derives from one of the
+    /// library is outside the profile, a static method of it is not.
+    /// </summary>
+    [TestMethod]
+    [DataRow("new K().ToString()", "public class K : IGo { public int Go() => 1; }", "public interface IGo { int Go(); }", "public interface IGo { int Go(); int More() => 1; }", "public interface IGo { int Go(); int More(); }",
+        "K, which has no code for Domain.IGo::More in Domain.dll", DisplayName = "an interface with one more method")]
+    [DataRow("K.Text()", "public class K : Go { public static string Text() => \"\"; }", "public abstract class Go { }", "public abstract class Go { public virtual int More() => 1; }", "public abstract class Go { public abstract int More(); }",
+        "K, which has no code for Domain.Go::More in Domain.dll", DisplayName = "an abstract class with one more method")]
+    [DataRow("K.Text()", "public class K : Go { public override int Of() => 1; public static string Text() => \"\"; }", "public class Up { public virtual int Of() => 1; } public class Go : Up { }", "public class Up { public virtual int Of() => 1; } public class Go : Up { public override int Of() => 1; }", "public class Up { public virtual int Of() => 1; } public class Go : Up { public sealed override int Of() => 1; }",
+        "K, which overrides Domain.Go::Of, sealed in Domain.dll", DisplayName = "a method that is sealed now")]
+    [DataRow("K.Text()", "public class K : Go<string> { public static string Text() => \"\"; }", "public class Go<T> { }", "public class Go<T> where T : class { }", "public class Go<T> where T : struct { }",
+        "Domain.Go`1, whose type parameter T does not take System.String in Domain.dll", DisplayName = "a constraint in the library")]
+    [DataRow("K.Text()", "public class Only<T> where T : IGo { } public class K : Only<Go> { public static string Text() => \"\"; }", "public interface IGo { } public class Go : IGo { }", "public interface IGo { } public class Up : IGo { } public class Go : Up { }", "public interface IGo { } public class Go { }",
+        "Only`1, whose type parameter T does not take Domain.Go in the assembly", DisplayName = "a constraint in the assembly")]
+    [DataRow("K.Text()", "public class K : Go<string> { protected override int Of(string a) => 1; public static string Text() => \"\"; }", "public class Go<T> { protected virtual int Of(T a) => 1; }", "public class Go<T> { public virtual int Of(string a) => 2; protected virtual int Of(T a) => 1; }", "public class Go<T> { protected virtual int Of(T a) => 1; public virtual int Of(string a) => 2; }",
+        "K, which overrides Domain.Go`1::Of in Domain.dll without the access for that", DisplayName = "two methods that the type argument gives the same signature, the last one public")]
+    [DataRow("K.Text()", "public class K : Go<string> { public override int Of(string a) => 1; public static string Text() => \"\"; }", "public abstract class Go<T> { public abstract int Of(T a); }", "public abstract class Go<T> { public virtual int Of(string a) => 2; public abstract int Of(T a); }", "public abstract class Go<T> { public abstract int Of(T a); public virtual int Of(string a) => 2; }",
+        "K, which has no code for Domain.Go`1::Of in Domain.dll", DisplayName = "two methods that the type argument gives the same signature, the first one without a body")]
+    [DataRow("K.Text()", "public class K : Middle.Has { public static string Text() => \"\"; }", "public struct Go { public int N; }", "public readonly struct Go { }", "public ref struct Go { public int N; }",
+        "Middle.Has, whose field Of holds Domain.Go, a ref struct in Domain.dll", "public class Has { public Domain.Go Of; }", DisplayName = "a ref struct in a field of another library")]
+    [DataRow("K.Text()", "public class K : Middle.Has { public static string Text() => \"\"; }", "public struct Go { public int N; }", "public readonly struct Go { }", "public ref struct Go { public int N; }",
+        "Domain.Go[], an array of Domain.Go, which is a ref struct in Domain.dll", "public class Has : System.Collections.Generic.List<Domain.Go[]> { }", DisplayName = "an array of a ref struct in another library")]
+    public async Task TypeThatALaterVersionOfALibraryKeepsFromLoadingIsRefused(string message, string type, string before, string neighbour, string after, string reason, string? between = null)
+    {
+        var domain = Fixture.Create("Domain", "namespace Domain; " + before);
+        var fixture = Fixture.Create("Shop", Rule(message, "using Domain;") + $"\n{type}\n");
+        AddReference(fixture, domain);
+        if (between is not null)
+        {
+            // Another library, compiled against the first version. It stays as it is.
+            var other = Fixture.Create("Middle", "namespace Middle; " + between);
+            AddReference(other, domain);
+            AddReference(fixture, other);
+        }
+
+        var outDir = fixture.NewOut();
+        var compiled = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, compiled.ToString());
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var library = Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Domain.dll");
+        var middle = between is null ? null : File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Middle.dll"));
+        Assert.AreEqual(true, Call(image, File.ReadAllBytes(library), middle));
+
+        await ReplaceAsync(neighbour);
+        Assert.AreEqual(true, Call(image, File.ReadAllBytes(library), middle));
+        var loaded = await fixture.RunAsync("verify", fixture.NewOut("neighbour"), "--assembly", "Shop=" + fixture.AssemblyPath);
+        Assert.AreEqual(ExitCodes.Fulfilled, loaded.ExitCode, "Neighbouring case: " + loaded);
+
+        await ReplaceAsync(after);
+        var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image, File.ReadAllBytes(library), middle));
+        Assert.IsInstanceOfType<TypeLoadException>(thrown.InnerException, "The rule is false with the later version.");
+        Assert.AreEqual(ExitCodes.TechnicalError, (await fixture.RunAsync("check", outDir)).ExitCode, "The proof from before.");
+        IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("later"), "--format", "msbuild", "--assembly", "Shop=" + fixture.AssemblyPath), "Shop::Slow needs " + reason);
+
+        static void AddReference(Fixture from, Fixture to)
+            => File.WriteAllText(from.ProjectPath, File.ReadAllText(from.ProjectPath).Replace("<ItemGroup>", $"<ItemGroup><ProjectReference Include=\"{to.ProjectPath}\" />", StringComparison.Ordinal));
+
+        async Task ReplaceAsync(string source)
+        {
+            var later = Fixture.Create("Domain", "namespace Domain; " + source);
+            var built = await BuildTests.BuildAsync(later, "-c", "Release");
+            Assert.AreEqual(0, built.ExitCode, built.StandardOutput);
+            File.Copy(later.AssemblyPath, library, overwrite: true);
+        }
     }
 }

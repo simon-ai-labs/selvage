@@ -8,7 +8,7 @@ public static class DoctorCommand
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         // The full path, as verify takes it: Lean started behind a link followed by ".." would be asked in another directory than the one checked below.
         var proofRoot = a.SinglePath(OptionNames.Proofs) is { } named ? Path.GetFullPath(named) : null;
-        var lake = a.Single(OptionNames.Lake) ?? Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) ?? Tools.Lake;
+        var lake = a.Single(OptionNames.Lake) ?? Toolchain.Lake;
         a.RejectUnused();
 
         var ok = true;

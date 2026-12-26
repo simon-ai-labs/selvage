@@ -306,6 +306,19 @@ public sealed class LeanInstallerTests
             Assert.IsFalse(Directory.Exists(Path.Combine(home, "lean")));
         });
 
+    [TestMethod]
+    public void SetupInstallsLeanIfTheVariableOfTheCallerIsEmpty()
+        => WithHome((home, state) =>
+        {
+            Environment.SetEnvironmentVariable("SELVAGE_LAKE", "");
+            var file = Path.Combine(home, "fetched.zip");
+            File.WriteAllBytes(file, Lean());
+
+            Assert.AreEqual(0, Setup("--lock", WriteLock(home), "--archive", file), state.Out);
+
+            Assert.AreEqual(Path.Combine(home, "lean", "v9.9.9"), Toolchain.FindLean("leanprover/lean4:v9.9.9"));
+        });
+
     /// <summary>The archive is at hand each time, so only the SDK decides whether Lean is unpacked.</summary>
     [TestMethod]
     [DataRow("11.0.200", false)]

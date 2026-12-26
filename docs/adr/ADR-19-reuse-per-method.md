@@ -24,7 +24,8 @@ their metadata tokens name. The digest of the DLL stood next to it in the proof 
 5. **What was observed on the old DLL is not carried over.** If the DLL changed, the examples and the counterexample search of a kept rule run again on the
    new one. A refutation there wins over the kept proof. The hints get their lines from the new PDB.
 6. **It is said.** `provenFor` in evidence and result names the DLL for which Lean accepted a kept proof, next to `provenIn`, the run. Evidence that has one of
-   them without the other, or either on a fresh proof, is rejected (`SEL4017`).
+   them without the other, or either on a fresh proof, is rejected (`SEL4017`). `durationMs` belongs to the same run as `provenIn`: a kept rule has the time
+   from the evidence it was kept from, for the same DLL and for another one. No decision reads it, and what the kept rule cost in the current run is not recorded.
 7. **Another rule does not concern this one.** The version of a catalog made from the source is a digest of all rules, so one changed contract gave every
    rule another version. A run takes the current version for evidence it looks at; each rule stays bound by the digest of its own contract. A
    protected catalog has a version that somebody gave it, and evidence for another one is not kept.

@@ -58,6 +58,9 @@ evidence, for example before delivery with `--delivered`.
   the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
   and a receipt that says something else. After a refusal it goes before the new result is written. Only a check that is killed before it has decided leaves it;
   it then still says what the last run proved. A receipt that is gone comes back only with a new run.
+- `result.json` has a `run` in its head: the run that made the decision and wrote the file. The `run` of a rule is that of its evidence, and a rule without
+  evidence has none. The two can differ after `verify --rule`, which verifies some rules and decides about all, and after `check`, whose run is the value of `--run` or
+  else the time in UTC. No decision reads the run in the head; the receipt asks for that of each rule.
 - The library in the directory of the proofs says what a rule means, and the digest of the proof tree in the evidence is compared only with
   that same directory. `verify`, both runs of `accept`, `check` and `approve` therefore demand the library that came with the tool, file by file
   (SEL4029). They do not renew it: a decision about a release does not change the project it judges. The build with `Selvage.Build` or `Selvage.Sdk` does, before it calls the
@@ -109,6 +112,37 @@ evidence, for example before delivery with `--delivered`.
 - The command line is not tied to the bytes of the DLL. A target of the project that writes the DLL again after `CoreCompile`, with
   another call of the compiler or with a tool that rewrites IL, is seen only by the comparison with the PDB (SEL4027), and
   what it cannot see is a limit ([soundness](../soundness.md)).
+- **Without a portable PDB there is no proof** (SEL4027), neither of a DLL that is handed over nor of one that `verify --project` built. The bytes of the DLL are fixed by their hash, but the rule is read from the source files after the
+  build, and only the PDB holds the checksums of the files the compiler read. Without it a file that was saved while the build ran, a target that changes
+  a source, or an older DLL gave a proven build, and the proven rule was another one than the compiled one. A DLL whose origin is not shown is therefore not
+  released. `verify` and `accept` demand the PDB next to the DLL or inside it, with the options of the compiler. A Release build says it before Lean is looked for if
+  `DebugType` is `none` or empty; `DebugSymbols=false` on the command line makes the SDK set `none`. On Windows it says so for `full` and `pdbonly` too, because the compiler then writes a PDB in the old format of Windows, which is not read; this was read in its source and not run on Windows
+  ([`CSharpCommandLineParser`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/CSharp/Portable/CommandLine/CSharpCommandLineParser.cs#L824-L827)).
+  `DebugSymbols=false` in the project file is no reason: the SDK sets it in every Release build, and the compiler still writes the PDB. What the build cannot see there, for example `/debug-` in a response file or
+  `CopyOutputSymbolsToOutputDirectory=false`, the verification finds, after the proofs.
+  - *What it costs.* A project with such a setting cannot be built in Release until it changes one property, and a DLL handed over to `verify` or `accept` has to come with its PDB. The DLL
+    then has a debug directory with the name of the PDB, for `portable` with its full path unless the build maps paths.
+  - *The way out.* `DebugType` `portable`, the default of the SDK, or `embedded`. Whoever wants to deliver no PDB sets `CopyOutputSymbolsToPublishDirectory` to `false`: `dotnet publish` then leaves it out. Debug builds are not affected.
+  - *Which DLL is compared.* The one that is verified. DLLs are looked up by the name the compiler gives the assembly, which is that of the file it writes: `TargetName`, not the property `AssemblyName`. Looked up by the property, an
+    older DLL of a project where the two differ was proven without any comparison. A catalog that names a rule for another assembly than that of its contract, and several projects that build an assembly with
+    one name, are an error (SEL4019): the rule of one project would be proven about a DLL that is compared with the files of another one, or with none. This holds for `check` as well. A Release build names the DLL by `AssemblyName`, so it refuses a project where the two differ (SEL4002).
+  - *Not for `check` and `approve`.* `check` proves nothing. It accepts only evidence for this DLL and for the contract it reads, so it goes on working for a delivered DLL without its PDB; that the evidence
+    comes from a run that compared the PDB is not visible in it. `approve` records contracts from the sources and says nothing about a DLL.
+  - *Rejected.* Checksums taken in a target before and after `CoreCompile`: another target can still change a file in between. A PDB written anyway and deleted afterwards: the DLL would have a debug directory the project did not ask for, and nobody is told. A warning: a DLL whose origin is not shown would still be released.
+- **The files that were read and the files that were compiled have to be the same** (SEL4027). The compiler writes its source files as the first documents of the PDB, in the order of its command line
+  ([`MetadataWriter`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/Core/Portable/PEWriter/MetadataWriter.cs#L1800-L1809)), and their number as
+  [`source-file-count`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/docs/features/pdb-compilation-options.md?plain=1#L265). To ask only whether every document was read is not enough: a file that was added
+  or turned into a comment, or a file of constants a tool dropped from the PDB, gave a proven rule with a meaning the compiler never saw. Documents behind the source files are templates, as Razor names them, and embedded files; they are not compared.
+  The DLL that `verify --project` or a check finds at the place of the build is compared like one that is handed over, because the files are read after the build.
+  What is compared is the text the rules were read from: if the file has another content by then, the run stops.
+  - *Files of assembly attributes.* The SDK writes version and commit into one, so an exact comparison would refuse every DLL of another commit. The texts in the attributes of `System.Reflection` get the values the DLL has, and then the checksum has to fit. Attributes for a key are excluded, because the key decides
+    which internal members of other assemblies a clause can name. To leave such a file out by its name, or because it holds only attributes now, does not say what it held when the DLL was compiled.
+    The DLL has the values and not how they were written, so each is tried as a plain C# string and in the form of the SDK, which writes more than 81 characters in several lines, 256 to 1500 as a verbatim string, and an apostrophe with a backslash
+    ([`CSharpCodeGenerator`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/src/libraries/System.CodeDom/src/Microsoft/CSharp/CSharpCodeGenerator.cs#L91-L200)). A version with fewer than four parts is tried as well. The only cost of a form that is not tried is that a DLL is refused.
+  - *What it costs.* A project with a tool that rewrites the DLL, such as Fody, is refused, also if it is correct: the tool writes the PDB again and drops every file without code, and the SDK adds one to every project.
+    `check` without a DLL argument looks at the DLL of the last build and refuses it after an edit of a source, also of a comment, until the project is built again.
+  - *The way out.* Keep the methods with `[Verify]` in a project of their own without the tool.
+  - *Rejected.* To compare only the number of files: a file the tool dropped can have changed. To compare with the PDB of the compiler from before the tool ran: only the order of the targets would tie it to the rewritten DLL.
 - To read a signed project, its key file must be there, also where nothing is built (`check`). A missing one is an error
   (SEL4019) and not read as "no key", because then a clause could name another member than the compiler saw.
 - Observations on the DLL can refute, never prove. At least one admissible input must be

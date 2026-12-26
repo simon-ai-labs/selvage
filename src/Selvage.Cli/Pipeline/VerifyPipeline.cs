@@ -37,11 +37,11 @@ public sealed record VerifyOptions
     /// <summary>DLLs to be delivered. Empty: the same paths as <see cref="Assemblies"/>, read again at decision time.</summary>
     public Dictionary<string, string> Delivered { get; init; } = new(StringComparer.Ordinal);
     /// <summary>The Lake executable that runs Lean in the proof package.</summary>
-    public string Lake { get; init; } = Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) ?? Tools.Lake;
+    public string Lake { get; init; } = Toolchain.Lake;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Identifier of this run; recorded in every piece of evidence.</summary>
+    /// <summary>Identifier of this run; recorded in every piece of evidence and in the head of the result.</summary>
     public string RunId { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Approved required set (selvage.required.json). If one of its rules is missing in the project, SEL4003 blocks.</summary>
@@ -344,7 +344,7 @@ public static class VerifyPipeline
         /// <summary>The DLLs the caller named with <c>--assembly</c>, without those the projects contributed.</summary>
         public IReadOnlyDictionary<string, string> DeclaredAssemblies { get; init; } = new Dictionary<string, string>();
 
-        /// <summary>What <see cref="CodeCatalogResult.ForeignAssemblies"/> says about the DLLs handed over.</summary>
+        /// <summary>What <see cref="CodeCatalogResult.ForeignAssemblies"/> says about the DLLs.</summary>
         public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
 
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
@@ -632,14 +632,15 @@ public static class VerifyPipeline
             var kept = reusable.GetValueOrDefault(rule.Id);
             if (kept is { SameBytes: true })
             {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(kept.Evidence with { Run = o.RunId, DurationMs = watch.ElapsedMilliseconds }), token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(kept.Evidence with { Run = o.RunId }), token).ConfigureAwait(false);
                 return;
             }
 
             JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
             var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, adapted, jobDirectory, kept, token).ConfigureAwait(false);
-            evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
+            // A kept proof has the time of the run that proved it, not that of looking at it again.
+            evidence = evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : watch.ElapsedMilliseconds };
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
             if (evidence.Subject is not null)
             {
@@ -737,6 +738,7 @@ public static class VerifyPipeline
         var evidence = new JobEvidence
         {
             Schema = JobEvidence.SchemaId,
+            Run = o.RunId,
             Rule = rule.Id,
             Profile = profile,
             ContractVersion = rule.ContractVersion,
@@ -862,7 +864,6 @@ public static class VerifyPipeline
                 Strategy = plan.Strategy,
                 StrategySha256 = Hashing.Sha256Hex(plan.Strategy + "\n" + ToolVersion),
                 ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
-                Run = o.RunId,
                 Loops = plan.Loops?.ToList(),
             };
         }
@@ -989,6 +990,7 @@ public static class VerifyPipeline
                 FreshProof = false,
                 ProvenIn = proof.ProvenIn,
                 ProvenFor = proof.ProvenFor,
+                DurationMs = proof.DurationMs,
                 CacheKey = CacheKey(),
             };
         }
@@ -1332,6 +1334,7 @@ public static class VerifyPipeline
     {
         var directory = ProfileDirectory(o);
         var (result, _) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        result = result with { Run = o.RunId };
         result.Notes.AddRange((searches ?? []).Order(StringComparer.Ordinal));
         if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
         {

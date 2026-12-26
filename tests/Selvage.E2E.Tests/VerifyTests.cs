@@ -61,7 +61,9 @@ public sealed class VerifyTests
         StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.body");
         Assert.IsFalse(hull.Contains("sorry", StringComparison.Ordinal) || hull.Contains("axiom ", StringComparison.Ordinal), "The generated proof uses no escape hatch.");
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProofRoot, "SelvageGenerated", rule.Rule + ".lean")), "Runs share the proof package, so none writes its proof there.");
-        Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), File.ReadAllText(Path.Combine(profile, "verified.txt")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1]);
+        var receipt = File.ReadAllLines(Path.Combine(profile, "verified.txt")).Select(l => l.Split(' ')).ToList();
+        Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), receipt[^1][^1]);
+        Assert.IsTrue(receipt.All(words => words[0] == E2E.ReadResult(sample.OutDir).Run), "The result names the run whose receipt lies next to it.");
         Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
@@ -489,7 +491,9 @@ public sealed class VerifyTests
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Impostor=" + dll);
 
-        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        // The rule is refused about the DLL, and the DLL as well: it comes from another source and has no PDB.
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, Codes.SourceMismatch);
         var line = DiagnosticLine(run, "SEL1101");
         StringAssert.StartsWith(line, fixture.SourcePath + "(6,23)", "The diagnostic points at the method.");
         StringAssert.Contains(line, "Impostor.P::Next has a catch for System.OverflowException, which is not that of the core library; that is outside the profile.");
@@ -551,7 +555,9 @@ public sealed class VerifyTests
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Moved=" + dll);
 
-        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        // The rule is refused about the DLL, and the DLL as well: it comes from another source and has no PDB.
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, Codes.SourceMismatch);
         var line = DiagnosticLine(run, "SEL1101");
         StringAssert.StartsWith(line, fixture.SourcePath + "(6,23)", "The diagnostic points at the method.");
         StringAssert.Contains(line, "Moved.Limits::Next uses the static field Moved.Limits::Most; outside the profile is every static field but a readonly one with a constant or a new object: "
@@ -610,8 +616,7 @@ public sealed class VerifyTests
         Assert.AreEqual(5, boxes.GetMethod("Fresh")!.Invoke(null, [0]));
         Assert.AreEqual(5, boxes.GetMethod("Next")!.Invoke(null, [0]));
 
-        var dll = Path.Combine(E2E.NewDirectory("shared"), "Shared.dll");
-        await File.WriteAllBytesAsync(dll, image);
+        var dll = fixture.WithImage(image);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Shared=" + dll);
 
@@ -704,8 +709,7 @@ public sealed class VerifyTests
                 Assert.ThrowsExactly<TypeLoadException>(Run);
             }
 
-            var dll = Path.Combine(E2E.NewDirectory("marked"), "Marked.dll");
-            await File.WriteAllBytesAsync(dll, changed);
+            var dll = fixture.WithImage(changed);
             var outDir = fixture.NewOut();
             var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Marked=" + dll);
 
@@ -779,8 +783,7 @@ public sealed class VerifyTests
         // What the runtime throws here says that it did not find the row.
         Assert.AreEqual(unchecked((int)0x80131130), Assert.ThrowsExactly<System.Runtime.InteropServices.COMException>(() => Run("Second", 123456789)).HResult);
 
-        var dll = Path.Combine(E2E.NewDirectory("unused"), "Unused.dll");
-        await File.WriteAllBytesAsync(dll, changed);
+        var dll = fixture.WithImage(changed);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Unused=" + dll);
 
@@ -844,8 +847,7 @@ public sealed class VerifyTests
         var tied = context.LoadFromStream(new MemoryStream(image));
         Assert.AreEqual(2, tied.GetType("Tied.Calls")!.GetMethod("Above")!.Invoke(null, [Activator.CreateInstance(tied.GetType("Tied.B")!), 123456789]));
 
-        var dll = Path.Combine(E2E.NewDirectory("tied"), "Tied.dll");
-        await File.WriteAllBytesAsync(dll, image);
+        var dll = fixture.WithImage(image);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Tied=" + dll);
 
@@ -915,8 +917,7 @@ public sealed class VerifyTests
         var at = image.AsSpan().IndexOf(il);
         Assert.IsGreaterThan(0, at, "The compiler wrote the expected code.");
         image[at + 3] = 0x00; // nop instead of ldc.i4.7
-        var damaged = Path.Combine(E2E.NewDirectory("damaged"), "Damaged.dll");
-        File.WriteAllBytes(damaged, image);
+        var damaged = fixture.WithImage(image);
 
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--no-probe", "--format", "msbuild", "--assembly", "Damaged=" + damaged);
@@ -1006,8 +1007,7 @@ public sealed class VerifyTests
         Replace(0x06000003, 5, 0x03, 0x16, 0x2F, 0x0B, 0x72); // ldarg.1; ldc.i4.0; bge.s; ldstr
         Replace(0x7A000004, 2, 0x02, 0x7B, 0x01, 0x00, 0x00, 0x04, 0x2A); // ldarg.0; ldfld Box::A; ret
         Replace(0x7A000004, 2, 0x02, 0x28, 0x04, 0x00, 0x00, 0x06, 0x2A); // ldarg.0; call Two; ret
-        var changed = Path.Combine(E2E.NewDirectory("tokens"), "Tokens.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
 
         var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Tokens=" + changed);
 
@@ -1143,8 +1143,7 @@ public sealed class VerifyTests
         Replace("Call", 0x28);
         // Of the struct this delegate takes nothing else in the program says what it is.
         Replace("RunRow", 0x6F);
-        var changed = Path.Combine(E2E.NewDirectory("lengths"), "Lengths.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
         Assert.AreEqual(123456789, System.Reflection.Assembly.Load(image).GetType("Shop")!.GetMethod("Reset")!.Invoke(null, [123456789]), "The rule is false for the changed DLL.");
 
         var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Lengths=" + changed);
@@ -1220,8 +1219,7 @@ public sealed class VerifyTests
 
         Replace("Local", [0x12, 1], 0x07, [0x12, 0], 0x06);
         Replace("Parameter", [0x12, 0], 0x06, [0x0F, 0], 0x02);
-        var changed = Path.Combine(E2E.NewDirectory("halves"), "Halves.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
         var other = System.Reflection.Assembly.Load(image).GetType("Shop")!;
         Assert.AreEqual(1, other.GetMethod("Local")!.Invoke(null, [1234003719]), "The rule is false for the changed DLL.");
         Assert.AreEqual(1, other.GetMethod("Parameter")!.Invoke(null, [null, 1234003719]), "The rule is false for the changed DLL.");
@@ -1334,8 +1332,7 @@ public sealed class VerifyTests
         Replace("Compared", call, 0, 1);
         Replace("Made", create, 0, 0);
         Replace("Handed", call, 1, 0);
-        var changed = Path.Combine(E2E.NewDirectory("classes"), "Classes.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
         var loaded = System.Reflection.Assembly.Load(image);
         var rows = Array.CreateInstance(loaded.GetType("Row")!, 1);
         foreach (var name in new[] { "Entries", "Compared", "Handed" })
@@ -1405,8 +1402,7 @@ public sealed class VerifyTests
         var code = shop.GetMethod("Bound")!.GetMethodBody()!.GetILAsByteArray()!;
         byte[] Call(string name) => [0x28, .. BitConverter.GetBytes(Token(name))];
         Call("OfCell").CopyTo(image, image.AsSpan().IndexOf(code) + code.AsSpan().IndexOf(Call("OfRow")));
-        var changed = Path.Combine(E2E.NewDirectory("bound"), "Bound.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
         var loaded = System.Reflection.Assembly.Load(image);
         var rows = Array.CreateInstance(loaded.GetType("Row")!, 1);
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => loaded.GetType("Shop")!.GetMethod("Bound")!.Invoke(null, [rows, rows, 123456789]));
@@ -1484,8 +1480,7 @@ public sealed class VerifyTests
         }
 
         var offsets = new[] { ("(17,", "Virtual", Replace("Virtual", "OfTwo", "OfOne")), ("(28,", "Asked", Replace("Asked", "AsTwo", "AsOne")) };
-        var changed = Path.Combine(E2E.NewDirectory("sealed"), "Sealed.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
         var loaded = System.Reflection.Assembly.Load(image);
         foreach (var name in new[] { "Virtual", "Asked" })
         {
@@ -1538,8 +1533,7 @@ public sealed class VerifyTests
         var row = System.Reflection.Assembly.Load(image).GetType("Row")!.MetadataToken & 0xFFFFFF;
         byte[] signature = [0x20, 1, 0x13, 1, 0x13, 0];
         new byte[] { 0x12, checked((byte)(row << 2)) }.CopyTo(image, image.AsSpan().IndexOf(signature) + 4);
-        var changed = Path.Combine(E2E.NewDirectory("invoked"), "Invoked.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => System.Reflection.Assembly.Load(image).GetType("Shop")!.GetMethod("Invoked")!.Invoke(null, [null, 123456789]));
         Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false for the changed DLL.");
 
@@ -1779,6 +1773,15 @@ public sealed class VerifyTests
         StringAssert.Contains(unknown.Out, "NONEXISTING");
         Assert.IsNull(refuted.FreshProof, "Nothing was proven for a refuted rule.");
 
+        // One rule is checked again and the decision is about both. It names its own run, the other rule keeps that of its evidence.
+        var again = await fixture.RunAsync("verify", all, "--rule", refuted.Rule, "--run", "again");
+        Assert.AreEqual(ExitCodes.Refuted, again.ExitCode, again.ToString());
+        var decided = E2E.ReadResult(all);
+        Assert.AreEqual("again", decided.Run);
+        Assert.AreEqual("again", decided.Results.Single(r => r.Rule == refuted.Rule).Run);
+        Assert.IsNotNull(open.Run);
+        Assert.AreEqual(open.Run, decided.Results.Single(r => r.Rule == open.Rule).Run);
+
         // Only one rule checked: the other required rule has no result, which is an error, not a pass.
         var partial = fixture.NewOut("partial");
         var only = await fixture.RunAsync("verify", partial, "--rule", refuted.Rule);
@@ -1984,6 +1987,17 @@ public sealed class VerifyTests
         var result = E2E.ReadResult(outDir);
         Assert.IsFalse(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Code == Codes.EmptyDomain && r.Status == ResultStatus.Error), run.Out);
+    }
+
+    /// <summary>Many build servers hand over a variable that is not defined as an empty one.</summary>
+    [TestMethod]
+    public async Task EmptyVariableForLakeCountsAsNotSet()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+
+        var run = await Cli.RunAsync(new Dictionary<string, string?> { ["SELVAGE_LAKE"] = "" }, fixture.Args("verify", fixture.NewOut("a")));
+
+        Assert.AreEqual(ExitCodes.Fulfilled, run.ExitCode, run.ToString());
     }
 
     [TestMethod]

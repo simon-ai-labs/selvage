@@ -53,6 +53,11 @@ public sealed record JobEvidence
 
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }
+
+    /// <summary>
+    /// The time the rule took in the run in which Lean accepted the proof: <see cref="ProvenIn"/> if the proof is not fresh, otherwise this run.
+    /// For a rule without a proof it is the time of this run. Without influence on the decision.
+    /// </summary>
     public long DurationMs { get; init; }
     public string? CacheKey { get; init; }
 
@@ -256,10 +261,13 @@ public sealed record RuleResult
     public string? Evidence { get; init; }
     public string? SourceFile { get; init; }
     public int? SourceLine { get; init; }
-    public string? Rerun { get; init; }
+
+    /// <summary>The time from the evidence: that of the run <see cref="ProvenIn"/> if the proof is not fresh, otherwise that of <see cref="Run"/>.</summary>
     public long DurationMs { get; init; }
 
     // Evidence that the proof was produced automatically.
+
+    /// <summary>The run of the evidence. Null if there is none, or if it names no run.</summary>
     public string? Run { get; init; }
     public string? ContractSha256 { get; init; }
     public string? ProofSource { get; init; }
@@ -296,6 +304,8 @@ public sealed record ResultDocument
 
     [JsonRequired] public string Schema { get; init; } = "";
     public int SchemaVersion { get; init; } = 6;
+
+    /// <summary>The run that made this decision and wrote this file. The run of a rule is that of its evidence. Without influence on the decision.</summary>
     public string? Run { get; init; }
     [JsonRequired] public string CatalogVersion { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";

@@ -75,6 +75,24 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>
+    /// A portable PDB without its last document. The table of the documents is the first of a PDB (ECMA-335 II.24.2.6: 24 bytes, then the number of rows of every table, then the tables).
+    /// The others move up by one row, and the rest stays where it is.
+    /// </summary>
+    public static byte[] WithoutLastDocument(byte[] pdb)
+    {
+        using var provider = MetadataReaderProvider.FromPortablePdbStream(new MemoryStream(pdb, writable: false));
+        var md = provider.GetMetadataReader();
+        var tables = Enum.GetValues<TableIndex>().Where(t => md.GetTableRowCount(t) > 0).ToList();
+        var start = md.GetTableMetadataOffset(TableIndex.Document);
+        var size = md.GetTableRowSize(TableIndex.Document);
+        var last = start + (md.Documents.Count - 1) * size;
+        var end = tables.Max(t => md.GetTableMetadataOffset(t) + md.GetTableRowCount(t) * md.GetTableRowSize(t));
+        byte[] changed = [.. pdb.AsSpan(0, last), .. pdb.AsSpan((last + size)..end), .. new byte[size], .. pdb.AsSpan(end)];
+        BitConverter.GetBytes(md.Documents.Count - 1).CopyTo(changed, start - tables.Count * sizeof(int));
+        return changed;
+    }
+
     /// <summary>The image with other flags at one method (ECMA-335 II.22.26), also such as no compiler writes.</summary>
     public static byte[] WithMethodFlags(byte[] image, int methodToken, MethodImplAttributes implementation, MethodAttributes added = 0, MethodAttributes removed = 0)
     {

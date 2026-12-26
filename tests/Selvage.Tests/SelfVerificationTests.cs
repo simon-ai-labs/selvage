@@ -85,6 +85,7 @@ public sealed class SelfVerificationTests
         ["ProgramKind.get_Other/0"] = GetterOfAStruct,
         ["ProgramKind.get_Object/0"] = GetterOfAStruct,
         ["ProgramKind.get_Element/0"] = OfAStruct,
+        ["Signed.IsSame/1"] = OfAStruct,
         ["IrSlot.Array/1"] = JoinsStrings,
         ["IrSlot.List/1"] = JoinsStrings,
         ["IrField.ToString/0"] = JoinsStrings,

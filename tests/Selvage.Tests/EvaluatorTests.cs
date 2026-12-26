@@ -535,6 +535,19 @@ public sealed class EvaluatorTests
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
     }
 
+    /// <summary>The time in the result is that of the run that proved the rule, so a rejected rule has to name that run too (issue 192).</summary>
+    [TestMethod]
+    public void RejectedRuleWithAProofOfAnEarlierRunStillNamesThatRun()
+    {
+        var kept = Evaluate(Bundle(change: e => e with { FreshProof = false, ProvenIn = "r-1", ProvenFor = OtherSha, DurationMs = 42, Strategy = null }));
+        Assert.IsFalse(kept.Released);
+        Assert.AreEqual(("r-1", OtherSha, 42L), (kept.Results[0].ProvenIn, kept.Results[0].ProvenFor, kept.Results[0].DurationMs));
+
+        var fresh = Evaluate(Bundle(change: e => e with { DurationMs = 43, Strategy = null }));
+        Assert.IsFalse(fresh.Released);
+        Assert.AreEqual((null, null, 43L), (fresh.Results[0].ProvenIn, fresh.Results[0].ProvenFor, fresh.Results[0].DurationMs));
+    }
+
     [TestMethod]
     public void EnumOfAnotherDllBindsTheProofToTheBytesOfThatDll()
     {

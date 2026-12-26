@@ -12,7 +12,7 @@ namespace Selvage.Backend.Lean;
 /// <param name="pe">The DLL.</param>
 /// <param name="beside">The directory of the DLL; null if it has none.</param>
 /// <param name="takesInstalled">Whether the installed file counts where it is not known which one runs, and not the one next to the DLL.</param>
-internal sealed class ReferencedAssemblies(PEReader pe, string? beside, bool takesInstalled = false)
+internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, bool takesInstalled = false)
 {
     /// <summary>More than any chain of forwarded types or base classes has.</summary>
     private const int MostSteps = 100;
@@ -20,7 +20,10 @@ internal sealed class ReferencedAssemblies(PEReader pe, string? beside, bool tak
     /// <summary>The namespace of the attributes the runtime reads.</summary>
     private const string Services = "System.Runtime.CompilerServices";
 
-    private static readonly Lazy<Dictionary<string, Lazy<Module>>> Framework = new(() => Files(RuntimeEnvironment.GetRuntimeDirectory(), ".NET"));
+    /// <summary>What the files of .NET are called in a message.</summary>
+    private const string OfNet = ".NET";
+
+    private static readonly Lazy<Dictionary<string, Lazy<Module>>> Framework = new(() => Files(RuntimeEnvironment.GetRuntimeDirectory(), OfNet));
 
     /// <summary>What is installed with .NET but is no part of it, such as ASP.NET Core in the same version.</summary>
     private static readonly Lazy<Dictionary<string, Lazy<Module>>> Shared = new(() => Beside(new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory())));
@@ -117,7 +120,7 @@ internal sealed class ReferencedAssemblies(PEReader pe, string? beside, bool tak
 
     private static Dictionary<string, Lazy<Module>> Beside(DirectoryInfo framework)
         => framework is { Name: var version, Parent: { Name: "Microsoft.NETCore.App", Parent: { } shared } }
-            ? shared.EnumerateDirectories().Where(d => d.Name != "Microsoft.NETCore.App").SelectMany(d => d.EnumerateDirectories(version)).SelectMany(d => Files(d.FullName, ".NET"))
+            ? shared.EnumerateDirectories().Where(d => d.Name != "Microsoft.NETCore.App").SelectMany(d => d.EnumerateDirectories(version)).SelectMany(d => Files(d.FullName, OfNet))
                 .DistinctBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase)
             : [];
 
@@ -227,7 +230,7 @@ internal sealed class ReferencedAssemblies(PEReader pe, string? beside, bool tak
             return type.Problem;
         }
 
-        if (!IsVisible(type))
+        if (!IsVisible(type, own))
         {
             return $", to which {type.Module.Where} gives no access";
         }
@@ -289,13 +292,16 @@ internal sealed class ReferencedAssemblies(PEReader pe, string? beside, bool tak
         return reader.StringComparer.Equals(space, "System") && (reader.StringComparer.Equals(name, "Enum") || (reader.StringComparer.Equals(name, "ValueType") && !reader.StringComparer.Equals(type.Definition.Name, "Enum")));
     }
 
-    private bool IsVisible(Declared type)
+    /// <param name="from">The assembly that names the type.</param>
+    /// <param name="isUnder">Whether the type that names it derives from another one, so that it can use what is protected there; null if that is not known.</param>
+    private static bool IsVisible(Declared type, Module from, Func<Declared, bool>? isUnder = null)
     {
         for (var at = type.Definition; ; at = type.Module.Md.GetTypeDefinition(at.GetDeclaringType()))
         {
             var visibility = at.Attributes & TypeAttributes.VisibilityMask;
             if (visibility is not (TypeAttributes.Public or TypeAttributes.NestedPublic)
-                && !(visibility is TypeAttributes.NotPublic or TypeAttributes.NestedAssembly or TypeAttributes.NestedFamORAssem && IsFriend(type.Module)))
+                && !(visibility is TypeAttributes.NotPublic or TypeAttributes.NestedAssembly or TypeAttributes.NestedFamORAssem && IsFriend(type.Module, from))
+                && !(visibility is TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem && isUnder?.Invoke(type with { Type = at.GetDeclaringType() }) == true))
             {
                 return false;
             }
@@ -307,15 +313,15 @@ internal sealed class ReferencedAssemblies(PEReader pe, string? beside, bool tak
         }
     }
 
-    /// <summary>Whether the assembly lets the DLL use its internals: <c>InternalsVisibleTo</c> with the name of the DLL and, if there is one, its key.</summary>
-    private bool IsFriend(Module module)
+    /// <summary>Whether the assembly lets another one use its internals: <c>InternalsVisibleTo</c> with the name of that one and, if there is one, its key.</summary>
+    private static bool IsFriend(Module module, Module from)
     {
         foreach (var attribute in module.Md.GetAssemblyDefinition().GetCustomAttributes().Where(a => CilExtractor.IsNamed(module.Md, a, Services, "InternalsVisibleToAttribute")))
         {
             var value = module.Md.GetBlobReader(module.Md.GetCustomAttribute(attribute).Value);
             var friend = value.Length > 2 && value.ReadUInt16() == 1 ? value.ReadSerializedString()?.Split(',', StringSplitOptions.TrimEntries) ?? [] : [];
-            if (friend.Length > 0 && string.Equals(friend[0], own.Name, StringComparison.OrdinalIgnoreCase)
-                && friend.Skip(1).All(p => p.Equals("PublicKey=" + Convert.ToHexString(md.GetBlobBytes(md.GetAssemblyDefinition().PublicKey)), StringComparison.OrdinalIgnoreCase)))
+            if (friend.Length > 0 && string.Equals(friend[0], from.Name, StringComparison.OrdinalIgnoreCase)
+                && friend.Skip(1).All(p => p.Equals("PublicKey=" + Convert.ToHexString(from.Md.GetBlobBytes(from.Md.GetAssemblyDefinition().PublicKey)), StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }
@@ -405,7 +411,7 @@ internal sealed class ReferencedAssemblies(PEReader pe, string? beside, bool tak
 
     /// <summary>What another assembly lets the DLL use. For a member of the DLL itself the runtime asks at the call.</summary>
     private bool IsOpen(Module module, MethodAttributes access) => module == own || access is MethodAttributes.Public or MethodAttributes.Family or MethodAttributes.FamORAssem
-        || (access is MethodAttributes.Assembly or MethodAttributes.FamANDAssem && IsFriend(module));
+        || (access is MethodAttributes.Assembly or MethodAttributes.FamANDAssem && IsFriend(module, own));
 
     /// <summary>The type that declares the members of a type as it is named; for a generic one without its type arguments.</summary>
     private Declared Owner(Module from, EntityHandle type)

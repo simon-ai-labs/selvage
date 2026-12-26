@@ -123,6 +123,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
 | Pruefung im Release-Build abgeschaltet | `SEL4020` |
 | Projekt baut kein `net11.0` | `SEL4021` |
+| Release-Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
 | Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |
@@ -188,7 +189,8 @@ selvage accept  --project <Projekt.csproj> --required selvage.required.json ... 
 `accept` prueft alles zweimal neu in getrennten Verzeichnissen, jeden Beweis auch mit einem zweiten Kernel ([ADR-11](docs/adr/ADR-11-second-kernel.md)); beide Laeufe muessen jede Regel
 automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result.json` hat das
 Schema 4 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
-`goalMatched`, `freshProof`, `provenIn`).
+`goalMatched`, `freshProof`, `provenIn`). `run` im Kopf nennt den Lauf, der entschieden und die Datei geschrieben hat,
+`run` einer Regel den ihres Nachweises. Nach `verify --rule` und nach `check` sind die beiden verschieden.
 
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
 Code geaenderte Regel faellt sonst nicht auf.

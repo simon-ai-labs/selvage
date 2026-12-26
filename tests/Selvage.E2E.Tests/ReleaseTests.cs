@@ -214,11 +214,13 @@ public sealed class ReleaseTests
         Assert.IsEmpty(acceptance["differences"]!.AsArray());
         var runs = acceptance["runs"]!.AsArray();
         Assert.HasCount(2, runs);
-        var first = E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single();
-        var second = E2E.ReadResult(Path.Combine(outDir, "run-2")).Results.Single();
-        foreach (var (summary, result) in new[] { (runs[0]!, first), (runs[1]!, second) })
+        var documents = new[] { E2E.ReadResult(Path.Combine(outDir, "run-1")), E2E.ReadResult(Path.Combine(outDir, "run-2")) };
+        var first = documents[0].Results.Single();
+        var second = documents[1].Results.Single();
+        foreach (var (summary, document) in runs.Zip(documents))
         {
-            Assert.AreEqual(0, summary["exitCode"]!.GetValue<int>());
+            var result = document.Results.Single();
+            Assert.AreEqual(0, summary!["exitCode"]!.GetValue<int>());
             Assert.IsTrue(summary["released"]!.GetValue<bool>());
             Assert.AreEqual(1, summary["proven"]!.GetValue<int>());
             Assert.AreEqual(1, summary["rules"]!.GetValue<int>());
@@ -226,6 +228,7 @@ public sealed class ReleaseTests
             Assert.AreEqual(true, result.FreshProof);
             StringAssert.StartsWith(result.SecondKernel, "nanoda ");
             Assert.AreEqual(summary["run"]!.GetValue<string>(), result.Run);
+            Assert.AreEqual(result.Run, document.Run, "Each document names its own run, not the release run.");
         }
 
         Assert.AreNotEqual(first.Run, second.Run);
