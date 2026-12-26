@@ -3,16 +3,16 @@
 #
 #   eng/coverage/run.sh                  everything on one machine: all tests, then the thresholds
 #   eng/coverage/run.sh --unit-only      only the unit tests; coverage is printed, nothing is enforced
-#   eng/coverage/run.sh --part <part>    only the tests of one part: unit, e2e-1, e2e-2 or e2e-3
+#   eng/coverage/run.sh --part <part>    only the tests of one part: unit or e2e-1 to e2e-5
 #   eng/coverage/run.sh --evaluate       no tests: checks the results of all parts in artifacts/coverage
 #
 # The end-to-end tests need the real verifier (.NET SDK 11, Lean) and fail if it is missing. CI runs the
 # parts on machines of their own and then evaluates their results together, because the thresholds apply
-# to unit and end-to-end tests together. Whoever runs the parts has to make sure that all four succeeded.
+# to unit and end-to-end tests together. Whoever runs the parts has to make sure that all six succeeded.
 # Run from the repository root. Exit code 0 only if all tests pass and, where they are checked, the
 # thresholds are met.
 set -u
-usage() { echo "Usage: eng/coverage/run.sh [--unit-only | --part unit|e2e-1|e2e-2|e2e-3 | --evaluate]" >&2; exit 2; }
+usage() { echo "Usage: eng/coverage/run.sh [--unit-only | --part unit|e2e-1|e2e-2|e2e-3|e2e-4|e2e-5 | --evaluate]" >&2; exit 2; }
 mode=all
 part=""
 case "${1:-}" in
@@ -33,10 +33,12 @@ for candidate in python3 python; do "$candidate" -c "" > /dev/null 2>&1 && pytho
 unit="tests/Selvage.Tests tests/Selvage.Frontend.Tests tests/Filing/Selvage.Filing.Tests"
 e2e="tests/Selvage.E2E.Tests"
 
-# The classes of the first two end-to-end parts, chosen so that the parts take about equally long. The third
+# The classes of the first four end-to-end parts, chosen so that no part comes near the limit of the job. The last
 # part is every class not named here, so a new class always runs.
-e2e_1="BuildTests CatalogModeTests"
-e2e_2="InitTests OrdinaryRuleTests VerifyTests ReuseTests"
+e2e_1="BuildTests"
+e2e_2="VerifyTests OrdinaryRuleTests CheckTests CatalogModeTests"
+e2e_3="OriginTests CompilerSkipTests InitTests ReuseTests"
+e2e_4="ReferencedMemberTests ReleaseTests CompilerOptionTests AliasTests"
 filter=""
 # The filter of dotnet test for the given classes: joined with | for "one of them", with & for "none of them".
 select_classes() {
@@ -59,7 +61,11 @@ if [ $mode = part ]; then
     # shellcheck disable=SC2086
     e2e-2) projects=$e2e; select_classes '~' '|' $e2e_2 ;;
     # shellcheck disable=SC2086
-    e2e-3) projects=$e2e; select_classes '!~' '&' $e2e_1 $e2e_2 ;;
+    e2e-3) projects=$e2e; select_classes '~' '|' $e2e_3 ;;
+    # shellcheck disable=SC2086
+    e2e-4) projects=$e2e; select_classes '~' '|' $e2e_4 ;;
+    # shellcheck disable=SC2086
+    e2e-5) projects=$e2e; select_classes '!~' '&' $e2e_1 $e2e_2 $e2e_3 $e2e_4 ;;
     *) usage ;;
   esac
 fi
