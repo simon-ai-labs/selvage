@@ -212,9 +212,25 @@ In `Directory.Build.props` the same line has no effect: `Optimize` is still empt
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
 commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. The file beside the project is not delivered, also not with a web project, which takes other JSON files for content. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
+### selvage.config
+
+To run tests while a rule is open, create this file beside the project or in a parent directory.
+
+```json
+{"debug":"warning","release":"error","publish":"error"}
+```
+
+The nearest file replaces the whole policy. Each omitted key defaults to `error`, also when there is no file. Use `debug` without `Optimize` and `release` with it, regardless of the configuration name. The warning keeps the input, location and [code](diagnostics.md). Check the open count and the named file in the build output.
+
+For `dotnet publish` and `dotnet pack`, `publish` applies separately, including with `--no-build`. Set it to `warning` only if you intend to ship the checked bytes with open rules. A preceding build must itself succeed. A changed or unchecked DLL still fails, including the unoptimised Debug DLL. Direct calls to `verify`, `check` and `accept` ignore this file.
+
+### Reusing proofs
+
 Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
 
 After a checkout the counterexample search runs again. Switching build options may change the IL. A proof that names the digest of the .NET base library (for example for a string) can change between Windows and Linux even with the same SDK. The next build replaces the affected lines. See [ADR-43](adr/ADR-43-proof-digests.md).
+
+Only proven methods get a line, even when an open rule is configured as a warning.
 
 ## 5. Release
 

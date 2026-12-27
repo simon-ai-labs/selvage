@@ -166,7 +166,19 @@
     </ReadLinesFromFile>
     <ItemGroup>
       <!-- Without the run: which one proved the bytes does not matter here, as long as it was one of this configuration. A line of another one keeps its run. -->
-      <_SelvageProven Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageReceiptLine.Identity)', '$(_SelvageRunPattern)', ''))" />
+      <_SelvageCurrent Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageReceiptLine.Identity)', '$(_SelvageRunPattern)', ''))" />
+      <_SelvageOpen Include="@(_SelvageCurrent)" Condition="$([System.String]::Copy('%(Identity)').StartsWith('!open! '))" />
+      <_SelvageOpenRule Include="$([System.String]::Copy('%(_SelvageCurrent.Identity)').Replace('!rule! ', ''))" Condition="$([System.String]::Copy('%(_SelvageCurrent.Identity)').StartsWith('!rule! '))" />
+    </ItemGroup>
+    <!-- Re-read the policy at delivery, including delivery without a build. Only a marked receipt can use this exception.
+         The normal checks of approved sets, configuration, file names and bytes still follow. -->
+    <Exec Condition="'@(_SelvageOpen)' != ''" Command="$(SelvageCommand) publish-open" WorkingDirectory="$(MSBuildProjectDirectory)" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_SelvagePublishExit" />
+    </Exec>
+    <Error Condition="'@(_SelvageOpen)' != '' and ('$(_SelvagePublishExit)' != '0' or '@(_SelvageOpenRule)' == '')" Code="SEL4024" Text="Selvage: delivery refused. Open rules: @(_SelvageOpenRule, ', ')." />
+    <Warning Condition="'@(_SelvageOpen)' != ''" Code="SEL4024" Text="Selvage: selvage.config permits delivery with open rules: @(_SelvageOpenRule, ', ')." />
+    <ItemGroup>
+      <_SelvageProven Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageCurrent.Identity)', '^!open! ', ''))" />
       <!-- A run also says which files with approved rules it compared. Those of this project have to be among them; without one, any run will do. -->
       <_SelvageNotCompared Include="@(_SelvageApproved->'approved %(FileHash)')" Exclude="@(_SelvageProven)" />
       <_SelvageProven Remove="@(_SelvageProven)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '^approved [0-9a-f]{64}$'))" />

@@ -50,11 +50,13 @@ dotnet add package Selvage.Build
 dotnet build
 ```
 
-Jeder Build prueft die Regeln, Debug wie Release, und haelt bei einer widerlegten, offenen oder nicht erfassten Regel an wie ein Compiler bei einem
+Jeder Build prueft die Regeln, Debug wie Release, und haelt standardmaessig bei einer widerlegten, offenen oder nicht erfassten Regel an wie ein Compiler bei einem
 Syntaxfehler; `dotnet test` und `dotnet run` bauen vorher und halten also auch an. Weil ein Debug-Build nicht optimiert, laesst Selvage dieselben Quellen
 noch einmal so kompilieren, wie ein Release-Build es taete: mit Optimierung, ohne das Symbol `DEBUG`, mit `RELEASE`. Bewiesen wird diese **optimierte
 Form**, und der Build sagt das. Die DLL in `bin/Debug` bleibt Byte fuer Byte die des Compilers; was unter `#if DEBUG` steht, gehoert nicht zum Beweis
 ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` prueft nur Builds mit `Optimize`, wie Release es setzt.
+
+Mit `{"debug":"warning"}` in [selvage.config](docs/quickstart.md#selvageconfig) neben dem Projekt werden offene Regeln bei Builds ohne Optimierung als Warnungen gemeldet. Fuer optimierte Builds gilt `release`, fuer die Auslieferung separat `publish`. Der Beweisstatus bleibt unveraendert. Fehler der Werkzeuge oder ungueltige Nachweise stoppen den Build weiterhin.
 
 Der Befehl `selvage` fuer `doctor` und die Freigabe ist ab Version `1.0.1` ein .NET-Tool, die Projektvorlage steckt im
 selben Paket. Es braucht dieselbe Version wie `Selvage.Build`; mit einer Beweisbibliothek einer anderen Version enden `verify`, `accept`, `check` und `approve` mit `SEL4029`:

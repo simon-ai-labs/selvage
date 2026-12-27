@@ -149,6 +149,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that
   is missing, `selvage accept` proves everything again.
+- **A successful build can have open rules.** Review the nearest `selvage.config` and the result before relying on a build. [ADR-42](adr/ADR-42-build-warnings.md) allows warnings for completed rule outcomes and independently for delivery of those exact bytes. The marked receipt lists open rules. The result remains unreleased. Manual verification and acceptance ignore this policy.
 - **The build can be bypassed.** `Selvage.Build` and `Selvage.Sdk` refuse every build whose verification was switched off
   (SEL4020), but whoever controls the build can call the compiler alone or replace the tool. What is
   shipped is decided by `selvage check --delivered`, which does not rely on the build.

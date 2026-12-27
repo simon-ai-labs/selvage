@@ -38,6 +38,47 @@ public sealed class EveryBuildTests
     private static string Right => Method.Replace("RETURN", "unchecked(a + 1)", StringComparison.Ordinal);
     private static string Wrong => Method.Replace("RETURN", "unchecked(a + 2)", StringComparison.Ordinal);
 
+    [TestMethod]
+    public async Task WarningBuildKeepsTheRefutationAndDeliveryChecksTheBytes()
+    {
+        var fixture = Create(Wrong);
+        var config = AddFile(fixture, "selvage.config", """{"debug":"warning"}""");
+        var debug = await BuildTests.BuildAsync(fixture, "-c", "Debug");
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        StringAssert.Contains(debug.StandardOutput, "warning SEL2001");
+        StringAssert.Contains(debug.StandardOutput, "a = -2147483648");
+        StringAssert.Contains(debug.StandardOutput, config);
+        Assert.AreEqual(ResultStatus.Refuted, E2E.ReadResult(Evidence(fixture)).Results.Single().Status);
+        Assert.AreNotEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
+
+        File.WriteAllText(config, """{"release":"warning"}""");
+        Assert.AreNotEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Debug")).ExitCode);
+        var release = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
+        StringAssert.Contains(release.StandardOutput, "warning SEL2001");
+        Assert.IsEmpty(E2E.ReadJson(Path.Join(fixture.Directory, ProofIndex.FileName))["proofs"]!.AsObject());
+
+        async Task Deliver(bool allowed)
+        {
+            foreach (var verb in new[] { "publish", "pack" })
+            {
+                var delivery = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet",
+                    [verb, fixture.ProjectPath, "-c", "Release", "--no-build"], fixture.Directory, TimeSpan.FromMinutes(10)));
+                Assert.AreEqual(allowed, delivery.ExitCode == 0, delivery.StandardOutput);
+                StringAssert.Contains(delivery.StandardOutput, allowed ? "warning SEL4024" : "error SEL4024");
+            }
+        }
+
+        await Deliver(false);
+        File.WriteAllText(config, """{"publish":"warning"}""");
+        await Deliver(true);
+        File.AppendAllText(Dll(fixture, "Release"), "changed");
+        File.AppendAllText(Path.Join(fixture.Directory, "obj", "Release", "net11.0", "Delivery.dll"), "changed");
+        await Deliver(false);
+        File.WriteAllText(config, """{"debug":"warnig"}""");
+        StringAssert.Contains((await BuildTests.BuildAsync(fixture, "-c", "Debug")).StandardOutput, "error SEL4031");
+    }
+
     private static string Evidence(Fixture fixture, string configuration = "Debug") => BuildTests.OutDir(fixture) + "-" + configuration;
     private static string Dll(Fixture fixture, string configuration = "Debug") => Path.Combine(fixture.Directory, "bin", configuration, "net11.0", "Delivery.dll");
     private static string Form(Fixture fixture, string configuration = "Debug") => Path.Combine(fixture.Directory, "obj", configuration, "net11.0", "selvage-optimised");
@@ -746,12 +787,17 @@ public sealed class EveryBuildTests
     [DataRow("none", "Debug", "SEL4019")]
     [DataRow("none", "Release", "SEL4019")]
     [DataRow("own", "Debug", "SEL4001")]
+    [DataRow("warning", "Debug", "SEL4001")]
     [DataRow("generated", "Debug", "SEL4001")]
     [DataRow("further", "Debug", "SEL4001")]
     public async Task ProjectWithoutARuleStopsBeforeLeanIsFetched(string rule, string configuration, string expected)
     {
-        var fixture = Create(rule == "own" ? Right : "public static class Delivery { public static bool Verify(bool a) => a; }");
-        if (rule == "generated")
+        var fixture = Create(rule is "own" or "warning" ? Right : "public static class Delivery { public static bool Verify(bool a) => a; }");
+        if (rule == "warning")
+        {
+            AddFile(fixture, "selvage.config", """{"debug":"warning"}""");
+        }
+        else if (rule == "generated")
         {
             BuildTests.SetGenerator(fixture, "!b");
         }

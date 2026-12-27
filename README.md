@@ -137,7 +137,7 @@ The rule is written inside the method, at the start of its body:
 
 | Element | Meaning |
 |---|---|
-| `[Verify]` | This method is proven in every build |
+| `[Verify]` | Every build checks this method |
 | `Spec.Requires(condition)` | Precondition over the parameters, and the fields of `this` and of parameters |
 | `Spec.Ensures((T r) => condition)` | Postcondition over the parameters, the return value and their fields after the call; several are allowed |
 | `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
@@ -205,7 +205,7 @@ Every proven method also has a falsification: under `#if REFUTED` it has a body 
 
 ## Diagnostics
 
-Every diagnostic blocks the build, except the warnings `SEL1102` to `SEL1104` and the information `SEL5001` and `SEL5002`. There is no switch, property or default that lets an open proof pass.
+Open rules stop the build by default. To keep running tests during development, put `{"debug":"warning"}` in [selvage.config](docs/quickstart.md#selvageconfig) beside the project. Optimised builds and delivery still require proofs. Tool failures and invalid evidence always stop the build.
 
 ### Status and exit codes
 

@@ -1,6 +1,6 @@
 ---
 name: selvage
-description: How to write C# in a project that uses Selvage, where rules at methods ([Verify], Spec.Requires, Spec.Ensures) are proven by every dotnet build, and a rule that does not hold stops it like a compiler error. Use when writing or changing C# in a project that references Selvage.Build or Selvage.Sdk, above all decisions about amounts, limits, permissions, state transitions or object state, when a method carries [Verify] or a Spec call, and when a build reports a diagnostic with a SEL code.
+description: How to write C# in a project that uses Selvage, where rules at methods ([Verify], Spec.Requires, Spec.Ensures) are checked by every dotnet build, and a rule that does not hold stops it by default. Use when writing or changing C# in a project that references Selvage.Build or Selvage.Sdk, above all decisions about amounts, limits, permissions, state transitions or object state, when a method carries [Verify] or a Spec call, and when a build reports a diagnostic with a SEL code.
 ---
 
 # Writing code with Selvage
@@ -215,6 +215,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
+| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
 | `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
 | `SEL1016` | `Spec.Throws` names an exception that cannot be told apart | Throw a specific exception of .NET such as `ArgumentException` or `InvalidOperationException`, not a base class or your own |
@@ -238,5 +239,7 @@ Debug and Release regenerate the proof for each rule. If its digest matches the 
 All diagnostics and limits: https://github.com/simon-ai-labs/selvage
 
 An update of Selvage replaces this file. Instructions of the project belong in a file of their own.
+
+Check the nearest `selvage.config` above or beside the project. With `warning`, a successful build can have refuted or open rules. Read the diagnostics and fix the rules. Never change this policy to silence a failure. The settings are `debug` without optimisation, `release` with it and `publish` separately for delivery. All default to `error`.
 
 Skill revision: 2
