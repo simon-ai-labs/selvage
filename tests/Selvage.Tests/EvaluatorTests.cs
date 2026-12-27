@@ -523,14 +523,31 @@ public sealed class EvaluatorTests
     }
 
     [TestMethod]
-    public void ProofOfAnEarlierRunIsProvenAndNamedAsSuch()
+    public void OnlyTheCurrentIndexCanKeepAProof()
     {
-        var doc = Evaluate(Bundle(change: e => e with { FreshProof = false, ProvenIn = "r-1", ProvenFor = OtherSha }));
-
+        var old = Bundle(change: e => e with { FreshProof = false, ProvenIn = "r-1", ProvenFor = OtherSha });
+        AssertRejected(Evaluate(old), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        var listed = Bundle(change: e => e with
+        {
+            FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null,
+        }) with { RawReportText = null };
+        var proof = Expectations().ExpectedProofs["I01"] with { Listed = true };
+        var current = Expectations() with
+        {
+            SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = proof },
+        };
+        AssertRejected(Evaluate(listed, current with { SelvageVersion = "next" }), ResultStatus.Error, Codes.StatementMismatch, 4);
+        AssertRejected(Evaluate(listed, Expectations() with { SelvageVersion = "0.1.0" }), ResultStatus.Error, Codes.StatementMismatch, 4);
+        AssertRejected(Evaluate(listed with { RawReportText = Raw("I01") }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        AssertRejected(Evaluate(listed, current with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, 4);
+        var doc = Evaluate(listed, current);
         Assert.IsTrue(doc.Released);
         Assert.IsFalse(doc.Results[0].FreshProof);
-        Assert.AreEqual("r-1", doc.Results[0].ProvenIn);
-        Assert.AreEqual(OtherSha, doc.Results[0].ProvenFor);
+        Assert.AreEqual(ProofIndex.FileName, doc.Results[0].ProvenIn);
+        Assert.AreEqual(proof.Statement, doc.Results[0].Statement);
+        Assert.IsNull(doc.Results[0].ProvenFor);
+        Assert.IsNull(doc.Results[0].Axioms);
+        Assert.IsNull(EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc)).Results[0].Axioms);
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenIn);
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
     }
