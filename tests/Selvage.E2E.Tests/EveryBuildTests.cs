@@ -185,7 +185,8 @@ public sealed class EveryBuildTests
 
         async Task<string> Proof(string configuration, string evidence)
         {
-            var build = await BuildTests.BuildAsync(fixture, "-c", configuration);
+            // Compare the digests returned by Lean itself. A matching line has no verifier report.
+            var build = await BuildTests.BuildAsync(fixture, "-c", configuration, "-p:SelvageReuseProofs=false");
             Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
             var rule = E2E.ReadResult(evidence).Results.Single(r => r.Title == method).Rule;
             return EvidenceJson.Read<JobEvidence>(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(evidence), rule, "evidence.json"))).Verifier!.ProofSha256!;
