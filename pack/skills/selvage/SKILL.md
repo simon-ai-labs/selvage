@@ -233,6 +233,8 @@ If a rule stays open after a real attempt, tell the user and leave the choice to
 Tell the user which methods are proven, what their rules say in plain words, what you assumed in `Spec.Requires`, and
 which code around them is not proven. Whether a rule says what the business means is for a person to decide.
 
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+
 All diagnostics and limits: https://github.com/simon-ai-labs/selvage
 
 An update of Selvage replaces this file. Instructions of the project belong in a file of their own.

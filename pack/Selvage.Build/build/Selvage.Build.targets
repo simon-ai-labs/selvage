@@ -1,4 +1,9 @@
 <Project>
+  <ItemGroup>
+    <Content Remove="selvage.proofs.json" />
+    <None Remove="selvage.proofs.json" />
+    <None Include="selvage.proofs.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" Pack="false" />
+  </ItemGroup>
   <!--
     Verification in the build. The rules are written as [Verify] with Spec calls in the methods of
     the project; there is no catalog file to maintain. The project only states where the toolchain
@@ -170,7 +175,8 @@
       <_SelvageArgument Include="--timeout $(SelvageTimeoutSeconds)" />
       <_SelvageArgument Include="--run $(_SelvageRun)" />
       <_SelvageArgument Include="--format msbuild" />
-      <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'true' or ('$(SelvageReuseProofs)' == '' and '$(_SelvageOptimisedForm)' == 'true')" Include="--reuse" />
+      <_SelvageArgument Condition="'$(SelvageReuseProofs)' != 'false'" Include="--reuse &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
+      <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'false'" Include="--refresh &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />
       <!-- Approved required set: none of its rules may disappear. Without this the tool takes the files that _SelvageApprovedSets names. -->

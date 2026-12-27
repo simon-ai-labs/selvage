@@ -30,7 +30,7 @@ public static class HelpText
                               Records the required rules and their contracts as the required set.
           selvage verify    --catalog <file> [--lock <file>] --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
-                              [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse] [--lake <path>]
+                              [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse <selvage.proofs.json> | --refresh <selvage.proofs.json>] [--lake <path>]
                               [--second-kernel]   every finished proof is also checked by nanoda, a kernel independent of Lean; accept always does
                               [--no-hints]   no information about branches that are never taken and checks that never fail (SEL5001, SEL5002)
                               The catalog names the required rules. --contracts names the project with their [Verify] methods;

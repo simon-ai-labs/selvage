@@ -426,7 +426,7 @@ public sealed class EveryBuildTests
         var fixture = package == "Selvage.Sdk" ? BuildTests.Create(Right) : Create(Right);
         await AssertBuildAsync(fixture, compilers: 2, proven: true, "first");
         var again = await AssertBuildAsync(fixture, compilers: 0, proven: true, "nothing changed");
-        StringAssert.Contains(again.StandardOutput, "1 of 1 proofs were not run again");
+        StringAssert.Contains(again.StandardOutput, "1 of 1 proofs were kept (selvage.proofs.json)");
 
         WriteOlder(fixture.SourcePath, Wrong);
         await AssertBuildAsync(fixture, compilers: 2, proven: false, "wrong, with an older time");
