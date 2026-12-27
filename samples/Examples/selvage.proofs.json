@@ -1,0 +1,19 @@
+{
+  "schema": "selvage.proofs/1",
+  "selvageVersion": "1.1.1",
+  "leanToolchain": "leanprover/lean4:v4.37.1",
+  "proofLibrarySha256": "e94e3ae916cb904c2c2b980b2ee38dc7c3cbdde6b377b80182dcb8348df43d71",
+  "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
+  "proofs": {
+    "System.Boolean Examples.Checks::InRange(System.Int64,System.Int64,System.Int64)": "edfbc20570cb216e5290ee2dc00eeee2e841f3ccdc970e7ab757c91cfa386a78",
+    "System.Int32 Examples.Checks::Remaining(System.Int32,System.Int32)": "e46b213d8b70169ff24cbb506c4ae1488487dd0293a78677e67afabe4eb2bf94",
+    "System.Int32 Examples.Checks::Sign(System.Int64)": "0b77b1ce5b566817d88cc97b76f7b6451ec3c6666f8197e8efe7c165cb502b7f",
+    "System.Int64 Examples.Checks::Pick(System.Boolean,System.Int64,System.Int64)": "3156527a167251babed3a9ff2043dee4291e847d1fa2dcc625bdae0b18a6e37c",
+    "System.Int64 Examples.Fees::AddFee(System.Int64)": "1168877b0f552b37b4d5060b261fdeddd7be43af1fa198ed7ad3ea8358a42fdf",
+    "System.Int64 Examples.Fees::Capped(System.Int64)": "ccfac7b87f50f021dd5c52bc63dcdd225f2a940e89c6c9de15ad756ce6373072",
+    "System.Int64 Examples.Fees::Twice(System.Int64)": "f8c599bc413018421e464a8bd16784442573cebc8d226737bbced2d222876ecb",
+    "System.Int64 Examples.Limits::Clamp(System.Int64,System.Int64,System.Int64)": "ee017a53302bf0fc0aaf519338ee1fcdcc3be588f91d79c98fe900e68c40b3e5",
+    "System.Int64 Examples.Limits::Distance(System.Int64,System.Int64)": "b6204ab935a2826ca196a7063dbd18a8cf946130bc6c924a18a01a15e56fde1b",
+    "System.Int64 Examples.Limits::Min3(System.Int64,System.Int64,System.Int64)": "f6a36737b3cd983572345e327f15cfe773a58534dc554df478d4639ddb30c75b"
+  }
+}
