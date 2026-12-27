@@ -1,7 +1,53 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-25, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-26, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
+
+## False proofs of published versions
+
+**Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. The fixes on this branch are in no published version yet. With a corrected version, rebuild from clean inputs and verify again without reusing proofs. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
+
+“Yes” means the package accepted a false rule for the example. “No” means that version refused the example or lacked the feature. Neither answer covers every variation. The detailed entries below give the limits of each experiment.
+
+| Issue | 1.0.0 | 1.0.1 | 1.1.0 | What to look for and what went wrong |
+|---|---|---|---|---|
+| [#132](https://github.com/simon-ai-labs/selvage/issues/132) | Yes | Yes | Yes | A file with `#define` or `#undef` and an `#if` inside a clause could lose a condition. |
+| [#131](https://github.com/simon-ai-labs/selvage/issues/131) | No | Yes | Yes | Arithmetic on a `uint` with a constant `short` or `sbyte` could use the wrong numeric type. |
+| [#133](https://github.com/simon-ai-labs/selvage/issues/133) | No | Yes | Yes | A partial property with an initializer on the declaration could be read as its field even when the getter computed another value. |
+| [#134](https://github.com/simon-ai-labs/selvage/issues/134) | No | Yes | Yes | A user conversion of `null` could be dropped even when it returned an object. |
+| [#135](https://github.com/simon-ai-labs/selvage/issues/135) | No | No | Yes | A nullable comparison, arithmetic or `GetValueOrDefault(x)` could ignore a failing operand. |
+| [#225](https://github.com/simon-ai-labs/selvage/issues/225) | Yes | Yes | Yes | A reference with `Aliases` could make a name in a clause resolve to a different library. |
+| [#226](https://github.com/simon-ai-labs/selvage/issues/226) | Yes | Yes | Yes | With `DebugType=none`, tabs or line breaks in `DefineConstants` could suppress a clause. |
+| [#237](https://github.com/simon-ai-labs/selvage/issues/237) | Yes¹ | Yes¹ | Yes | Compiler options including signing, `CodePage`, `AddModules` and response files could change the meaning of the source. |
+| [#238](https://github.com/simon-ai-labs/selvage/issues/238) | Yes | Yes | Yes | A target changing inputs around `CoreCompile`, a weaver or a supplied DLL could separate the source from the verified bytes. |
+| [#239](https://github.com/simon-ai-labs/selvage/issues/239) | Yes | Yes | Yes | Without a portable PDB, source changes during compilation could go unnoticed. |
+| [#240](https://github.com/simon-ai-labs/selvage/issues/240) | Yes¹ | Yes¹ | Yes | Reading non-UTF-8 sources or generated text could change a literal. |
+| [#136](https://github.com/simon-ai-labs/selvage/issues/136) | No | No | Yes | A locally defined `System.ThreadStaticAttribute` could make a supposedly constant field vary by thread. |
+| [#130](https://github.com/simon-ai-labs/selvage/issues/130) | No | Yes | Yes | A rarely used type with overlapping object and number fields could throw on load where the model expected a value. |
+| [#122](https://github.com/simon-ai-labs/selvage/issues/122) | No | No | Yes | Fields sharing storage under `[ExtendedLayout]` were treated as independent. |
+| [#316](https://github.com/simon-ai-labs/selvage/issues/316) | Yes | Yes | Yes | Replacing a DLL during verification could bind the proof to the wrong bytes. |
+| [#329](https://github.com/simon-ai-labs/selvage/issues/329) | Yes | Yes | Yes | A manual run could use different library versions from the build. |
+
+¹ For [#237](https://github.com/simon-ai-labs/selvage/issues/237) the older packages accepted a subset of the examples. For [#240](https://github.com/simon-ai-labs/selvage/issues/240) the older examples used a `char`.
+
+### Checks on the older packages
+
+With `Selvage.Build` from nuget.org, Linux x64, SDK 11.0.100 and Lean 4.37.1, the Release builds for [#225](https://github.com/simon-ai-labs/selvage/issues/225) and [#226](https://github.com/simon-ai-labs/selvage/issues/226) reported success on both 1.0.0 and 1.0.1. Calling the resulting DLLs showed the contradictions. The limit was 100 and `Clamp(101)` returned 101. The mode was `final` and `Percent(11)` returned 50 despite its upper bound of 20.
+
+For [#130](https://github.com/simon-ai-labs/selvage/issues/130), 1.0.1 proved that `Counted` returned zero, but calling `Counted(-1227115877)` threw `TypeLoadException`. Version 1.0.0 left the rule open with `SEL3001`. For [#136](https://github.com/simon-ai-labs/selvage/issues/136), 1.0.0 also returned `SEL3001` and 1.0.1 refused the static field with `SEL1101`.
+
+### Additional cases
+
+In 1.1.0, check for `UnsafeAccessor` writes to cached delegates and a locally declared `UnmanagedCallersOnlyAttribute` ([#113](https://github.com/simon-ai-labs/selvage/issues/113)). The model could call the wrong delegate or miss an exception. Review changes in dependencies too. In 1.0.1 and 1.1.0, missing members ([#288](https://github.com/simon-ai-labs/selvage/issues/288)), types that no longer load ([#295](https://github.com/simon-ai-labs/selvage/issues/295)) and calls the runtime cannot compile ([#320](https://github.com/simon-ai-labs/selvage/issues/320)) could invalidate a proof.
+
+**Other compilers and rewritten DLLs.** Check 1.0.1 and 1.1.0 for field instructions of the wrong kind ([#138](https://github.com/simon-ai-labs/selvage/issues/138)), writes to cached lambdas ([#139](https://github.com/simon-ai-labs/selvage/issues/139)), explicit overrides ([#141](https://github.com/simon-ai-labs/selvage/issues/141)), mismatched collection types ([#261](https://github.com/simon-ai-labs/selvage/issues/261)), incompatible object assignments ([#280](https://github.com/simon-ai-labs/selvage/issues/280)), changed names ([#292](https://github.com/simon-ai-labs/selvage/issues/292)) and contradictory metadata ([#324](https://github.com/simon-ai-labs/selvage/issues/324)). Reports for 1.1.0 also cover a throwing struct constructor ([#140](https://github.com/simon-ai-labs/selvage/issues/140)), a library using a runtime library name ([#142](https://github.com/simon-ai-labs/selvage/issues/142)), tokens naming the wrong kind of member ([#227](https://github.com/simon-ai-labs/selvage/issues/227)) and incompatible struct or nullable types ([#228](https://github.com/simon-ai-labs/selvage/issues/228)). The detailed entries below distinguish published-package tests from tests on the development branch. For 1.0.0 also check ReadyToRun images and synchronized methods, addressed in 1.0.1.
+
+**Do not use `0.1.0-pilot.3`.** The published version can report a rule as proven that does not hold. The clauses were bound outside the
+class and namespace of the method, where a name can mean something else: a field called `result` in `Spec.Step(result)` was taken for the
+return value, and `Limits.Max` of a type such as `short` for a constant of the same name in the global namespace. Both were reproduced with
+the package from nuget.org. Since `1.0.0` a clause is judged where it is written. Verify projects again that were proven with `0.1.0-pilot.3`.
+
+## Changes since 1.1.0
 
 **`1.1.0` can prove a false rule about a struct with `[ExtendedLayout]` ([issue 122](https://github.com/simon-ai-labs/selvage/issues/122), 2026-12-24).** The fields of a struct with
 `[ExtendedLayout(ExtendedLayoutKind.CUnion)]`, new in .NET 11, share their bytes, and `1.1.0` proves rules as if each had bytes of its own. Reproduced with the package from nuget.org on Linux x64
@@ -71,7 +117,7 @@ such a method is called, and a rule about a caller was proven where the search d
 
 **All published versions can prove a false rule if the compiler and Selvage read `DefineConstants` or `CheckForOverflowUnderflow` differently ([issue 226](https://github.com/simon-ai-labs/selvage/issues/226),
 2026-12-25).** Look for two patterns in the project file. First, a line break or a tab next to a name in `DefineConstants`, which the compiler reports with the warning `MSB3052`: it leaves the name out, and Selvage
-defined it, so that a clause below `#if` was missing in the rule. `1.1.0` was run with the package from nuget.org; for `1.0.1` and `1.0.0` only the contract was looked at, and it has the same gap. Second,
+defined it, so that a clause below `#if` was missing in the rule. All three packages from nuget.org proved the false rule. Second,
 `CheckForOverflowUnderflow` with `on`, `yes`, `!false`, `!off` or `!no`: the compiler checks, and Selvage read the arithmetic of the contract as wrapping. This was reproduced with the unchanged code of `main` only. A build with a PDB
 stopped at the first pattern (`SEL4027`); `selvage verify --project` did not. **In no published version yet:** both values are taken as MSBuild takes them, item lists included
 ([ADR-03](adr/ADR-03-release.md)). For options that reach the compiler in another way see issue 237 below. The proof library, the axioms and the lock are unchanged. Such a rule can need a new
@@ -303,7 +349,7 @@ to the CI.
 
 **The skill for AI assistants said that much of what is proven cannot be proven ([issue 220](https://github.com/simon-ai-labs/selvage/issues/220), 2026-12-26).** Its table was older than ADR-26, ADR-27 and ADR-28: it named `catch`, `using`, `lock` and a `finally` with a call as impossible, and the paragraph about conditions left out `Length`, `Nullable<T>`, joined strings and arrays. The packages up to `1.1.0` contain that text; **the corrected skill is in no published version yet.** The next version of the package replaces a copy that already lies in a repository ([issue 222](https://github.com/simon-ai-labs/selvage/issues/222)). The entries were checked once with small methods and the real prover (Lean 4.37.1, SDK 11.0.101, Linux x64): 163 methods proven, 116 left open, refuted or refused, and more refused at the binding. No test compares the table with the tool yet ([issue 221](https://github.com/simon-ai-labs/selvage/issues/221)); `EveryRuleTheSkillShowsIsProven` proves only the examples. The check also found limits that no document named: `a.SequenceEqual(b, comparer)` on two arrays is `SEL1101`, because C# takes the method for spans, and a `try`, `using` or `lock` directly inside a `finally` stays open (ADR-26). No code changed.
 
-**`1.1.0` can prove a false rule about a method that uses a type .NET cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130), 2026-12-25).** Look for a method that uses such a type only on a path that few inputs reach. A type does not load, for example, if fields overlap, if it is too large, if a constraint does not hold, or if generic types need each other without an end. The C# compiler accepts some of these. A call then throws a `TypeLoadException` that the model does not know, and the rule is proven unless the search happens to reach that path. **In no published version yet:** the extractor looks at every type of the assembly that a reached method names, with its base classes, interfaces, fields and constraints, and refuses each cause that several reviews found (`SEL1101`, [ADR-30](adr/ADR-30-objects-in-static-fields.md)). That there is no other cause, and that types of libraries outside .NET load, stays an assumption (A28). Some types that do load are refused as well; the ADR names them. The proof library, the axioms and the lock are unchanged by this. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1960 of 1960 in `Selvage.Tests`, 1069 of 1069 in `Selvage.Frontend.Tests`), the end-to-end tests of the CIL model, of rules about programs and of the verification, and, before issues 148 and 151 were merged into it, the acceptance of the samples. The other end-to-end tests and the coverage were left to the CI.
+**`1.0.1` and `1.1.0` can prove a false rule about a method that uses a type .NET cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130), 2026-12-25).** Look for a method that uses such a type only on a path that few inputs reach. A type does not load, for example, if fields overlap, if it is too large, if a constraint does not hold, or if generic types need each other without an end. The C# compiler accepts some of these. A call then throws a `TypeLoadException` that the model does not know, and the rule is proven unless the search happens to reach that path. **In no published version yet:** the extractor looks at every type of the assembly that a reached method names, with its base classes, interfaces, fields and constraints, and refuses each cause that several reviews found (`SEL1101`, [ADR-30](adr/ADR-30-objects-in-static-fields.md)). That there is no other cause, and that types of libraries outside .NET load, stays an assumption (A28). Some types that do load are refused as well; the ADR names them. The proof library, the axioms and the lock are unchanged by this. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1960 of 1960 in `Selvage.Tests`, 1069 of 1069 in `Selvage.Frontend.Tests`), the end-to-end tests of the CIL model, of rules about programs and of the verification, and, before issues 148 and 151 were merged into it, the acceptance of the samples. The other end-to-end tests and the coverage were left to the CI.
 
 **Objects with several strings (issue 108, 2026-12-25), in no published version yet:** an `Equals` that compares several strings of two objects ended in `SEL3002`. With up to three pairs of strings it is proven now, also with
 numbers between and behind them; with four Lean still reaches its limit ([ADR-28](adr/ADR-28-length-and-characters.md)). **This changes the proof library**, but only how a proof is found (`Tactic.lean`): what the path already says is
@@ -564,11 +610,6 @@ and `eng/release/try.ps1` unchanged, with packages built from this state and the
 `selvage accept`, `try.ps1` and the library were run before the commands were split into files of their own, everything else after it.
 Not run with it: Linux, the container images and the workflows on GitHub; of the Linux archive only the digest was checked.
 The deliberate changes to the model and the runs marked "before this state" were made with `v4.35.0`.
-
-**Do not use `0.1.0-pilot.3`.** The published version can report a rule as proven that does not hold. The clauses were bound outside the
-class and namespace of the method, where a name can mean something else: a field called `result` in `Spec.Step(result)` was taken for the
-return value, and `Limits.Max` of a type such as `short` for a constant of the same name in the global namespace. Both were reproduced with
-the package from nuget.org. Since `1.0.0` a clause is judged where it is written. Verify projects again that were proven with `0.1.0-pilot.3`.
 
 **Version 1.0.0 (2026-12-22):** Run on Linux x64 (Ubuntu 24.04, SDK 11.0.101, Lean 4.37.1) after the changes for this version: all unit and
 end-to-end tests with coverage, the library with self-tests, conformance and laws, the acceptance runs of Invoice, Filing and Refuted with its
