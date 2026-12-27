@@ -379,7 +379,8 @@ public static class ReleaseEvaluator
             return Error(Codes.SubjectMismatch, $"The rule speaks about an enum of {swapped}; the evidence holds for other bytes of this file than the ones delivered.");
         }
 
-        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null) || (!listed && !ReleaseDecisions.IsOriginStated(fresh, e.ProvenFor is not null)) || e.ProvenIn is "" || e.ProvenFor is "" || string.IsNullOrEmpty(e.Run)
+        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null)
+            || fresh == listed || e.ProvenFor is not null || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
