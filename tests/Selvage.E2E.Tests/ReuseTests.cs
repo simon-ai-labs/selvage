@@ -103,10 +103,10 @@ public sealed class ReuseTests
         Assert.AreEqual(0, correct.ExitCode, correct.ToString());
         var document = JsonNode.Parse(File.ReadAllText(path))!;
         var signature = document["proofs"]!.AsObject().Single().Key;
-        fixture.WriteSource(Sources.Ledger("if (total == 123456789L && paid == 7654321L) return -1L; " + Sources.LedgerCorrect));
+        fixture.WriteSource(Sources.Ledger("if (checked(total - paid) == 4321L && paid == 100000L) return -1L; " + Sources.LedgerCorrect));
         var broken = await fixture.RunAsync("verify", outDir, "--refresh", path);
-        Assert.AreNotEqual(0, broken.ExitCode, broken.ToString());
-        Assert.AreEqual(ResultStatus.Unknown, E2E.ReadResult(outDir).Results.Single().Status, broken.ToString());
+        Assert.AreEqual(ExitCodes.Refuted, broken.ExitCode, broken.ToString());
+        Assert.AreEqual("sat-solver", E2E.ReadResult(outDir).Results.Single().Counterexample?.Source, broken.ToString());
         Forge(outDir, path, document, signature);
         var trusted = await fixture.RunAsync("verify", outDir, "--reuse", path);
         Assert.AreEqual(0, trusted.ExitCode, trusted.ToString());
@@ -114,6 +114,7 @@ public sealed class ReuseTests
         var forged = File.ReadAllText(path);
         var accept = await fixture.RunAsync("accept", fixture.NewOut("accept"));
         Assert.AreNotEqual(0, accept.ExitCode, accept.ToString());
+        StringAssert.Contains(accept.All, "Refuted and Refuted");
         Assert.AreEqual(forged, File.ReadAllText(path));
         var fresh = await fixture.RunAsync("verify", outDir, "--refresh", path);
         Assert.AreEqual(broken.ExitCode, fresh.ExitCode, fresh.ToString());
