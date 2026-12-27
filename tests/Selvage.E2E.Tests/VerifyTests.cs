@@ -33,6 +33,7 @@ public sealed class VerifyTests
             Assert.AreEqual(EvidenceLevel.Cil, rule.Level);
             Assert.AreEqual(delivered, rule.Subject!.AssemblySha256, "The proof is bound to the bytes of the built assembly.");
             Assert.AreEqual("net11.0", rule.Subject.TargetFramework);
+            Assert.IsNotNull(rule.Axioms);
             Assert.IsTrue(rule.Axioms.All(allowed.Contains), string.Join(", ", rule.Axioms));
             Assert.AreEqual("SelvageGenerated", rule.ProofSource);
             Assert.AreEqual(0, rule.ApplicationProofFiles);

@@ -6,7 +6,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/6";
+    public const string SchemaId = "selvage.evidence/7";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -266,7 +266,7 @@ public sealed record RuleResult
     public SubjectIdentity? Subject { get; init; }
     public string? Theorem { get; init; }
     public string? Statement { get; init; }
-    public List<string> Axioms { get; init; } = [];
+    public List<string>? Axioms { get; init; } = [];
     public Counterexample? Counterexample { get; init; }
     public ToolIdentity? Tool { get; init; }
     public string? Evidence { get; init; }
@@ -314,10 +314,10 @@ public sealed record Hint(string Code, SourcePlace Place, string Text);
 /// <summary>Selvage's own release report (result.json). Independent of Lean's output format.</summary>
 public sealed record ResultDocument
 {
-    public const string SchemaId = "selvage.result/6";
+    public const string SchemaId = "selvage.result/7";
 
     [JsonRequired] public string Schema { get; init; } = "";
-    public int SchemaVersion { get; init; } = 6;
+    public int SchemaVersion { get; init; } = 7;
 
     /// <summary>The run that made this decision and wrote this file. The run of a rule is that of its evidence. Without influence on the decision.</summary>
     public string? Run { get; init; }

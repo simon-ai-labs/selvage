@@ -32,6 +32,8 @@ structured result, where the build places the message at the method.
 | SEL1017 | `ContractChainTests.ChainNextToAMarkedMethodIsReportedAtEveryPlace` | `ContractChainTests.ContractProjectOfItsOwnIsBoundWithoutADiagnostic` | `Verify.For` |
 | SEL1101 | `VerifyTests.CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | method |
 | SEL1102 | `BuildTests.FrameworkWithoutEvidenceIsStated` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
+| SEL1103 | `ProofIndexTests.InvalidIndexWarnsAndIsReplaced` | `ProofIndexTests.RowsBindEveryHeaderFieldAndSurviveIndependentWrites` | run |
+| SEL1104 | `ProofIndexTests.FailedWriteWarnsAndCancellationPropagates` | `ProofIndexTests.InvalidIndexWarnsAndIsReplaced` | run |
 | SEL2000 | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
 | SEL2001 | `VerifyTests.BrokenVariantIsRefutedWithNamedInputsAtTheReturnStatement` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | line |
 | SEL2002 | `ReleaseDecisionTests.CatalogExampleCounterexampleNamesTheExpectedValue` | `EvaluatorTests.ValidEvidenceIsProven` | result |

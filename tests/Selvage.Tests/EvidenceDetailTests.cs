@@ -1044,7 +1044,7 @@ public sealed class ReportFormatTests
         var doc = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen)) with { Run = "r1" };
         var read = EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc));
         Assert.AreEqual("r1", read.Run);
-        Assert.AreEqual(6, read.SchemaVersion);
+        Assert.AreEqual(7, read.SchemaVersion);
         Assert.AreEqual(ResultStatus.Unknown, read.Results[0].Status);
         Assert.IsFalse(read.Released);
     }
