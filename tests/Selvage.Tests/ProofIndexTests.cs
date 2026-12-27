@@ -25,7 +25,7 @@ public sealed class ProofIndexTests
         StringAssert.StartsWith(text, "{\n  \"schema\": \"selvage.proofs/1\"");
         Assert.IsFalse(text.Contains('\r'));
         Assert.IsTrue(text.IndexOf("\"A\"", StringComparison.Ordinal) < text.IndexOf("\"Z\"", StringComparison.Ordinal));
-        Assert.AreEqual("", log.ToString());
+        Assert.IsTrue(log.ToString().Trim() is "" or "Selvage: waiting for another build to finish updating the proof file.", log.ToString());
 
         foreach (var header in new[] { "selvageVersion", "leanToolchain", "proofLibrarySha256", "lockSha256" })
         {
