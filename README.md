@@ -123,13 +123,13 @@ Selvage generates the proof and Lean checks it against the built DLL. A rule tha
 
 A Debug build is not optimised, and the compiler writes other instructions for it than for what is shipped. So Selvage has the compiler of the build compile the same sources once more with the command line of the build, but with optimisation, without the symbol `DEBUG` and with `RELEASE`. The rules are proven for this **optimised form**, and the build says so. The DLL in `bin/Debug` stays the one of the compiler, byte for byte, for running and debugging; what stands below `#if DEBUG` is not part of the proof ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`, as Release does.
 
-Results are written to `obj/selvage-Debug/net11-release/`, those of a Release build to `obj/selvage/net11-release/`, with a runtime identifier to `obj/selvage/<identifier>/net11-release/` and with a platform to `obj/selvage/<platform>/net11-release/`: `result.json` (schema 6), `report.md` and the evidence per rule. A configuration of your own, such as `Production`, has its results in `obj/selvage-Production/`. If it sets `Optimize`, its own DLL is verified, as in Release; if not, its optimised form. Only a DLL that was itself proven can be published or packed, so none of a build without `Optimize`.
+Results are written to `obj/selvage-Debug/net11-release/`, those of a Release build to `obj/selvage/net11-release/`, with a runtime identifier to `obj/selvage/<identifier>/net11-release/` and with a platform to `obj/selvage/<platform>/net11-release/`: `result.json` (schema 7), `report.md` and the evidence per rule. A configuration of your own, such as `Production`, has its results in `obj/selvage-Production/`. If it sets `Optimize`, its own DLL is verified, as in Release; if not, its optimised form. Only a DLL that was itself proven can be published or packed, so none of a build without `Optimize`.
 
 A green build shows that code and rule agree. That nobody removed a rule or changed it together with the code is noticed only against a recorded set: as long as there is none, the build says so. Record it with `selvage approve` as soon as the first rules are proven (see [Release](#release)).
 
 A terminal shows the result behind the DLL, as above. `dotnet build -tl:off` shows every line of Selvage, and so does output that goes to a file. The first build on a machine also fetches Lean; `dotnet selvage setup` does that before.
 
-A build without `Optimize` keeps the proof of every rule whose method, with everything it calls, contract, library and tools are the same as in an earlier build ([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md), [ADR-19](docs/adr/ADR-19-reuse-per-method.md)). The rest of the DLL may have changed. An optimised build, whose DLL can be shipped, proves all rules again unless `SelvageReuseProofs` is `true`; with `false` a Debug build does so too. `selvage accept` always proves from scratch.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
 ## Contract language
 
@@ -228,6 +228,8 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`. `selv
 | `SEL20xx` | Verification result, refuted | `SEL2001` counterexample with concrete inputs |
 | `SEL30xx` | Verification result, open | `SEL3001` proof open, `SEL3002` resource limit of Lean reached |
 | `SEL1102` | Build, warning | the project builds only a framework without evidence |
+| `SEL1103` | Build, warning | unusable proof file, proving again |
+| `SEL1104` | Build, warning | could not update the proof file |
 | `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, or the DLL was written again after it was compared with its sources, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered, `SEL4025` DLL with native code (ReadyToRun) |
 | `SEL50xx` | Information about a proven method | `SEL5001` branch that no admitted input takes, `SEL5002` checked arithmetic that never overflows |
 
@@ -280,7 +282,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 | `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
-`result.json` has schema 6 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run. `run` in the head is the run that made the decision and wrote the file, `run` of a rule that of its evidence. The two differ after `verify --rule` and after `check`. In a configuration other than Release both end with `@` and a hash of its name.
+`result.json` has schema 7 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with `selvage.proofs.json` and no axiom list. `run` in the head is the run that made the decision and wrote the file, `run` of a rule that of its evidence. The two differ after `verify --rule` and after `check`. In a configuration other than Release both end with `@` and a hash of its name.
 
 Further commands: `selvage setup`, `init`, `verify`, `catalog`, `bind`, `emit-lean`, `doctor`, `inspect`.
 

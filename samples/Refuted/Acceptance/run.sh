@@ -32,12 +32,12 @@ for part in ${*:-$samples Refuted RefutedDebug}; do
   if [ "$part" = RefutedDebug ]; then
     # Such a build has its results in a directory with the name of its configuration below SelvageOutput.
     mkdir "$dir/Debug"
-    (cd samples/Refuted && dotnet build Refuted.csproj -c Debug -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/Debug/build.log" 2>&1
+    (cd samples/Refuted && dotnet build Refuted.csproj -p:SelvageReuseProofs=false -c Debug -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/Debug/build.log" 2>&1
     evaluate "$expected" Refuted "$dir/Debug" "$?" Refuted --optimised
     continue
   fi
   # The projects pin their SDK in global.json, which is found from the working directory.
-  (cd "samples/$part" && dotnet build "$part.csproj" -c Release -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/build.log" 2>&1
+  (cd "samples/$part" && dotnet build "$part.csproj" -p:SelvageReuseProofs=false -c Release -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/build.log" 2>&1
   status=$?
   evaluate "$expected" "$part" "$dir" "$status" "$part"
   if [ "$part" = Reconciliation ] && [ "$status" -eq 0 ]; then

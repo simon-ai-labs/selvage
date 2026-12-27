@@ -184,7 +184,7 @@ compiler, byte for byte, and is the one you run and debug. Code below `#if DEBUG
 ([ADR-41](adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`.
 
 Selvage generates the proof, Lean checks it against that DLL. The results of a Debug build are under `obj/selvage-Debug/net11-release/`, those of a Release build under
-`obj/selvage/net11-release/` (`result.json` in schema 6, `report.md`, the evidence per rule).
+`obj/selvage/net11-release/` (`result.json` in schema 7, `report.md`, the evidence per rule).
 A build with a runtime identifier or a platform has them one directory deeper, as `bin` does: after `dotnet build -c Release -r linux-x64` in
 `obj/selvage/linux-x64/net11-release/`, after `-p:Platform=x64` in `obj/selvage/x64/net11-release/`. So each of them can be published without a new build.
 A project that sets `SelvageOutput` has everything there, a build without `Optimize` in a directory below it with the name of its configuration, such as `Debug`; if it is built for several identifiers or optimised configurations, the value should contain `$(RuntimeIdentifier)` or `$(Configuration)`.
@@ -212,10 +212,6 @@ In `Directory.Build.props` the same line has no effect: `Optimize` is still empt
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
 commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. The file beside the project is not delivered, also not with a web project, which takes other JSON files for content. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
-A build without `Optimize`, such as Debug, keeps
-the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),
-[ADR-19](adr/ADR-19-reuse-per-method.md)). A changed method costs its own proof and those of the rules that call it. A new method or class can move
-the metadata tokens of those after it, and rules whose proof names them are proven again; at the end of the last file it moves none. The build says how many were kept.
 ### selvage.config
 
 To run tests while a rule is open, create this file beside the project or in a parent directory.
@@ -230,7 +226,11 @@ For `dotnet publish` and `dotnet pack`, `publish` applies separately, including 
 
 ### Reusing proofs
 
-An optimised build, whose DLL can be shipped, proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps proofs there too; with `false` every build proves everything.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+
+After a checkout the counterexample search runs again. Switching build options may change the IL. A proof that names the digest of the .NET base library (for example for a string) can change between Windows and Linux even with the same SDK. The next build replaces the affected lines. See [ADR-43](adr/ADR-43-proof-digests.md).
+
+Only proven methods get a line, even when an open rule is configured as a warning.
 
 ## 5. Release
 

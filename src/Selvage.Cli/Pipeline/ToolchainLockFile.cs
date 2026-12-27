@@ -6,6 +6,8 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string Failure)
 {
+    public string Digest { get; init; } = "";
+
     /// <summary>The message without its code <see cref="Codes.ToolchainMismatch"/>.</summary>
     public string Message => $"The toolchain lock '{Path}' is not readable: {Failure}";
 
@@ -23,7 +25,8 @@ public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string 
     {
         try
         {
-            return new(path, EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false)), "");
+            var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+            return new(path, EvidenceJson.Read<ToolchainLock>(text), "") { Digest = Hashing.Sha256Hex(text.ReplaceLineEndings("\n")) };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {

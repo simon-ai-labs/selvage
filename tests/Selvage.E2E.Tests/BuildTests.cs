@@ -1002,6 +1002,14 @@ public sealed class BuildTests
             Assert.AreEqual(proven, build.ExitCode == 0, build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, proven ? "Selvage: all rules of Delivery are proven" : "error SEL2001");
             Assert.IsFalse(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "Selvage.Contracts.dll", SearchOption.AllDirectories).Any(), "Nothing of Selvage is delivered.");
+            if (proven && sdk == "Microsoft.NET.Sdk.Web")
+            {
+                Assert.IsTrue(File.Exists(Path.Join(fixture.Directory, ProofIndex.FileName)));
+                var published = fixture.NewOut();
+                var publish = await DotnetAsync("publish", fixture, "-c", "Release", "-p:OutputType=Exe", "-o", published);
+                Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+                Assert.IsEmpty(Directory.GetFiles(published, ProofIndex.FileName, SearchOption.AllDirectories));
+            }
         }
     }
 
@@ -2458,22 +2466,34 @@ public sealed class BuildTests
     }
 
     [TestMethod]
-    public async Task BuildKeepsAProofOnlyIfItIsAskedTo()
+    public async Task BuildKeepsAProofAcrossCheckoutsUnlessDisabled()
     {
         var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
-        var first = await BuildAsync(fixture, "-c", "Release", "-p:SelvageReuseProofs=true");
+        var first = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, first.ExitCode, first.StandardOutput);
         StringAssert.Contains(first.StandardOutput, "No approved rules are recorded (selvage.required.json)");
         Assert.AreEqual(true, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof, "There was nothing to keep.");
 
-        var kept = await BuildAsync(fixture, "-c", "Release", "-p:SelvageReuseProofs=true");
+        var kept = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, kept.ExitCode, kept.StandardOutput);
-        StringAssert.Contains(kept.StandardOutput, "1 of 1 proofs were not run again");
+        StringAssert.Contains(kept.StandardOutput, "1 of 1 proofs were kept (selvage.proofs.json)");
         Assert.AreEqual(false, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
         StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), Hashing.Sha256File(fixture.AssemblyPath));
         Assert.AreEqual(File.ReadAllText(Receipt(fixture)).Split(' ')[0], E2E.ReadResult(OutDir(fixture)).Run, "The result names the run of this build.");
 
-        var again = await BuildAsync(fixture, "-c", "Release");
+        var copy = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var index = Path.Join(fixture.Directory, ProofIndex.FileName);
+        var moved = Path.Join(copy.Directory, ProofIndex.FileName);
+        File.Copy(index, moved);
+        foreach (var configuration in new[] { "Debug", "Release" })
+        {
+            var checkout = await BuildAsync(copy, "-c", configuration);
+            Assert.AreEqual(0, checkout.ExitCode, checkout.StandardOutput);
+            StringAssert.Contains(checkout.StandardOutput, "1 of 1 proofs were kept");
+            Assert.AreEqual(File.ReadAllText(index), File.ReadAllText(moved));
+        }
+
+        var again = await BuildAsync(fixture, "-c", "Release", "-p:SelvageReuseProofs=false");
         Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
         Assert.AreEqual(true, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
     }
@@ -2510,7 +2530,7 @@ public sealed class BuildTests
         var second = await BuildAsync(fixture, options);
 
         Assert.AreEqual(0, second.ExitCode, second.StandardOutput);
-        StringAssert.Contains(second.StandardOutput, "1 of 2 proofs were not run again");
+        StringAssert.Contains(second.StandardOutput, "1 of 2 proofs were kept (selvage.proofs.json)");
         Assert.IsTrue(E2E.ReadResult(OutDir(fixture)).Results.Single(r => r.FreshProof == true).Rule.StartsWith("FLOOR", StringComparison.Ordinal));
         var delivered = Hashing.Sha256File(fixture.AssemblyPath);
         StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), delivered);

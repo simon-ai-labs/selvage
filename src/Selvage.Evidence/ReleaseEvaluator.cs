@@ -6,6 +6,8 @@ public sealed record EvidenceBundle(JobEvidence Evidence, string? RawReportText,
 /// <summary>The proof file a rule must have, derived anew from contract and delivered bytes: its theorem, the digest of the text, and the digest that it makes Lean print.</summary>
 public sealed record ExpectedProof(string Theorem, string HullSha256, string ProofSha256)
 {
+    public bool Listed { get; init; }
+
     /// <summary>The DLLs next to the delivered one whose enums the statement speaks about: file name to SHA-256.</summary>
     public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
 
@@ -37,6 +39,7 @@ public sealed record ReleaseExpectations
     /// <summary>Digests of the bound references (file name to SHA-256). Empty: references are not checked.</summary>
     public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
     public required ToolchainLock Lock { get; init; }
+    public string? SelvageVersion { get; init; }
 
     /// <summary>Digest per rule of the currently bound contract representation.</summary>
     public required IReadOnlyDictionary<string, string> ContractDigests { get; init; }
@@ -270,55 +273,68 @@ public static class ReleaseEvaluator
                 $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, {Counterexample.Subject(expectations.OptimisedForms.Contains(rule.Target.Assembly))} {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with { Counterexample = counterexample };
         }
 
-        // 6. Original report: present, unchanged, decodable and consistent with the normalized fields.
-        if (e.Verifier is not { } normalized || bundle.RawReportText is null || e.RawReportSha256 is null)
+        // A kept rule has no report. The line must match the independently regenerated proof below.
+        var listed = e.ProvenIn == "selvage.proofs.json";
+        VerifierFacts? decoded = null;
+        if (listed)
         {
-            return e.Failure is { } open
-                ? Fail(rule, profile, open.Status, open.Code, open.Message, e, bundle.Location)
-                : Error(Codes.MissingResult, "The verifier's original report is missing.");
-        }
-
-        if (Hashing.Sha256Hex(bundle.RawReportText) != e.RawReportSha256)
-        {
-            return Error(Codes.EvidenceTampered, "The original report was changed after the check.");
-        }
-
-        VerifierFacts? decoded;
-        try
-        {
-            decoded = decodeRaw(bundle.RawReportText);
-        }
-        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
-        {
-            return Error(Codes.ReportInvalid, "Invalid report format: " + ex.Message);
-        }
-
-        if (decoded is null)
-        {
-            return Error(Codes.ReportInvalid, "Invalid report format from the verifier.");
-        }
-
-        if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
-            || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable)
-        {
-            return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
-        }
-
-        if (!decoded.Verified)
-        {
-            return decoded.FailureKind switch
+            if (e.FreshProof != false || e.ProvenFor is not null || e.RawReport is not null || e.RawReportSha256 is not null
+                || bundle.RawReportText is not null || e.Verifier is not null || e.SecondKernel is not null)
             {
-                "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e)),
-                "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
-                "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
-                _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
-            };
-
-            RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
+                return Error(Codes.EvidenceTampered, "A kept proof cannot claim a verifier report or a previous DLL.");
+            }
+        }
+        else
+        {
+            // 6. Original report: present, unchanged, decodable and consistent with the normalized fields.
+            if (e.Verifier is not { } normalized || bundle.RawReportText is null || e.RawReportSha256 is null)
             {
-                SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
-                SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
-            };
+                return e.Failure is { } open
+                    ? Fail(rule, profile, open.Status, open.Code, open.Message, e, bundle.Location)
+                    : Error(Codes.MissingResult, "The verifier's original report is missing.");
+            }
+
+            if (Hashing.Sha256Hex(bundle.RawReportText) != e.RawReportSha256)
+            {
+                return Error(Codes.EvidenceTampered, "The original report was changed after the check.");
+            }
+
+            try
+            {
+                decoded = decodeRaw(bundle.RawReportText);
+            }
+            catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                return Error(Codes.ReportInvalid, "Invalid report format: " + ex.Message);
+            }
+
+            if (decoded is null)
+            {
+                return Error(Codes.ReportInvalid, "Invalid report format from the verifier.");
+            }
+
+            if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
+                || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable)
+            {
+                return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
+            }
+
+            if (!decoded.Verified)
+            {
+                return decoded.FailureKind switch
+                {
+                    "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e)),
+                    "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
+                    "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
+                    _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
+                };
+
+                RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
+                {
+                    SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
+                    SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
+                };
+            }
         }
 
         if (e.Failure is not null)
@@ -332,12 +348,17 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, "Selvage generates no proof for this rule and the delivered method; the evidence cannot belong to it.");
         }
 
-        if (decoded.Theorem != expectedProof.Theorem || e.HullTheorem != expectedProof.Theorem)
+        if (listed && (!expectedProof.Listed || tool.SelvageVersion != expectations.SelvageVersion))
         {
-            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded.Theorem}, required is {expectedProof.Theorem}.");
+            return Error(Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
         }
 
-        if (string.Join(' ', (decoded.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expectedProof.Statement)
+        if ((decoded is not null && decoded.Theorem != expectedProof.Theorem) || e.HullTheorem != expectedProof.Theorem)
+        {
+            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded?.Theorem}, required is {expectedProof.Theorem}.");
+        }
+
+        if (decoded is not null && string.Join(' ', (decoded.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expectedProof.Statement)
         {
             return Error(Codes.StatementMismatch, $"The statement checked is not the required one: {expectedProof.Statement}.");
         }
@@ -348,7 +369,7 @@ public static class ReleaseEvaluator
         }
 
         // What the evidence says about the file is one thing, which file Lean read another: that digest comes from its report.
-        if (decoded.ProofSha256 != expectedProof.ProofSha256)
+        if (decoded is not null && decoded.ProofSha256 != expectedProof.ProofSha256)
         {
             return Error(Codes.StatementMismatch, "The report of the verifier is about another proof file than the one for the current contract and the delivered method.");
         }
@@ -358,13 +379,13 @@ public static class ReleaseEvaluator
             return Error(Codes.SubjectMismatch, $"The rule speaks about an enum of {swapped}; the evidence holds for other bytes of this file than the ones delivered.");
         }
 
-        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null) || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenFor is not null) || e.ProvenIn is "" || e.ProvenFor is "" || string.IsNullOrEmpty(e.Run)
+        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null) || (!listed && !ReleaseDecisions.IsOriginStated(fresh, e.ProvenFor is not null)) || e.ProvenIn is "" || e.ProvenFor is "" || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
         }
 
-        var forbidden = decoded.Axioms.Where(a => !expectations.Lock.AllowedAxioms.Contains(a, StringComparer.Ordinal)).ToList();
+        var forbidden = (decoded?.Axioms ?? []).Where(a => !expectations.Lock.AllowedAxioms.Contains(a, StringComparer.Ordinal)).ToList();
         if (forbidden.Count > 0)
         {
             return Error(Codes.AxiomNotAllowed, "Axioms not allowed: " + string.Join(", ", forbidden));
@@ -390,7 +411,7 @@ public static class ReleaseEvaluator
                 : "No admissible input was confirmed. An unsatisfiable precondition does not pass acceptance.");
         }
 
-        if (!decoded.Satisfiable)
+        if (decoded is { Satisfiable: false })
         {
             return Error(Codes.EmptyDomain, "It is not proven that any input satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true.");
         }
@@ -415,9 +436,9 @@ public static class ReleaseEvaluator
             Reason = "The required theorem is checked for the named artifact.",
             ProofKind = rule.Proof.Kind.ToString(),
             Subject = subject,
-            Theorem = decoded.Theorem,
-            Statement = decoded.Statement,
-            Axioms = decoded.Axioms,
+            Theorem = decoded?.Theorem ?? expectedProof.Theorem,
+            Statement = decoded?.Statement ?? expectedProof.Statement,
+            Axioms = decoded?.Axioms,
             Tool = tool,
             Evidence = bundle.Location,
             DurationMs = e.DurationMs,
