@@ -6,7 +6,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/6";
+    public const string SchemaId = "selvage.evidence/7";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -55,8 +55,8 @@ public sealed record JobEvidence
     public PipelineFailure? Failure { get; init; }
 
     /// <summary>
-    /// The time the rule took in the run in which Lean accepted the proof: <see cref="ProvenIn"/> if the proof is not fresh, otherwise this run.
-    /// For a rule without a proof it is the time of this run. Without influence on the decision.
+    /// Time of this job, or the earlier duration with matching local observations.
+    /// A portable digest carries no duration. A kept proof without local observations has zero here.
     /// </summary>
     public long DurationMs { get; init; }
     public string? CacheKey { get; init; }
@@ -72,15 +72,14 @@ public sealed record JobEvidence
     public int? ApplicationProofFiles { get; init; }
 
     /// <summary>
-    /// True: Lean accepted the proof in this run. False: in an earlier one, <see cref="ProvenIn"/>, whose evidence this run checked again
-    /// because the caller asked for it. Set only after the successful check, never before it.
+    /// True when Lean checked the proof in this run, false for a matching line in the project file.
     /// </summary>
     public bool? FreshProof { get; init; }
 
-    /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
+    /// <summary>The file that supplied the digest of a kept proof.</summary>
     public string? ProvenIn { get; init; }
 
-    /// <summary>The digest of the DLL for which Lean accepted a proof that is not fresh. The proof file for <see cref="Subject"/> is the same (ADR-19).</summary>
+    /// <summary>Legacy origin field. A portable line names no DLL and this field must be absent.</summary>
     public string? ProvenFor { get; init; }
 
     /// <summary>Identifier of the run.</summary>
@@ -266,14 +265,14 @@ public sealed record RuleResult
     public SubjectIdentity? Subject { get; init; }
     public string? Theorem { get; init; }
     public string? Statement { get; init; }
-    public List<string> Axioms { get; init; } = [];
+    public List<string>? Axioms { get; init; }
     public Counterexample? Counterexample { get; init; }
     public ToolIdentity? Tool { get; init; }
     public string? Evidence { get; init; }
     public string? SourceFile { get; init; }
     public int? SourceLine { get; init; }
 
-    /// <summary>The time from the evidence: that of the run <see cref="ProvenIn"/> if the proof is not fresh, otherwise that of <see cref="Run"/>.</summary>
+    /// <summary>Duration from the local evidence, zero when a kept proof has no local timing.</summary>
     public long DurationMs { get; init; }
 
     /// <summary>The DLL is the optimised form of a build without Optimize (ADR-41) and not the one in the output directory. Only for the messages: which DLL it is, its hash says.</summary>
@@ -295,10 +294,10 @@ public sealed record RuleResult
     public bool? GoalMatched { get; init; }
     public bool? FreshProof { get; init; }
 
-    /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
+    /// <summary>The file that supplied the digest of a kept proof.</summary>
     public string? ProvenIn { get; init; }
 
-    /// <summary>The digest of the DLL for which Lean accepted a proof that is not fresh.</summary>
+    /// <summary>Legacy origin field. A portable line names no DLL and this field must be absent.</summary>
     public string? ProvenFor { get; init; }
 
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
@@ -314,10 +313,10 @@ public sealed record Hint(string Code, SourcePlace Place, string Text);
 /// <summary>Selvage's own release report (result.json). Independent of Lean's output format.</summary>
 public sealed record ResultDocument
 {
-    public const string SchemaId = "selvage.result/6";
+    public const string SchemaId = "selvage.result/7";
 
     [JsonRequired] public string Schema { get; init; } = "";
-    public int SchemaVersion { get; init; } = 6;
+    public int SchemaVersion { get; init; } = 7;
 
     /// <summary>The run that made this decision and wrote this file. The run of a rule is that of its evidence. Without influence on the decision.</summary>
     public string? Run { get; init; }

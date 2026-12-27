@@ -1,10 +1,6 @@
 namespace Selvage.E2E.Tests;
 
-/// <summary>
-/// A proof of an earlier run is kept only on request and only if its evidence would be released as it is (ADR-09),
-/// or if the proof file for the changed DLL is still the same (ADR-19).
-/// Everything else is proven again, or refuted, as if nothing had been stored.
-/// </summary>
+/// <summary>Only a matching line keeps a proof. Observations belong to one DLL.</summary>
 [TestClass]
 public sealed class ReuseTests
 {
@@ -14,7 +10,7 @@ public sealed class ReuseTests
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         var result = E2E.ReadResult(outDir);
         Assert.AreEqual(kept, result.Results.Count(r => r.FreshProof == false), run.ToString());
-        Assert.AreEqual(kept > 0, result.Notes.Any(n => n.StartsWith($"{kept} of {result.Results.Count} proofs were not run again", StringComparison.Ordinal)), run.ToString());
+        Assert.AreEqual(kept > 0, result.Notes.Any(n => n.StartsWith($"{kept} of {result.Results.Count} proofs were kept (selvage.proofs.json)", StringComparison.Ordinal)), run.ToString());
         return result.Results;
     }
 
@@ -23,14 +19,17 @@ public sealed class ReuseTests
     {
         var sample = await Shared.SampleAsync();
         var outDir = sample.CopyEvidence("kept");
-        var origin = E2E.ReadResult(outDir).Results[0].Run;
+        await VerifyAsync(sample.Fixture, outDir, kept: 0);
 
         await VerifyAsync(sample.Fixture, outDir, kept: 2, "--run", "second");
         var third = await VerifyAsync(sample.Fixture, outDir, kept: 2, "--run", "third");
 
-        Assert.IsTrue(third.All(r => r.ProvenIn == origin && r.Run == "third"), $"A chain of runs names the one in which Lean ran: {origin}, {string.Join(", ", third.Select(r => $"{r.ProvenIn} {r.Run}"))}.");
-        var check = await sample.Fixture.RunAsync("check", outDir);
+        Assert.IsTrue(third.All(r => r.ProvenIn == ProofIndex.FileName && r.ProvenFor is null && r.Run == "third" && r.Axioms is null));
+        var file = Path.Join(outDir, ProofIndex.FileName);
+        var check = await sample.Fixture.RunAsync("check", outDir, "--reuse", file);
         Assert.AreEqual(0, check.ExitCode, check.ToString());
+        File.Delete(file);
+        Assert.AreEqual(ExitCodes.TechnicalError, (await sample.Fixture.RunAsync("check", outDir, "--reuse", file)).ExitCode);
 
         var fresh = await sample.Fixture.RunAsync("verify", outDir);
         Assert.AreEqual(0, fresh.ExitCode, fresh.ToString());
@@ -38,7 +37,7 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
-    public async Task EvidenceThatWouldNotBeReleasedIsProvenAgain()
+    public async Task EvidenceAloneNeverKeepsAProof()
     {
         var sample = await Shared.SampleAsync();
         foreach (var change in new Action<JsonObject>[]
@@ -57,7 +56,7 @@ public sealed class ReuseTests
             change(evidence);
             File.WriteAllText(path, evidence.ToJsonString());
 
-            await VerifyAsync(sample.Fixture, outDir, kept: 1);
+            await VerifyAsync(sample.Fixture, outDir, kept: 0);
         }
     }
 
@@ -71,13 +70,59 @@ public sealed class ReuseTests
 
         fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody));
         await VerifyAsync(fixture, outDir, kept: 0);
+        var path = Path.Join(outDir, ProofIndex.FileName);
+        var document = JsonNode.Parse(File.ReadAllText(path))!;
+        var signature = document["proofs"]!.AsObject().Single().Key;
         fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken));
         var broken = await fixture.RunAsync("verify", outDir, "--reuse");
         Assert.AreEqual(ExitCodes.Refuted, broken.ExitCode, broken.ToString());
+        Assert.IsEmpty(JsonNode.Parse(File.ReadAllText(path))!["proofs"]!.AsObject());
+
+        Forge(outDir, path, document, signature);
+        var forged = await fixture.RunAsync("verify", outDir, "--reuse");
+        Assert.AreEqual(ExitCodes.Refuted, forged.ExitCode, forged.ToString());
+        Assert.IsEmpty(JsonNode.Parse(File.ReadAllText(path))!["proofs"]!.AsObject());
+    }
+
+    private static void Forge(string outDir, string path, JsonNode document, string signature)
+    {
+        var context = new ProofContext(document["selvageVersion"]!.GetValue<string>(), document["leanToolchain"]!.GetValue<string>(),
+            document["proofLibrarySha256"]!.GetValue<string>(), document["lockSha256"]!.GetValue<string>());
+        var hull = Directory.GetFiles(outDir, JobFile.Hull, SearchOption.AllDirectories).Single();
+        document["proofs"]![signature] = context.Line(Frontend.Emit.LeanEmitter.ProofDigest(File.ReadAllText(hull)));
+        File.WriteAllText(path, document.ToJsonString());
     }
 
     [TestMethod]
-    public async Task KeptProofKeepsTheTimeOfTheRunThatProvedItAndANewProofDoesNot()
+    public async Task FreshRunsRejectAForgedLineEvenWhenTheSearchMissesTheDefect()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+        var path = Path.Join(fixture.Directory, ProofIndex.FileName);
+        var correct = await fixture.RunAsync("verify", outDir, "--reuse", path);
+        Assert.AreEqual(0, correct.ExitCode, correct.ToString());
+        var document = JsonNode.Parse(File.ReadAllText(path))!;
+        var signature = document["proofs"]!.AsObject().Single().Key;
+        fixture.WriteSource(Sources.Ledger("if (checked(total - paid) == 4321L && paid == 100000L) return -1L; " + Sources.LedgerCorrect));
+        var broken = await fixture.RunAsync("verify", outDir, "--refresh", path);
+        Assert.AreEqual(ExitCodes.Refuted, broken.ExitCode, broken.ToString());
+        Assert.AreEqual("sat-solver", E2E.ReadResult(outDir).Results.Single().Counterexample?.Source, broken.ToString());
+        Forge(outDir, path, document, signature);
+        var trusted = await fixture.RunAsync("verify", outDir, "--reuse", path);
+        Assert.AreEqual(0, trusted.ExitCode, trusted.ToString());
+        Assert.IsFalse(E2E.ReadResult(outDir).Results.Single().FreshProof!.Value);
+        var forged = File.ReadAllText(path);
+        var accept = await fixture.RunAsync("accept", fixture.NewOut("accept"));
+        Assert.AreNotEqual(0, accept.ExitCode, accept.ToString());
+        StringAssert.Contains(accept.All, "Refuted and Refuted");
+        Assert.AreEqual(forged, File.ReadAllText(path));
+        var fresh = await fixture.RunAsync("verify", outDir, "--refresh", path);
+        Assert.AreEqual(broken.ExitCode, fresh.ExitCode, fresh.ToString());
+        Assert.IsEmpty(JsonNode.Parse(File.ReadAllText(path))!["proofs"]!.AsObject());
+    }
+
+    [TestMethod]
+    public async Task OnlyLocalObservationsKeepTheRecordedDuration()
     {
         // No run can measure this value, so it shows where the number comes from without comparing a time.
         const long Written = -1;
@@ -93,8 +138,9 @@ public sealed class ReuseTests
         foreach (var source in new[] { Sources.Ledger(), Sources.Ledger(), Sources.Ledger() + "\n// end\n", Sources.Ledger() + "\n// end\n" })
         {
             fixture.WriteSource(source);
-            Assert.AreEqual(Written, (await VerifyAsync(fixture, outDir, kept: 1))[0].DurationMs);
-            Assert.AreEqual(Written, E2E.ReadJson(path)["durationMs"]!.GetValue<long>());
+            var expected = source == Sources.Ledger() ? Written : 0L;
+            Assert.AreEqual(expected, (await VerifyAsync(fixture, outDir, kept: 1))[0].DurationMs);
+            Assert.AreEqual(expected, E2E.ReadJson(path)["durationMs"]!.GetValue<long>());
         }
 
         fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody));
@@ -148,6 +194,8 @@ public sealed class ReuseTests
         Assert.AreEqual(4, missing.ExitCode, missing.ToString());
         Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == Codes.SecondKernel && r.SecondKernel is null), missing.ToString());
 
+        await VerifyAsync(sample.Fixture, outDir, kept: 0);
+        await VerifyAsync(sample.Fixture, outDir, kept: 2);
         // A proof that only Lean has seen is not kept where both kernels are demanded.
         Assert.IsTrue((await VerifyAsync(sample.Fixture, outDir, kept: 0, "--second-kernel")).All(r => r.SecondKernel!.StartsWith("nanoda ", StringComparison.Ordinal)));
         var directory = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule);
@@ -237,23 +285,26 @@ public sealed class ReuseTests
         var outDir = fixture.NewOut();
         await VerifyAsync(fixture, outDir, kept: 0, "--run", "first");
         var before = E2E.ReadResult(outDir).Results[0].Subject!.AssemblySha256;
+        var path = Path.Join(outDir, ProofIndex.FileName);
+        var original = File.ReadAllLines(path);
 
         Assert.HasCount(2, Parts.Split(line));
         fixture.WriteSource(Parts.Replace(line, changed, StringComparison.Ordinal));
         var expected = again.Length == 0 ? 0 : 1;
         var results = await VerifyAsync(fixture, outDir, kept: 5 - expected, "--run", "second");
 
+        Assert.AreEqual(expected, original.Except(File.ReadAllLines(path)).Count());
         Assert.AreEqual(again, Names(results.Where(r => r.FreshProof == true)));
         var delivered = Hashing.Sha256File(fixture.AssemblyPath);
         Assert.AreNotEqual(before, delivered);
         Assert.IsTrue(results.All(r => r.Subject!.AssemblySha256 == delivered), "Every rule names the DLL of this run.");
-        Assert.IsTrue(results.All(r => r.FreshProof == true ? r.ProvenFor is null : r.ProvenFor == before && r.ProvenIn == "first"));
-        var check = await fixture.RunAsync("check", outDir);
+        Assert.IsTrue(results.All(r => r.FreshProof == true ? r.ProvenFor is null : r.ProvenFor is null && r.ProvenIn == ProofIndex.FileName));
+        var check = await fixture.RunAsync("check", outDir, "--reuse", Path.Join(outDir, ProofIndex.FileName));
         Assert.AreEqual(0, check.ExitCode, check.ToString());
 
-        // A chain still names the DLL that Lean saw.
+        // A portable proof names no originating DLL.
         fixture.WriteSource(Parts.Replace(line, changed, StringComparison.Ordinal) + "\n// end\n");
-        Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 5)).All(r => r.ProvenFor == (Names([r]) == again ? delivered : before)));
+        Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 5)).All(r => r.ProvenFor is null && r.ProvenIn == ProofIndex.FileName));
     }
 
     [TestMethod]
@@ -335,7 +386,7 @@ public sealed class ReuseTests
         File.WriteAllText(path, evidence.ToJsonString());
 
         fixture.WriteSource("// one line more\n" + source);
-        var kept = (await VerifyAsync(fixture, outDir, kept: 1, "--second-kernel"))[0];
+        var kept = (await VerifyAsync(fixture, outDir, kept: 0, "--second-kernel"))[0];
 
         CollectionAssert.AreEquivalent(new[] { (Codes.NeverReached, 13), (Codes.NeverOverflows, 16) }, kept.Hints!.Select(h => (h.Code, h.Place.Line)).ToArray());
         Assert.IsNotNull(kept.SecondKernel);
@@ -343,7 +394,7 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
-    public async Task ReportOfAnotherProofFileIsNeitherReleasedNorKept()
+    public async Task ReportOfAnotherProofFileIsRefusedAndCannotInvalidateAMatchingLine()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
         var outDir = fixture.NewOut();
@@ -364,11 +415,11 @@ public sealed class ReuseTests
         }
 
         Forge();
-        var check = await fixture.RunAsync("check", outDir);
+        var check = await fixture.RunAsync("check", outDir, "--reuse", Path.Join(outDir, ProofIndex.FileName));
         Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
         Assert.AreEqual(Codes.StatementMismatch, E2E.ReadResult(outDir).Results[0].Code);
         Forge();
-        await VerifyAsync(fixture, outDir, kept: 0);
+        await VerifyAsync(fixture, outDir, kept: 1);
     }
 
     [TestMethod]
@@ -380,7 +431,7 @@ public sealed class ReuseTests
         fixture.WriteSource(Parts + "\n// end\n");
         await fixture.RunAsync("verify", fixture.NewOut("other"));
 
-        var check = await fixture.RunAsync("check", outDir);
+        var check = await fixture.RunAsync("check", outDir, "--reuse", Path.Join(outDir, ProofIndex.FileName));
 
         Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
         Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == Codes.SubjectMismatch), check.ToString());
@@ -425,7 +476,7 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
-    public async Task AlteredEvidenceOfAnEarlierDllIsProvenAgain()
+    public async Task AlteredEvidenceOfAnEarlierDllCannotReplaceTheProofFile()
     {
         var fixture = Fixture.Create("Parts", Parts);
         var origin = fixture.NewOut();
@@ -455,9 +506,11 @@ public sealed class ReuseTests
             var job = Directory.GetDirectories(E2E.ProfileDirectory(outDir)).Order(StringComparer.Ordinal).First();
             change(job);
 
-            var results = await VerifyAsync(fixture, outDir, kept: 4);
+            var check = await fixture.RunAsync("check", outDir);
+            Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, name);
+            var results = await VerifyAsync(fixture, outDir, kept: 5);
 
-            Assert.AreEqual(Path.GetFileName(job), results.Single(r => r.FreshProof == true).Rule, name);
+            Assert.IsTrue(results.All(r => r.ProvenIn == ProofIndex.FileName), name);
         }
 
         static void Alter(string job, Action<JsonNode> change)

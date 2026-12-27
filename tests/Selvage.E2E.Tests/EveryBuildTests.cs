@@ -144,7 +144,8 @@ public sealed class EveryBuildTests
 
         async Task<string> Proof(string configuration, string evidence)
         {
-            var build = await BuildTests.BuildAsync(fixture, "-c", configuration);
+            // Compare the digests returned by Lean itself. A matching line has no verifier report.
+            var build = await BuildTests.BuildAsync(fixture, "-c", configuration, "-p:SelvageReuseProofs=false");
             Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
             var rule = E2E.ReadResult(evidence).Results.Single(r => r.Title == method).Rule;
             return EvidenceJson.Read<JobEvidence>(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(evidence), rule, "evidence.json"))).Verifier!.ProofSha256!;
@@ -426,7 +427,7 @@ public sealed class EveryBuildTests
         var fixture = package == "Selvage.Sdk" ? BuildTests.Create(Right) : Create(Right);
         await AssertBuildAsync(fixture, compilers: 2, proven: true, "first");
         var again = await AssertBuildAsync(fixture, compilers: 0, proven: true, "nothing changed");
-        StringAssert.Contains(again.StandardOutput, "1 of 1 proofs were not run again");
+        StringAssert.Contains(again.StandardOutput, "1 of 1 proofs were kept (selvage.proofs.json)");
 
         WriteOlder(fixture.SourcePath, Wrong);
         await AssertBuildAsync(fixture, compilers: 2, proven: false, "wrong, with an older time");

@@ -143,7 +143,8 @@ public sealed class CatalogModeTests
         Assert.AreNotEqual(before, Hashing.Sha256File(fixture.AssemblyPath));
         var kept = await Verify();
         Assert.AreEqual(false, kept.FreshProof);
-        Assert.AreEqual(before, kept.ProvenFor);
+        Assert.IsNull(kept.ProvenFor);
+        Assert.AreEqual(ProofIndex.FileName, kept.ProvenIn);
 
         // Somebody gave the catalog another version: evidence for the earlier one does not count.
         var content = E2E.ReadJson(catalog);

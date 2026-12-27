@@ -156,7 +156,7 @@ public static class Reports
                 sb.Append("- Theorem: `").Append(r.Theorem).Append("`\n");
             }
 
-            if (r.Axioms.Count > 0)
+            if (r.Axioms is { Count: > 0 })
             {
                 sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
             }

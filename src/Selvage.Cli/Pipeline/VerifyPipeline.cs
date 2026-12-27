@@ -54,6 +54,7 @@ public sealed record VerifyOptions
 
     /// <summary>Keeps a proof of an earlier run whose evidence still satisfies the release decision for the current inputs and tools (ADR-09).</summary>
     public bool Reuse { get; init; }
+    public string? ProofFile { get; init; }
 
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
@@ -226,7 +227,7 @@ public static class VerifyPipeline
             throw new UsageException("accept checks every required rule; --rule is only allowed with verify.");
         }
 
-        if (o.Reuse)
+        if (o.Reuse || o.ProofFile is not null)
         {
             throw new UsageException("accept proves every rule from scratch; --reuse is only allowed with verify.");
         }
@@ -408,6 +409,8 @@ public static class VerifyPipeline
 
         /// <summary><see cref="LibrarySources"/> right before the library was compared with the one of this version.</summary>
         public string LibrarySources { get; init; } = "";
+        public string LockDigest { get; init; } = "";
+        public ProofIndex? Index { get; init; }
 
         /// <summary>The approved rules, those of several files together. Null without a file.</summary>
         public RequiredSet? Approved { get; init; }
@@ -554,7 +557,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), OptimisedForms = code?.OptimisedForms ?? new HashSet<string>(), LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), OptimisedForms = code?.OptimisedForms ?? new HashSet<string>(), LockDigest = read.Digest, LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
             : (null, errors);
     }
 
@@ -702,7 +705,13 @@ public static class VerifyPipeline
             }
         }
 
-        var reusable = o.Reuse && tool is not null ? await ReusableAsync(o, inputs, tool, inspected, ct).ConfigureAwait(false) : [];
+        if (o.ProofFile is not null && tool is not null)
+        {
+            inputs = WithIndex(o, inputs, o.ProofFile, o.Reuse && !o.SecondKernel);
+        }
+
+        var reusable = inputs.Index is not null && o.Reuse && !o.SecondKernel && tool is not null
+            ? await ObservedAsync(o, inputs, tool, ct).ConfigureAwait(false) : [];
         // Every rule has a directory and processes of its own and shares only what is read. An exception ends the run, as it would one by one (ADR-15).
         await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Toolchain.Workers(), CancellationToken = ct }, async (required, token) =>
         {
@@ -710,12 +719,6 @@ public static class VerifyPipeline
             var watch = Stopwatch.StartNew();
             var jobDirectory = Path.Combine(directory, rule.Id);
             var kept = reusable.GetValueOrDefault(rule.Id);
-            if (kept is { SameBytes: true })
-            {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(kept.Evidence with { Run = o.RunId }), token).ConfigureAwait(false);
-                return;
-            }
-
             JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
             var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, adapted, jobDirectory, kept, token).ConfigureAwait(false);
@@ -745,65 +748,28 @@ public static class VerifyPipeline
         return await DecideAsync(o, inputs, ct, ownRun: true, adapted.Values).ConfigureAwait(false);
     }
 
-    /// <summary>A proof of an earlier run that holds for this one.</summary>
-    /// <param name="Evidence">Its evidence, already marked as not fresh.</param>
-    /// <param name="RawReport">The original report of Lean.</param>
-    /// <param name="SameBytes">The DLL is the one of the evidence. Otherwise only the proof is kept, and everything observed on the DLL is observed again.</param>
-    private sealed record KeptProof(JobEvidence Evidence, string RawReport, bool SameBytes);
-
-    /// <summary>
-    /// The proofs of earlier runs that would be released for the current DLLs: the same decision as for a delivery, about the current contracts,
-    /// proof library and lock, and in addition produced by these very tools. The evidence may name another DLL. The question is then asked
-    /// about the current one, for which the decision generates every proof file anew; only the same file is the same theorem (ADR-19).
-    /// Everything else is proven again.
-    /// </summary>
-    private static async Task<Dictionary<string, KeptProof>> ReusableAsync(VerifyOptions o, Inputs inputs, ToolIdentity tool, ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, CancellationToken ct)
+    private static Inputs WithIndex(VerifyOptions o, Inputs inputs, string path, bool reuse)
     {
-        var provenFor = new Dictionary<string, string>(StringComparer.Ordinal);
-        var (result, bundles) = await EvaluateAsync(o, inputs, ct, e =>
+        var root = ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot;
+        var (library, problem) = AskProofs(root, ProofContext.LibraryDigest);
+        if (library is null)
         {
-            // The version of a catalog made from the source is a digest of all rules. This one is bound by its own contract; the others do not concern it.
-            // A protected catalog has a version that somebody gave it, and evidence for another one is not kept.
-            if (o.Projects.Count > 0)
-            {
-                e = e with { CatalogVersion = inputs.Catalog.CatalogVersion };
-            }
-
-            if (Current(e) is not { } subject || e.Subject!.AssemblySha256 == subject.AssemblySha256)
-            {
-                return e;
-            }
-
-            provenFor[e.Rule] = e.Subject.AssemblySha256;
-            return e with { Subject = subject };
-        }).ConfigureAwait(false);
-        var proven = result.Results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
-        return bundles.Where(b => b.Evidence.Profile == o.Profile && proven.Contains(b.Evidence.Rule)
-            && b.Evidence.Tool == tool with { SdkVersion = Sdk(inputs.Sdks, inputs.Contracts, b.Evidence.Subject!.AssemblyName) })
-            .ToDictionary(b => b.Evidence.Rule, b => new KeptProof(b.Evidence with
-            {
-                FreshProof = false,
-                ProvenIn = b.Evidence.ProvenIn ?? b.Evidence.Run,
-                ProvenFor = b.Evidence.ProvenFor ?? provenFor.GetValueOrDefault(b.Evidence.Rule) ?? b.Evidence.Subject!.AssemblySha256,
-            }, b.RawReportText!, !provenFor.ContainsKey(b.Evidence.Rule)), StringComparer.Ordinal);
-
-        // The method of the evidence in the DLL as it is now. Null: there is none, and the evidence stays as it is.
-        SubjectIdentity? Current(JobEvidence e)
-        {
-            if (e.Subject is not { } subject || !inputs.Contracts.Rules.TryGetValue(e.Rule, out var bound) || !o.Assemblies.TryGetValue(subject.AssemblyName, out var path))
-            {
-                return null;
-            }
-
-            try
-            {
-                return AssemblyInspector.Resolve(Inspect(inputs, inspected, path), subject.Signature, bound.Target.IsInstance).Subject;
-            }
-            catch (Exception x) when (x is IOException or BadImageFormatException or UnauthorizedAccessException)
-            {
-                return null; // The job of the rule reports it.
-            }
+            o.Out.WriteLine($"Selvage: warning SEL1103: Cannot compare the proof library. {problem}");
+            return inputs;
         }
+
+        var context = new ProofContext(ToolVersion, inputs.Lock.LeanToolchain, library, inputs.LockDigest);
+        return inputs with { Index = new ProofIndex(path, context, o.Out, reuse, o.Projects.Count == 0 ? inputs.Catalog.CatalogVersion : null) };
+    }
+
+    // Only the observations and hints can come from obj. Even a valid report never substitutes for the line.
+    private static async Task<Dictionary<string, JobEvidence>> ObservedAsync(VerifyOptions o, Inputs inputs, ToolIdentity tool, CancellationToken ct)
+    {
+        var (result, bundles, _) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        var proven = result.Results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
+        return bundles.Select(b => b.Evidence).Where(e => e.Profile == o.Profile && proven.Contains(e.Rule)
+            && e.Tool == tool with { SdkVersion = Sdk(inputs.Sdks, inputs.Contracts, e.Subject!.AssemblyName) })
+            .ToDictionary(e => e.Rule, StringComparer.Ordinal);
     }
 
     private static AssemblyFacts Inspect(Inputs inputs, ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, string assembly)
@@ -811,7 +777,7 @@ public static class VerifyPipeline
 
     private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
         ToolCall<string> version, ToolIdentity? tool, string proofTree,
-        ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, ConcurrentDictionary<string, string> adapted, string jobDirectory, KeptProof? kept, CancellationToken ct)
+        ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, ConcurrentDictionary<string, string> adapted, string jobDirectory, JobEvidence? kept, CancellationToken ct)
     {
         var isContract = rule.Statement.Kind == "contract";
         inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound);
@@ -960,7 +926,14 @@ public static class VerifyPipeline
 
         // Examples and boundary values on the DLL.
         IReadOnlyList<IReadOnlyList<string>> admitted = [];
-        if (o.Probe)
+        var listed = hull is not null && inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
+        if (listed && kept?.Subject is { } previous && kept.HullSha256 == evidence.HullSha256
+            && previous.AssemblySha256 == resolution.Subject.AssemblySha256 && previous.References.SequenceEqual(resolution.Subject.References)
+            && kept.Observations is not null && o.Probe)
+        {
+            evidence = evidence with { Observations = kept.Observations, Unreached = kept.Unreached, DurationMs = kept.DurationMs };
+        }
+        else if (o.Probe)
         {
             JobEvidence Broken(string probeError)
             {
@@ -1057,22 +1030,13 @@ public static class VerifyPipeline
             return plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
         }
 
-        // The DLL is another one, but the proof file for it is the one Lean accepted: the same theorem. What was observed above, was observed on the new DLL.
-        if (kept is { Evidence: var proof } && proof.HullSha256 == evidence.HullSha256)
+        if (listed)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.RawReport), kept.RawReport, ct).ConfigureAwait(false);
             return evidence with
             {
-                RawReport = JobFile.RawReport,
-                RawReportSha256 = proof.RawReportSha256,
-                Verifier = proof.Verifier,
-                SecondKernel = proof.SecondKernel,
-                Unreached = proof.Unreached,
-                Hints = o.Hints && plan.Program is { } same && Explains(bound!) ? HintsOf(same, proof.Unreached ?? [], assemblyPath, bound!) : null,
+                Hints = o.Hints && plan.Program is { } same && Explains(bound!) ? HintsOf(same, evidence.Unreached ?? [], assemblyPath, bound!) : null,
                 FreshProof = false,
-                ProvenIn = proof.ProvenIn,
-                ProvenFor = proof.ProvenFor,
-                DurationMs = proof.DurationMs,
+                ProvenIn = ProofIndex.FileName,
                 CacheKey = CacheKey(),
             };
         }
@@ -1313,6 +1277,12 @@ public static class VerifyPipeline
                 return ExitCodes.TechnicalError;
             }
 
+            var path = o.ProofFile ?? Path.Join(o.Projects.Count > 0 ? Path.GetDirectoryName(o.Projects[0]) : o.OutDir, ProofIndex.FileName);
+            if (!o.SecondKernel && File.Exists(path))
+            {
+                inputs = WithIndex(o, inputs, path, true);
+            }
+
             var exit = await DecideAsync(o, inputs, ct).ConfigureAwait(false);
             decided = true;
             return exit;
@@ -1386,6 +1356,7 @@ public static class VerifyPipeline
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
                 {
+                    Listed = inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true,
                     Throws = LeanEmitter.Asks(bound),
                     References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
                 };
@@ -1415,12 +1386,25 @@ public static class VerifyPipeline
     private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null)
     {
         var directory = ProfileDirectory(o);
-        var (result, _) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        var (result, _, expected) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        if (ownRun && inputs.Index is { } index && o.OnlyRules is null)
+        {
+            var decisions = new Dictionary<string, string?>(StringComparer.Ordinal);
+            var results = result.Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
+            foreach (var (rule, _) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
+            {
+                var current = results.GetValueOrDefault(rule.Id);
+                decisions[rule.Target.Signature] = current?.Status == ResultStatus.Proven && current.Run == o.RunId
+                    ? expected[rule.Id].ProofSha256 : null;
+            }
+
+            await index.UpdateAsync(decisions, ct).ConfigureAwait(false);
+        }
         result = result with { Run = o.RunId };
         result.Notes.AddRange((searches ?? []).Order(StringComparer.Ordinal));
         if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
         {
-            result.Notes.Add($"{reused} of {result.Results.Count} proofs were not run again: an earlier run made them for the same method, contract and tools, and their evidence was checked again.");
+            result.Notes.Add($"{reused} of {result.Results.Count} proofs were kept (selvage.proofs.json).");
         }
 
         if (!ProofWorkspace.Brings(o.Library))
@@ -1479,7 +1463,7 @@ public static class VerifyPipeline
     }
 
     /// <summary>Reads the evidence in the output directory and judges it against the current inputs. Writes nothing.</summary>
-    private static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, Func<JobEvidence, JobEvidence>? asked = null)
+    private static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
     {
         var directory = ProfileDirectory(o);
         var bundles = new List<EvidenceBundle>();
@@ -1503,7 +1487,7 @@ public static class VerifyPipeline
                         raw = await File.ReadAllTextAsync(Path.Combine(jobDirectory, name), ct).ConfigureAwait(false);
                     }
 
-                    bundles.Add(new EvidenceBundle(asked is null ? evidence : asked(evidence), raw, Path.GetRelativePath(o.OutDir, jobDirectory).Replace('\\', '/')));
+                    bundles.Add(new EvidenceBundle(evidence, raw, Path.GetRelativePath(o.OutDir, jobDirectory).Replace('\\', '/')));
                 }
                 catch (System.Text.Json.JsonException e)
                 {
@@ -1567,6 +1551,7 @@ public static class VerifyPipeline
         {
             DeliveredAssemblies = digests,
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
+            SelvageVersion = ToolVersion,
             ExpectedProofs = ExpectedProofs(o, inputs, delivered, bundles),
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
@@ -1575,7 +1560,7 @@ public static class VerifyPipeline
             ContractDigests = inputs.Contracts.Digests,
             ProofTreeSha256 = proofTree ?? "",
         };
-        return (ReleaseEvaluator.Evaluate(inputs.Catalog, o.Profile, expectations, bundles, DecodeRaw), bundles);
+        return (ReleaseEvaluator.Evaluate(inputs.Catalog, o.Profile, expectations, bundles, DecodeRaw), bundles, expectations.ExpectedProofs);
     }
 
     /// <summary>

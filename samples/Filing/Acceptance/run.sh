@@ -17,7 +17,7 @@ rm -rf "$out"
 build() {
   local variant=$1 dir=$out/$1; shift
   mkdir -p "$dir"
-  dotnet build "$project" -c Release -v m -nologo -p:SelvageVerifyOnBuild=true "-p:SelvageOutput=$root/$dir" "$@" > "$dir/build.log" 2>&1
+  dotnet build "$project" -p:SelvageReuseProofs=false -c Release -v m -nologo -p:SelvageVerifyOnBuild=true "-p:SelvageOutput=$root/$dir" "$@" > "$dir/build.log" 2>&1
   evaluate "$expected" "$variant" "$dir" $? Filing
 }
 

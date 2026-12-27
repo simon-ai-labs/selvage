@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 53}
+\docdate{27\,Dec\,2026, revision 54}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -265,17 +265,19 @@ dotnet build
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
 \code{obj/selvage/net11-release/} for Release and \code{obj/selvage-Debug/net11-release/} for Debug, with a runtime identifier or a platform one directory deeper for each
-(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 6, \code{report.md} and the
+(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 7, \code{report.md} and the
 evidence per rule. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, such as Debug, is verified in its \term{optimised form}: the compiler compiles the same sources once more with the command line of the build, but with optimisation, without the symbol \code{DEBUG} and with \code{RELEASE} in its place, and the rules are proven for this second DLL. The DLL in the output directory stays, byte for byte, the one of the compiler. Code that does not compile without \code{DEBUG} stops the build (\code{SEL4030}). A source generator that fails stops every build, because the rules in its files would be missing. If nothing changed, neither compiler runs (\repodoc{adr/ADR-41-every-build.md}). As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or, optimised, writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default. An optimised build whose DLL a tool such as Fody rewrites after the compiler is refused in the same way; the optimised form of another build does not contain what such a tool adds.
 \code{dotnet publish} and \code{dotnet pack} deliver only a DLL that the last verification
 proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} is therefore refused, also when the published project only references the one with the rules. The same holds for the DLLs of the projects in \code{SelvageProject}. A package that another project makes and puts the DLL into is not checked.
 
-A build without \code{Optimize} keeps the proofs that still fit. An optimised build, whose DLL can be delivered, proves every rule again. With the property \code{SelvageReuseProofs} set to
-\code{true} it keeps the proof of every rule whose method, with everything it calls, contract, library and tools
-are the same as in the earlier build. Examples and the counterexample search run again on a changed DLL. A new method or
-class can move the metadata tokens of those after it; rules whose proof names them are proven again. \code{selvage accept} always proves from scratch.
+Debug and Release compare each regenerated proof with \code{selvage.proofs.json} beside the project.
+A matching digest saves the call to Lean. Commit this file and never edit it. Anyone who can write it can
+invent a digest. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
+refresh the file. A second kernel requires fresh proofs. \code{selvage accept} neither reads nor writes the file.
+The search runs again after a checkout. A change of platform can change the digest of the base library and
+therefore the lines of rules that name it.
 
 % =============================================================================
 \section{Contract language}\label{sec:language}
@@ -449,7 +451,7 @@ in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (t
 \section{Results and diagnostics}\label{sec:diagnostics}
 
 The boundary for every failure is the \term{diagnostic}: a stable code, a status and the
-matching exit code. Every diagnostic blocks the build, except the warning \code{SEL1102} and the information
+matching exit code. Every diagnostic blocks the build, except the warnings \code{SEL1102} to \code{SEL1104} and the information
 \code{SEL5001} and \code{SEL5002}.
 
 \subsection{Status and exit codes}
@@ -531,7 +533,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 
 \subsection{Result file}
 
-\code{result.json} has schema 6. Per rule it carries, among others:
+\code{result.json} has schema 7. Per rule it carries, among others:
 
 \begin{labstable}{P{44mm}L}
   \labsheadrow\thc{Member} & \thc{Content}\\
@@ -542,7 +544,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{kernelChecked}         & Whether the Lean kernel accepted the proof.\\
   \code{goalMatched}           & Whether the checked statement is the required one.\\
   \code{freshProof}            & Whether the proof was produced in this run.\\
-  \code{provenIn}              & For a proof kept from an earlier run: the name of that run.\\
+  \code{provenIn}              & For a kept proof, \code{selvage.proofs.json}.\\
 \end{labstable}
 
 Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{bind}, \code{emit-lean},
