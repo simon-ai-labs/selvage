@@ -1982,12 +1982,17 @@ public sealed class VerifyTests
         var sample = await Shared.SampleAsync();
         var outDir = sample.Fixture.NewOut("no-probe");
 
-        var run = await sample.Fixture.RunAsync("verify", outDir, "--no-probe");
+        var path = Path.Join(outDir, ProofIndex.FileName);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var run = await sample.Fixture.RunAsync("verify", outDir, "--no-probe", "--reuse", path);
 
-        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        var result = E2E.ReadResult(outDir);
-        Assert.IsFalse(result.Released);
-        Assert.IsTrue(result.Results.All(r => r.Code == Codes.EmptyDomain && r.Status == ResultStatus.Error), run.Out);
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            var result = E2E.ReadResult(outDir);
+            Assert.IsFalse(result.Released);
+            Assert.IsTrue(result.Results.All(r => r.Code == Codes.EmptyDomain && r.Status == ResultStatus.Error), run.Out);
+            Assert.IsEmpty(E2E.ReadJson(path)["proofs"]!.AsObject());
+        }
     }
 
     /// <summary>Many build servers hand over a variable that is not defined as an empty one.</summary>
