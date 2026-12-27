@@ -207,16 +207,14 @@ selvage accept  --project <Projekt.csproj> --required selvage.required.json ... 
 
 `accept` prueft alles zweimal neu in getrennten Verzeichnissen, jeden Beweis auch mit einem zweiten Kernel ([ADR-11](docs/adr/ADR-11-second-kernel.md)); beide Laeufe muessen jede Regel
 automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result.json` hat das
-Schema 4 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
+Schema 7 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
 `goalMatched`, `freshProof`, `provenIn`). `run` im Kopf nennt den Lauf, der entschieden und die Datei geschrieben hat,
 `run` einer Regel den ihres Nachweises. Nach `verify --rule` und nach `check` sind die beiden verschieden.
 
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
 Code geaenderte Regel faellt sonst nicht auf.
 
-Jeder Release-Build beweist alles neu. Mit `-p:SelvageReuseProofs=true` behaelt er den Beweis eines frueheren Builds, wenn
-die Methode samt allem, was sie aufruft, der Vertrag, die Bibliothek und die Werkzeuge gleich geblieben sind
-([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md), [ADR-19](docs/adr/ADR-19-reuse-per-method.md)). Der Rest der DLL darf sich geaendert haben. `accept` beweist immer neu.
+Debug und Release erzeugen fuer jede Regel die Beweisdatei neu. Passt ihr Hash zum Eintrag in `selvage.proofs.json` neben dem Projekt, entfaellt der Aufruf von Lean. Diese Datei mit einchecken und nie von Hand bearbeiten. Wer sie schreiben darf, kann passende Eintraege erfinden. Bei fremden Aenderungen mit `dotnet build -p:SelvageReuseProofs=false` alles neu beweisen und die Datei aktualisieren. Mit zweitem Kernel wird immer neu bewiesen. `selvage accept` liest und schreibt die Datei nie. Siehe [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere

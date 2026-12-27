@@ -5,6 +5,19 @@ public static class PipelineOptions
 {
     public static VerifyOptions Read(Arguments a)
     {
+        var reuse = a.SinglePath(OptionNames.Reuse);
+        var refresh = a.SinglePath("refresh");
+        if (reuse is not null && refresh is not null)
+        {
+            throw new UsageException("Choose either --reuse or --refresh.");
+        }
+
+        var file = refresh ?? (reuse == "true" ? Path.Join(a.RequiredPath(OptionNames.Out), ProofIndex.FileName) : reuse);
+        if (file is not null && Path.GetFileName(file) != ProofIndex.FileName)
+        {
+            throw new UsageException($"The proof file must be named {ProofIndex.FileName}.");
+        }
+
         var options = new VerifyOptions
         {
             CatalogPath = a.SinglePath(OptionNames.Catalog),
@@ -23,7 +36,8 @@ public static class PipelineOptions
             RequiredPath = a.SinglePath(OptionNames.Required),
             OwnReceipt = a.SinglePath(OptionNames.Receipt),
             Probe = !a.Flag(OptionNames.NoProbe),
-            Reuse = a.Flag(OptionNames.Reuse),
+            Reuse = reuse is not null,
+            ProofFile = file,
             SecondKernel = a.Flag(OptionNames.SecondKernel),
             Hints = !a.Flag(OptionNames.NoHints),
             OnlyRules = a.Many(OptionNames.Rule).Count == 0 ? null : a.Many(OptionNames.Rule).ToHashSet(StringComparer.Ordinal),

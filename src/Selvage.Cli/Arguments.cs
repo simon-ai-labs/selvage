@@ -26,7 +26,7 @@ public sealed class Arguments
                 result._options[name] = values = [];
             }
 
-            if (Flags.Contains(name))
+            if (Flags.Contains(name) && (name != OptionNames.Reuse || i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal)))
             {
                 values.Add("true");
             }

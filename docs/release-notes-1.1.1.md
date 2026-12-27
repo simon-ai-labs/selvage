@@ -10,10 +10,12 @@
 
 ## Recheck earlier results
 
-Earlier packages could report false rules as proven. Review the [cases by version](status.md#false-proofs-of-published-versions). Rebuild with the fixed packages and run a fresh verification without reusing proofs. Resolve every refutation and review rejected clauses.
+Earlier packages could report false rules as proven. Review the [cases by version](status.md#false-proofs-of-published-versions). Rebuild with the fixed packages using `dotnet build -p:SelvageReuseProofs=false`. Resolve every refutation and review rejected clauses.
 
 An approved clause combining `uint` with a `short` or `sbyte` constant, or using a nullable operand that can fail, may produce `SEL4004` once even when the previous translation happened to give the right answer. Review the contract before approving it again.
 
 ## Verification changes
+
+Debug and Release now use `selvage.proofs.json` beside each project. Commit the generated file and never edit it. A contributor can invent a matching digest. Force fresh proofs for untrusted changes and use `selvage accept` before release. Evidence and results use schema 7. A kept proof names the file in `provenIn` and omits the original report, `provenFor` and `axioms`.
 
 The proof library changed since 1.1.0, including the model of programs and its treatment of objects and exceptions. The toolchain lock still pins Lean 4.37.1 and the same allowed axioms. See the [status report](status.md) for the scope of each change.

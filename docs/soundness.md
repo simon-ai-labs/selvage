@@ -144,11 +144,10 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   after a comparison of digests that lie next to it ([ADR-17](adr/ADR-17-shared-library.md)). Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,
   verify from a clean checkout and without a `library` directory below the home of Selvage.
-- **A kept proof rests on stored evidence.** With `--reuse` or `SelvageReuseProofs` a run repeats the whole decision of
-  `selvage check` over the evidence of an earlier run instead of calling Lean ([ADR-09](adr/ADR-09-reuse-of-proofs.md)). It is off by
-  default, and `selvage accept` never does it. The next point applies to it. The DLL may be another one than that of the earlier run, as long as
-  the proof file generated from it is the same ([ADR-19](adr/ADR-19-reuse-per-method.md)). An invented report therefore holds for every later DLL with this
-  method, not only for one.
+- **The committed digests require a trusted writer.** Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+  A matching line binds the regenerated theorem to the versions of Selvage and Lean, the proof library and the lock.
+  It cannot attest that Lean ran. A counterexample still refutes the rule, but the search can miss one.
+  `selvage check` compares the line again and therefore also needs a trusted file ([ADR-43](adr/ADR-43-proof-digests.md)).
 - **The evidence is not signed.** The decision recomputes everything that can be derived from the
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that
