@@ -17,6 +17,7 @@ public sealed class ReceiptTests
     {
         _directory = new TempDirectory();
         Directory.CreateDirectory(Path.Combine(_directory.Path, "proofs"));
+        File.WriteAllText(Path.Combine(_directory.Path, "proofs", "lakefile.toml"), ProofWorkspace.Lakefile("Rules"));
         Directory.CreateDirectory(Path.Combine(_directory.Path, "out", ProfileName));
         File.WriteAllText(Path.Combine(_directory.Path, "Rules.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">

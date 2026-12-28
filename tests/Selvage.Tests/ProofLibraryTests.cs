@@ -42,6 +42,7 @@ public sealed class ProofLibraryTests
               </ItemGroup>
             </Project>
             """);
+        File.WriteAllText(Path.Combine(Proofs, "lakefile.toml"), ProofWorkspace.Lakefile("Rules"));
         WriteRule("result == value");
     }
 
@@ -475,6 +476,52 @@ public sealed class ProofLibraryTests
         Assert.AreEqual("Selvage.lean", ProofWorkspace.OtherThan(Proofs, Library), "The first one, always in the same order.");
         Assert.IsNull(ProofWorkspace.OtherThan(Proofs, None), "Nothing to compare with.");
         Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, None, "1.0.0", mayLack: false));
+    }
+
+    // issue 281
+    [TestMethod]
+    [DataRow("verify")]
+    [DataRow("accept")]
+    [DataRow("check")]
+    public async Task ChangedLakefileStopsBeforeLake(string command)
+    {
+        var path = Path.Combine(Proofs, "lakefile.toml");
+        foreach (var option in new[] { "srcDir = \"other\"", "leanOptions = { debug.skipKernelTC = true }" })
+        {
+            var changed = ProofWorkspace.Lakefile("Rules").Replace("[[lean_lib]]", "[[lean_lib]]\n" + option, StringComparison.Ordinal);
+            File.WriteAllText(path, changed);
+
+            var (exit, lines) = await RunAsync(command);
+            var output = string.Join('\n', lines);
+            Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
+            StringAssert.Contains(output, Codes.LibraryMismatch, output);
+            StringAssert.Contains(output, path);
+            StringAssert.Contains(output, "selvage init");
+            Assert.DoesNotContain("lake-gibt-es-nicht", output);
+            Assert.IsEmpty(Directory.GetFiles(_directory.Path, "result.json", SearchOption.AllDirectories));
+        }
+    }
+
+    // issue 281
+    [TestMethod]
+    public void LakefileMatchesOnlyKnownTemplatesEvenWithoutABundledLibrary()
+    {
+        var path = Path.Combine(Proofs, "lakefile.toml");
+        foreach (var text in new[] { Written("Orders.Core", "Orders", false), ProofWorkspace.Lakefile("Ledger"),
+            ProofWorkspace.Lakefile("Lean.Tools"), ProofWorkspace.Lakefile("No Spaces"), File.ReadAllText(Path.Combine(Repo.Root, "proofs", "lakefile.toml")) })
+        {
+            File.WriteAllText(path, text.ReplaceLineEndings("\r\n"));
+            Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, None, "test", false), text);
+            File.AppendAllText(path, "srcDir = \"other\"\n");
+            StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, None, "test", false)!, path);
+        }
+
+        File.Delete(path);
+        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false)!, path);
+        File.WriteAllText(path, ProofWorkspace.Lakefile("Rules"));
+        var alternative = Path.Combine(Proofs, "lakefile.lean");
+        File.WriteAllText(alternative, "-- alternative");
+        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false)!, alternative);
     }
 
     /// <summary>The lakefile as 1.1.0 wrote it, or 1.0.1, which named the package after the assembly.</summary>

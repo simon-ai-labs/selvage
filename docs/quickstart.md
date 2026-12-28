@@ -270,3 +270,7 @@ library is compiled once on a machine (measured on 4 cores with Lean 4.37.1: 1 m
 renewed by the next build. The command-line tool does not renew it: `verify`, `accept`, `check` and `approve` refuse a library of another version (`SEL4029`). After an update of the tool alone,
 update `Selvage.Build` to the same version and build, or run `selvage init`. The build container above does not renew an existing package either: after an update of the image, delete `proofs/lakefile.toml`, and the next run brings the library to its version. After a package from before [ADR-04](adr/ADR-04-own-cil-model.md), its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.
+
+Keep the generated `proofs/lakefile.toml` unchanged. If SEL4029 names a lakefile, move any custom
+`lakefile.toml` or `lakefile.lean` outside the proof directory. Run `selvage init --proofs proofs --name MyAssembly`
+with your assembly name and verify again. Earlier generated files with an assembly-specific package name remain supported.

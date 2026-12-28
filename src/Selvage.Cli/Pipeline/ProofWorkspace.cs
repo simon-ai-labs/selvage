@@ -54,13 +54,65 @@ public static partial class ProofWorkspace
     {
         if (OtherThan(proofs, library) is not { } file || (mayLack && !LibraryFiles(library).Any(f => File.Exists(Path.Combine(proofs, Path.GetRelativePath(library, f))))))
         {
-            return null;
+            return LakefileProblem(proofs, mayLack);
         }
 
         var own = Path.Combine(proofs, file);
         return (File.Exists(own) ? $"'{own}' is not the file of Selvage {version}, so a proof would be about another meaning of the rules." : $"'{own}' of the proof library of Selvage {version} is missing.")
             + $" Run 'selvage init --proofs \"{proofs}\" --name <Assembly>' and verify again. If Selvage.Build has another version than this tool, bring both to the same one first.";
     }
+
+    /// <summary>Lake chooses the library sources and kernel options before Lean sees a module. Accept only complete, known configurations.</summary>
+    private static string? LakefileProblem(string proofs, bool mayLack)
+    {
+        var path = Path.Combine(proofs, "lakefile.toml");
+        var alternative = Path.Combine(proofs, "lakefile.lean");
+        if (File.Exists(alternative))
+        {
+            path = alternative;
+        }
+        else if (File.Exists(path) ? KnownLakefile(File.ReadAllBytes(path)) : mayLack)
+        {
+            return null;
+        }
+
+        return $"'{path}' is missing or is not a supported Selvage lakefile. Move any custom lakefile outside the proof directory and run 'selvage init --proofs \"{proofs}\" --name <Assembly>' before verifying again.";
+    }
+
+    private static bool KnownLakefile(byte[] bytes)
+    {
+        // Only CRLF and LF are interchangeable. A BOM or a different encoding changes what Lake reads.
+        var text = Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var name = Heading().Match(text).Groups[1].Value;
+        if (text == Lakefile(name).ReplaceLineEndings("\n") || text == RepositoryLakefile.ReplaceLineEndings("\n"))
+        {
+            return true;
+        }
+
+        // Through 1.0.1, the package was named after the assembly. Never interpolate unchecked configuration text.
+        if (!CatalogLoader.IsLeanName(name))
+        {
+            return false;
+        }
+
+        var root = name.Split('.')[0];
+        return text == Lakefile($" for {name}", OwnLibrary(name, root), $"name = \"{root.ToLowerInvariant()}_proofs\"").ReplaceLineEndings("\n");
+    }
+
+    // The reviewed configuration used by this repository also works with a packaged verifier.
+    private const string RepositoryLakefile = """
+        # Lean package of the Selvage evidence.
+        # The toolchain is bound to eng/toolchain.lock.json. The package has no dependencies besides
+        # Lean itself (ADR-04). Changes to this file need a review.
+        name = "selvage_proofs"
+        version = "0.1.0"
+        defaultTargets = ["Selvage"]
+
+        # Contract semantics, CIL model, theorem binding, tactics.
+        [[lean_lib]]
+        name = "Selvage"
+
+        """;
 
     /// <summary>Only the library itself: a library directory used for development also holds build output.</summary>
     internal static IEnumerable<string> LibraryFiles(string library)
@@ -205,6 +257,12 @@ public static partial class ProofWorkspace
         output.WriteLine(created.Count == 0
             ? $"Lean package {proofs} already exists; nothing changed."
             : $"Lean package {proofs} created: {string.Join(", ", created.Order(StringComparer.Ordinal))}");
+
+        if (LakefileProblem(proofs, mayLack: false) is { } problem)
+        {
+            Console.Error.WriteLine($"Error: {Codes.LibraryMismatch}: lake build Selvage was not started. {problem}");
+            return ExitCodes.TechnicalError;
+        }
 
         // The compiled library is shared under the version in the lock, so no other Lean may fill it. Elan may have to fetch the pinned one first.
         var limit = TimeSpan.FromHours(2);
