@@ -211,9 +211,9 @@
     <Message Condition="'@(_SelvageShownHash->'%(FileHash)')' == '$(_SelvageProvenHash)'" Importance="high" Text="$(MSBuildProjectName) -> $([System.IO.Path]::GetFullPath('$(PublishDir)')) (Selvage: all rules proven)" />
   </Target>
 
-  <!-- A project that builds only other frameworks gets no evidence. This is stated, not concealed. -->
+  <!-- Each inner build reports whether its own framework lacks evidence. The outer build has no framework. -->
   <Target Name="_SelvageNoEvidence" AfterTargets="Build"
-          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFrameworks)' == '' and '$(TargetFramework)' != '$(SelvageTargetFramework)'">
+          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' != '' and '$(TargetFramework)' != '$(SelvageTargetFramework)'">
     <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework); only $(SelvageTargetFramework) is verified. The rules of this build are unverified." />
   </Target>
 </Project>

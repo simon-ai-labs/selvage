@@ -145,8 +145,19 @@
     <_SelvageDeliveryNamed Condition="'$(_IsPublishing)' == 'true' or '$(_IsPacking)' == 'true' or '$(NoBuild)' == 'true' or '$(DeployOnBuild)' == 'true'">true</_SelvageDeliveryNamed>
     <!-- The extension points of NuGet, evaluated for each target framework; the second also serves a package without build output. -->
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_SelvagePackOnlyProven</TargetsForTfmSpecificBuildOutput>
-    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_SelvagePackOnlyProven</TargetsForTfmSpecificContentInPackage>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_SelvagePackOnlyProven;_SelvagePackNoEvidence</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
+
+  <!-- Without a build there is no _SelvageNoEvidence. Report the other frameworks at the point of delivery. -->
+  <Target Name="_SelvagePackNoEvidence"
+          Condition="'$(NoBuild)' == 'true' and '$(_SelvageDeliveryChecked)' != 'true' and '$(TargetFramework)' != ''">
+    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework) in this package. Only net11.0 is verified." />
+  </Target>
+
+  <Target Name="_SelvagePublishNoEvidence" BeforeTargets="PrepareForPublish"
+          Condition="'$(NoBuild)' == 'true' and '$(_SelvageDeliveryChecked)' != 'true' and '$(TargetFramework)' != ''">
+    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework) in this publication. Only net11.0 is verified." />
+  </Target>
 
   <!-- A build starts without the receipt of an earlier one, so none survives a build that stops before the verifier
        runs. This holds for a build whose verification was switched off too. A receipt of another configuration, in a directory that both were given, stays:
@@ -192,7 +203,8 @@
       <_SelvageAdvice>Run 'dotnet build -c $(Configuration)' and correct what it reports.</_SelvageAdvice>
       <_SelvageUnoptimised Condition="'$(Optimize)' != 'true' and '$(Configuration)' != 'Release'">true</_SelvageUnoptimised>
       <_SelvageAdvice Condition="'$(_SelvageUnoptimised)' == 'true'">The configuration '$(Configuration)' does not set Optimize: Selvage verifies the optimised form of such a build and never the bytes in its output directory. Deliver a configuration that sets it, such as Release.</_SelvageAdvice>
-      <_SelvageNamedAdvice>$(_SelvageAdvice) A project in SelvageProject is verified in the configuration of this build, but without any other property of the command line: set such a property in that project or in a Directory.Build.props.</_SelvageNamedAdvice>
+      <_SelvageByteAdvice>$(_SelvageAdvice) If the build succeeded, check whether a signing or rewriting target changed the DLL after verification. See the quickstart.</_SelvageByteAdvice>
+      <_SelvageNamedAdvice>$(_SelvageByteAdvice) A project in SelvageProject is verified in the configuration of this build, but without any other property of the command line: set such a property in that project or in a Directory.Build.props.</_SelvageNamedAdvice>
       <_SelvagePackAdvice Condition="'$(_SelvageUnoptimised)' == 'true' and '$(GeneratePackageOnBuild)' == 'true'"> GeneratePackageOnBuild packs in every build; limit it to the optimised ones with &lt;GeneratePackageOnBuild Condition="'%24(Optimize)' == 'true'"&gt;true&lt;/GeneratePackageOnBuild&gt;. This line belongs in the project file, below any line there that sets Optimize; in Directory.Build.props Optimize is still empty, and then no build packs.</_SelvagePackAdvice>
     </PropertyGroup>
     <Error Condition="'$(_SelvageRead)' == 'true' and '@(_SelvageNotCompared)' != ''" Code="SEL4024" Text="Selvage: $(MSBuildProjectName) is neither published nor packed: the last verification did not compare the approved rules in @(_SelvageNotCompared->'%(Approved)', ', ') as they are now (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice) A run by hand takes the file next to each of its projects, or the one in --required." />
@@ -234,7 +246,7 @@
     <ItemGroup>
       <_SelvagePublishedUnproven Include="@(_SelvagePublishedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
     </ItemGroup>
-    <Error Condition="'@(_SelvagePublishedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePublished) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice)" />
+    <Error Condition="'@(_SelvagePublishedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePublished) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)" />
     <!-- A file or package in the output directory that is newer, for example from a Debug build, would be kept
          instead of the DLL just checked. Newer than every output, the DLL is really delivered. -->
     <Touch Files="@(_SelvagePublished)" />
@@ -294,7 +306,7 @@
     <ItemGroup>
       <_SelvageReferencedUnproven Include="@(_SelvageReferencedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
     </ItemGroup>
-    <Error Condition="'@(_SelvageReferencedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageReferenced) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice)" />
+    <Error Condition="'@(_SelvageReferencedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageReferenced) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)" />
     <Touch Files="@(_SelvageReferenced)" />
     <PropertyGroup>
       <_SelvageNamesReferences Condition="'@(_SelvageProvenFile)' != '$(AssemblyName).dll'">true</_SelvageNamesReferences>
@@ -364,7 +376,7 @@
     <ItemGroup>
       <_SelvagePackedUnproven Include="@(_SelvagePackedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
     </ItemGroup>
-    <Error Condition="'@(_SelvagePackedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePacked) is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice)$(_SelvagePackAdvice)" />
+    <Error Condition="'@(_SelvagePackedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePacked) is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)$(_SelvagePackAdvice)" />
     <Touch Files="@(_SelvagePacked)" />
   </Target>
 

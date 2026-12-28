@@ -204,6 +204,10 @@ Reference the package only in projects with rules, never in a `Directory.Build.p
 A Debug build proves the **optimised form** of the code: the same sources compiled with optimisation and without the symbol `DEBUG`. So do not put what a rule
 depends on below `#if DEBUG`. Publish and pack with `-c Release`; the output of a Debug build is refused (`SEL4024`).
 
+If a successful Release build is followed by `SEL4024`, check whether signing or rewriting changed the DLL after verification.
+Use `TargetsTriggeredByCompilation` to update `@(IntermediateAssembly)` before verification. Guard the target with
+`Condition="'$(SkipCompilerExecution)' != 'true'"` so that reading the project leaves the DLL alone.
+
 Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/selvage/net11-release/report.md`, with a runtime identifier in a directory of that name between the two. If the build notes that no approved rules are recorded, pass that on to the user.
 
 | Diagnostic | Meaning | What to do |
@@ -211,10 +215,12 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL2001` | Refuted. The message names an input, what the DLL returns (in Debug: its optimised form) and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
 | `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. For a loop, say more in `Spec.Invariant`. For `Spec.Throws`, a text from a call of .NET that is not covered, such as `name.Trim()`, and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
 | `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
+| `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
+| `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs proofs --name MyAssembly` with the assembly name. |
 | `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
 | `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
@@ -242,4 +248,4 @@ An update of Selvage replaces this file. Instructions of the project belong in a
 
 Check the nearest `selvage.config` above or beside the project. With `warning`, a successful build can have refuted or open rules. Read the diagnostics and fix the rules. Never change this policy to silence a failure. The settings are `debug` without optimisation, `release` with it and `publish` separately for delivery. All default to `error`.
 
-Skill revision: 2
+Skill revision: 3

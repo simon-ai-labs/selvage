@@ -107,6 +107,11 @@ evidence, for example before delivery with `--delivered`.
   has, and no file of the library imports it. The bytes are compared, because Lean refuses a byte order mark that .NET drops; only `CR LF` counts as another line ending, as for Lean. The sources are read before the comparison
   and again after Lake has compiled the library; a difference is a failed run (SEL4010). A tool started from a checkout brings no library, and
   its result says that nothing was compared.
+- Lake chooses which library sources to compile and which kernel options apply. The tool therefore checks the complete
+  `lakefile.toml` against the generated templates and the reviewed repository configuration even in a checkout.
+  The original assembly-specific package name and the current shared package name are both supported. Only CRLF and LF
+  are interchangeable. An additional `lakefile.lean` is refused. A missing configuration is allowed for approval alone.
+  A custom file is reported with SEL4029 and kept for its owner to move aside before running `selvage init`.
 - `selvage accept` takes no rule filter, removes the results of an earlier release run first and accepts
   only evidence that carries the identifiers of its own two runs.
 - The original report of the Lean run is stored with its hash and decoded again during the comparison.

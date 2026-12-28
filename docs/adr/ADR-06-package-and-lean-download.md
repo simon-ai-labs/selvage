@@ -32,7 +32,8 @@ all projects of the machine share the result ([ADR-17](ADR-17-shared-library.md)
   looks like the default. A single one in `Directory.Build.props` is not taken: a project without a framework of its own is there to be
   verified, and only `net11.0` can be. A build of a project that
   builds no `net11.0` therefore fails (`SEL4021`) instead of leaving its rules unproven, also where a single framework takes the place of a list with `net11.0`. In a project with
-  several target frameworks only the `net11.0` assembly is verified.
+  several target frameworks only the `net11.0` assembly is verified. Each other inner build names its framework in warning SEL1102.
+  When `--no-build` skips that step, packing reports each unverified framework and publishing reports the selected framework if it is unverified.
 - The first build needs the network, or the archive as a file (`SelvageLeanArchive`).
 - The toolchain lock names archives for Windows and Linux on x64. Elsewhere Lean has to come from elan.
 - The package is called `Selvage.Build`. The earlier name `Sizzle` belongs to a JavaScript library of somebody else on nuget.org.

@@ -212,6 +212,30 @@ In `Directory.Build.props` the same line has no effect: `Optimize` is still empt
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
 commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. The file beside the project is not delivered, also not with a web project, which takes other JSON files for content. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
+### Signing or rewriting the DLL
+
+Sign the intermediate DLL in `obj` as part of compilation. The SDK then copies those bytes to `bin`, Selvage verifies them,
+and packing and publishing can deliver them unchanged. For example, with SignTool on the Windows build agent, add this
+to the project or `Directory.Build.targets`. Choose the signing certificate according to your release policy.
+
+```xml
+<PropertyGroup Condition="'$(Configuration)' == 'Release'">
+  <TargetsTriggeredByCompilation>$(TargetsTriggeredByCompilation);SignIntermediateDll</TargetsTriggeredByCompilation>
+</PropertyGroup>
+<Target Name="SignIntermediateDll" Condition="'$(SkipCompilerExecution)' != 'true'">
+  <Exec Command="signtool sign /fd SHA256 /a &quot;@(IntermediateAssembly->'%(FullPath)')&quot;" />
+</Target>
+```
+
+The SDK calls the target when compilation runs. An unchanged build can reuse the signed DLL. Keep the
+`SkipCompilerExecution` condition so that reading the project during `selvage check` leaves the DLL alone,
+even when a source file is newer. A rewriter must preserve the information that ties the PDB to the assembly and its sources.
+The rule is checked against the rewritten code.
+
+Signing after verification changes the bytes covered by the receipt. Packing or publishing those bytes fails with
+`SEL4024`. Signing after publication or in a later CI step also changes the file, so `selvage check --delivered`
+rejects it. The build test appends bytes to exercise this ordering. It does not test a certificate or SignTool.
+
 ### selvage.config
 
 To run tests while a rule is open, create this file beside the project or in a parent directory.
@@ -270,3 +294,7 @@ library is compiled once on a machine (measured on 4 cores with Lean 4.37.1: 1 m
 renewed by the next build. The command-line tool does not renew it: `verify`, `accept`, `check` and `approve` refuse a library of another version (`SEL4029`). After an update of the tool alone,
 update `Selvage.Build` to the same version and build, or run `selvage init`. The build container above does not renew an existing package either: after an update of the image, delete `proofs/lakefile.toml`, and the next run brings the library to its version. After a package from before [ADR-04](adr/ADR-04-own-cil-model.md), its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.
+
+Keep the generated `proofs/lakefile.toml` unchanged. If SEL4029 names a lakefile, move any custom
+`lakefile.toml` or `lakefile.lean` outside the proof directory. Run `selvage init --proofs proofs --name MyAssembly`
+with your assembly name and verify again. Earlier generated files with an assembly-specific package name remain supported.

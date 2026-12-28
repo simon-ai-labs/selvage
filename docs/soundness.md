@@ -43,8 +43,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
   malicious intent could find Lean mechanisms that the filter does not know (for example local
-  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). It reads Lean files only: the lakefile of the project can set
-  `debug.skipKernelTC` for the library as well, and nothing reports that. Countermeasures: review of the proof files and the comparison of
+  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). Countermeasures: review of the proof files and the comparison of
   the theorem type printed by Lean with the required statement, character by character except for
   line breaks.
 - **Name binding of the required type.** The proof file names definitions fully qualified. Whoever
@@ -52,9 +51,11 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   and `Selvage.lean` with the library that came with the tool, before anything is proven or decided, and refuse a missing or a changed one
   (SEL4029, [ADR-03](adr/ADR-03-release.md)); a source that changes while Lake compiles the library is a failed run (SEL4010).
   This finds an outdated copy and an accidental change, not somebody who also replaces the library next to the tool. A tool started from a
-  checkout brings no library; its result has a note that nothing was compared. The lakefile of the project is not compared either: it belongs to the project, and
-  with it (`srcDir`) Lake can compile the library from another place. The hash of the
-  proof tree, the lakefile included, is in the evidence, but nobody compares it with anything outside; a business release of these directories is mandatory.
+  checkout brings no library; its result has a note that nothing was compared.
+  The tool checks the Lake configuration separately, even in a checkout. Only the complete generated or reviewed
+  `lakefile.toml` templates are accepted. A different source directory, kernel options or an alternative `lakefile.lean`
+  stop the run with SEL4029. The proof tree digest includes the lakefile. The tool, working directory and compiled
+  files in `.lake` still require a trusted environment.
 - **No independent second verifier.** The plan requires a repeated check by a second
   person (LS-52). This is open.
 - **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong
@@ -165,14 +166,16 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   Some SDKs compute in every build which files a publish would take, for example those for iOS and Mac Catalyst and for MSIX packages, and put the DLL into an application bundle or package of that build. Without `Optimize` such a build is stopped by a violated rule, but not for packing a DLL that was not itself proven.
   A project that references the one with the rules is therefore stopped in such a configuration only by `dotnet publish`, by `dotnet pack` of a tool, and with `NoBuild` or `DeployOnBuild`; `msbuild -t:Publish` on it, or a target behind its build that calls `Publish`, copies that DLL.
   A solution can map its configuration to another one of the project: what counts is the configuration in which the project itself is built.
-- **A failed build leaves its DLL behind.** `dotnet publish` and `dotnet pack` compare the DLL they take, also with
+- **A failed build leaves its DLL behind.** Even after a successful build, a target that changes the DLL in `bin`
+  after `Build` can leave a file to which the success message no longer applies. [Sign or rewrite the intermediate DLL](quickstart.md#signing-or-rewriting-the-dll)
+  during compilation so that the verification sees the final bytes. `dotnet publish` and `dotnet pack` compare the DLL they take, also with
   `--no-build`, with the receipt of the last verification (SEL4024). The same happens in the project with the rules when
   another one that references it is published. The receipt also names the DLLs of the projects in `SelvageProject`. Every file that is published or packed under the name of a DLL
   in the receipt must have bytes that the receipt names. When another project is published, this holds for what it takes from the project with the rules: the references, the copies of them beside the DLL, and the files that the items of that project publish. It is the name of the file that is compared, not the name of the assembly in it. Not covered: `dotnet run --no-build`; copying the file from `bin` or `obj`;
   another project that is built with `--no-build` and brings the DLL along; the copies in the output directory of a project that stands between the published one and the one with the rules, if they are older than the last build (`--no-build`); a file that
   the published project itself adds under such a name, if it has no receipt; what a step of the target `Build` copies to the publish directory, as the SDK for iOS does; a project in `SelvageProject` that is published or packed on its own and does not use Selvage itself, or that was added to the item after the verified build (`--no-build`); the package of another project that puts the DLL into itself, unless it is a tool (a refuted rule stops its `dotnet pack` in the build before it, but not with `--no-build`); a package made from a `.nuspec` file or from a copy of the DLL under another file name; a file that gets the name of the DLL only in the package (`PackagePath`); what a package holds
   in `ref`, or in `lib` for another framework than `net11.0`; a file that a target of the project writes into the publish directory itself, or adds to the list of a publish after the SDK has bundled a single file; and the other
-  frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
+  frameworks of a project that also builds `net11.0`, which are never verified. SEL1102 names each such framework during the build and when packing or publishing it with `--no-build`. ReadyToRun, trimming, single-file
   and native publishing change or wrap the DLL after the check: what was compared is their input. Each
   configuration, and each platform and runtime identifier for which the SDK makes a directory of its own below `obj` has its own receipt, so a build of one leaves the others deliverable.
   Builds that write their evidence to the same place do not: `SelvageOutput` with one value for all of them, an `IntermediateOutputPath` that the
