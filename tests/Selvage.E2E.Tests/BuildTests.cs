@@ -1320,6 +1320,62 @@ public sealed class BuildTests
         Assert.IsTrue(E2E.ReadResult(OutDir(fixture)).Results.All(r => r.Status == ResultStatus.Error));
     }
 
+    // issue 157
+    [TestMethod]
+    public async Task RewritingTheAssemblyBeforeVerificationPreservesTheDeliveredBytes()
+    {
+        const string marker = "rewritten";
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var project = File.ReadAllText(fixture.ProjectPath);
+        var target = """
+              <Target Name="Rewrite" Condition="'$(SkipCompilerExecution)' != 'true'">
+                <WriteLinesToFile File="@(IntermediateAssembly)" Lines="rewritten" Overwrite="false" />
+              </Target>
+            </Project>
+            """;
+        File.WriteAllText(fixture.ProjectPath, project.Replace("</Project>", """
+              <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+                <TargetsTriggeredByCompilation>$(TargetsTriggeredByCompilation);Rewrite</TargetsTriggeredByCompilation>
+              </PropertyGroup>
+            """ + target, StringComparison.Ordinal));
+        var intermediate = Path.Combine(fixture.Directory, "obj", "Release", "net11.0", "Delivery.dll");
+        var first = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, first.ExitCode, first.StandardOutput);
+        var bytes = File.ReadAllBytes(intermediate);
+        Assert.IsTrue(bytes.AsSpan().EndsWith(Encoding.UTF8.GetBytes(marker + Environment.NewLine)));
+        var hash = Hashing.Sha256File(intermediate);
+        var second = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, second.ExitCode, second.StandardOutput);
+        Assert.AreEqual(hash, Hashing.Sha256File(intermediate));
+        Assert.AreEqual(hash, Hashing.Sha256File(fixture.AssemblyPath));
+        StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), hash);
+        Assert.AreEqual(hash, PackedSha256(await DeliveredAsync("pack", fixture, "--no-build")));
+        Assert.AreEqual(hash, Hashing.Sha256File(Path.Combine(await DeliveredAsync("publish", fixture, "--no-build"), "Delivery.dll")));
+
+        File.SetLastWriteTimeUtc(fixture.SourcePath, File.GetLastWriteTimeUtc(intermediate).AddSeconds(2));
+        var check = await fixture.RunAsync("check", OutDir(fixture));
+        Assert.AreEqual(0, check.ExitCode, check.All);
+        Assert.AreEqual(hash, Hashing.Sha256File(intermediate));
+
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "5L", StringComparison.Ordinal));
+        var wrong = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, wrong.ExitCode);
+        StringAssert.Contains(wrong.StandardOutput, "error SEL2001");
+        await DeliveryRefusedAsync(fixture);
+
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        File.WriteAllText(fixture.ProjectPath, project.Replace("</Project>", """
+              <Target Name="Rewrite" AfterTargets="Build" Condition="'$(SkipCompilerExecution)' != 'true'">
+                <WriteLinesToFile File="@(IntermediateAssembly)" Lines="rewritten" Overwrite="false" />
+                <WriteLinesToFile File="$(TargetPath)" Lines="rewritten" Overwrite="false" />
+              </Target>
+            </Project>
+            """, StringComparison.Ordinal));
+        var late = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, late.ExitCode, late.StandardOutput);
+        await RefusedAsync(fixture, "Release", "changed the DLL after verification", "--no-build");
+    }
+
     private static string Receipt(Fixture fixture) => Path.Combine(E2E.ProfileDirectory(OutDir(fixture)), "verified.txt");
 
     /// <summary>The digest of the net11.0 DLL in the package in this directory.</summary>

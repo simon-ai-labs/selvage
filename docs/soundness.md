@@ -166,7 +166,9 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   Some SDKs compute in every build which files a publish would take, for example those for iOS and Mac Catalyst and for MSIX packages, and put the DLL into an application bundle or package of that build. Without `Optimize` such a build is stopped by a violated rule, but not for packing a DLL that was not itself proven.
   A project that references the one with the rules is therefore stopped in such a configuration only by `dotnet publish`, by `dotnet pack` of a tool, and with `NoBuild` or `DeployOnBuild`; `msbuild -t:Publish` on it, or a target behind its build that calls `Publish`, copies that DLL.
   A solution can map its configuration to another one of the project: what counts is the configuration in which the project itself is built.
-- **A failed build leaves its DLL behind.** `dotnet publish` and `dotnet pack` compare the DLL they take, also with
+- **A failed build leaves its DLL behind.** Even after a successful build, a target that changes the DLL in `bin`
+  after `Build` can leave a file to which the success message no longer applies. [Sign or rewrite the intermediate DLL](quickstart.md#signing-or-rewriting-the-dll)
+  during compilation so that the verification sees the final bytes. `dotnet publish` and `dotnet pack` compare the DLL they take, also with
   `--no-build`, with the receipt of the last verification (SEL4024). The same happens in the project with the rules when
   another one that references it is published. The receipt also names the DLLs of the projects in `SelvageProject`. Every file that is published or packed under the name of a DLL
   in the receipt must have bytes that the receipt names. When another project is published, this holds for what it takes from the project with the rules: the references, the copies of them beside the DLL, and the files that the items of that project publish. It is the name of the file that is compared, not the name of the assembly in it. Not covered: `dotnet run --no-build`; copying the file from `bin` or `obj`;

@@ -204,6 +204,10 @@ Reference the package only in projects with rules, never in a `Directory.Build.p
 A Debug build proves the **optimised form** of the code: the same sources compiled with optimisation and without the symbol `DEBUG`. So do not put what a rule
 depends on below `#if DEBUG`. Publish and pack with `-c Release`; the output of a Debug build is refused (`SEL4024`).
 
+If a successful Release build is followed by `SEL4024`, check whether signing or rewriting changed the DLL after verification.
+Use `TargetsTriggeredByCompilation` to update `@(IntermediateAssembly)` before verification. Guard the target with
+`Condition="'$(SkipCompilerExecution)' != 'true'"` so that reading the project leaves the DLL alone.
+
 Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/selvage/net11-release/report.md`, with a runtime identifier in a directory of that name between the two. If the build notes that no approved rules are recorded, pass that on to the user.
 
 | Diagnostic | Meaning | What to do |
