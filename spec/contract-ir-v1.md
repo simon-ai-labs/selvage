@@ -1,7 +1,7 @@
 # Contract representation v1 (`selvage.contract-ir/1`)
 
 The contract representation is the only bridge between the C# contract and the Lean required type. It is
-created from `Spec.Requires` and `Spec.Ensures` in the method. Its SHA-256 (over the canonical JSON output of one
+created from `Spec.Requires`, `Spec.Ensures` and `Spec.Throws` in the method. Its SHA-256 (over the canonical JSON output of one
 rule) is recorded as `contractSha256` in the derived required set and in every piece of evidence.
 
 ## Document
@@ -18,10 +18,10 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 | `target.assembly` | Simple assembly name |
 | `target.type`, `target.method` | Declaring type and method name as the assembly has them, without the `@` that C# demands before a keyword |
 | `target.instance` | Only with `observe`: whether the method is an instance method |
-| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, and `BigInteger`; with `observe` also `Ref` for a class of the assembly, an array as its type of entry and `[]`, for example `Int32[]`, `Bool[]` and `Ref[]`, `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, and `BigInteger`; with `observe` also `Ref` for a class or struct of the assembly, a `string` or a supported `Nullable<T>`, an array as its type of entry and `[]`, for example `Int32[]`, `Bool[]` and `Ref[]`, `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
 | `observe` | Only for a rule about objects: the places it reads, see below |
-| `requires` | Expression of type `Bool` over the parameters |
+| `requires` | Expression of type `Bool` over the parameters, or `null` without a precondition. For each struct parameter of the assembly the binder first requires that its place is non-null ([ADR-23](../docs/adr/ADR-23-structs.md)) |
 | `ensures` | Expression of type `Bool` over the parameters and the result; `true` for a rule that has only `Spec.Throws` |
 | `throws` | Only for a rule with `Spec.Throws`: a list of `exception`, the full name of the type, and `when`, an expression of type `Bool` over the parameters (with `observe` over the values before the call). Where one holds the method has to throw exactly this exception, where none holds it has to return. Two that hold with different exceptions, or one without a value, violate the rule |
 
@@ -35,9 +35,9 @@ children and collection element classes. Explicit field projections add no layou
 includes these layouts. Before evidence is accepted the CLI independently enumerates the corresponding
 DLL types and requires the same field sets. Existing object comparisons without this information need fresh evidence.
 
-A rule whose method is an instance method, has a class, an array or a list as parameter or a class or an array as result, or returns nothing carries `observe`.
-A `param` node then means the observation with that index, not the parameter of the method. A rule without
-`observe` has the same text and the same digest as before.
+An instance method or a method returning `void` always carries `observe`. So does any method with an array,
+list, class or struct of the assembly, `string`, supported `Nullable<T>` or `BigInteger` among its parameters or as its result.
+With `observe`, a `param` index selects an observation. Otherwise it selects a method parameter.
 
 | Field | Meaning |
 |---|---|
@@ -54,17 +54,32 @@ A place has a `root` (index of the argument as passed, `this` is 0 in an instanc
 each as `Type::field`; into an array `[]::Length` for its length and `[]::0` to `[]::255` for the entry at that index) and `old` (the fields as they were before the call). A place behind a null reference
 and an entry behind the end of its array have no value; reading it is an error like an overflow. `requires` reads only the state before the call.
 
+### Nullable values and strings
+
+For `int? n`, `isnull` on the place of `n` means that it has no value. A `value` observation reads
+``System.Nullable`1<System.Int32>::value``. Reading `n.Value` on an empty place is an error. The same representation
+applies to other supported underlying types with their own type names.
+
+For a string, `isnull` distinguishes null from every text, including the empty string. Two null strings compare equal.
+For two non-null strings the model compares the low 31 bits of their `Int32` lengths (`System.String::length`,
+masked with `2147483647`). If the lengths agree and are nonzero, the `Int64` numbers in `System.String::value` must also agree.
+
+For a literal, the high 16 bits of the number hold the first UTF-16 code unit, or zero for empty text.
+The low 48 bits hold the first six bytes of SHA-256 of the UTF-16LE code units, with the first byte least significant.
+The literal itself appears in `text`. Distinct texts in the proof with the same number cause `SEL1101`.
+See [ADR-21](../docs/adr/ADR-21-strings-by-content.md) and [ADR-28](../docs/adr/ADR-28-length-and-characters.md).
+
 ## Expression
 
-Every node carries `k` (kind) and `t` (type).
+Every node carries `k` (kind) and `t` (type). The internal operator `none` means that the writer omits `op`.
 
 | `k` | Further fields | Meaning |
 |---|---|---|
-| `const` | `v` (text) | Literal; `true`/`false` or a decimal number |
+| `const` | `v` (text), also `text` for a string literal | `true`/`false` or a decimal number, including the number of a string literal |
 | `param` | `i` | Parameter with index from 0 |
 | `result` | | Return value, only in `ensures` |
-| `unary` | `op` = `not`, `neg`; `checked`; `a` (1) | Negation; `neg` only of `Int32`, `Int64` and `BigInteger` |
-| `binary` | `op` = `add`, `sub`, `mul`, `div`, `rem`, `bitand`, `bitor`, `bitxor`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked`; `a` (2) | |
+| `unary` | `op` = `not`, `neg`; `checked` only for `neg`; `a` (1) | Negation; `neg` only of `Int32`, `Int64` and `BigInteger` |
+| `binary` | `op` = `add`, `sub`, `mul`, `div`, `rem`, `bitand`, `bitor`, `bitxor`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked` only for `add`, `sub`, `mul`; `a` (2) | |
 | `cond` | `a` (3) | Condition, then branch, else branch |
 | `widen` | `a` (1) | Widening from Int32 or UInt32 to Int64 |
 | `widenun` | `a` (1) | Widening from UInt32 to UInt64 |
@@ -84,11 +99,58 @@ counterexample search.
 - `and`, `or` and `cond` evaluate with short-circuiting as in C#. Where C# evaluates an operand that the result does not need,
   as the argument of `GetValueOrDefault` or a side of a comparison of two `Nullable<T>`, the contract asks for it with `eq` of the operand and
   itself, which is `true` or an error. It does so only for an operand that can be an error.
-- `Obligation`: for all arguments for which `requires` evaluates to `true`, the method returns
+- For every input satisfying `requires` (all inputs if it is `null`), the method must throw exactly the specified exception when a `throws` condition holds. Otherwise it returns
   successfully, and `ensures` evaluates to `true` for the result. If `ensures` evaluates to
   an error, the rule counts as violated for this input.
 
 ## Not included
 
-Loops, calls, strings, floating point, shifts and conversions that can change the number. Rules
-about these use `statement.kind = named` with a protected Lean definition.
+General calls, shifts, floating point and conversions that can change the number lie outside this language.
+String clauses support comparison, `Length` and the joins in [ADR-31](../docs/adr/ADR-31-joined-texts.md)
+and [ADR-40](../docs/adr/ADR-40-built-texts.md). Unsupported clauses receive a diagnostic such as `SEL1001`.
+The catalog reserves `statement.kind = named` for protected definitions. A C# clause has no handwritten fallback.
+
+Loops in the method stay outside the statement. `Spec.Invariant` and `Spec.Decreases` guide the proof
+without changing the contract digest ([ADR-12](../docs/adr/ADR-12-exceptions-and-loops.md)).
+
+## Examples
+
+`Examples.IsOpen(string s)` ensures `r == (s == "open")` without a precondition.
+
+```json
+{
+  "rule": "ISOPENE3D702C8",
+  "target": {
+    "assembly": "Sample",
+    "type": "Examples",
+    "method": "IsOpen",
+    "instance": false,
+    "parameters": ["Ref"],
+    "returns": "Bool",
+    "signature": "System.Boolean Examples::IsOpen(System.String)"
+  },
+  "observe": [{"o": "isnull", "t": "Bool", "p": [{"root": 0, "fields": [], "old": true}]}, {"o": "value", "t": "Int64", "p": [{"root": 0, "fields": ["System.String::value"], "old": true}]}, {"o": "value", "t": "Int32", "p": [{"root": 0, "fields": ["System.String::length"], "old": true}]}],
+  "requires": null,
+  "ensures": {"k": "binary", "t": "Bool", "op": "eq", "a": [{"k": "result", "t": "Bool"}, {"k": "cond", "t": "Bool", "a": [{"k": "param", "t": "Bool", "i": 0}, {"k": "const", "t": "Bool", "v": "false"}, {"k": "cond", "t": "Bool", "a": [{"k": "const", "t": "Bool", "v": "false"}, {"k": "const", "t": "Bool", "v": "false"}, {"k": "cond", "t": "Bool", "a": [{"k": "binary", "t": "Bool", "op": "eq", "a": [{"k": "binary", "t": "Int32", "op": "bitand", "a": [{"k": "param", "t": "Int32", "i": 2}, {"k": "const", "t": "Int32", "v": "2147483647"}]}, {"k": "const", "t": "Int32", "v": "4"}]}, {"k": "binary", "t": "Bool", "op": "eq", "a": [{"k": "param", "t": "Int64", "i": 1}, {"k": "const", "t": "Int64", "v": "31348212702660898", "text": "open"}]}, {"k": "const", "t": "Bool", "v": "false"}]}]}]}]}
+}
+```
+
+`Examples.Read(int? n)` requires `n.HasValue` and ensures `r == n.Value`.
+
+```json
+{
+  "rule": "READ1BF68DD3",
+  "target": {
+    "assembly": "Sample",
+    "type": "Examples",
+    "method": "Read",
+    "instance": false,
+    "parameters": ["Ref"],
+    "returns": "Int32",
+    "signature": "System.Int32 Examples::Read(System.Nullable`1<System.Int32>)"
+  },
+  "observe": [{"o": "isnull", "t": "Bool", "p": [{"root": 0, "fields": [], "old": true}]}, {"o": "value", "t": "Int32", "p": [{"root": 0, "fields": ["System.Nullable`1<System.Int32>::value"], "old": true}]}],
+  "requires": {"k": "unary", "t": "Bool", "op": "not", "a": [{"k": "param", "t": "Bool", "i": 0}]},
+  "ensures": {"k": "binary", "t": "Bool", "op": "eq", "a": [{"k": "result", "t": "Int32"}, {"k": "param", "t": "Int32", "i": 1}]}
+}
+```
