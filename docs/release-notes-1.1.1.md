@@ -1,4 +1,4 @@
-# Selvage 1.1.1 — Release candidate notes
+# Selvage 1.1.1 — Release notes
 
 ## Check your project before upgrading
 
@@ -16,6 +16,6 @@ An approved clause combining `uint` with a `short` or `sbyte` constant, or using
 
 ## Verification changes
 
-Debug and Release now use `selvage.proofs.json` beside each project. Commit the generated file and never edit it. A contributor can invent a matching digest. Force fresh proofs for untrusted changes and use `selvage accept` before release. Evidence and results use schema 7. A kept proof names the file in `provenIn` and omits the original report, `provenFor` and `axioms`.
+Debug and Release now use `selvage.proofs.json` beside each project. Commit the generated file and never edit it. A contributor can invent a matching digest. Force fresh proofs for untrusted changes and use `selvage accept` before release. The file formats are `selvage.evidence/7` and `selvage.result/7`. A kept proof names the file in `provenIn` and omits the original report, `provenFor` and `axioms`.
 
 The proof library changed since 1.1.0, including the model of programs and its treatment of objects and exceptions. The toolchain lock still pins Lean 4.37.1 and the same allowed axioms. See the [status report](status.md) for the scope of each change.

@@ -184,7 +184,7 @@ compiler, byte for byte, and is the one you run and debug. Code below `#if DEBUG
 ([ADR-41](adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`.
 
 Selvage generates the proof, Lean checks it against that DLL. The results of a Debug build are under `obj/selvage-Debug/net11-release/`, those of a Release build under
-`obj/selvage/net11-release/` (`result.json` in schema 7, `report.md`, the evidence per rule).
+`obj/selvage/net11-release/` (`result.json` in format [`selvage.result/7`](../README.md#release), `report.md`, the evidence per rule).
 A build with a runtime identifier or a platform has them one directory deeper, as `bin` does: after `dotnet build -c Release -r linux-x64` in
 `obj/selvage/linux-x64/net11-release/`, after `-p:Platform=x64` in `obj/selvage/x64/net11-release/`. So each of them can be published without a new build.
 A project that sets `SelvageOutput` has everything there, a build without `Optimize` in a directory below it with the name of its configuration, such as `Debug`; if it is built for several identifiers or optimised configurations, the value should contain `$(RuntimeIdentifier)` or `$(Configuration)`.

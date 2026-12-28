@@ -33,7 +33,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: veroeffentlicht ist Version `1.1.0`, dieser Checkout bereitet [1.1.1](docs/release-notes-1.1.1.md) vor, ohne Pruefung durch Aussenstehende. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
+Veroeffentlicht ist Version [1.1.1](docs/release-notes-1.1.1.md). Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation
@@ -207,8 +207,7 @@ selvage accept  --project <Projekt.csproj> --required selvage.required.json ... 
 
 `accept` prueft alles zweimal neu in getrennten Verzeichnissen, jeden Beweis auch mit einem zweiten Kernel ([ADR-11](docs/adr/ADR-11-second-kernel.md)); beide Laeufe muessen jede Regel
 automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result.json` hat das
-Schema 7 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
-`goalMatched`, `freshProof`, `provenIn`). `run` im Kopf nennt den Lauf, der entschieden und die Datei geschrieben hat,
+Schema [`selvage.result/7`](README.md#release). `run` im Kopf nennt den Lauf, der entschieden und die Datei geschrieben hat,
 `run` einer Regel den ihres Nachweises. Nach `verify --rule` und nach `check` sind die beiden verschieden.
 
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem

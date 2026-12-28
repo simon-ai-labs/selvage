@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{27\,Dec\,2026, revision 57}
+\docdate{28\,Dec\,2026, revision 58}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{26 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{28 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the candidate \code{1.1.1}, ahead of the published version \code{1.1.0}. New after it are the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
+This document describes the published version \code{1.1.1}. Changes since \code{1.1.0} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -264,7 +264,7 @@ dotnet build
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
 \code{obj/selvage/net11-release/} for Release and \code{obj/selvage-Debug/net11-release/} for Debug, with a runtime identifier or a platform one directory deeper for each
-(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 7, \code{report.md} and the
+(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in format \code{selvage.result/7}, \code{report.md} and the
 evidence per rule. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, such as Debug, is verified in its \term{optimised form}: the compiler compiles the same sources once more with the command line of the build, but with optimisation, without the symbol \code{DEBUG} and with \code{RELEASE} in its place, and the rules are proven for this second DLL. The DLL in the output directory stays, byte for byte, the one of the compiler. Code that does not compile without \code{DEBUG} stops the build (\code{SEL4030}). A source generator that fails stops every build, because the rules in its files would be missing. If nothing changed, neither compiler runs (\repodoc{adr/ADR-41-every-build.md}). As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or, optimised, writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default. An optimised build whose DLL a tool such as Fody rewrites after the compiler is refused in the same way; the optimised form of another build does not contain what such a tool adds.
@@ -532,7 +532,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 
 \subsection{Result file}
 
-\code{result.json} has schema 7. Per rule it carries, among others:
+\code{result.json} uses \code{selvage.result/7}. The top-level \code{run} names the decision that wrote the file. Per-rule fields include the following.
 
 \begin{labstable}{P{44mm}L}
   \labsheadrow\thc{Member} & \thc{Content}\\
@@ -543,7 +543,11 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{kernelChecked}         & Whether the Lean kernel accepted the proof.\\
   \code{goalMatched}           & Whether the checked statement is the required one.\\
   \code{freshProof}            & Whether the proof was produced in this run.\\
+  \code{run}                   & The run that produced this rule's evidence.\\
   \code{provenIn}              & For a kept proof, \code{selvage.proofs.json}.\\
+  \code{provenFor}             & Legacy digest of an earlier DLL. A portable proof omits it.\\
+  \code{secondKernel}          & Name and version of the independent kernel, if used.\\
+  \code{hints}                 & Optional observations that do not affect the decision.\\
 \end{labstable}
 
 Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{bind}, \code{emit-lean},

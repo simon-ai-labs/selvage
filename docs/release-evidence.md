@@ -1,7 +1,13 @@
 # Evidence for a release candidate
 
 What has to be on the table for a tag before a person publishes its draft release, and what is there today.
-GitHub and nuget.org were only read for this page (2026-12-24).
+## Release 1.1.1 (2026-12-28)
+
+[Tag v1.1.1](https://github.com/simon-ai-labs/selvage/releases/tag/v1.1.1) points to `7014a5af6878eeff25de6fe271c0d43de6246900`. All 15 jobs of [release](https://github.com/simon-ai-labs/selvage/actions/runs/52133217317) passed, including the Windows consumer test. The [publish workflow](https://github.com/simon-ai-labs/selvage/actions/runs/52326975733) uploaded all four packages. Their 1.1.1 downloads on nuget.org responded on 2026-12-28.
+
+On Linux x64 with SDK 11.0.100 and Lean 4.37.1, the release files of 1.1.1 and the previous 1.1.0 matched the GitHub digests and each release's `SHA256SUMS`. Each version used its own profile and empty package cache. The test installed the template and tool, created a project from the template, added Selvage.Build to a class library, and built with both Selvage.Build and Selvage.Sdk. The commands `doctor`, `approve`, `accept` (two fresh runs) and `check --delivered` succeeded. Removing the clamp in `Outstanding` produced `SEL2001` at Amounts.cs(16,9) for total 0 and paid 1. With 1.1.1 the SDK Debug build kept the proof from Release.
+
+The author did not sign the packages. The release includes neither an attestation nor a component list. The consumer test above used GitHub files. Rechecking all [previous false proofs](status.md#false-proofs-of-published-versions) with the NuGet downloads remains open.
 
 ## Required for every candidate
 

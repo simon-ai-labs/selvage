@@ -444,6 +444,27 @@ public sealed class ReportTests
         Assert.AreEqual("warning", results[0].GetProperty("level").GetString());
     }
 
+    // issue 161
+    [TestMethod]
+    [DataRow("README.md")]
+    [DataRow("README.de.md")]
+    [DataRow("docs/quickstart.md")]
+    [DataRow("docs/status.md")]
+    [DataRow("docs/datasheet/Selvage-EN.tex")]
+    public void DocumentationNamesTheSchemaThatIsWritten(string file)
+    {
+        var named = Regex.Matches(File.ReadAllText(Path.Join(Repo.Root, file)), @"selvage\.result/\d+")
+            .Select(m => m.Value).Distinct(StringComparer.Ordinal).ToList();
+        CollectionAssert.AreEqual(new[] { ResultDocument.SchemaId }, named, file);
+    }
+
+    // issue 161
+    [TestMethod]
+    public void ResultSchemaVersionMatchesTheIdentifier()
+    {
+        Assert.AreEqual(ResultDocument.SchemaId, $"selvage.result/{Document().SchemaVersion}");
+    }
+
     [TestMethod]
     public void ResultDocumentRoundTripsStrictly()
     {
