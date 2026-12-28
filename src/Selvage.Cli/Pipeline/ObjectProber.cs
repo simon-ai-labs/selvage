@@ -19,7 +19,7 @@ public static class ObjectProber
     /// <remarks>The object of a string holds a number (ADR-21); <paramref name="Texts"/> says which text it stands for.</remarks>
     public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null, [property: JsonConverter(typeof(AnyTexts))] Dictionary<string, string>? Texts = null);
 
-    /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects.</summary>
+    /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects or the invocation ran out of memory.</summary>
     public sealed record Output(bool Built, string? Threw, string Result, List<Cell> Objects, [property: JsonConverter(typeof(AnyTexts))] Dictionary<string, string>? Texts = null);
 
     /// <summary>Texts between the two processes. JSON has no unpaired surrogates and would replace them, so such a text goes as a list of its code units.</summary>
@@ -126,6 +126,12 @@ public static class ObjectProber
             try
             {
                 result = method.Invoke(self, arguments);
+            }
+            catch (TargetInvocationException e) when (e.InnerException is OutOfMemoryException)
+            {
+                // Preserve the input position for the two JIT runs without traversing a partially built heap.
+                results.WriteLine(JsonSerializer.Serialize(new Output(false, typeof(OutOfMemoryException).FullName, "", [])));
+                continue;
             }
             catch (TargetInvocationException e)
             {

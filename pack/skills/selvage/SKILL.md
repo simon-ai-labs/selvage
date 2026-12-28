@@ -208,6 +208,9 @@ If a successful Release build is followed by `SEL4024`, check whether signing or
 Use `TargetsTriggeredByCompilation` to update `@(IntermediateAssembly)` before verification. Guard the target with
 `Condition="'$(SkipCompilerExecution)' != 'true'"` so that reading the project leaves the DLL alone.
 
+The counterexample search gives each child process a 256 MiB managed heap. A call that throws `OutOfMemoryException`,
+even explicitly, is inconclusive. The search skips it and tries the next input. A skipped input cannot confirm an example.
+
 Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/selvage/net11-release/report.md`, with a runtime identifier in a directory of that name between the two. If the build notes that no approved rules are recorded, pass that on to the user.
 
 | Diagnostic | Meaning | What to do |
