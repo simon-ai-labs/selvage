@@ -2125,7 +2125,16 @@ public sealed class ProofDirectoryTests
     [DataRow("check", "SEL4018")]
     public void ExistingDirectoryIsNotReported(string command, string next)
     {
-        var (exit, lines) = Run(command, "empty", "--format", "msbuild");
+        // issue 281. An existing but unconfigured directory must stop before Lake or a release decision.
+        var missing = Run(command, "empty", "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.TechnicalError, missing.Exit);
+        StringAssert.Contains(string.Join('\n', missing.Lines), "SEL4029");
+        Assert.DoesNotContain("SEL4010", string.Join('\n', missing.Lines));
+
+        var configured = "configured-" + command;
+        Directory.CreateDirectory(Proofs(configured));
+        File.WriteAllText(Path.Combine(Proofs(configured), "lakefile.toml"), ProofWorkspace.Lakefile("Rules"));
+        var (exit, lines) = Run(command, configured, "--format", "msbuild");
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         var output = string.Join('\n', lines);
         StringAssert.Contains(output, next);
