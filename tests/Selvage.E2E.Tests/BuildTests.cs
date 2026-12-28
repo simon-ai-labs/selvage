@@ -914,6 +914,26 @@ public sealed class BuildTests
 
         var debug = await BuildAsync(fixture, "-c", "Debug");
         Assert.IsFalse(debug.StandardOutput.Contains("SEL1102", StringComparison.Ordinal), debug.StandardOutput);
+
+        // issue 158
+        var multi = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal),
+            framework: "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>");
+
+        static void WarnsForTen(ProcessResult result)
+        {
+            Assert.AreEqual(0, result.ExitCode, result.StandardOutput);
+            var warnings = result.StandardOutput.Split('\n').Where(line => line.Contains("warning SEL1102", StringComparison.Ordinal)).ToList();
+            Assert.IsNotEmpty(warnings, result.StandardOutput);
+            Assert.IsTrue(warnings.All(line => line.Contains("no evidence for net10.0", StringComparison.Ordinal)), result.StandardOutput);
+        }
+
+        WarnsForTen(await BuildAsync(multi, "-c", "Release"));
+        WarnsForTen(await DotnetAsync("pack", multi, "-c", "Release", "--no-build"));
+        WarnsForTen(await DotnetAsync("publish", multi, "-c", "Release", "--no-build", "-f", "net10.0"));
+        var verified = await DotnetAsync("publish", multi, "-c", "Release", "--no-build", "-f", "net11.0");
+        Assert.AreEqual(0, verified.ExitCode, verified.StandardOutput);
+        Assert.DoesNotContain("SEL1102", verified.StandardOutput);
+        WarnsForTen(await BuildAsync(multi, "-c", "Debug"));
     }
 
     [TestMethod]

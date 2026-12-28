@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{28\,Dec\,2026, revision 58}
+\docdate{28\,Dec\,2026, revision 59}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -475,6 +475,7 @@ The exit code of each run is in \code{acceptance.json}.
   Disallowed second dispatch in a workflow & \code{SEL2001} with the inputs, the actual and the expected value, and the shortest event sequence from the initial state.\\
   Call that is not allowed in a contract & \code{SEL1002} at the position in the expression.\\
   Not proven that any input satisfies the precondition & \code{SEL1003}.\\
+  Unverified target framework & \code{SEL1102} names each target other than \code{net11.0} in a multi-target build. Pack and publish also warn for unverified targets with \code{--no-build}.\\
   Method outside the automation & \code{SEL3001} with the clauses that could not be shown and, where the method branches, a path on which each is open. No counterexample is invented.\\
   Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\

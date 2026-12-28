@@ -145,8 +145,19 @@
     <_SelvageDeliveryNamed Condition="'$(_IsPublishing)' == 'true' or '$(_IsPacking)' == 'true' or '$(NoBuild)' == 'true' or '$(DeployOnBuild)' == 'true'">true</_SelvageDeliveryNamed>
     <!-- The extension points of NuGet, evaluated for each target framework; the second also serves a package without build output. -->
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_SelvagePackOnlyProven</TargetsForTfmSpecificBuildOutput>
-    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_SelvagePackOnlyProven</TargetsForTfmSpecificContentInPackage>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_SelvagePackOnlyProven;_SelvagePackNoEvidence</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
+
+  <!-- Without a build there is no _SelvageNoEvidence. Report the other frameworks at the point of delivery. -->
+  <Target Name="_SelvagePackNoEvidence"
+          Condition="'$(NoBuild)' == 'true' and '$(_SelvageDeliveryChecked)' != 'true' and '$(TargetFramework)' != ''">
+    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework) in this package. Only net11.0 is verified." />
+  </Target>
+
+  <Target Name="_SelvagePublishNoEvidence" BeforeTargets="PrepareForPublish"
+          Condition="'$(NoBuild)' == 'true' and '$(_SelvageDeliveryChecked)' != 'true' and '$(TargetFramework)' != ''">
+    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework) in this publication. Only net11.0 is verified." />
+  </Target>
 
   <!-- A build starts without the receipt of an earlier one, so none survives a build that stops before the verifier
        runs. This holds for a build whose verification was switched off too. A receipt of another configuration, in a directory that both were given, stays:
