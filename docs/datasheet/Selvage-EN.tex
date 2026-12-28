@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{28\,Dec\,2026, revision 59}
+\docdate{28\,Dec\,2026, revision 60}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -508,7 +508,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
-  \code{SEL4029} & The proof library in the project is not the one that came with the tool.\\
+  \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Move custom lakefiles aside and run \code{selvage init}.\\
   \code{SEL4030} & A build without \code{Optimize}: its optimised form does not compile, usually because the code needs the symbol \code{DEBUG}.\\
 \end{labstable}
 

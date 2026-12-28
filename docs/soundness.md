@@ -43,8 +43,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
   malicious intent could find Lean mechanisms that the filter does not know (for example local
-  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). It reads Lean files only: the lakefile of the project can set
-  `debug.skipKernelTC` for the library as well, and nothing reports that. Countermeasures: review of the proof files and the comparison of
+  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). Countermeasures: review of the proof files and the comparison of
   the theorem type printed by Lean with the required statement, character by character except for
   line breaks.
 - **Name binding of the required type.** The proof file names definitions fully qualified. Whoever
@@ -52,9 +51,11 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   and `Selvage.lean` with the library that came with the tool, before anything is proven or decided, and refuse a missing or a changed one
   (SEL4029, [ADR-03](adr/ADR-03-release.md)); a source that changes while Lake compiles the library is a failed run (SEL4010).
   This finds an outdated copy and an accidental change, not somebody who also replaces the library next to the tool. A tool started from a
-  checkout brings no library; its result has a note that nothing was compared. The lakefile of the project is not compared either: it belongs to the project, and
-  with it (`srcDir`) Lake can compile the library from another place. The hash of the
-  proof tree, the lakefile included, is in the evidence, but nobody compares it with anything outside; a business release of these directories is mandatory.
+  checkout brings no library; its result has a note that nothing was compared.
+  The tool checks the Lake configuration separately, even in a checkout. Only the complete generated or reviewed
+  `lakefile.toml` templates are accepted. A different source directory, kernel options or an alternative `lakefile.lean`
+  stop the run with SEL4029. The proof tree digest includes the lakefile. The tool, working directory and compiled
+  files in `.lake` still require a trusted environment.
 - **No independent second verifier.** The plan requires a repeated check by a second
   person (LS-52). This is open.
 - **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong
