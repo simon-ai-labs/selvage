@@ -243,4 +243,4 @@ An update of Selvage replaces this file. Instructions of the project belong in a
 
 Check the nearest `selvage.config` above or beside the project. With `warning`, a successful build can have refuted or open rules. Read the diagnostics and fix the rules. Never change this policy to silence a failure. The settings are `debug` without optimisation, `release` with it and `publish` separately for delivery. All default to `error`.
 
-Skill revision: 2
+Skill revision: 3
