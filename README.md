@@ -55,7 +55,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: published is version `1.1.0`; this checkout prepares [1.1.1](docs/release-notes-1.1.1.md), without a review by an outside party. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+The published version is [1.1.1](docs/release-notes-1.1.1.md). There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
@@ -123,7 +123,7 @@ Selvage generates the proof and Lean checks it against the built DLL. A rule tha
 
 A Debug build is not optimised, and the compiler writes other instructions for it than for what is shipped. So Selvage has the compiler of the build compile the same sources once more with the command line of the build, but with optimisation, without the symbol `DEBUG` and with `RELEASE`. The rules are proven for this **optimised form**, and the build says so. The DLL in `bin/Debug` stays the one of the compiler, byte for byte, for running and debugging; what stands below `#if DEBUG` is not part of the proof ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`, as Release does.
 
-Results are written to `obj/selvage-Debug/net11-release/`, those of a Release build to `obj/selvage/net11-release/`, with a runtime identifier to `obj/selvage/<identifier>/net11-release/` and with a platform to `obj/selvage/<platform>/net11-release/`: `result.json` (schema 7), `report.md` and the evidence per rule. A configuration of your own, such as `Production`, has its results in `obj/selvage-Production/`. If it sets `Optimize`, its own DLL is verified, as in Release; if not, its optimised form. Only a DLL that was itself proven can be published or packed, so none of a build without `Optimize`.
+Results are written to `obj/selvage-Debug/net11-release/`, those of a Release build to `obj/selvage/net11-release/`, with a runtime identifier to `obj/selvage/<identifier>/net11-release/` and with a platform to `obj/selvage/<platform>/net11-release/`: `result.json` ([`selvage.result/7`](#release)), `report.md` and the evidence per rule. A configuration of your own, such as `Production`, has its results in `obj/selvage-Production/`. If it sets `Optimize`, its own DLL is verified, as in Release; if not, its optimised form. Only a DLL that was itself proven can be published or packed, so none of a build without `Optimize`.
 
 A green build shows that code and rule agree. That nobody removed a rule or changed it together with the code is noticed only against a recorded set: as long as there is none, the build says so. Record it with `selvage approve` as soon as the first rules are proven (see [Release](#release)).
 
@@ -282,7 +282,14 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 | `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
-`result.json` has schema 7 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with `selvage.proofs.json` and no axiom list. `run` in the head is the run that made the decision and wrote the file, `run` of a rule that of its evidence. The two differ after `verify --rule` and after `check`. In a configuration other than Release both end with `@` and a hash of its name.
+The `schema` field of `result.json` is `selvage.result/7` and `schemaVersion` is 7. The top-level `run` identifies the decision that wrote the file. Each rule has its own `run` identifying its evidence. These can differ after `verify --rule` or `check`. Outside Release, both identifiers end with `@` and a hash of the configuration name.
+
+Per-rule proof details include `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked` and `goalMatched`.
+
+- `freshProof` says whether Lean checked the proof in this run. A kept proof has `freshProof: false`, names `selvage.proofs.json` in `provenIn` and omits `axioms`.
+- `provenFor` used to name the earlier DLL by digest. A portable entry names no earlier DLL, so a valid proof in this format omits the field.
+- `secondKernel` identifies the independent kernel and its version when a second check was performed.
+- `hints` contains optional observations about the implementation. They do not affect the decision.
 
 Further commands: `selvage setup`, `init`, `verify`, `catalog`, `bind`, `emit-lean`, `doctor`, `inspect`.
 
