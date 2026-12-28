@@ -9,6 +9,8 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 public static class Prober
 {
+    // A user-thrown OutOfMemoryException cannot be distinguished from allocation failure.
+    private const string Exhausted = Counterexample.Throw + "System.OutOfMemoryException";
     private const string BesideOption = "--beside";
 
     /// <summary>
@@ -219,7 +221,7 @@ public static class Prober
     /// <param name="optimised">How it ended with <see cref="Optimised"/>.</param>
     /// <param name="subject">The name of what ran (<see cref="Counterexample.Subject"/>).</param>
     public static string? Divergence(IEnumerable<string> inputs, IEnumerable<string> unoptimised, IEnumerable<string> optimised, string subject)
-        => inputs.Zip(unoptimised, optimised).Where(r => r.Second != r.Third).Select(r =>
+        => inputs.Zip(unoptimised, optimised).Where(r => r.Second != Exhausted && r.Third != Exhausted && r.Second != r.Third).Select(r =>
             $"Input ({r.First}): {subject} {Counterexample.Does(r.Second)} with the default settings of the runtime and {Counterexample.Does(r.Third)} with optimised code. "
             + "The runtime does not execute the instructions as ECMA-335 describes them, or the method depends on more than its input; no proof about it can be relied on.").FirstOrDefault();
 
@@ -261,7 +263,12 @@ public static class Prober
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
         await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
         List<string> arguments = ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe, .. target, inputFile];
-        var run = await ProcessRunner.RunAsync(Host, arguments, workDirectory, timeout, environment ?? Standard, ct).ConfigureAwait(false);
+        // Both JIT modes and both kinds of input use the same child-only 256 MiB managed heap limit.
+        var settings = new Dictionary<string, string?>(environment ?? Standard)
+        {
+            ["DOTNET_GCHeapHardLimit"] = "0x10000000",
+        };
+        var run = await ProcessRunner.RunAsync(Host, arguments, workDirectory, timeout, settings, ct).ConfigureAwait(false);
         if (!run.Started)
         {
             return (null, "The probe process could not be started: " + run.StandardError.Trim());
@@ -578,6 +585,11 @@ public static class Prober
             }
 
             var outcome = byInput[string.Join(' ', example.Args)];
+            if (outcome.Text == Exhausted)
+            {
+                continue;
+            }
+
             if (outcome.Returned && outcome.Text == example.Expect)
             {
                 confirmed++;
@@ -593,7 +605,7 @@ public static class Prober
         {
             for (var i = 0; i < inputs.Count; i++)
             {
-                if (!InDomain(rule, inputs[i]))
+                if (outcomes[i].Text == Exhausted || !InDomain(rule, inputs[i]))
                 {
                     continue;
                 }

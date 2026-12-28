@@ -245,6 +245,12 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   its method: the search calls the method with inputs its precondition admits, and with it everything the method
   calls and the static constructors and module initialiser before it, including their effects on files or the
   network. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
+- **The search has a managed heap budget.** Each probe process uses `DOTNET_GCHeapHardLimit=0x10000000`
+  (256 MiB) in both runtime modes. Native allocations and total process memory are outside that limit.
+  If an invocation throws `OutOfMemoryException`, the search skips that input and continues with the next one.
+  This includes an exception thrown explicitly by the method. Such a run supplies no counterexample,
+  confirmed example, witness for the precondition or evidence of a difference between the runtime modes.
+  If the child process itself fails, the search reports a technical failure.
 - **The search runs on the build machine, also for a DLL of another architecture.** If the DLL, or one next to it, is built for arm64 and the search runs on x64, or
   the other way round, the child process loads the same IL with its own architecture in the header, in memory only ([ADR-39](adr/ADR-39-other-architectures.md)). The result says so in a note if that is the verified DLL; for one next to it there is no note. Digest, proof
   and receipt are about the file. What the runtime of the target does differently is not observed (assumption A3). In such an image `Assembly.Location` is empty. A DLL with native

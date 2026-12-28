@@ -11,6 +11,7 @@ public sealed class ArrayProberTests
             public static int[] Swapped(int a, int b) => new[] { b, a };
             public static string[] Named(string a) => new[] { a, "end" };
             public static Row[] Two(Row a) => new[] { a, new Row() };
+            public static int NoMemory(int[] a) => throw new System.OutOfMemoryException();
             public static int First(Row x) => x.Items[0];
             public static bool IsNamed(Row x) => x.Names[0] == "abc";
             public static int Deep(Row x) => x.Rows[0].Value;
@@ -45,6 +46,11 @@ public sealed class ArrayProberTests
         var outputs = writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonSerializer.Deserialize<ObjectProber.Output>(l)!).ToList();
         return (inputs, ObjectProber.Judge(rule, names, [], null, inputs, outputs).Counterexample);
     }
+
+    // issue 294
+    [TestMethod]
+    public void ProbeMemoryExhaustionIsInconclusiveForObjectsToo()
+        => Assert.IsNull(Search("NoMemory", null, IrExpr.Bool(true)).Found);
 
     [TestMethod]
     public void ANewArrayIsReportedWithTheEntriesTheContractReads()

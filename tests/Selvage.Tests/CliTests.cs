@@ -287,6 +287,13 @@ public sealed class ProberDetailTests
                 public static int UsesDependency(int a) => ProbeDep.Helper.Inc(a);
                 public static int UsesMissing(int a) => ProbeGone.Helper.Inc(a);
                 internal static int Hidden(int a) => -a;
+                public static long HeapLimit(int _) => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+                public static int Room(int n)
+                {
+                    var a = new int[n];
+                    for (int i = 0; i < a.Length; i++) a[i] = i;
+                    return n == 3 ? a.Length + 1 : a.Length;
+                }
                 public static int Setting(int a) => a > 1 && Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") == "0" ? 0 : a;
                 public static class Inner { public static int One() => 1; }
             }
@@ -443,6 +450,42 @@ public sealed class ProberDetailTests
         {
             Directory.Delete(work, recursive: true);
         }
+    }
+
+    // issue 294
+    [TestMethod]
+    public async Task ProbeMemoryIsBoundedInBothRuntimeModes()
+    {
+        foreach (var settings in new[] { null, Prober.Optimised })
+        {
+            var (limit, failure) = await Execute("HeapLimit", [IrType.Int32], TimeSpan.FromMinutes(1), settings, [["0"]]);
+            Assert.IsNull(failure);
+            Assert.AreEqual("268435456", limit!.Single().Text);
+
+            string[][] inputs = [["134217728"], ["2"], ["3"]];
+            var (results, error) = await Execute("Room", [IrType.Int32], TimeSpan.FromMinutes(1), settings, inputs);
+            Assert.IsNull(error);
+            Assert.AreEqual("throw System.OutOfMemoryException", results![0].Text);
+            var rule = Rule([IrType.Int32], IrType.Int32, null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Param(0, IrType.Int32)));
+            var first = Prober.Judge(rule, rule.Target.Parameters, IrType.Int32, [], inputs[..2], results.Take(2).ToList());
+            Assert.IsNull(first.Counterexample);
+            Assert.AreEqual(1, first.InDomain);
+            var all = Prober.Judge(rule, rule.Target.Parameters, IrType.Int32, [], inputs, results);
+            Assert.AreEqual("3", all.Counterexample!.Args.Single());
+            Assert.AreEqual("4", all.Counterexample.Actual);
+        }
+    }
+
+    // issue 294
+    [TestMethod]
+    public void ProbeMemoryExhaustionCannotConfirmOrRefuteAnExampleOrShowDivergence()
+    {
+        const string exhausted = "throw System.OutOfMemoryException";
+        var judged = Prober.Judge(null, [IrType.Int32], IrType.Int32, [new CatalogExample { Args = ["1"], Expect = "1" }],
+            [["1"]], [new(false, exhausted)]);
+        Assert.IsNull(judged.Counterexample);
+        Assert.AreEqual(0, judged.ExamplesConfirmed);
+        Assert.IsNull(Prober.Divergence(["1", "2"], [exhausted, "2"], ["1", exhausted], "the DLL"));
     }
 
     [TestMethod]
