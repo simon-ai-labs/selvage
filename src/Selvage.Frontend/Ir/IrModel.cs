@@ -11,6 +11,8 @@ namespace Selvage.Frontend.Ir
 
         /// <summary><c>System.Numerics.BigInteger</c>: every integer, without a width (ADR-36).</summary>
         BigInteger,
+        Single,
+        Double,
     }
 
     /// <summary>The integer type of a slot. A contract computes with one narrower than 32 bits as Int32, as C# does.</summary>
@@ -134,6 +136,7 @@ namespace Selvage.Frontend.Ir
         BitAnd,
         BitOr,
         BitXor,
+        IsNaN,
     }
 
     /// <summary>
@@ -224,7 +227,7 @@ namespace Selvage.Frontend.Ir
         public IReadOnlyList<IrSlot> Arguments { get; }
         public IrSlot Result { get; }
 
-        /// <summary>True for a static method on integers and truth values alone. Only then <see cref="Parameters"/> and <see cref="Returns"/> exist.</summary>
+        /// <summary>True for a static method on scalar values alone. Only then <see cref="Parameters"/> and <see cref="Returns"/> exist.</summary>
         public bool IsScalar => !IsInstance && Result.Scalar != null && Declared.All(p => p.Scalar != null);
 
         public IReadOnlyList<IrType> Parameters => Declared.Select(p => p.Scalar ?? throw new InvalidOperationException(p.Name + " is not a value type.")).ToList();
@@ -233,7 +236,8 @@ namespace Selvage.Frontend.Ir
         /// <summary>Canonical signature, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
         public string Signature => Result.Name + " " + DeclaringType + "::" + Method + "(" + string.Join(",", Declared.Select(p => p.Name)) + ")";
 
-        public static string ClrName(IrType type) => type == IrType.BigInteger ? "System.Numerics.BigInteger" : IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
+        public static string ClrName(IrType type) => type == IrType.BigInteger ? "System.Numerics.BigInteger"
+            : type is IrType.Single or IrType.Double ? "System." + type : IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
     }
 
     /// <summary>One <c>Spec.Throws</c>: the exact type, and when it is thrown, in terms of the values before the call.</summary>

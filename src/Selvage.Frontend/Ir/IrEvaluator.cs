@@ -11,7 +11,7 @@ namespace Selvage.Frontend.Ir
         public bool IsOverflow { get; }
         public IrType Type { get; }
 
-        /// <summary>Integer value; for Bool 0 or 1.</summary>
+        /// <summary>Integer value, 0 or 1 for Bool, unsigned IEEE bits for Single and Double.</summary>
         public BigInteger Number { get; }
 
         public bool IsTrue => !IsOverflow && Type == IrType.Bool && Number.IsOne;
@@ -88,6 +88,16 @@ namespace Selvage.Frontend.Ir
                         return v;
                     }
 
+                    if (e.Op == IrOp.IsNaN)
+                    {
+                        return IrValue.Of(FloatingOrder(v) is null);
+                    }
+
+                    if (e.Type is IrType.Single or IrType.Double)
+                    {
+                        return IrValue.Of(e.Type, v.Number ^ (BigInteger.One << (e.Type == IrType.Single ? 31 : 63)));
+                    }
+
                     return e.Op == IrOp.Not ? IrValue.Of(v.Number.IsZero) : Fit(e.Type, -v.Number, e.Checked);
                 }
 
@@ -126,6 +136,17 @@ namespace Selvage.Frontend.Ir
                     if (r.IsOverflow)
                     {
                         return r;
+                    }
+
+                    if (l.Type is IrType.Single or IrType.Double)
+                    {
+                        if (FloatingOrder(l) is not { } left || FloatingOrder(r) is not { } right)
+                        {
+                            return IrValue.Of(e.Op == IrOp.Ne);
+                        }
+
+                        l = IrValue.Of(l.Type, left);
+                        r = IrValue.Of(r.Type, right);
                     }
 
                     switch (e.Op)
@@ -183,6 +204,20 @@ namespace Selvage.Frontend.Ir
             }
 
             return new IrOutcome(true, expected, decided, false);
+        }
+
+        // IEEE magnitude bits increase through infinity. Reflect negatives around the common zero.
+        private static BigInteger? FloatingOrder(IrValue value)
+        {
+            var single = value.Type == IrType.Single;
+            var sign = BigInteger.One << (single ? 31 : 63);
+            var magnitude = value.Number & (sign - 1);
+            if (magnitude > (single ? 0x7f800000UL : 0x7ff0000000000000UL))
+            {
+                return null;
+            }
+
+            return value.Number >= sign ? -magnitude : magnitude;
         }
 
         /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type. A BigInteger has no range.</summary>
