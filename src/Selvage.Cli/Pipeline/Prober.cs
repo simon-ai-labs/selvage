@@ -147,6 +147,8 @@ public static class Prober
     private static Type ClrType(string name, Assembly assembly, Func<AssemblyName, string> beside) => name switch
     {
         "Bool" => typeof(bool),
+        "Single" => typeof(float),
+        "Double" => typeof(double),
         "Numerics.BigInteger" => typeof(BigInteger),
         _ when IrNumbers.Parse("System." + name) is { } number => typeof(int).Assembly.GetType(number.ClrName())!,
         _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly, beside)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
@@ -330,6 +332,14 @@ public static class Prober
         var small = SmallRanges.Of(rule);
         foreach (var (slot, index) in rule.Target.Declared.Select((s, i) => (s.Number, i)))
         {
+            if (rule.Target.Declared[index].Scalar is IrType.Single or IrType.Double)
+            {
+                perParameter.Add(rule.Target.Declared[index].Scalar == IrType.Single
+                    ? Floating(rule, IrType.Single, n => BitConverter.UInt32BitsToSingle((uint)n))
+                    : Floating(rule, IrType.Double, n => BitConverter.UInt64BitsToDouble((ulong)n)));
+                continue;
+            }
+
             if (rule.Target.Declared[index].Scalar == IrType.BigInteger)
             {
                 perParameter.Add(Exact(constants).ToList());
@@ -429,7 +439,23 @@ public static class Prober
             .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(CultureInfo.InvariantCulture));
     }
 
-    /// <summary>The constants of the contract and those of the code, each with its neighbours.</summary>
+    private static List<string> Floating<T>(IrRule rule, IrType type, Func<BigInteger, T> decode) where T : IFloatingPointIeee754<T>
+    {
+        // Deduplicate the text, since numeric equality would lose the sign of zero.
+        List<T> values = [T.NaN, T.NegativeInfinity, T.PositiveInfinity, T.Zero, T.NegativeZero,
+            T.Epsilon, -T.Epsilon, T.BitDecrement(T.PositiveInfinity), T.BitIncrement(T.NegativeInfinity), -T.One, T.One, T.One / (T.One + T.One)];
+        CollectConstants(rule, (kind, bits) =>
+        {
+            if (kind == type)
+            {
+                var value = decode(bits);
+                values.AddRange([value, T.BitDecrement(value), T.BitIncrement(value)]);
+            }
+        });
+        return values.Select(v => Format(v)).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The integer constants of the contract and those of the code, each with its neighbours.</summary>
     internal static SortedSet<BigInteger> Constants(IrRule rule, IEnumerable<long> code)
     {
         var constants = new SortedSet<BigInteger>();
@@ -445,6 +471,18 @@ public static class Prober
             Add(constant);
         }
 
+        CollectConstants(rule, (kind, value) =>
+        {
+            if (kind is not (IrType.Single or IrType.Double))
+            {
+                Add(value);
+            }
+        });
+        return constants;
+    }
+
+    private static void CollectConstants(IrRule rule, Action<IrType, BigInteger> add)
+    {
         void Collect(IrExpr? e)
         {
             if (e is null)
@@ -454,7 +492,7 @@ public static class Prober
 
             if (e.Kind == IrKind.Const && e.Type != IrType.Bool)
             {
-                Add(BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture));
+                add(e.Type, BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture));
             }
 
             foreach (var child in e.Children)
@@ -469,13 +507,13 @@ public static class Prober
         {
             Collect(asked.Condition);
         }
-
-        return constants;
     }
 
     public static IrValue ToValue(IrType type, string text) => type switch
     {
         IrType.Bool => IrValue.Of(text == "true"),
+        IrType.Single => IrValue.Of(type, BitConverter.SingleToUInt32Bits(float.Parse(text, CultureInfo.InvariantCulture))),
+        IrType.Double => IrValue.Of(type, BitConverter.DoubleToUInt64Bits(double.Parse(text, CultureInfo.InvariantCulture))),
         _ => IrValue.Of(type, BigInteger.Parse(text, CultureInfo.InvariantCulture)),
     };
 
@@ -483,6 +521,8 @@ public static class Prober
     public static string? UnreadableExample(IrTarget target, IEnumerable<CatalogExample> examples)
     {
         static bool Readable(IrSlot slot, string text) => slot.Scalar == IrType.Bool ? text is "true" or "false"
+            : slot.Scalar == IrType.Single ? float.TryParse(text, CultureInfo.InvariantCulture, out var f) && Format(f) == text
+            : slot.Scalar == IrType.Double ? double.TryParse(text, CultureInfo.InvariantCulture, out var d) && Format(d) == text
             : BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text && slot.Number?.Contains(n) != false;
         return examples.Where(e => e.Args.Count == target.Parameters.Count)
             .FirstOrDefault(e => !e.Args.Zip(target.Declared).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Result, e.Expect))) is { } example

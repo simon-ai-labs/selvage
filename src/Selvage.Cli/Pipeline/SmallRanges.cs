@@ -23,10 +23,10 @@ public static class SmallRanges
         => Of(rule) is { } ranges && IsFree(program)
             && (!pathsCovered || ranges.Aggregate(BigInteger.One, (n, r) => n * (r.High - r.Low + 1)) * program.Methods.Sum(m => m.Code.Instructions.Count) <= MaxSteps);
 
-    /// <summary>Interval of each parameter, or null if there are more than <see cref="MaxCases"/> cases or an object or a BigInteger among them.</summary>
+    /// <summary>Interval of each parameter, or null if there are more than <see cref="MaxCases"/> cases or an object or a BigInteger or floating-point parameter among them.</summary>
     public static IReadOnlyList<(BigInteger Low, BigInteger High)>? Of(IrRule rule)
     {
-        if (!rule.Target.IsScalar || rule.Target.Declared.Any(p => p.Scalar == IrType.BigInteger))
+        if (!rule.Target.IsScalar || rule.Target.Declared.Any(p => p.Scalar is IrType.BigInteger or IrType.Single or IrType.Double))
         {
             return null;
         }

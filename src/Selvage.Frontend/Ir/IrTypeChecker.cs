@@ -162,9 +162,14 @@ namespace Selvage.Frontend.Ir
                     {
                         Require(IrTyping.Negation(e.Type, e.Children[0].Type, e.Checked), path, "not expects Bool without overflow mode.", errors);
                     }
+                    else if (e.Op == IrOp.IsNaN)
+                    {
+                        Require(!e.Checked && e.Type == IrType.Bool && e.Children[0].Type is IrType.Single or IrType.Double, path, "isnan expects Single or Double and returns Bool without overflow mode.", errors);
+                    }
                     else if (e.Op == IrOp.Neg)
                     {
-                        Require(IrTyping.Minus(e.Type, e.Children[0].Type) || Exact(e, e.Type), path, "neg expects a signed integer operand of the same type.", errors);
+                        Require(IrTyping.Minus(e.Type, e.Children[0].Type) || Exact(e, e.Type) || Floating(e, e.Type), path,
+                            e.Type is IrType.Single or IrType.Double ? "neg expects the same floating-point type without overflow mode." : "neg expects a signed integer operand of the same type.", errors);
                     }
                     else
                     {
@@ -199,7 +204,8 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Le:
                         case IrOp.Gt:
                         case IrOp.Ge:
-                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked) || (e.Type == IrType.Bool && Exact(e, IrType.BigInteger)), path, e.Op + " expects two integers of the same type.", errors);
+                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked) || (e.Type == IrType.Bool && (Exact(e, IrType.BigInteger) || Floating(e, l))), path,
+                                e.Op + (l is IrType.Single or IrType.Double ? " expects two operands of the same floating-point type without overflow mode." : " expects two integers of the same type."), errors);
                             break;
                         case IrOp.Eq:
                         case IrOp.Ne:
@@ -240,6 +246,9 @@ namespace Selvage.Frontend.Ir
                     break;
             }
         }
+
+        private static bool Floating(IrExpr e, IrType operands)
+            => operands is IrType.Single or IrType.Double && !e.Checked && e.Children.All(c => c.Type == operands);
 
         /// <summary>An operator over BigInteger, whose operands all have this type. Nothing overflows there, so it has no overflow mode.</summary>
         private static bool Exact(IrExpr e, IrType operands) => operands == IrType.BigInteger && !e.Checked && e.Children.All(c => c.Type == operands);
@@ -298,6 +307,11 @@ namespace Selvage.Frontend.Ir
             if (n.ToString(System.Globalization.CultureInfo.InvariantCulture) != value)
             {
                 return false;
+            }
+
+            if (type is IrType.Single or IrType.Double)
+            {
+                return n.Sign >= 0 && n <= (type == IrType.Single ? uint.MaxValue : ulong.MaxValue);
             }
 
             return type == IrType.BigInteger || IrNumbers.Of(type)!.Value.Contains(n);

@@ -87,6 +87,16 @@ Every node carries `k` (kind) and `t` (type). The internal operator `none` means
 
 Over `BigInteger` there are `neg`, `add`, `sub`, `mul`, the comparisons and `cond`. Nothing overflows, so `checked` is `false` there.
 
+### Internal probe expressions for #351
+
+The probe tests also construct `Single` and `Double` expressions directly. These
+types are outside the published v1 document format and C# binding. A constant
+holds the unsigned decimal spelling of the 32 or 64 IEEE bits, with no sign or
+leading zeros. The six comparisons take operands of the same width. Only `ne`
+holds when either operand is NaN. The two zeros compare equal. Unary `isnan`
+returns a Bool and `neg` flips the sign bit. Both branches of `cond` have the
+same type. No operation accepts checked mode, arithmetic or implicit widening.
+
 ## Meaning
 
 The semantics is defined in `proofs/Selvage/Expr.lean`, that of observations in `proofs/Selvage/Program/Rule.lean`, and both are reproduced in `IrEvaluator.cs` and `IrHeap.cs` for the

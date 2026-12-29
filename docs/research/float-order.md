@@ -58,7 +58,22 @@ of two formats). The inputs include two NaN encodings, both zeros, both infiniti
 positive and negative minimum subnormals, ±1 and the finite extremes. The test also
 compares NaN classification and the bits after negation for every non-NaN input.
 
-This checks the operation on a pair of operands. Extracting floating-point methods,
-tracking the types and values on the evaluation stack, binding clauses and finding
-counterexamples remain part of #351. No existing verification result uses these
-comparisons yet.
+## Contract probes
+
+The internal evaluator compares IEEE encodings at the declared width. Above infinity
+the magnitude denotes a NaN. For the other values, reflecting the negative magnitudes
+around zero gives the comparison order and makes the two zeros equal. Negation
+toggles the sign bit. The probe protocol uses invariant round-trip text and retains
+negative zero. All NaNs travel as `NaN`. The available operations cannot observe a
+payload.
+
+`FloatingRelationsAgreeWithRuntime` checks all six relations for 12 encodings per
+width, including both signs of zero, the least subnormal, the greatest finite
+number, infinity and two NaNs. `FloatingClampLeaksOnlyNaN` supplies the contract
+directly and invokes both compiled overloads through the probe entry point. The
+unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
+A successful probe gives no proof.
+
+Extracting floating-point methods, tracking types and values on the evaluation
+stack, binding C# clauses and proving the resulting program remain part of #351.
+No existing verification result uses these comparisons yet.

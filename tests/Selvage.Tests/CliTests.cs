@@ -275,6 +275,8 @@ public sealed class ProberDetailTests
             {
                 public static long Add(long a, long b) => checked(a + b);
                 public static int Twice(int a) => checked(a * 2);
+                public static float Clamp(float x) => x < 0f ? 0f : x > 1f ? 1f : x;
+                public static double Clamp(double x) => x < 0d ? 0d : x > 1d ? 1d : x;
                 public static bool Not(bool a) => !a;
                 public static void Nothing() { }
                 public static string Name() => "text";
@@ -538,6 +540,48 @@ public sealed class ProberDetailTests
 
     private static IrExpr Positive(int index, IrType type)
         => IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(index, type), type == IrType.Int32 ? IrExpr.Int32(0) : IrExpr.Int64(0));
+
+    // issue 351
+    [TestMethod]
+    [DataRow("Single", "1065353216", "1E-45")]
+    [DataRow("Double", "4607182418800017408", "5E-324")]
+    public void FloatingClampLeaksOnlyNaN(string name, string one, string epsilon)
+    {
+        var run = Child("Probe.Subject", "Clamp", name, "NaN", "-0");
+        Assert.AreEqual("ok NaN\nok -0\n", run.Out.ReplaceLineEndings("\n"), run.Error);
+        var type = Enum.Parse<IrType>(name);
+        var result = IrExpr.Result(type);
+        var post = IrExpr.Binary(IrOp.And, IrType.Bool, false,
+            IrExpr.Binary(IrOp.Ge, IrType.Bool, false, result, IrExpr.Const(type, "0")),
+            IrExpr.Binary(IrOp.Le, IrType.Bool, false, result, IrExpr.Const(type, one)));
+        var rule = Rule([type], type, null, post);
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        Assert.IsNull(SmallRanges.Of(rule));
+        var inputs = Prober.Candidates(rule, []);
+        var lines = inputs.Select(i => i.Single()).ToArray();
+        CollectionAssert.IsSubsetOf(new[] { "NaN", "-Infinity", "Infinity", "-0", "0", epsilon, "-" + epsilon }, lines);
+        Assert.Contains(name == "Single" ? "1.0000001" : "1.0000000000000002", lines);
+        Assert.Contains(name == "Single" ? "0.99999994" : "0.9999999999999999", lines);
+        var mixed = Rule([type, IrType.Int64], type, null, post);
+        Assert.IsFalse(Prober.Candidates(mixed, []).Any(c => c[1] == one), "Floating bits must not become integer candidates.");
+        foreach (var line in lines)
+        {
+            Assert.IsNull(Prober.UnreadableExample(rule.Target, [new CatalogExample { Args = [line], Expect = line }]));
+        }
+
+        Assert.IsNotNull(Prober.UnreadableExample(rule.Target, [new CatalogExample { Args = ["1e999"] }]));
+        var outputs = Child("Probe.Subject", "Clamp", name, lines).Out.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => new Prober.Outcome(l.StartsWith("ok ", StringComparison.Ordinal), l[3..].TrimEnd())).ToList();
+        var found = Prober.Judge(rule, [type], type, [], inputs, outputs);
+        Assert.AreEqual("NaN", found.Counterexample!.Args.Single());
+        Assert.AreEqual("NaN", found.Counterexample.Actual);
+        var nan = IrExpr.Unary(IrOp.IsNaN, IrType.Bool, false, IrExpr.Param(0, type));
+        var guarded = Rule([type], type, IrExpr.Unary(IrOp.Not, IrType.Bool, false, nan), post);
+        Assert.IsEmpty(IrTypeChecker.Check(guarded));
+        var accepted = Prober.Judge(guarded, [type], type, [], inputs, outputs);
+        Assert.AreEqual(inputs.Count - 1, accepted.InDomain);
+        Assert.IsNull(accepted.Counterexample);
+    }
 
     [TestMethod]
     public void CandidatesCoverBothBooleansAndTheInt32Range()
