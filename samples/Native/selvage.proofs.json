@@ -2,13 +2,13 @@
   "schema": "selvage.proofs/1",
   "selvageVersion": "1.1.2-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "b3f76b81eabfcb03369b3ade1ebb6264910ede7437324ec974d7563ef136b6e1",
+  "proofLibrarySha256": "fdcb8ebe1a4b7fc9c9d660491028929c25541e2d4d6ef2f5b2acaa9212ad8cba",
   "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
   "proofs": {
-    "System.Boolean Filing::MaySend(System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean)": "c819b77666716f3047837b029cb952a63714341b431e1021110a038ce3ccbc33",
-    "System.Int32 Workflow::Decide(System.Int32,System.Int32)": "ad5200b99fb09a07bf9829178ae431c44232c7d51503238ff2223a6f7c9093d8",
-    "System.Int64 Amounts::Outstanding(System.Int64,System.Int64)": "329e71dd9a52983892ea247680437298c3f44812c15e136e4152283b381bf21c",
-    "System.Int64 Discount::ApplyDiscount(System.Int64,System.Int64)": "3fe653510666c8a7679fd26cb37f6e6a24031afa1c124ed4c46aa7c2718707da",
-    "System.Int64 Totals::Gross(System.Int64,System.Int64)": "768aa4ea5d60da52d4533d936c0146fec6e12af900d5b05f2dd45c7424d2fa71"
+    "System.Boolean Filing::MaySend(System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean)": "7214b834c5423b2edcab3e0b3fcb0b1fe71a79b1a7777bb356ac1c009631cff6",
+    "System.Int32 Workflow::Decide(System.Int32,System.Int32)": "d4829561073ec69c8453ab98a8350caa9e10f023b258f4e74b48f250b172a004",
+    "System.Int64 Amounts::Outstanding(System.Int64,System.Int64)": "9c9dda937c79d4d8ebdaece884fbbc8cbd4f1a84009236429e02c3fb51f64cda",
+    "System.Int64 Discount::ApplyDiscount(System.Int64,System.Int64)": "178070e52784bd1b0b0d457546c6fdf025febdca56760c895327102597db89fd",
+    "System.Int64 Totals::Gross(System.Int64,System.Int64)": "d7fcaea89e2f1d6adf397be5bc60cbb7271a5c92998155f10729f3420350cd11"
   }
 }

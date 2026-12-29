@@ -810,6 +810,8 @@ public sealed class ProgramExtractorTests
             var expected = runtime[code].OperandType switch
             {
                 OperandType.InlineNone => CilOperand.None,
+                OperandType.ShortInlineR => CilOperand.Int32,
+                OperandType.InlineR => CilOperand.Int64,
                 OperandType.ShortInlineVar => CilOperand.UInt8,
                 OperandType.ShortInlineBrTarget => CilOperand.ShortBranch,
                 OperandType.InlineBrTarget => CilOperand.LongBranch,
@@ -1082,6 +1084,39 @@ public sealed class ProgramExtractorTests
         BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(8), 0x11000001);
         il.CopyTo(body, 12);
         return body;
+    }
+
+    // issue 351
+    [TestMethod]
+    [DataRow(0x22, "LdcR4", "ldc.r4", 4)]
+    [DataRow(0x23, "LdcR8", "ldc.r8", 8)]
+    public void FloatingLiteralsKeepWidthAndBits(int opcode, string operation, string name, int width)
+    {
+        byte[] bits = [1, 0, 0x80, 0xff, 0, 0, 0xf0, 0xff];
+        var (code, reason) = ProgramDecoder.Decode(Tiny([0, (byte)opcode, .. bits[..width], 0x26, 0x2a]), false);
+        Assert.IsNull(reason);
+        var literal = code!.Instructions[1];
+        Assert.AreEqual(operation, literal.Op.ToString());
+        Assert.AreEqual(width == 4 ? 0xff800001UL : 0xfff00000ff800001UL, unchecked((ulong)literal.Operand));
+        Assert.AreEqual(2 + width, literal.Next);
+        Assert.AreEqual(CilOp.Pop, code.Instructions[2].Core);
+        for (var n = 0; n < width; n++)
+        {
+            var damaged = ProgramDecoder.Decode(Tiny([0, (byte)opcode, .. bits[..n]]), false);
+            Assert.IsNull(damaged.Code);
+            Assert.AreEqual($"The operand of '{name}' at IL offset 1 is cut off.", damaged.Reason);
+        }
+    }
+
+    // issue 351
+    [TestMethod]
+    [DataRow("1.5f", "22")]
+    [DataRow("1.5d", "23")]
+    public void FloatingLiteralsStayOutsideVerificationUntilStackSupport(string literal, string opcode)
+    {
+        var extraction = Extract($"public static int M(int i) => System.Math.Sign({literal}) + i;");
+        Assert.IsNull(extraction.Image);
+        StringAssert.Contains(extraction.Unsupported!, $"The opcode 0x{opcode} at IL offset 0 is outside the profile.");
     }
 
     [TestMethod]

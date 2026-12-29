@@ -889,7 +889,7 @@ theorem exec_sound (instr : Instr)
       · exact h.elim
     · exact h.elim
   | ldnull => exact go (AllOk.cons (v := .null) trivial hs) h
-  | ldstr _ => exact h.elim
+  | ldcR4 _ | ldcR8 _ | ldstr _ => exact h.elim
   | throw => exact h.elim
   | throwNew e => exact h.elim
   | ldlen =>

@@ -58,6 +58,21 @@ of two formats). The inputs include two NaN encodings, both zeros, both infiniti
 positive and negative minimum subnormals, ±1 and the finite extremes. The test also
 compares NaN classification and the bits after negation for every non-NaN input.
 
+## Reading constants from CIL
+
+The C# and Lean program decoders read `ldc.r4` (0x22) and `ldc.r8` (0x23)
+as four and eight little-endian bytes respectively. Lean stores the bits in
+`UInt32` and `UInt64`. The C# instruction record uses a `long`, zero-extending
+the shorter operand and retaining all bits of the longer one. Neither decoder
+converts through a host floating-point value.
+
+`FloatingPointComparisonsAgreeWithTheRuntime` also emits one constant load
+and a return per input. The test checks the actual IL against both decoders,
+including the next offset and the NaN payload before unpacking.
+`FloatingLiteralsKeepWidthAndBits` checks every truncated length. The
+extractor still refuses methods containing these instructions. The Lean path
+checker rejects the loads and execution stops if it encounters one.
+
 ## Proving a path with variable bounds
 
 The `sel_float` tactic unfolds `comparisonResult` and the comparisons of both

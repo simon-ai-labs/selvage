@@ -469,6 +469,9 @@ public static class ProgramPaths
                 return Top(Slot.Built) ? Next(1) : null;
             case ProgramOp.Stloc:
                 return Set(Local(i.Operand), ProgramAddresses.OfLocal(i.Operand), Place.Local(method.Token, (int)i.Operand)) ? Next(1) : null;
+            case ProgramOp.LdcR4:
+            case ProgramOp.LdcR8:
+                return null;
             case ProgramOp.Ldnull:
                 return Next(0, i.Operand switch { ProgramAddresses.NoValue => Slot.NoValue, ProgramAddresses.Target => Slot.Address, ProgramStrings.Compared => Slot.Nothing, _ => told ? Slot.Null : Slot.Ref });
             case ProgramOp.Ldstr:
