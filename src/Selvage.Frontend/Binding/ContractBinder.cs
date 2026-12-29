@@ -625,6 +625,58 @@ namespace Selvage.Frontend.Binding
             _rule = rule; _target = target; _report = report;
         }
 
+        // ADR-44. Only the integer overloads on the same core library as the primitive result type.
+        internal static bool IsIntegerMath(IMethodSymbol method)
+            => method.IsStatic && method.Name is "Min" or "Max" or "Clamp"
+                && method.ContainingType is { Name: "Math", ContainingType: null, IsGenericType: false } math
+                && math.ContainingNamespace.ToDisplayString() == "System"
+                && ContractBinder.MapNumber(method.ReturnType) != null && method.ReturnType.SpecialType != SpecialType.None
+                && SymbolEqualityComparer.Default.Equals(math.ContainingAssembly, method.ReturnType.ContainingAssembly)
+                && method.Parameters.Length == (method.Name == "Clamp" ? 3 : 2)
+                && method.Parameters.All(p => p.Type.SpecialType == method.ReturnType.SpecialType);
+
+        private IrExpr? IntegerMath(IInvocationOperation call)
+        {
+            var args = call.Arguments.OrderBy(a => a.Parameter!.Ordinal).ToArray();
+            if (Translate(args[0].Value) is not { } x || Translate(args[1].Value) is not { } y)
+            {
+                return null;
+            }
+
+            IrExpr Choose(IrOp op, IrExpr a, IrExpr b, IrExpr yes, IrExpr no)
+                => IrExpr.Cond(x.Type, IrExpr.Binary(op, IrType.Bool, false, a, b), yes, no);
+            if (call.TargetMethod.Name != "Clamp")
+            {
+                return Bounded(Choose(call.TargetMethod.Name == "Min" ? IrOp.Le : IrOp.Ge, x, y, x, y));
+            }
+
+            if (Translate(args[2].Value) is not { } z)
+            {
+                return null;
+            }
+
+            // In a clause every exception is a violation. Division by zero denotes that undefined
+            // value in the existing IR, only in the branch with reversed bounds.
+            var zero = IrExpr.Const(x.Type, "0");
+            var invalid = IrExpr.Binary(IrOp.Div, x.Type, false, zero, zero);
+            return Bounded(Choose(IrOp.Gt, y, z, invalid, Choose(IrOp.Lt, x, y, y, Choose(IrOp.Gt, x, z, z, x))));
+
+            // Every comparison repeats operands in its branches. Stop exponential growth before
+            // the next call duplicates the tree again, even if the source itself is short.
+            IrExpr? Bounded(IrExpr expression)
+            {
+                var remaining = 4096;
+                bool Fits(IrExpr term) => --remaining >= 0 && term.Children.All(Fits);
+                if (Fits(expression))
+                {
+                    return expression;
+                }
+
+                Unsupported(call.Syntax, "an integer Math call expanding to more than 4096 terms");
+                return null;
+            }
+        }
+
         public IrExpr? TranslateLambda(IAnonymousFunctionOperation lambda, bool hasResult)
         {
             var expected = _target.Parameters.Count + (hasResult ? 1 : 0);
@@ -735,6 +787,9 @@ namespace Selvage.Frontend.Binding
 
                 case IBinaryOperation binary:
                     return TranslateBinary(binary);
+
+                case IInvocationOperation math when IsIntegerMath(math.TargetMethod):
+                    return IntegerMath(math);
 
                 case IInvocationOperation invocation:
                     _report(Diagnostic.Create(SelDiagnostics.UnknownCall, op.Syntax.GetLocation(), _rule, invocation.TargetMethod.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat)));

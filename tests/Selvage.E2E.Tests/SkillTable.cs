@@ -203,9 +203,15 @@ internal static class SkillTable
         Open("throwing an exception class of your own", "int M(int a) { Spec.Ensures((int r) => r == a); try { throw new Oops(); } catch(Exception) { return a; } } class Oops : Exception {}");
         Open("`using` with a type of .NET", "int M(int a) { Spec.Ensures((int r) => r == a); using var stream = new System.IO.MemoryStream(); return a; }");
         Open("`System.Threading.Lock`", "int M(int a) { Spec.Ensures((int r) => r == a); lock(new System.Threading.Lock()) { return a; } }");
-        Open("other calls into .NET (also `Math.Max` and `ArgumentNullException.ThrowIfNull`)",
+        Works("integer `Math.Min`, `Math.Max` and `Math.Clamp` (also in clauses)",
             "int M(int a) { Spec.Ensures((int r) => r >= 0); return Math.Max(0,a); }",
+            "int M(int a) { Spec.Ensures((int r) => r == Math.Min(a,1)); return Math.Min(a,1); }",
+            "int M(int a) { Spec.Ensures((int r) => r == Math.Clamp(a,0,1)); return Math.Clamp(a,0,1); }");
+        Works("`ArgumentNullException.ThrowIfNull(object, string)`",
             "int M(C a) { Spec.Throws<ArgumentNullException>(a == null); Spec.Ensures((int r) => r == 1); ArgumentNullException.ThrowIfNull(a); return 1; }");
+        Open("other calls into .NET (including `Math.Abs` and `ArgumentException.ThrowIfNullOrEmpty`)",
+            "int M(int a) { Spec.Requires(a != int.MinValue); Spec.Ensures((int r) => r >= 0); return Math.Abs(a); }",
+            "int M(string a) { Spec.Requires(a != null && a.Length > 0); Spec.Ensures((int r) => r == 1); ArgumentException.ThrowIfNullOrEmpty(a); return 1; }");
         Open("for an `int? a`: `a ?? b` with a parameter or local variable `int b` (write `a.HasValue ? a.Value : b`; `a ?? 5` and `a ?? b + 1` work)",
             "int M(int? a,int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a ?? b; }");
         Open("`a.GetValueOrDefault(b)` and assigning to the parameter `a` (copy it first)",

@@ -1221,4 +1221,46 @@ public sealed class ProgramModelTests
         await AgreeAsync(lean.ToString(), expected);
         return expected;
     }
+
+    // issue 353
+    [TestMethod]
+    public async Task IntegerMathAndNullGuardAgreeWithTheRuntime()
+    {
+        var methods = new StringBuilder();
+        var inputs = new Dictionary<string, List<object[]>>(StringComparer.Ordinal);
+        foreach (var (type, low, high) in new (string, long, long)[]
+        {
+            ("sbyte", sbyte.MinValue, sbyte.MaxValue), ("byte", 0, byte.MaxValue),
+            ("short", short.MinValue, short.MaxValue), ("ushort", 0, ushort.MaxValue),
+            ("int", int.MinValue, int.MaxValue), ("uint", 0, uint.MaxValue),
+            ("long", long.MinValue, long.MaxValue), ("ulong", 0, -1),
+        })
+        {
+            foreach (var op in new[] { "Min", "Max", "Clamp" })
+            {
+                var name = op + type;
+                var args = $"({type})a, ({type})b" + (op == "Clamp" ? $", ({type})c" : "");
+                methods.AppendLine($"public static long {name}(long a, long b, long c) => unchecked((long)Math.{op}({args}));");
+                inputs[name] = [[low, high, high], [high, low, low], [1L, low, high], [low, high, low], [high, high, high]];
+            }
+        }
+
+        methods.AppendLine("public static int Guard(bool present) { ArgumentNullException.ThrowIfNull(present ? new Cell() : null, null); return 1; }");
+        inputs["Guard"] = [[false], [true]];
+        var image = Compile("using System; public sealed class Cell {} public static class T {" + methods + "}", OptimizationLevel.Release);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: IrText.Number, throws: true);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var rows = inputs[method.Name];
+            var arguments = rows.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]");
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(", ", arguments)}]\nend {method.Name}\n\n");
+            expected.AddRange(rows.Select(i => $"{method.Name}: {Run(method, i)}"));
+        }
+
+        Assert.HasCount(122, expected);
+        await AgreeAsync(lean.ToString(), expected);
+    }
 }

@@ -20,6 +20,7 @@ public sealed class SelfVerificationTests
     private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
     private const string MakesAnArray = "makes an array (ADR-29), which the published verifier does not prove yet";
 
+    private const string IntegerMath = "uses Math.Max, which the published 1.1.0 does not describe (ADR-44)";
     private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
@@ -71,6 +72,7 @@ public sealed class SelfVerificationTests
         ["KindProvider.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
         ["ProgramTypes.Members/1"] = MakesAnArray,
+        ["ProgramTypes.TokenOf/1"] = IntegerMath,
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramKind.Of/1"] = StaticOfAStruct,
@@ -199,7 +201,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is JoinsStrings or MakesAnArray or GetterOfAStruct or StaticOfAStruct).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or MakesAnArray or GetterOfAStruct or StaticOfAStruct).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
             "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));

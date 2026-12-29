@@ -247,4 +247,55 @@ public sealed class ExceptionRuleTests
         Assert.AreNotEqual(0, check.ExitCode, check.ToString());
         StringAssert.Contains(check.Out + check.Error, Codes.StatementMismatch);
     }
+
+    // issue 353
+    [TestMethod]
+    public async Task RuntimeCallsAndTheirBrokenVariants()
+    {
+        var (run, results, _, _) = await VerifyAsync("""
+            [Verify] public static int Minimum(int a, int b) { Spec.Ensures((int r) => r <= a && r <= b); return Math.Min(a, b); }
+            [Verify] public static int Maximum(int a, int b) { Spec.Ensures((int r) => r >= a && r >= b); return Math.Max(a, b); }
+            [Verify] public static int Limit(int a, int b, int c)
+            {
+                Spec.Throws<ArgumentException>(b > c);
+                Spec.Ensures((int r) => r >= b && r <= c);
+                return Math.Clamp(a, b, c);
+            }
+            [Verify] public static int Guard(Account a) { Spec.Throws<ArgumentNullException>(a == null); Spec.Ensures((int r) => r == 1); ArgumentNullException.ThrowIfNull(a); return 1; }
+            [Verify] public static int BadMin(int a, int b) { Spec.Ensures((int r) => r >= a); return Math.Min(a, b); }
+            [Verify] public static int BadMax(int a, int b) { Spec.Ensures((int r) => r <= a); return Math.Max(a, b); }
+            [Verify] public static int BadLimit(int a) { Spec.Ensures((int r) => r == a); return Math.Clamp(a, 0, 1); }
+            [Verify] public static int OtherMax(int a) { Spec.Ensures((int r) => r >= a); return System.Linq.Enumerable.Max(new[] { a, 1 }); }
+            [Verify] public static int BadGuard(Account a) { Spec.Ensures((int r) => r == 1); ArgumentNullException.ThrowIfNull(a); return 1; }
+            """);
+        Assert.AreEqual("SEL1101", results["OtherMax"].Code, run.All);
+        Assert.Contains("Enumerable::Max", results["OtherMax"].Reason!);
+        foreach (var name in new[] { "Minimum", "Maximum", "Limit", "Guard" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, run.All);
+        }
+
+        foreach (var name in new[] { "BadMin", "BadMax", "BadLimit", "BadGuard" })
+        {
+            Assert.AreEqual(ResultStatus.Refuted, results[name].Status, run.All);
+        }
+    }
+
+    // issue 353
+    [TestMethod]
+    public async Task MathInClausesIncludesTheThrowingBranch()
+    {
+        var (run, results, _, _) = await VerifyAsync("""
+            [Verify] public static int Smaller(int a, int b) { Spec.Ensures((int r) => r == Math.Min(a,b)); return a <= b ? a : b; }
+            [Verify] public static long Larger(long a, long b) { Spec.Ensures((long r) => r == Math.Max(a,b)); return a >= b ? a : b; }
+            [Verify] public static int Range(int a) { Spec.Ensures((int r) => r == Math.Clamp(max: 1, min: 0, value: a)); return a < 0 ? 0 : a > 1 ? 1 : a; }
+            [Verify] public static int Invalid(int a) { Spec.Ensures((int r) => r == Math.Clamp(a,1,0)); return 1; }
+            """);
+        foreach (var name in new[] { "Smaller", "Larger", "Range" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, run.All);
+        }
+
+        Assert.AreEqual(ResultStatus.Refuted, results["Invalid"].Status, run.All);
+    }
 }

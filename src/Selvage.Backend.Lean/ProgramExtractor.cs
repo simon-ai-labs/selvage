@@ -764,6 +764,11 @@ public static partial class ProgramExtractor
             var (type, arguments) = kinds.Parent(member.Parent);
             var signature = member.DecodeMethodSignature(kinds, arguments);
             RequireDeclared((MemberReferenceHandle)handle, i, from);
+            if (i.Op == ProgramOp.Call && type is "System.Math" or "System.ArgumentNullException" && RuntimeCall(token, member, type, name, signature))
+            {
+                return;
+            }
+
             if (name == ".ctor" && i.Op == ProgramOp.Call && type == "System.Object" && kinds.IsCore(member.Parent))
             {
                 externals[token] = new ProgramExternal(token, ExternalKind.ObjectInit, [], null, "System.Object::.ctor");

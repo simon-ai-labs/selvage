@@ -3126,7 +3126,7 @@ public sealed class ProgramExtractorTests
         var image = Compile("[System.Runtime.InteropServices.DllImport(\"x\")] public static extern void Native(); public static int M(System.Collections.Generic.List<int> all, Loner one) => 1; public static int N(int a, int b) => Math.Max(a, b); public static int O(Square s) => s.Area();");
         string? Reason(byte[] changed, string method, string type = "T") => ProgramExtractor.Extract(changed, Token(image, type, method), []).Unsupported;
         Assert.IsNull(Reason(image, "M"));
-        Assert.AreEqual("The method T::N uses System.Math::Max, which is not part of the assembly (IL offset 2).", Reason(image, "N"));
+        Assert.IsNull(Reason(image, "N")); // issue 353: the valid Math.Max reference is now described.
         Assert.IsNull(Reason(image, "O"));
 
         // In the signature of M (ECMA-335 II.23.2) stands List<int>, then Loner. The other one has List without a type argument, then Loner[][][].
@@ -4007,4 +4007,19 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(Cell c, Cell d) { bool t = false; try { System.Threading.Monitor.Enter(c, ref t); c.A = 1; } finally { if (t) System.Threading.Monitor.Exit(d); } return c.A; }", DisplayName = "the end of another one")]
     [DataRow("public static int M(Cell c) { bool t = true; try { System.Threading.Monitor.Enter(c, ref t); c.A = 1; } finally { if (t) System.Threading.Monitor.Exit(c); } return c.A; }", DisplayName = "the flag is set before")]
     public void MonitorOtherwiseThanLockIsRefused(string members) => StringAssert.Contains(Extract(members).Unsupported, "otherwise than lock does");
+
+    // issue 353
+    [TestMethod]
+    public void RuntimeCallsRequireTheCoreLibraryAndExactSignatures()
+    {
+        var image = Extract("public static int M(int a) => Math.Clamp(Math.Max(a, 0), 0, Math.Min(a, 10));");
+        Assert.IsNotNull(image.Image, image.Unsupported);
+        var guard = Texts("public static int M(Cell a) { ArgumentNullException.ThrowIfNull(a); return 1; }");
+        Assert.IsNotNull(guard.Image, guard.Unsupported);
+        var library = TestAssemblies.Compile("Foreign", "public static class Other { public static int Max(int a, int b) => 0; }");
+        var other = Compile("public static int M(int a) => Other.Max(a, 1);", references: library);
+        Assert.Contains("Other::Max", ProgramExtractor.Extract(other, Token(other, "T", "M"), []).Unsupported!);
+        Assert.Contains("System.Math::Abs", Extract("public static int M(int a) => Math.Abs(a);").Unsupported!);
+        Assert.Contains("ThrowIfNullOrEmpty", Texts("public static int M(string a) { ArgumentException.ThrowIfNullOrEmpty(a); return 1; }").Unsupported!);
+    }
 }
