@@ -6,3 +6,4 @@ import Selvage.Cil.Examples
 import Selvage.Program
 import Selvage.Program.Examples
 import Selvage.Program.Oracle
+import Selvage.Program.FloatExamples
