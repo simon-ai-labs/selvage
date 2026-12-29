@@ -1,3 +1,5 @@
+import Selvage.Program.Model
+
 /-!
 # Comparisons of the two IEEE formats (issue 361)
 
@@ -36,10 +38,10 @@ private theorem comparison (a b : UnpackedFloat) :
     a.compare b = if a.isNaN || b.isNaN then none else some (cmp a b) := by
   rcases a with s | _ | s | ⟨s, m, e, p⟩ <;> rcases b with t | _ | t | ⟨t, n, f, q⟩ <;>
     (try cases s) <;> (try cases t) <;> first | rfl | skip
-  have swap : compare (f, n) (e, m) = (compare (e, m) (f, n)).swap := Std.OrientedCmp.eq_swap
-  change some (compare (e, m) (f, n)).swap = some ((compare (f, n) (e, m)).then .eq)
+  have swap : Ord.compare (f, n) (e, m) = (Ord.compare (e, m) (f, n)).swap := Std.OrientedCmp.eq_swap
+  change some (Ord.compare (e, m) (f, n)).swap = some ((Ord.compare (f, n) (e, m)).then .eq)
   rw [swap]
-  cases compare (e, m) (f, n) <;> rfl
+  cases Ord.compare (e, m) (f, n) <;> rfl
 
 private theorem le_iff (a b : UnpackedFloat) :
     a.le b ↔ a.isNaN = false ∧ b.isNaN = false ∧ (cmp a b).isLE := by
@@ -50,6 +52,35 @@ private theorem lt_iff (a b : UnpackedFloat) :
     a.lt b ↔ a.isNaN = false ∧ b.isNaN = false ∧ cmp a b = .lt := by
   rw [UnpackedFloat.lt, comparison]
   cases a.isNaN <;> cases b.isNaN <;> simp
+
+-- ECMA-335 III.1.5. On floating-point operands the .un form accepts an unordered pair.
+theorem not_le (a b : UnpackedFloat) :
+    (!a.le b) = (b.lt a || a.isNaN || b.isNaN) := by
+  rw [UnpackedFloat.le, UnpackedFloat.lt, comparison, comparison,
+    Std.OrientedCmp.eq_swap (cmp := cmp) (a := b) (b := a)]
+  cases a.isNaN <;> cases b.isNaN <;> cases cmp a b <;> decide
+
+theorem not_lt (a b : UnpackedFloat) :
+    (!a.lt b) = (b.le a || a.isNaN || b.isNaN) := by
+  rw [UnpackedFloat.lt, UnpackedFloat.le, comparison, comparison,
+    Std.OrientedCmp.eq_swap (cmp := cmp) (a := b) (b := a)]
+  cases a.isNaN <;> cases b.isNaN <;> cases cmp a b <;> decide
+
+/-- Boolean result of a comparison or the decision to take a branch, once both operands
+    have been unpacked from the same format. The target offset does not affect the decision.
+    The decoder represents bne.un by .ne. No other instruction is a comparison. -/
+def comparisonResult (a b : UnpackedFloat) : Instr → Option Bool
+  | .core (.binop .ceq) | .core (.bcmp .eq _) => some (a.beq b)
+  | .core (.bcmp .ne _) => some (!a.beq b)
+  | .core (.binop .clt) | .core (.bcmp .lt _) => some (a.lt b)
+  | .core (.binop .cgt) | .core (.bcmp .gt _) => some (b.lt a)
+  | .core (.bcmp .le _) => some (a.le b)
+  | .core (.bcmp .ge _) => some (b.le a)
+  | .flagUn .lt | .bcmpUn .lt _ => some (!b.le a)
+  | .flagUn .gt | .bcmpUn .gt _ => some (!a.le b)
+  | .bcmpUn .le _ => some (!b.lt a)
+  | .bcmpUn .ge _ => some (!a.lt b)
+  | _ => none
 
 structure Laws {α : Type} (nan : α → Bool) (lt le beq : α → α → Bool) : Prop where
   total (a b : α) : nan a = false → nan b = false → lt a b = false → le b a
