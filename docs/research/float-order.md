@@ -1,8 +1,9 @@
 # Floating-point comparisons for the program model
 
 Decision input for the ADR of [#351](https://github.com/simon-ai-labs/selvage/issues/351), from
-[#361](https://github.com/simon-ai-labs/selvage/issues/361). The library proves these facts. The
-frontend and the program model do not yet accept floating-point methods.
+[#361](https://github.com/simon-ai-labs/selvage/issues/361). The library proves the order lemmas
+and the concrete program model runs floating-point methods in tests. Verification of
+C# contracts with these types remains outside the public profile.
 
 Use separate single and double terms and a small tactic that applies the order lemmas to facts
 on the current path. Keep the original bits available when constructing the two models.
@@ -70,8 +71,7 @@ converts through a host floating-point value.
 and a return per input. The test checks the actual IL against both decoders,
 including the next offset and the NaN payload before unpacking.
 `FloatingLiteralsKeepWidthAndBits` checks every truncated length. The
-extractor still refuses methods containing these instructions until symbolic
-execution can handle them.
+extractor enables these loads only when requested for concrete execution.
 
 ## Concrete stack execution
 
@@ -89,6 +89,23 @@ loads the tiny method, checks every reachable path and runs it. Its return
 value must agree with the isolated comparison and the original .NET method.
 The test exercises constants on the stack. It does not cover floating-point
 method signatures, fields or locals.
+
+## Parameters, results, locals and instance fields
+
+The program extractor can opt into `Single` and `Double` for concrete runs.
+The default used by verification keeps rejecting floating-point loads.
+Each width has a separate slot type and a positive zero of that width for
+initialization. An integer with the same number of bits cannot occupy the slot.
+A store cannot change precision. The kernel checks that a negative zero and a
+NaN encoding survive stores to a local and an argument. Array operations stay
+outside this extension.
+
+`FloatingSlotsAgreeWithCompiledMethods` compiles two clamps and two methods
+that negate their argument and pass it through an instance field. It compares
+the complete extracted bodies in Lean with the .NET methods in Debug and
+Release, checking all non-NaN result bits and classifying NaNs without
+requiring their payload to survive runtime execution. This exercises the
+control flow selected by the compiler, including locals in Debug builds.
 
 ## Proving a path with variable bounds
 
@@ -125,5 +142,6 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Extracting floating-point methods, tracking symbolic values, binding C# clauses and proving the resulting program remain part of #351.
+Tracking symbolic values, binding C# clauses and proving the resulting program
+remain part of #351.
 No existing verification result uses these comparisons yet.

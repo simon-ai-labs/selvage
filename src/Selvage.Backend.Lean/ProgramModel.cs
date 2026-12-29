@@ -30,6 +30,8 @@ public enum ProgramShape
 
     /// <summary>The builder of an interpolated text (<see cref="ProgramBuilder"/>). Only a local variable has it.</summary>
     Builder,
+    Single,
+    Double,
 }
 
 /// <summary>The type of a parameter, local variable, field or result.</summary>
@@ -45,7 +47,7 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
 
     public bool IsInteger => MethodFormat.IsInteger(Shape);
 
-    /// <summary>Whether the value takes 64 bits.</summary>
+    /// <summary>Whether this is a 64-bit integer.</summary>
     public bool IsWide => MethodFormat.IsWide(Shape);
     public static ProgramKind Other => new(ProgramShape.Other);
 

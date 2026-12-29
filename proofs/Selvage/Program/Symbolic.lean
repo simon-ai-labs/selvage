@@ -28,6 +28,8 @@ inductive SVal where
   | junk (slot : Nat)
   /-- A `BigInteger` (ADR-36). -/
   | big (t : Term)
+  | single (bits : UInt32)
+  | double (bits : UInt64)
   /-- The address of a local variable that builds a text, and the text built so far with its number and its length (ADR-40). -/
   | place (index : Nat)
   | built (number length : Term)
@@ -172,7 +174,7 @@ def zeroTerm : SVal → Option Term
   | .null => some .tt
   | .new _ => some .ff
   | .loc l => some (isNull l)
-  | .code _ | .size _ | .junk _ | .big _ | .place _ | .built _ _ => none
+  | .single _ | .double _ | .code _ | .size _ | .junk _ | .big _ | .place _ | .built _ _ => none
 
 /-- Identity of references. -/
 def sameTerm : SVal → SVal → Option Term
@@ -314,6 +316,7 @@ def acceptTerm : Kind → SVal → Option Term
   | .num t, .i64 _ => if t.wide then some .tt else none
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
   | .items _ _, .null | .items _ _, .loc _ | .items _ _, .new _ => some .tt
+  | .single, .single _ | .double, .double _ => some .tt
   | .big, .big _ => some .tt
   | .builder, .built _ _ => some .tt
   | _, _ => none
@@ -331,6 +334,8 @@ def szero : Kind → SVal
   | .num t => if t.wide then .i64 (.lit 0) else .i32 (.lit 0)
   | .ref _ | .items _ _ => .null
   | .other => .code 0
+  | .single => .single 0
+  | .double => .double 0
   | .big => .big (.lit 0)
   | .builder => .built (.lit 0) (.lit 0)
 
@@ -423,7 +428,7 @@ def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : V
   | .num t => knows (same (.field · f.token)) (knows (Term.between (.field l f.token) t.slot)
       (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) w'))
   | .ref _ | .items _ _ => knows (same fun l => .addr (.field l f.token)) (knows (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
-  | .other | .builder => .fail
+  | .single | .double | .other | .builder => .fail
   | .big => .assume (same (.field · f.token)) (k (.big (.field l f.token)) w')
 
 /-- The value after these stores. -/
@@ -1275,7 +1280,7 @@ def start : List Kind → Nat → Option (List SVal × Term)
       | .int64 => some (.i64 (.arg n) :: vs, (Term.fits64 (.arg n)).mkAnd known)
       | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
       | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
-      | .other | .builder => none
+      | .single | .double | .other | .builder => none
       | .big => some (.big (.arg n) :: vs, known)
 
 def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))

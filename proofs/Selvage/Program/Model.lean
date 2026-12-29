@@ -83,6 +83,7 @@ def NumTy.wrap (t : NumTy) (n : Int) : Int := (n - t.range.1) % (t.range.2 - t.r
     integer behind them. `other` is every type the model does not describe. -/
 inductive Kind where
   | bool | int32 | int64
+  | single | double
   | num (type : NumTy)
   | ref (cls : Option Nat)
   /-- A one-dimensional array with lower bound zero, or with `list` a `System.Collections.Generic.List<T>`. -/
@@ -119,7 +120,7 @@ def Kind.size : Kind → Option Nat
   | .int64 => some 8
   | .num t => some t.bytes
   | .ref _ | .items _ _ => some 0
-  | .other | .big | .builder => none
+  | .single | .double | .other | .big | .builder => none
 
 @[match_pattern] abbrev Kind.array (elem : Kind) : Kind := .items false elem
 @[match_pattern] abbrev Kind.list (elem : Kind) : Kind := .items true elem
@@ -513,6 +514,7 @@ def Kind.accepts : Kind → Value → Bool
   | .num t, .num (.i64 b) => t.wide && decide (t.slot.1 ≤ b.toInt ∧ b.toInt ≤ t.slot.2)
   | .ref _, .ref _ => true
   | .items _ _, .ref _ => true
+  | .single, .single _ | .double, .double _ => true
   | .big, .big _ => true
   | .builder, .built _ => true
   | _, _ => false
@@ -529,6 +531,8 @@ def Kind.zero : Kind → Value
   | .num t => if t.wide then .num (.i64 0) else .num (.i32 0)
   | .ref _ | .items _ _ => .ref none
   | .other => .code 0
+  | .single => .single 0
+  | .double => .double 0
   | .big => .big 0
   | .builder => .built (0, 0)
 

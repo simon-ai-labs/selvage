@@ -140,6 +140,8 @@ public static class ProgramText
         ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
         ProgramShape.Array => $".array ({Kind(kind.Element)})",
         ProgramShape.List => $".list ({Kind(kind.Element)})",
+        ProgramShape.Single => ".single",
+        ProgramShape.Double => ".double",
         ProgramShape.BigInteger => ".big",
         ProgramShape.Builder => ".builder",
         _ => ".other",

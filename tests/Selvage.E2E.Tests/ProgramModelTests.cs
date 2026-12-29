@@ -385,6 +385,74 @@ public sealed class ProgramModelTests
 
     // issue 351
     [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task FloatingSlotsAgreeWithCompiledMethods(OptimizationLevel optimization)
+    {
+        var image = Compile("""
+            public sealed class Box
+            {
+                public float S;
+                public double D;
+                public static float ClampSingle(float x) { if (x < 0f) return 0f; if (x > 1f) return 1f; return x; }
+                public static double ClampDouble(double x) { if (x < 0d) return 0d; if (x > 1d) return 1d; return x; }
+                public static float StoreSingle(float x) { var box = new Box(); box.S = -x; return box.S; }
+                public static double StoreDouble(double x) { var box = new Box(); box.D = -x; return box.D; }
+            }
+            """, optimization);
+        var box = Assembly.Load(image).GetType("Box")!;
+        var lean = new StringBuilder("""
+            import Selvage.Program.Tactic
+            open Selvage.Program
+
+            def checkSlots (i : Image) (inputs : List Value) : IO Unit := do
+              let some p := load i | throw (IO.userError "decode")
+              unless p.valid do throw (IO.userError "invalid paths")
+              for v in inputs do
+                let some f := enter p i.entry [v] | throw (IO.userError "entry type")
+                match run p 100 f ⟨[], fun _ => .ref none, .base⟩ with
+                | .returned (some (.single b)) _ => IO.println (if (Float32.Model.ofBits b).isNaN then "NaN" else toString b)
+                | .returned (some (.double b)) _ => IO.println (if (Float.Model.ofBits b).isNaN then "NaN" else toString b)
+                | _ => throw (IO.userError "result type")
+
+            """);
+        var expected = new List<string>();
+        Compare("Single", new float[] { float.NaN, float.NegativeInfinity, -1, -float.Epsilon, -0f, 0, float.Epsilon, 0.5f, 1, 2, float.PositiveInfinity },
+            x => BitConverter.SingleToUInt32Bits(x));
+        Compare("Double", new double[] { double.NaN, double.NegativeInfinity, -1, -double.Epsilon, -0d, 0, double.Epsilon, 0.5, 1, 2, double.PositiveInfinity },
+            BitConverter.DoubleToUInt64Bits);
+        await AgreeAsync(lean.ToString(), expected);
+
+        void Compare<T>(string name, T[] inputs, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
+        {
+            foreach (var prefix in new[] { "Clamp", "Store" })
+            {
+                var method = box.GetMethod(prefix + name)!;
+                var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], floatingPoint: true);
+                Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+                var shape = Enum.Parse<ProgramShape>(name);
+                var entry = extraction.Image.Methods.First();
+                Assert.AreEqual(shape, entry.Parameters.Single().Shape);
+                Assert.AreEqual(shape, entry.Returns!.Value.Shape);
+                if (prefix == "Store")
+                {
+                    Assert.AreEqual(shape, extraction.Image.Fields.Single().Kind.Shape);
+                }
+                else if (optimization == OptimizationLevel.Debug)
+                {
+                    Assert.IsTrue(entry.Locals.Any(l => l.Shape == shape));
+                }
+
+                var run = method.CreateDelegate<Func<T, T>>();
+                var args = inputs.Select(x => "." + name.ToLowerInvariant() + " " + bits(x).ToString(CultureInfo.InvariantCulture));
+                lean.AppendLine($"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval checkSlots Extracted.body [{string.Join(", ", args)}]\nend {method.Name}");
+                expected.AddRange(inputs.Select(run.Invoke).Select(x => T.IsNaN(x) ? "NaN" : bits(x).ToString(CultureInfo.InvariantCulture)));
+            }
+        }
+    }
+
+    // issue 351
+    [TestMethod]
     public async Task FloatingPointComparisonsAgreeWithTheRuntime()
     {
         var lean = new StringBuilder("""

@@ -189,6 +189,8 @@ def HasKind (i : Image) (heap : List Obj) : Kind → Value → Prop
   | .ref cls, v => ∃ r, v = .ref r ∧ Refers i heap cls r
   | .items list elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.items list elem items)
   | .other, _ => True
+  | .single, v => ∃ b, v = .single b
+  | .double, v => ∃ b, v = .double b
   | .big, v => ∃ n, v = .big n
   | .builder, v => ∃ t, v = .built t
 
