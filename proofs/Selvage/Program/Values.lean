@@ -280,10 +280,10 @@ theorem binop_sound {n : Nat} {op : Cil.BinOp} {a b : SVal} {k : SVal → VC} (h
       rw [den_flag p r hrp]
       generalize a.den E = x at hr ⊢
       generalize b.den E = y at hr ⊢
-      cases x <;> cases y <;> simp only [compare, Option.some.injEq, reduceCtorEq] at hr
+      cases x <;> cases y <;> simp only [compare, Floats.compareValues, Floats.comparisonResult, Option.some.injEq, reduceCtorEq] at hr
       · rename_i x y
         cases x <;> cases y <;> simp only [Cil.compare, Option.some.injEq, reduceCtorEq] at hr <;> subst hr <;> rfl
-      · subst hr; rfl
+      all_goals subst hr; rfl
     · exact h.elim
   · rename_i a b
     refine ⟨_, ?_, ?_, h⟩

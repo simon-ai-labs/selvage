@@ -73,6 +73,8 @@ public static class ProgramPaths
 
         /// <summary>A <c>BigInteger</c>: only its members compute with it.</summary>
         Big,
+        Single,
+        Double,
 
         /// <summary>An array of strings (ADR-29). What is read from it is a string and never a mere reference.</summary>
         Texts,
@@ -400,6 +402,7 @@ public static class ProgramPaths
         var onThis = OnStruct(method) && i.Operand == 0;
         var pair = plain.Length >= 2 && plain[^1] == plain[^2] ? plain[^1] : (Slot?)null;
         var numbers = pair is Slot.I32 or Slot.I64;
+        var comparable = numbers || pair is Slot.Single or Slot.Double;
         // Whether two arrays of strings are one object says nothing about the strings in them.
         var objects = pair is Slot.Ref or Slot.Texts || Top(Slot.Ref, Slot.Texts) || Top(Slot.Texts, Slot.Ref);
         // Without a callee the arguments go into the runtime, which has to find in them what their types say.
@@ -454,11 +457,11 @@ public static class ProgramPaths
                     CilOp.ConvI8 => Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I64) : null,
                     CilOp.Br => [((int)i.Operand, stack)],
                     CilOp.Brfalse or CilOp.Brtrue => Top(Slot.I32) || Top(Slot.I64) || Top(Slot.Ref) || Top(Slot.Text) || Top(Slot.Texts) ? Branch(1) : null,
-                    CilOp.Beq or CilOp.Bne => numbers || objects ? Branch(2) : null,
-                    CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt => numbers ? Branch(2) : null,
+                    CilOp.Beq or CilOp.Bne => comparable || objects ? Branch(2) : null,
+                    CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt => comparable ? Branch(2) : null,
                     CilOp.Ret => method.Returns is null ? (stack.Length == 0 ? [] : null) : stack.Length == 1 && Store(In(Place.Result(method.Token), method.Returns.Value), Place.Result(method.Token)) ? [] : null,
-                    CilOp.Ceq => numbers || objects || isNull ? Next(2, Slot.I32) : null,
-                    CilOp.Cgt or CilOp.Clt => numbers ? Next(2, Slot.I32) : null,
+                    CilOp.Ceq => comparable || objects || isNull ? Next(2, Slot.I32) : null,
+                    CilOp.Cgt or CilOp.Clt => comparable ? Next(2, Slot.I32) : null,
                     _ => numbers ? Next(2, pair!.Value) : null,
                 };
             case ProgramOp.Starg:
@@ -470,8 +473,11 @@ public static class ProgramPaths
             case ProgramOp.Stloc:
                 return Set(Local(i.Operand), ProgramAddresses.OfLocal(i.Operand), Place.Local(method.Token, (int)i.Operand)) ? Next(1) : null;
             case ProgramOp.LdcR4:
+                return Next(0, Slot.Single);
             case ProgramOp.LdcR8:
-                return null;
+                return Next(0, Slot.Double);
+            case ProgramOp.Neg when Top(Slot.Single) || Top(Slot.Double):
+                return Next(0);
             case ProgramOp.Ldnull:
                 return Next(0, i.Operand switch { ProgramAddresses.NoValue => Slot.NoValue, ProgramAddresses.Target => Slot.Address, ProgramStrings.Compared => Slot.Nothing, _ => told ? Slot.Null : Slot.Ref });
             case ProgramOp.Ldstr:
@@ -487,9 +493,9 @@ public static class ProgramPaths
             case ProgramOp.Conv or ProgramOp.ConvI4 or ProgramOp.ConvOvf:
                 return Top(Slot.I32) || Top(Slot.I64) ? Next(1, i.Operand == 1 ? Slot.I64 : Slot.I32) : null;
             case ProgramOp.CgtUn or ProgramOp.CltUn:
-                return numbers || ((pair == Slot.Ref || isNull) && i.Op == ProgramOp.CgtUn) ? Next(2, Slot.I32) : null;
+                return comparable || ((pair == Slot.Ref || isNull) && i.Op == ProgramOp.CgtUn) ? Next(2, Slot.I32) : null;
             case ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn:
-                return numbers ? Branch(2) : null;
+                return comparable ? Branch(2) : null;
             case ProgramOp.Switch:
                 return Top(Slot.I32) ? i.Targets.Append(i.Next).Select(t => (t, stack[..^1])).ToList() : null;
             case ProgramOp.Ldfld:

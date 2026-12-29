@@ -27,6 +27,8 @@ open Selvage.Cil (SVal BinOp Cond)
 /-- A value on the evaluation stack, in an argument, a local variable or a field. `none` is the null reference. -/
 inductive Value where
   | num (value : SVal)
+  | single (bits : UInt32)
+  | double (bits : UInt64)
   | ref (address : Option Nat)
   | code (method : Nat)
   /-- What `ldlen` pushes: a native unsigned integer (ECMA-335 III.4.12). -/
@@ -556,12 +558,39 @@ def Image.blank (i : Image) (c : Class) : Obj :=
     | some f => f.kind.zero
     | none => .code 0
 
+namespace Floats
+open Float.Model
+
+/-- Boolean result of a comparison or the decision to take a branch, once both operands
+    have been unpacked from the same format. The target offset does not affect the decision.
+    The decoder represents bne.un by .ne. No other instruction is a comparison. -/
+def comparisonResult (a b : UnpackedFloat) : Instr → Option Bool
+  | .core (.binop .ceq) | .core (.bcmp .eq _) => some (a.beq b)
+  | .core (.bcmp .ne _) => some (!a.beq b)
+  | .core (.binop .clt) | .core (.bcmp .lt _) => some (a.lt b)
+  | .core (.binop .cgt) | .core (.bcmp .gt _) => some (b.lt a)
+  | .core (.bcmp .le _) => some (a.le b)
+  | .core (.bcmp .ge _) => some (b.le a)
+  | .flagUn .lt | .bcmpUn .lt _ => some (!b.le a)
+  | .flagUn .gt | .bcmpUn .gt _ => some (!a.le b)
+  | .bcmpUn .le _ => some (!b.lt a)
+  | .bcmpUn .ge _ => some (!a.lt b)
+  | _ => none
+
+/-- Unpack at the width of the load. A mixed pair would require a conversion. -/
+def compareValues (instr : Instr) : Value → Value → Option Bool
+  | .single a, .single b => comparisonResult (Float32.Model.ofBits a).unpack (Float32.Model.ofBits b).unpack instr
+  | .double a, .double b => comparisonResult (Float.Model.ofBits a).unpack (Float.Model.ofBits b).unpack instr
+  | _, _ => none
+
+end Floats
+
 /-- Unsigned comparison of integers; `cgt.un` also compares a reference with null (ECMA-335 III.1.5). -/
 def compareUn : UCond → Value → Value → Option Bool
   | c, .num (.i32 a), .num (.i32 b) => some (rel c a.toNat b.toNat)
   | c, .num (.i64 a), .num (.i64 b) => some (rel c a.toNat b.toNat)
   | .gt, .ref a, .ref none => some a.isSome
-  | _, _, _ => none
+  | c, a, b => Floats.compareValues (.bcmpUn c 0) a b
 where
   rel : UCond → Nat → Nat → Bool
     | .ge, x, y => decide (y ≤ x)
@@ -574,12 +603,14 @@ def compare : Cond → Value → Value → Option Bool
   | c, .num a, .num b => Cil.compare c a b
   | .eq, .ref a, .ref b => some (decide (a = b))
   | .ne, .ref a, .ref b => some (decide (a ≠ b))
-  | _, _, _ => none
+  | c, a, b => Floats.compareValues (.core (.bcmp c 0)) a b
 
 def binop : BinOp → Value → Value → Except Cil.Fault Value
   | op, .num a, .num b => (Cil.binop op a b).map .num
   | .ceq, .ref a, .ref b => .ok (.num (Cil.flag (decide (a = b))))
-  | _, _, _ => .error .invalid
+  | op, a, b => match Floats.compareValues (.core (.binop op)) a b with
+    | some r => .ok (.num (Cil.flag r))
+    | none => .error .invalid
 
 /-! ### Integers of every width and sign
 
@@ -646,7 +677,7 @@ def complement : SVal → SVal
 def isZero : Value → Option Bool
   | .num v => some (Cil.isZero v)
   | .ref a => some a.isNone
-  | .code _ | .size _ | .big _ | .place _ | .built _ => none
+  | .single _ | .double _ | .code _ | .size _ | .big _ | .place _ | .built _ => none
 
 /-! ### BigInteger (ADR-36)
 
@@ -906,8 +937,12 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | some k, v :: s => if k.accepts v then .next { f with pc := next, stack := s, locals := f.locals.set n v } w else stuck
     | _, _ => stuck
   | .ldnull => go next (.ref none :: f.stack)
-  | .ldcR4 _ | .ldcR8 _ | .ldstr _ => stuck
+  | .ldcR4 bits => go next (.single bits :: f.stack)
+  | .ldcR8 bits => go next (.double bits :: f.stack)
+  | .ldstr _ => stuck
   | .neg => match f.stack with
+    | .single a :: s => go next (.single (a ^^^ 0x80000000) :: s)
+    | .double a :: s => go next (.double (a ^^^ 0x8000000000000000) :: s)
     | .num (.i32 a) :: s => go next (.num (.i32 (-a)) :: s)
     | .num (.i64 a) :: s => go next (.num (.i64 (-a)) :: s)
     | _ => stuck

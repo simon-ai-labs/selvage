@@ -66,22 +66,6 @@ theorem not_lt (a b : UnpackedFloat) :
     Std.OrientedCmp.eq_swap (cmp := cmp) (a := b) (b := a)]
   cases a.isNaN <;> cases b.isNaN <;> cases cmp a b <;> decide
 
-/-- Boolean result of a comparison or the decision to take a branch, once both operands
-    have been unpacked from the same format. The target offset does not affect the decision.
-    The decoder represents bne.un by .ne. No other instruction is a comparison. -/
-def comparisonResult (a b : UnpackedFloat) : Instr → Option Bool
-  | .core (.binop .ceq) | .core (.bcmp .eq _) => some (a.beq b)
-  | .core (.bcmp .ne _) => some (!a.beq b)
-  | .core (.binop .clt) | .core (.bcmp .lt _) => some (a.lt b)
-  | .core (.binop .cgt) | .core (.bcmp .gt _) => some (b.lt a)
-  | .core (.bcmp .le _) => some (a.le b)
-  | .core (.bcmp .ge _) => some (b.le a)
-  | .flagUn .lt | .bcmpUn .lt _ => some (!b.le a)
-  | .flagUn .gt | .bcmpUn .gt _ => some (!a.le b)
-  | .bcmpUn .le _ => some (!b.lt a)
-  | .bcmpUn .ge _ => some (!a.lt b)
-  | _ => none
-
 structure Laws {α : Type} (nan : α → Bool) (lt le beq : α → α → Bool) : Prop where
   total (a b : α) : nan a = false → nan b = false → lt a b = false → le b a
   weak {a b : α} : lt a b → le a b

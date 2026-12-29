@@ -70,8 +70,25 @@ converts through a host floating-point value.
 and a return per input. The test checks the actual IL against both decoders,
 including the next offset and the NaN payload before unpacking.
 `FloatingLiteralsKeepWidthAndBits` checks every truncated length. The
-extractor still refuses methods containing these instructions. The Lean path
-checker rejects the loads and execution stops if it encounters one.
+extractor still refuses methods containing these instructions until symbolic
+execution can handle them.
+
+## Concrete stack execution
+
+The C# and Lean path checkers track two distinct floating stack types.
+The Lean interpreter loads the raw bits, flips the sign bit for `neg` and
+unpacks both operands at their original width for a comparison. The top
+operand is the right one. A comparison pushes an int32 flag or selects
+the next instruction. Arithmetic, conversions, bitwise operations and
+comparisons between different stack types remain outside this subset.
+
+The runtime comparison test also replaces the two argument loads with
+the corresponding literal loads. It keeps the emitted comparison, branch
+displacement and return sequence. For each pair, `FloatExamples.stackFlag`
+loads the tiny method, checks every reachable path and runs it. Its return
+value must agree with the isolated comparison and the original .NET method.
+The test exercises constants on the stack. It does not cover floating-point
+method signatures, fields or locals.
 
 ## Proving a path with variable bounds
 
@@ -108,6 +125,5 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Extracting floating-point methods, tracking types and values on the evaluation
-stack, binding C# clauses and proving the resulting program remain part of #351.
+Extracting floating-point methods, tracking symbolic values, binding C# clauses and proving the resulting program remain part of #351.
 No existing verification result uses these comparisons yet.

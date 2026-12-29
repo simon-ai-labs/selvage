@@ -28,6 +28,7 @@ inductive Shape where
   | this (slot : Nat)
   /-- A `BigInteger` (ADR-36): only its members compute with it. -/
   | big
+  | single | double
   /-- An array of strings (ADR-29). An entry of it is a string and never a mere reference; the array itself is no object of an unknown type either. -/
   | texts
   /-- What `Enumerable.Reverse` returns (ADR-13). .NET may return the same object twice and the model does not, so only the comparison of two of them takes it. -/
@@ -113,11 +114,16 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | .binop .ceq, .ref :: .ref :: s | .binop .ceq, .nothing :: .ref :: s | .binop .ceq, .nothing :: .text :: s | .binop .ceq, .nothing :: .texts :: s => some [(next, .i32 :: s)]
     -- Whether two arrays of strings are one object says nothing about the strings in them.
     | .binop .ceq, .texts :: .texts :: s | .binop .ceq, .texts :: .ref :: s | .binop .ceq, .ref :: .texts :: s => some [(next, .i32 :: s)]
+    | .binop op, .single :: .single :: s | .binop op, .double :: .double :: s =>
+      match op with
+      | .ceq | .clt | .cgt => some [(next, .i32 :: s)]
+      | _ => none
     | .binop op, .i32 :: .i32 :: s => some [(next, if op.width .w32 = .w32 then .i32 :: s else .i64 :: s)]
     | .binop op, .i64 :: .i64 :: s => some [(next, if op.width .w64 = .w32 then .i32 :: s else .i64 :: s)]
     | .br t, s => some [(t, s)]
     | .brfalse t, v :: s | .brtrue t, v :: s => if v = .i32 ∨ v = .i64 ∨ v = .ref ∨ v = .text ∨ v = .texts then some [(t, s), (next, s)] else none
     | .bcmp c t, .ref :: .ref :: s | .bcmp c t, .texts :: .texts :: s | .bcmp c t, .texts :: .ref :: s | .bcmp c t, .ref :: .texts :: s => if c = .eq ∨ c = .ne then some [(t, s), (next, s)] else none
+    | .bcmp _ t, .single :: .single :: s | .bcmp _ t, .double :: .double :: s
     | .bcmp _ t, .i32 :: .i32 :: s | .bcmp _ t, .i64 :: .i64 :: s => some [(t, s), (next, s)]
     | .ret, s => match m.returns, s with
       | none, [] => some []
@@ -131,7 +137,12 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | k, _ => store k (.loc n)
   | .nothing => some [(next, .nothing :: stack)]
   | .ldnull | .ldstr _ => some [(next, .ref :: stack)]
-  | .neg | .not => match stack with
+  | .ldcR4 _ => some [(next, .single :: stack)]
+  | .ldcR8 _ => some [(next, .double :: stack)]
+  | .neg => match stack with
+    | .single :: _ | .double :: _ | .i32 :: _ | .i64 :: _ => some [(next, stack)]
+    | _ => none
+  | .not => match stack with
     | .i32 :: _ | .i64 :: _ => some [(next, stack)]
     | _ => none
   | .convI4 => match stack with
@@ -152,10 +163,12 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | .i32 :: s | .i64 :: s => some [(next, (if t.wide then .i64 else .i32) :: s)]
     | _ => none
   | .flagUn c => match stack with
+    | .single :: .single :: s | .double :: .double :: s
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(next, .i32 :: s)]
     | .ref :: .ref :: s | .nothing :: .ref :: s | .nothing :: .text :: s | .nothing :: .texts :: s => if c = .gt then some [(next, .i32 :: s)] else none
     | _ => none
   | .bcmpUn _ t => match stack with
+    | .single :: .single :: s | .double :: .double :: s
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(t, s), (next, s)]
     | _ => none
   | .switch ts => match stack with
@@ -218,7 +231,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | some _, .ref :: s => some [(next, .i32 :: s)]
     | _, _ => none
   | .endfilter => if stack = [.i32] then some [] else none
-  | .ldcR4 _ | .ldcR8 _ | .address _ => none
+  | .address _ => none
   | .place _ => some [(next, .builder :: stack)]
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]
