@@ -489,8 +489,10 @@ namespace Selvage.Frontend.Binding
             var throws = false;
             var written = SpecCalls(model, syntax).ToList();
             var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(model, c))).ToList();
-            // The text of a clause is copied for a rule on values alone, and the names of BigInteger would be lost on the way.
-            objects |= calls.Exists(c => CalledName(model, c) == "Throws" || (transition is null && model.GetOperation(c)?.DescendantsAndSelf().Any(o => ContractBinder.IsBigInteger(o.Type)) == true));
+            // Bind BigInteger and Math directly where possible. Copying clauses into expression trees
+            // loses names and cannot preserve out-of-order named arguments.
+            objects |= calls.Exists(c => CalledName(model, c) == "Throws" || (transition is null && model.GetOperation(c)?.DescendantsAndSelf().Any(o =>
+                ContractBinder.IsBigInteger(o.Type) || o is IInvocationOperation math && ExpressionTranslator.IsIntegerMath(math.TargetMethod)) == true));
             var contractBlock = ContractBlock(model, syntax);
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
             foreach (var call in misplaced)
@@ -764,9 +766,15 @@ namespace Selvage.Frontend.Binding
                 }
 
                 var symbol = model.GetSymbolInfo(node).Symbol;
+                if (symbol is IMethodSymbol math && ExpressionTranslator.IsIntegerMath(math) && names.Of(math.ContainingType) is { } owner)
+                {
+                    replacements[node] = owner + "." + math.Name;
+                    continue;
+                }
+
                 if (symbol is IParameterSymbol)
                 {
-                    if (from != null && symbol.Name == from)
+                    if (from != null && symbol.Name == from && !(node.Parent is NameColonSyntax))
                     {
                         replacements[node] = "@" + to;
                     }

@@ -83,4 +83,55 @@ public sealed class IntegerTypeTests
         Assert.AreEqual(id, refused.Id);
         StringAssert.Contains(refused.GetMessage(), text);
     }
+
+    // issue 353
+    [TestMethod]
+    [DataRow("sbyte")]
+    [DataRow("byte")]
+    [DataRow("short")]
+    [DataRow("ushort")]
+    [DataRow("int")]
+    [DataRow("uint")]
+    [DataRow("long")]
+    [DataRow("ulong")]
+    public void IntegerMathInContracts(string type)
+    {
+        var rule = Single($"public static {type} M({type} a, {type} b) {{ Spec.Ensures(({type} r) => r == System.Math.Clamp(a, System.Math.Min(a,b), System.Math.Max(a,b))); return a; }}");
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+    }
+
+    // issue 353
+    [TestMethod]
+    public void IntegerMathChecksTheOwnerAndTheExpansionInClauses()
+    {
+        var other = Bind("public static int M(int a) { Spec.Ensures((int r) => r == Max(a,0)); return a; } public static int Max(int a, int b) => b;");
+        TestSources.AssertAt(TestSources.Single(other.Diagnostics, "SEL1002"), "Max(a,0)");
+
+        var expression = Enumerable.Range(0, 12).Aggregate("a", (inner, _) => $"System.Math.Max(0,{inner})");
+        var large = Bind($"public static int M(int a) {{ Spec.Ensures((int r) => r == {expression}); return a; }}");
+        Assert.IsTrue(large.Diagnostics.Any(d => d.Id == "SEL1001"), string.Join("\n", large.Diagnostics));
+    }
+
+    // issue 353
+    [TestMethod]
+    public void IntegerMathInTransitionClausesKeepsItsName()
+    {
+        var bound = ContractBinder.Bind(TestSources.Compile("""
+            using Selvage;
+            using static System.Math;
+            public static class T
+            {
+                [Verify]
+                [Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]
+                public static int Next(int state, int action)
+                {
+                    Spec.State((int s) => Min(s, 1) >= 0);
+                    Spec.Step(Max(action, state));
+                    return Max(action, state);
+                }
+            }
+            """));
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+        Assert.HasCount(1, bound.Rules);
+    }
 }

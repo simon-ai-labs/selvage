@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Binding
             "Rule {0}: {1}");
 
         public static readonly DiagnosticDescriptor UnknownCall = D("SEL1002", "Unknown call in contract",
-            "Rule {0}: call to '{1}' is not allowed; contracts must not call methods");
+            "Rule {0}: call to '{1}' is not allowed in a contract");
 
         public static readonly DiagnosticDescriptor InvalidRuleId = D("SEL1007", "Invalid rule ID",
             "The rule ID must be a string literal of the form [A-Z][A-Z0-9]{{0,15}}{0}");
