@@ -949,4 +949,20 @@ macro "sel_outcomes " fuel:num ppSpace loops:term:max : tactic => `(tactic| (
     intro E
     sel_terms)))
 
+-- issue 351
+theorem Returns.of_done {p : Program} {Q f w v u}
+    (h : step p f w = .done (.returned v u)) (post : Q v u) :
+    Returns p Q f w := ⟨1, v, u, by rw [run, h]; rfl, post⟩
+
+/-- Follow a loop-free frame until return, leaving one postcondition per path.
+    Debug builds may store a comparison as a flag before branching. Split that
+    flag only when reduction stops, and never split inside the postcondition. -/
+macro "sel_float_run" : tactic =>
+  `(tactic| (
+    repeat' first
+      | refine Returns.of_reaches (.next rfl .refl) ?_
+      | (fail_if_success refine Returns.of_done rfl ?_
+         first | (unfold Selvage.Cil.flag; split) | split)
+    all_goals refine Returns.of_done rfl ?_))
+
 end Selvage.Program

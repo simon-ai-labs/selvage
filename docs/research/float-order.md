@@ -126,6 +126,21 @@ bound. These examples supply the decoded instructions directly. They do
 not establish which instructions a C# method contains or how it manipulates
 the evaluation stack.
 
+## Proving the extracted clamps
+
+For each compiled clamp in `FloatingSlotsAgreeWithCompiledMethods`, Lean
+checks that the image loads, its paths are valid and entry succeeds. For
+every non-NaN input bit pattern and every initial world, the method returns
+a value of the declared width between zero and one inclusive and leaves the
+world unchanged. A second theorem runs the same body with a quiet NaN and
+shows that the result is NaN and fails the lower bound.
+
+`sel_float_run` uses `Returns.of_reaches` to follow the actual steps of the
+frame. When a symbolic comparison blocks reduction, it splits the branch
+or the intermediate flag stored by the Debug build. At return, `sel_float`
+proves the bounds from each path's comparisons. The test supplies the
+postcondition and the bit encodings of the endpoints directly.
+
 ## Contract probes
 
 The internal evaluator compares IEEE encodings at the declared width. Above infinity
@@ -142,6 +157,6 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Tracking symbolic values, binding C# clauses and proving the resulting program
-remain part of #351.
+Binding C# clauses and generating proofs of the corresponding contract
+obligations remain part of #351.
 No existing verification result uses these comparisons yet.
