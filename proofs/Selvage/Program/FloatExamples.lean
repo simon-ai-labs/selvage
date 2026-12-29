@@ -66,4 +66,31 @@ example : let n : F := .nan
 
 end Float32Tests
 
+-- issue 351
+open Float.Model
+
+example (x y z : UnpackedFloat) (h : x.le y) (k : y.lt z) : x.lt z := by sel_float
+example (x y : UnpackedFloat) (h : x.beq y) : x.le y ∧ y.le x := by sel_float
+example (x y : UnpackedFloat) (hn : x.isNaN) : ¬ x.lt y ∧ ¬ y.le x ∧ ¬ x.beq y := by sel_float
+
+-- Both unordered branches are taken for a NaN, so this path returns the input.
+example (x lo hi : UnpackedFloat) (hn : x.isNaN) :
+    comparisonResult x lo (.bcmpUn .ge 7) = some true ∧
+    comparisonResult x hi (.bcmpUn .le 12) = some true ∧ ¬ lo.le x := by sel_float
+
+-- Bounds can be variables. The branch decisions alone do not imply that x is a number.
+example (x lo hi : Float.Model) (hx : x.isNaN = false) (bounds : lo.le hi) :
+    let r := if comparisonResult x.unpack lo.unpack (.bcmpUn .ge 7) = some true then
+               if comparisonResult x.unpack hi.unpack (.bcmpUn .le 12) = some true then x else hi
+             else lo
+    lo.le r ∧ r.le hi := by
+  sel_float
+
+example (x lo hi : Float32.Model) (hx : x.isNaN = false) (bounds : lo.le hi) :
+    let r := if comparisonResult x.unpack lo.unpack (.bcmpUn .ge 7) = some true then
+               if comparisonResult x.unpack hi.unpack (.bcmpUn .le 12) = some true then x else hi
+             else lo
+    lo.le r ∧ r.le hi := by
+  sel_float
+
 end Selvage.Program.FloatExamples

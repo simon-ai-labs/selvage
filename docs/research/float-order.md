@@ -58,6 +58,25 @@ of two formats). The inputs include two NaN encodings, both zeros, both infiniti
 positive and negative minimum subnormals, ±1 and the finite extremes. The test also
 compares NaN classification and the bits after negation for every non-NaN input.
 
+## Proving a path with variable bounds
+
+The `sel_float` tactic unfolds `comparisonResult` and the comparisons of both
+formats. It asks Lean's `grind` to reason about the unpacked operands with five
+local rules. Equality means that both weak inequalities hold. Strict order
+requires the forward weak inequality and excludes the reverse one. A weak
+inequality rules out NaN for both operands and is transitive. For a pair of
+operands at least one of the two weak inequalities holds or one operand is NaN.
+These facts allow equal zeros with different sign bits.
+
+The examples in `FloatExamples.lean` use the decisions of `bge.un` and `ble.un`
+to select a result for each precision. For arbitrary bounds satisfying
+`lo.le hi` and an input satisfying `x.isNaN = false`, the tactic proves both
+bounds on the result, including the branches that select an endpoint.
+A separate proof shows that NaN takes both branches and violates the lower
+bound. These examples supply the decoded instructions directly. They do
+not establish which instructions a C# method contains or how it manipulates
+the evaluation stack.
+
 ## Contract probes
 
 The internal evaluator compares IEEE encodings at the declared width. Above infinity

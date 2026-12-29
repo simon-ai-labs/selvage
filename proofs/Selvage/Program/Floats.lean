@@ -154,4 +154,35 @@ theorem double : Laws Float.Model.isNaN Float.Model.lt Float.Model.le Float.Mode
 theorem single : Laws Float32.Model.isNaN Float32.Model.lt Float32.Model.le Float32.Model.beq :=
   liftLaws Float32.Model.unpack
 
+-- Rules used only by sel_float. Comparisons are observations, never Lean equality.
+theorem eq_bounds (a b : UnpackedFloat) : a.beq b ↔ a.le b ∧ b.le a := by
+  rw [UnpackedFloat.beq, UnpackedFloat.le, UnpackedFloat.le, comparison, comparison,
+    Std.OrientedCmp.eq_swap (cmp := cmp) (a := b) (b := a)]
+  cases a.isNaN <;> cases b.isNaN <;> cases cmp a b <;> decide
+
+theorem numbers {a b : UnpackedFloat} (h : a.le b) : a.isNaN = false ∧ b.isNaN = false :=
+  laws.le_numbers h
+
+theorem strict_iff (a b : UnpackedFloat) : a.lt b ↔ a.le b ∧ b.le a = false := by
+  rw [UnpackedFloat.lt, UnpackedFloat.le, UnpackedFloat.le, comparison, comparison,
+    Std.OrientedCmp.eq_swap (cmp := cmp) (a := b) (b := a)]
+  cases a.isNaN <;> cases b.isNaN <;> cases cmp a b <;> decide
+
+theorem ordered (a b : UnpackedFloat) : a.le b ∨ b.le a ∨ a.isNaN ∨ b.isNaN := by
+  rw [UnpackedFloat.le, UnpackedFloat.le, comparison, comparison,
+    Std.OrientedCmp.eq_swap (cmp := cmp) (a := b) (b := a)]
+  cases a.isNaN <;> cases b.isNaN <;> cases cmp a b <;> decide
+
+theorem chain {a b c : UnpackedFloat} (h : a.le b) (k : b.le c) : a.le c := laws.trans h k
+
+/-- Solve comparison goals on a path after unpacking each operand at its own width.
+    The two directions of ≤ suffice for equality, even for zeros of opposite signs.
+    Totality retains both NaN alternatives until the path rules them out. -/
+macro "sel_float" : tactic =>
+  `(tactic| (
+    simp (config := { failIfUnchanged := false }) only [comparisonResult,
+      Float.Model.lt, Float.Model.le, Float.Model.beq, Float.Model.isNaN,
+      Float32.Model.lt, Float32.Model.le, Float32.Model.beq, Float32.Model.isNaN] at *
+    grind only [= eq_bounds, = strict_iff, → numbers, → chain, ordered]))
+
 end Selvage.Program.Floats
