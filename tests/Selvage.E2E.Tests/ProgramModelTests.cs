@@ -402,6 +402,7 @@ public sealed class ProgramModelTests
             """, optimization);
         var box = Assembly.Load(image).GetType("Box")!;
         var lean = new StringBuilder("""
+            import Selvage.Program.Floats
             import Selvage.Program.Tactic
             open Selvage.Program
 
@@ -445,10 +446,54 @@ public sealed class ProgramModelTests
 
                 var run = method.CreateDelegate<Func<T, T>>();
                 var args = inputs.Select(x => "." + name.ToLowerInvariant() + " " + bits(x).ToString(CultureInfo.InvariantCulture));
-                lean.AppendLine($"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval checkSlots Extracted.body [{string.Join(", ", args)}]\nend {method.Name}");
+                lean.AppendLine($"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval checkSlots Extracted.body [{string.Join(", ", args)}]");
+                if (prefix == "Clamp")
+                {
+                    lean.AppendLine(ClampProof(name));
+                }
+                lean.AppendLine($"end {method.Name}");
                 expected.AddRange(inputs.Select(run.Invoke).Select(x => T.IsNaN(x) ? "NaN" : bits(x).ToString(CultureInfo.InvariantCulture)));
             }
         }
+    }
+
+    // issue 351
+    private static string ClampProof(string name)
+    {
+        var single = name == "Single";
+        var slot = name.ToLowerInvariant();
+        var model = single ? "Float32.Model" : "Float.Model";
+        var word = single ? "UInt32" : "UInt64";
+        var one = single ? "0x3f800000" : "0x3ff0000000000000";
+        var nan = single ? "0x7fc00000" : "0x7ff8000000000000";
+        var zeroBytes = single ? "0, 0, 0, 0" : "0, 0, 0, 0, 0, 0, 0, 0";
+        var oneBytes = single ? "0, 0, 128, 63" : "0, 0, 0, 0, 0, 0, 240, 63";
+        return $$"""
+            theorem bounds (x : {{word}}) (w : World) (hx : ({{model}}.ofBits x).isNaN = false) :
+                ∃ p f, load Extracted.body = some p ∧ p.valid ∧
+                  enter p p.image.entry [.{{slot}} x] = some f ∧
+                  Returns p (fun v u => u = w ∧ match v with
+                    | some (.{{slot}} y) => ({{model}}.ofBits 0).le ({{model}}.ofBits y) ∧
+                      ({{model}}.ofBits y).le ({{model}}.ofBits {{one}})
+                    | _ => False) f w := by
+              refine ⟨_, _, rfl, by decide +kernel, rfl, ?_⟩
+              have order : ({{model}}.ofBits 0).le ({{model}}.ofBits {{one}}) := by decide +kernel
+              sel_float_run
+              all_goals simp only [
+                show (Selvage.Cil.uLE [{{zeroBytes}}]).to{{word}} = 0 from rfl,
+                show (Selvage.Cil.uLE [{{oneBytes}}]).to{{word}} = {{one}} from rfl] at *
+              all_goals sel_float
+
+            theorem leaks (w : World) :
+                ∃ p f, load Extracted.body = some p ∧ p.valid ∧
+                  enter p p.image.entry [.{{slot}} {{nan}}] = some f ∧
+                  Returns p (fun v u => u = w ∧ match v with
+                    | some (.{{slot}} y) => ({{model}}.ofBits y).isNaN ∧ ¬ ({{model}}.ofBits 0).le ({{model}}.ofBits y)
+                    | _ => False) f w := by
+              refine ⟨_, _, rfl, by decide +kernel, rfl, ?_⟩
+              sel_float_run
+              exact ⟨rfl, by decide +kernel⟩
+            """;
     }
 
     // issue 351
