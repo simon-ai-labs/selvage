@@ -68,6 +68,11 @@ carries the number of the issue. No check in the CI enforces this order. The pul
 
 The budgets are targets for the wall time in CI. No test asserts a duration (AGENTS 7).
 
+In `Selvage.E2E.Tests`, `SkillTests.EveryEntryOfTheTableHasACase` matches both columns of the assistant skill to
+`SkillTable.cs`. `EveryEntryThatWorksIsProven` requires a proof of each supported example. `NoEntryThatDoesNotWorkIsProven`
+checks source diagnostics for rejected clauses and requires an open or unsupported result for every other negative example.
+The examples printed in the skill also run in `EveryRuleTheSkillShowsIsProven`.
+
 **Jobs.** `acceptance`, the five parts of `e2e` and `packages` start after `tests` and run at the same time; `windows` uses the packages of `packages`. `proofs` runs last, also when a job before it failed,
 passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first four
 parts; the fifth runs every other class, so a new test class cannot be left out.

@@ -24,4 +24,91 @@ public sealed partial class SkillTests
         CollectionAssert.AreEquivalent(new[] { "MayPay", "Sum", "TryWithdraw", "Decide" }, results.Select(r => r.Title).ToArray());
         Assert.IsTrue(results.All(r => r.Status == ResultStatus.Proven), run.ToString());
     }
+
+    // issue 221
+    [TestMethod]
+    public void EveryEntryOfTheTableHasACase()
+    {
+        var lines = File.ReadAllLines(Path.Combine(E2E.RepoRoot, "pack", "skills", "selvage", "SKILL.md"));
+        var start = Array.IndexOf(lines, "| | Works | Does not work |");
+        Assert.IsGreaterThan(0, start);
+        var rows = lines.Skip(start + 2).TakeWhile(line => line.StartsWith('|'))
+            .Select(line => line[2..^2].Split(" | ", StringSplitOptions.None)).ToDictionary(c => c[0], StringComparer.Ordinal);
+        CollectionAssert.AreEquivalent(rows.Keys.ToList(), SkillTable.Cases.Select(c => c.Row).Distinct().ToList());
+        foreach (var (row, cells) in rows)
+        {
+            Assert.HasCount(3, cells, row);
+            foreach (var works in new[] { true, false })
+            {
+                var cell = cells[works ? 1 : 2];
+                var cases = SkillTable.Cases.Where(c => c.Row == row && c.Works == works);
+                foreach (var entry in cases.Select(c => c.Entry).Distinct().OrderByDescending(e => e.Length))
+                {
+                    var index = cell.IndexOf(entry, StringComparison.Ordinal);
+                    Assert.IsGreaterThanOrEqualTo(0, index, $"{row} / {(works ? "Works" : "Does not work")} lacks {entry}");
+                    cell = cell.Remove(index, entry.Length);
+                }
+
+                var remaining = cell.Trim(' ', ',', ';', '.');
+                Assert.AreEqual("", remaining, $"{row} / {(works ? "Works" : "Does not work")} has no case for {remaining}");
+            }
+        }
+    }
+
+    // issue 221
+    [TestMethod]
+    public Task EveryEntryThatWorksIsProven() => VerifyEntries(true);
+
+    // issue 221
+    [TestMethod]
+    public async Task NoEntryThatDoesNotWorkIsProven()
+    {
+        var rejected = SkillTable.Cases.Where(c => !c.Works && c.Rejected).ToList();
+        var fixture = Project(rejected);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, run.ExitCode, run.All);
+        Assert.DoesNotContain("error CS", run.All);
+        foreach (var (i, entry) in rejected.Index())
+        {
+            Assert.IsTrue(run.All.Split('\n').Any(line => line.Contains($"Code.cs({i + 2},", StringComparison.Ordinal)
+                && line.Contains("error SEL10", StringComparison.Ordinal)), $"{entry} expected a binding diagnostic on line {i + 2}.\n{run.All}");
+        }
+
+        await VerifyEntries(false);
+    }
+
+    // One source line per case. A separate namespace keeps all helper types local to the example.
+    private static Fixture Project(List<SkillCase> cases)
+    {
+        Assert.IsNotEmpty(cases);
+        const string imports = "using System; using System.Collections.Generic; using System.Linq; using System.Numerics; using Selvage;\n";
+        return Fixture.Create("SkillCases", imports + string.Join('\n', cases.Select((c, i) =>
+            $"namespace Case{i} {{ public class C {{ {c.Member.ReplaceLineEndings(" ")} }} }}")));
+    }
+
+    private static async Task VerifyEntries(bool works)
+    {
+        var cases = SkillTable.Cases.Where(c => c.Works == works && !c.Rejected).ToList();
+        var fixture = Project(cases);
+        var output = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", output, "--format", "msbuild");
+        var bound = await ContractProject.BindAsync(fixture.ProjectPath, "Release");
+        Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
+        var results = E2E.ReadResult(output).Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
+        var failures = new List<string>();
+        foreach (var (i, entry) in cases.Index())
+        {
+            var rule = bound.CodeRules.SingleOrDefault(r => r.Line == i + 2);
+            Assert.IsNotNull(rule, entry.ToString());
+            Assert.IsTrue(results.TryGetValue(rule.Id, out var result), entry.ToString());
+            if (works ? result.Status != ResultStatus.Proven : result.Status is not (ResultStatus.Unsupported or ResultStatus.Unknown))
+            {
+                failures.Add($"{entry} was {result.Status}: {result.Code} {result.Reason}");
+            }
+        }
+
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+        Assert.HasCount(cases.Count, results);
+        Assert.AreEqual(works ? ExitCodes.Fulfilled : ExitCodes.Open, run.ExitCode, run.All);
+    }
 }

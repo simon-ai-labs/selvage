@@ -1,0 +1,251 @@
+namespace Selvage.E2E.Tests;
+
+internal sealed record SkillCase(string Row, bool Works, string Entry, string Member, bool Rejected = false)
+{
+    public override string ToString() => $"{Row} / {(Works ? "Works" : "Does not work")} / {Entry}";
+}
+
+internal static class SkillTable
+{
+    internal static IReadOnlyList<SkillCase> Cases { get; } = Build();
+
+    private static List<SkillCase> Build()
+    {
+        var cases = new List<SkillCase>();
+        var row = "Parameters and result";
+        void Add(string entry, bool works, bool rejected, string[] members)
+        {
+            foreach (var member in members)
+            {
+                var code = member.Contains("[Verify]", StringComparison.Ordinal) ? member : "[Verify] public static " + member;
+                cases.Add(new SkillCase(row, works, entry, code, rejected));
+            }
+        }
+
+        void Works(string entry, params string[] methods) => Add(entry, true, false, methods);
+        void Open(string entry, params string[] methods) => Add(entry, false, false, methods);
+        void Rejected(string entry, params string[] methods) => Add(entry, false, true, methods);
+
+        foreach (var type in new[] { "bool", "int", "long", "uint", "ulong", "byte", "sbyte", "short", "ushort", "string" })
+        {
+            Works($"`{type}`", $"{type} M({type} a) {{ Spec.Ensures(({type} r) => r == a); return a; }}");
+        }
+
+        Works("enums over these", "E M(E a) { Spec.Ensures((E r) => r == a); return a; } public enum E : byte { A, B }");
+        Works("`Nullable<T>` of these (`int?`)", "int? M(int? a) { Spec.Ensures((int? r) => r == a); return a; }");
+        Works("`BigInteger` with `+`, `-`, `*`, comparisons and conversions from and to `int` and `long`",
+            "BigInteger M(int a, long b) { Spec.Ensures((BigInteger r) => r == (BigInteger)a * b + a - b); return (BigInteger)a * b + a - b; }",
+            "int M(BigInteger a) { Spec.Requires(a >= 0 && a <= 100); Spec.Ensures((int r) => r == a); return (int)a; }",
+            "long M(BigInteger a) { Spec.Requires(a >= 0 && a <= 100); Spec.Ensures((long r) => r == a); return (long)a; }");
+        Works("classes, records and structs of the same assembly",
+            "int M(C a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.X); return a.X; } public int X;",
+            "int M(R a) { Spec.Requires(a is not null); Spec.Ensures((int r) => r == a.X); return a.X; } public record R(int X);",
+            "int M(S a) { Spec.Ensures((int r) => r == a.X); return a.X; } public struct S { public int X; }");
+
+        static string Parameter(string type) => $"int M({type} a) {{ Spec.Ensures((int r) => r == 1); return 1; }}";
+        Rejected("`char` (fine inside a method, see Strings)", Parameter("char"));
+        foreach (var type in new[] { "decimal", "double", "DateTime", "Guid", "object" })
+        {
+            Rejected($"`{type}`", Parameter(type));
+        }
+
+        Rejected("tuples and other structs of .NET", Parameter("(int, int)"), Parameter("TimeSpan"));
+        Rejected("generic structs", Parameter("Box<int>") + " public struct Box<T> { public T X; }");
+        Rejected("interfaces", Parameter("IDisposable"));
+        Rejected("`Func`", Parameter("Func<int>"));
+        Rejected("enums of .NET itself", Parameter("DayOfWeek"));
+
+        row = "Strings";
+        Works("`==`", "bool M(string s) { Spec.Ensures((bool r) => r == (s == \"ok\")); return s == \"ok\"; }");
+        Works("`!=`", "bool M(string s) { Spec.Ensures((bool r) => r == (s != \"ok\")); return s != \"ok\"; }");
+        Works("`Equals` (also with `StringComparison.Ordinal`)",
+            "bool M(string a, string b) { Spec.Ensures((bool r) => r == (a == b)); return string.Equals(a, b); }",
+            "bool M(string a, string b) { Spec.Ensures((bool r) => r == (a == b)); return string.Equals(a, b, StringComparison.Ordinal); }");
+        Works("`string.IsNullOrEmpty`", "bool M(string s) { Spec.Ensures((bool r) => r == (s == null || s.Length == 0)); return string.IsNullOrEmpty(s); }");
+        Works("`switch`", "int M(string s) { Spec.Ensures((int r) => r == (s == \"x\" ? 1 : 0)); return s switch { \"x\" => 1, _ => 0 }; }");
+        Works("`Length`", "int M(string s) { Spec.Requires(s != null); Spec.Ensures((int r) => r == s.Length); return s.Length; }");
+        Works("a character at a constant index from 0 to 255 (`code[0] == 'P'`)",
+            "bool M(string code) { Spec.Requires(code != null); Spec.Ensures((bool r) => !r || code.Length > 0); return code.Length > 0 && code[0] == 'P'; }");
+        Works("a `char` in a local variable or handed to a method of the same assembly",
+            "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length > 0); if (s.Length == 0) return false; char c = s[0]; return Digit(c); } static bool Digit(char c) => c >= '0' && c <= '9';");
+        Works("joining strings (`+` and `$\"{a}: {b}\"` with any number of parts, `string.Concat` with two to four; write the clause with the same parts in the same order as the code)",
+            "string M(string a, string b) { Spec.Ensures((string r) => r == a + b); return a + b; }",
+            "string M(string a, string b) { Spec.Ensures((string r) => r == $\"{a}: {b}\"); return $\"{a}: {b}\"; }",
+            "string M(string a, string b) { Spec.Ensures((string r) => r == a + b + a + b); return string.Concat(a, b, a, b); }",
+            "string M(string a, string b) { Spec.Ensures((string r) => r == $\"{a}:{b}:{a}\"); return $\"{a}:{b}:{a}\"; }");
+
+        static string LengthOf(string expression) => $"int M(string s) {{ Spec.Requires(s != null && s.Length > 0); Spec.Ensures((int r) => r >= 0); return ({expression}).Length; }}";
+        static string TextTest(string expression) => $"bool M(string s) {{ Spec.Requires(s != null && s.Length > 0); Spec.Ensures((bool r) => !r || s.Length > 0); return {expression}; }}";
+        Open("a number, a `char`, an alignment or a format in `$\"…\"`",
+            LengthOf("$\"{s.Length}\""), LengthOf("$\"{s[0]}\""), LengthOf("$\"{s,5}\""), LengthOf("$\"{s:X}\""));
+        Open("`Substring`", LengthOf("s.Substring(1)"));
+        Open("`Trim`", LengthOf("s.Trim()"));
+        Open("`string.Join`", LengthOf("string.Join(\",\", s, s)"));
+        Open("`StartsWith`", TextTest("s.StartsWith(\"a\")"));
+        Open("`EndsWith`", TextTest("s.EndsWith(\"a\")"));
+        Open("`Contains`", TextTest("s.Contains(\"a\")"));
+        Open("`ToString`", LengthOf("s.Length.ToString()"));
+        Open("`string.IsNullOrWhiteSpace`", TextTest("string.IsNullOrWhiteSpace(s)"));
+        Open("comparisons that ignore case", TextTest("string.Equals(s, \"a\", StringComparison.OrdinalIgnoreCase)"));
+        Open("`char.IsDigit` (write `c >= '0' && c <= '9'`)", TextTest("char.IsDigit(s[0])"));
+        Open("`s[i]` with a variable", "bool M(string s, int i) { Spec.Requires(s != null && i >= 0 && i < s.Length); Spec.Ensures((bool r) => !r || s.Length > i); return s[i] == 'a'; }");
+        Open("`s[^1]`", TextTest("s[^1] == 'a'"));
+        Open("`foreach` over a string", "int M(string s) { Spec.Requires(s != null); Spec.Ensures((int r) => r == s.Length); int n = 0; foreach (char c in s) n++; return n; }");
+        Open("Open for too many paths: characters at four places in a row, or at three if each is compared twice, as for a digit, or the method decides more besides",
+            "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length == 4); return s.Length == 4 && s[0] == 'a' && s[1] == 'b' && s[2] == 'c' && s[3] == 'd'; }",
+            "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length == 3); return s.Length == 3 && D(s[0]) && D(s[1]) && D(s[2]); } static bool D(char c) => c >= '0' && c <= '9';");
+        Open("a `switch` over texts such as `\"one\"` to `\"seven\"` that C# tells apart by several characters (compare with `==` one after another, also twenty texts)",
+            "int M(string s) { Spec.Ensures((int r) => r >= 0); return s switch { \"one\" => 1, \"two\" => 2, \"three\" => 3, \"four\" => 4, \"five\" => 5, \"six\" => 6, \"seven\" => 7, _ => 0 }; }");
+        Open("Open for memory: two objects compared by four strings",
+            "bool M(Item a, Item b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == (a.W == b.W && a.X == b.X && a.Y == b.Y && a.Z == b.Z)); return a.W == b.W && a.X == b.X && a.Y == b.Y && a.Z == b.Z; } public sealed class Item { public string W, X, Y, Z; }");
+
+        row = "Collections";
+        Works("new arrays of a constant length up to 256 with integers, `bool`, enums, strings or objects of the assembly",
+            "int[] M(int a) { Spec.Ensures((int[] r) => r.Length == 256 && r[0] == a); var x = new int[256]; x[0] = a; return x; }",
+            "bool[] M(bool a) { Spec.Ensures((bool[] r) => r[0] == a); return new[] { a }; }",
+            "E[] M(E a) { Spec.Ensures((E[] r) => r[0] == a); return new[] { a }; } public enum E { A, B }",
+            "string[] M(string a) { Spec.Ensures((string[] r) => r[0] == a); return new[] { a }; }",
+            "Leaf[] M(Leaf a) { Spec.Ensures((Leaf[] r) => r[0] == a); return new[] { a }; } public sealed class Leaf {}");
+        Works("stores at constant indices", "int[] M(int a) { Spec.Ensures((int[] r) => r[1] == a); var x = new int[2]; x[1] = a; return x; }");
+        Works("`[]` and `Array.Empty<T>()`",
+            "int[] M(int a) { Spec.Ensures((int[] r) => r.Length == 0); return []; }",
+            "int[] M(int a) { Spec.Ensures((int[] r) => r.Length == 0); return Array.Empty<int>(); }");
+        Works("arrays as parameter, result and in fields, there not of `short`, `sbyte` or `char`",
+            "int[] M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int[] r) => r.Length == a.Length); return a; }",
+            "int M(C a) { Spec.Requires(a != null && a.X != null); Spec.Ensures((int r) => r == a.X.Length); return a.X.Length; } public int[] X;");
+        Works("`r.Length` and `r[0]` with constant indices, in the method and in clauses",
+            "int M(int[] r) { Spec.Requires(r != null && r.Length > 0); Spec.Ensures((int x) => x == r[0]); return r.Length >= 1 ? r[0] : 0; }");
+        Works("`Count` of a `List<T>` parameter, only in the method", "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Count; }");
+        Works("two array or two `List<T>` parameters, only to compare them with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`: with an index, or with `Enumerable.SequenceEqual(a, b, comparer)` and a comparer made by `EqualityComparer<T>.Create`",
+            "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == Spec.SameValues(a,b)); return Enumerable.SequenceEqual(a,b,EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a == b;",
+            "bool M(List<int> a, List<int> b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == Spec.SameValuesInAnyOrder(a,b)); if(a.Count != b.Count) return false; for(int i=0;i<a.Count;i++) if(Count(a,a[i]) != Count(b,a[i])) return false; return true; } static int Count(List<int> xs,int x) { int n=0; for(int i=0;i<xs.Count;i++) if(xs[i]==x) n++; return n; }");
+
+        Open("a new array of any other length",
+            "int M(int n) { Spec.Requires(n >= 0 && n < 300); Spec.Ensures((int r) => r == n); return new int[n].Length; }",
+            "int M(int n) { Spec.Ensures((int r) => r == 257); return new int[257].Length; }");
+        Open("three or more constants in one array initializer (assign them one by one)",
+            "int M(int a) { Spec.Ensures((int r) => r == 3); int[] x = { 1, 2, 3 }; return x[2]; }");
+        Open("`x[i]++`", "int M(int a) { Spec.Ensures((int r) => r == a + 1); var x = new[] {a}; x[0]++; return x[0]; }");
+        Open("storing into an array of the caller", "int M(int[] x) { Spec.Requires(x != null && x.Length > 0); Spec.Ensures((int r) => r == 1); x[0] = 1; return x[0]; }");
+        Open("an entry at a variable index except in such a comparison",
+            "int M(int[] x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Length); Spec.Ensures((int r) => r >= 0); return x[i] & 1; }");
+        foreach (var op in new[] { "==", "!=", ">" })
+        {
+            Open("`xs.Length == 0`, `!= 0` or `> 0` in the method (write `xs.Length < 1` or `xs.Length >= 1`; in clauses all work)",
+                $"bool M(int[] xs) {{ Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.Length {op} 0)); return xs.Length {op} 0; }}");
+        }
+
+        Open("`Spec.Throws` for an index outside an array or an entry of an array that is null",
+            "int M(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; return x[1]; }",
+            "int M(int a) { Spec.Throws<NullReferenceException>(true); int[] x = null!; return x[0]; }");
+        Open("`a.SequenceEqual(b, …)` on two arrays (C# takes a method for spans; write `Enumerable.SequenceEqual`)",
+            "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == Spec.SameValues(a,b)); return a.SequenceEqual(b, EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
+        Open("`SequenceEqual` on a new array", "bool M(int a) { Spec.Ensures((bool r) => r); return Enumerable.SequenceEqual(new[]{a},new[]{a},EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
+        Open("handing a `string[]` on as another type where the program also reads entries of an array of objects",
+            "bool M(string[] a, Leaf[] b) { Spec.Requires(a != null && b != null && b.Length > 0); Spec.Ensures((bool r) => !r || a.Length > 0); return Any(a) && b[0] != null; } static bool Any(object[] x) => x.Length >= 1; public sealed class Leaf {}");
+        Open("everything else about arrays, `List<T>` and LINQ, also an entry of a list and `foreach`",
+            "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); Array.Reverse(a); return a.Length; }",
+            "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Count > 0 ? a[0] & 1 : 0; }",
+            "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Where(x => x > 0).Count(); }",
+            "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; foreach(int x in a) n++; return n; }");
+
+        row = "Body";
+        Works("`+ - * / %`", "int M(int a) { Spec.Requires(a >= 0 && a <= 100); Spec.Ensures((int r) => r == a % 5); return ((a + 1) * 2 / 2 - 1) % 5; }");
+        Works("shifts", "int M(int a) { Spec.Ensures((int r) => r == a * 2); return a << 1; }");
+        Works("`& \\| ^ ~`", "int M(int a) { Spec.Requires(a >= 0 && a < 8); Spec.Ensures((int r) => r == (a ^ 3)); return ((a & 1) | (a & ~1)) ^ 3; }");
+        Works("comparisons, `if`", "int M(int a) { Spec.Ensures((int r) => r >= 0); if (a < 0) return 0; return a; }");
+        Works("`switch`", "int M(int a) { Spec.Ensures((int r) => r >= 0); switch(a) { case 1:return 1; case 2:return 2; default:return 0; } }");
+        Works("`?:`", "int M(int a) { Spec.Ensures((int r) => r >= 0); return a < 0 ? 0 : a; }");
+        Works("`??`", "int M(int? a) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : 5)); return a ?? 5; }");
+        Works("local variables, fields, `new`", "int M(int a) { Spec.Ensures((int r) => r == a); var x = new C { X = a }; return x.X; } public int X;");
+        Works("`is`, `as`, `switch` and casts with a class of the same assembly",
+            "int M(C a) { Spec.Ensures((int r) => r >= 0); return a is D ? ((D)a).X & 1 : 0; } public sealed class D : C { public int X; }",
+            "bool M(C a) { Spec.Ensures((bool r) => !r || a != null); return (a as D) != null; } public sealed class D : C {}",
+            "int M(C a) { Spec.Ensures((int r) => r >= 0); return a switch { D => 1, _ => 0 }; } public sealed class D : C {}");
+        Works("lambdas made in the method", "int M(int a) { Spec.Ensures((int r) => r == a); Func<int,int> f = x => x; return f(a); }");
+        Works("calls to methods of the same assembly", "int M(int a) { Spec.Ensures((int r) => r == a); return Id(a); } static int Id(int a) => a;");
+        Works("`throw new` of a common exception of .NET",
+            "int M(int a) { Spec.Throws<ArgumentException>(a < 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new ArgumentException(); return a; }");
+        foreach (var type in new[] { "ArgumentException", "Exception" })
+        {
+            Works("`try` with `catch` of such an exception or of `Exception`",
+                $"int M(int a) {{ Spec.Ensures((int r) => r >= 0); try {{ if(a < 0) throw new ArgumentException(); return a; }} catch({type}) {{ return 0; }} }}");
+        }
+
+        Works("`throw;`", "int M(int a) { Spec.Throws<ArgumentException>(a < 0); Spec.Ensures((int r) => r == a); try { if(a < 0) throw new ArgumentException(); return a; } catch(Exception) { throw; } }");
+        Works("`when` that asks for the type of the exception, parameters and local variables",
+            "int M(int a) { Spec.Ensures((int r) => r >= 0); var x=a; try { if(a<0) throw new ArgumentException(); return a; } catch(Exception e) when (e is ArgumentException && a<0 && x<0) { return 0; } }");
+        Works("`finally`, also with an `if` or a call", "int M(int a) { Spec.Ensures((int r) => r >= 0); int b; try { b=a; } finally { if(a<0) b=Zero(); } return b; } static int Zero() => 0;");
+        Works("`using` with a class of the same assembly that has a public `Dispose` and is `sealed` or made in the method",
+            "int M(int a) { Spec.Ensures((int r) => r == a); using var d = new D(); return a; } public sealed class D: IDisposable { public void Dispose() {} }");
+        Works("`lock` on an `object`", "readonly object gate = new(); [Verify] public int M(int a) { Spec.Requires(gate != null); Spec.Ensures((int r) => r == a); lock(gate) { return a; } }");
+        Works("loops over numbers with `Spec.Invariant` and `Spec.Decreases`",
+            "int M(int n) { Spec.Requires(n>=0); Spec.Ensures((int r) => r==n); int i=0; while(i<n) { Spec.Invariant(() => i>=0 && i<=n); Spec.Decreases(() => n-i); i++; } return i; }");
+
+        Open("`try`, `using` or `lock` directly inside a `finally` (call a method that has it)",
+            "int M(int a) { Spec.Ensures((int r) => r == a); try { return a; } finally { try { Touch(a); } catch(Exception) {} } } static void Touch(int a) { }",
+            "int M(int a) { Spec.Ensures((int r) => r == a); try { return a; } finally { using var d = new D(); } } public sealed class D: IDisposable { public void Dispose() {} }",
+            "readonly object gate = new(); [Verify] public int M(int a) { Spec.Requires(gate != null); Spec.Ensures((int r) => r == a); try { return a; } finally { lock(gate) {} } }");
+        Open("loops in the places named below",
+            "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); return Loop(n); } static int Loop(int n) { int i=0; while(i<n) i++; return i; }",
+            "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); try { throw new ArgumentException(); } catch(Exception) { int i=0; while(i<n) i++; return i; } }",
+            "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); int i=0; try { Touch(); } finally { while(i<n) i++; } return i; } static void Touch() {}");
+        Open("loops inside loops", "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); int i=0; while(i<n) { int j=0; while(j<2) j++; i+=j-1; } return i; }");
+        Open("`foreach`", "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); int n=0; foreach(int x in a) n++; return n; }");
+        Open("loops that read an array (except comparing two arrays or lists)",
+            "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; for(int i=0;i<a.Length;i++) if(a[i]>0) n++; return n; }");
+        Open("recursion", "int M(int n) { Spec.Requires(n >= 0 && n < 1000); Spec.Ensures((int r) => r == n); return n == 0 ? 0 : 1 + M(n-1); }");
+        Open("`e.Message` and everything else about a caught exception",
+            "int M(int a) { Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception e) { return e.Message.Length; } }");
+        Open("a field or a call in `when` (copy it into a local variable before the `try`)",
+            "int M(C a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception) when(a.X) { return 1; } catch(Exception) { return 0; } } public bool X;",
+            "int M(int a) { Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception) when(Test(a)) { return 1; } catch(Exception) { return 0; } } static bool Test(int a) => a>0;");
+        Open("throwing an exception class of your own", "int M(int a) { Spec.Ensures((int r) => r == a); try { throw new Oops(); } catch(Exception) { return a; } } class Oops : Exception {}");
+        Open("`using` with a type of .NET", "int M(int a) { Spec.Ensures((int r) => r == a); using var stream = new System.IO.MemoryStream(); return a; }");
+        Open("`System.Threading.Lock`", "int M(int a) { Spec.Ensures((int r) => r == a); lock(new System.Threading.Lock()) { return a; } }");
+        Open("other calls into .NET (also `Math.Max` and `ArgumentNullException.ThrowIfNull`)",
+            "int M(int a) { Spec.Ensures((int r) => r >= 0); return Math.Max(0,a); }",
+            "int M(C a) { Spec.Throws<ArgumentNullException>(a == null); Spec.Ensures((int r) => r == 1); ArgumentNullException.ThrowIfNull(a); return 1; }");
+        Open("for an `int? a`: `a ?? b` with a parameter or local variable `int b` (write `a.HasValue ? a.Value : b`; `a ?? 5` and `a ?? b + 1` work)",
+            "int M(int? a,int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a ?? b; }");
+        Open("`a.GetValueOrDefault(b)` and assigning to the parameter `a` (copy it first)",
+            "int M(int? a,int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a.GetValueOrDefault(b); }",
+            "int M(int? a) { Spec.Ensures((int r) => r == 1); a=1; return a.Value; }");
+        Open("static fields other than `static readonly` ones with a constant or a new object, or in a type with a field initializer that calls a method or makes an array",
+            "int M(int a) { Spec.Ensures((int r) => r >= 0); return X & 1; } public static int X;",
+            "int M(int a) { Spec.Ensures((int r) => r == 1); return X; } static readonly int X=One(); static int One()=>1;",
+            "int M(int a) { Spec.Ensures((int r) => r == 1); return X.Length; } static readonly int[] X=new int[1];");
+        Open("`is` with an interface or a type of .NET",
+            "bool M(C a) { Spec.Ensures((bool r) => !r || a != null); return a is IDisposable; }",
+            "bool M(C a) { Spec.Ensures((bool r) => !r || a != null); return (object)a is string; }");
+        Open("changing a field of a struct in place (make a new one)", "int M(S s) { Spec.Ensures((int r) => r == 1); s.X=1; return s.X; } public struct S { public int X; }");
+        Open("a struct in a field", "int M(C a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Slot.X & 1; } public S Slot; public struct S { public int X; }");
+        Open("`==` of two record structs (compare the fields)", "bool M(S a,S b) { Spec.Ensures((bool r) => r == (a.X == b.X)); return a == b; } public record struct S(int X);");
+
+        row = "Method";
+        Works("static or instance, at most 5 parameters",
+            "int M(int a,int b,int c,int d,int e) { Spec.Ensures((int r) => r == a+b+c+d+e); return a+b+c+d+e; }",
+            "[Verify] public int M(int a) { Spec.Ensures((int r) => r == a); return a; }");
+        Works("`get`, `set` and `init` of a property with a body (`[Verify]` before the accessor)",
+            "public static int Value { [Verify] get { Spec.Ensures((int r) => r == 1); return 1; } }",
+            "int x; public int X { [Verify] get { Spec.Ensures((int r) => r == x); return x; } }",
+            "int x; public int X { [Verify] set { Spec.Ensures(() => x == value); x = value; } }",
+            "int x; public int X { [Verify] init { Spec.Ensures(() => x == value); x = value; } }");
+        Rejected("operator", "bool operator !(C c) { Spec.Ensures((bool r) => !r); return false; }");
+        Rejected("local function", "public int M(int a) { [Verify] static int Local(int x) { Spec.Ensures((int r) => r == x); return x; } return Local(a); }");
+        Rejected("lambda", "public Func<int,int> F = [Verify] (int a) => { Spec.Ensures((int r) => r == a); return a; };");
+        Rejected("generic", "int M<T>(int a) { Spec.Ensures((int r) => r == a); return a; }");
+        Rejected("`async`", "async System.Threading.Tasks.Task<int> M(int a) { Spec.Ensures((int r) => r == a); await System.Threading.Tasks.Task.Yield(); return a; }");
+        foreach (var modifier in new[] { "ref", "out", "in" })
+        {
+            Rejected("`ref`, `out` and `in` parameters", $"int M({modifier} int a) {{ Spec.Ensures((int r) => r == 0); {(modifier == "in" ? "" : "a=0;")} return 0; }}");
+        }
+
+        Rejected("instance method of a struct (use a static method that takes the struct)",
+            "public struct S { [Verify] public int M(int a) { Spec.Ensures((int r) => r == a); return a; } }");
+        Rejected("static method: without parameters (a static getter works)", "int M() { Spec.Ensures((int r) => r == 1); return 1; }");
+        Rejected("on values also `private`", "[Verify] private static int M(int a) { Spec.Ensures((int r) => r == a); return a; }");
+
+        return cases;
+    }
+}

@@ -62,6 +62,8 @@ project does not know Selvage otherwise. The build does it, because NuGet runs n
   When a file that is there is replaced, the addition below on its update says.
 - The skill has no part in the verification and is in no evidence. If it cannot be read or written, that is a warning of MSBuild and not an error.
 - What the skill says about the contract language, limits and diagnostics is documentation and changes together with them.
+  The end-to-end tests match each entry in both columns of “What can be proven” to examples in `SkillTable.cs`.
+  They run the verifier so that a newly provable example in the negative column also requires a documentation change.
 
 ## Addition of 26 December 2026: an update replaces the skill
 
