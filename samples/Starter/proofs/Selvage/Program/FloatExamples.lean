@@ -1,5 +1,5 @@
 import Selvage.Program.Floats
-import Selvage.Program.Decode
+import Selvage.Program.Paths
 
 open Selvage.Program.Floats
 -- issue 361
@@ -100,5 +100,42 @@ example (x lo hi : Float32.Model) (hx : x.isNaN = false) (bounds : lo.le hi) :
              else lo
     lo.le r ∧ r.le hi := by
   sel_float
+
+-- issue 351. Run both the path checker and the concrete interpreter on a tiny body.
+private def body (il : List Nat) : Image :=
+  let m : Method := ⟨1, 1, true, false, [], some .int32, 0, [], (4 * il.length + 2) :: il⟩
+  { entry := 1, methods := [m], externals := [], fields := [], classes := [], overrides := [], statics := [] }
+
+def stackFlag (il : List Nat) : Option Nat := do
+  let p ← load (body il)
+  guard p.valid
+  let f ← enter p 1 []
+  match run p 32 f ⟨[], fun _ => .ref none, .base⟩ with
+  | .returned (some (.num (.i32 n))) _ => some n.toNat
+  | _ => none
+
+private def nan32 := [0x22, 1, 0, 0x80, 0x7f]
+private def zero32 := [0x22, 0, 0, 0, 0]
+private def zero64 := [0x23, 0, 0, 0, 0, 0, 0, 0, 0]
+private def branch (op : Nat) := [op, 2, 0x16, 0x2a, 0x17, 0x2a]
+
+example : stackFlag (nan32 ++ zero32 ++ branch 0x34) = some 1 := by decide +kernel
+example : stackFlag (nan32 ++ zero32 ++ branch 0x2f) = some 0 := by decide +kernel
+example : stackFlag (zero64 ++ [0x25, 0x65, 0xfe, 1, 0x2a]) = some 1 := by decide +kernel
+example : stackFlag ([0x22, 1, 0, 0, 0, 0x65] ++ zero32 ++ [0xfe, 4, 0x2a]) = some 1 := by decide +kernel
+
+-- Invalid pairs and operations must fail even when their result is discarded.
+private def rejects (il : List Nat) : Bool :=
+  match load (body (il ++ [0x26, 0x16, 0x2a])) with
+  | none => false
+  | some p => !p.valid && (enter p 1 []).any fun f =>
+    match run p 32 f ⟨[], fun _ => .ref none, .base⟩ with
+    | .stuck => true
+    | _ => false
+
+example : rejects (zero32 ++ zero64 ++ [0xfe, 1]) := by decide +kernel
+example : rejects (zero64 ++ [0x16, 0xfe, 5]) := by decide +kernel
+example : rejects (zero32 ++ [0x25, 0x58]) := by decide +kernel
+example : rejects (zero64 ++ [0x66]) := by decide +kernel
 
 end Selvage.Program.FloatExamples

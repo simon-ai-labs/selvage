@@ -361,7 +361,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name}: {reason}");
             }
 
-            // The decoder keeps IEEE bits, but the stack model cannot yet execute a floating-point load.
+            // Concrete execution accepts floating loads. Keep them outside extraction until symbolic execution supports them.
             if (code.Instructions.FirstOrDefault(i => i.Op is ProgramOp.LdcR4 or ProgramOp.LdcR8) is { } literal)
             {
                 var opcode = literal.Op == ProgramOp.LdcR4 ? "22" : "23";

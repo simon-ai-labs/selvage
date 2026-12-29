@@ -389,15 +389,20 @@ public sealed class ProgramModelTests
     {
         var lean = new StringBuilder("""
             import Selvage.Program.Floats
-            import Selvage.Program.Decode
+            import Selvage.Program.FloatExamples
             open Selvage.Program
 
-            def check (name : String) (bytes : List Nat) (values : List Float.Model.UnpackedFloat) : IO Unit := do
+            def check (name : String) (bytes tail : List Nat) (values : List Float.Model.UnpackedFloat)
+                (loads : List (List Nat)) : IO Unit := do
               let some (instr, _, []) := decodeOne 0 bytes | throw (IO.userError name)
-              for a in values do
+              unless values.length == loads.length do throw (IO.userError name)
+              for a in values, left in loads do
                 let mut row := ""
-                for b in values do
+                for b in values, right in loads do
                   let some result := Floats.comparisonResult a b instr | throw (IO.userError name)
+                  let some flag := FloatExamples.stackFlag (left ++ right ++ bytes ++ tail)
+                    | throw (IO.userError s!"{name} rejected by the stack model")
+                  unless flag == result.toNat do throw (IO.userError s!"{name} disagrees with the stack model")
                   row := row ++ if result then "1" else "0"
                 IO.println (name ++ " " ++ row)
 
@@ -434,6 +439,7 @@ public sealed class ProgramModelTests
             }
 
             var constants = loads.CreateType()!;
+            var instructions = new List<string>();
             var operation = typeof(T) == typeof(float) ? "ldcR4" : "ldcR8";
             for (var i = 0; i < values.Length; i++)
             {
@@ -444,9 +450,11 @@ public sealed class ProgramModelTests
                 Assert.AreEqual(typeof(T) == typeof(float) ? ProgramOp.LdcR4 : ProgramOp.LdcR8, first.Op);
                 Assert.AreEqual(bits(values[i]), unchecked((ulong)first.Operand));
                 Assert.AreEqual(bytes.Length - 1, first.Next);
+                instructions.Add("[" + string.Join(", ", bytes[..first.Next]) + "]");
                 lean.AppendLine($"example : decodeOne 0 [{string.Join(", ", bytes)}] = some (.{operation} {bits(values[i])}, {first.Next}, [0x2a]) := by decide +kernel");
             }
 
+            lean.AppendLine($"def loads{format} : List (List Nat) := [{string.Join(", ", instructions)}]");
             var literals = string.Join(", ", values.Select(v => "0x" + bits(v).ToString("X", CultureInfo.InvariantCulture)));
             lean.AppendLine($"def values{format} := [{literals}].map {format}.Model.ofBits");
             lean.AppendLine($"def inputs{format} := values{format}.map (·.unpack)");
@@ -490,7 +498,8 @@ public sealed class ProgramModelTests
                 var body = compiled.GetMethodBody()!.GetILAsByteArray()!;
                 var bytes = body[2..^(op.FlowControl == FlowControl.Cond_Branch ? 4 : 1)];
                 expected.AddRange(values.Select(a => name + " " + string.Concat(values.Select(b => run(a, b) ? "1" : "0"))));
-                lean.AppendLine($"#eval check \"{name}\" [{string.Join(", ", bytes)}] inputs{format}");
+                var tail = body[(2 + bytes.Length)..];
+                lean.AppendLine($"#eval check \"{name}\" [{string.Join(", ", bytes)}] [{string.Join(", ", tail)}] inputs{format} loads{format}");
             }
         }
     }

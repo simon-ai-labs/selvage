@@ -1119,6 +1119,41 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(extraction.Unsupported!, $"The opcode 0x{opcode} at IL offset 0 is outside the profile.");
     }
 
+    // issue 351
+    [TestMethod]
+    public void FloatingStackOnlyComparesMatchingWidths()
+    {
+        static string? Invalid(params byte[] il)
+        {
+            var body = Tiny(il);
+            var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [], ProgramKind.Int32, 0, [],
+                body, ProgramDecoder.Decode(body, false).Code!, "T::M");
+            return ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid;
+        }
+
+        byte[] single = [0x22, 1, 0, 0, 0];
+        byte[] wide = [0x23, 0, 0, 0, 0, 0, 0, 0, 0];
+        foreach (var load in new[] { single, wide })
+        {
+            foreach (byte op in new byte[] { 1, 2, 3, 4, 5 })
+            {
+                Assert.IsNull(Invalid([.. load, 0x25, 0x65, 0xfe, op, 0x2a]));
+            }
+
+            for (byte op = 0x2e; op <= 0x37; op++)
+            {
+                Assert.IsNull(Invalid([.. load, 0x25, op, 2, 0x16, 0x2a, 0x17, 0x2a]));
+            }
+
+            Assert.IsNotNull(Invalid([.. load, 0x25, 0x58, 0x26, 0x16, 0x2a]));
+            Assert.IsNotNull(Invalid([.. load, 0x66, 0x26, 0x16, 0x2a]));
+            Assert.IsNotNull(Invalid([.. load, 0x16, 0xfe, 1, 0x2a]));
+            Assert.IsNotNull(Invalid([.. load, 0x2a]));
+        }
+
+        Assert.IsNotNull(Invalid([.. single, .. wide, 0xfe, 1, 0x2a]));
+    }
+
     [TestMethod]
     public void SwitchAndLocalsAreDecoded()
     {
