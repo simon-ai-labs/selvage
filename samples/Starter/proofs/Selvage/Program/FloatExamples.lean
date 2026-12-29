@@ -1,4 +1,5 @@
 import Selvage.Program.Floats
+import Selvage.Program.Decode
 
 open Selvage.Program.Floats
 -- issue 361
@@ -68,6 +69,13 @@ end Float32Tests
 
 -- issue 351
 open Float.Model
+
+example : decodeOne 1 [0x22, 1, 0, 0x80, 0xff, 0x26] =
+    some (.ldcR4 0xff800001, 6, [0x26]) := by decide +kernel
+example : decodeOne 1 [0x23, 1, 0, 0x80, 0xff, 0, 0, 0xf0, 0xff, 0x26] =
+    some (.ldcR8 0xfff00000ff800001, 10, [0x26]) := by decide +kernel
+example : decodeOne 0 [0x22, 0, 0, 0] = none := by decide +kernel
+example : decodeOne 0 [0x23, 0, 0, 0, 0, 0, 0, 0] = none := by decide +kernel
 
 example (x y z : UnpackedFloat) (h : x.le y) (k : y.lt z) : x.lt z := by sel_float
 example (x y : UnpackedFloat) (h : x.beq y) : x.le y ∧ y.le x := by sel_float

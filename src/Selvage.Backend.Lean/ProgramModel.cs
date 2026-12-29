@@ -483,6 +483,10 @@ public enum ProgramOp
 
     /// <summary>The address of a local variable that builds a text. It is in no assembly; <see cref="ProgramBuilder"/> puts it in place of <see cref="Ldloca"/>.</summary>
     Place,
+
+    /// <summary>Raw IEEE bits. The 32-bit operand is zero-extended, the 64-bit operand uses the entire word.</summary>
+    LdcR4,
+    LdcR8,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

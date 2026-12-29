@@ -415,6 +415,38 @@ public sealed class ProgramModelTests
 
         void Compare<T>(string format, T[] values, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
         {
+            // issue 351. Check the actual IL for the constants used below before unpacking them.
+            var loads = module.DefineType(format + ".Constants");
+            for (var i = 0; i < values.Length; i++)
+            {
+                var load = loads.DefineMethod("Load" + i, MethodAttributes.Public | MethodAttributes.Static, typeof(T), Type.EmptyTypes);
+                var il = load.GetILGenerator();
+                if (values[i] is float single)
+                {
+                    il.Emit(OpCodes.Ldc_R4, single);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldc_R8, (double)(object)values[i]);
+                }
+
+                il.Emit(OpCodes.Ret);
+            }
+
+            var constants = loads.CreateType()!;
+            var operation = typeof(T) == typeof(float) ? "ldcR4" : "ldcR8";
+            for (var i = 0; i < values.Length; i++)
+            {
+                var bytes = constants.GetMethod("Load" + i)!.GetMethodBody()!.GetILAsByteArray()!;
+                var body = ProgramDecoder.Decode([(byte)((bytes.Length << 2) | 2), .. bytes], false);
+                Assert.IsNull(body.Reason);
+                var first = body.Code!.Instructions[0];
+                Assert.AreEqual(typeof(T) == typeof(float) ? ProgramOp.LdcR4 : ProgramOp.LdcR8, first.Op);
+                Assert.AreEqual(bits(values[i]), unchecked((ulong)first.Operand));
+                Assert.AreEqual(bytes.Length - 1, first.Next);
+                lean.AppendLine($"example : decodeOne 0 [{string.Join(", ", bytes)}] = some (.{operation} {bits(values[i])}, {first.Next}, [0x2a]) := by decide +kernel");
+            }
+
             var literals = string.Join(", ", values.Select(v => "0x" + bits(v).ToString("X", CultureInfo.InvariantCulture)));
             lean.AppendLine($"def values{format} := [{literals}].map {format}.Model.ofBits");
             lean.AppendLine($"def inputs{format} := values{format}.map (·.unpack)");

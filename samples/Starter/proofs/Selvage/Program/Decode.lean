@@ -45,6 +45,9 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x12 :: i :: r => some (.address (.loc i), off + 2, r)
   | 0x13 :: i :: r => some (.stloc i, off + 2, r)
   | 0x14 :: r => some (.ldnull, off + 1, r)
+  | 0x22 :: a :: b :: c :: d :: r => some (.ldcR4 (uLE [a, b, c, d]).toUInt32, off + 5, r)
+  | 0x23 :: a :: b :: c :: d :: e :: f :: g :: h :: r =>
+    some (.ldcR8 (uLE [a, b, c, d, e, f, g, h]).toUInt64, off + 9, r)
   | 0x28 :: b0 :: b1 :: b2 :: b3 :: r => withToken .call (off + 5) b0 b1 b2 b3 r
   | 0x34 :: d :: r => shortUn .ge off d r
   | 0x35 :: d :: r => shortUn .gt off d r

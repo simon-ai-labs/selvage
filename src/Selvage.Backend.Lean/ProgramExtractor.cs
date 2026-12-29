@@ -361,6 +361,13 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name}: {reason}");
             }
 
+            // The decoder keeps IEEE bits, but the stack model cannot yet execute a floating-point load.
+            if (code.Instructions.FirstOrDefault(i => i.Op is ProgramOp.LdcR4 or ProgramOp.LdcR8) is { } literal)
+            {
+                var opcode = literal.Op == ProgramOp.LdcR4 ? "22" : "23";
+                throw new Refused($"{name}: The opcode 0x{opcode} at IL offset {literal.Offset.ToString(CultureInfo.InvariantCulture)} is outside the profile.");
+            }
+
             if (ProgramFilters.Types(code.Instructions, code.Regions) is not { } typed)
             {
                 throw new Refused($"{name}: {ProgramFilters.Shape}");

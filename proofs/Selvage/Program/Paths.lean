@@ -218,7 +218,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | some _, .ref :: s => some [(next, .i32 :: s)]
     | _, _ => none
   | .endfilter => if stack = [.i32] then some [] else none
-  | .address _ => none
+  | .ldcR4 _ | .ldcR8 _ | .address _ => none
   | .place _ => some [(next, .builder :: stack)]
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]

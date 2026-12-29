@@ -151,6 +151,9 @@ inductive Instr where
   | ldloc (index : Nat)
   | stloc (index : Nat)
   | ldnull
+  /-- Raw IEEE encodings, including the sign of zero and all NaN bits. -/
+  | ldcR4 (bits : UInt32)
+  | ldcR8 (bits : UInt64)
   /-- A string. `markTexts` replaces it by the call of the method that stands for it, where the image describes strings (ADR-21). -/
   | ldstr (text : Nat)
   | neg
@@ -903,7 +906,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | some k, v :: s => if k.accepts v then .next { f with pc := next, stack := s, locals := f.locals.set n v } w else stuck
     | _, _ => stuck
   | .ldnull => go next (.ref none :: f.stack)
-  | .ldstr _ => stuck
+  | .ldcR4 _ | .ldcR8 _ | .ldstr _ => stuck
   | .neg => match f.stack with
     | .num (.i32 a) :: s => go next (.num (.i32 (-a)) :: s)
     | .num (.i64 a) :: s => go next (.num (.i64 (-a)) :: s)
