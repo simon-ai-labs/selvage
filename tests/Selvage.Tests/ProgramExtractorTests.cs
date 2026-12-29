@@ -1154,6 +1154,38 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(Invalid([.. single, .. wide, 0xfe, 1, 0x2a]));
     }
 
+    // issue 351
+    [TestMethod]
+    [DataRow("Single", ".single")]
+    [DataRow("Double", ".double")]
+    public void FloatingSlotsPreserveWidthAcrossStores(string name, string lean)
+    {
+        Assert.IsTrue(Enum.TryParse<ProgramShape>(name, out var shape), name);
+        var kind = new ProgramKind(shape);
+        Assert.IsFalse(kind.IsInteger);
+        Assert.AreEqual(lean, ProgramText.Kind(kind));
+        var other = new ProgramKind(Enum.Parse<ProgramShape>(name == "Single" ? "Double" : "Single"));
+
+        string? Invalid(ProgramKind arg, ProgramKind local, ProgramKind field, ProgramKind result)
+        {
+            const int owner = 0x02000001;
+            byte[] il = [0x03, 0x0a, 0x02, 0x06, 0x7d, 1, 0, 0, 4, 0x02, 0x7b, 1, 0, 0, 4, 0x2a];
+            var body = Fat(0x13, il.Length, il);
+            var method = new ProgramMethod(0x06000001, owner, true, false, [ProgramKind.Of(owner), arg], result,
+                0x11000001, [local], body, ProgramDecoder.Decode(body, true).Code!, "T::M");
+            var image = new ProgramImage(method.Token, [method], [], [new ProgramField(0x04000001, owner, field, "T::X")],
+                [new ProgramClass(owner, [owner], true, "T")], [], []);
+            return ProgramPaths.Analyze(image).Invalid;
+        }
+
+        Assert.IsNull(Invalid(kind, kind, kind, kind));
+        Assert.IsNotNull(Invalid(other, kind, kind, kind));
+        Assert.IsNotNull(Invalid(kind, other, kind, kind));
+        Assert.IsNotNull(Invalid(kind, kind, other, kind));
+        Assert.IsNotNull(Invalid(kind, kind, kind, other));
+        Assert.IsNotNull(Invalid(ProgramKind.Int32, kind, kind, kind));
+    }
+
     [TestMethod]
     public void SwitchAndLocalsAreDecoded()
     {

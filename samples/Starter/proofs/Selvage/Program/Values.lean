@@ -20,6 +20,8 @@ noncomputable def SVal.den (E : Env) : SVal → Value
   | .code m => .code m
   | .size t => .size (E.int t).toNat
   | .junk n => E.junk n
+  | .single b => .single b
+  | .double b => .double b
   | .big t => .big (E.int t)
   | .place n => .place n
   | .built n l => .built (BitVec.ofInt 64 (E.int n), BitVec.ofInt 32 (E.int l))

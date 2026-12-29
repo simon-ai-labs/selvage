@@ -35,7 +35,8 @@ public static partial class ProgramExtractor
     /// <param name="texts">The number that stands for a string (ADR-21). Without it nothing is known about strings.</param>
     /// <param name="throws">Whether the contract names exceptions, so that it matters how the method comes to one (ADR-12).</param>
     /// <param name="beside">The directory of the DLL, in which the libraries it refers to are. Without it none of them is there.</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null)
+    /// <param name="floatingPoint">Include Single and Double for concrete model execution. Symbolic verification leaves this off.</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -52,7 +53,7 @@ public static partial class ProgramExtractor
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
             {
-                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced);
+                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced, floatingPoint);
                 var (program, tokens) = reader.Read(methodToken, fields);
                 return (reader, program, tokens, ProgramPaths.Analyze(program, loops, counts));
             }
@@ -121,9 +122,9 @@ public static partial class ProgramExtractor
         return false;
     }
 
-    private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced)
+    private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced, bool floatingPoint = false)
     {
-        private readonly KindProvider kinds = new(md, foreign, texts is not null, new ProgramTypes());
+        private readonly KindProvider kinds = new(md, foreign, texts is not null, new ProgramTypes(), floatingPoint);
         private readonly Dictionary<long, string> literals = [];
         private int entry;
         private readonly Dictionary<int, IReadOnlyList<string>> caught = [];
@@ -362,7 +363,7 @@ public static partial class ProgramExtractor
             }
 
             // Concrete execution accepts floating loads. Keep them outside extraction until symbolic execution supports them.
-            if (code.Instructions.FirstOrDefault(i => i.Op is ProgramOp.LdcR4 or ProgramOp.LdcR8) is { } literal)
+            if (!floatingPoint && code.Instructions.FirstOrDefault(i => i.Op is ProgramOp.LdcR4 or ProgramOp.LdcR8) is { } literal)
             {
                 var opcode = literal.Op == ProgramOp.LdcR4 ? "22" : "23";
                 throw new Refused($"{name}: The opcode 0x{opcode} at IL offset {literal.Offset.ToString(CultureInfo.InvariantCulture)} is outside the profile.");
@@ -1649,7 +1650,7 @@ public static partial class ProgramExtractor
     }
 
     /// <summary>Types as the model sees them. The context holds the type arguments of a generic delegate.</summary>
-    private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, bool texts, ProgramTypes types) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
+    private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, bool texts, ProgramTypes types, bool floatingPoint = false) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
     {
         private const int OpenAction = -1;
         private const int OpenFunc = -2;
@@ -1710,12 +1711,14 @@ public static partial class ProgramExtractor
         public ProgramKind GetPrimitiveType(PrimitiveTypeCode typeCode)
             => Primitive(typeCode, texts) with { Type = types.Of("System." + typeCode, typeCode is PrimitiveTypeCode.String or PrimitiveTypeCode.Object) };
 
-        private static ProgramKind Primitive(PrimitiveTypeCode typeCode, bool texts) => typeCode switch
+        private ProgramKind Primitive(PrimitiveTypeCode typeCode, bool texts) => typeCode switch
         {
             PrimitiveTypeCode.Void => Void,
             PrimitiveTypeCode.Boolean => ProgramKind.Bool,
             PrimitiveTypeCode.Int32 => ProgramKind.Int32,
             PrimitiveTypeCode.Int64 => ProgramKind.Int64,
+            PrimitiveTypeCode.Single when floatingPoint => new ProgramKind(ProgramShape.Single),
+            PrimitiveTypeCode.Double when floatingPoint => new ProgramKind(ProgramShape.Double),
             // ECMA-335 I.12.1.2: a character is an unsigned number of 16 bits.
             PrimitiveTypeCode.Char => new ProgramKind(ProgramShape.UInt16),
             PrimitiveTypeCode.String when texts => ProgramKind.Of(ProgramStrings.Class),

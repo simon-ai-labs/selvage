@@ -46,6 +46,8 @@ def Kind.shape : Kind → Option Shape
   | .ref _ | .items _ _ => some .ref
   -- Nothing reads the builder of a text as a whole, and only `stloc` stores a new one.
   | .other | .builder => none
+  | .single => some .single
+  | .double => some .double
   | .big => some .big
 
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/

@@ -311,6 +311,8 @@ partial def getKind : Data → Option Kind
   | .node ``Kind.ref [c] => (get c).map .ref
   | .node ``Kind.items [l, k] => return .items (← get l) (← getKind k)
   | .node ``Kind.other _ => some .other
+  | .node ``Kind.single _ => some .single
+  | .node ``Kind.double _ => some .double
   | .node ``Kind.big _ => some .big
   | .node ``Kind.builder _ => some .builder
   | _ => none

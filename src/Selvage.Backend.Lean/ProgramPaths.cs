@@ -341,6 +341,8 @@ public static class ProgramPaths
         ProgramShape.Array when kind.Class == ProgramStrings.Class => Slot.Texts,
         ProgramShape.Reference or ProgramShape.Array or ProgramShape.List when detail == Detail.Types && Known(image, kind) is > 0 and var type => Slot.Null - type,
         ProgramShape.Reference or ProgramShape.Array or ProgramShape.List => Slot.Ref,
+        ProgramShape.Single => Slot.Single,
+        ProgramShape.Double => Slot.Double,
         ProgramShape.BigInteger => Slot.Big,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };

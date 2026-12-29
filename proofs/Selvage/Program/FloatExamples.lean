@@ -138,4 +138,22 @@ example : rejects (zero64 ++ [0x16, 0xfe, 5]) := by decide +kernel
 example : rejects (zero32 ++ [0x25, 0x58]) := by decide +kernel
 example : rejects (zero64 ++ [0x66]) := by decide +kernel
 
+-- issue 351. Store the argument in a local, copy it back and return the argument.
+private def throughLocal (k localKind : Kind) (v : Value) : Option Value := do
+  let m : Method := ⟨1, 1, true, false, [k], some k, 0x11000001, [localKind],
+    [0x13, 0x30, 1, 0, 7, 0, 0, 0, 1, 0, 0, 0x11, 2, 0x0a, 6, 0x10, 0, 2, 0x2a]⟩
+  let p ← load { entry := 1, methods := [m], externals := [], fields := [], classes := [], overrides := [], statics := [] }
+  guard p.valid
+  let f ← enter p 1 [v]
+  match run p 16 f ⟨[], fun _ => .ref none, .base⟩ with
+  | .returned r _ => r
+  | _ => none
+
+example : throughLocal .single .single (.single 0x80000000) = some (.single 0x80000000) := by decide +kernel
+example : throughLocal .double .double (.double 0xfff0000000000001) = some (.double 0xfff0000000000001) := by decide +kernel
+example : throughLocal .single .double (.single 0) = none := by decide +kernel
+example : throughLocal .double .double (.single 0) = none := by decide +kernel
+example : throughLocal .single .single (.num (.i32 0)) = none := by decide +kernel
+example : Kind.single.zero = .single 0 ∧ Kind.double.zero = .double 0 := by decide +kernel
+
 end Selvage.Program.FloatExamples
