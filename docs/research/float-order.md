@@ -39,3 +39,26 @@ On the Linux development machine a first `lake build Selvage.Program.FloatExampl
 1.07 s elapsed. Lake reported 619 ms for the order lemmas and 333 ms for their self-tests.
 These are the times for the two added modules. A full parallel build can overlap them
 with unrelated modules.
+
+## CIL comparisons against .NET 11.0.0
+
+For #351, `Floats.comparisonResult` maps a decoded comparison to its result on two
+unpacked operands of the same format. For example, `clt.un` succeeds if the left
+operand is smaller **or** either operand is NaN. It therefore negates the reversed
+weak comparison. The lemmas `not_le` and `not_lt` prove both complement rules with
+the unordered case included. The equality instruction uses `beq`, so the two
+zeros compare equal and a NaN never compares equal to itself.
+
+`ProgramModelTests.FloatingPointComparisonsAgreeWithTheRuntime` emits each of the
+five comparison instructions and the short and long forms of ten conditional
+branches. It reads the emitted opcode and operand bytes back from the method body,
+decodes them in Lean and compares the decision with running that method on .NET.
+On Linux x64, all 7,200 decisions agreed (12 × 12 inputs per instruction in each
+of two formats). The inputs include two NaN encodings, both zeros, both infinities,
+positive and negative minimum subnormals, ±1 and the finite extremes. The test also
+compares NaN classification and the bits after negation for every non-NaN input.
+
+This checks the operation on a pair of operands. Extracting floating-point methods,
+tracking the types and values on the evaluation stack, binding clauses and finding
+counterexamples remain part of #351. No existing verification result uses these
+comparisons yet.

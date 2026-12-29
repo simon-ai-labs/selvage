@@ -1,3 +1,5 @@
+using System.Reflection.Emit;
+
 namespace Selvage.E2E.Tests;
 
 /// <summary>
@@ -380,6 +382,86 @@ public sealed class ProgramModelTests
             for args in inputs do IO.println s!"{name}: {outcome p args}"
 
         """;
+
+    // issue 351
+    [TestMethod]
+    public async Task FloatingPointComparisonsAgreeWithTheRuntime()
+    {
+        var lean = new StringBuilder("""
+            import Selvage.Program.Floats
+            import Selvage.Program.Decode
+            open Selvage.Program
+
+            def check (name : String) (bytes : List Nat) (values : List Float.Model.UnpackedFloat) : IO Unit := do
+              let some (instr, _, []) := decodeOne 0 bytes | throw (IO.userError name)
+              for a in values do
+                let mut row := ""
+                for b in values do
+                  let some result := Floats.comparisonResult a b instr | throw (IO.userError name)
+                  row := row ++ if result then "1" else "0"
+                IO.println (name ++ " " ++ row)
+
+            """);
+        var expected = new List<string>();
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("FloatChecks"), AssemblyBuilderAccess.RunAndCollect)
+            .DefineDynamicModule("Comparisons");
+        Compare("Float32", new float[] { float.NaN, BitConverter.UInt32BitsToSingle(0x7f800001), float.NegativeInfinity,
+            float.MinValue, -1, -float.Epsilon, -0f, 0f, float.Epsilon, 1, float.MaxValue, float.PositiveInfinity },
+            v => BitConverter.SingleToUInt32Bits(v));
+        Compare("Float", new double[] { double.NaN, BitConverter.UInt64BitsToDouble(0x7ff0000000000001), double.NegativeInfinity,
+            double.MinValue, -1, -double.Epsilon, -0d, 0d, double.Epsilon, 1, double.MaxValue, double.PositiveInfinity },
+            BitConverter.DoubleToUInt64Bits);
+        await AgreeAsync(lean.ToString(), expected);
+
+        void Compare<T>(string format, T[] values, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
+        {
+            var literals = string.Join(", ", values.Select(v => "0x" + bits(v).ToString("X", CultureInfo.InvariantCulture)));
+            lean.AppendLine($"def values{format} := [{literals}].map {format}.Model.ofBits");
+            lean.AppendLine($"def inputs{format} := values{format}.map (·.unpack)");
+            // NaN payloads are unobservable. For every other input compare the bits, including the sign of zero.
+            lean.AppendLine($"#eval values{format}.forM fun x => IO.println (if x.isNaN then \"NaN\" else toString x.neg.toBits.toNat)");
+            expected.AddRange(values.Select(v => T.IsNaN(v) ? "NaN" : bits(-v).ToString(CultureInfo.InvariantCulture)));
+            foreach (var op in new[]
+            {
+                OpCodes.Ceq, OpCodes.Cgt, OpCodes.Cgt_Un, OpCodes.Clt, OpCodes.Clt_Un,
+                OpCodes.Beq, OpCodes.Bne_Un, OpCodes.Bgt, OpCodes.Bge, OpCodes.Blt, OpCodes.Ble,
+                OpCodes.Bgt_Un, OpCodes.Bge_Un, OpCodes.Blt_Un, OpCodes.Ble_Un,
+                OpCodes.Beq_S, OpCodes.Bne_Un_S, OpCodes.Bgt_S, OpCodes.Bge_S, OpCodes.Blt_S, OpCodes.Ble_S,
+                OpCodes.Bgt_Un_S, OpCodes.Bge_Un_S, OpCodes.Blt_Un_S, OpCodes.Ble_Un_S,
+            })
+            {
+                // Emit the opcode itself. C# can choose a different branch and invert its result.
+                var name = format + "." + op.Name;
+                var type = module.DefineType(name);
+                var method = type.DefineMethod("Compare", MethodAttributes.Public | MethodAttributes.Static, typeof(bool), [typeof(T), typeof(T)]);
+                var il = method.GetILGenerator();
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldarg_1);
+                if (op.FlowControl == FlowControl.Cond_Branch)
+                {
+                    var taken = il.DefineLabel();
+                    il.Emit(op, taken);
+                    il.Emit(OpCodes.Ldc_I4_0);
+                    il.Emit(OpCodes.Ret);
+                    il.MarkLabel(taken);
+                    il.Emit(OpCodes.Ldc_I4_1);
+                }
+                else
+                {
+                    il.Emit(op);
+                }
+
+                il.Emit(OpCodes.Ret);
+                var compiled = type.CreateType()!.GetMethod("Compare")!;
+                var run = compiled.CreateDelegate<Func<T, T, bool>>();
+                // Strip the two loads and the return sequence, retaining the actual branch displacement.
+                var body = compiled.GetMethodBody()!.GetILAsByteArray()!;
+                var bytes = body[2..^(op.FlowControl == FlowControl.Cond_Branch ? 4 : 1)];
+                expected.AddRange(values.Select(a => name + " " + string.Concat(values.Select(b => run(a, b) ? "1" : "0"))));
+                lean.AppendLine($"#eval check \"{name}\" [{string.Join(", ", bytes)}] inputs{format}");
+            }
+        }
+    }
 
     [TestMethod]
     [DataRow(OptimizationLevel.Release)]
