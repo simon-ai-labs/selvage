@@ -267,9 +267,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             var (text, theorems) = write(which);
             await File.WriteAllTextAsync(file, text, ct).ConfigureAwait(false);
             var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct, budget).ConfigureAwait(false)).Value;
-            var output = p?.StandardOutput ?? "";
-            // The last line of a process that was stopped may be cut off.
-            var whole = output[..(output.LastIndexOf('\n') + 1)];
+            var whole = Whole(p?.StandardOutput ?? "");
             return theorems.Select(t => Answered(whole, t.Theorem) ? Proves(whole, t.Theorem, t.Statement, allowedAxioms) : (bool?)null).ToList();
         }
 
@@ -280,6 +278,22 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         return answers.ConvertAll(a => a == true);
+    }
+
+    /// <summary>The output without its last line if that is no message: a process that was stopped may have been writing it.</summary>
+    private static string Whole(string output)
+    {
+        var text = output.TrimEnd();
+        var last = text.LastIndexOf('\n') + 1;
+        try
+        {
+            _ = Messages(text[last..]);
+            return text;
+        }
+        catch (FormatException)
+        {
+            return text[..last];
+        }
     }
 
     /// <summary>Whether Lean came to the report about the theorem, whatever it says.</summary>

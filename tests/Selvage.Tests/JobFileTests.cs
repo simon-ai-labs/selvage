@@ -55,8 +55,11 @@ public sealed class JobFileTests
         }
 
         // A file in the directory of a rule or of a comparison that has a name of its own would be missing in the list.
-        var places = nodes.OfType<InvocationExpressionSyntax>().Where(i => i.Expression.ToString() is "Path.Combine" or "Path.Join" && i.ArgumentList.Arguments[0].ToString() is "jobDirectory" or "workDirectory").ToList();
-        Assert.IsGreaterThan(10, places.Count, "The search finds the places.");
+        // Of a rule, two classes call it otherwise.
+        var classes = new[] { "RuleJob.cs", "OpenQuestions.cs" }.SelectMany(f => CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root!.FullName, "src", "Selvage.Cli", "Pipeline", f))).GetRoot().DescendantNodes());
+        bool In(InvocationExpressionSyntax i, params string[] names) => i.Expression.ToString() is "Path.Combine" or "Path.Join" && names.Contains(i.ArgumentList.Arguments[0].ToString());
+        var places = nodes.OfType<InvocationExpressionSyntax>().Where(i => In(i, "jobDirectory", "workDirectory")).Concat(classes.OfType<InvocationExpressionSyntax>().Where(i => In(i, "directory", "planned.Directory"))).ToList();
+        Assert.IsGreaterThan(20, places.Count, "The search finds the places.");
         var own = places.SelectMany(i => i.ArgumentList.Arguments.Skip(1)).Select(a => a.ToString()).Where(a => !a.StartsWith("JobFile.", StringComparison.Ordinal)).ToHashSet();
         CollectionAssert.AreEquivalent(new[] { "name" }, own.ToList(), "Only a name from the list or from the evidence.");
     }

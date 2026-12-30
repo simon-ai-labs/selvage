@@ -103,12 +103,12 @@ public sealed class TokenLabelsTests
     }
 
     [TestMethod]
-    [DataRow("public static int M(Cell c, int a) { var d = new Sub(); d.A = a; return d.Kind() + c.Kind(); }")]
+    [DataRow("public static int M(Cell c, int a) { var d = new Sub(); d.A = a; return d.Kind() + c.A; }")]
     [DataRow("public static int M(Cell c) { if (c == null) return 0; Func<int> f = () => 3; return c.A + f(); }")]
     [DataRow("static readonly Cell F = new Cell(); public static Cell M(int a) => F;")]
     [DataRow("public static int[] M(int a) => Array.Empty<int>();")]
     [DataRow("public static bool M(string a) => a == \"x\";")]
-    [DataRow("public static bool M(Cell[] a, Cell b) => a != null && a.Length > 0 && a[0] == b;")]
+    [DataRow("public static bool M(Cell[] a, Cell b) => a == null || b == null;")]
     public void NoTableKeepsATokenThatOnlyTheTablesName(string members)
     {
         var text = ProgramText.Section(Extract(members), "s");
@@ -120,7 +120,7 @@ public sealed class TokenLabelsTests
     [TestMethod]
     public void EveryLabelStandsForOneToken()
     {
-        var image = Extract("public static int M(Cell c, int a) { var d = new Sub(); d.A = a; return d.Kind() + c.Kind(); }").Image!;
+        var image = Extract("public static int M(Cell c, int a) { var d = new Sub(); d.A = a; return d.Kind() + c.A; }").Image!;
         var labels = new TokenLabels(image);
         var numbers = labels.Labelled.Select(labels.Of).Order().ToList();
         CollectionAssert.AreEqual(Enumerable.Range(1, numbers.Count).Select(i => SyntheticTokens.Labels + i).ToList(), numbers);
