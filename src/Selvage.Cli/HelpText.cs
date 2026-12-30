@@ -11,7 +11,7 @@ public static class HelpText
                               --sdk names the .NET SDK of the build; nothing is installed if the lock does not admit it.
           selvage setup     --check [--lock <file>] [--sdk <version>]
                               Only looks and installs nothing: exit code 0 if the pinned Lean is there, 3 if it still has to be installed.
-          selvage init      --proofs <directory> [--name <Assembly>] [--lock <file>] [--library <directory>]
+          selvage init      [--proofs <directory> [--name <Assembly>]] [--lock <file>] [--library <directory>] [--out <directory>]
                               Creates the Lean package of a project and builds the Selvage library. No proof depends on the name.
           selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]
           selvage inspect   <assembly.dll> [--method <signature>]
@@ -20,7 +20,7 @@ public static class HelpText
           selvage prove     <method> [--project <project.csproj>] [--proofs <directory>] [--lock <file>] [--timeout <seconds>]
                               Proves one method with [Verify] while you write it: by name (Sign, Checks.Sign), signature or rule ID. Without --project the project file here.
                               This is no release and decides nothing about the project; a Release build does.
-          selvage verify    --project <project.csproj>... [--lock <file>] --proofs <directory> --out <directory>
+          selvage verify    --project <project.csproj>... [--lock <file>] [--proofs <directory>] --out <directory>
                               [--profile <name>] [--format text|msbuild]
                               [--required <file>]   the approved rules; otherwise selvage.required.json next to each project, if it is there
                               [--assembly <Name>=<path.dll>]
@@ -29,9 +29,9 @@ public static class HelpText
                               Only optimised code is verified: of a configuration without Optimize, such as Debug, its optimised form.
                               Rules are written as [Verify] with Spec.Requires/Spec.Ensures in the methods; Selvage generates the proof.
           selvage accept    (like verify) release run: two separate fresh runs over all rules (no --rule), both must prove everything
-          selvage approve   --project <project.csproj> [--lock <file>] --proofs <directory> --out <directory> --required <file>
+          selvage approve   --project <project.csproj> [--lock <file>] [--proofs <directory>] --out <directory> --required <file>
                               Records the required rules and their contracts as the required set.
-          selvage verify    --catalog <file> [--lock <file>] --profile <name> --proofs <directory> --out <directory>
+          selvage verify    --catalog <file> [--lock <file>] --profile <name> [--proofs <directory>] --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
                               [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse <selvage.proofs.json> | --refresh <selvage.proofs.json>] [--lake <path>]
                               [--second-kernel]   every finished proof is also checked by nanoda, a kernel independent of Lean; accept always does

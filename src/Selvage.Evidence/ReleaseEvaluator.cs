@@ -53,6 +53,9 @@ public sealed record ReleaseExpectations
     /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-11).</summary>
     public bool SecondKernel { get; init; }
 
+    /// <summary>True: a proof counts only if the definitions behind its statement were compared with those of this version (ADR-50).</summary>
+    public bool Definitions { get; init; }
+
     /// <summary>The signatures whose contract a person has approved, if every rule needs that; without any approval it is empty. Null: it is not demanded.</summary>
     public IReadOnlySet<string>? ApprovedSignatures { get; init; }
 
@@ -282,7 +285,7 @@ public static class ReleaseEvaluator
         if (listed)
         {
             if (e.FreshProof != false || e.ProvenFor is not null || e.RawReport is not null || e.RawReportSha256 is not null
-                || bundle.RawReportText is not null || e.Verifier is not null || e.SecondKernel is not null || e.ProofTreeSha256 is not null)
+                || bundle.RawReportText is not null || e.Verifier is not null || e.SecondKernel is not null || e.Definitions is not null || e.ProofTreeSha256 is not null)
             {
                 return Error(Codes.EvidenceTampered, "A kept proof cannot claim a verifier report, a proof directory or a previous DLL.");
             }
@@ -400,6 +403,17 @@ public static class ReleaseEvaluator
         if (e.SecondKernel?.Problem(expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws) is { } refusal)
         {
             return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
+        }
+
+        // A correct proof of a statement that means something else in the library it was compiled with.
+        if (e.Definitions is null && expectations.Definitions)
+        {
+            return Error(Codes.DefinitionsDiffer, "The definitions behind the proven statement were not compared with those of this version of Selvage, and this decision requires it.");
+        }
+
+        if (e.Definitions?.Problem(expectedProof.Theorem) is { } difference)
+        {
+            return Error(Codes.DefinitionsDiffer, difference);
         }
 
         // 7. Vacuous contracts: at least one admissible business case must be confirmed on the DLL.

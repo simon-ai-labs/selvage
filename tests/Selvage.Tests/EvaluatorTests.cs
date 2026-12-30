@@ -172,6 +172,35 @@ public sealed class EvaluatorTests
         Assert.IsTrue(Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Other" } }).Released, "Another assembly does not concern the rule.");
     }
 
+    // issue 363
+    [TestMethod]
+    public void DefinitionsBehindTheStatementHaveToBeThoseOfThisVersion()
+    {
+        const string same = "con-leche: accepted 4185 declarations, 2 axioms justified by the solution x (7676 declarations accepted) (--verified)\n"
+            + "con-leche: theorem SelvageGenerated.I01.required justified by the solution\ncon-leche: theorem SelvageGenerated.I01.satisfiable justified by the solution\n";
+        static DefinitionsCheck Answer(string output, int exit = 0) => new() { Name = "con-leche", ExitCode = exit, Output = output };
+        var demanded = Expectations() with { Definitions = true };
+        Assert.IsTrue(Evaluate(Bundle(change: e => e with { Definitions = Answer(same) }), demanded).Released);
+        Assert.IsTrue(Evaluate(Bundle(change: e => e with { Definitions = Answer(same.Replace("\n", "\r\n")) }), demanded).Released);
+
+        AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
+        foreach (var (refused, says) in new[]
+        {
+            (Answer("reads Lib.limit", 1), "are not those of this version of Selvage (con-leche): reads Lib.limit"),
+            (Answer("unknown", 2), "could not be compared"),
+            (Answer("panicked", 3), "failed with code 3"),
+            (Answer(same, 134), "failed with code 134"),
+            (Answer("con-leche: accepted 0 declarations, 0 axioms justified by the solution x"), "does not name required"),
+            (Answer(same.Replace("I01.satisfiable", "I02.satisfiable")), "does not name satisfiable"),
+        })
+        {
+            // It counts also where nobody asked for it.
+            var result = Evaluate(Bundle(change: e => e with { Definitions = refused }));
+            AssertRejected(result, ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
+            StringAssert.Contains(result.Results[0].Reason, says);
+        }
+    }
+
     private const string KernelAnswer = "theorem SelvageGenerated.I01.required :\n  Selvage.Program.Contract.Obligation SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
         + "theorem SelvageGenerated.I01.satisfiable :\n  Selvage.Program.Contract.Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
         + "def SelvageGenerated.I01.proofSha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
@@ -567,6 +596,7 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(listed with { Evidence = listed.Evidence with { ProofTreeSha256 = Sha } }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
         Assert.IsTrue(Evaluate(listed, current with { ProofTreeSha256 = Sha }).Released);
         AssertRejected(Evaluate(listed, current with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, 4);
+        AssertRejected(Evaluate(listed with { Evidence = listed.Evidence with { Definitions = new() } }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
         var doc = Evaluate(listed, current);
         Assert.IsTrue(doc.Released);
         Assert.IsFalse(doc.Results[0].FreshProof);

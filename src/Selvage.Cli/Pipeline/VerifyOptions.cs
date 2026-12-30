@@ -23,7 +23,11 @@ public sealed record VerifyOptions
 
     /// <summary>Target framework with which a multi-targeting contract project is bound.</summary>
     public string? ContractsFramework { get; init; }
+    /// <summary>The Lean package with the compiled library: the one named with <c>--proofs</c>, otherwise the one of this machine.</summary>
     public required string ProofRoot { get; init; }
+
+    /// <summary>The proofs are checked against the library of this machine (<see cref="SharedLibrary"/>), and nothing was named with <c>--proofs</c>.</summary>
+    public bool Shares { get; init; }
 
     /// <summary>The library the proofs must rest on: the one this version brings. No option of the command line names another one.</summary>
     public string Library { get; init; } = ProofWorkspace.DefaultLibrary;

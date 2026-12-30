@@ -423,7 +423,7 @@ public sealed class ProofLibraryTests
         Assert.AreEqual(Codes.ToolFailure, rule.Code, rule.Reason);
         StringAssert.StartsWith(rule.Reason, $"A file in the proof directory '{Proofs}' cannot be read: ");
         StringAssert.Contains(rule.Reason, link);
-        CollectionAssert.AreEqual(new[] { $"{Codes.ToolFailure}: {rule.Reason}" }, result.Problems);
+        Assert.IsEmpty(result.Problems, "The rule says it. Without a report of Lean nothing else rests on the directory (issue 265).");
         Assert.IsFalse(result.Released);
     }
 

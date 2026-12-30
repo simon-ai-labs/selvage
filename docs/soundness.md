@@ -137,15 +137,17 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
   and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
   ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
+  `con-leche` then compares every definition behind the statement with the library that came with the tool (`SEL4033`, [ADR-50](adr/ADR-50-definitions-behind-the-statement.md)), so a release does not rest on a library that somebody replaced. An ordinary `verify` does not compare
+  the compiled files of a Lean package named with `--proofs`, and a tool from a checkout has nothing to compare with.
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
   Whoever can write there can replace the prover. The images of `eng/docker` take the same archive and compare the same digest while they are built
   (`eng/docker/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
-- **Compiled library.** Lean loads the library from `.lake` in the proof directory (`obj/selvage/proofs`, in older projects `proofs`), as Lake built it there or in `~/.selvage/library`, from where it is copied
-  after a comparison of digests that lie next to it ([ADR-17](adr/ADR-17-shared-library.md)). Whoever can
-  write there can change what the names mean without changing the hashed sources. For a release,
-  verify from a clean checkout and without a `library` directory below the home of Selvage.
+- **Compiled library.** Lean loads the library from `~/.selvage/library`. Before each run that starts Lean, every module there is compared with the list of digests that came with the packages, and a module that is changed, missing or
+  additional is never used ([ADR-49](adr/ADR-49-one-library-for-the-machine.md), `SEL4010`). Whoever can write there can still change a file between the comparison and the moment when Lean opens it. A tool without that list (from a checkout), and a Lean package named with
+  `--proofs` or `SelvageProofs`, are compared only with what this machine compiled: whoever can write there can change what the names mean without changing the hashed sources. For a release with one of these, verify from a clean checkout and without a `library` directory below the home of Selvage.
+- **An unchanged build trusts its own record.** The verifier is not started if a list with the digests of all inputs equals that of the last run which proved every rule, and the receipt names this DLL ([ADR-48](adr/ADR-48-unchanged-builds.md)). Both lie below `obj/selvage`. Whoever can write there can forge them, as with the receipt that `publish --no-build` reads.
 - **The committed digests require a trusted writer.** Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
   A matching line binds the regenerated theorem to the versions of Selvage and Lean, the proof library and the lock.
   It cannot attest that Lean ran. A counterexample still refutes the rule, but the search can miss one.

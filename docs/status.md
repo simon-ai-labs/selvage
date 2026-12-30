@@ -32,9 +32,14 @@ place in the DLL ([ADR-46](adr/ADR-46-token-labels.md)). Rules whose IL names a 
 **A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4032`. Without it nothing changes.
 
 **Lean only when a rule has to be proven ([issue 265](https://github.com/simon-ai-labs/selvage/issues/265)):** The run reads the project and generates the proof files first. If all of them are listed in `selvage.proofs.json`, neither Lean nor the proof directory is installed,
-created, compared or read, and the evidence of a kept rule names no proof directory. Otherwise the build names the rule and prepares Lean as before. `accept` installs Lean and creates the package itself. The download of Lean by `accept` was not run in a test.
+created, compared or read, and the evidence of a kept rule names no proof directory. Otherwise the build names the rule and prepares Lean as before. `accept` installs Lean and compiles the library itself. The download of Lean by `accept` was not run in a test.
 
-**The Lean package lies in `obj/selvage/proofs` ([issue 209](https://github.com/simon-ai-labs/selvage/issues/209)):** A `proofs/` with a `lakefile.toml` from an earlier version stays in use.
+**A release compares what the proven statement means ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)):** In `accept` and with `--second-kernel`, `con-leche` compares every definition behind the statement with the library of this version. A difference is `SEL4033` ([ADR-50](adr/ADR-50-definitions-behind-the-statement.md)). A tool from a checkout has nothing to compare with.
+
+**One compiled library for all projects ([issue 210](https://github.com/simon-ai-labs/selvage/issues/210)):** Proofs are checked against `~/.selvage/library` where it lies, and projects have no Lean package any more. Before each run that starts Lean its modules are compared with the list in the packages; a difference that stays after a new compilation is `SEL4010` ([ADR-49](adr/ADR-49-one-library-for-the-machine.md)).
+A `proofs/` of an earlier version is not used and not deleted. The new default place from [issue 209](https://github.com/simon-ai-labs/selvage/issues/209) was never published.
+
+**A build in which nothing changed does not start the verifier ([issue 264](https://github.com/simon-ai-labs/selvage/issues/264)):** The build compares the digests of all inputs of the last run that proved every rule ([ADR-48](adr/ADR-48-unchanged-builds.md)). `SelvageReuseProofs=false`, a second kernel and `SelvageProject` always verify. `Selvage.Sdk` starts the tool with the `dotnet` of the build, as `Selvage.Build` does.
 
 **Several rules share the processes of the search for counterexamples ([issue 185](https://github.com/simon-ai-labs/selvage/issues/185)):** Only an answer without any finding counts; everything else is observed again in a process of its own ([ADR-47](adr/ADR-47-shared-search-processes.md)). `accept` shares none. A build that keeps 40 proofs after a change took 6.2 s to 7.2 s instead of 8.8 s to 10.6 s. That a used-up time limit stops a shared process is not tested.
 

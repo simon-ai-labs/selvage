@@ -1,0 +1,170 @@
+<Project>
+  <!--
+    Decides whether the verifier has to be started (ADR-48). A run that proved every rule leaves verified.inputs next to its receipt: a list with the digest of
+    everything the run depended on. A build that makes the same list, and finds the receipt for this DLL, is not verified again. Everything else starts the verifier:
+    no list, one digest that differs, one file more or less.
+
+    The digests are taken before the verifier starts. One taken afterwards could be that of a file saved while Lean was at work, which no run has seen.
+
+    Always verified: with SelvageReuseProofs=false and with a second kernel, which both ask for new proofs; with a SelvageProject, whose inputs are not known here; and
+    where this file cannot tell which files make up the tool and its runtime, because SelvageCommand is not the path of a dotnet and that of selvage.dll.
+  -->
+  <PropertyGroup>
+    <_SelvageToolPattern>^[ ]*("[^"]+"|[^" ]+)( exec)?( --roll-forward [A-Za-z]+)? "([^"]+[/\\])selvage\.dll"[ ]*$</_SelvageToolPattern>
+  </PropertyGroup>
+
+  <Target Name="_SelvageLooksForChanges" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs;_SelvageApprovedSets;_SelvageKnowsInputs;_SelvageListsInputs;_SelvageComparesInputs">
+    <!-- From here on only a run that proves every rule brings them back. -->
+    <Delete Condition="'$(_SelvageUnchanged)' != 'true'" Files="$(_SelvageEarlierReceipt);$(_SelvageEarlierInputs)" ContinueOnError="WarnAndContinue" />
+  </Target>
+
+  <Target Name="_SelvageKnowsInputs">
+    <PropertyGroup>
+      <_SelvageEarlierReceipt>$(SelvageOutput)/$(SelvageProfile)/verified.previous.txt</_SelvageEarlierReceipt>
+      <_SelvageEarlierInputs>$(SelvageOutput)/$(SelvageProfile)/verified.inputs</_SelvageEarlierInputs>
+      <_SelvageInputsKnown Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageCommand)', '$(_SelvageToolPattern)'))">true</_SelvageInputsKnown>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_SelvageInputsKnown)' == 'true'">
+      <_SelvageToolDirectory>$([System.Text.RegularExpressions.Regex]::Replace('$(SelvageCommand)', '$(_SelvageToolPattern)', '$4'))</_SelvageToolDirectory>
+      <_SelvageHost>$([System.Text.RegularExpressions.Regex]::Replace('$(SelvageCommand)', '$(_SelvageToolPattern)', '$1').Trim('"'))</_SelvageHost>
+      <_SelvageRuntimes>$([System.IO.Path]::GetDirectoryName('$(_SelvageHost)'))/shared/Microsoft.NETCore.App</_SelvageRuntimes>
+    </PropertyGroup>
+    <PropertyGroup>
+      <!-- The digest of the compilation is only of use if no other build wrote to the same directory, and if it covers everything the compiler reads (Selvage.Compile.targets). -->
+      <_SelvageInputsKnown Condition="'$(SelvageReuseProofs)' == 'false' or '$(SelvageSecondKernel)' == 'true' or '@(SelvageProject)' != ''
+                                      or ('$(_SelvageKept)' != 'true' and '$(_SelvageWriteMarker)' != 'true') or '@(_SelvageInputElsewhere)' != '' or '@(_SelvageAmbiguousPath)' != ''
+                                      or '$(CompilerResponseFile)$(KeyContainerName)$(CscToolPath)$(CscToolExe)' != ''
+                                      or !$([System.IO.Path]::IsPathRooted('$(_SelvageHost)')) or !$([System.IO.Path]::IsPathRooted('$(_SelvageToolDirectory)')) or !Exists('$(_SelvageRuntimes)')">false</_SelvageInputsKnown>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_SelvageListsInputs" Condition="'$(_SelvageInputsKnown)' == 'true'">
+    <ItemGroup>
+      <!-- The run writes these itself, so their digests are taken again after it. -->
+      <_SelvageIndexFile Include="$(MSBuildProjectDirectory)/selvage.proofs.json" />
+      <_SelvageIndexFile Remove="@(_SelvageIndexFile)" Condition="!Exists('%(FullPath)')" />
+      <_SelvagePackageFile Condition="'$(SelvageProofs)' != ''" Include="$(SelvageProofs)/**/*" Exclude="$(SelvageProofs)/.lake/**" />
+
+      <!-- The DLL with its PDB, and every DLL beside it: the values of their enums are part of a proof, and the search loads them. -->
+      <_SelvageRunFile Include="$(_SelvageVerifiedFile);$([System.IO.Path]::ChangeExtension('$(_SelvageVerifiedFile)', '.pdb'));@(_SelvageGenerated)" />
+      <_SelvageRunFile Include="$([System.IO.Path]::GetDirectoryName('$(TargetPath)'))/*.dll" />
+      <!-- The compilation has only their times. -->
+      <_SelvageRunFile Include="@(_SelvageInputOfDotnet)" />
+      <_SelvageRunFile Include="$(SelvageLock);$([MSBuild]::GetPathOfFileAbove('selvage.config', '$(MSBuildProjectDirectory)'))" />
+      <!-- The tool, with the proof library that it brings. -->
+      <_SelvageRunFile Include="$(_SelvageToolDirectory)**/*;$(_SelvageToolDirectory)../lean/**/*" />
+      <!-- It starts on the newest runtime. Some proof files name the digests of these DLLs (assumption A20). -->
+      <_SelvageRunFile Include="$(_SelvageHost);$(_SelvageRuntimes)/*/System.Private.CoreLib.dll;$(_SelvageRuntimes)/*/System.Linq.dll;$(_SelvageRuntimes)/*/System.Runtime.Numerics.dll" />
+      <_SelvageRunFile Remove="@(_SelvageRunFile)" Condition="!Exists('%(FullPath)')" />
+
+      <!-- This run alone has them. -->
+      <_SelvageLastingArgument Include="@(_SelvageArgument)" />
+      <_SelvageLastingArgument Remove="--compilation &quot;$(_SelvageRunDirectory)/compilation.txt&quot;;--receipt &quot;$(_SelvageRunDirectory)/verified.txt&quot;;--run $(_SelvageRun)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_SelvageInputsRead>true</_SelvageInputsRead>
+    </PropertyGroup>
+    <GetFileHash Files="@(_SelvageRunFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Items" ItemName="_SelvageRunFileHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_SelvageInputsRead Condition="'$(MSBuildLastTaskResult)' != 'true'">false</_SelvageInputsRead>
+    </PropertyGroup>
+    <GetFileHash Files="@(_SelvageIndexFile);@(_SelvagePackageFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Items" ItemName="_SelvageOwnFileHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_SelvageInputsRead Condition="'$(MSBuildLastTaskResult)' != 'true'">false</_SelvageInputsRead>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SelvageInputLine Include="command $(SelvageCommand)" />
+      <_SelvageInputLine Include="optimize $(Optimize)" />
+      <_SelvageInputLine Include="@(_SelvageLastingArgument->'argument %(Identity)')" />
+      <_SelvageInputLine Include="@(_SelvageDescription->'compilation %(Identity)')" />
+      <_SelvageInputLine Include="sha256 $(_SelvageCompilationHash) of the compilation" />
+      <_SelvageInputLine Include="environment $(DOTNET_ROLL_FORWARD) $(DOTNET_ROLL_FORWARD_TO_PRERELEASE) $(DOTNET_TieredPGO)" />
+      <_SelvageInputLine Include="$([System.IO.Directory]::GetDirectories('$(_SelvageRuntimes)'))" />
+      <_SelvageInputLine Include="@(_SelvageApproved->'approved %(FileHash) %(FullPath)')" />
+      <_SelvageInputLine Include="@(_SelvageRunFileHash->'sha256 %(FileHash) %(FullPath)')" />
+      <_SelvageOwnLine Include="@(_SelvageOwnFileHash->'sha256 %(FileHash) %(FullPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_SelvageComparesInputs" Condition="'$(_SelvageInputsRead)' == 'true' and Exists('$(_SelvageEarlierInputs)') and Exists('$(_SelvageEarlierReceipt)')">
+    <PropertyGroup>
+      <_SelvageInputsNow>$(SelvageOutput)/$(SelvageProfile)/verified.$(_SelvageRun).inputs</_SelvageInputsNow>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_SelvageInputsNow)" Lines="@(_SelvageInputLine);@(_SelvageOwnLine)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
+    <GetFileHash Condition="Exists('$(_SelvageInputsNow)')" Files="$(_SelvageInputsNow)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Hash" PropertyName="_SelvageInputsNowHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(_SelvageEarlierInputs)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Hash" PropertyName="_SelvageInputsEarlierHash" />
+    </GetFileHash>
+    <Delete Files="$(_SelvageInputsNow)" ContinueOnError="WarnAndContinue" />
+    <GetFileHash Files="$(_SelvageVerifiedFile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_SelvageHash" />
+    </GetFileHash>
+    <ReadLinesFromFile File="$(_SelvageEarlierReceipt)" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Lines" ItemName="_SelvageEarlierLine" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <!-- As a delivery reads it: a line of another configuration keeps its run and fits nothing, and neither does one of a run that left rules open. -->
+      <_SelvageEarlierProven Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageEarlierLine.Identity)', '$(_SelvageRunPattern)', ''))" />
+      <_SelvageEarlierMissing Include="$(SelvageProfile) $(AssemblyName) $(_SelvageHash);@(_SelvageApproved->'approved %(FileHash)')" Exclude="@(_SelvageEarlierProven)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_SelvageUnchanged Condition="'$(_SelvageInputsNowHash)' != '' and '$(_SelvageInputsNowHash)' == '$(_SelvageInputsEarlierHash)' and '@(_SelvageEarlierMissing)' == ''">true</_SelvageUnchanged>
+    </PropertyGroup>
+    <!-- The receipt gets its name back. Without it nothing can be delivered. -->
+    <Move Condition="'$(_SelvageUnchanged)' == 'true'" SourceFiles="$(_SelvageEarlierReceipt)" DestinationFiles="$(_SelvageReceiptFile)" ContinueOnError="WarnAndContinue" />
+    <PropertyGroup Condition="'$(MSBuildLastTaskResult)' != 'true'">
+      <_SelvageUnchanged>false</_SelvageUnchanged>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_SelvageUnchanged)' == 'true' and '$(_SelvageOptimisedForm)' != 'true'">
+      <_SelvageProvenHash>$(_SelvageHash)</_SelvageProvenHash>
+    </PropertyGroup>
+    <Message Condition="'$(_SelvageUnchanged)' == 'true'" Importance="high" Text="Selvage: nothing changed since the last verification of $(MSBuildProjectName)." />
+    <Message Condition="'$(_SelvageUnchanged)' == 'true' and '$(_SelvageOptimisedForm)' != 'true'" Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: all rules proven)" />
+    <Message Condition="'$(_SelvageUnchanged)' == 'true' and '$(_SelvageOptimisedForm)' == 'true'" Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: all rules proven for the optimised form)" />
+  </Target>
+
+  <!-- After a run that proved every rule. The first run of a project with a proof package of its own (SelvageProofs) creates it, and one after an update of Selvage
+       renews it. That is taken over only if the library in it is then the one that the tool brings; otherwise the next build starts the verifier. -->
+  <Target Name="_SelvageKeepsInputs" Condition="'$(_SelvageInputsRead)' == 'true' and '$(SelvageExitCode)' == '0'">
+    <ItemGroup>
+      <_SelvageIndexAfter Include="$(MSBuildProjectDirectory)/selvage.proofs.json" />
+      <_SelvageIndexAfter Remove="@(_SelvageIndexAfter)" Condition="!Exists('%(FullPath)')" />
+      <_SelvagePackageAfter Condition="'$(SelvageProofs)' != ''" Include="$(SelvageProofs)/**/*" Exclude="$(SelvageProofs)/.lake/**" />
+      <_SelvageLibraryAfter Condition="'$(SelvageProofs)' != ''" Include="$(SelvageProofs)/Selvage.lean;$(SelvageProofs)/Selvage/**/*" />
+      <_SelvageLibraryBrought Include="$(_SelvageToolDirectory)../lean/Selvage.lean;$(_SelvageToolDirectory)../lean/Selvage/**/*" />
+      <_SelvageLibraryAfter Remove="@(_SelvageLibraryAfter)" Condition="!Exists('%(FullPath)')" />
+      <_SelvageLibraryBrought Remove="@(_SelvageLibraryBrought)" Condition="!Exists('%(FullPath)')" />
+      <_SelvageLibraryAfter Update="@(_SelvageLibraryAfter)" Relative="%(RecursiveDir)%(Filename)%(Extension)" />
+      <_SelvageLibraryBrought Update="@(_SelvageLibraryBrought)" Relative="%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageIndexAfter);@(_SelvagePackageAfter)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageOwnFileHashAfter" />
+    </GetFileHash>
+    <GetFileHash Files="@(_SelvageLibraryAfter)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageLibraryAfterHash" />
+    </GetFileHash>
+    <GetFileHash Files="@(_SelvageLibraryBrought)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageLibraryBroughtHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvageOwnLineAfter Include="@(_SelvageOwnFileHashAfter->'sha256 %(FileHash) %(FullPath)')" />
+      <_SelvagePackageLine Include="@(_SelvageOwnLine)" />
+      <_SelvagePackageLine Remove="@(_SelvageOwnLineAfter)" />
+      <_SelvagePackageLineAfter Include="@(_SelvageOwnLineAfter)" />
+      <_SelvagePackageLineAfter Remove="@(_SelvageOwnLine)" />
+      <!-- The index is written by the run. What is left are files of the package that changed. -->
+      <_SelvagePackageChanged Include="@(_SelvagePackageLine);@(_SelvagePackageLineAfter)" />
+      <_SelvagePackageChanged Remove="@(_SelvagePackageChanged)" Condition="$([System.String]::Copy('%(Filename)%(Extension)').Equals('selvage.proofs.json'))" />
+      <_SelvageLibraryOther Include="@(_SelvageLibraryAfterHash->'%(Relative) %(FileHash)')" Exclude="@(_SelvageLibraryBroughtHash->'%(Relative) %(FileHash)')" />
+      <_SelvageLibraryOther Include="@(_SelvageLibraryBroughtHash->'%(Relative) %(FileHash)')" Exclude="@(_SelvageLibraryAfterHash->'%(Relative) %(FileHash)')" />
+    </ItemGroup>
+    <WriteLinesToFile Condition="'@(_SelvagePackageChanged)' == '' or ('@(_SelvageLibraryBroughtHash)' != '' and '@(_SelvageLibraryOther)' == '')"
+                      File="$(_SelvageEarlierInputs)" Lines="@(_SelvageInputLine);@(_SelvageOwnLineAfter)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
+  </Target>
+</Project>

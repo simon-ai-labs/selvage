@@ -63,6 +63,27 @@ namespace Selvage.Frontend.Emit
         /// <summary>The proof file up to the theorem of the rule: the bytes of the method and the contract.</summary>
         public static string BeforeTheorem(string hull) => hull.Substring(0, hull.IndexOf(Required, StringComparison.Ordinal));
 
+        /// <summary>
+        /// What the proof has to show, without the proof (ADR-50): contract, bytes and statements of the proof file, and <c>sorry</c> in place of each proof. It is compiled against the library of
+        /// this version and compared with what was proven. It is no proof, and nothing takes it for one.
+        /// </summary>
+        public static string Challenge(string hull)
+        {
+            var required = hull.IndexOf(Required, StringComparison.Ordinal);
+            var sb = new StringBuilder(hull, 0, required, hull.Length);
+            foreach (var name in new[] { "theorem required ", "theorem satisfiable " })
+            {
+                var start = hull.IndexOf(name, required, StringComparison.Ordinal);
+                if (start >= 0)
+                {
+                    sb.Append(hull, start, hull.IndexOf(" :=", start, StringComparison.Ordinal) - start).Append(" := sorry\n");
+                }
+            }
+
+            var end = hull.IndexOf("\nend " + GeneratedNamespace, required, StringComparison.Ordinal) + 1;
+            return sb.Append(hull, end, hull.IndexOf('\n', end) + 1 - end).ToString();
+        }
+
         /// <summary>The proof file of a program as a question to a SAT solver: which input violates the rule?</summary>
         public static string Question(string hull)
             => hull.Replace("import Selvage.Program\n", "import Selvage.Program\nimport Selvage.Program.Oracle\n").Replace("  sel_program ", "  sel_oracle ");

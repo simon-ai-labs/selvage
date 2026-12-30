@@ -114,8 +114,14 @@ public static class InputLoader
     /// The sources of the library in the proof directory, and why no proof can rest on it. The digest comes first: a change after it, before or after
     /// the comparison, is noticed when the library is built. A tool from a checkout cannot compare the library; there only the source rule looks at its sources.
     /// </summary>
-    internal static (string Sources, List<string> Errors) ReadLibrary(VerifyOptions o, bool needsProofs)
+    /// <param name="provided">The library of this machine was just compared. Before that nothing is said about it: it may be missing, and the run compiles it.</param>
+    internal static (string Sources, List<string> Errors) ReadLibrary(VerifyOptions o, bool needsProofs, bool provided = false)
     {
+        if (o.Shares && !provided)
+        {
+            return ("", []);
+        }
+
         if (!Directory.Exists(o.ProofRoot))
         {
             return ("", !needsProofs ? [] : [File.Exists(o.ProofRoot)
@@ -185,9 +191,11 @@ public static class InputLoader
         if (toolLock is not null)
         {
             Toolchain.UseLean(toolLock.LeanToolchain);
+            // The answer decides about a message only, so nothing is compiled for it.
+            var usable = !o.Shares || (Directory.Exists(o.ProofRoot) && SharedLibrary.Difference(o.ProofRoot, o.Library) is null);
             var runner = new LeanRunner(o.Lake, o.Timeout);
-            if ((await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value == toolLock.LeanToolchain
-                && (await runner.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value)
+            if (usable && (await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value == toolLock.LeanToolchain
+                && (o.Shares || (await runner.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value))
             {
                 lean = runner;
             }

@@ -26,16 +26,16 @@ public static class ProveCommand
         }
 
         var directory = Path.GetDirectoryName(project)!;
-        var o = new VerifyOptions
+        var o = PipelineOptions.WithLibrary(new VerifyOptions
         {
             Projects = [project],
             LockPath = Path.GetFullPath(toolchainLock ?? (places.Lock.Length > 0 ? Path.Combine(directory, places.Lock) : ToolchainLockFile.Choose(a, AppContext.BaseDirectory))),
             Profile = Defaults.Profile,
-            ProofRoot = Path.GetFullPath(proofs ?? (places.Proofs.Length > 0 ? Path.Combine(directory, places.Proofs) : throw new UsageException("The option --proofs is missing, and the project does not say where its Lean package is (SelvageProofs)."))),
+            ProofRoot = PipelineOptions.ProofRoot(proofs ?? (places.Proofs.Length > 0 ? Path.Combine(directory, places.Proofs) : null)),
             OutDir = Path.GetFullPath(Path.Combine(directory, places.Output.Length > 0 ? places.Output : Path.Combine("obj", "selvage"), OutputDirectory)),
             Reuse = true,
             ProofFile = Path.Combine(directory, ProofIndex.FileName),
-        };
+        });
         return await VerifyPipeline.ProveOneAsync(seconds is { } s ? o with { Timeout = TimeSpan.FromSeconds(s) } : o, method).ConfigureAwait(false);
     }
 

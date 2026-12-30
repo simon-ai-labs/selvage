@@ -88,6 +88,14 @@ public static class DoctorCommand
             }
         }
 
+        // Compiled when the first rule is proven; until then nothing is missing.
+        var library = ProofWorkspace.DefaultLibrary;
+        if (proofRoot is null && ProofWorkspace.Brings(library) && ProofWorkspace.SharedRoot(library, null) is var shared && Directory.Exists(shared))
+        {
+            var (other, unreadable) = ProofDirectory.AskProofs(shared, root => SharedLibrary.Difference(root, library));
+            Line(other is null && unreadable is null, unreadable ?? (other is null ? $"Compiled proof library of this version in {shared}" : $"'{other}' in {shared} is not the file that belongs there; the next proof compiles the library again, or 'selvage init' does it now"));
+        }
+
         Console.Out.WriteLine(ok ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.");
         return ok ? 0 : ExitCodes.TechnicalError;
     }

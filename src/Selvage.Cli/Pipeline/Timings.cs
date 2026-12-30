@@ -5,10 +5,10 @@ public static class PhaseName
 {
     // The phases of a run, in their order.
     public const string Load = "load";
+    public const string Reuse = "reuse";
     public const string Toolchain = "toolchain";
     public const string Library = "library";
     public const string Policy = "policy";
-    public const string Reuse = "reuse";
     public const string Rules = "rules";
     public const string Search = "search";
     public const string Decide = "decide";

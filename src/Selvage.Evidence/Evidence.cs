@@ -45,6 +45,9 @@ public sealed record JobEvidence
     /// <summary>What a second kernel said about the finished proof (ADR-11). Null: it was not asked.</summary>
     public SecondKernelCheck? SecondKernel { get; init; }
 
+    /// <summary>What was said about the definitions behind the proven statement (ADR-50). Null: nobody compared them.</summary>
+    public DefinitionsCheck? Definitions { get; init; }
+
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
     public List<Hint>? Hints { get; init; }
 
@@ -222,6 +225,39 @@ public sealed record SecondKernelCheck
     private static string Digest(string theorem) => Space(theorem) + ".proofSha256";
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
+}
+
+/// <summary>
+/// The answer to the question whether what was proven means the same as the statement in the library of this version, unchanged. As with <see cref="SecondKernelCheck"/> no field says "yes".
+/// </summary>
+public sealed record DefinitionsCheck
+{
+    [JsonRequired] public string Name { get; init; } = "";
+
+    /// <summary>0: compared and the same. 1: something differs. 2: the program does not know a feature. Everything else is a failure of the program.</summary>
+    [JsonRequired] public int ExitCode { get; init; }
+
+    /// <summary>What it printed: after a success the theorems it compared, otherwise its message.</summary>
+    [JsonRequired] public string Output { get; init; } = "";
+
+    /// <summary>Why the answer does not say that this theorem means the same. Null: it says so. Two empty texts are the same as well, so the theorem has to be named.</summary>
+    public string? Problem(string theorem)
+    {
+        if (ExitCode != 0)
+        {
+            var what = ExitCode switch
+            {
+                1 => "The definitions behind the proven statement are not those of this version of Selvage",
+                2 => "The definitions behind the proven statement could not be compared, because the program does not know something in them",
+                _ => $"The comparison of the definitions behind the proven statement failed with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+            };
+            return $"{what} ({Name}): {Output}";
+        }
+
+        var lines = Output.ReplaceLineEndings("\n").Split('\n');
+        return SecondKernelCheck.Shown(theorem).Take(2).FirstOrDefault(t => !lines.Any(l => l.EndsWith($"theorem {t} justified by the solution", StringComparison.Ordinal))) is { } missing
+            ? $"The comparison of the definitions behind the proven statement ({Name}) does not name {missing[(missing.LastIndexOf('.') + 1)..]}." : null;
+    }
 }
 
 /// <summary>What stayed open. It only serves the message.</summary>

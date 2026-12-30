@@ -149,8 +149,11 @@ are read again for every release, because a file in the repository does not show
 ## Performance
 
 There is no service level. Watched are the duration of the workflow `verify` and the memory of Lean, which
-decides how many verifications fit on one machine. A target needs a measured profile: 10, 50 and 200
-rules, library already built, on the machine type of the CI. That measurement does not exist yet.
+decides how many verifications fit on one machine. `python3 eng/perf/bench.py` builds generated projects in fixed scenarios and writes the time of each build and what it did: how many processes ran in which phase, and how many
+proofs were kept, to `artifacts/perf/<commit>.json` and as a table. `--compare <old.json>` marks every counter that differs. It is started by hand and is not a gate: it never fails because of a time, and times of two machines are not comparable.
+What the counters say about an unchanged DLL, a changed body and a comment is checked by `KeptProofStartsNoProver` in every run of the end-to-end tests.
+
+PROFILE
 
 ## Responsibilities
 

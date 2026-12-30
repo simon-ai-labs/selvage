@@ -7,7 +7,7 @@
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
 # Included: .NET SDK 11, the Lean of the toolchain lock, the Selvage CLI, the SDK package
-# Selvage.Sdk and the Lean library as source.
+# Selvage.Sdk and the Lean library as source and compiled.
 # The verifier executes the DLL under verification in the probe process: build third-party
 # code in the container only without credentials.
 FROM ubuntu:24.04
@@ -46,7 +46,7 @@ RUN cd /src \
  && mkdir -p /opt/selvage/bin /opt/selvage/lean "$SELVAGE_HOME" \
  && cp -a artifacts/bin/Selvage.Cli/release /opt/selvage/cli \
  && cp eng/toolchain.lock.json /opt/selvage/ \
- && cp -a proofs/Selvage.lean proofs/Selvage /opt/selvage/lean/ \
+ && cp -a proofs/Selvage.lean proofs/lean-toolchain proofs/Selvage /opt/selvage/lean/ \
  && find /opt/selvage/lean/Selvage -mindepth 2 -name 'Conformance*' -delete \
  && install -m 755 eng/docker/build.sh /opt/selvage/bin/selvage-build \
  && printf '#!/bin/sh\nexec dotnet /opt/selvage/cli/selvage.dll "$@"\n' > /opt/selvage/bin/selvage \
@@ -62,7 +62,7 @@ RUN useradd --create-home --uid 10001 builder \
  && chmod -R a+rX /opt/selvage
 USER builder
 
-# Run everything once: the starter project is compiled and proven in five stages. If this run fails, no image is produced.
+# Run everything once: the library is compiled, and the starter project is compiled and proven in five stages. If this run fails, no image is produced.
 RUN cd /opt/selvage/starter \
  && selvage-build Starter.csproj \
  && rm -rf artifacts bin obj proofs/.lake proofs/SelvageGenerated

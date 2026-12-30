@@ -1,10 +1,7 @@
 <Project>
   <!-- Imported by NuGet after the project file. The analyzer is added by NuGet itself. -->
   <PropertyGroup>
-    <!-- The Lean package is build output. One that an earlier version made next to the sources stays in use. -->
-    <SelvageProofs Condition="'$(SelvageProofs)' == '' and Exists('$(MSBuildProjectDirectory)/proofs/lakefile.toml')">$(MSBuildProjectDirectory)/proofs</SelvageProofs>
-    <SelvageProofs Condition="'$(SelvageProofs)' == ''">$(MSBuildProjectDirectory)/obj/selvage/proofs</SelvageProofs>
-    <!-- The Lean package of an earlier version is no part of the project; a web project would otherwise publish its JSON files. -->
+    <!-- The Lean package that an earlier version made here is not used any more and is no part of the project; a web project would otherwise publish its JSON files. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);proofs/**</DefaultItemExcludes>
     <!-- The evidence neither, wherever obj is: the SDK leaves out only the obj that BaseIntermediateOutputPath names, and the evidence is in the one of the project directory. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/selvage/**;obj/selvage-*/**</DefaultItemExcludes>

@@ -19,7 +19,7 @@ public sealed class TimingTests
         StringAssert.Contains(run.Out, "Selvage: Time: ");
         StringAssert.Contains(run.Out, "Selvage:   Details: ");
         var document = Read(outDir);
-        CollectionAssert.AreEqual(new[] { "load", "toolchain", "library", "policy", "reuse", "rules", "decide" }, Phases(document), document.ToJsonString());
+        CollectionAssert.AreEqual(new[] { "load", "reuse", "toolchain", "library", "policy", "rules", "search", "decide" }, Phases(document), document.ToJsonString());
         var rule = document["rules"]!.AsArray().Single()!;
         CollectionAssert.IsSubsetOf(new[] { "extract", "probe", "probe-optimised", "lean" }, Phases(rule), rule.ToJsonString());
         Assert.AreEqual("fresh", (string?)rule["proof"]);

@@ -467,13 +467,19 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
     private async Task<JobEvidence?> SecondKernelAsync(string module, CancellationToken ct)
     {
-        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(run.Runner, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, ct)).ConfigureAwait(false);
+        // A tool from a checkout brings no library to compare with, and the result says that nothing was compared.
+        var challenge = run.Library is { } library ? new Challenge(LeanEmitter.Challenge(_plan.Hull!), library) : null;
+        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(run.Runner, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, challenge, ct)).ConfigureAwait(false);
         if (second.Value is not { } answer)
         {
             return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);
         }
 
-        _evidence = _evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
+        _evidence = _evidence with
+        {
+            SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output },
+            Definitions = answer.Definitions is { } compared ? new DefinitionsCheck { Name = compared.Name, ExitCode = compared.ExitCode, Output = compared.Output } : null,
+        };
         return null;
     }
 

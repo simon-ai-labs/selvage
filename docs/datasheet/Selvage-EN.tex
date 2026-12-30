@@ -233,7 +233,7 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 
 \begin{labsnote}[First run]
 The first build that has to prove a rule also fetches Lean, and one that keeps every proof needs none; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first build compiles the Lean library as well; measured on
-4 cores with Lean 4.37.1, this took 1 minute 42 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
+4 cores with Lean 4.37.1, this took 1 minute 42 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and all projects check their proofs against it there. Before each run that proves a rule its files are compared with the list in the package; a difference that a new compilation does not remove is \code{SEL4010}.
 \end{labsnote}
 
 % =============================================================================
@@ -273,7 +273,7 @@ proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} 
 
 Debug and Release compare each regenerated proof with \code{selvage.proofs.json} beside the project.
 A matching digest saves the call to Lean. Commit this file and never edit it. Anyone who can write it can
-invent a digest. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
+invent a digest. If no input changed since a run that proved every rule, compared by digest, the build does not start the verifier. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
 refresh the file. A second kernel requires fresh proofs. \code{selvage accept} neither reads nor writes the file.
 The search runs again after a checkout. A change of platform can change the digest of the base library and
 therefore the lines of rules that name it.
@@ -508,9 +508,10 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build, or that it compared the approved rules.\\
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
   \code{SEL4032} & A proven rule is not approved, and \code{SelvageRequireApproval=true} or \code{--require-approval} demands that.\\
+  \code{SEL4033} & In a run with the second kernel: the definitions behind the proven statement are not those of this version of Selvage, or could not be compared.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
-  \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Move custom lakefiles aside and run \code{selvage init}.\\
+  \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Only a Lean package named with \code{--proofs} or \code{SelvageProofs} can cause it. Move custom lakefiles aside and run \code{selvage init --proofs}.\\
   \code{SEL4030} & A build without \code{Optimize}: its optimised form does not compile, usually because the code needs the symbol \code{DEBUG}.\\
 \end{labstable}
 
@@ -524,13 +525,13 @@ different meaning.
   \labsheadrow\thc{Command} & \thc{Effect}\\
   \code{selvage prove}   & Proves the one method it is given, by name, signature or rule ID, for whoever writes its contract. The exit code is about this method. It is no release: it writes no result and no receipt.\\
   \code{selvage approve} & Records the required rules and their contracts in \code{selvage.required.json}. With the file in the project, every build reports \code{SEL4003} as soon as one of these rules disappears and \code{SEL4004} as soon as its contract changes. \code{verify}, \code{accept} and \code{check} find the file next to the project as well.\\
-  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
+  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, has \code{con-leche} compare the definitions behind the statement with those of this version (\code{SEL4033}), and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
   \code{selvage check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SEL4002}). Evidence from an SDK the lock does not admit is rejected (\code{SEL4009}). Nothing is verified again.\\
 \end{labstable}
 
 \begin{codeblockt}{shell}{Commands}
-selvage approve --project <Project.csproj> --proofs obj/selvage/proofs --out obj/selvage --required selvage.required.json
-selvage accept  --project <Project.csproj> --proofs obj/selvage/proofs --out obj/selvage-accept --required selvage.required.json
+selvage approve --project <Project.csproj> --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --out obj/selvage-accept --required selvage.required.json
 selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 \end{codeblockt}
 

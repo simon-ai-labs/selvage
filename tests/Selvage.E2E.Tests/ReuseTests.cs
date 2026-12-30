@@ -285,6 +285,38 @@ public sealed class ReuseTests
     /// <summary>The name of the method starts the rule ID, in capitals.</summary>
     private static string Names(IEnumerable<RuleResult> rules) => string.Join(' ', new[] { "Clamp", "Called", "Field", "Virtual", "Member" }.Where(n => rules.Any(r => r.Rule.StartsWith(n.ToUpperInvariant(), StringComparison.Ordinal))));
 
+    /// <summary>A kept proof is worth nothing if its rule starts the same processes as before.</summary>
+    // issue 193
+    [TestMethod]
+    public async Task KeptProofStartsNoProver()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        var rules = (await VerifyAsync(fixture, outDir, kept: 0)).Count;
+        async Task StartedAsync(int kept, int lean, int probe)
+        {
+            await VerifyAsync(fixture, outDir, kept);
+            var timings = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName));
+            int With(params string[] names) => timings["rules"]!.AsArray().Count(r => r!["phases"]!.AsArray().Any(p => names.Contains((string)p!["name"]!)));
+            Assert.AreEqual((lean, 0, probe), (With(PhaseName.Lean), With(PhaseName.Question, PhaseName.OpenParts, PhaseName.SecondKernel), With(PhaseName.Probe)), timings.ToJsonString());
+            if (lean == 0)
+            {
+                Assert.AreEqual(0, With(PhaseName.Hints), timings.ToJsonString());
+            }
+
+            if (probe == 0)
+            {
+                Assert.AreEqual(0, timings["rules"]!.AsArray().Concat(timings["phases"]!.AsArray().Where(p => (string)p!["name"]! != PhaseName.Load)).Sum(p => (int?)p!["processes"] ?? 0), timings.ToJsonString());
+            }
+        }
+
+        await StartedAsync(kept: rules, lean: 0, probe: 0);
+        fixture.WriteSource(Parts.Replace("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", StringComparison.Ordinal));
+        await StartedAsync(kept: rules - 1, lean: 1, probe: rules);
+        fixture.WriteSource("// A remark.\n" + Parts.Replace("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", StringComparison.Ordinal));
+        await StartedAsync(kept: rules, lean: 0, probe: rules);
+    }
+
     [TestMethod]
     [DataRow("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", "Clamp", Rerun.Program, DisplayName = "body")]
     [DataRow("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", "Called", Rerun.Program, DisplayName = "body of a called method")]

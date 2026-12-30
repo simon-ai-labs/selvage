@@ -132,11 +132,11 @@ dotnet tool install selvage
 dotnet selvage doctor
 ```
 
-`doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; that has to be the version of `Selvage.Build`: `verify`, `accept`, `check` and `approve` refuse a proof library of another version (`SEL4029`). With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
+`doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; it has to be the version of `Selvage.Build`: `check` rejects evidence made with the proof library of another version. With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
-The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 42 seconds). It is kept under `~/.selvage/library`, and every further project gets a copy in `obj/selvage/proofs` ([ADR-17](docs/adr/ADR-17-shared-library.md)).
+The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 42 seconds). It is kept under `~/.selvage/library`, and all projects check their proofs against it there, after a comparison with the list in the package ([ADR-49](docs/adr/ADR-49-one-library-for-the-machine.md)).
 
 ## Projects
 
@@ -171,7 +171,7 @@ A green build shows that code and rule agree. That nobody removed a rule or chan
 
 A terminal shows the result behind the DLL, as above. `dotnet build -tl:off` shows every line of Selvage, and so does output that goes to a file. The first build that has to prove a rule also fetches Lean; `dotnet selvage setup` does that before. If `selvage.proofs.json` is committed and nothing changed since, a fresh checkout needs no Lean at all.
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-48](docs/adr/ADR-48-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
 ## Contract language
 
@@ -293,6 +293,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Rule written as `Verify.For(...)` instead of in the method, which would not be checked | `SEL1017` at `Verify.For` |
 | A proven rule that nobody approved, if the build demands it (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4032` |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it; `verify`, `accept` and `check` find the file next to the project, as the build does |
+| Compiled proof library of a project with `SelvageProofs` (`--proofs`) in which a definition behind the statement is another one, at `accept` or with `--second-kernel` | `SEL4033` |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
 | Approved contract changed | `SEL4004` with the clauses that are missing or new, and whether the contract became weaker (with an input), stronger or stayed equivalent |
 | Verification switched off by a property, in whichever configuration | `SEL4020` |
@@ -316,15 +317,15 @@ To ask about one method while you write its contract, name it: `selvage prove Ch
 ## Release
 
 ```bash
-selvage approve --project <Project.csproj> --proofs obj/selvage/proofs --out obj/selvage --required selvage.required.json
-selvage accept  --project <Project.csproj> --proofs obj/selvage/proofs --out obj/selvage-accept --required selvage.required.json
+selvage approve --project <Project.csproj> --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --out obj/selvage-accept --required selvage.required.json
 selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 ```
 
 | Command | Effect |
 |---|---|
 | `approve` | Records the required rules in `selvage.required.json`. With the file in the project, every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one of their contracts is weakened or changed. |
-| `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
+| `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), compares the definitions behind each statement with those of this version of Selvage ([ADR-50](docs/adr/ADR-50-definitions-behind-the-statement.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
 The `schema` field of `result.json` is `selvage.result/7` and `schemaVersion` is 7. The top-level `run` identifies the decision that wrote the file. Each rule has its own `run` identifying its evidence. These can differ after `verify --rule` or `check`. Outside Release, both identifiers end with `@` and a hash of the configuration name.

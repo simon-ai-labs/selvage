@@ -156,6 +156,21 @@ public sealed class LeanEmitterTests
         }
     }
 
+    // issue 363
+    [TestMethod]
+    public void ChallengeIsTheProofFileWithoutItsProofsAndQuestions()
+    {
+        var hull = LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w");
+        var before = LeanEmitter.BeforeTheorem(hull);
+        Assert.AreEqual(before + "theorem required : contract.Obligation Extracted.body := sorry\ntheorem satisfiable : contract.Satisfiable Extracted.body := sorry\nend SelvageGenerated.R01\n", LeanEmitter.Challenge(hull));
+
+        var values = LeanEmitter.AutoHull(Sample, Section, "  omega", "private theorem c_0_0 : True := trivial\n\n");
+        Assert.AreEqual(LeanEmitter.BeforeTheorem(values) + "theorem required : contract.Obligation Extracted.body := sorry\nend SelvageGenerated.R01\n", LeanEmitter.Challenge(values));
+
+        var asks = LeanEmitter.ProgramHull(new IrRule("R01", Sample.Target, null, Ir.True, null, [new IrThrow("System.ArgumentException", Ir.True)]), Section, "def contract := 0\n", 9, "w");
+        StringAssert.Contains(LeanEmitter.Challenge(asks), "\ntheorem required : contract.Throwing asked Extracted.body := sorry\n");
+    }
+
     private static string Asked(string theorem, string statement) => $"#check ({theorem} : {statement})\n#print axioms {theorem}\n";
 
     // issue 202

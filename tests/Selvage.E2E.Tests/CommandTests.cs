@@ -489,7 +489,7 @@ public sealed class InitTests
         StringAssert.Contains(noLibrary.Error, "--library");
         StringAssert.Contains(noLibrary.Error, ProofWorkspace.DefaultLibrary);
         StringAssert.Contains(emptyLibrary.Error, "--library");
-        StringAssert.Contains(noProofs.Error, "--proofs");
+        StringAssert.Contains(noProofs.Error, "--library", "Without --proofs the library of the machine is meant, and this tool brings none.");
         StringAssert.Contains(unknownOption.Error, "--bogus");
         Assert.IsFalse(Directory.Exists(proofs));
     }

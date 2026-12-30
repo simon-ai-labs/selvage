@@ -210,7 +210,10 @@ public static class Decision
 
         // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.
         // Only a report of Lean rests on the directory. Where every proof was kept there may be none.
-        var (proofTree, unread) = bundles.Exists(b => b.Evidence.Verifier is not null || b.RawReportText is not null) ? ProofDirectory.AskProofs(o.ProofRoot, ProofDirectory.ProofTreeDigest) : ("", null);
+        // A machine that only checks need not have compiled the library: its sources are those that the tool brings.
+        var asks = bundles.Exists(b => b.Evidence.Verifier is not null || b.RawReportText is not null);
+        var (proofTree, unread) = asks && o.Shares ? (await SharedLibrary.SourcesDigestAsync(o.Library, ProofWorkspace.LeanToolchain(o.Library), ct).ConfigureAwait(false), null)
+            : asks ? ProofDirectory.AskProofs(o.ProofRoot, ProofDirectory.ProofTreeDigest) : ("", null);
         if (unread is not null)
         {
             problems.Add($"{Codes.ToolFailure}: {unread}");
@@ -227,6 +230,7 @@ public static class Decision
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
             SecondKernel = o.SecondKernel,
+            Definitions = o.SecondKernel && ProofWorkspace.Brings(o.Library),
             ApprovedSignatures = o.RequireApproval ? ApprovedContracts.Signatures(inputs.Approved) : null,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,

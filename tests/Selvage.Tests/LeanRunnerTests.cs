@@ -52,6 +52,52 @@ public sealed class LeanRunnerTests
             + "unknown module prefix the generated proof file | failed to read file 'the generated proof file', invalid header", call.Diagnostic);
     }
 
+    /// <summary>What the comparison says is handed on as it is, and one that could not be made is never left out. Each program of the toolchain is a script with an exit code of its own.</summary>
+    // issue 363
+    [TestMethod]
+    [DataRow(0, 0, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 1, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 2, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 134, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 0, false, ToolOutcome.NotFound, "The second kernel could not be run: con-leche was not found: ")]
+    [DataRow(1, 0, true, ToolOutcome.Failed, "The second kernel could not be run: lean with the statement alone exited with code 1: unknown constant in the generated proof file")]
+    public async Task ComparisonOfTheDefinitionsIsHandedOnUnchanged(int lean, int comparer, bool present, ToolOutcome outcome, string diagnostic)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Needs a script without an ending.");
+        }
+
+        using var tool = new FakeTool();
+        var module = Path.Combine(tool.Home, "hull.olean");
+        var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
+        void Script(string name, string body)
+        {
+            var file = Path.Combine(bin, name);
+            File.WriteAllText(file, "#!/bin/sh\n" + body + "\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        Script("nanoda_bin", "echo 'nanoda_bin 0.4.0'");
+        Script("leanexport", "echo \"$1\"");
+        Script("lean", $"cp \"$3\" \"{tool.Home}/seen.txt\"; echo \"unknown constant in $3\"; exit {lean}");
+        if (present)
+        {
+            Script("con-leche", $"echo \"$1 $(cat \"$2\") $(cat \"$3\")\"; echo \"accepted $3\"; echo 'con-leche: stats: 1' >&2; echo \"differs in $3\" >&2; exit {comparer}");
+        }
+
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, module, ["a"], [], new Challenge("the statement", tool.Home));
+
+        Assert.AreEqual(outcome, call.Outcome, call.Diagnostic);
+        StringAssert.StartsWith(call.Diagnostic, diagnostic);
+        Assert.AreEqual("the statement", File.ReadAllText(Path.Combine(tool.Home, "seen.txt")));
+        Assert.AreEqual(outcome == ToolOutcome.Ok ? new DefinitionsReport("con-leche", comparer, comparer == 0 ? "--compare challenge hull\naccepted the generated proof file\n" : "differs in the generated proof file") : null, call.Value?.Definitions);
+        Assert.IsEmpty(Directory.GetFiles(tool.Home, "challenge.*").Concat(Directory.GetFiles(tool.Home, "kernel.*")));
+    }
+
     // issue 181
     [TestMethod]
     public async Task SecondKernelNeedsTheDirectoryOfTheToolchain()

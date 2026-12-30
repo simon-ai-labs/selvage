@@ -347,10 +347,31 @@ public static class VerifyPipeline
     private static async Task<List<string>> PrepareAsync(RunContext run, CancellationToken ct)
     {
         var (o, times) = (run.Options, run.Times);
-        var (before, problems) = InputLoader.ReadLibrary(o, needsProofs: true);
+        // A library of the project's own costs nothing to compare, so that comes before anything is compiled.
+        var (before, problems) = o.Shares ? (null, []) : InputLoader.ReadLibrary(o, needsProofs: true, provided: true);
         if (problems.Count > 0)
         {
             return problems;
+        }
+
+        // A run with the second kernel compares what was proven with this library, also where the proofs are checked against another one (ADR-50).
+        if (o.Shares || (o.SecondKernel && ProofWorkspace.Brings(o.Library)))
+        {
+            run.Library = o.Shares ? o.ProofRoot : ProofWorkspace.SharedRoot(o.Library, o.OutDir);
+            Toolchain.UseLean(run.Inputs.Lock.LeanToolchain);
+            if (await times.InAsync(PhaseName.Library, () => ProvideAsync(run, run.Library, ct)).ConfigureAwait(false) is { } problem)
+            {
+                return [problem];
+            }
+        }
+
+        if (o.Shares)
+        {
+            (before, problems) = InputLoader.ReadLibrary(o, needsProofs: true, provided: true);
+            if (problems.Count > 0)
+            {
+                return problems;
+            }
         }
 
         var workers = Toolchain.Workers();
@@ -361,7 +382,18 @@ public static class VerifyPipeline
             return runner.ToolchainAsync(o.ProofRoot, ct);
         }).ConfigureAwait(false);
         var tool = version.Value is null ? null : new ToolIdentity { LeanToolchain = version.Value, SelvageVersion = ToolVersion };
-        if (tool is not null)
+        if (tool is not null && o.Shares)
+        {
+            // Lean loads from there and from nowhere else, or what was compared says nothing.
+            var expected = Path.Combine(o.ProofRoot, SharedLibrary.Loaded.Replace('/', Path.DirectorySeparatorChar));
+            var first = (await runner.EnvironmentAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value?.SearchPath.Split(Path.PathSeparator)[0];
+            if (first is null || !string.Equals(Path.GetFullPath(first), Path.GetFullPath(expected), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                version = new ToolCall<string>(ToolOutcome.Failed, null, $"Lake lets Lean load the proof library from '{first}' and not from '{expected}'.", null);
+                tool = null;
+            }
+        }
+        else if (tool is not null)
         {
             var library = await times.InAsync(PhaseName.Library, () => runner.BuildLibraryAsync(o.ProofRoot, ct)).ConfigureAwait(false);
             if (library.Value is not true)
@@ -382,6 +414,19 @@ public static class VerifyPipeline
 
         run.Lean = new PreparedLean(runner, version, tool, proofTree ?? "");
         return [];
+    }
+
+    /// <summary>The library of this machine is compared before every run that starts Lean, with the list of the release (<see cref="SharedLibrary"/>).</summary>
+    private static async Task<string?> ProvideAsync(RunContext run, string directory, CancellationToken ct)
+    {
+        try
+        {
+            return await ProofWorkspace.ProvideAsync(directory, run.Options.Library, run.Inputs.Lock, run.Options.Out, run.Options.Lake, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"{Codes.ToolFailure}: The compiled Lean library '{directory}' cannot be read or written: {e.Message}";
+        }
     }
 
     /// <summary>Every rule has a directory and processes of its own and shares only what is read. An exception ends the run, as it would one by one (ADR-15).</summary>

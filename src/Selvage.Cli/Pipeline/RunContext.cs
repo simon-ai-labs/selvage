@@ -14,6 +14,9 @@ internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, ToolIden
     /// <summary>Null as long as no rule needs Lean.</summary>
     public PreparedLean? Lean { get; set; }
 
+    /// <summary>The compiled library of this version, compared by this run. Null if the tool brings none, or if the run neither uses it nor compares with it.</summary>
+    public string? Library { get; set; }
+
     /// <summary>Only for a rule that is asked about, so after Lean was prepared.</summary>
     public LeanRunner Runner => Lean!.Runner;
 

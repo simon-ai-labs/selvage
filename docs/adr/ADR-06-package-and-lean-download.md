@@ -22,7 +22,7 @@ packages are put together by `pack/Contents.targets` and share their build targe
 `selvage setup` for exactly the pinned version; the toolchain of exactly this version that elan installed. If
 none is there, the archive is fetched. An empty `SELVAGE_LAKE` counts as not set. Another version is never taken, and whatever is used, the
 verification compares the version Lean reports with the lock (`SEL4009`). `selvage init` follows the same order and compares before it compiles the library, because
-all projects of the machine share the result ([ADR-17](ADR-17-shared-library.md)).
+all projects of the machine share the result ([ADR-49](ADR-49-one-library-for-the-machine.md)).
 
 **Consequences.**
 - The project keeps its own SDK, so web projects work with the package.
@@ -103,7 +103,7 @@ result nor the download of Lean was visible ([issue 204](https://github.com/simo
   later, so a target after it repeats the text, if this build verified the rules and the published DLL has the proven bytes. For a build without `Optimize` the text is `(Selvage: all rules proven for the optimised form)`, because the DLL behind the arrow is not the proven one ([ADR-41](ADR-41-every-build.md)).
 - **The names of the targets.** The download and the compilation of the library are targets of their own, `SelvageDownloadsLean` and `SelvagePreparesLeanLibrary`, which run only when there is something to do.
   `SelvageSetup` and `SelvageInit` stay as the names to hook into: a target of the project with `BeforeTargets` on one of them runs before its step, so it can still set `SelvageLeanArchive`,
-  and after them Lean and the Lean package of the project are there. They therefore call the new targets (`CallTarget`). With `DependsOnTargets` the step would come before such a target.
+  and after them Lean and its library are there. They therefore call the new targets (`CallTarget`). With `DependsOnTargets` the step would come before such a target.
 
 **Consequences.**
 - `selvage setup --check` ends with `3` and not with `4` if Lean is missing, because `4` is a lock or an SDK that is refused. With the same code the build would go on to the download after an error.

@@ -80,6 +80,7 @@ public static class Codes
     public const string SourceMismatch = "SEL4027";
     public const string SecondKernel = "SEL4028";
     public const string NotApproved = "SEL4032";
+    public const string DefinitionsDiffer = "SEL4033";
     public const string LibraryMismatch = "SEL4029";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";

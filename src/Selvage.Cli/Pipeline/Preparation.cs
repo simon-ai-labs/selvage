@@ -27,6 +27,7 @@ public static class Preparation
     /// <returns>Null if Lean and the library of this version are there, otherwise the exit code.</returns>
     public static int? Missing(VerifyOptions o, ToolchainLock toolLock)
         => !HasLean(toolLock) ? LeanMissing
+            : o.Shares ? (Directory.Exists(o.ProofRoot) ? null : LibraryMissing)
             : !File.Exists(Path.Combine(o.ProofRoot, "lakefile.toml")) || !ProofWorkspace.HasLibrary(o.ProofRoot, o.Library) ? LibraryMissing
             : null;
 
@@ -56,7 +57,13 @@ public static class Preparation
             return failed;
         }
 
+        if (o.Shares)
+        {
+            // Compared, and compiled if need be, by the run (VerifyPipeline.PrepareAsync).
+            return 0;
+        }
+
         return File.Exists(Path.Combine(o.ProofRoot, "lakefile.toml")) || File.Exists(Path.Combine(o.ProofRoot, "lakefile.lean")) || File.Exists(o.ProofRoot) ? 0
-            : await InitCommand.CreateAsync(o.ProofRoot, Path.GetFileNameWithoutExtension(project), toolLock, o.Library).ConfigureAwait(false);
+            : await InitCommand.CreateAsync(o.ProofRoot, Path.GetFileNameWithoutExtension(project), toolLock, o.Library, null).ConfigureAwait(false);
     }
 }

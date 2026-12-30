@@ -29,6 +29,8 @@ internal sealed class FakeTool : IDisposable
         if exist "%~dp0stdout.txt" type "%~dp0stdout.txt"
         if exist "%~dp0stderr.txt" type "%~dp0stderr.txt" 1>&2
         if "%1"=="build" if exist "%~dp0target.txt" for /f "usebackq delims=" %%f in ("%~dp0target.txt") do echo -- built>> "%%f"
+        if "%1"=="build" if exist "%~dp0compiles.txt" mkdir .lake\build\lib\lean
+        if "%1"=="build" if exist "%~dp0compiles.txt" copy /y Selvage.lean .lake\build\lib\lean\Selvage.olean > nul
         exit %SELVAGE_FAKE_EXIT%
         """;
 
@@ -48,6 +50,7 @@ internal sealed class FakeTool : IDisposable
         if [ -f "$dir/stderr.txt" ]; then cat "$dir/stderr.txt" >&2; fi
         if [ "$1" = build ] && [ -f "$dir/target.txt" ]; then echo "-- built" >> "$(cat "$dir/target.txt")"; fi
         if [ "$1" = build ] && [ -f "$dir/link.txt" ]; then ln -s gone "$(cat "$dir/link.txt")"; fi
+        if [ "$1" = build ] && [ -f "$dir/compiles.txt" ]; then mkdir -p .lake/build/lib/lean; cp Selvage.lean .lake/build/lib/lean/Selvage.olean; fi
         exit "${SELVAGE_FAKE_EXIT:-0}"
         """;
 
@@ -75,6 +78,13 @@ internal sealed class FakeTool : IDisposable
     public FakeTool Prints(string standardOutput)
     {
         File.WriteAllText(Path.Combine(Home, "stdout.txt"), standardOutput);
+        return this;
+    }
+
+    /// <summary>Lets <c>lake build</c> leave a module where Lake puts one.</summary>
+    public FakeTool Compiles()
+    {
+        File.WriteAllText(Path.Combine(Home, "compiles.txt"), "");
         return this;
     }
 

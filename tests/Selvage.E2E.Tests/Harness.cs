@@ -170,6 +170,7 @@ public static class E2E
     {
         var library = NewDirectory("library");
         File.Copy(Path.Combine(RepoProofs, "Selvage.lean"), Path.Combine(library, "Selvage.lean"));
+        File.Copy(Path.Combine(RepoProofs, "lean-toolchain"), Path.Combine(library, "lean-toolchain"));
         CopyTree(Path.Combine(RepoProofs, "Selvage"), Path.Combine(library, "Selvage"), _ => true);
         return library;
     }

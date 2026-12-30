@@ -54,6 +54,7 @@ public static class Reports
             Codes.ContractMismatch or Codes.StatementMismatch => "Get business approval for the change to the statement and update the catalog, or revert the contract.",
             Codes.ToolchainMismatch => "Run 'selvage doctor' and restore the pinned toolchain state.",
             Codes.SecondKernel => "Repeat the check with --second-kernel. If the kernels still disagree, do not release and report the proof file to the authors of Selvage.",
+            Codes.DefinitionsDiffer => "Look for what replaces the proof library: a changed lakefile or compiled file in the directory named with --proofs or SelvageProofs. Without that setting the library of this version is used. If nothing was changed, report it to the authors of Selvage.",
             Codes.NotApproved => "Let the person who answers for the rule read it and record it with 'selvage approve'.",
             Codes.AxiomNotAllowed => "Produce the proof without additional axioms.",
             Codes.WitnessMissing => "Add an admissible business case to the catalog or correct the precondition.",

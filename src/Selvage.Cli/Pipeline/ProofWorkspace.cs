@@ -150,6 +150,24 @@ public static partial class ProofWorkspace
         return Lakefile(plain ? $" for {name}" : "", !plain || taken ? "" : OwnLibrary(name, root), SharedName);
     }
 
+    /// <summary>What Lake writes itself for a package without dependencies.</summary>
+    internal const string Manifest = $$"""
+        {"version": "1.3.0",
+         "packagesDir": ".lake/packages",
+         "packages": [],
+         "name": "{{SharedLibrary.PackageName}}",
+         "lakeDir": ".lake",
+         "fixedToolchain": false}
+
+        """;
+
+    /// <summary>The Lean version for which the library was made. The package of Selvage says it beside the sources.</summary>
+    public static string LeanToolchain(string library) => Path.Combine(library, "lean-toolchain") is var file && File.Exists(file) ? File.ReadAllText(file).Trim() : "";
+
+    /// <summary>Where the library of this machine is or will be (<see cref="SharedLibrary.Place"/>).</summary>
+    /// <param name="output">Where it lies if the home directory of Selvage cannot be used.</param>
+    public static string SharedRoot(string library, string? output) => SharedLibrary.Place(Toolchain.Home, output, library, LeanToolchain(library));
+
     /// <summary>The lines that give every package the same name.</summary>
     private const string SharedName = $"""
         # The name is the same for every project: only then can they share the compiled library.
@@ -234,15 +252,7 @@ public static partial class ProofWorkspace
         await Write("lakefile.toml", Lakefile(name), replace: outdated).ConfigureAwait(false);
         if (outdated)
         {
-            await Write("lake-manifest.json", """
-                {"version": "1.3.0",
-                 "packagesDir": ".lake/packages",
-                 "packages": [],
-                 "name": "{package}",
-                 "lakeDir": ".lake",
-                 "fixedToolchain": false}
-
-                """.Replace("{package}", SharedLibrary.PackageName, StringComparison.Ordinal), replace: true).ConfigureAwait(false);
+            await Write("lake-manifest.json", Manifest, replace: true).ConfigureAwait(false);
         }
 
         await Write("lean-toolchain", toolLock.LeanToolchain + "\n").ConfigureAwait(false);
@@ -264,27 +274,27 @@ public static partial class ProofWorkspace
             return ExitCodes.TechnicalError;
         }
 
-        // The compiled library is shared under the version in the lock, so no other Lean may fill it. Elan may have to fetch the pinned one first.
-        var limit = TimeSpan.FromHours(2);
-        var version = await new LeanRunner(lake, limit).ToolchainAsync(proofs, limit: limit).ConfigureAwait(false);
-        if (version.Value != toolLock.LeanToolchain)
+        if (await WrongLeanAsync(proofs, toolLock, lake).ConfigureAwait(false) is { } wrong)
         {
-            Console.Error.WriteLine("Error: " + (version.Value is { } other
-                ? $"{Codes.ToolchainMismatch}: '{lake}' runs {other} in '{proofs}'; the toolchain lock pins {toolLock.LeanToolchain}. Let {EnvironmentVariables.SelvageLake} name the Lake of the pinned version, or unset it and run 'selvage setup'."
-                : $"{(version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure)}: lake build Selvage was not started. {version.Diagnostic}"));
+            Console.Error.WriteLine("Error: " + wrong);
             return ExitCodes.TechnicalError;
         }
 
-        Task<ProcessResult> Build(string directory) => ProcessRunner.RunAsync(lake, ["build", "Selvage"], directory, limit);
-        ProcessResult? failed = null;
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
         if ((await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains($"name = \"{SharedLibrary.PackageName}\"", StringComparison.Ordinal))
         {
+            var shared = SharedLibrary.Place(home, null, library, toolLock.LeanToolchain);
             try
             {
-                failed = await new SharedLibrary(home, toolLock.LeanToolchain, Build, output).ProvideAsync(proofs, library).ConfigureAwait(false);
+                if (await ProvideAsync(shared, library, toolLock, output, lake).ConfigureAwait(false) is { } unusable)
+                {
+                    Console.Error.WriteLine("Error: " + unusable);
+                    return ExitCodes.TechnicalError;
+                }
+
+                await SharedLibrary.CopyAsync(shared, proofs).ConfigureAwait(false);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 output.WriteLine($"Selvage: the compiled Lean library cannot be shared through '{home}': {e.Message} It is built in this package.");
             }
@@ -292,7 +302,7 @@ public static partial class ProofWorkspace
 
         // Lake compares the sources with what was compiled, and compiles what does not fit.
         output.WriteLine("Building the Lean library ...");
-        var build = failed ?? await Build(proofs).ConfigureAwait(false);
+        var build = await ProcessRunner.RunAsync(lake, ["build", "Selvage"], proofs, BuildLimit).ConfigureAwait(false);
         if (build.ExitCode != 0)
         {
             output.WriteLine(build.StandardOutput);
@@ -301,5 +311,32 @@ public static partial class ProofWorkspace
         }
 
         return 0;
+    }
+
+    private static readonly TimeSpan BuildLimit = TimeSpan.FromHours(2);
+
+    /// <summary>Compares the library of this machine with the one of this version, and compiles it first if it is missing or another one (<see cref="SharedLibrary"/>).</summary>
+    /// <returns>Null, or why no proof can be checked against it, with the code.</returns>
+    public static async Task<string?> ProvideAsync(string directory, string library, ToolchainLock toolLock, TextWriter output, string lake, CancellationToken ct = default)
+    {
+        string? wrong = null;
+        async Task<ProcessResult> Build(string work)
+        {
+            wrong = await WrongLeanAsync(work, toolLock, lake).ConfigureAwait(false);
+            return wrong is null ? await ProcessRunner.RunAsync(lake, ["build", "Selvage"], work, BuildLimit, null, ct).ConfigureAwait(false) : new ProcessResult(-1, "", wrong, false, TimeSpan.Zero, "lake");
+        }
+
+        var problem = await new SharedLibrary(toolLock.LeanToolchain, Build, output).ProvideAsync(directory, library, ct).ConfigureAwait(false);
+        return wrong ?? problem;
+    }
+
+    /// <summary>The compiled library is shared under the version in the lock, so no other Lean may fill it. Elan may have to fetch the pinned one first.</summary>
+    private static async Task<string?> WrongLeanAsync(string directory, ToolchainLock toolLock, string lake)
+    {
+        var version = await new LeanRunner(lake, BuildLimit).ToolchainAsync(directory, limit: BuildLimit).ConfigureAwait(false);
+        return version.Value == toolLock.LeanToolchain ? null
+            : version.Value is { } other
+                ? $"{Codes.ToolchainMismatch}: '{lake}' runs {other} in '{directory}'; the toolchain lock pins {toolLock.LeanToolchain}. Let {EnvironmentVariables.SelvageLake} name the Lake of the pinned version, or unset it and run 'selvage setup'."
+                : $"{(version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure)}: lake build Selvage was not started. {version.Diagnostic}";
     }
 }

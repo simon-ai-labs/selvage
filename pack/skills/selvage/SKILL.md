@@ -7,7 +7,7 @@ description: How to write C# in a project that uses Selvage, where rules at meth
 
 Selvage proves in the build that a compiled C# method fulfils the rule written at its start, for every input the
 rule admits. You write the rule and the code. Selvage writes the proof. Never write Lean, and never edit anything
-under `proofs/` or `obj/`.
+under `obj/` or in a Lean package that `SelvageProofs` names.
 
 **The way you work:** write the rule and the code, run `dotnet build`, read the message, correct the code, build again. A plain `dotnet build`
 or `dotnet test` is enough. If it succeeds, every rule is proven. If a rule does not hold, it fails and names the file, the line, the rule and the inputs that break it.
@@ -232,7 +232,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
-| `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs obj/selvage/proofs --name MyAssembly` with the assembly name. |
+| `SEL4029` | Proof library or Lake configuration differs | Only a project that sets `SelvageProofs`, or a command with `--proofs`, can have it. If a custom lakefile is named, ask its owner to move it out of that directory. Then run `selvage init --proofs <directory> --name MyAssembly` with the assembly name, or drop the setting. |
 | `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
 | `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
@@ -256,7 +256,7 @@ If a rule stays open after a real attempt, tell the user and leave the choice to
 Tell the user which methods are proven, what their rules say in plain words, what you assumed in `Spec.Requires`, and
 which code around them is not proven. Whether a rule says what the business means is for a person to decide.
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing changed at all, the build prints `Selvage: nothing changed since the last verification of <Project>.` and does not verify again; warnings of the earlier run do not appear again. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
 
 All diagnostics and limits: https://github.com/simon-ai-labs/selvage
 
