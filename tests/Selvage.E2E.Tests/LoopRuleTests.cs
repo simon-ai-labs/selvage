@@ -173,12 +173,105 @@ public sealed class LoopRuleTests
             Assert.AreEqual(Codes.ProofOpen, results[open].Code, open + run);
         }
 
-        StringAssert.Contains(run.Out, "and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases");
+        // issue 215
+        StringAssert.Contains(results["False"].Reason, "not shown is that i == 5 in ");
+        StringAssert.Contains(results["False"].Reason, " holds before the first pass of the loop in line ");
+        StringAssert.Contains(results["Grows"].Reason, "not shown is that i in ");
+        StringAssert.Contains(results["Grows"].Reason, " is smaller after each pass of the loop in line ");
         // issue 214
         var lines = run.Out.Split('\n').Select(l => l.TrimEnd()).ToList();
         StringAssert.EndsWith(lines.Single(l => l.Contains("Method False ", StringComparison.Ordinal)), " Both only help the proof; they do not change the rule.");
         Assert.DoesNotContain("Next step", lines.Single(l => l.Contains("Method Far ", StringComparison.Ordinal)), "The input is the next step.");
         Assert.AreEqual(ResultStatus.Proven, results["Weak"].Status, "That n - i is never negative says the rest." + run);
+    }
+
+    // issue 215
+    [TestMethod]
+    public async Task OpenConditionOfALoopIsNamedWithItsPlace()
+    {
+        static string Method(string name, string requires, string before, string invariant, string measure, string step, string ensures = "r == n", string parameters = "int n") => $$"""
+                [Verify] public static int {{name}}({{parameters}})
+                {
+                    Spec.Requires(n >= 0 && n <= 1000 && {{requires}});
+                    Spec.Ensures((int r) => {{ensures}});
+                    int i = 0, sum = 0; {{before}}
+                    while (i < n)
+                    {
+                        Spec.Invariant(() => {{invariant}});
+                        Spec.Decreases(() => {{measure}});
+                        {{step}}
+                    }
+
+                    return i + 0 * sum;
+                }
+
+            """;
+        const string Range = "i >= 0 && i <= n";
+        // The product is at most 46340 * 46340 and its quotient 46339. The automation knows no bound for the remainder of a square by 4, which is never 2.
+        const string Hard = "if (a % 7 == 3) i = checked((int)((long)a * a % 4 / 2) * int.MaxValue + (int)((long)a * a % 4 / 2)); i = 0;";
+        var source = Method("Start", "true", "", "i >= 1 && i <= n", "n - i", "i++;")
+            + Method("Kept", "n % 2 == 0", "", Range, "n + 2 - i", "i += 2;")
+            + Method("Falls", "true", "", Range, "n", "i++;")
+            + Method("Bound", "n >= 1", "", Range, "n - i - 1", "i++;")
+            + Method("Body", "n <= 100", "", Range, "n - i", "i++; sum = checked(sum + i);")
+            + Method("Before", "a >= 0 && a <= 46340", Hard, Range, "n - i", "i++;", parameters: "int n, int a")
+            + Method("Behind", "true", "", "i >= 0", "2 * n - i", "i++;")
+            + Method("Good", "true", "", Range, "n - i", "i++;")
+            + """
+                [Verify] public static int Second(int n)
+                {
+                    Spec.Requires(n >= 0 && n <= 1000);
+                    Spec.Ensures((int r) => r == n);
+                    int i = 0;
+                    while (i < n)
+                    {
+                        Spec.Invariant(() => i >= 0 && i <= n);
+                        Spec.Decreases(() => n - i);
+                        i++;
+                    }
+
+                    int j = 0;
+                    while (j < n)
+                    {
+                        Spec.Invariant(() => j >= 0 && j <= n);
+                        Spec.Decreases(() => j);
+                        j++;
+                    }
+
+                    return j;
+                }
+
+            """;
+        var (run, results, fixture, outDir) = await VerifyAsync(source);
+        var code = File.ReadAllLines(Path.Combine(fixture.Directory, "Code.cs"));
+
+        // The text, and the line in the source: that of the clause, or of the loop.
+        void Names(string name, LoopPart part, string marker, string text)
+        {
+            var result = results[name];
+            Assert.AreEqual(Codes.ProofOpen, result.Code, name + run);
+            StringAssert.Contains(result.Reason, text, name);
+            var head = Array.FindIndex(code, l => l.Contains(" " + name + "(", StringComparison.Ordinal));
+            Assert.AreEqual(Array.FindLastIndex(code, Array.FindIndex(code, head, l => l.TrimEnd() == "    }"), l => l.Contains(marker, StringComparison.Ordinal)) + 1, result.SourceLine, name);
+            var evidence = Directory.GetFiles(outDir, "evidence.json", SearchOption.AllDirectories).Select(f => EvidenceJson.Read<JobEvidence>(File.ReadAllText(f))).Single(e => e.Rule == result.Rule);
+            Assert.AreEqual(part, evidence.Open!.OpenLoops!.Single().Part, name);
+        }
+
+        Names("Start", LoopPart.Start, "Spec.Invariant", "not shown is that i >= 1 && i <= n in ");
+        Names("Kept", LoopPart.Kept, "Spec.Invariant", " keeps i >= 0 && i <= n in ");
+        Names("Falls", LoopPart.Falls, "Spec.Decreases", "is smaller after each pass of the loop in line ");
+        Names("Bound", LoopPart.Bound, "Spec.Decreases", "not shown is that n - i - 1 in ");
+        Names("Body", LoopPart.Body, "while (", "the proof knows about the variables only what Spec.Invariant says");
+        Names("Before", LoopPart.Before, "while (", "not shown is that the code before the loop in line ");
+        Names("Second", LoopPart.Falls, "Spec.Decreases", "not shown is that j in ");
+
+        Assert.AreEqual(Codes.ProofOpen, results["Behind"].Code, run.ToString());
+        StringAssert.Contains(results["Behind"].Reason, "(int r) => r == n in ");
+        StringAssert.Contains(results["Behind"].Reason, " from what Spec.Invariant says where the loop ends.");
+
+        Assert.AreEqual(ResultStatus.Proven, results["Good"].Status, run.ToString());
+        Assert.IsNull(Directory.GetFiles(outDir, "evidence.json", SearchOption.AllDirectories).Select(f => EvidenceJson.Read<JobEvidence>(File.ReadAllText(f))).Single(e => e.Rule == results["Good"].Rule).Open,
+            "Nothing is asked about a proven rule.");
     }
 
     [TestMethod]

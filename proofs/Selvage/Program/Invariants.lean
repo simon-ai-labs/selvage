@@ -135,16 +135,27 @@ def arriving (loops : List Invariant) (p : Program) (m : Method) (code : Code) (
       | _, _ => .fail
     else .fail
 
+/-- What is asked where a run ends: at the head of a loop, at a return, at an exception. The arguments are those of `arriving`, `closing` and `raising`. -/
+structure Ending where
+  arrive : Method → Code → List Kind → List SVal → Option (Nat × Term) → SFrame → SWorld → VC
+  close : List Kind → List SVal → Option Exn → Option SVal → SWorld → VC
+  raise : Option Exn → Exn → SWorld → VC
+
+/-- What a proof of the rule asks. Only this value has a theorem; `Obligations` asks for parts of it. -/
+def Ending.whole (c : Contract) (loops : List Invariant) (p : Program) : Ending := ⟨arriving loops p, closing c p, raising⟩
+
 /-- The run from the start of the method to its end or to the first head. -/
-def firstVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : VC :=
+def firstWith (ending : Ending) (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : VC :=
   match start c.params 0, p.image.method p.image.entry, assoc p.codes p.image.entry with
   | some (args, known), some m, some code => opening c asked p m c.params args known fun e w =>
       enterVC p p.image.entry args fun f =>
-        runX c.params p (fun x => e == some x) (raising e) (fun pc => loops.any (·.head == pc)) (arriving loops p m code c.params args none) false fuel f w (closing c p c.params args e)
+        runX c.params p (fun x => e == some x) (ending.raise e) (fun pc => loops.any (·.head == pc)) (ending.arrive m code c.params args none) false fuel f w (ending.close c.params args e)
   | _, _, _ => .fail
 
+def firstVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : VC := firstWith (.whole c loops p) c asked loops p fuel
+
 /-- One round of the `n`-th loop. -/
-def roundVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel n : Nat) : VC :=
+def roundWith (ending : Ending) (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel n : Nat) : VC :=
   match p.image.method p.image.entry, assoc p.codes p.image.entry, loops[n]? with
   | some m, some code, some l =>
     let kinds := c.params ++ (m.params ++ m.locals)
@@ -156,12 +167,14 @@ def roundVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program
         observeAll kinds p all none l.observe w fun env w => match annotation l env with
           | some (d, v, t) =>
             let holds := d.mkAnd (v.mkAnd (Term.mkLe (.lit 0) t))
-            .assume holds (runX kinds p (fun x => e == some x) (raising e) (fun pc => loops.any (·.head == pc)) (arriving loops p m code kinds args (some (n, t))) true fuel
+            .assume holds (runX kinds p (fun x => e == some x) (ending.raise e) (fun pc => loops.any (·.head == pc)) (ending.arrive m code kinds args (some (n, t))) true fuel
               ⟨m, code, current code 0 args (state.take m.params.length), state.drop m.params.length, [], l.head⟩
-              { w with path := learn w.path holds true } (closing c p kinds args e))
+              { w with path := learn w.path holds true } (ending.close kinds args e))
           | none => .fail
     | none => .fail
   | _, _, _ => .fail
+
+def roundVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel n : Nat) : VC := roundWith (.whole c loops p) c asked loops p fuel n
 
 def allVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : List VC :=
   firstVC c asked loops p fuel :: (List.range loops.length).map (roundVC c asked loops p fuel)
@@ -531,7 +544,8 @@ theorem firstVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p
   have hargs : args = E.args := by rw [← hEdef]
   have hworld : W = E.world := by rw [← hEdef]
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact s.world
-  unfold firstVC at h
+  unfold firstVC firstWith at h
+  simp only [Ending.whole] at h
   split at h
   case h_2 => exact h.elim
   rename_i vs known m code hstart hm hcode
@@ -566,8 +580,8 @@ theorem roundVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p
   have hargs : args ++ (g.args ++ g.locals) = E.args := by rw [← hEdef]
   have hworld : W = E.world := by rw [← hEdef]
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact s.world
-  unfold roundVC at h
-  simp only [hm, hcode, hl, hparams] at h
+  unfold roundVC roundWith at h
+  simp only [Ending.whole, hm, hcode, hl, hparams] at h
   split at h
   case h_2 => exact h.elim
   rename_i all known hstart

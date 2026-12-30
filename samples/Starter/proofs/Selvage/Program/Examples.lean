@@ -682,6 +682,45 @@ example : True := by fail_if_success (refine refused (countingRule.Obligation (c
 example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 1)) ?_; sel_outcomes 20 ((counted upTo missing).map ({ · with head := 9 })); done)
                      trivial
 
+/-! ### Which condition of a loop is open (issue 215)
+
+Every part is accepted for one loop and refused for another one. -/
+
+/-- The same loop behind `int i = checked(n - n + from)`, with a step that throws when it does not fit. -/
+def countingChecked (start step : Nat) : Image := { counting 1 with
+  methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
+    [0x13, 0x30, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11,
+     0x02, 0x16 + start, 0xD6, 0x0A, 0x2B, 0x04, 0x06, 0x16 + step, 0xD6, 0x0A, 0x06, 0x02, 0x32, 0xF8, 0x06, 0x2A]⟩] }
+def small : Contract := { countingRule with requires := bin .and countingRule.requires (bin .le (.param 0 .int32) (i32 1000)) }
+/-- The head is two bytes further on. -/
+def later : List Invariant := (counted (.const (.bool true)) (.const (.int32 1))).map ({ · with head := 10 })
+def positive : Expr := bin .ge (.param 2 .int32) (i32 1)
+/-- One less than `missing`, so that it is -1 after the last round. -/
+def tooLow : Expr := bin .sub missing (i32 1)
+example : PartHolds small [] later (countingChecked 1 1) 20 .before 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] later (countingChecked 1 1) 20 .before 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .start 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted positive missing) (counting 1) 20 .start 0) ?_; sel_part; done)
+                     trivial
+/-- A round that starts from every number may not fit. -/
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .body 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] later (countingChecked 1 2) 20 .body 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .kept 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted upTo missing) (counting 2) 20 .kept 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .bound 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted upTo tooLow) (counting 1) 20 .bound 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .falls 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted upTo (.param 0 .int32)) (counting 1) 20 .falls 0) ?_; sel_part; done)
+                     trivial
+/-- One wrong clause does not make the others fail. -/
+example : PartHolds countingRule [] (counted positive missing) (counting 1) 20 .kept 0 := by sel_part
+example : PartHolds countingRule [] (counted positive missing) (counting 1) 20 .falls 0 := by sel_part
+example : PartHolds countingRule [] (counted upTo (.param 0 .int32)) (counting 1) 20 .kept 0 := by sel_part
+
 /-! ## Strings (ADR-21) -/
 
 /-- A method on two strings with the described ones: 40 `op_Equality`, 41 the constructor, 42 the second character, and the literal `0x70000001` with the number 7, which is the

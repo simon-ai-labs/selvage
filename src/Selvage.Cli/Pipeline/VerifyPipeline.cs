@@ -1100,7 +1100,7 @@ public static class VerifyPipeline
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
-            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
+            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, inputs.Lock.AllowedAxioms, jobDirectory, ct).ConfigureAwait(false) };
         }
 
         if (module is not null && verified.Value.Report.Verified)
@@ -1180,7 +1180,7 @@ public static class VerifyPipeline
     /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition; and for
     /// each open part, decision after decision, on which path. The answers only name what is open; the rule stays unproven whatever they are.
     /// </summary>
-    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string? beside, ProofPlan plan, string jobDirectory, CancellationToken ct)
+    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string? beside, ProofPlan plan, IReadOnlyList<string> axioms, string jobDirectory, CancellationToken ct)
     {
         var loops = plan.Loops;
         var path = Path.Combine(jobDirectory, JobFile.Part);
@@ -1227,7 +1227,15 @@ public static class VerifyPipeline
 
         try
         {
-            if (!await Shown(Only(IrExpr.Bool(true))).ConfigureAwait(false))
+            // For a method with loops the parts answer whether it returns.
+            if (loops is not null && await OpenLoopsAsync(o, runner, bound, source, plan, axioms, jobDirectory, ct).ConfigureAwait(false) is { } parts)
+            {
+                if (parts.Count > 0)
+                {
+                    return new OpenParts(true, []) { Exceptions = bound.Throws.Count > 0, Loops = true, OpenLoops = parts };
+                }
+            }
+            else if (!await Shown(Only(IrExpr.Bool(true))).ConfigureAwait(false))
             {
                 // Without a return no postcondition could be shown either.
                 return new OpenParts(true, [])
@@ -1248,7 +1256,27 @@ public static class VerifyPipeline
                 }
             }
 
-            return new OpenParts(false, open);
+            return new OpenParts(false, open) { Loops = loops is not null };
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Asks the prover about the conditions of every loop, all in one file, and returns the first open one of each loop. Null if it answered none with yes: then the
+    /// time was used up or something else than a condition is in the way, and to name one would be a guess.
+    /// </summary>
+    private static async Task<List<OpenLoop>?> OpenLoopsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, ProofPlan plan, IReadOnlyList<string> axioms, string jobDirectory, CancellationToken ct)
+    {
+        var questions = LoopQuestions.Of(source.Loops.Count);
+        var path = Path.Combine(jobDirectory, JobFile.Loops);
+        try
+        {
+            await File.WriteAllTextAsync(path, LoopQuestions.Text(plan.Hull!, bound.Id, LeanEmitter.Asks(bound), plan.Fuel, questions), ct).ConfigureAwait(false);
+            var shown = await runner.ProvenAsync(o.ProofRoot, path, questions.Select(q => (LoopQuestions.Theorem(bound.Id, q), LoopQuestions.Statement(bound.Id, LeanEmitter.Asks(bound), plan.Fuel, q))).ToList(), axioms, ct).ConfigureAwait(false);
+            return shown.Contains(true) ? LoopQuestions.Open(source.Loops, questions, shown) : null;
         }
         finally
         {

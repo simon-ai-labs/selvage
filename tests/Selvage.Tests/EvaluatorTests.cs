@@ -485,6 +485,11 @@ public sealed class EvaluatorTests
         Assert.AreEqual(OpenCause.Return, Parts(new OpenParts(true, [clause])));
         Assert.AreEqual(OpenCause.Clause, Parts(new OpenParts(false, [clause]) { Loops = true }), "The loops are shown, the clause is not.");
         Assert.IsNull(Parts(new OpenParts(false, [])));
+        // issue 215: no clause of a loop can help the code before it.
+        OpenParts Of(LoopPart part) => new(true, []) { Loops = true, OpenLoops = [new OpenLoop(clause.Place, part, null)] };
+        Assert.AreEqual(OpenCause.Return, Parts(Of(LoopPart.Before)));
+        Assert.AreEqual(OpenCause.Loop, Parts(Of(LoopPart.Start)));
+        Assert.AreEqual(OpenCause.Loop, Parts(Of(LoopPart.Body)));
         Assert.IsNull(Parts(null));
         Assert.AreEqual(OpenCause.Size, Cause(Bundle(raw: Raw(failureKind: "resource-limit"))));
         Assert.AreEqual(OpenCause.Size, Cause(Bundle(raw: Raw(failureKind: "memory-limit"))));

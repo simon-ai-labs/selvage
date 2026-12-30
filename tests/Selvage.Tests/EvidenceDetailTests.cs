@@ -678,6 +678,48 @@ public sealed class ReleaseDecisionTests
         Assert.AreEqual(Throws, Open(new OpenParts(true, []) { Exceptions = true, Undescribed = [] }, 0).Reason);
     }
 
+    // issue 215
+    [TestMethod]
+    [DataRow(LoopPart.Before, false, "that the code before the loop in line 22 ends without an overflow or another exception")]
+    [DataRow(LoopPart.Start, true, "that i >= 1 in Fees.cs(24,30) holds before the first pass of the loop in line 22, and that its Spec.Decreases is not negative there")]
+    [DataRow(LoopPart.Start, false, "that the Spec.Decreases of the loop in line 22 is not negative before the first pass")]
+    [DataRow(LoopPart.Body, false, "that a pass of the loop in line 22 and the code after it end without an overflow or another exception; the proof knows about the variables only what Spec.Invariant says")]
+    [DataRow(LoopPart.Kept, true, "that a pass of the loop in line 22 keeps i >= 1 in Fees.cs(24,30)")]
+    [DataRow(LoopPart.Bound, true, "that i >= 1 in Fees.cs(24,30) is never negative after a pass of the loop in line 22")]
+    [DataRow(LoopPart.Falls, true, "that i >= 1 in Fees.cs(24,30) is smaller after each pass of the loop in line 22")]
+    public void OpenLoopNamesItsFirstOpenConditionAndTheClause(LoopPart part, bool clause, string text)
+    {
+        var open = new OpenLoop(new SourcePlace("Fees.cs", 22, 9, "while (i < n)"), part, clause ? new SourcePlace("Fees.cs", 24, 30, "i >= 1") : null);
+        RuleResult Open(OpenParts parts) => AssertRejected(Evaluate(Change(e => e with { Open = parts, Observations = null }, EvaluatorTests.Raw(failureKind: "elaboration-error"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
+
+        var one = Open(new OpenParts(true, []) { Loops = true, OpenLoops = [open] });
+        Assert.AreEqual($"Proof open: not shown is {text}.", one.Reason);
+        Assert.AreEqual("Fees.cs", one.SourceFile);
+        Assert.AreEqual(clause ? 24 : 22, one.SourceLine);
+
+        var two = Open(new OpenParts(true, []) { Loops = true, Exceptions = true, OpenLoops = [open, open with { Loop = open.Loop with { Line = 30 }, Part = LoopPart.Body, Clause = null }] });
+        StringAssert.EndsWith(two.Reason, "; that a pass of the loop in line 30 and the code after it end without an overflow or another exception that Spec.Throws does not name; the proof knows about the variables only what Spec.Invariant says.");
+        // Evidence that knows only that there are loops says what it did before.
+        Assert.AreEqual("Proof open: not shown is that the method returns for every admitted input, without an overflow or another exception, and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases.",
+            Open(new OpenParts(true, []) { Loops = true }).Reason);
+    }
+
+    // issue 215
+    [TestMethod]
+    public void ClauseThatDoesNotFollowFromALoopSaysWhatTheProofKnowsThere()
+    {
+        var clause = new OpenClause(new SourcePlace("Fees.cs", 12, 9, "(int r) => r == n"), null);
+        RuleResult Open(bool loops) => AssertRejected(Evaluate(Change(e => e with { Open = new OpenParts(false, [clause]) { Loops = loops }, Observations = null }, EvaluatorTests.Raw(failureKind: "elaboration-error"))),
+            ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
+        Assert.AreEqual("Proof open: not shown is (int r) => r == n in Fees.cs(12,9) from what Spec.Invariant says where the loop ends.", Open(true).Reason);
+        Assert.AreEqual("Proof open: not shown is (int r) => r == n in Fees.cs(12,9).", Open(false).Reason);
+    }
+
+    // issue 215
+    [TestMethod]
+    public void EvidenceOfThePreviousSchemaIsNotRead()
+        => AssertRejected(Evaluate(Change(e => e with { Schema = "selvage.evidence/7" })), ResultStatus.Error, Codes.ReportInvalid, "Unknown evidence schema");
+
     [TestMethod]
     public void OutputOfTheProverIsNotPartOfTheMessageAboutAnOpenProof()
     {

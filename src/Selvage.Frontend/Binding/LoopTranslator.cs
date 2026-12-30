@@ -98,12 +98,20 @@ namespace Selvage.Frontend.Binding
 
                 if (complete)
                 {
-                    read.Add(new IrLoop(translator.Observations, translator._locals.Select(l => l.Name).ToList(), invariant!, measure!));
+                    read.Add(new IrLoop(translator.Observations, translator._locals.Select(l => l.Name).ToList(), invariant!, measure!)
+                    {
+                        Place = loop.GetFirstToken().GetLocation(),
+                        InvariantPlaces = clauses[loop].Where(c => Name(c) != "Decreases").Select(Said).ToList(),
+                        MeasurePlace = clauses[loop].Where(c => Name(c) == "Decreases").Select(Said).Single(),
+                    });
                 }
             }
 
             return complete ? read : null;
         }
+
+        /// <summary>What stands behind <c>() =></c>.</summary>
+        private static Location Said(InvocationExpressionSyntax clause) => ((LambdaExpressionSyntax)clause.ArgumentList.Arguments[0].Expression).Body.GetLocation();
 
         /// <summary>The calls that are the first statements of the body.</summary>
         private static IEnumerable<InvocationExpressionSyntax> Leading(StatementSyntax loop)

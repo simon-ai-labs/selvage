@@ -38,6 +38,9 @@ binder are bound by the unit tests, those of the proof run with the real prover.
 **The editor corrects five contract errors (issue 213, [ADR-46](adr/ADR-46-code-fixes.md)).** `SEL1005`, `SEL1006`, `SEL1009`, `SEL1012` and `SEL1013` have a code fix where there is only one correction. None of them touches a precondition or removes a clause.
 Tried with `dotnet format analyzers` and both packages, not in an IDE.
 
+**An open loop names its condition (issue 215, [ADR-12](adr/ADR-12-exceptions-and-loops.md) point 9).** `SEL3001` says for each loop which of six conditions is the first one that is not shown, with the clause. The proof library has a new file, `Obligations.lean`, and `firstVC` and `roundVC` in `Invariants.lean`
+are a more general definition; statements, axioms and lock are unchanged. The evidence has the format `selvage.evidence/8`.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

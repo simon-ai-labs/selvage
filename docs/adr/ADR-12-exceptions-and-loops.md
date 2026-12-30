@@ -34,6 +34,9 @@ to exclude that input with `Spec.Requires`, and that it is refused, and with whi
    a bound is not accepted, because a rule claims that the method returns.
 8. **Where the loops and the variables are is looked up, not trusted.** The jumps back in the IL give the loops, the PDB of the DLL the slots of the local variables. Both are recorded in the
    evidence (`loops`), so that `selvage check` can generate the same proof file for a DLL without its PDB. A wrong place gives a proof file that Lean does not accept.
+9. **An open loop names its condition (issue 215).** The conditions of all loops go to Lean as separate theorems in one file (`Obligations.lean`), after the proof as a whole has failed: before the loop, at the start, a pass, kept, not negative, falling. The first open one of each loop
+   is named with its clause. For this `firstVC` and `roundVC` take what is asked at the end of a run as a parameter; the theorems are about the same conditions as before. An answer names what is open and decides nothing. If no part is shown, the message stays the general one, because then the
+   time is used up or something else is in the way. The evidence records it as `open.openLoops`, format `selvage.evidence/8`.
 
 ## Consequences
 

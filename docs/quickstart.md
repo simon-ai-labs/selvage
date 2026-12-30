@@ -130,7 +130,8 @@ public static long Sum(int count, int price)
 }
 ```
 
-`Spec.Invariant` and `Spec.Decreases` only help the proof: a wrong one leaves the rule open and never makes it proven. What is covered is in
+`Spec.Invariant` and `Spec.Decreases` only help the proof: a wrong one leaves the rule open and never makes it proven.
+The message then names the condition that is not shown and its clause: the invariant before the first pass, or that a pass keeps it, or that the number of `Spec.Decreases` is not negative and falls. What is covered is in
 [ADR-12](adr/ADR-12-exceptions-and-loops.md).
 
 The transition of a finite workflow needs `[Transition]` in addition to `[Verify]`; without `[Verify]` its `Spec` calls are

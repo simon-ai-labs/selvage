@@ -44,6 +44,12 @@ public sealed class LoopClauseTests
         CollectionAssert.AreEqual(new[] { IrLoop.Local + " Int32", "0 Int32" }, Reads(read));
         Assert.AreEqual(IrOp.And, read.Invariant.Op);
         Assert.AreEqual(IrType.Int64, read.Measure.Type);
+        // issue 215
+        TestSources.AssertAt(read.Place!, loop.Contains("for", StringComparison.Ordinal) ? "for" : loop.Contains("do", StringComparison.Ordinal) ? "do" : "while");
+        Assert.HasCount(2, read.InvariantPlaces);
+        TestSources.AssertAt(read.InvariantPlaces[0], "i >= 0");
+        TestSources.AssertAt(read.InvariantPlaces[1], "i <= n");
+        TestSources.AssertAt(read.MeasurePlace!, "n - i");
     }
 
     [TestMethod]

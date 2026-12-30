@@ -327,7 +327,7 @@ public static class ReleaseEvaluator
             {
                 return decoded.FailureKind switch
                 {
-                    "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e), e.Open is { } open && (open.Return || open.Clauses.Count > 0) ? Shown(!open.Return, open.Loops) : null),
+                    "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e), e.Open is { } open && (open.Return || open.Clauses.Count > 0) ? Shown(!open.Return, open.Loops && open.OpenLoops?.FirstOrDefault()?.Part != LoopPart.Before) : null),
                     "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
                     "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
                     _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
@@ -336,8 +336,8 @@ public static class ReleaseEvaluator
                 RuleResult Open(string code, string reason, OpenCause? cause) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
                 {
                     Cause = cause,
-                    SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
-                    SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
+                    SourceFile = First(e.Open) is { } place ? Path.GetFileName(place.File) : null,
+                    SourceLine = First(e.Open)?.Line,
                 };
             }
         }
@@ -474,11 +474,34 @@ public static class ReleaseEvaluator
         return returns ? OpenCause.Clause : loops ? OpenCause.Loop : OpenCause.Return;
     }
 
+    /// <summary>Where the message points, if not at the method.</summary>
+    private static SourcePlace? First(OpenParts? open)
+        => open?.OpenLoops?.FirstOrDefault() is { } loop ? loop.Clause ?? loop.Loop : open?.Clauses.FirstOrDefault()?.Place;
+
+    /// <summary>The condition of a loop that is not shown, for the message.</summary>
+    private static string Of(OpenLoop open, bool exceptions)
+    {
+        var loop = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the loop in line {open.Loop.Line}");
+        var clause = open.Clause is { } c ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{c.Text} in {c.File}({c.Line},{c.Column})") : "its clause";
+        var ends = exceptions ? "without an overflow or another exception that Spec.Throws does not name" : "without an overflow or another exception";
+        return open.Part switch
+        {
+            LoopPart.Before => $"that the code before {loop} ends {ends}",
+            LoopPart.Start when open.Clause is null => $"that the Spec.Decreases of {loop} is not negative before the first pass",
+            LoopPart.Start => $"that {clause} holds before the first pass of {loop}, and that its Spec.Decreases is not negative there",
+            LoopPart.Body => $"that a pass of {loop} and the code after it end {ends}; the proof knows about the variables only what Spec.Invariant says",
+            LoopPart.Kept => $"that a pass of {loop} keeps {clause}",
+            LoopPart.Bound => $"that {clause} is never negative after a pass of {loop}",
+            _ => $"that {clause} is smaller after each pass of {loop}",
+        };
+    }
+
     /// <summary>What is not shown, in terms of the source. The output of the prover stays in the evidence.</summary>
     private static string StillOpen(JobEvidence e)
     {
-        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? [(e.Open.Exceptions ? "that the method throws exactly the exceptions that Spec.Throws names and returns for every other admitted input" : "that the method returns for every admitted input, without an overflow or another exception") + (e.Open.Loops ? ", and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases" : "") + Along(e.Open.Path)] : Array.Empty<string>(),
-            .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}")];
+        var behind = e.Open is { Loops: true } ? " from what Spec.Invariant says where the loop ends" : "";
+        List<string> parts = e.Open is null ? [] : [.. e.Open.OpenLoops is { Count: > 0 } loops ? loops.Select(l => Of(l, e.Open.Exceptions)) : e.Open.Return ? [(e.Open.Exceptions ? "that the method throws exactly the exceptions that Spec.Throws names and returns for every other admitted input" : "that the method returns for every admitted input, without an overflow or another exception") + (e.Open.Loops ? ", and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases" : "") + Along(e.Open.Path)] : Array.Empty<string>(),
+            .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}{behind}")];
         var beyond = e.Open?.Undescribed is { Count: > 0 } calls ? $" The model does not describe {(calls.Count == 1 ? calls[0] : string.Join(", ", calls.SkipLast(1)) + " and " + calls[^1])}: an input for which the code comes to {(calls.Count == 1 ? "it" : "one of them")} leaves the rule open." : "";
         var tried = e.Observations is { InDomain: > 0 and var count, Counterexample: null }
             ? $" None of the {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} inputs tried violates the rule, which proves nothing." : "";

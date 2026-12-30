@@ -6,7 +6,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/7";
+    public const string SchemaId = "selvage.evidence/8";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -232,8 +232,38 @@ public sealed record OpenParts([property: JsonRequired] bool Return, [property: 
     /// <summary>The method has loops with clauses, so that <c>Return</c> is about them as well.</summary>
     public bool Loops { get; init; }
 
+    /// <summary>Which condition of which loop is the first one that is not shown. Without it only <c>Loops</c> is known.</summary>
+    public List<OpenLoop>? OpenLoops { get; init; }
+
     /// <summary>What the method, or one it calls, does before a throw and the model does not describe, if the rule names exceptions. Nothing can be shown for an input that comes to it; the open path need not.</summary>
     public List<string>? Undescribed { get; init; }
+}
+
+/// <summary>The first condition of a loop that is not shown.</summary>
+/// <param name="Loop">Where the loop starts.</param>
+/// <param name="Clause">The clause it is about, if it is about one.</param>
+public sealed record OpenLoop([property: JsonRequired] SourcePlace Loop, [property: JsonRequired] LoopPart Part, SourcePlace? Clause);
+
+/// <summary>What has to be shown for a loop, in the order in which a person checks it (<c>Selvage.Program.Part</c> in the proof library).</summary>
+public enum LoopPart
+{
+    /// <summary>The code before the first loop ends without an exception.</summary>
+    Before,
+
+    /// <summary>The invariant holds where the loop is reached for the first time, and the measure is not negative there.</summary>
+    Start,
+
+    /// <summary>A pass, and the code behind the loop, end without an exception.</summary>
+    Body,
+
+    /// <summary>The invariant holds after a pass.</summary>
+    Kept,
+
+    /// <summary>The measure is not negative after a pass.</summary>
+    Bound,
+
+    /// <summary>The measure is smaller after a pass.</summary>
+    Falls,
 }
 
 /// <summary>A postcondition that is not shown, with a path on which it is not, if the source text names one.</summary>
