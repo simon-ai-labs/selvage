@@ -77,6 +77,7 @@ source expression to distinguish repeated calls. A nonterminating suffix or
 an exception after the call cannot invalidate a witnessed prefix.
 
 Report SEL2003 (Refuted) for a confirmed violation. Report SEL3003 (Unknown)
-for an unresolved call obligation without a confirmed violation. Include the
+for an unresolved call obligation without a confirmed violation, but SEL3001 for
+a method without a proof attempt whose only such call is one to itself. Include the
 callee and clause at the call site. Do not convert an unavailable proof into
 a counterexample. Infrastructure errors remain technical errors.

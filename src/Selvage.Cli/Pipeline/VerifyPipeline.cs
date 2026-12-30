@@ -1073,7 +1073,8 @@ public static class VerifyPipeline
 
         if (hull is null)
         {
-            if (plan.Unsupported is null && plan.Calls.Count > 0)
+            // Where the method only calls itself, nothing but the missing proof of the method stands in the way.
+            if (plan.Unsupported is null && plan.Calls.Any(c => c.Rule.Id != rule.Id))
             {
                 return evidence with { Failure = OpenCalls(" " + uncovered) };
             }
