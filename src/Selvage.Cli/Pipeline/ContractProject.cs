@@ -548,13 +548,13 @@ public static class ContractProject
     }
 
     /// <summary>A path as the value of a property on the command line of MSBuild, which would end it at a semicolon or a comma.</summary>
-    private static string Escaped(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal);
+    internal static string Escaped(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal);
 
     /// <summary>
     /// The worker processes of MSBuild end with the build. Otherwise they wait 15 minutes for the next one, and below <c>dotnet test</c>, which sets
     /// MSBUILDENSURESTDOUTFORTASKPROCESSES, they keep the output of the build open, so that the tool waits as long.
     /// </summary>
-    private static readonly Dictionary<string, string?> WithoutWorkers = new(StringComparer.Ordinal) { ["MSBUILDDISABLENODEREUSE"] = "1" };
+    internal static readonly Dictionary<string, string?> WithoutWorkers = new(StringComparer.Ordinal) { ["MSBUILDDISABLENODEREUSE"] = "1" };
 
     /// <summary>
     /// Asks MSBuild for the compiler inputs of the project. With <paramref name="build"/> the project is

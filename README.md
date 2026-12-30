@@ -268,6 +268,8 @@ A counterexample is reported only with concrete inputs; for an open proof none i
 
 A build that fails leaves its DLL in `bin` and `obj`. `dotnet publish --no-build` and `dotnet pack --no-build` deliver a Release DLL only if it is, byte for byte, the one the last verification proved; no new proof is run. This also holds when another project is published that references the one with the rules. Not covered: `dotnet run --no-build`, another project that is built with `--no-build` and brings the DLL along or that puts it into its own package, and the other frameworks of a project that also builds `net11.0` (see [docs/soundness.md](docs/soundness.md)).
 
+To ask about one method while you write its contract, name it: `selvage prove Checks.Sign`. The answer and the exit code are about this method alone. It is no release and leaves nothing behind that one could rest on.
+
 ## Release
 
 ```bash
@@ -359,7 +361,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |
-| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / prove / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
 | `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
 | `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |

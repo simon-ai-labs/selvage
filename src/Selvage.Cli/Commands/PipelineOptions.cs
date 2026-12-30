@@ -77,7 +77,7 @@ public static class PipelineOptions
     private static string Format(string text)
         => text is Formats.Text or Formats.MsBuild ? text : throw new UsageException($"--format expects {Formats.Text} or {Formats.MsBuild}: '{text}'.");
 
-    private static int Seconds(string option, string text)
+    internal static int Seconds(string option, string text)
         => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && RunDecisions.IsTimeout(seconds)
             ? seconds
             : throw new UsageException($"--{option} expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");

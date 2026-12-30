@@ -44,7 +44,8 @@ public sealed class AssemblyImage : IDisposable
     /// <summary>The types of the assembly by name, in the order of the metadata.</summary>
     internal ILookup<string, TypeDefinitionHandle> Types => _types.Value;
 
-    internal static string NameOf(MetadataReader md, TypeDefinitionHandle handle)
+    /// <summary>The name with its namespace and the types around it, as <c>N.T/C</c>.</summary>
+    public static string NameOf(MetadataReader md, TypeDefinitionHandle handle)
     {
         var type = md.GetTypeDefinition(handle);
         var name = md.GetString(type.Name);

@@ -246,6 +246,8 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL5001`, `SEL5002` | Information about a proven method: a branch no admitted input takes, checked arithmetic that never overflows | Remove the dead branch or widen `Spec.Requires` if that was not intended. Nothing has to be done. If a line says that hints were left out, that is no failure; `-p:SelvageHintSeconds=<seconds>` gives the search more than its 20 seconds |
 | other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |
 
+While you work on one contract and the command-line tool is installed (`dotnet selvage --version`), `dotnet selvage prove <method>` checks that method alone. It is no release: finish with a build of the whole project.
+
 If a rule stays open after a real attempt, tell the user and leave the choice to them. Do not hide it.
 
 ## When you are done

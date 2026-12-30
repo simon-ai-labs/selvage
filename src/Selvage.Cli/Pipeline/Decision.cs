@@ -154,7 +154,7 @@ public static class Decision
     }
 
     /// <summary>Reads the evidence in the output directory and judges it against the current inputs. Writes nothing.</summary>
-    private static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
+    internal static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
     {
         var (bundles, unreadable) = await EvidenceStore.ReadAsync(o.OutDir, EvidenceStore.ProfileDirectory(o), ct).ConfigureAwait(false);
         List<string> problems = [.. inputs.ForeignAssemblies, .. unreadable];

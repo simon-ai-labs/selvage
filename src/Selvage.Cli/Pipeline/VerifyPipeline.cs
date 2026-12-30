@@ -257,6 +257,44 @@ public static class VerifyPipeline
         return exit;
     }
 
+    /// <summary>
+    /// Proves one rule for whoever writes its contract, with the steps of <see cref="RunAsync"/> up to the decision. Nothing is decided about the project, and only the directory of the rule is written.
+    /// </summary>
+    /// <param name="method">The method as the user names it (<see cref="ProveCommand.Choose"/>).</param>
+    internal static async Task<int> ProveOneAsync(VerifyOptions o, string method, CancellationToken ct = default)
+    {
+        using var alone = await EvidenceStore.EnterAsync(o, ct).ConfigureAwait(false);
+        var times = new Timings();
+        var (inputs, errors) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, ct).ConfigureAwait(false);
+        if (inputs is null)
+        {
+            BuildMessages.WriteLoadErrors(o, errors);
+            return ExitCodes.TechnicalError;
+        }
+
+        var chosen = ProveCommand.Choose(method, CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule));
+        if (chosen.Count != 1)
+        {
+            throw new UsageException(ProveCommand.Refusal(method, chosen, chosen.Count == 0 && o.Assemblies.Values.Any(path => ProveCommand.HasMethod(method, path))));
+        }
+
+        o = o with { OnlyRules = [chosen[0].Id] };
+        var directory = EvidenceStore.ProfileDirectory(o);
+        EvidenceStore.DeleteStale(directory, CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id));
+        using var run = await PrepareAsync(o, inputs, times, ct).ConfigureAwait(false);
+        await ProveAsync(run, directory, ct).ConfigureAwait(false);
+        var (result, _, _) = await Decision.EvaluateAsync(o, run.Inputs, ct).ConfigureAwait(false);
+        var answer = result.Results.Single(r => r.Rule == chosen[0].Id);
+        BuildMessages.WriteLoadErrors(o, result.Problems);
+        foreach (var note in run.Adapted.Values)
+        {
+            o.Out.WriteLine("Note: " + note);
+        }
+
+        o.Out.Write(Reports.One(answer));
+        return result.Problems.Count > 0 ? ExitCodes.TechnicalError : ExitCodes.From([answer.Status]);
+    }
+
     /// <summary>Asks Lean for its version and builds the reviewed library once for all rules; without it no proof file can be checked.</summary>
     private static async Task<RunContext> PrepareAsync(VerifyOptions o, Inputs inputs, Timings times, CancellationToken ct)
     {

@@ -283,6 +283,12 @@ Selvage: 3 proofs were run: 2 because only metadata tokens moved, 1 because the 
 
 `timings.json` in the output directory names the reason for each rule (`why`), and `selvage verify --reuse` behind its title.
 
+### One method
+
+`dotnet selvage prove Sign` proves the method `Sign` of the project in the current directory (`--project` names another one) and says nothing about the others. If several methods have the name, put the type before it (`Checks.Sign`), or take the signature or the ID that the
+message lists. The exit code is 0 for a proven method, 2 for a refuted one, 3 for an open or unsupported one and 4 if it could not be checked. The project is built in Release for it. The command uses the Lean package that a build created, writes to `obj/selvage/prove`, and is **no release**: it writes no
+result and no receipt, and a DLL is delivered only after a Release build.
+
 ## 5. Release
 
 In the project directory, after the first build (it creates `proofs`), with the tool from section 1:

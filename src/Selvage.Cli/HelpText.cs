@@ -17,6 +17,9 @@ public static class HelpText
           selvage inspect   <assembly.dll> [--method <signature>]
           selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>]
           selvage emit-lean --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] --rule <ID>
+          selvage prove     <method> [--project <project.csproj>] [--proofs <directory>] [--lock <file>] [--timeout <seconds>]
+                              Proves one method with [Verify] while you write it: by name (Sign, Checks.Sign), signature or rule ID. Without --project the project file here.
+                              This is no release and decides nothing about the project; a Release build does.
           selvage verify    --project <project.csproj>... [--lock <file>] --proofs <directory> --out <directory>
                               [--profile <name>] [--format text|msbuild]
                               [--required <file>]   the approved rules; otherwise selvage.required.json next to each project, if it is there
