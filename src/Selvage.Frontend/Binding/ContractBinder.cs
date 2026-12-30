@@ -499,7 +499,7 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>A type whose entries a rule could be meant to compare; for those the message names what is possible.</summary>
         private static bool IsSequence(ITypeSymbol type)
-            => type.SpecialType != SpecialType.System_String && type.AllInterfaces.Add(type as INamedTypeSymbol ?? type.BaseType!).Any(t => t.SpecialType == SpecialType.System_Collections_IEnumerable || t.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+            => type.SpecialType != SpecialType.System_String && type.AllInterfaces.Concat(new[] { type as INamedTypeSymbol ?? type.BaseType }).OfType<INamedTypeSymbol>().Any(t => t.SpecialType == SpecialType.System_Collections_IEnumerable || t.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
 
         /// <summary>True for the assembly that declares <c>object</c> and those signed with the same key: they come with the runtime, not with the DLL.</summary>
         internal static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)

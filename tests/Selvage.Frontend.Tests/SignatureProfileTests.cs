@@ -77,6 +77,18 @@ public sealed class SignatureProfileTests
         }
     }
 
+    /// <summary>A pointer has no base type, which ended the binder with an exception (issue 409).</summary>
+    [TestMethod]
+    [DataRow("public unsafe class C { @public static int M(int* a) { #return 1; } }", "parameter type int*")]
+    [DataRow("public unsafe class C { @public static int M(int a, delegate*<void> b) { #return 1; } }", "parameter type delegate*")]
+    [DataRow("public unsafe class C { @public static int M(void** a) { #return 1; } }", "parameter type void**")]
+    public void APointerIsOutsideAndNoCrash(string source, string part)
+    {
+        StringAssert.Contains(Reason(source), part);
+        Assert.Contains(d => d.Id == "SEL1009" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains(part, StringComparison.Ordinal),
+            ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", "Spec.Ensures((int r) => r == 1); ")), default, floatingPoint: true).Diagnostics);
+    }
+
     private static IEnumerable<Diagnostic> Bind(string source)
     {
         var (_, method) = Marked(source);

@@ -46,6 +46,8 @@ public sealed class SelfVerificationTests
         ["SourcePath.Or/2"] = MakesAnArray,
         ["ObjectTranslator.Not/1"] = MakesAnArray,
         ["ObjectTranslator.Either/3"] = MakesAnArray,
+        ["MethodBriefing.Summary/1"] = "chooses a sentence, so a rule would repeat the body",
+        ["MethodBriefing.Next/1"] = "chooses a sentence, so a rule would repeat the body",
         ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
         ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
         ["IrValue.Of/1"] = OfAStruct,

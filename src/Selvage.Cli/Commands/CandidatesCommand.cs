@@ -14,17 +14,22 @@ public static class CandidatesCommand
         var query = Query(a);
         a.RejectUnused();
 
-        var (methods, problem) = await ReadAsync(project, configuration, framework).ConfigureAwait(false);
+        var (_, methods, problem) = await ReadAsync(project, configuration, framework).ConfigureAwait(false);
         return problem is not null ? AnswerWriter.Fail(json, CandidatesAnswer.ToolName, AnswerScope.Project, Codes.CatalogInvalid, problem)
             : AnswerWriter.Write(json, query.Answer(methods), Text);
     }
 
     /// <summary>The methods of a project, or why they are not known. A contract with an error does not matter here: it belongs to a method that has a rule.</summary>
-    internal static async Task<(IReadOnlyList<MethodForecast> Methods, string? Problem)> ReadAsync(string project, string configuration, string? framework)
+    internal static async Task<(Compilation? Compilation, IReadOnlyList<MethodForecast> Methods, string? Problem)> ReadAsync(string project, string configuration, string? framework)
     {
         var bound = await ContractProject.BindAsync(project, configuration, framework).ConfigureAwait(false);
-        return bound.Compilation is { } compilation ? ProjectForecast.Of(compilation, bound.Beside, Path.GetDirectoryName(project)!)
-            : ([], string.Join('\n', bound.Errors));
+        if (bound.Compilation is not { } compilation)
+        {
+            return (null, [], string.Join('\n', bound.Errors));
+        }
+
+        var (methods, problem) = ProjectForecast.Of(compilation, bound.Beside, Path.GetDirectoryName(project)!);
+        return (compilation, methods, problem);
     }
 
     private static CandidatesQuery Query(Arguments a)

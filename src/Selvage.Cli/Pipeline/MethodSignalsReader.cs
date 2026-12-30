@@ -11,14 +11,8 @@ internal static class MethodSignalsReader
     {
         int branches = 0, constants = 0, isChecked = 0, isUnchecked = 0, throws = 0;
         var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        var open = new Stack<IOperation>([method]);
-        while (open.TryPop(out var operation))
+        foreach (var operation in Within(method, clauses))
         {
-            if (clauses.Contains(operation.Syntax))
-            {
-                continue;
-            }
-
             branches += Branches(operation);
             constants += ComparesWithConstant(operation) ? 1 : 0;
             throws += operation is IThrowOperation ? 1 : 0;
@@ -31,14 +25,28 @@ internal static class MethodSignalsReader
             {
                 written.Add(target);
             }
+        }
 
-            foreach (var child in operation.ChildOperations)
+        return new MethodSignals { Branches = branches, ComparisonsWithConstants = constants, CheckedArithmetic = isChecked, UncheckedArithmetic = isUnchecked, Throws = throws, FieldsWritten = written.Count };
+    }
+
+    /// <summary>Everything the method does, without its rule, in the order of the source text.</summary>
+    public static IEnumerable<IOperation> Within(IOperation method, HashSet<SyntaxNode> clauses)
+    {
+        var open = new Stack<IOperation>([method]);
+        while (open.TryPop(out var operation))
+        {
+            if (clauses.Contains(operation.Syntax))
+            {
+                continue;
+            }
+
+            yield return operation;
+            foreach (var child in operation.ChildOperations.Reverse())
             {
                 open.Push(child);
             }
         }
-
-        return new MethodSignals { Branches = branches, ComparisonsWithConstants = constants, CheckedArithmetic = isChecked, UncheckedArithmetic = isUnchecked, Throws = throws, FieldsWritten = written.Count };
     }
 
     /// <summary>Whether the body does nothing but return a field or put a value it was given into one.</summary>
@@ -96,7 +104,7 @@ internal static class MethodSignalsReader
     private static bool IsNumber(ITypeSymbol? type) => type?.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double;
 
     /// <summary>The field or the property of an object that the operation writes.</summary>
-    private static ISymbol? Target(IOperation operation) => (operation switch
+    public static ISymbol? Target(IOperation operation) => (operation switch
     {
         IAssignmentOperation assignment => assignment.Target,
         IIncrementOrDecrementOperation step => step.Target,

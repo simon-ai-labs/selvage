@@ -10,6 +10,7 @@ public sealed class ProjectForecastTests
     internal static CSharpCompilation Project(string source, string path = "/work/Shop/Code.cs", OptimizationLevel optimization = OptimizationLevel.Release)
         => CSharpCompilation.Create("Shop", [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), path, System.Text.Encoding.UTF8)],
             [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(typeof(Spec).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
                 MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "netstandard.dll"))],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization, allowUnsafe: true));
 

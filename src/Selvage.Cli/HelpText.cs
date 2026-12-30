@@ -40,6 +40,8 @@ public static class HelpText
           selvage candidates --project <project.csproj> [--path <file or directory>] [--type <Namespace.Type>] [--verdict <name>] [--limit <n>] [--cursor <text>]
                               [--configuration <name>] [--framework <tfm>] [--format text|json]
                               Lists the methods that Selvage can read, and for the others what prevents it. It builds the project but proves nothing.
+          selvage method    <name> --project <project.csproj> [--configuration <name>] [--framework <tfm>] [--format text|json]
+                              Says what a rule at this method may name, which clauses it needs and what to ask before they are filled.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
 
         --lock names the toolchain lock; without it the one that came with this tool applies.

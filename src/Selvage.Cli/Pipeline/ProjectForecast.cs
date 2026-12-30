@@ -24,7 +24,13 @@ public enum CandidateVerdict
 public sealed class CamelCaseEnumConverter<T>() : JsonStringEnumConverter<T>(JsonNamingPolicy.CamelCase) where T : struct, Enum;
 
 /// <summary>A place in the source text; the lines and columns count from 1.</summary>
-public sealed record ForecastPlace(string File, int Line, int Column);
+public sealed record ForecastPlace(string File, int Line, int Column)
+{
+    internal static ForecastPlace Of(FileLinePositionSpan span, string directory) => new(Relative(directory, span.Path), span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1);
+
+    /// <summary>The file below the directory of the project with slashes. An answer names no directory of the user outside of it.</summary>
+    internal static string Relative(string directory, string path) => Path.GetRelativePath(directory, path).Replace('\\', '/');
+}
 
 /// <summary>What the source text of a method shows. They are facts and no score.</summary>
 public sealed record MethodSignals
@@ -231,10 +237,9 @@ public static class ProjectForecast
             return string.Join('/', names) + "::" + md.GetString(method.Name);
         }
 
-        private ForecastPlace At(FileLinePositionSpan span) => new(File(span.Path), span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1);
+        private ForecastPlace At(FileLinePositionSpan span) => ForecastPlace.Of(span, directory);
 
-        /// <summary>The file below the directory of the project with slashes. An answer names no directory of the user outside of it.</summary>
-        private string File(string path) => Path.GetRelativePath(directory, path).Replace('\\', '/');
+        private string File(string path) => ForecastPlace.Relative(directory, path);
 
         private static string Name(IMethodSymbol method)
             => (method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet ? method.AssociatedSymbol!.ToDisplayString() + (method.MethodKind == MethodKind.PropertyGet ? ".get" : ".set") : method.ToDisplayString());

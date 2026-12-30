@@ -22,6 +22,7 @@ public static class Constants
         public const string Inspect = "inspect";
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
+        public const string Method = "method";
         public const string Setup = "setup";
         public const string Verify = "verify";
         public const string Help = "help";
