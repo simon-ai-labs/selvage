@@ -33,4 +33,57 @@ public static class EvidenceStore
             }
         }
     }
+
+    /// <summary>Clears away evidence of rules that no longer exist in the source code (renamed, removed).</summary>
+    public static void DeleteStale(string directory, IEnumerable<string> rules)
+    {
+        var current = rules.ToHashSet(StringComparer.Ordinal);
+        foreach (var stale in JobFile.Directories(directory).Where(d => !current.Contains(Path.GetFileName(d))))
+        {
+            JobFile.Delete(stale);
+        }
+    }
+
+    internal static async Task WriteAsync(string jobDirectory, JobEvidence evidence, CancellationToken ct)
+    {
+        await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(evidence), ct).ConfigureAwait(false);
+        if (evidence.Subject is not null)
+        {
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Subject), EvidenceJson.Write(evidence.Subject), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>All evidence in the profile directory, and what is wrong with the rest.</summary>
+    /// <param name="outDir">The directory the places in the result are relative to.</param>
+    public static async Task<(List<EvidenceBundle> Bundles, List<string> Problems)> ReadAsync(string outDir, string directory, CancellationToken ct = default)
+    {
+        var bundles = new List<EvidenceBundle>();
+        var problems = new List<string>();
+        foreach (var jobDirectory in Directory.Exists(directory) ? Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
+        {
+            var file = Path.Combine(jobDirectory, JobFile.Evidence);
+            if (!File.Exists(file))
+            {
+                continue;
+            }
+
+            try
+            {
+                var evidence = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false));
+                string? raw = null;
+                if (evidence.RawReport is { } name && name == Path.GetFileName(name) && File.Exists(Path.Combine(jobDirectory, name)))
+                {
+                    raw = await File.ReadAllTextAsync(Path.Combine(jobDirectory, name), ct).ConfigureAwait(false);
+                }
+
+                bundles.Add(new EvidenceBundle(evidence, raw, Path.GetRelativePath(outDir, jobDirectory).Replace('\\', '/')));
+            }
+            catch (JsonException e)
+            {
+                problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/{JobFile.Evidence} is invalid: {e.Message}");
+            }
+        }
+
+        return (bundles, problems);
+    }
 }

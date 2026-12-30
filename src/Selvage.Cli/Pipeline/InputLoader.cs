@@ -11,6 +11,51 @@ public static class InputLoader
         var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
         var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, Hashing.Sha256File);
         var access = new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations);
+        var (catalog, code) = await ReadRulesAsync(o, access, errors, ct).ConfigureAwait(false);
+        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || Hashing.Sha256File(b.Key) != b.Value))
+        {
+            errors.Add($"{Codes.SubjectMismatch}: The supplied DLL '{path}' (SHA-256 {digest[..12]}) was changed while the project was read. Build first, then supply the DLL.");
+        }
+
+        var approvals = needsProofs ? ApprovedContracts.Files(o.RequiredPath, o.ContractsProject is null ? o.Projects : [o.ContractsProject]) : [];
+        errors.AddRange(approvals.Where(f => !File.Exists(f)).Select(f => $"{Codes.CatalogInvalid}: The required set '{f}' was not found."));
+
+        var (librarySources, libraryErrors) = ReadLibrary(o, needsProofs);
+        errors.AddRange(libraryErrors);
+
+        if (needsProofs && !Directory.Exists(o.ProofRoot))
+        {
+            errors.Add(File.Exists(o.ProofRoot)
+                ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
+                : $"{Codes.ToolFailure}: The proof directory '{o.ProofRoot}' was not found. Create it with 'selvage init --proofs \"{o.ProofRoot}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project.");
+        }
+
+        var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
+        var toolLock = read.Lock;
+        List<string> lockErrors = (toolLock is null ? read.Message : LockProblem(toolLock)) is { } unusable ? [unusable]
+            : mayBuild && needsProofs ? [.. RefusedSdks(o, toolLock!, catalog, code)] : [];
+        var toCompareWith = libraryErrors.Count + lockErrors.Count == 0 ? toolLock : null;
+        var (approved, approvedSha256) = await ReadApprovedAsync(o, approvals, (catalog, code), toCompareWith, errors, ct).ConfigureAwait(false);
+        errors.AddRange(lockErrors.Select(p => $"{Codes.ToolchainMismatch}: {p}"));
+
+        var contracts = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
+        if (code is not null)
+        {
+            contracts = code.Contracts;
+        }
+        else if (catalog is not null && CatalogLoader.RequiredSet(catalog, o.Profile).Any(r => r.Rule.Statement.Kind == "contract"))
+        {
+            errors.Add($"{Codes.CatalogInvalid}: The catalog contains contract rules, and a proof is generated from their source code; --contracts <project> is required.");
+        }
+
+        return errors.Count == 0 && catalog is not null && toolLock is not null
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), OptimisedForms = code?.OptimisedForms ?? new HashSet<string>(), LockDigest = read.Digest, LibrarySources = librarySources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
+            : (null, errors);
+    }
+
+    /// <summary>The required rules, from the source code or from a catalog.</summary>
+    private static async Task<(Catalog? Catalog, CodeCatalogResult? Code)> ReadRulesAsync(VerifyOptions o, ProjectAccess access, List<string> errors, CancellationToken ct)
+    {
         Catalog? catalog = null;
         CodeCatalogResult? code = null;
         if (o.Projects.Count > 0)
@@ -50,50 +95,38 @@ public static class InputLoader
             }
         }
 
-        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || Hashing.Sha256File(b.Key) != b.Value))
+        return (catalog, code);
+    }
+
+    /// <summary>
+    /// The sources of the library in the proof directory, and why no proof can rest on it. The digest comes first: a change after it, before or after
+    /// the comparison, is noticed when the library is built. A tool from a checkout cannot compare the library; there only the source rule looks at its sources.
+    /// </summary>
+    private static (string Sources, List<string> Errors) ReadLibrary(VerifyOptions o, bool needsProofs)
+    {
+        if (!Directory.Exists(o.ProofRoot))
         {
-            errors.Add($"{Codes.SubjectMismatch}: The supplied DLL '{path}' (SHA-256 {digest[..12]}) was changed while the project was read. Build first, then supply the DLL.");
+            return ("", []);
         }
 
-        var approvals = needsProofs ? ApprovedContracts.Files(o.RequiredPath, o.ContractsProject is null ? o.Projects : [o.ContractsProject]) : [];
-        errors.AddRange(approvals.Where(f => !File.Exists(f)).Select(f => $"{Codes.CatalogInvalid}: The required set '{f}' was not found."));
-
-        // The digest comes first: a change after it, before or after the comparison, is noticed when the library is built.
-        // A tool from a checkout cannot compare the library; there only the source rule looks at its sources.
-        var there = Directory.Exists(o.ProofRoot);
-        var (about, unreadable) = !there ? (("", null, []), null) : ProofDirectory.AskProofs<(string Sources, string? Foreign, IReadOnlyList<PolicyViolation> Forbidden)>(o.ProofRoot, root => (
+        var (about, unreadable) = ProofDirectory.AskProofs<(string Sources, string? Foreign, IReadOnlyList<PolicyViolation> Forbidden)>(o.ProofRoot, root => (
             needsProofs ? ProofDirectory.LibrarySources(root) : "",
             ProofWorkspace.LibraryProblem(root, o.Library, VerifyPipeline.ToolVersion, mayLack: !needsProofs),
             ProofPolicy.Check(root)));
-        var libraryErrors = new List<string>();
-        if (unreadable is not null)
-        {
-            libraryErrors.Add($"{Codes.ToolFailure}: {unreadable}");
-        }
-        else
-        {
-            libraryErrors.AddRange(about.Foreign is null ? [] : [$"{Codes.LibraryMismatch}: {about.Foreign}"]);
-            libraryErrors.AddRange(about.Forbidden.Select(v => $"{Codes.ProofPolicy}: {v.File}:{v.Line}: {v.Message}"));
-        }
+        return unreadable is not null ? ("", [$"{Codes.ToolFailure}: {unreadable}"])
+            : (about.Sources, [.. about.Foreign is null ? Array.Empty<string>() : [$"{Codes.LibraryMismatch}: {about.Foreign}"], .. about.Forbidden.Select(v => $"{Codes.ProofPolicy}: {v.File}:{v.Line}: {v.Message}")]);
+    }
 
-        errors.AddRange(libraryErrors);
-
-        if (needsProofs && !there)
-        {
-            errors.Add(File.Exists(o.ProofRoot)
-                ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
-                : $"{Codes.ToolFailure}: The proof directory '{o.ProofRoot}' was not found. Create it with 'selvage init --proofs \"{o.ProofRoot}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project.");
-        }
-
-        var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
-        var toolLock = read.Lock;
-        List<string> lockErrors = (toolLock is null ? read.Message : LockProblem(toolLock)) is { } unusable ? [unusable]
-            : mayBuild && needsProofs ? [.. RefusedSdks(o, toolLock!, catalog, code)] : [];
+    /// <summary>
+    /// The approved required set: a required rule that disappeared is noticed, even if the code builds, and so is a contract that is no longer the approved one.
+    /// </summary>
+    /// <param name="toolLock">Null if Lean cannot be asked how two contracts relate.</param>
+    private static async Task<(RequiredSet? Approved, List<string> Sha256)> ReadApprovedAsync(VerifyOptions o, IEnumerable<string> approvals, (Catalog? Catalog, CodeCatalogResult? Code) rules, ToolchainLock? toolLock, List<string> errors, CancellationToken ct)
+    {
+        var (catalog, code) = rules;
         RequiredSet? approved = null;
         var approvedSha256 = new List<string>();
 
-        // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
-        // so is a contract that is no longer the approved one.
         foreach (var file in approvals.Where(File.Exists))
         {
             var bytes = await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
@@ -119,7 +152,7 @@ public static class InputLoader
 
                 if (code is not null)
                 {
-                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, o.RequiredName, (before, now, source) => VerdictAsync(o, libraryErrors.Count + lockErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, o.RequiredName, (before, now, source) => VerdictAsync(o, toolLock, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {o.RequiredName} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
@@ -128,21 +161,7 @@ public static class InputLoader
             }
         }
 
-        errors.AddRange(lockErrors.Select(p => $"{Codes.ToolchainMismatch}: {p}"));
-
-        var contracts = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
-        if (code is not null)
-        {
-            contracts = code.Contracts;
-        }
-        else if (catalog is not null && CatalogLoader.RequiredSet(catalog, o.Profile).Any(r => r.Rule.Statement.Kind == "contract"))
-        {
-            errors.Add($"{Codes.CatalogInvalid}: The catalog contains contract rules, and a proof is generated from their source code; --contracts <project> is required.");
-        }
-
-        return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), OptimisedForms = code?.OptimisedForms ?? new HashSet<string>(), LockDigest = read.Digest, LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
-            : (null, errors);
+        return (approved, approvedSha256);
     }
 
     /// <summary>How a changed contract relates to the approved one. Without the pinned Lean only a search answers.</summary>

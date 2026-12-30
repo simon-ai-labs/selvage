@@ -148,36 +148,8 @@ public static class Decision
     /// <summary>Reads the evidence in the output directory and judges it against the current inputs. Writes nothing.</summary>
     private static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
     {
-        var directory = EvidenceStore.ProfileDirectory(o);
-        var bundles = new List<EvidenceBundle>();
-        var problems = new List<string>(inputs.ForeignAssemblies);
-        if (Directory.Exists(directory))
-        {
-            foreach (var jobDirectory in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
-            {
-                var file = Path.Combine(jobDirectory, JobFile.Evidence);
-                if (!File.Exists(file))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var evidence = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false));
-                    string? raw = null;
-                    if (evidence.RawReport is { } name && name == Path.GetFileName(name) && File.Exists(Path.Combine(jobDirectory, name)))
-                    {
-                        raw = await File.ReadAllTextAsync(Path.Combine(jobDirectory, name), ct).ConfigureAwait(false);
-                    }
-
-                    bundles.Add(new EvidenceBundle(evidence, raw, Path.GetRelativePath(o.OutDir, jobDirectory).Replace('\\', '/')));
-                }
-                catch (System.Text.Json.JsonException e)
-                {
-                    problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/{JobFile.Evidence} is invalid: {e.Message}");
-                }
-            }
-        }
+        var (bundles, unreadable) = await EvidenceStore.ReadAsync(o.OutDir, EvidenceStore.ProfileDirectory(o), ct).ConfigureAwait(false);
+        List<string> problems = [.. inputs.ForeignAssemblies, .. unreadable];
 
         // Everything declared, in either list, must exist and belong to the required set: an input that is not
         // checked is an error. The names allowed come from the rules alone, never from the inputs.
@@ -224,10 +196,10 @@ public static class Decision
         }
 
         // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.
-        var (proofTree, unreadable) = ProofDirectory.AskProofs(o.ProofRoot, ProofDirectory.ProofTreeDigest);
-        if (unreadable is not null)
+        var (proofTree, unread) = ProofDirectory.AskProofs(o.ProofRoot, ProofDirectory.ProofTreeDigest);
+        if (unread is not null)
         {
-            problems.Add($"{Codes.ToolFailure}: {unreadable}");
+            problems.Add($"{Codes.ToolFailure}: {unread}");
         }
 
         var expectations = new ReleaseExpectations

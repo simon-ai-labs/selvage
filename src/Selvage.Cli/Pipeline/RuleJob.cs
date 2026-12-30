@@ -1,0 +1,461 @@
+using System.Runtime.InteropServices;
+
+namespace Selvage.Cli.Pipeline;
+
+/// <summary>
+/// The job of one rule: read the DLL, plan the proof, observe the method, have the proof checked and explain the result. Each step
+/// returns the evidence if the job ends with it, otherwise null, and leaves what it found out to the next one.
+/// </summary>
+/// <param name="kept">Evidence of an earlier run whose observations may still hold.</param>
+internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, string directory, JobEvidence? kept)
+{
+    private readonly VerifyOptions _o = run.Options;
+    private readonly Inputs _inputs = run.Inputs;
+    private JobEvidence _evidence = new() { Schema = JobEvidence.SchemaId };
+
+    // Read from the DLL.
+    private IrRule? _bound;
+    private string _assemblyPath = "";
+    private string _beside = "";
+    private byte[] _image = [];
+    private AssemblyFacts _facts = null!;
+    private SubjectIdentity _subject = null!;
+
+    // Planned from the contract and the DLL.
+    private CodeRule? _source;
+    private ProofPlan _plan = null!;
+    private string _uncovered = "";
+    private bool _listed;
+
+    // The admitted inputs the method was run with.
+    private IReadOnlyList<IReadOnlyList<string>> _admitted = [];
+
+    private int Token => MethodSignature.Token(_subject);
+    private string Called => Counterexample.Subject(_inputs.OptimisedForms.Contains(rule.Target.Assembly));
+    private PlannedRule Planned => new(_bound!, _source!, _plan, _image, Token, directory) { AssemblyPath = _assemblyPath, Beside = _beside, Enums = _facts.Enums };
+
+    private JobEvidence Fail(ResultStatus status, string code, string message) => _evidence with { Failure = new PipelineFailure(status, code, message) };
+
+    public async Task<JobEvidence> RunAsync(CancellationToken ct)
+        => await ReadAsync(ct).ConfigureAwait(false)
+            ?? await PlanAsync(ct).ConfigureAwait(false)
+            ?? await ObserveAsync(ct).ConfigureAwait(false)
+            ?? WithoutProver()
+            ?? await ProveAsync(ct).ConfigureAwait(false);
+
+    /// <summary>Identifies the method in the DLL. The bytes are read once, and everything after it is generated from these bytes.</summary>
+    private async Task<JobEvidence?> ReadAsync(CancellationToken ct)
+    {
+        var isContract = rule.Statement.Kind == "contract";
+        _inputs.Contracts.Rules.TryGetValue(rule.Id, out _bound);
+        _evidence = new JobEvidence
+        {
+            Schema = JobEvidence.SchemaId,
+            Run = _o.RunId,
+            Rule = rule.Id,
+            Profile = profile,
+            ContractVersion = rule.ContractVersion,
+            CatalogVersion = _inputs.Catalog.CatalogVersion,
+            StatementKind = rule.Statement.Kind,
+            ContractSha256 = isContract && _bound is not null ? _inputs.Contracts.Digests[rule.Id] : null,
+            StatementDefinition = isContract ? null : rule.Statement.Definition,
+            ProofModule = rule.Proof.Module,
+            ProofTheorem = rule.Proof.Theorem,
+            ProofTreeSha256 = run.ProofTree,
+            Tool = run.Tool is null ? null : run.Tool with { SdkVersion = InputLoader.Sdk(_inputs.Sdks, _inputs.Contracts, rule.Target.Assembly) },
+        };
+
+        if (isContract && _bound is null)
+        {
+            return Fail(ResultStatus.Error, Codes.ContractMissing, "The contract project does not contain this rule.");
+        }
+
+        if (isContract && _bound!.Target.Signature != rule.Target.Signature)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The contract targets '{_bound.Target.Signature}', the catalog requires '{rule.Target.Signature}'.");
+        }
+
+        if (!_o.Assemblies.TryGetValue(rule.Target.Assembly, out var assemblyPath) || !File.Exists(assemblyPath))
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"No built DLL was given or found for the assembly '{rule.Target.Assembly}'.");
+        }
+
+        _assemblyPath = assemblyPath;
+        try
+        {
+            _facts = run.Inspect(assemblyPath);
+        }
+        catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' is not a readable .NET assembly: {e.Message}");
+        }
+
+        if (_facts.Name != rule.Target.Assembly)
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, $"The file '{assemblyPath}' is the assembly '{_facts.Name}', required is '{rule.Target.Assembly}'.");
+        }
+
+        if (_facts.HasNativeCode)
+        {
+            return Fail(ResultStatus.Error, Codes.NativeCode, $"The DLL '{assemblyPath}' contains native code (ReadyToRun or mixed mode). The runtime runs that code; a proof would only be about the IL.");
+        }
+
+        var resolution = AssemblyInspector.Resolve(_facts, rule.Target.Signature, _bound?.Target.IsInstance ?? false);
+        if (resolution.Subject is null)
+        {
+            return Fail(resolution.Code == Codes.UnsupportedExtraction ? ResultStatus.Unsupported : ResultStatus.Error, resolution.Code!, resolution.Message!);
+        }
+
+        _subject = resolution.Subject;
+        _evidence = _evidence with { Subject = _subject };
+        if (run.Tool is null)
+        {
+            return Fail(ResultStatus.Error, run.Version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, run.Version.Diagnostic);
+        }
+
+        return await ExtractAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Extraction of the method body from exactly these bytes, read as data (ADR-04).</summary>
+    private async Task<JobEvidence?> ExtractAsync(CancellationToken ct)
+    {
+        try
+        {
+            _image = await File.ReadAllBytesAsync(_assemblyPath, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{_assemblyPath}' cannot be read: {e.Message}");
+        }
+
+        var (extraction, unreadable) = CilExtractor.Extract(_image, Token);
+        if (extraction is null)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {unreadable}");
+        }
+
+        if (extraction.AssemblySha256 != _facts.Sha256)
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The extraction names different bytes than the job.");
+        }
+
+        // The contract was read from the source; the types it speaks about must be those of the DLL.
+        // For a rule about objects the plan compares them with the tables of the program.
+        var values = _bound is { Target.IsScalar: true };
+        var (parameters, returns, _, _) = MethodSignature.Parse(rule.Target.Signature, _facts.Enums);
+        if (values && parameters is null)
+        {
+            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, BigInteger, and enums that the DLL or one next to it declares).");
+        }
+
+        if (values && (returns != _bound!.Target.Returns || !parameters!.SequenceEqual(_bound.Target.Parameters)))
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The DLL declares other parameter or return types than the contract.");
+        }
+
+        _beside = _inputs.Beside(_assemblyPath);
+        return null;
+    }
+
+    /// <summary>
+    /// The hull theorem: the required type is derived from the bound contract, Selvage generates the proof itself.
+    /// There is no handwritten proof as a fallback.
+    /// </summary>
+    private async Task<JobEvidence?> PlanAsync(CancellationToken ct)
+    {
+        _inputs.Sources.TryGetValue(rule.Id, out _source);
+        if (rule.Statement.Kind != "contract")
+        {
+            if (ProgramExtractor.Extract(_image, Token, [], texts: IrText.Number, beside: _beside).Unsupported is { } beyond)
+            {
+                return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + beyond);
+            }
+
+            return Fail(ResultStatus.Unknown, Codes.ProofOpen, $"Proof open: the rule names the statement {rule.Statement.Definition}; a proof is generated only from a contract.");
+        }
+
+        // A method outside the model or the automation gets no proof file, but the search may still refute it.
+        _plan = ProofPlan.For(_bound!, _source, _image, Token, _facts.Enums, _beside, rule.Examples, m => LoopPlaces.Find(_assemblyPath, m, _source!.Loops, Called));
+        _uncovered = _plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
+            : _source is null ? $"Proof open: {_plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({_plan.Uncovered}).";
+        if (_plan.Hull is not { } hull)
+        {
+            return null;
+        }
+
+        // Lean checks the file in the output of this run. A place shared through the proof package could be
+        // overwritten by another run between writing and checking.
+        await File.WriteAllTextAsync(Path.Combine(directory, JobFile.Hull), hull, ct).ConfigureAwait(false);
+        _evidence = _evidence with
+        {
+            ProofSource = "SelvageGenerated",
+            Strategy = _plan.Strategy,
+            StrategySha256 = Hashing.Sha256Hex(_plan.Strategy + "\n" + VerifyPipeline.ToolVersion),
+            ApplicationProofFiles = ProofDirectory.ApplicationProofFiles(_o.ProofRoot),
+            Loops = _plan.Loops?.ToList(),
+            HullTheorem = LeanEmitter.HullTheorem(rule.Id),
+            HullSha256 = Hashing.Sha256Hex(hull),
+        };
+        _listed = _inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
+        return null;
+    }
+
+    /// <summary>Examples and boundary values on the DLL.</summary>
+    private async Task<JobEvidence?> ObserveAsync(CancellationToken ct)
+    {
+        if (_listed && kept?.Subject is { } previous && kept.HullSha256 == _evidence.HullSha256
+            && previous.AssemblySha256 == _subject.AssemblySha256 && previous.References.SequenceEqual(_subject.References)
+            && kept.Observations is not null && _o.Probe)
+        {
+            _evidence = _evidence with { Observations = kept.Observations, Unreached = kept.Unreached, DurationMs = kept.DurationMs };
+            return null;
+        }
+
+        if (!_o.Probe)
+        {
+            return null;
+        }
+
+        var (observations, divergence, end) = _bound!.Target.IsScalar ? await ObserveValuesAsync(ct).ConfigureAwait(false) : await ObserveObjectsAsync(ct).ConfigureAwait(false);
+        if (observations is null)
+        {
+            return end;
+        }
+
+        _evidence = _evidence with { Observations = observations };
+        if (ProbeImage.Note(Path.GetFileName(_assemblyPath), _image, RuntimeInformation.ProcessArchitecture) is { } note)
+        {
+            run.Adapted.TryAdd(_assemblyPath, note);
+        }
+
+        if (divergence is not null)
+        {
+            return Fail(ResultStatus.Error, Codes.RuntimeDiverges, divergence);
+        }
+
+        // A refuted rule needs no proof attempt.
+        return observations.Counterexample is not null || observations.ExampleConflict is not null ? _evidence : null;
+    }
+
+    /// <summary>What the search saw, or the evidence with which the job ends without it.</summary>
+    private readonly record struct Search(Observations? Observations, string? Divergence, JobEvidence? End);
+
+    private Search Broken(string probeError)
+    {
+        // Also without a proof an error: a search that failed is not a search without a counterexample.
+        var message = _plan.Hull is not null ? probeError : $"{probeError} No proof either: {_uncovered}";
+        return new(null, null, _evidence with { Observations = new Observations { ProbeError = probeError }, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, message) });
+    }
+
+    private Search Conflict(string conflict) => new(null, null, _evidence with { Observations = new Observations { ExampleConflict = conflict } });
+
+    private List<string> TypeNames()
+        => Prober.TypeNames(rule.Target.Signature).Select(n => _facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
+
+    private Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> ExecuteAsync(IReadOnlyList<IReadOnlyList<string>> candidates, IReadOnlyDictionary<string, string?>? settings, CancellationToken ct)
+    {
+        var (_, _, declaringType, method) = MethodSignature.Parse(rule.Target.Signature, _facts.Enums);
+        return Prober.ExecuteAsync(_assemblyPath, declaringType, method, TypeNames(), candidates, directory, _o.ProbeTimeout, ct, settings, _beside);
+    }
+
+    private async Task<Search> ObserveValuesAsync(CancellationToken ct)
+    {
+        if (Prober.UnreadableExample(_bound!.Target, rule.Examples) is { } unreadableExample)
+        {
+            return Conflict(unreadableExample);
+        }
+
+        // A rule without a contract ended above, so the types are known here.
+        // The rule says nothing about other inputs, and a loop may never end for them.
+        var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token)).Where(c => Prober.InDomain(_bound, c)).ToList();
+        _admitted = candidates;
+        var (outcomes, probeError) = await ExecuteAsync(candidates, null, ct).ConfigureAwait(false);
+        if (outcomes is null)
+        {
+            return Broken(probeError!);
+        }
+
+        var observations = Prober.Judge(_bound, _bound.Target.Parameters, _bound.Target.Returns, rule.Examples, candidates, outcomes, _source?.Throws);
+        if (_plan.Hull is null || observations is not { Counterexample: null, ExampleConflict: null })
+        {
+            return new(observations, null, null);
+        }
+
+        var (optimised, optimisedError) = await ExecuteAsync(candidates, Prober.Optimised, ct).ConfigureAwait(false);
+        return optimised is null ? Broken(optimisedError!)
+            : new(observations, Prober.Divergence(candidates.Select(c => string.Join(", ", c)), outcomes.Select(r => r.Text), optimised.Select(r => r.Text), Called), null);
+    }
+
+    private async Task<Search> ObserveObjectsAsync(CancellationToken ct)
+    {
+        if (rule.Examples.Count > 0)
+        {
+            return Conflict("An example cannot name objects; examples are possible only for methods on bool, integers and enums.");
+        }
+
+        if (_plan.Program is not { } program)
+        {
+            // Outside the model nobody knows which fields the method reads, so no input could be named.
+            return new(null, null, Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered));
+        }
+
+        var names = (_bound!.Target.IsInstance ? new[] { "this" } : []).Concat(_source!.Trace?.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token));
+        _admitted = candidates.Select(c => c.Input.Arguments).ToList();
+        var (outputs, probeError) = await ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside).ConfigureAwait(false);
+        if (outputs is null)
+        {
+            return Broken(probeError!);
+        }
+
+        var observations = ObjectProber.Judge(_bound, names, _source.Postconditions, _source.Trace, candidates, outputs, _source.Throws);
+        if (_plan.Hull is null || observations.Counterexample is not null)
+        {
+            return new(observations, null, null);
+        }
+
+        var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, Prober.Optimised, _beside).ConfigureAwait(false);
+        return optimised is null ? Broken(optimisedError!)
+            : new(observations, Prober.Divergence(candidates.Select(ObjectProber.Shown), outputs.Select(ObjectProber.Shown), optimised.Select(ObjectProber.Shown), Called), null);
+    }
+
+    /// <summary>The end of a rule for which there is no proof file, and of one whose proof is recorded.</summary>
+    private JobEvidence? WithoutProver()
+    {
+        if (_plan.Hull is null)
+        {
+            return _plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, _uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered);
+        }
+
+        return !_listed ? null : _evidence with
+        {
+            Hints = _o.Hints && _plan.Program is { } same && OpenQuestions.Explains(_bound!) ? OpenQuestions.HintsOf(same, _evidence.Unreached ?? [], _assemblyPath, _bound!) : null,
+            FreshProof = false,
+            ProvenIn = ProofIndex.FileName,
+            CacheKey = CacheKey(),
+        };
+    }
+
+    private async Task<JobEvidence> ProveAsync(CancellationToken ct)
+    {
+        var module = _o.SecondKernel ? Path.Combine(directory, JobFile.Module) : null;
+        var verified = await run.Runner.CheckAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id), ct, module).ConfigureAwait(false);
+        if (verified.Value is { } check)
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
+            _evidence = _evidence with { RawReport = JobFile.RawReport, RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
+        }
+
+        if (verified.Process is { Started: true, StandardError.Length: > 0 } process)
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, JobFile.StandardError), process.StandardError, ct).ConfigureAwait(false);
+        }
+
+        if (verified.Value is null)
+        {
+            var code = verified.Outcome switch
+            {
+                ToolOutcome.TimedOut => Codes.Timeout,
+                ToolOutcome.InvalidReport => Codes.ReportInvalid,
+                _ => Codes.ToolFailure,
+            };
+            return Fail(RunDecisions.WithoutAnswer(verified.Outcome), code, verified.Diagnostic);
+        }
+
+        var report = verified.Value.Report;
+        if (!report.Verified && await SuggestedAsync(ct).ConfigureAwait(false) is { } refuted)
+        {
+            return refuted;
+        }
+
+        // Lean ended without a verdict. Only after the question: an input that refutes the rule on the DLL counts, whatever became of the proof.
+        if (verified.Outcome != ToolOutcome.Ok)
+        {
+            return Fail(RunDecisions.WithoutAnswer(verified.Outcome), Codes.ToolFailure, verified.Diagnostic);
+        }
+
+        if (report.Verified && module is not null && await SecondKernelAsync(module, ct).ConfigureAwait(false) is { } unchecked_)
+        {
+            return unchecked_;
+        }
+
+        await ExplainAsync(report, ct).ConfigureAwait(false);
+        return _evidence with
+        {
+            Verifier = Decision.ToFacts(report),
+            // This is the proof that Lean accepted in this run. A proof kept from an earlier one never gets here.
+            FreshProof = report.Verified ? true : null,
+            CacheKey = CacheKey(),
+        };
+    }
+
+    /// <summary>
+    /// The search found nothing and neither did the prover. A solver may know an input that ties the parameters together; the DLL decides whether it counts.
+    /// </summary>
+    private async Task<JobEvidence?> SuggestedAsync(CancellationToken ct)
+    {
+        if (!_o.Probe || _plan.Strategy != ProofPlan.ProgramStrategy || !_bound!.Target.IsScalar || LeanEmitter.Asks(_bound) || _plan.Loops is not null)
+        {
+            return null;
+        }
+
+        var question = Path.Combine(directory, JobFile.Question);
+        try
+        {
+            await File.WriteAllTextAsync(question, LeanEmitter.Question(_plan.Hull!), ct).ConfigureAwait(false);
+            var answer = Prober.Suggested(await run.Runner.AskAsync(_o.ProofRoot, question, ct).ConfigureAwait(false), _bound.Target.Declared);
+            if (answer is null || !Prober.InDomain(_bound, answer))
+            {
+                return null;
+            }
+
+            var (outcomes, _) = await ExecuteAsync([answer], null, ct).ConfigureAwait(false);
+            return outcomes is not null && Prober.Judge(_bound, _bound.Target.Parameters, _bound.Target.Returns, [], [answer], outcomes).Counterexample is { } found
+                ? _evidence with { Observations = _evidence.Observations! with { CandidatesTried = _evidence.Observations.CandidatesTried + 1, InDomain = _evidence.Observations.InDomain + 1, Counterexample = found with { Source = "sat-solver" } } }
+                : null;
+        }
+        finally
+        {
+            File.Delete(question);
+        }
+    }
+
+    private async Task<JobEvidence?> SecondKernelAsync(string module, CancellationToken ct)
+    {
+        var second = await new SecondKernel(_o.Lake, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+        if (second.Value is not { } answer)
+        {
+            return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);
+        }
+
+        _evidence = _evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
+        return null;
+    }
+
+    /// <summary>What there is to say besides the verdict: which part of an open rule is open, and what a finished proof tells about the code.</summary>
+    private async Task ExplainAsync(VerifyReport report, CancellationToken ct)
+    {
+        if (report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
+        {
+            _evidence = _evidence with { Open = await new OpenQuestions(run, Planned).OpenPartsAsync(ct).ConfigureAwait(false) };
+        }
+
+        if (_o.Hints && report.Verified && _plan.Program is { } proven && OpenQuestions.Explains(_bound!))
+        {
+            var unreached = await new OpenQuestions(run, Planned).UnreachedAsync(_admitted, ct).ConfigureAwait(false);
+            _evidence = _evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(proven, unreached, _assemblyPath, _bound!) };
+        }
+    }
+
+    private string CacheKey() => Hashing.CacheKey(new Dictionary<string, string>
+    {
+        ["assembly"] = _facts.Sha256,
+        ["signature"] = rule.Target.Signature,
+        ["hull"] = _evidence.HullSha256!,
+        ["proofs"] = run.ProofTree,
+        ["lean"] = run.Tool!.LeanToolchain,
+        ["sdk"] = _evidence.Tool!.SdkVersion ?? "",
+        ["selvage"] = run.Tool.SelvageVersion,
+        ["profile"] = profile,
+    });
+}
