@@ -154,3 +154,16 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
 
   As built it is up to 64, and first one of every shape: most inputs of the search differ only in a number, and in a method with an `int?` 15 of 375 inputs had null there and none of the 64 taken evenly. That again left nine questions, with
   59.2 s for the processes (2.4 s and 2.1 s for the two rules) while another build was running. What is left is mostly the start of 69 processes. The hints are the same. A weaker search for the remaining questions, which the issue offers as a second step, is not built: with nine of them there is little to gain and a hint to lose.
+
+### The paths of one rule stay in one thread
+
+Issue 173 asks for the paths of one rule to be proven side by side, but only if a rule still bounds the build of its project after #170 and #171. None does. The self-verification with the library before and after the steps above (three rules side
+by side, one run each, on a machine that other work was using; the time of a rule includes its hints):
+
+| Project | All rules before | After | Slowest rule before | After | Whole run after |
+|---|---:|---:|---|---|---:|
+| `Selvage.Frontend` (37 rules) | 344 s | 77 s | `ComputesIn`, 115 s | `OperatorOf`, 5.5 s | 47 s |
+| `Selvage.Backend.Lean` (71 rules) | 611 s | 165 s | `CanRaise`, 136 s | `IsStatic`, 9.9 s | 97 s |
+
+In `Selvage.Evidence`, `Selvage.Reporting` and `Selvage.Cli`, measured after #171, the slowest rule takes 2.2 of 12 s, 2.9 of 14 s and 4.8 of 66 s. So no rule needs a quarter of the wall time of its project, the limit the issue names, and neither parallel goals in
+the tactic nor several theorems in the file are built. If a rule bounds a build again, the issue describes both ways and what is to be solved for each: the auxiliary theorems of `omega`, `lean -j`, and the memory limit of one process.
