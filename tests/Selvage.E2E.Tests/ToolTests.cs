@@ -4,7 +4,7 @@ namespace Selvage.E2E.Tests;
 [TestClass]
 public sealed class ToolTests
 {
-    private static async Task<LeanCheck> CheckAsync(string name, string text)
+    internal static async Task<LeanCheck> CheckAsync(string name, string text)
     {
         var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
         await File.WriteAllTextAsync(file, text);

@@ -1,4 +1,5 @@
-import Selvage.Program.Model
+import Selvage.Program.Tactic
+import Selvage.Tactics
 
 /-!
 # Comparisons of the two IEEE formats (issue 361)
@@ -168,5 +169,55 @@ macro "sel_float" : tactic =>
       Float.Model.lt, Float.Model.le, Float.Model.beq, Float.Model.isNaN,
       Float32.Model.lt, Float32.Model.le, Float32.Model.beq, Float32.Model.isNaN] at *
     grind only [= eq_bounds, = strict_iff, → numbers, → chain, ordered]))
+
+-- issue 351
+/-- Reduce the conclusion of program correctness to entry and a returning run. -/
+theorem fromRun {p : Program} {args : List Value} {w : World} {f : Frame}
+    {post : Option Value → World → Prop}
+    (entry : enter p p.image.entry args = some f)
+    (h : Returns p post f w) :
+    ∃ frame fuel v w', enter p p.image.entry args = some frame ∧ run p fuel frame w = .returned v w' ∧ post v w' := by
+  obtain ⟨fuel, v, u, hr, hp⟩ := h
+  exact ⟨f, fuel, v, u, entry, hr, hp⟩
+
+-- Record whether each closed operand on this path is NaN. Only reduce the
+-- classification, keeping the original bit patterns in the comparisons.
+open Lean Meta Elab Tactic in
+elab "sel_float_literals" : tactic => withMainContext do
+  let mut goal ← getMainGoal
+  let constants ← IO.mkRef ({} : ExprSet)
+  let collect (e : Lean.Expr) := e.forEach fun t => do
+    if (t.isAppOfArity ``Float.Model.unpack 1 || t.isAppOfArity ``Float32.Model.unpack 1) &&
+        !t.hasFVar && !t.hasMVar && !t.hasLooseBVars then
+      constants.modify (·.insert t)
+  collect (← instantiateMVars (← goal.getType))
+  for decl in ← getLCtx do
+    unless decl.isImplementationDetail do collect decl.type
+  for c in ← constants.get do
+    let nan := mkApp (mkConst ``Float.Model.UnpackedFloat.isNaN) c
+    let b ← whnf nan
+    let (_, next) ← goal.note `literal (← byKernel (← mkEq nan b) b)
+    goal := next
+  replaceMainGoal [goal]
+
+/-- Prove a loop-free program on floating-point arguments. Each path must
+    return and satisfy the emitted contract, including unordered branches. -/
+macro "sel_float_program " c:ident : tactic =>
+  `(tactic| (
+    refine ⟨_, rfl, by decide +kernel, by decide +kernel, ?_⟩
+    intro args w ok types receiver pre
+    clear ok receiver
+    simp only [$c:term] at types
+    repeat' (cases types; rename_i h types; obtain ⟨x, hx⟩ := h; subst hx)
+    cases types
+    refine fromRun rfl ?_
+    sel_float_run
+    all_goals simp only [$c:term, Selvage.holds_and, Selvage.holds_not] at pre ⊢
+    all_goals simp only [Contract.read, List.map, List.append_nil, Observation.read,
+      Place.at, List.getElem?_cons_zero, List.getElem?_cons_succ, deref, Option.bind_some, toVal, Option.getD, resultVal,
+      Selvage.Fails, Selvage.Holds, Selvage.eval,
+      Selvage.Val.ty, ite_true, Selvage.unop, Selvage.binop, Selvage.floatOp, Except.ok.injEq, Selvage.Val.bool.injEq,
+      Selvage.Cil.uLE, Nat.reduceMul, Nat.reduceAdd] at *
+    all_goals first | decide +kernel | (sel_float_literals; sel_float)))
 
 end Selvage.Program.Floats

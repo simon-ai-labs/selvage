@@ -207,12 +207,22 @@ namespace Selvage.Frontend.Emit
         }
 
         /// <summary>
-        /// Hull theorem about a program (ADR-05). The proof is one of two tactics of the library: over all paths, or with <paramref name="cases"/>
+        /// Hull theorem about a program (ADR-05). Floating-point parameters use the IEEE comparison tactic. Other proofs run over all paths or with <paramref name="cases"/>
         /// over all inputs. A rule that names exceptions, one about a program with a <c>catch</c> and one with clauses at its <paramref name="loops"/> have a tactic of their own. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
         /// </summary>
         public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false)
-            => Hull(rule, "import Selvage.Program\n\n", extracted, contract + "\n",
-                (Asks(rule) || loops || catches ? "  sel_outcomes " : cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + (loops ? " loops" : Asks(rule) || catches ? " []" : "") + "\n", satisfiable, "contract.Satisfiable Extracted.body");
+        {
+            var outcomes = Asks(rule) || loops || catches;
+            if (!outcomes && !cases && rule.Target.IsScalar && rule.Target.Parameters.Count > 0 &&
+                rule.Target.Parameters.All(t => t is IrType.Single or IrType.Double))
+            {
+                return Hull(rule, "import Selvage.Program\nimport Selvage.Program.Floats\n\n", extracted, contract + "\n",
+                    "  sel_float_program contract\n", satisfiable, "contract.Satisfiable Extracted.body");
+            }
+
+            return Hull(rule, "import Selvage.Program\n\n", extracted, contract + "\n",
+                (outcomes ? "  sel_outcomes " : cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + (loops ? " loops" : outcomes ? " []" : "") + "\n", satisfiable, "contract.Satisfiable Extracted.body");
+        }
 
         /// <summary>The name in <c>Selvage.Program.Exn</c>.</summary>
         private static string ExceptionName(string exception)

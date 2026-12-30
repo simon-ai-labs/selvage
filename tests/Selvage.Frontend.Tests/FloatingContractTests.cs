@@ -85,6 +85,10 @@ public sealed class FloatingContractTests
         StringAssert.Contains(contract, "Selvage.Expr.param 0 Selvage.Ty." + name);
         StringAssert.Contains(contract, "Selvage.Expr.result Selvage.Ty." + name);
         StringAssert.Contains(contract, "Selvage.Val." + name + " " + bits);
+        var hull = LeanEmitter.ProgramHull(rule, "", contract, 12);
+        StringAssert.Contains(hull, "import Selvage.Program.Floats");
+        StringAssert.Contains(hull, "  sel_float_program contract");
+        StringAssert.Contains(LeanEmitter.ProgramHull(rule, "", contract, 12, catches: true), "  sel_outcomes 12 []");
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LeanEmitter.Contract(rule));
     }
 

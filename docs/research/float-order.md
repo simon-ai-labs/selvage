@@ -147,6 +147,22 @@ that emits the assembly. It passes the resulting rule to
 `LeanEmitter.ProgramContract` and supplies the endpoint bits independently
 in the bounds proof.
 
+## Generating the proof
+
+For a static scalar rule whose arguments are all `float` or `double`,
+`LeanEmitter.ProgramHull` selects `sel_float_program` on the ordinary
+program path. Exception, loop and exhaustive case proofs keep their
+existing tactics. The new tactic checks decoding, validity and the
+signature, opens the typed argument list and follows the program with
+`sel_float_run`. The kernel checks the NaN classification of each closed
+operand used by the order tactic. The proof script contains no method
+names or predetermined bounds.
+
+The end-to-end test checks the generated files for both widths and
+build configurations. Removing the precondition leaves an unproved
+obligation. The separate concrete NaN proof identifies why. A kernel
+example in `FloatExamples.lean` checks the minimum of two variable inputs.
+
 ## Source binding
 
 The test opts into floating-point binding and extraction separately.
@@ -187,5 +203,5 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Automatic proof generation and enabling this profile in the CLI remain part of #351.
+Connecting the binder, extractor and proof generation to the CLI remains part of #351.
 No existing verification result uses these comparisons yet.
