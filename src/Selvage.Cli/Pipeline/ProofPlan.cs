@@ -14,6 +14,9 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
+    /// <summary>Whether the program proof executes all admitted inputs, including finite transition and Boolean domains.</summary>
+    public bool EnumeratesInputs { get; init; }
+
     /// <summary>Preconditions of the methods a run can enter, in token order (ADR-46).</summary>
     public IReadOnlyList<(int Token, IrRule Rule)> Calls { get; init; } = [];
 
@@ -171,8 +174,17 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             contract += definitions.Append("\ndef calls : Selvage.Program.Calls := [").Append(string.Join(", ", entries)).Append("]\n").ToString();
         }
 
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0), small ? CasesStrategy : ProgramStrategy, null, null, read)
+        // The program evaluator follows nested calls. It still enumerates every Boolean assignment
+        // or state/action pair when the signature supplies that finite domain.
+        var strategy = small ? CasesStrategy : ProgramStrategy;
+        if (small && calls.Count > 0 && source.AutoProof is { } finite)
         {
+            strategy = finite.Strategy;
+        }
+
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0), strategy, null, null, read)
+        {
+            EnumeratesInputs = small,
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
             Calls = calls,
             Loops = found,

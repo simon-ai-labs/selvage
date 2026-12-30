@@ -36,11 +36,7 @@ public sealed class CallPreconditionTests
                     }
                 }
                 """;
-            return CSharpCompilation.Create("Rates", [CSharpSyntaxTree.ParseText(source, path: "Rates.cs")],
-                [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(typeof(VerifyAttribute).Assembly.Location),
-                    MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
-                    MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "netstandard.dll"))],
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            return Compilation(source);
         }
 
         using var buffer = new MemoryStream();
@@ -68,4 +64,67 @@ public sealed class CallPreconditionTests
         Assert.AreNotEqual(guarded, Hull("Spec.Requires(x <= 99L);"));
         Assert.AreEqual(guarded, Hull("Spec.Requires(x <= 100L);", 20));
     }
+
+    // issue 293
+    [TestMethod]
+    public void FiniteCallPlansEnumerateTheDeclaredDomain()
+    {
+        var compilation = Compilation("""
+            using Selvage;
+            public static class Rates
+            {
+                [Verify] public static bool TrueOnly(bool b)
+                {
+                    Spec.Requires(b);
+                    Spec.Ensures((bool r) => r == b);
+                    return b;
+                }
+
+                [Verify] public static bool Apply(bool b)
+                {
+                    Spec.Ensures((bool r) => r == b);
+                    return TrueOnly(b);
+                }
+
+                [Verify, Transition(InitialState = 0, StateCount = 2, ActionCount = 1)]
+                public static int Stay(int s, int a)
+                {
+                    Spec.State((int state) => state != 1);
+                    Spec.Step(s);
+                    return s;
+                }
+
+                [Verify, Transition(InitialState = 0, StateCount = 2, ActionCount = 1)]
+                public static int Forward(int s, int a)
+                {
+                    Spec.Step(s);
+                    return Stay(s, a);
+                }
+            }
+            """);
+        using var buffer = new MemoryStream();
+        var emitted = compilation.Emit(buffer);
+        Assert.IsTrue(emitted.Success, string.Join("\n", emitted.Diagnostics));
+        var image = buffer.ToArray();
+        var type = Assembly.Load(image).GetType("Rates")!;
+        var bound = ContractProject.FromCompilation(compilation);
+        Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
+        foreach (var (method, strategy) in new[] { ("Apply", "bool-cases"), ("Forward", "transition-cases") })
+        {
+            var source = bound.CodeRules.Single(c => c.Signature.Contains("::" + method + "(", StringComparison.Ordinal));
+            var plan = ProofPlan.For(bound.Rules[source.Id], source, image, type.GetMethod(method)!.MetadataToken, new Dictionary<string, EnumFact>(), null);
+            Assert.AreEqual(strategy, plan.Strategy);
+            Assert.IsTrue(plan.EnumeratesInputs);
+            Assert.IsNotNull(plan.Hull);
+            StringAssert.Contains(plan.Hull, "sel_call_cases");
+            Assert.HasCount(1, plan.Calls);
+        }
+    }
+
+    private static CSharpCompilation Compilation(string source)
+        => CSharpCompilation.Create("Rates", [CSharpSyntaxTree.ParseText(source, path: "Rates.cs")],
+            [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(typeof(VerifyAttribute).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
+                MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "netstandard.dll"))],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
 }
