@@ -406,11 +406,30 @@ def share : Contract := ⟨[.num .u32, .num .u32], some (.num .u32), [.value ⟨
   bin .le (bin .mul (.result .uint32) (.param 1 .uint32)) (.param 0 .uint32)⟩
 example : share.Obligation (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) := by sel_program 20
 
-/-- The square of a difference is not negative, but no fact says so: the statement stays open, and that is found quickly. -/
-private def square : Contract := ⟨[.int32, .int32], some .int64, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], [],
-  bin .and (bin .ge (.param 0 .int32) (.const (.int32 0))) (bin .ge (.param 1 .int32) (.const (.int32 0))), bin .ge (.result .int64) (.const (.int64 0))⟩
+private def against (op : Op2) (n : BitVec 32) (p : Expr) : Expr := bin op p (.const (.int32 n))
+private def within (n : BitVec 32) (p : Expr) : Expr := bin .and (against .ge (-n) p) (against .le n p)
+/-- One or two numbers of `int`, and `r op n`. -/
+private def squareOf (count : Nat) (pre : Expr) (op : Op2) (n : BitVec 32) : Contract :=
+  ⟨List.replicate count .int32, some .int32, (List.range count).map fun i => .value ⟨.arg i, [], true⟩ .int32, [], pre, against op n (.result .int32)⟩
+private def oneNumber := squareOf 1 (within 1000 (.param 0 .int32))
+private def twoNumbers := squareOf 2 (bin .and (within 1000 (.param 0 .int32)) (within 1000 (.param 1 .int32)))
+/-- `x * x`, `checked(x * x)`, `x * x + y * y`, `(x - y) * (x - y)` and `x * x - 2 * x * y + y * y` (issue 175). -/
+example : (oneNumber .ge 0).Obligation (numbers [.int32] .int32 [0x12, 0x02, 0x02, 0x5A, 0x2A]) := by sel_program 20
+example : (squareOf 1 (within 46340 (.param 0 .int32)) .ge 0).Obligation (numbers [.int32] .int32 [0x12, 0x02, 0x02, 0xD8, 0x2A]) := by sel_program 20
+example : (twoNumbers .ge 0).Obligation (numbers [.int32, .int32] .int32 [0x22, 0x02, 0x02, 0x5A, 0x03, 0x03, 0x5A, 0x58, 0x2A]) := by sel_program 20
+example : (twoNumbers .ge 0).Obligation (numbers [.int32, .int32] .int32 [0x22, 0x02, 0x03, 0x59, 0x02, 0x03, 0x59, 0x5A, 0x2A]) := by sel_program 20
+example : (twoNumbers .ge 0).Obligation (numbers [.int32, .int32] .int32
+    [0x3A, 0x02, 0x02, 0x5A, 0x18, 0x02, 0x5A, 0x03, 0x5A, 0x59, 0x03, 0x03, 0x5A, 0x58, 0x2A]) := by sel_program 30
+
+/-- `(long)(a - b) * (a - b)` for two numbers that are not negative. -/
+private def square (post : Expr) : Contract := ⟨[.int32, .int32], some .int64, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], [],
+  bin .and (against .ge 0 (.param 0 .int32)) (against .ge 0 (.param 1 .int32)), post⟩
+private def squareIl : List Nat := [0x2A, 0x02, 0x03, 0x59, 0x6A, 0x02, 0x03, 0x59, 0x6A, 0x5A, 0x2A]
+example : (square (bin .ge (.result .int64) (.const (.int64 0)))).Obligation (numbers [.int32, .int32] .int64 squareIl) := by sel_program 20
+/-- A square divided by 4 never leaves 2, but no fact says so: the statement stays open, and that is found quickly. -/
 example : True := by
-  fail_if_success (refine ignore (p := square.Obligation (numbers [.int32, .int32] .int64 [0x2A, 0x02, 0x03, 0x59, 0x6A, 0x02, 0x03, 0x59, 0x6A, 0x5A, 0x2A])) ?_; sel_program 20; done)
+  fail_if_success (refine ignore (p := (square (bin .ne (bin .rem (.result .int64) (.const (.int64 4))) (.const (.int64 2)))).Obligation
+    (numbers [.int32, .int32] .int64 squareIl)) ?_; sel_program 20; done)
   trivial
 
 /-- The signed division is another instruction, and an operand of another width no operand. -/

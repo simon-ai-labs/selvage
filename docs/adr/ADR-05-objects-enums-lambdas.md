@@ -77,7 +77,8 @@ with every method, constructor, override and lambda it can reach in the same ass
   stored (I.12.1). In a contract a `sbyte`, `byte`, `short` or `ushort` is its `int`, as in C#. `/` and `%` are errors for the divisor 0 and for
   the smallest number by -1; the runtime throws in both cases, for `%` too.
 - **Facts beyond linear arithmetic.** `omega` knows no product of two variables. `sel_facts` (`Program/Facts.lean`) adds facts about each such
-  term, each of them a theorem: bounds of a product from the bounds of its factors, two products with a common factor in order,
+  term, each of them a theorem: bounds of a product from the bounds of its factors, `0 <= a * a`, `0 <= a * a - 2 * a * b + b * b` and the same with `+` where all three products occur
+  ([issue 175](https://github.com/simon-ai-labs/selvage/issues/175)), two products with a common factor in order,
   sums as factors, `q * b <= a < q * b + b` for a quotient with `a >= 0` and `b >= 1`, and for `&` that the result does not exceed an operand and
   that disjoint bits add up. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
   hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.

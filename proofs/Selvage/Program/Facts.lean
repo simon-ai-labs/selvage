@@ -28,6 +28,20 @@ theorem product_ul (h : a ≤ u) (h' : l' ≤ b) : a * b ≤ u * b + l' * a - u 
   have := Int.mul_nonneg (Int.sub_nonneg_of_le h) (Int.sub_nonneg_of_le h')
   rw [Int.sub_mul, Int.mul_sub, Int.mul_sub, Int.mul_comm a l'] at this; omega
 
+/-- A number times itself is not negative. -/
+theorem square (a : Int) : 0 ≤ a * a := by
+  rcases Int.le_total 0 a with h | h
+  · exact Int.mul_nonneg h h
+  · exact Int.mul_nonneg_of_nonpos_of_nonpos h h
+
+/-- The squares of a difference and of a sum, written out. -/
+theorem squares (a b : Int) : 0 ≤ a * a - 2 * (a * b) + b * b ∧ 0 ≤ a * a + 2 * (a * b) + b * b := by
+  have h1 := square (a - b)
+  have h2 := square (a + b)
+  rw [Int.sub_mul, Int.mul_sub, Int.mul_sub, Int.mul_comm b a] at h1
+  rw [Int.add_mul, Int.mul_add, Int.mul_add, Int.mul_comm b a] at h2
+  omega
+
 /-- Two products with a common factor are ordered as their other factors are. -/
 theorem ordered_l (h : a ≤ c) (h' : l ≤ b) : l * c - l * a ≤ c * b - a * b := by
   have := Int.mul_nonneg (Int.sub_nonneg_of_le h) (Int.sub_nonneg_of_le h')
@@ -229,6 +243,7 @@ elab "sel_facts" : tactic => withMainContext do
                 let (l, u) ← bounds seen all b
                 if let some l := l then fact (← mkAppM ``ordered_l #[h, l])
                 if let some u := u then withMainContext do fact (← mkAppM ``ordered_u #[h, u])
+        if a == b then withMainContext do fact (← mkAppM ``square #[a])
         let (l, u) ← withMainContext do bounds seen all a
         let (l', u') ← withMainContext do bounds seen all b
         for (law, h, h') in [(``product_ll, l, l'), (``product_uu, u, u'), (``product_lu, l, u'), (``product_ul, u, l')] do
@@ -260,6 +275,11 @@ elab "sel_facts" : tactic => withMainContext do
             fact (← mkAppM law #[toExpr k, ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr 64]), p,
               ← mkDecideProof (← mkEq p (← mkAppM ``HPow.hPow #[toExpr (2 : Int), toExpr k])), hm, hy, hlt])
       | _ => pure ()
+  -- The square of a sum, where it stands written out: no single product says that it is not negative.
+  let factors (e : Lean.Expr) := match e.getAppFnArgs with | (``HMul.hMul, #[_, _, _, _, a, b]) => some (a, b) | _ => none
+  let products := done.filterMap factors
+  for (a, b) in products do
+    if a != b && products.contains (a, a) && products.contains (b, b) then withMainContext do fact (← mkAppM ``squares #[a, b])
 
 /-- Fails if nothing on the path divides by an unknown number or takes the bits of one. -/
 elab "sel_quotients" : tactic => do

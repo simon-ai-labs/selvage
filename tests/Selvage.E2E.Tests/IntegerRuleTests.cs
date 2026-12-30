@@ -98,6 +98,63 @@ public sealed class IntegerRuleTests
         }
         """);
 
+    /// <summary>A number times itself is not negative, also as the difference of two (issue 175).</summary>
+    [TestMethod]
+    public Task RulesAboutSquaresAreProven() => ProvenAsync("Squares", """
+        public static class M
+        {
+            [Verify] public static int Square(int x) { Spec.Requires(x >= -1000 && x <= 1000); Spec.Ensures((int r) => r >= 0); return x * x; }
+            [Verify] public static long Wide(int x) { Spec.Ensures((long r) => r >= 0); return (long)x * x; }
+            [Verify] public static int Checked(int x) { Spec.Requires(x >= -46340 && x <= 46340); Spec.Ensures((int r) => r >= 0); return checked(x * x); }
+            [Verify] public static int Sum(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                return x * x + y * y;
+            }
+            [Verify] public static int Apart(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                return (x - y) * (x - y);
+            }
+            [Verify] public static int Distance(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                return x * x - 2 * x * y + y * y;
+            }
+        }
+        """);
+
+    /// <summary>A square that wraps around can be negative, and that of zero is not positive (issue 175).</summary>
+    [TestMethod]
+    public async Task WrongRulesAboutSquaresAreRefuted()
+    {
+        var (run, byRule) = await VerifyAsync("WrongSquares", """
+            public static class M
+            {
+                [Verify] public static int Wraps(int x) { Spec.Ensures((int r) => r >= 0); return unchecked(x * x); }
+                [Verify] public static int Positive(int x) { Spec.Requires(x >= -1000 && x <= 1000); Spec.Ensures((int r) => r >= 1); return x * x; }
+                [Verify] public static int Distance(int x, int y)
+                {
+                    Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                    Spec.Ensures((int r) => r >= 1);
+                    return x * x - 2 * x * y + y * y;
+                }
+            }
+            """);
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var results = byRule.Values.ToDictionary(r => r.Title!, StringComparer.Ordinal);
+        Assert.HasCount(3, results, run.ToString());
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Refuted), run.ToString());
+        var wraps = int.Parse(results["Wraps"].Counterexample!.Args[0]);
+        Assert.IsTrue(unchecked(wraps * wraps) < 0);
+        Assert.AreEqual("0", results["Positive"].Counterexample!.Args[0]);
+        var distance = results["Distance"].Counterexample!.Args;
+        Assert.AreEqual(distance[0], distance[1]);
+    }
+
     [TestMethod]
     public async Task BrokenVariantsAreRefutedWithTheirInput()
     {

@@ -76,7 +76,7 @@ each of them; there loops without clauses, loops inside loops and short recursio
 
 Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
 outside and pass the outcome in, for example `bool isExpired`. About a product of two
-variables, a quotient and bit operations Selvage knows some facts, for example bounds. With two variables `r == (a | b)` and `(a & n) == n` stay open, and so does `r == (a | 4)` for
+variables, a quotient and bit operations Selvage knows some facts, for example bounds, and that `x * x` and `(x - y) * (x - y)` are not negative where they do not overflow. With two variables `r == (a | b)` and `(a & n) == n` stay open, and so does `r == (a | 4)` for
 an `int` or a flags enum: say what holds for single flags, as in `(r & Rights.Write) == Rights.Write`. A division whose dividend can be negative often stays open;
 exclude that in `Spec.Requires` if the callers allow it.
 

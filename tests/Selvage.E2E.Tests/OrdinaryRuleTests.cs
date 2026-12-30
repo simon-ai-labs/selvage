@@ -547,14 +547,14 @@ public sealed class OrdinaryRuleTests
                 {
                     Spec.Requires(a >= 0 && b >= 0);
                     Spec.Ensures((long r) => r == (long)(a - b) * (a - b));
-                    Spec.Ensures((long r) => r >= 0L);
+                    Spec.Ensures((long r) => r % 4L != 2L);
                     return (long)(a - b) * (a - b);
                 }
             """);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         var line = run.Out.Split('\n').Single(l => l.Contains("SEL3001", StringComparison.Ordinal));
-        StringAssert.Contains(line, "not shown is (long r) => r >= 0L in ");
+        StringAssert.Contains(line, "not shown is (long r) => r % 4L != 2L in ");
         Assert.DoesNotContain("(long r) => r == (long)(a - b) * (a - b)", line, "The clause that was shown is not named.");
         StringAssert.Contains(line, "inputs tried violates the rule, which proves nothing.");
         foreach (var inner in new[] { "omega", "hull", "Lean", "simp" })
@@ -568,7 +568,7 @@ public sealed class OrdinaryRuleTests
             {
                 Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
                 Spec.Ensures((int r) => r >= 0);
-                return x * x - 2 * x * y + y * y;
+                return x * x - 4 * x * y + 4 * y * y;
             }
 
             [Verify] public static int Bounded(int x, int y)
@@ -609,7 +609,7 @@ public sealed class OrdinaryRuleTests
     private const string OpenOnAPath = """
             [Verify] public static long Area(int a, int b)
             {
-                Spec.Ensures((long r) => r >= 0L);
+                Spec.Ensures((long r) => r % 4L != 2L);
                 Spec.Ensures((long r) => r == 0L || a > 0);
                 if (a <= 0)
                     return 0L;
@@ -625,7 +625,7 @@ public sealed class OrdinaryRuleTests
             [Verify] public static long Choice(int kind, int a, int b)
             {
                 Spec.Requires(a >= 0 && b >= 0);
-                Spec.Ensures((long r) => r >= 0L);
+                Spec.Ensures((long r) => kind != 2 || r % 4L != 2L);
                 switch (kind)
                 {
                     case 1: return a;
@@ -644,7 +644,7 @@ public sealed class OrdinaryRuleTests
             [Verify] public static long Straight(int a, int b)
             {
                 Spec.Requires(a >= 0 && b >= 0);
-                Spec.Ensures((long r) => r >= 0L);
+                Spec.Ensures((long r) => r % 4L != 2L);
                 return (long)(a - b) * (a - b);
             }
         """;
@@ -660,7 +660,7 @@ public sealed class OrdinaryRuleTests
         int Line(string text) => lines.FindIndex(l => l.Contains(text, StringComparison.Ordinal)) + 1;
 
         var area = results["Area"].Reason;
-        StringAssert.Contains(area, $"({Line("r >= 0L")},22) on the path where a <= 0 is false (line {Line("a <= 0")}) and b < least is false (line {Line("b < least")}), up to line {Line("return (long)(a - b) * (a - b);")}. None of the ");
+        StringAssert.Contains(area, $"({Line("r % 4L != 2L")},22) on the path where a <= 0 is false (line {Line("a <= 0")}) and b < least is false (line {Line("b < least")}), up to line {Line("return (long)(a - b) * (a - b);")}. None of the ");
         Assert.DoesNotContain("r == 0L || a > 0", area, "The clause that was shown is not named.");
         StringAssert.Contains(results["Choice"].Reason, $" on the path where case 2: is matched (line {Line("case 2:")}), up to line {Line("case 2:")}. ");
         StringAssert.Contains(results["Returns"].Reason, $"another exception on the path where scale is true (line {Line("scale ?")}), up to line {Line("scale ?")}. ");
@@ -688,7 +688,7 @@ public sealed class OrdinaryRuleTests
                 [Verify] public void Add(int count, int price)
                 {
                     Spec.Requires(count >= 0 && price >= 0);
-                    Spec.Ensures(() => _total >= 0L || Spec.Old(_total) != 0L);
+                    Spec.Ensures(() => _total % 4L != 2L || Spec.Old(_total) != 0L);
                     if (_closed) return;
                     if (Previous != null) { _total = 1L; return; }
                     if (_total != 0L) return;
