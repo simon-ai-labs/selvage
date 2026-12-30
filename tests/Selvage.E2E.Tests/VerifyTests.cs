@@ -2164,6 +2164,8 @@ public sealed class VerifyTests
 
     [TestMethod]
     [DataRow("System.Int64 N.T::M(System.Int64,System.Boolean)", 2, "N.T", "M")]
+    // issue 351
+    [DataRow("System.Int64 N.T::M(System.Double)", 1, "N.T", "M")]
     [DataRow("System.Int32 N.T::M()", 0, "N.T", "M")]
     [DataRow("System.Boolean N.Outer/Inner::Check(System.Int32)", 1, "N.Outer/Inner", "Check")]
     public void SignatureOfTheProfileIsParsed(string signature, int parameters, string type, string method)
@@ -2182,7 +2184,7 @@ public sealed class VerifyTests
     [DataRow("System.Int64 N.T::M(System.Int64", DisplayName = "unterminated parameter list")]
     [DataRow("System.Int64 N.T(a)::M", DisplayName = "parenthesis before the separator")]
     [DataRow("System.String N.T::M(System.Int64)", DisplayName = "return type outside the profile")]
-    [DataRow("System.Int64 N.T::M(System.Double)", DisplayName = "parameter type outside the profile")]
+    [DataRow("System.Int64 N.T::M(System.Half)", DisplayName = "parameter type outside the profile")]
     public void SignatureOutsideTheProfileIsNotParsed(string signature)
         => Assert.IsNull(VerifyPipeline.ParseSignature(signature).Parameters);
 
