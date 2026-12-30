@@ -15,6 +15,14 @@ NaN through needs a guard to satisfy both bounds. Binary floating-point arithmet
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
+**Proofs of rules with many paths take less time ([issues 360](https://github.com/simon-ai-labs/selvage/issues/360), [170](https://github.com/simon-ai-labs/selvage/issues/170), [362](https://github.com/simon-ai-labs/selvage/issues/362), [171](https://github.com/simon-ai-labs/selvage/issues/171), 2026-12-30).**
+A path that the conditions before it rule out by the bounds of a number is no longer followed, the kernel finds an instruction with less work, and a sum of many choices is compared by its bounds. A clause with 16 independent `cond ? k : 0`, for which Lean ran out of memory, is
+proven now. After a proof the model also runs inputs with objects, so that Lean is asked about fewer branches for `SEL5001` ([166](https://github.com/simon-ai-labs/selvage/issues/166), [169](https://github.com/simon-ai-labs/selvage/issues/169)); the hints of all samples but `Refuted` are the same as before.
+**The proof library changes:** the executor and its soundness proof, and the tactics. The model, the statements of the rules, the axioms and the lock do not. Its digest is a new one, so every kept proof is made again once. The self-tests of the library are no longer part of what a project
+compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbers are in [ADR-15](adr/ADR-15-build-time.md).
+Run on Linux x64 with Lean 4.37.1: the library and its self-tests, the Release build of the command-line tool with the rules about Selvage itself, the unit tests, the acceptance scripts of `Invoice`, `Filing` and `Refuted` with every sample (123 rules proven, 123 of 123 broken variants refuted), and the end-to-end tests
+`HintTests`, `ManyPathsTests`, `ReuseTests` and `LoopRuleTests`. **Not run:** the other end-to-end tests on the final state, the coverage and Windows.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
