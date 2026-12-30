@@ -4,13 +4,14 @@ namespace Selvage.Backend.Lean;
 
 /// <summary>The time several processes of Lean have together. Waiting for a place costs nothing of it. What is used up is an answer less, never a success.</summary>
 /// <param name="total">The milliseconds.</param>
-/// <param name="whole">The budget this one is a share of. What is spent here is spent there as well.</param>
-public sealed class LeanBudget(long total, LeanBudget? whole = null)
+/// <param name="whole">The budget this one is a part of. What is spent here is spent there as well, and there is never more left here than there.</param>
+/// <param name="clock">For processes side by side, which share the time that passes: how much has passed. Null: what the processes took is added up.</param>
+public sealed class LeanBudget(long total, LeanBudget? whole = null, Func<long>? clock = null)
 {
     private long _spent;
 
     /// <summary>The milliseconds left.</summary>
-    public long Left => Limit(total, _spent);
+    public long Left => Math.Min(Limit(total, clock?.Invoke() ?? _spent), whole?.Left ?? long.MaxValue);
 
     /// <summary>What is left after some of a budget is spent.</summary>
     [Verify]

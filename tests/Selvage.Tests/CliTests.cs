@@ -892,6 +892,13 @@ public sealed class CommandLineTests
     public void TimeoutOutsideItsBoundsIsAUsageError(string value)
         => AssertUsageError($"--timeout expects whole seconds from 1 to 86400: '{value}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--timeout", value);
 
+    // issue 168
+    [TestMethod]
+    [DataRow("0")]
+    [DataRow("86401")]
+    public void HintSecondsOutsideTheirBoundsAreAUsageError(string value)
+        => AssertUsageError($"--hint-seconds expects whole seconds from 1 to 86400: '{value}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--hint-seconds", value);
+
     [TestMethod]
     [DataRow("1")]
     [DataRow("86400")]
@@ -1037,7 +1044,7 @@ public sealed class CommandLineTests
         [
             "verify", "--catalog", "c.json", "--project", "a.csproj", "--project", "b.csproj", "--format", "msbuild", "--lock", "l.json", "--profile", "p",
             "--proofs", "proofs", "--out", "out", "--contracts", "k.csproj", "--framework", "net10.0", "--configuration", "Production", "--assembly", "A=a.dll", "--delivered", "A=b.dll",
-            "--required", "r.json", "--no-probe", "--rule", "I01", "--rule", "I02", "--timeout", "30", "--lake", "lake",
+            "--required", "r.json", "--no-probe", "--rule", "I01", "--rule", "I02", "--timeout", "30", "--hint-seconds", "7", "--lake", "lake",
         ];
         AssertUsageError("Unknown option: --bogus", [.. complete, "--bogus", "1"]);
         AssertUsageError("Unknown option: --fresh", [.. complete, "--fresh", "1"]);

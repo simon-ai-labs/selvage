@@ -91,7 +91,8 @@ second diagnostic is added.
 ## Information about a proven method
 
 They have no influence on status, exit code or release, and that nothing is said means nothing. `--no-hints` or
-`<SelvageHints>false</SelvageHints>` switches them off. They need the PDB of the DLL for the line, and are not given for the strategies `bool-cases` and `transition-cases`.
+`<SelvageHints>false</SelvageHints>` switches them off. SEL5001 needs Lean once more. It is searched after all proofs of the run, only if every rule of the run was proven, and for 20 seconds
+altogether; `--hint-seconds` or `SelvageHintSeconds` sets another limit. If the time is used up, a line says for how many rules the search was left out, and the next run that keeps their proofs makes up for it. SEL5002 needs no search. Both need the PDB of the DLL for the line, and are not given for the strategies `bool-cases` and `transition-cases`.
 The terminal display of `dotnet build` leaves them out; `-tl:off` shows them ([quickstart](quickstart.md#4-build)).
 
 | Code | Meaning |

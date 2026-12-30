@@ -60,6 +60,9 @@ public sealed record VerifyOptions
     /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002).</summary>
     public bool Hints { get; init; } = true;
 
+    /// <summary>How long the run may search for branches that are never taken, after all its proofs.</summary>
+    public TimeSpan HintTime { get; init; } = TimeSpan.FromSeconds(20);
+
     /// <summary>Print where the time went at the end of the run. The file with the times is written in any case.</summary>
     public bool Timings { get; init; }
 

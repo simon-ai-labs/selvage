@@ -6,6 +6,13 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Hull">The proof file, if it is still there.</param>
 public sealed record EarlierRun(bool Found, JobEvidence? Evidence, string? Hull)
 {
+    /// <summary>
+    /// The evidence whose search for hints holds for a kept proof: that of a proven rule with the same proof file. The offsets are those of its bytes, wherever the method stands now. Otherwise null.
+    /// </summary>
+    /// <param name="hullSha256">The digest of the proof file of this run.</param>
+    public static JobEvidence? Searched(JobEvidence? before, string? hullSha256)
+        => before is { Schema: JobEvidence.SchemaId, FreshProof: not null, HullSha256: not null } && before.HullSha256 == hullSha256 ? before : null;
+
     public static async Task<EarlierRun> ReadAsync(string jobDirectory, CancellationToken ct)
     {
         var (evidence, hull) = (Path.Combine(jobDirectory, JobFile.Evidence), Path.Combine(jobDirectory, JobFile.Hull));

@@ -10,6 +10,7 @@ public static class PhaseName
     public const string Policy = "policy";
     public const string Reuse = "reuse";
     public const string Rules = "rules";
+    public const string Search = "search";
     public const string Decide = "decide";
 
     // The phases of a rule. Each occurs only if it ran, and none of the others contains the wait.
@@ -34,6 +35,17 @@ public sealed record RuleTiming(string Rule, string Title, string Proof, long St
 {
     /// <summary>Why the proof was run although proofs are kept where they can be (<see cref="Rerun"/>).</summary>
     public string? Why { get; init; }
+
+    /// <summary>The same rule after more work on it. The time in between belonged to other rules.</summary>
+    public RuleTiming Then(RuleTiming later)
+    {
+        ArgumentNullException.ThrowIfNull(later);
+        return this with
+        {
+            Ms = Ms + later.Ms,
+            Phases = [.. Phases.Concat(later.Phases).GroupBy(p => p.Name).Select(g => g.First() with { Ms = g.Sum(p => p.Ms), Processes = g.Sum(p => p.Processes) })],
+        };
+    }
 }
 
 /// <summary>What <c>timings.json</c> holds. Nothing reads it to decide anything, and it names no path, no command line and nothing of the environment.</summary>
@@ -80,6 +92,14 @@ public sealed class Timings
     {
         lock (_rules)
         {
+            // Of a rule that is already there, this is what followed after the proofs.
+            var at = _rules.FindIndex(r => r.Rule == rule.Rule);
+            if (at >= 0)
+            {
+                _rules[at] = _rules[at].Then(rule);
+                return;
+            }
+
             _rules.Add(rule);
         }
     }

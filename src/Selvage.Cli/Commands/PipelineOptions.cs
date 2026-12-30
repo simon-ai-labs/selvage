@@ -45,7 +45,12 @@ public static class PipelineOptions
         };
         if (a.Single(OptionNames.Timeout) is { } timeout)
         {
-            options = options with { Timeout = TimeSpan.FromSeconds(Seconds(timeout)) };
+            options = options with { Timeout = TimeSpan.FromSeconds(Seconds(OptionNames.Timeout, timeout)) };
+        }
+
+        if (a.Single(OptionNames.HintSeconds) is { } hints)
+        {
+            options = options with { HintTime = TimeSpan.FromSeconds(Seconds(OptionNames.HintSeconds, hints)) };
         }
 
         if (a.Single(OptionNames.Run) is { } run)
@@ -72,8 +77,8 @@ public static class PipelineOptions
     private static string Format(string text)
         => text is Formats.Text or Formats.MsBuild ? text : throw new UsageException($"--format expects {Formats.Text} or {Formats.MsBuild}: '{text}'.");
 
-    private static int Seconds(string text)
+    private static int Seconds(string option, string text)
         => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && RunDecisions.IsTimeout(seconds)
             ? seconds
-            : throw new UsageException($"--timeout expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
+            : throw new UsageException($"--{option} expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
 }

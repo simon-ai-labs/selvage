@@ -178,7 +178,7 @@ A method with `[Verify]` has at most five parameters, `this` not counted. A stat
 
 The accessor of a property or an indexer can carry `[Verify]` as well: it stands before `get`, `set` or `init`, and the clauses are the first statements of its body. Reports call it `get_Name` and `set_Name`. An operator, a local function or a lambda cannot; `[Verify]` on one is `SEL1009`. This works from `1.1.0` on. `1.0.1` reports the clauses in an accessor as `SEL1013`, and `[Verify]` in such a place without a clause not at all.
 
-**A proven method also says something about its code.** A branch that no admitted input takes is named at its line (`SEL5001`), and so is checked arithmetic that never overflows (`SEL5002`). That is information only and never changes a result; `<SelvageHints>false</SelvageHints>` or `--no-hints` switches it off. Guards that throw are not reported.
+**A proven method also says something about its code.** A branch that no admitted input takes is named at its line (`SEL5001`), and so is checked arithmetic that never overflows (`SEL5002`). That is information only and never changes a result; `<SelvageHints>false</SelvageHints>` or `--no-hints` switches it off. The search for such branches starts after all proofs, only if every rule was proven, and ends after `SelvageHintSeconds` (20). Guards that throw are not reported.
 
 **A limit that comes from the business belongs into the clause as a literal.** In `Spec.Ensures((long r) => r == checked(now + Lifetime))` rule and code use the same constant, so a mistyped `Lifetime` stays proven. With `1800L` in the clause it is refuted. `selvage approve` protects the other way: it records the value, and a change is `SEL4004`.
 

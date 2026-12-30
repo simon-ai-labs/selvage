@@ -30,14 +30,26 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
     public static List<Hint>? HintsOf(ProgramImage program, IReadOnlyCollection<int> unreached, AssemblyImage image, string assembly, IrRule bound)
         => Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(image, assembly, program.Entry), bound.Requires is not null) is { Count: > 0 } hints ? hints : null;
 
+    /// <summary>The branches of the method to ask about: those with a line in the source.</summary>
+    public List<int> Branches()
+    {
+        var program = planned.Plan.Program!;
+        // That something is never reached would need the invariant of the loop as well.
+        if (planned.Plan.Loops is not null)
+        {
+            return [];
+        }
+
+        var places = Hints.Places(planned.Image, planned.AssemblyPath, program.Entry);
+        return [.. Hints.Branches(program.Methods.First(m => m.Token == program.Entry)).Where(b => places(b) is not null)];
+    }
+
     /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
-    public async Task<List<int>> UnreachedAsync(IReadOnlyList<IReadOnlyList<string>> admitted, CancellationToken ct)
+    /// <param name="budget">The time for it. A process that reaches it shows nothing.</param>
+    public async Task<List<int>> UnreachedAsync(IReadOnlyList<IReadOnlyList<string>> admitted, LeanBudget budget, CancellationToken ct)
     {
         var (plan, program, rule) = (planned.Plan, planned.Plan.Program!, _bound.Id);
-        var method = program.Methods.First(m => m.Token == program.Entry);
-        var places = Hints.Places(planned.Image, planned.AssemblyPath, program.Entry);
-        // That something is never reached would need the invariant of the loop as well.
-        var blocks = plan.Loops is not null ? [] : Hints.Branches(method).Where(b => places(b) is not null).ToList();
+        var blocks = Branches();
         List<int> unreached = [];
         if (blocks.Count > 0)
         {
@@ -45,7 +57,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
             try
             {
                 await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, plan.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, Hints.Inputs(program, admitted)), ct).ConfigureAwait(false);
-                var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))).ToList(), run.Inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+                var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))).ToList(), run.Inputs.Lock.AllowedAxioms, ct, budget).ConfigureAwait(false);
                 unreached = blocks.Where((_, i) => shown[i]).ToList();
             }
             finally

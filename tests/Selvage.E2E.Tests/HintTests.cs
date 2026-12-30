@@ -244,8 +244,8 @@ public sealed class HintTests
     [TestMethod]
     public async Task RulesSideBySideGiveTheSameAsOneAfterTheOther()
     {
-        // Two proven rules with hints, and between them in the catalog one that is refuted.
-        var source = Source("amount > 0L && amount < 1000L").Replace("return month > 3 ? 2 : 1;", """
+        // issue 168: two proven rules with hints, and later between them in the catalog one that is refuted.
+        string With(string half) => Source("amount > 0L && amount < 1000L").Replace("return month > 3 ? 2 : 1;", $$"""
             return month > 3 ? 2 : 1;
                 }
 
@@ -254,19 +254,53 @@ public sealed class HintTests
                 {
                     Spec.Requires(month >= 1 && month <= 12);
                     Spec.Ensures((int r) => r >= 1 && r <= 2);
-                    return month > 6 ? 3 : 1;
+                    return month > 6 ? {{half}} : 1;
             """, StringComparison.Ordinal);
-        var fixture = Fixture.Create("Fees", source);
-        async Task<string> Run(string workers, string name)
+        var fixture = Fixture.Create("Fees", With("2"));
+        async Task<string> Run(string workers, string name, int code)
         {
-            var run = await Cli.RunAsync(new Dictionary<string, string?> { ["LEAN_NUM_THREADS"] = workers }, fixture.Args("verify", fixture.NewOut(name)));
-            Assert.AreEqual(2, run.ExitCode, run.ToString());
+            var outDir = fixture.NewOut(name);
+            var run = await Cli.RunAsync(new Dictionary<string, string?> { ["LEAN_NUM_THREADS"] = workers }, fixture.Args("verify", outDir));
+            Assert.AreEqual(code, run.ExitCode, run.ToString());
+            var rules = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray()
+                .SelectMany(r => r!["phases"]!.AsArray()).Select(p => (Name: (string)p!["name"]!, Start: (long)p["startMs"]!, End: (long)p["startMs"]! + (long)p["ms"]!)).ToList();
+            var hints = rules.Where(p => p.Name == PhaseName.Hints).ToList();
+            Assert.AreEqual(code == 0, hints.Count > 0);
+            Assert.IsTrue(hints.All(h => rules.Where(p => p.Name == PhaseName.Lean).All(p => p.End <= h.Start)), "No search starts before the last proof has ended.");
             return run.Out.Replace(name, "", StringComparison.Ordinal);
         }
 
-        var single = await Run("1", "single");
-        StringAssert.Contains(single, "SEL2001");
+        var single = await Run("1", "single", 0);
         StringAssert.Contains(single, "SEL5001");
-        Assert.AreEqual(single, await Run("3", "beside"));
+        Assert.AreEqual(single, await Run("3", "beside", 0));
+
+        fixture.WriteSource(With("3"));
+        var refuted = await Run("1", "refused", 2);
+        StringAssert.Contains(refuted, "SEL2001");
+        Assert.DoesNotContain("SEL5001", refuted);
+        Assert.AreEqual(refuted, await Run("3", "together", 2));
+    }
+
+    // issue 168
+    [TestMethod]
+    public async Task SearchThatWasLeftOutIsMadeUpForWithAKeptProof()
+    {
+        var fixture = Fixture.Create("Fees", Source("amount > 0L && amount < 1000L"));
+        var (outDir, file) = (fixture.NewOut(), Path.Combine(fixture.Directory, ProofIndex.FileName));
+        async Task<string> Run(params string[] extra)
+        {
+            var run = await fixture.RunAsync("verify", outDir, ["--reuse", file, .. extra]);
+            Assert.AreEqual(0, run.ExitCode, run.ToString());
+            return run.Out;
+        }
+
+        bool Asked() => E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().SelectMany(r => r!["phases"]!.AsArray()).Any(p => (string)p!["name"]! == PhaseName.Hints);
+        Assert.DoesNotContain("SEL5001", await Run("--no-hints"));
+        Assert.IsFalse(Asked());
+        StringAssert.Contains(await Run(), "SEL5001");
+        Assert.IsTrue(Asked());
+        Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.FreshProof == false));
+        StringAssert.Contains(await Run(), "SEL5001");
+        Assert.IsFalse(Asked(), "The search was complete.");
     }
 }

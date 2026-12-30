@@ -56,6 +56,7 @@ public static class Constants
         public const string Sdk = "sdk";
         public const string SecondKernel = "second-kernel";
         public const string NoHints = "no-hints";
+        public const string HintSeconds = "hint-seconds";
         public const string Rule = "rule";
         public const string Run = "run";
         public const string Timeout = "timeout";

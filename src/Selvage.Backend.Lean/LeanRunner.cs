@@ -88,13 +88,14 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <param name="budget">What it may take of the time and what it took is noted there. Null: the limit of the runner. If nothing is left, Lean is not started.</param>
     private async Task<ToolCall<ProcessResult>> RunLarge(IReadOnlyList<string> arguments, string proofRoot, CancellationToken ct, LeanBudget? budget = null)
     {
-        if (budget is { Left: 0 })
+        using var place = Gate is null ? null : await Gate.EnterAsync(ct).ConfigureAwait(false);
+        var left = budget?.Left;
+        if (left == 0)
         {
-            return new ToolCall<ProcessResult>(ToolOutcome.TimedOut, null, "The time for questions about the rule is used up.", null);
+            return new ToolCall<ProcessResult>(ToolOutcome.TimedOut, null, "The time for questions is used up.", null);
         }
 
-        using var place = Gate is null ? null : await Gate.EnterAsync(ct).ConfigureAwait(false);
-        var call = await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. arguments], proofRoot, ct, budget is null ? null : TimeSpan.FromMilliseconds(budget.Left)).ConfigureAwait(false);
+        var call = await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. arguments], proofRoot, ct, left is { } ms ? TimeSpan.FromMilliseconds(ms) : null).ConfigureAwait(false);
         budget?.Spend(call.Process?.Elapsed ?? TimeSpan.Zero);
         return call;
     }
@@ -245,10 +246,10 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// rule: every other outcome is a no. The file ends with <see cref="Asking"/> for each of them. An error in one theorem says nothing about the others; a failed one
     /// rests on <c>sorryAx</c> or on itself, or the kernel does not hold it.
     /// </summary>
-    public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
+    public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default, LeanBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(theorems);
-        var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
+        var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct, budget).ConfigureAwait(false)).Value;
         return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
     }
 

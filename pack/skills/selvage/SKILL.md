@@ -243,6 +243,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
 | `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded or unpacked | Not your code. Tell the user what the message names: network access, or the archive with `-p:SelvageLeanArchive=<file>`; or about 5 GB of free space, elsewhere with the environment variable `SELVAGE_HOME` |
 | `SEL4019`, "No method ... carries a [Verify] attribute" | The package is referenced, but the project has no rule | Write the rule. In a project that is to have none, such as a test project, tell the user that the reference to `Selvage.Build` does not belong there |
+| `SEL5001`, `SEL5002` | Information about a proven method: a branch no admitted input takes, checked arithmetic that never overflows | Remove the dead branch or widen `Spec.Requires` if that was not intended. Nothing has to be done. If a line says that hints were left out, that is no failure; `-p:SelvageHintSeconds=<seconds>` gives the search more than its 20 seconds |
 | other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |
 
 If a rule stays open after a real attempt, tell the user and leave the choice to them. Do not hide it.
@@ -260,4 +261,4 @@ An update of Selvage replaces this file. Instructions of the project belong in a
 
 Check the nearest `selvage.config` above or beside the project. With `warning`, a successful build can have refuted or open rules. Read the diagnostics and fix the rules. Never change this policy to silence a failure. The settings are `debug` without optimisation, `release` with it and `publish` separately for delivery. All default to `error`.
 
-Skill revision: 3
+Skill revision: 4

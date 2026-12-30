@@ -13,6 +13,16 @@ public sealed class TimingsTests
         Phases = [new(PhaseName.Load, 0, 2_100, 0), new(PhaseName.Rules, 2_100, 138_500, 9)],
     };
 
+    // issue 168
+    [TestMethod]
+    public void WorkAfterTheProofsIsAddedToTheRule()
+    {
+        var proven = Rule("R", RuleTimings.Fresh, new PhaseTiming(PhaseName.Lean, 0, 40, 1), new PhaseTiming(PhaseName.Wait, 0, 5, 0)) with { StartMs = 0, Ms = 50, Why = "new" };
+        var both = proven.Then(Rule("R", RuleTimings.Fresh, new PhaseTiming(PhaseName.Hints, 100, 7, 1), new PhaseTiming(PhaseName.Wait, 100, 3, 0)) with { StartMs = 100, Ms = 10 });
+        Assert.AreEqual((0L, 60L, "new"), (both.StartMs, both.Ms, both.Why));
+        CollectionAssert.AreEqual(new[] { new PhaseTiming(PhaseName.Lean, 0, 40, 1), new PhaseTiming(PhaseName.Wait, 0, 8, 0), new PhaseTiming(PhaseName.Hints, 100, 7, 1) }, both.Phases.ToArray());
+    }
+
     [TestMethod]
     public void SummaryNamesTheSlowestRulesFirstAndTheirPhasesBySize()
     {

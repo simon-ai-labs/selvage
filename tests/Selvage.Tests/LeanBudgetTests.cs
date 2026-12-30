@@ -7,6 +7,21 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class LeanBudgetTests
 {
+    // issue 168
+    [TestMethod]
+    public void ProcessesSideBySideShareTheTimeThatPasses()
+    {
+        var passed = 0L;
+        var whole = new LeanBudget(100, clock: () => passed);
+        var part = new LeanBudget(whole.Left / 2, whole);
+        part.Spend(TimeSpan.FromMilliseconds(30));
+        Assert.AreEqual((100L, 20L), (whole.Left, part.Left), "What a process took is not added to the time of the others.");
+        passed = 90;
+        Assert.AreEqual((10L, 10L), (whole.Left, part.Left), "Never more than there is altogether.");
+        passed = 101;
+        Assert.AreEqual((0L, 0L), (whole.Left, part.Left));
+    }
+
     [TestMethod]
     [DataRow(225_000L, 0L, 225_000L, DisplayName = "nothing spent")]
     [DataRow(225_000L, 25_000L, 200_000L, DisplayName = "a part")]

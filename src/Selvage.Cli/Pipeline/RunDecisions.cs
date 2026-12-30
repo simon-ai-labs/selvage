@@ -11,6 +11,15 @@ public static class RunDecisions
     public static IReadOnlyList<string> Order(IReadOnlyList<string> rules, IReadOnlyDictionary<string, long> durations)
         => [.. rules.OrderByDescending(r => durations.TryGetValue(r, out var ms) ? ms : long.MaxValue)];
 
+    /// <summary>
+    /// Whether nothing stands against the rule after its job. Hints are searched only if that holds for every rule of the run: otherwise the code has to change anyway. The status is decided later and does not depend on this.
+    /// </summary>
+    public static bool IsClear(JobEvidence evidence)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        return evidence is { FreshProof: not null, Failure: null, Observations: null or { Counterexample: null, ExampleConflict: null, ProbeError: null } };
+    }
+
     /// <summary>The exit code of a release run. Whatever was wrong in either run, nothing was accepted.</summary>
     /// <param name="worst">The largest exit code of the two runs.</param>
     [Verify]

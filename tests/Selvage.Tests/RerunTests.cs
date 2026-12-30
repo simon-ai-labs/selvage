@@ -45,6 +45,39 @@ public sealed class RerunTests
         Assert.AreEqual(Rerun.Unlisted, Reason(Evidence(), File()));
     }
 
+    // issue 168
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void KeptProofKnowsWhetherItsHintsWereSearched(bool searched)
+    {
+        var before = EvidenceJson.Read<JobEvidence>(EvidenceJson.Write(Evidence() with
+        {
+            Rule = "R", Profile = "p", CatalogVersion = "1", StatementKind = "k", ProofModule = "m", ProofTheorem = "t", HullSha256 = "h", Searched = searched, Unreached = searched ? [7] : null,
+        }));
+        var known = EarlierRun.Searched(before, "h");
+        Assert.AreEqual(searched, known!.Searched);
+        Assert.AreEqual(searched ? 7 : null, known.Unreached?.Single());
+        Assert.IsNull(EarlierRun.Searched(before, "other"), "Another proof file has other branches.");
+        Assert.IsNull(EarlierRun.Searched(before with { FreshProof = null }, "h"));
+        Assert.IsNull(EarlierRun.Searched(before with { Schema = "selvage.evidence/7" }, "h"), "It could not say that a search was left out.");
+        Assert.IsNull(EarlierRun.Searched(before with { HullSha256 = null }, null));
+        Assert.IsNull(EarlierRun.Searched(null, "h"));
+    }
+
+    // issue 168
+    [TestMethod]
+    public void HintsAreSearchedOnlyIfNothingStandsAgainstARule()
+    {
+        Assert.IsTrue(RunDecisions.IsClear(Evidence()));
+        Assert.IsTrue(RunDecisions.IsClear(Evidence(fresh: false) with { Observations = new Observations() }));
+        Assert.IsFalse(RunDecisions.IsClear(Evidence(fresh: null)));
+        Assert.IsFalse(RunDecisions.IsClear(Evidence() with { Failure = new PipelineFailure(ResultStatus.Error, "SEL4010", "m") }));
+        Assert.IsFalse(RunDecisions.IsClear(Evidence() with { Observations = new Observations { Counterexample = new Counterexample() } }));
+        Assert.IsFalse(RunDecisions.IsClear(Evidence() with { Observations = new Observations { ExampleConflict = "x" } }));
+        Assert.IsFalse(RunDecisions.IsClear(Evidence() with { Observations = new Observations { ProbeError = "x" } }));
+    }
+
     [TestMethod]
     public void OnlyTokensAreEqualAfterTheyMoved()
     {

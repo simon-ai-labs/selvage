@@ -6,7 +6,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/7";
+    public const string SchemaId = "selvage.evidence/8";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -50,6 +50,12 @@ public sealed record JobEvidence
 
     /// <summary>The IL offsets behind the hints about branches. A later run that keeps the proof finds their lines anew.</summary>
     public List<int>? Unreached { get; init; }
+
+    /// <summary>
+    /// Whether the search for branches that are never taken ended. False: it was left out, because a rule of the run was not proven or the time was used up, and the next run with this proof makes up for it.
+    /// Null: there is nothing to search, or the proof was kept without this knowledge.
+    /// </summary>
+    public bool? Searched { get; init; }
 
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }

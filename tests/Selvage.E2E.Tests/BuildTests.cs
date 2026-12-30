@@ -661,6 +661,8 @@ public sealed class BuildTests
                 await Rejected("-p:SelvageTimeoutSeconds=" + value, value == "86401" ? "SEL4000" : Codes.InvalidArguments);
             }
 
+            await Rejected("-p:SelvageHintSeconds=0", Codes.InvalidArguments);
+            await Rejected("-p:SelvageHintSeconds=1 --help", Codes.InvalidArguments);
             await Rejected("-p:SelvageProfile=../x", Codes.InvalidArguments);
             // A command that ends with success and has checked nothing.
             await Rejected("-p:SelvageCommand=echo", "SEL4023");

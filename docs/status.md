@@ -29,6 +29,9 @@ decides nothing: only the digests in `selvage.proofs.json` keep a proof.
 **A new method no longer costs the proofs of rules it has nothing to do with ([issue 199](https://github.com/simon-ai-labs/selvage/issues/199)):** Metadata tokens that no body names are numbered in the proof file independently of their
 place in the DLL ([ADR-46](adr/ADR-46-token-labels.md)). Rules whose IL names a member that moved are still proven again.
 
+**The search for branches that are never taken no longer holds up the proofs ([issue 168](https://github.com/simon-ai-labs/selvage/issues/168)):** It runs after all proofs, only if every rule was proven, and has 20 seconds for the whole run instead of 900 for each rule
+(`SelvageHintSeconds`, `--hint-seconds`). A rule gets at most half of what is left. Evidence is `selvage.evidence/8`: it says whether the search was made, and a run that keeps the proof makes up for one that was left out.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

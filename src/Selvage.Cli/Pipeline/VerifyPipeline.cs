@@ -311,22 +311,32 @@ public static class VerifyPipeline
         var keeps = inputs.Index is not null && o.Reuse && !o.SecondKernel && run.Tool is not null;
         var reusable = keeps && run.Tool is { } tool
             ? await run.Times.InAsync(PhaseName.Reuse, () => Decision.ObservedAsync(o, inputs, tool, ct)).ConfigureAwait(false) : [];
-        using var rules = run.Times.Phase(PhaseName.Rules);
-        await using var still = run.Proving.Report(run.Say);
-        await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct }, async (next, token) =>
+        ConcurrentDictionary<string, (RuleJob Job, JobEvidence Evidence)> done = new(StringComparer.Ordinal);
+        using (run.Times.Phase(PhaseName.Rules))
+        await using (run.Proving.Report(run.Say))
         {
-            var (rule, profile) = next;
-            var times = run.Times.Rule();
-            var jobDirectory = Path.Combine(directory, rule.Id);
-            var earlier = keeps ? await EarlierRun.ReadAsync(jobDirectory, token).ConfigureAwait(false) : null;
-            JobFile.Delete(jobDirectory);
-            Directory.CreateDirectory(jobDirectory);
-            var job = new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id), times, earlier);
-            var evidence = await job.RunAsync(token).ConfigureAwait(false);
-            // A kept proof has the time of the run that proved it, not that of looking at it again.
-            await EvidenceStore.WriteAsync(jobDirectory, evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.WorkMs }, token).ConfigureAwait(false);
-            run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof) with { Why = job.Why });
-        }).ConfigureAwait(false);
+            await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct }, async (next, token) =>
+            {
+                var (rule, profile) = next;
+                var times = run.Times.Rule();
+                var jobDirectory = Path.Combine(directory, rule.Id);
+                var earlier = keeps ? await EarlierRun.ReadAsync(jobDirectory, token).ConfigureAwait(false) : null;
+                JobFile.Delete(jobDirectory);
+                Directory.CreateDirectory(jobDirectory);
+                var job = new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id), times, earlier);
+                var evidence = await job.RunAsync(token).ConfigureAwait(false);
+                // A kept proof has the time of the run that proved it, not that of looking at it again.
+                evidence = evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.WorkMs };
+                await EvidenceStore.WriteAsync(jobDirectory, evidence, token).ConfigureAwait(false);
+                run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof) with { Why = job.Why });
+                done[rule.Id] = (job, evidence);
+            }).ConfigureAwait(false);
+        }
+
+        if (o.Hints && done.Values.All(d => RunDecisions.IsClear(d.Evidence)))
+        {
+            await SearchAsync(run, directory, [.. order.Where(id => done[id].Evidence.Searched == false).Select(id => (required[id].Rule, done[id].Job, done[id].Evidence))], done.Count, ct).ConfigureAwait(false);
+        }
 
         // Each rule is named when it is handed out; only one worker at a time asks for the next. Where proofs are kept, the job names it, with the reason why its proof is run.
         IEnumerable<(CatalogRule Rule, string Profile)> Announced()
@@ -340,6 +350,38 @@ public static class VerifyPipeline
 
                 yield return (rule, profile);
             }
+        }
+    }
+
+    /// <summary>
+    /// Asks which branches of the proven methods are never taken, after all proofs and in a time of its own. Nothing depends on it.
+    /// Until a rule has its answer, its evidence says that nobody asked, so a run that ends here is complete.
+    /// </summary>
+    private static async Task SearchAsync(RunContext run, string directory, IReadOnlyList<(CatalogRule Rule, RuleJob Job, JobEvidence Evidence)> rules, int all, CancellationToken ct)
+    {
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        using var phase = run.Times.Phase(PhaseName.Search);
+        var watch = Stopwatch.StartNew();
+        var budget = new LeanBudget((long)run.Options.HintTime.TotalMilliseconds, clock: () => watch.ElapsedMilliseconds);
+        var left = 0;
+        await Parallel.ForEachAsync(rules, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct }, async (next, token) =>
+        {
+            var times = run.Times.Rule();
+            var evidence = await next.Job.SearchAsync(next.Evidence, budget, times, token).ConfigureAwait(false);
+            await EvidenceStore.WriteAsync(Path.Combine(directory, next.Rule.Id), evidence, token).ConfigureAwait(false);
+            run.Times.Add(times.End(next.Rule.Id, next.Rule.Title, evidence.FreshProof));
+            if (evidence.Searched == false)
+            {
+                Interlocked.Increment(ref left);
+            }
+        }).ConfigureAwait(false);
+        if (left > 0)
+        {
+            run.Say($"Selvage: hints for {left} of {all} rules were left out (limit of {run.Options.HintTime.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture)} s). SelvageHintSeconds or --hint-seconds sets it, SelvageHints=false or --no-hints switches the search off.");
         }
     }
 }

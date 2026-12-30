@@ -212,7 +212,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             && previous.AssemblySha256 == _subject.AssemblySha256 && previous.References.SequenceEqual(_subject.References)
             && kept.Observations is not null && _o.Probe)
         {
-            _evidence = _evidence with { Observations = kept.Observations, Unreached = kept.Unreached, DurationMs = kept.DurationMs };
+            _evidence = _evidence with { Observations = kept.Observations, DurationMs = kept.DurationMs };
             return null;
         }
 
@@ -332,9 +332,12 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return _plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, _uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered);
         }
 
+        var known = EarlierRun.Searched(earlier?.Evidence, _evidence.HullSha256);
         return !_listed ? null : _evidence with
         {
-            Hints = _o.Hints && _plan.Program is { } same && OpenQuestions.Explains(_bound!) ? OpenQuestions.HintsOf(same, _evidence.Unreached ?? [], _image, _assemblyPath, _bound!) : null,
+            Unreached = known?.Unreached,
+            Searched = known?.Searched,
+            Hints = Explains ? OpenQuestions.HintsOf(_plan.Program!, known?.Unreached ?? [], _image, _assemblyPath, _bound!) : null,
             FreshProof = false,
             ProvenIn = ProofIndex.FileName,
             CacheKey = CacheKey(),
@@ -457,11 +460,26 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             _evidence = _evidence with { Open = await times.InAsync(PhaseName.OpenParts, () => new OpenQuestions(run, Planned).OpenPartsAsync(budget, ct)).ConfigureAwait(false) };
         }
 
-        if (_o.Hints && report.Verified && _plan.Program is { } proven && OpenQuestions.Explains(_bound!))
+        if (report.Verified && _plan.Program is not null && OpenQuestions.Explains(_bound!))
         {
-            var unreached = await times.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_admitted, ct)).ConfigureAwait(false);
-            _evidence = _evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(proven, unreached, _image, _assemblyPath, _bound!) };
+            _evidence = _evidence with { Searched = new OpenQuestions(run, Planned).Branches().Count == 0, Hints = Explains ? OpenQuestions.HintsOf(_plan.Program, [], _image, _assemblyPath, _bound!) : null };
         }
+    }
+
+    private bool Explains => _o.Hints && _plan.Program is not null && OpenQuestions.Explains(_bound!);
+
+    /// <summary>Asks after all proofs which branches of this proven method are never taken.</summary>
+    /// <param name="evidence">What <see cref="RunAsync"/> returned, with <c>Searched</c> false.</param>
+    /// <param name="budget">The time for all rules. One rule gets at most half of what is left, so that a slow one does not cost the others theirs. If the time is used up, the evidence stays as it is.</param>
+    /// <param name="search">Takes the time of the search.</param>
+    public async Task<JobEvidence> SearchAsync(JobEvidence evidence, LeanBudget budget, RuleTimings search, CancellationToken ct)
+    {
+        var own = new LeanBudget(budget.Left / 2, budget);
+        var unreached = await search.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_admitted, own, ct)).ConfigureAwait(false);
+        return own.Left == 0 ? evidence : evidence with
+        {
+            Searched = true, Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(_plan.Program!, unreached, _image, _assemblyPath, _bound!),
+        };
     }
 
     /// <summary>The questions take time, and the diagnostic comes at the end of the run.</summary>

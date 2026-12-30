@@ -175,6 +175,7 @@
     <Error Condition="'$(SelvageLock)' == ''" Code="SEL4009" Text="SelvageLock is not set (path to toolchain.lock.json)." />
     <Error Condition="'$(SelvageProofs)' == ''" Code="SEL4010" Text="SelvageProofs is not set (directory of the Lean proofs)." />
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageTimeoutSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" Text="SelvageTimeoutSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageTimeoutSeconds)'." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageHintSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" Text="SelvageHintSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageHintSeconds)'." />
     <!-- The verifier refuses a DLL without a portable PDB. Said here, it comes before Lean is fetched and before the proofs. DebugSymbols alone says nothing: the SDK
          sets it to false in Release and the compiler still writes a PDB, unless DebugType is empty. On Windows the compiler writes the old format for these three values.
          The optimised form of a build without Optimize always gets one of its own. -->
@@ -204,6 +205,7 @@
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'false'" Include="--refresh &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />
+      <_SelvageArgument Include="--hint-seconds $(SelvageHintSeconds)" />
       <_SelvageArgument Condition="'$(SelvageTimings)' == 'true'" Include="--timings" />
       <!-- Approved required set: none of its rules may disappear. Without this the tool takes the files that _SelvageApprovedSets names. -->
       <_SelvageArgument Condition="'$(SelvageRequired)' != ''" Include="--required &quot;$(SelvageRequired)&quot;" />
