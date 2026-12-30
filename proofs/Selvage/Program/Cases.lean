@@ -22,7 +22,7 @@ def Instr.isFree : Instr → Bool
 
 /-- What a method outside the assembly does without the heap. The described methods of .NET read or make objects. -/
 def External.isFree : External → Bool
-  | .objectInit | .delegateNew | .delegateInvoke _ _ | .opaque _ _ | .big _ => true
+  | .objectInit | .delegateNew | .delegateInvoke _ _ | .opaque _ _ | .big _ | .exception _ _ => true
   | _ => false
 
 def Code.isFree (c : Code) : Bool := c.instrs.all fun i => i.2.1.isFree

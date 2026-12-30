@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{30\,Dec\,2026, revision 66}
+\docdate{30\,Dec\,2026, revision 67}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -394,7 +394,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
 
 Selvage chooses a strategy by signature and body. The names are the identifiers that appear in
 \code{result.json}. For a method proven with one of the last two, information follows about branches no admitted input takes
-(\code{SEL5001}) and checked arithmetic that never overflows (\code{SEL5002}); \code{--no-hints} switches it off, and no result depends on it.
+(\code{SEL5001}), checked arithmetic that never overflows (\code{SEL5002}) and a field that is read twice (\code{SEL5003}); \code{--no-hints} switches it off, and no result depends on it.
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
@@ -451,7 +451,7 @@ in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (t
 
 The boundary for every failure is the \term{diagnostic}: a stable code, a status and the
 matching exit code. By default every diagnostic blocks the build, except the warnings \code{SEL1102} to \code{SEL1104} and the information
-\code{SEL5001} and \code{SEL5002}.
+\code{SEL5001}, \code{SEL5002} and \code{SEL5003}.
 
 \subsection{Status and exit codes}
 
@@ -550,6 +550,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{provenIn}              & For a kept proof, \code{selvage.proofs.json}.\\
   \code{provenFor}             & Legacy digest of an earlier DLL. A portable proof omits it.\\
   \code{secondKernel}          & Name and version of the independent kernel, if used.\\
+  \code{needsA14}              & For a proven rule whether it assumes that no other thread writes during the call.\\
   \code{hints}                 & Optional observations that do not affect the decision.\\
 \end{labstable}
 
@@ -612,7 +613,8 @@ input per rule confirmed on the DLL.
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
   The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
   The process runs with the .NET and the libraries whose files were looked at, their types load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & A type or member that is not there, a type of a library that no longer fits the assembly, and the known causes are refused with \code{SEL1101}; the rest is not proven.\\
-  Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
+  Nothing else changes the objects during the call: no other thread, no reflection. & Not checked. For each proven rule \code{needsA14} says whether it needs that no other thread writes; \code{false} is proven by Lean (\repodoc{adr/ADR-47-other-threads.md}).\\
+  The process is a 64-bit one, a number or a reference in a field is read in one step, and the runtime adds no reads (only for \code{needsA14: false}). & The memory model of .NET says so; not proven.\\
   The integer Math calls (also in clauses) and the null guard behave as in .NET 11.0.0. & Runtime comparisons for each overload (ADR-44).\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\

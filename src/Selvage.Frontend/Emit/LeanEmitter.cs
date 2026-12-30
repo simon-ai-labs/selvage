@@ -67,7 +67,7 @@ namespace Selvage.Frontend.Emit
         public static string Question(string hull)
             => hull.Replace("import Selvage.Program\n", "import Selvage.Program\nimport Selvage.Program.Oracle\n").Replace("  sel_program ", "  sel_oracle ");
 
-        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement, bool calls = false)
+        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement, bool calls = false, IReadOnlyList<int>? independent = null)
         {
             if (!SelvageRuleId.IsValid(rule.Id))
             {
@@ -94,6 +94,12 @@ namespace Selvage.Frontend.Emit
                 sb.Append("theorem satisfiable : ").Append(statement).Append(" :=\n  ").Append(satisfiable).Append('\n');
             }
 
+            const string Threads = "Selvage.Program.Independent ";
+            if (independent is not null)
+            {
+                sb.Append("theorem independent : ").Append(Threads).Append("Extracted.body :=\n  .of_check [").Append(string.Join(", ", independent.Select(t => "0x" + t.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)))).Append("] (by decide +kernel)\n");
+            }
+
             sb.Append("end ").Append(space).Append("\n\n");
             sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(calls ? space + ".calls " : "").Append(space).Append(".Extracted.body)\n");
             sb.Append("#print ").Append(space).Append(".proofSha256\n");
@@ -102,6 +108,12 @@ namespace Selvage.Frontend.Emit
             {
                 sb.Append("#check (").Append(space).Append(".satisfiable : ").Append(space).Append('.').Append(statement.Replace(" Extracted", " " + space + ".Extracted")).Append(")\n");
                 sb.Append("#print axioms ").Append(space).Append(".satisfiable\n");
+            }
+
+            if (independent is not null)
+            {
+                sb.Append("#check (").Append(space).Append(".independent : ").Append(Threads).Append(space).Append(".Extracted.body)\n");
+                sb.Append("#print axioms ").Append(space).Append(".independent\n");
             }
 
             using (var sha = System.Security.Cryptography.SHA256.Create())
@@ -210,8 +222,9 @@ namespace Selvage.Frontend.Emit
         /// <summary>
         /// Hull theorem about a program (ADR-05). Floating-point parameters use the IEEE comparison tactic. Other proofs run over all paths or with <paramref name="cases"/>
         /// over all inputs. A rule that names exceptions, one about a program with a <c>catch</c> and one with clauses at its <paramref name="loops"/> have a tactic of their own. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
+        /// With <paramref name="independent"/>, the methods of the program with each before the ones it calls, the file also proves that the rule holds although other threads write (ADR-47).
         /// </summary>
-        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false)
+        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false, IReadOnlyList<int>? independent = null)
         {
             var outcomes = Asks(rule) || loops || catches;
             var limit = fuel.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -224,7 +237,8 @@ namespace Selvage.Frontend.Emit
                     proof = "  constructor\n  · " + proof.TrimStart() + "  · " + checkCalls + "\n";
                 }
 
-                return Hull(rule, imports + "\n", extracted, contract + "\n", proof, satisfiable, "contract.Satisfiable Extracted.body", calls);
+                imports += independent is null ? "" : "import Selvage.Program.Threads\n";
+                return Hull(rule, imports + "\n", extracted, contract + "\n", proof, satisfiable, "contract.Satisfiable Extracted.body", calls, independent);
             }
 
             if (!outcomes && !cases && rule.Target.IsScalar && rule.Target.Parameters.Count > 0 &&

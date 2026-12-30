@@ -27,6 +27,12 @@ NaN through needs a guard to satisfy both bounds. Binary floating-point arithmet
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
+**Each proven rule says whether it needs that no other thread writes ([issue 352](https://github.com/simon-ai-labs/selvage/issues/352), [ADR-47](adr/ADR-47-other-threads.md)).**
+`needsA14: false` in `result.json` is a theorem that Lean checks (`proofs/Selvage/Program/Threads.lean`), or follows from a model without memory. A second read of a field is named at its line (`SEL5003`).
+Methods with an entry of an array or a list, a string literal, a virtual call, a write, a field together with a loop or a handler, or an exception filter that names a type are always said to need A14, also where they do not. The new assumption is A40.
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `ThreadTests` and `HintTests`, both conformance libraries, the unit tests, and the acceptance of all samples (`samples/Programs` with 65 of 65 proven,
+`samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
 `samples/Programs` has seven more methods: two loops with `Spec.Invariant` and `Spec.Decreases` (`Loops.cs`), and unsigned and narrow
 integers, bits and a division that rounds up (`Numbers.cs`). Nothing in the product changes. Run on Linux x64 with the SDK 11.0.100 and
 Lean 4.37.1 (2026-12-30): all acceptance scripts, among them `samples/Programs` (64 of 64 proven) and `samples/Refuted` (130 of 130

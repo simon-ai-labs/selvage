@@ -17,6 +17,12 @@ public sealed record ExpectedProof(string Theorem, string HullSha256, string Pro
     /// <summary>Whether the statement must include preconditions at calls.</summary>
     public bool Calls { get; init; }
 
+    /// <summary>Whether the proof file also proves that the rule holds although other threads write (ADR-47).</summary>
+    public bool Independent { get; init; }
+
+    /// <summary>Whether the rule is about the model of a single method, which has no memory that another thread could change.</summary>
+    public bool WithoutMemory { get; init; }
+
     /// <summary>The statement Lean has to print.</summary>
     public string Statement
     {
@@ -323,7 +329,7 @@ public static class ReleaseEvaluator
             }
 
             if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
-                || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable)
+                || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable || decoded.Independent != normalized.Independent)
             {
                 return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
             }
@@ -373,6 +379,11 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, $"The statement checked is not the required one: {expectedProof.Statement}.");
         }
 
+        if (decoded is not null && decoded.Independent != expectedProof.Independent)
+        {
+            return Error(Codes.StatementMismatch, "The report of the verifier does not agree with the required proof file on whether the rule holds although other threads write.");
+        }
+
         if (e.HullSha256 != expectedProof.HullSha256)
         {
             return Error(Codes.StatementMismatch, "The proof file checked is not the one that this Selvage version generates for the current contract and the delivered method.");
@@ -408,7 +419,7 @@ public static class ReleaseEvaluator
             return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
         }
 
-        if (e.SecondKernel?.Problem(expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws, expectedProof.Calls) is { } refusal)
+        if (e.SecondKernel?.Problem(expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws, expectedProof.Calls, expectedProof.Independent) is { } refusal)
         {
             return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
         }
@@ -466,6 +477,7 @@ public static class ReleaseEvaluator
             ProvenIn = e.ProvenIn,
             ProvenFor = e.ProvenFor,
             SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
+            NeedsA14 = !expectedProof.Independent && !expectedProof.WithoutMemory,
             Hints = e.Hints,
         };
     }

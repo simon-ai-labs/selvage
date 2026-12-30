@@ -84,6 +84,7 @@ public static class Codes
     public const string LibraryMismatch = "SEL4029";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";
+    public const string ReadTwice = "SEL5003";
     public const string Timeout = "SEL3001";
     public const string EmptyDomain = "SEL1003";
 }
