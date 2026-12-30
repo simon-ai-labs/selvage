@@ -83,7 +83,10 @@ public sealed class ProofStore
     /// <summary>The directory of the entries below the home of Selvage.</summary>
     public static string DirectoryIn(string home) => Path.Combine(home, "proof-store", "v1");
 
-    private static string KeyIn(string home) => Path.Combine(home, "proof-store.key");
+    private const string KeyName = "key";
+
+    /// <summary>The key has a directory that only the user can enter.</summary>
+    private static string KeyIn(string home) => Path.Combine(home, "proof-store-key", KeyName);
 
     /// <summary>Opens the store of this user and makes its key if there is none. The key lies outside of the directory, so a copy of that one is worth nothing elsewhere.</summary>
     public static (ProofStore? Store, string? Problem) Open(string home, ProofContext context, IReadOnlyList<string> allowedAxioms)
@@ -92,20 +95,20 @@ public sealed class ProofStore
         {
             Private(home);
             var path = KeyIn(home);
-            if (!File.Exists(path))
+            var place = Path.GetDirectoryName(path)!;
+            if (!Directory.Exists(place))
             {
-                // Two processes can get here together. Only one name wins, and both read that one afterwards.
-                var own = path + "." + Guid.NewGuid().ToString("N");
-                File.WriteAllBytes(own, []);
-                Restrict(own, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                File.WriteAllBytes(own, RandomNumberGenerator.GetBytes(32));
+                // Two processes can get here together. A directory with something in it is never replaced by another one, so only one name wins, and both read that one afterwards.
+                var own = place + "." + Guid.NewGuid().ToString("N");
+                Private(own);
+                File.WriteAllBytes(Path.Combine(own, KeyName), RandomNumberGenerator.GetBytes(32));
                 try
                 {
-                    File.Move(own, path, overwrite: false);
+                    Directory.Move(own, place);
                 }
-                catch (IOException) when (File.Exists(path))
+                catch (IOException) when (Directory.Exists(place))
                 {
-                    File.Delete(own);
+                    Directory.Delete(own, recursive: true);
                 }
             }
 
@@ -124,16 +127,14 @@ public sealed class ProofStore
     {
         if (!Directory.Exists(directory))
         {
-            Directory.CreateDirectory(directory);
-            Restrict(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
-
-    private static void Restrict(string path, UnixFileMode mode)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(path, mode);
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(directory);
+            }
+            else
+            {
+                Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
         }
     }
 

@@ -60,7 +60,6 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     private bool _paused;
     private bool _refreshes;
     private bool _watches;
-    private bool _stopped;
     private long _requests;
     private long _questions;
 
@@ -68,7 +67,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     public Task Scheduled { get; private set; } = Task.CompletedTask;
 
     /// <summary>The editor has asked for the shutdown, so the end that follows is a regular one.</summary>
-    public bool Stopped => _stopped;
+    public bool Stopped { get; private set; }
 
     /// <summary>Handles one message.</summary>
     /// <returns>False after <c>exit</c>.</returns>
@@ -125,7 +124,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
             case "initialize":
                 return (true, Initialize(about));
             case "shutdown":
-                _stopped = true;
+                Stopped = true;
                 foreach (var project in _projects.Keys.ToList())
                 {
                     Drop(project);

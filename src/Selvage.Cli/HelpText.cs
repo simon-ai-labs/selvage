@@ -38,6 +38,12 @@ public static class HelpText
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
+          selvage live      start | status | stop | purge
+                              The local service that verifies unsaved text for the editors. purge empties the local proof store.
+          selvage live      verify --project <project.csproj> --trust
+                              Verifies the saved text of a project that has been built once, through the service. This is no evidence: only a build counts.
+          selvage lsp       [--stdio] [--trust]
+                              Language server on standard input and output. An editor starts it; --trust says that its workspace is trusted.
 
         --lock names the toolchain lock; without it the one that came with this tool applies.
 

@@ -236,9 +236,9 @@ public static partial class VerifyPipeline
             throw new UsageException("accept checks every required rule; --rule is only allowed with verify.");
         }
 
-        if (o.Reuse || o.ProofFile is not null)
+        if (o.Reuse || o.LocalProofs || o.ProofFile is not null)
         {
-            throw new UsageException("accept proves every rule from scratch; --reuse is only allowed with verify.");
+            throw new UsageException("accept proves every rule from scratch; --reuse, --refresh and --local-proofs are only allowed with verify.");
         }
 
         if (RejectProfile(o))
