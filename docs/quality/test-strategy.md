@@ -130,7 +130,7 @@ are read again for every release, because a file in the repository does not show
 | When | What |
 |---|---|
 | Pull request | everything except the release files. The proof run takes minutes, so nothing is postponed to a nightly run |
-| `main` and daily | the same on `main`; Semgrep and Trivy daily |
+| `main`, `dev/**` and daily | the same on every push to `main`, because the ruleset does not require an up-to-date branch and a merge can so produce a tree that no pull request has tested; `verify` also on every push to a branch `dev/**` and by hand; Semgrep and Trivy daily |
 | Release candidate | tag, `verify` for the tag, packages, trial on a fresh machine, dated review with GO or NO-GO |
 | After publication | see below |
 

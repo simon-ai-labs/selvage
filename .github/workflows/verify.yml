@@ -5,8 +5,12 @@ name: verify
 
 on:
   pull_request:
+  # The ruleset of main does not require that a branch is up to date before it is merged, so a merge can produce a tree that no
+  # pull request has tested. A milestone is developed on a branch dev/<version>, which has no pull request for every push.
   push:
-    branches: [main]
+    branches: [main, 'dev/**']
+  # By hand, for any branch.
+  workflow_dispatch:
   workflow_call:
 
 permissions:
