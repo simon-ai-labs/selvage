@@ -958,16 +958,17 @@ public static partial class VerifyPipeline
         // Examples and boundary values on the DLL.
         IReadOnlyList<IReadOnlyList<string>> admitted = [];
         var stored = hull is null || inputs.Store is not { } store ? null : Stored(inputs, store, new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), evidence.HullSha256!, LeanEmitter.ProofDigest(hull)) { Throws = LeanEmitter.Asks(bound!) });
-        if (o.Probe && stored is { Observations: { } seen } && stored.Runtime == ProofStore.CurrentRuntime && rule.Examples.Count == 0)
+        var listed = hull is not null && inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
+        // The proof file holds the instructions of the method and of all it calls. The same ones ran with the same inputs on this runtime.
+        var seen = o.Probe && stored?.Runtime == ProofStore.CurrentRuntime && rule.Examples.Count == 0 ? stored.Observations : null;
+        if (seen is not null && (inputs.Live || !listed))
         {
-            // The proof file holds the instructions of the method and of all it calls. The same ones ran with the same inputs on this runtime.
-            return await KeepAsync(stored, evidence with
+            return await KeepAsync(stored!, evidence with
             {
                 Observations = seen, Hints = o.Hints && plan.Program is { } same2 && Explains(bound!) ? HintsOf(same2, [], assemblyPath, bound!) : null,
             }).ConfigureAwait(false);
         }
 
-        var listed = hull is not null && inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
         if (inputs.Live && listed && inputs.Seen!.TryGetValue(evidence.HullSha256!, out var known))
         {
             return evidence with { Observations = known, FreshProof = false, ProvenIn = ProofIndex.FileName, CacheKey = CacheKey() };
@@ -984,6 +985,11 @@ public static partial class VerifyPipeline
             && kept.Observations is not null && o.Probe)
         {
             evidence = evidence with { Observations = kept.Observations, Unreached = kept.Unreached, DurationMs = kept.DurationMs };
+        }
+        else if (seen is not null)
+        {
+            // The line of the project file keeps the proof, as without the store. The store only saves the search.
+            evidence = evidence with { Observations = seen };
         }
         else if (o.Probe)
         {

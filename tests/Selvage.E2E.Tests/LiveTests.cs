@@ -136,6 +136,10 @@ public sealed class LiveTests
         fixture.WriteSource(Text() + "\n// end\n");
         StringAssert.Contains(await BuildAsync(fixture, true), Prepared);
 
+        // And once the project file has the proof, that one keeps it, for another DLL as well.
+        fixture.WriteSource(Text() + "\n// another end\n");
+        StringAssert.Contains(await BuildAsync(fixture, true), "1 of 1 proofs were kept (selvage.proofs.json)");
+
         var plain = Fixture.Create("Delivery", Text());
         var refused = await plain.RunAsync("accept", plain.NewOut("accept"), "--local-proofs");
         Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
