@@ -224,6 +224,10 @@ namespace Selvage.Frontend.Binding
         private const string Contracts = "Selvage.Contracts";
 
         public static Lowering Lower(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken = default)
+            => Lower(compilation, report, cancellationToken, floatingPoint: false);
+
+        /// <summary>Opt into floating-point clauses for program proofs (issue 351).</summary>
+        internal static Lowering Lower(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken, bool floatingPoint)
         {
             var declared = ImmutableArray.CreateBuilder<DeclaredRule>();
             var segments = new List<Lowering.Segment>();
@@ -256,7 +260,7 @@ namespace Selvage.Frontend.Binding
                     model ??= compilation.GetSemanticModel(tree);
                     if ((node is LambdaExpressionSyntax ? model.GetSymbolInfo(node, cancellationToken).Symbol : model.GetDeclaredSymbol(node, cancellationToken)) is IMethodSymbol method)
                     {
-                        Read(compilation, names, method, name.GetLocation(), declared, direct, segments, text, ref count, report);
+                        Read(compilation, names, method, name.GetLocation(), declared, direct, segments, text, ref count, report, floatingPoint);
                     }
                 }
             }
@@ -288,11 +292,11 @@ namespace Selvage.Frontend.Binding
         internal static bool CanCarryARule(IMethodSymbol method) => BindingDecisions.CanCarryARule(method.MethodKind);
 
         private static void Read(Compilation compilation, GlobalNames names, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
-            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
+            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report, bool floatingPoint)
         {
             if (IsVerified(method))
             {
-                ReadVerify(compilation, names, method, location, declared, direct, segments, text, ref count, report);
+                ReadVerify(compilation, names, method, location, declared, direct, segments, text, ref count, report, floatingPoint);
             }
         }
 
@@ -417,12 +421,14 @@ namespace Selvage.Frontend.Binding
         }
 
         private static void ReadVerify(Compilation compilation, GlobalNames names, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
-            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
+            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report, bool floatingPoint)
         {
             var id = VerifyId(method);
             string? problem = null;
             // An accessor has no name in C# that a delegate could take, so its rule is always bound directly.
-            var objects = method.MethodKind != MethodKind.Ordinary || ContractBinder.IsAboutObjects(method);
+            var floats = floatingPoint && (ContractBinder.FloatingType(method.ReturnType) != null ||
+                method.Parameters.Any(p => ContractBinder.FloatingType(p.Type) != null));
+            var objects = floats || method.MethodKind != MethodKind.Ordinary || ContractBinder.IsAboutObjects(method);
             if (!CanCarryARule(method))
             {
                 problem = "only an ordinary method or an accessor of a property can carry a rule";
@@ -644,7 +650,7 @@ namespace Selvage.Frontend.Binding
 
             if (objects)
             {
-                if (ContractBinder.BindObjects(method, id, location, calls.Select(c => model.GetOperation(c)), report) is { } rule)
+                if (ContractBinder.BindObjects(method, id, location, calls.Select(c => model.GetOperation(c)), report, floatingPoint) is { } rule)
                 {
                     direct.Add(rule);
                 }

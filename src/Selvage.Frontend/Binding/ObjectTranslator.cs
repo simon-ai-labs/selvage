@@ -8,6 +8,7 @@ namespace Selvage.Frontend.Binding
     internal partial class ObjectTranslator : ExpressionTranslator
     {
         private readonly IMethodSymbol _method;
+        private readonly bool _floatingPoint;
         private List<IrObservation> _observations = new List<IrObservation>();
         private Dictionary<IrObservation, int> _indices = new Dictionary<IrObservation, int>();
         private IParameterSymbol? _result;
@@ -15,10 +16,11 @@ namespace Selvage.Frontend.Binding
         private bool _old;
         private bool _asksForNull;
 
-        public ObjectTranslator(string rule, IrTarget target, IMethodSymbol method, System.Action<Diagnostic> report)
+        public ObjectTranslator(string rule, IrTarget target, IMethodSymbol method, System.Action<Diagnostic> report, bool floatingPoint = false)
             : base(rule, target, report)
         {
             _method = method;
+            _floatingPoint = floatingPoint;
         }
 
         /// <summary>For code of the method in place of a clause: it reads the values before the call, and the given observations keep their positions.</summary>
@@ -88,6 +90,44 @@ namespace Selvage.Frontend.Binding
         /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>
         protected override IrExpr? Translate(IOperation op)
         {
+            if (_floatingPoint)
+            {
+                // Use the converted constant from Roslyn, including the sign of zero.
+                if (op.ConstantValue.HasValue)
+                {
+                    if (op.ConstantValue.Value is float single)
+                    {
+                        var bits = BitConverter.ToUInt32(BitConverter.GetBytes(single), 0);
+                        return IrExpr.Const(IrType.Single, bits.ToString(CultureInfo.InvariantCulture));
+                    }
+
+                    if (op.ConstantValue.Value is double real)
+                    {
+                        var bits = BitConverter.ToUInt64(BitConverter.GetBytes(real), 0);
+                        return IrExpr.Const(IrType.Double, bits.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+
+                if (op is IInvocationOperation { TargetMethod: { IsStatic: true, Name: "IsNaN" } method } test &&
+                    ContractBinder.FloatingType(method.ContainingType) != null)
+                {
+                    return Translate(test.Arguments[0].Value) is { } operand ? IrExpr.Unary(IrOp.IsNaN, IrType.Bool, false, operand) : null;
+                }
+
+                if (ContractBinder.FloatingType(op.Type) is { } type)
+                {
+                    if (op is IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus, OperatorMethod: null } minus)
+                    {
+                        return Translate(minus.Operand) is { } value ? IrExpr.Unary(IrOp.Neg, type, false, value) : null;
+                    }
+
+                    if (op is IBinaryOperation)
+                    {
+                        return Refuse(op);
+                    }
+                }
+            }
+
             switch (op)
             {
                 case IInvocationOperation call:
@@ -228,7 +268,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (ContractBinder.MapType(op.Type) is { } type)
+            if (ScalarType(op.Type) is { } type)
             {
                 return Observe(IrObservation.Value(place, type));
             }
@@ -754,7 +794,10 @@ namespace Selvage.Frontend.Binding
                 ? conversion is { OperatorMethod: null, Type: { IsReferenceType: true } or { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } } && IsNull(conversion.Operand)
                 : value.ConstantValue is { HasValue: true, Value: null });
 
-        private static bool IsReference(IOperation op) => ContractBinder.MapType(op.Type) is null && op.Type?.TypeKind != TypeKind.Dynamic;
+        private IrType? ScalarType(ITypeSymbol? type)
+            => ContractBinder.MapType(type) ?? (_floatingPoint ? ContractBinder.FloatingType(type) : null);
+
+        private bool IsReference(IOperation op) => ScalarType(op.Type) is null && op.Type?.TypeKind != TypeKind.Dynamic;
 
         private IrExpr? Compare(IOperation left, IOperation right, bool negate)
         {
@@ -945,7 +988,8 @@ namespace Selvage.Frontend.Binding
             }
 
             if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || ContractBinder.IsStruct(field.Type, _method.ContainingAssembly)
-                || (!plain && !ContractBinder.IsArray(field.Type, _method) && ContractBinder.Outside("", field.Type, _method, true) != null))
+                || (!plain && !ContractBinder.IsArray(field.Type, _method) && !(_floatingPoint && ContractBinder.FloatingType(field.Type) != null)
+                    && ContractBinder.Outside("", field.Type, _method, true) != null))
             {
                 Unsupported(op.Syntax, Describe(op) + " of type " + field.Type.ToDisplayString());
                 return null;

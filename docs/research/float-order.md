@@ -141,9 +141,21 @@ or the intermediate flag stored by the Debug build. At return, `sel_float`
 proves the bounds from each path's comparisons. The test also proves `Contract.Obligation` for the
 extracted image. This checks the signature and the precondition and
 postcondition under the standard contract semantics for all admissible
-arguments and worlds. The test builds the typed contract in C# and passes it to
-`LeanEmitter.ProgramContract`. It supplies the endpoint bits independently
+arguments and worlds. The test binds the `[Verify]` methods and their
+`Spec.Requires` and `Spec.Ensures` calls from the same Roslyn compilation
+that emits the assembly. It passes the resulting rule to
+`LeanEmitter.ProgramContract` and supplies the endpoint bits independently
 in the bounds proof.
+
+## Source binding
+
+The test opts into floating-point binding and extraction separately.
+The binder reads the converted constants from Roslyn, preserving their
+width and the sign of zero. It recognizes the static `IsNaN` method on
+`System.Single` and `System.Double` by symbol. Comparisons including
+equality operate on values, and field observations distinguish the value
+before the call from the one afterwards. Arithmetic on variables and
+conversions between widths remain unsupported.
 
 ## Contract expressions
 
@@ -175,5 +187,5 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Binding C# clauses and automatically generating these proofs remain part of #351.
+Automatic proof generation and enabling this profile in the CLI remain part of #351.
 No existing verification result uses these comparisons yet.
