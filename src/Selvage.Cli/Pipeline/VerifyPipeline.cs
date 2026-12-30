@@ -222,6 +222,7 @@ public static class VerifyPipeline
 
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
+        var times = new Timings();
         if (RejectProfile(o))
         {
             return ExitCodes.TechnicalError;
@@ -236,7 +237,7 @@ public static class VerifyPipeline
         }
 
         EvidenceStore.DeleteDecision(o);
-        var (inputs, errors) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, ct).ConfigureAwait(false);
+        var (inputs, errors) = await times.InAsync(PhaseName.Load, () => InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, ct)).ConfigureAwait(false);
         if (inputs is not null && o.OnlyRules is not null)
         {
             var known = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
@@ -264,7 +265,7 @@ public static class VerifyPipeline
             await File.WriteAllTextAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
         }
 
-        var run = await PrepareAsync(o, inputs, ct).ConfigureAwait(false);
+        var run = await PrepareAsync(o, inputs, times, ct).ConfigureAwait(false);
         if (o.Projects.Count > 0)
         {
             // Only when the required set is derived from the project: there a removal cannot hide a required rule that a protected catalog demands.
@@ -272,15 +273,20 @@ public static class VerifyPipeline
         }
 
         await ProveAsync(run, directory, ct).ConfigureAwait(false);
-        return await Decision.DecideAsync(o, run.Inputs, ct, ownRun: true, run.Adapted.Values).ConfigureAwait(false);
+        var exit = await times.InAsync(PhaseName.Decide, () => Decision.DecideAsync(o, run.Inputs, ct, ownRun: true, run.Adapted.Values)).ConfigureAwait(false);
+        await times.WriteAsync(o, ct).ConfigureAwait(false);
+        return exit;
     }
 
     /// <summary>Asks Lean for its version and builds the reviewed library once for all rules; without it no proof file can be checked.</summary>
-    private static async Task<RunContext> PrepareAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
+    private static async Task<RunContext> PrepareAsync(VerifyOptions o, Inputs inputs, Timings times, CancellationToken ct)
     {
-        Toolchain.UseLean(inputs.Lock.LeanToolchain);
         var runner = new LeanRunner(o.Lake, o.Timeout);
-        var version = await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false);
+        var version = await times.InAsync(PhaseName.Toolchain, () =>
+        {
+            Toolchain.UseLean(inputs.Lock.LeanToolchain);
+            return runner.ToolchainAsync(o.ProofRoot, ct);
+        }).ConfigureAwait(false);
         var tool = version.Value is null ? null : new ToolIdentity
         {
             LeanToolchain = version.Value,
@@ -289,7 +295,7 @@ public static class VerifyPipeline
 
         if (tool is not null)
         {
-            var library = await runner.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false);
+            var library = await times.InAsync(PhaseName.Library, () => runner.BuildLibraryAsync(o.ProofRoot, ct)).ConfigureAwait(false);
             if (library.Value is not true)
             {
                 version = new ToolCall<string>(library.Outcome, null, library.Diagnostic, library.Process);
@@ -298,6 +304,7 @@ public static class VerifyPipeline
         }
 
         // What was compared, compiled and named in the evidence is one library only if nothing changed in between.
+        using var policy = times.Phase(PhaseName.Policy);
         var ((proofTree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
         if (tool is not null && sources != inputs.LibrarySources)
         {
@@ -310,7 +317,7 @@ public static class VerifyPipeline
             inputs = InputLoader.WithIndex(o, inputs, o.ProofFile, o.Reuse && !o.SecondKernel);
         }
 
-        return new RunContext(o, inputs, runner, version, tool, proofTree);
+        return new RunContext(o, inputs, runner, version, tool, proofTree, times);
     }
 
     /// <summary>Every rule has a directory and processes of its own and shares only what is read. An exception ends the run, as it would one by one (ADR-15).</summary>
@@ -318,17 +325,19 @@ public static class VerifyPipeline
     {
         var (o, inputs) = (run.Options, run.Inputs);
         var reusable = inputs.Index is not null && o.Reuse && !o.SecondKernel && run.Tool is { } tool
-            ? await Decision.ObservedAsync(o, inputs, tool, ct).ConfigureAwait(false) : [];
+            ? await run.Times.InAsync(PhaseName.Reuse, () => Decision.ObservedAsync(o, inputs, tool, ct)).ConfigureAwait(false) : [];
+        using var rules = run.Times.Phase(PhaseName.Rules);
         await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Toolchain.Workers(), CancellationToken = ct }, async (required, token) =>
         {
             var (rule, profile) = required;
-            var watch = Stopwatch.StartNew();
+            var times = run.Times.Rule();
             var jobDirectory = Path.Combine(directory, rule.Id);
             JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
-            var evidence = await new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id)).RunAsync(token).ConfigureAwait(false);
+            var evidence = await new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id), times).RunAsync(token).ConfigureAwait(false);
             // A kept proof has the time of the run that proved it, not that of looking at it again.
-            await EvidenceStore.WriteAsync(jobDirectory, evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : watch.ElapsedMilliseconds }, token).ConfigureAwait(false);
+            await EvidenceStore.WriteAsync(jobDirectory, evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.ElapsedMs }, token).ConfigureAwait(false);
+            run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof));
         }).ConfigureAwait(false);
 
         // The rules of the run in the order of the catalog, each named when it is handed out. Only one worker at a time asks for the next.

@@ -7,7 +7,8 @@ namespace Selvage.Cli.Pipeline;
 /// returns the evidence if the job ends with it, otherwise null, and leaves what it found out to the next one.
 /// </summary>
 /// <param name="kept">Evidence of an earlier run whose observations may still hold.</param>
-internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, string directory, JobEvidence? kept)
+/// <param name="times">Where the job notes what takes how long.</param>
+internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, string directory, JobEvidence? kept, RuleTimings times)
 {
     private readonly VerifyOptions _o = run.Options;
     private readonly Inputs _inputs = run.Inputs;
@@ -37,8 +38,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private JobEvidence Fail(ResultStatus status, string code, string message) => _evidence with { Failure = new PipelineFailure(status, code, message) };
 
     public async Task<JobEvidence> RunAsync(CancellationToken ct)
-        => await ReadAsync(ct).ConfigureAwait(false)
-            ?? await PlanAsync(ct).ConfigureAwait(false)
+        => await times.InAsync(PhaseName.Extract, async () => await ReadAsync(ct).ConfigureAwait(false) ?? await PlanAsync(ct).ConfigureAwait(false)).ConfigureAwait(false)
             ?? await ObserveAsync(ct).ConfigureAwait(false)
             ?? WithoutProver()
             ?? await ProveAsync(ct).ConfigureAwait(false);
@@ -269,7 +269,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         // The rule says nothing about other inputs, and a loop may never end for them.
         var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token)).Where(c => Prober.InDomain(_bound, c)).ToList();
         _admitted = candidates;
-        var (outcomes, probeError) = await ExecuteAsync(candidates, null, ct).ConfigureAwait(false);
+        var (outcomes, probeError) = await times.InAsync(PhaseName.Probe, () => ExecuteAsync(candidates, null, ct)).ConfigureAwait(false);
         if (outcomes is null)
         {
             return Broken(probeError!);
@@ -281,7 +281,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return new(observations, null, null);
         }
 
-        var (optimised, optimisedError) = await ExecuteAsync(candidates, Prober.Optimised, ct).ConfigureAwait(false);
+        var (optimised, optimisedError) = await times.InAsync(PhaseName.ProbeOptimised, () => ExecuteAsync(candidates, Prober.Optimised, ct)).ConfigureAwait(false);
         return optimised is null ? Broken(optimisedError!)
             : new(observations, Prober.Divergence(candidates.Select(c => string.Join(", ", c)), outcomes.Select(r => r.Text), optimised.Select(r => r.Text), Called), null);
     }
@@ -302,7 +302,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var names = (_bound!.Target.IsInstance ? new[] { "this" } : []).Concat(_source!.Trace?.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token));
         _admitted = candidates.Select(c => c.Input.Arguments).ToList();
-        var (outputs, probeError) = await ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside).ConfigureAwait(false);
+        var (outputs, probeError) = await times.InAsync(PhaseName.Probe, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside)).ConfigureAwait(false);
         if (outputs is null)
         {
             return Broken(probeError!);
@@ -314,7 +314,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return new(observations, null, null);
         }
 
-        var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, Prober.Optimised, _beside).ConfigureAwait(false);
+        var (optimised, optimisedError) = await times.InAsync(PhaseName.ProbeOptimised, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, Prober.Optimised, _beside)).ConfigureAwait(false);
         return optimised is null ? Broken(optimisedError!)
             : new(observations, Prober.Divergence(candidates.Select(ObjectProber.Shown), outputs.Select(ObjectProber.Shown), optimised.Select(ObjectProber.Shown), Called), null);
     }
@@ -339,7 +339,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private async Task<JobEvidence> ProveAsync(CancellationToken ct)
     {
         var module = _o.SecondKernel ? Path.Combine(directory, JobFile.Module) : null;
-        var verified = await run.Runner.CheckAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id), ct, module).ConfigureAwait(false);
+        var verified = await times.InAsync(PhaseName.Lean, () => run.Runner.CheckAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id), ct, module)).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
             await File.WriteAllTextAsync(Path.Combine(directory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
@@ -399,6 +399,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return null;
         }
 
+        using var asked = times.Phase(PhaseName.Question);
         var question = Path.Combine(directory, JobFile.Question);
         try
         {
@@ -422,7 +423,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
     private async Task<JobEvidence?> SecondKernelAsync(string module, CancellationToken ct)
     {
-        var second = await new SecondKernel(_o.Lake, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(_o.Lake, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, ct)).ConfigureAwait(false);
         if (second.Value is not { } answer)
         {
             return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);
@@ -437,12 +438,12 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     {
         if (report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
-            _evidence = _evidence with { Open = await new OpenQuestions(run, Planned).OpenPartsAsync(ct).ConfigureAwait(false) };
+            _evidence = _evidence with { Open = await times.InAsync(PhaseName.OpenParts, () => new OpenQuestions(run, Planned).OpenPartsAsync(ct)).ConfigureAwait(false) };
         }
 
         if (_o.Hints && report.Verified && _plan.Program is { } proven && OpenQuestions.Explains(_bound!))
         {
-            var unreached = await new OpenQuestions(run, Planned).UnreachedAsync(_admitted, ct).ConfigureAwait(false);
+            var unreached = await times.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_admitted, ct)).ConfigureAwait(false);
             _evidence = _evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(proven, unreached, _assemblyPath, _bound!) };
         }
     }

@@ -40,6 +40,7 @@ public static class PipelineOptions
             ProofFile = file,
             SecondKernel = a.Flag(OptionNames.SecondKernel),
             Hints = !a.Flag(OptionNames.NoHints),
+            Timings = a.Flag(OptionNames.Timings),
             OnlyRules = a.Many(OptionNames.Rule).Count == 0 ? null : a.Many(OptionNames.Rule).ToHashSet(StringComparer.Ordinal),
         };
         if (a.Single(OptionNames.Timeout) is { } timeout)

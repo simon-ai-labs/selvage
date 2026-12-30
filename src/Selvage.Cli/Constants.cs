@@ -59,6 +59,7 @@ public static class Constants
         public const string Rule = "rule";
         public const string Run = "run";
         public const string Timeout = "timeout";
+        public const string Timings = "timings";
     }
 
     /// <summary>Values of <c>--format</c>.</summary>

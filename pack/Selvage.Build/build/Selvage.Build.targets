@@ -186,6 +186,7 @@
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'false'" Include="--refresh &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />
+      <_SelvageArgument Condition="'$(SelvageTimings)' == 'true'" Include="--timings" />
       <!-- Approved required set: none of its rules may disappear. Without this the tool takes the files that _SelvageApprovedSets names. -->
       <_SelvageArgument Condition="'$(SelvageRequired)' != ''" Include="--required &quot;$(SelvageRequired)&quot;" />
     </ItemGroup>

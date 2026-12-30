@@ -60,6 +60,9 @@ public sealed record VerifyOptions
     /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002).</summary>
     public bool Hints { get; init; } = true;
 
+    /// <summary>Print where the time went at the end of the run. The file with the times is written in any case.</summary>
+    public bool Timings { get; init; }
+
     /// <summary>The configuration in which a project is read or built whose compiler inputs are not in <see cref="Compilations"/>. The DLL decides whether it is optimised (SEL4016), not this name.</summary>
     public string Configuration { get; init; } = Defaults.Configuration;
 

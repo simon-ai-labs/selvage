@@ -236,6 +236,12 @@ Signing after verification changes the bytes covered by the receipt. Packing or 
 `SEL4024`. Signing after publication or in a later CI step also changes the file, so `selvage check --delivered`
 rejects it. The build test appends bytes to exercise this ordering. It does not test a certificate or SignTool.
 
+### Where the time went
+
+Every run writes `timings.json` next to `result.json`: how long its steps took, and for each rule the search on the DLL (`probe`, `probe-optimised`), the proof (`lean`), the questions about an open rule (`question`, `open-parts`),
+the second kernel (`second-kernel`) and the information about the code (`hints`), with the number of processes each step started. `dotnet build -p:SelvageTimings=true -tl:off`, or `verify --timings`, prints a summary at the end with the ten slowest rules.
+If most of the time of a rule is `hints`, `<SelvageHints>false</SelvageHints>` saves it; if it is `lean`, a simpler method does. Nothing reads the file, and it changes no result.
+
 ### selvage.config
 
 To run tests while a rule is open, create this file beside the project or in a parent directory.

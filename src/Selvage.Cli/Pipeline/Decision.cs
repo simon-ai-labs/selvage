@@ -17,11 +17,12 @@ public static class Decision
             return ExitCodes.TechnicalError;
         }
 
+        var times = new Timings();
         EvidenceStore.DeleteOutput(o, EvidenceStore.Reported);
         var decided = false;
         try
         {
-            var (inputs, errors) = await InputLoader.LoadAsync(o, mayBuild: false, needsProofs: true, ct).ConfigureAwait(false);
+            var (inputs, errors) = await times.InAsync(PhaseName.Load, () => InputLoader.LoadAsync(o, mayBuild: false, needsProofs: true, ct)).ConfigureAwait(false);
             if (inputs is null)
             {
                 BuildMessages.WriteLoadErrors(o, errors);
@@ -35,8 +36,9 @@ public static class Decision
                 inputs = InputLoader.WithIndex(o, inputs, path, true);
             }
 
-            var exit = await DecideAsync(o, inputs, ct).ConfigureAwait(false);
+            var exit = await times.InAsync(PhaseName.Decide, () => DecideAsync(o, inputs, ct)).ConfigureAwait(false);
             decided = true;
+            await times.WriteAsync(o, ct).ConfigureAwait(false);
             return exit;
         }
         finally

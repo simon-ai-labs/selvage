@@ -17,8 +17,8 @@ public static class EvidenceStore
     internal static Task<FileStream> EnterAsync(VerifyOptions o, CancellationToken ct)
         => DirectoryLock.EnterAsync(Path.Join(o.OutDir, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct);
 
-    /// <summary>The files in which a decision is reported. The receipt is not one of them: it permits a delivery.</summary>
-    internal static readonly string[] Reported = ["result.json", "report.md", "report.sarif"];
+    /// <summary>The files in which a decision is reported, and how long it took. The receipt is not one of them: it permits a delivery.</summary>
+    internal static readonly string[] Reported = [Timings.FileName, "result.json", "report.md", "report.sarif"];
 
     /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
     internal static void DeleteDecision(VerifyOptions o) => DeleteOutput(o, [.. Reported, ReceiptFile]);

@@ -84,6 +84,7 @@ public static class ProcessRunner
         try
         {
             process.Start();
+            ProcessCount.Started();
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException)
         {
