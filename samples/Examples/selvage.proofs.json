@@ -2,18 +2,18 @@
   "schema": "selvage.proofs/1",
   "selvageVersion": "1.1.2-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "61f9d703f7d9a442e11ec4011b945616fc39df745758e8faf04021b0357a38a6",
+  "proofLibrarySha256": "37d9b26d6cf03e6dda9cfb85c56dd88444b0fe92747947cc25b096a0b590cc1b",
   "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
   "proofs": {
-    "System.Boolean Examples.Checks::InRange(System.Int64,System.Int64,System.Int64)": "6583efe6fe4454058102d1454b5024c239f3d592dcd1b08604dd6ce842917a47",
-    "System.Int32 Examples.Checks::Remaining(System.Int32,System.Int32)": "95563c450b9642877d143992927b9b007d9136f5a15bcbaedaf27256eec82463",
-    "System.Int32 Examples.Checks::Sign(System.Int64)": "c968bafc4e16139d15e9218759ee9223d2818f758920c4eb409c5d8372371c5f",
-    "System.Int64 Examples.Checks::Pick(System.Boolean,System.Int64,System.Int64)": "2e4b5c82a22e401200832e96ab90985e527593d030c29fbaa48a37eaebcfad0c",
-    "System.Int64 Examples.Fees::AddFee(System.Int64)": "d0dbcfe6ee4ddd1d2fa80c9368962d93aa54ef1652117c8b4bda69af17354cca",
-    "System.Int64 Examples.Fees::Capped(System.Int64)": "7a11f79cac3ba04c725dc2f98731d24151d10b70379b096e1119ca04de9e63be",
-    "System.Int64 Examples.Fees::Twice(System.Int64)": "4cb838a8b9443c04af14b1e2514c9357739c144f7f95aae798bf2a7f6d6dae67",
-    "System.Int64 Examples.Limits::Clamp(System.Int64,System.Int64,System.Int64)": "9156e6a3ca285755eb29c0eb5fc5731742fae11e588dc3b79197a1257b9e0c4a",
-    "System.Int64 Examples.Limits::Distance(System.Int64,System.Int64)": "b38367a62e38711e57e309a10ad1ba1d232d59e8b6f0e63884d6e2d30d358091",
-    "System.Int64 Examples.Limits::Min3(System.Int64,System.Int64,System.Int64)": "b1c758c456183612553c05173083f5b806793bca8dca7a85b39c629978cc252f"
+    "System.Boolean Examples.Checks::InRange(System.Int64,System.Int64,System.Int64)": "00ae956c0a5637e19a7d4d178c303535c64859a7390ca4cdde14d268392b0ab1",
+    "System.Int32 Examples.Checks::Remaining(System.Int32,System.Int32)": "2ba5352cdf2041c2334acb1263025381123bfc04849fdc74a8bb34b7c6364d35",
+    "System.Int32 Examples.Checks::Sign(System.Int64)": "d042bf75be77af8f6d8f2f8a9901172185cb4e74e3eaa4916e1200d3e67e23cb",
+    "System.Int64 Examples.Checks::Pick(System.Boolean,System.Int64,System.Int64)": "2c7c610a0a0706575cc30b289ca6f1338fc1b782ad2e6d307ed91424757ef4ee",
+    "System.Int64 Examples.Fees::AddFee(System.Int64)": "28ee864da19901c8435ffe29bd55cee5a8e827d178f364ad8eef18680c543e87",
+    "System.Int64 Examples.Fees::Capped(System.Int64)": "64b2da826d4dbd057549af7bdb6f4f71fcbd45796121c49ea5cbe6bc021b31fc",
+    "System.Int64 Examples.Fees::Twice(System.Int64)": "79cee88daf2ab0c027f538e66a18bc16681b61b1f8363d95173e70dbbadd869b",
+    "System.Int64 Examples.Limits::Clamp(System.Int64,System.Int64,System.Int64)": "a51a1ddef7280ce4a577fc18d0066cc3ab55615cf2cd08bf44377c99f7591cbd",
+    "System.Int64 Examples.Limits::Distance(System.Int64,System.Int64)": "720b977ea2275d55421e2797a6822055c825215dee611a2db3991d039f0f8a50",
+    "System.Int64 Examples.Limits::Min3(System.Int64,System.Int64,System.Int64)": "4e35d63c96438ac0a04f11ec612b8e24036831c3dca0d4ed8443c727a90dbf32"
   }
 }

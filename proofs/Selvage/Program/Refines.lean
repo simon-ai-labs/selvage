@@ -37,6 +37,8 @@ def scalarTy : Option Kind → Option Ty
   | some .int64 => some .int64
   | some (.num t) => some t.ty
   | some .big => some .big
+  | some .single => some .single
+  | some .double => some .double
   | _ => none
 
 /-- Every parameter the expression reads satisfies `f`, and it reads the result only with the type `r`. -/
@@ -129,6 +131,8 @@ theorem toVal_ty {ty : Ty} {v : Value} {x : Val} (h : toVal ty v = some x) : x.t
   · cases h; rfl
   · cases h; rfl
   · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
   · cases h
 
 theorem ArgsOk.get {i : Image} {heap : List Obj} {ks : List Kind} {vs : List Value} (h : ArgsOk i heap ks vs) {n : Nat} {k : Kind}
@@ -149,6 +153,8 @@ theorem sure_reads {i : Image} {v : View} {heap : List Obj} {params : List Kind}
     simp only [Place.at, ha', deref]
     cases k <;> cases h
     · rcases hv with rfl | rfl <;> simp [toVal]
+    · obtain ⟨b, rfl⟩ := hv; simp [toVal]
+    · obtain ⟨b, rfl⟩ := hv; simp [toVal]
     · obtain ⟨b, rfl⟩ := hv; simp [toVal]
     · obtain ⟨b, rfl⟩ := hv; simp [toVal]
     · rename_i t
@@ -185,6 +191,8 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
 theorem resultVal_ty {k : Option Kind} {r : Option Value} {v : Val} (h : resultVal k r = some v) : scalarTy k = some v.ty := by
   unfold resultVal at h
   split at h
+  · rw [toVal_ty h]; rfl
+  · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
@@ -278,6 +286,7 @@ def symbols : List (Ty × Bool) → Nat → List (Ty × Option Term) × Term
       | .int64 => ((ty, some (.arg n)) :: env, (Term.fits64 (.arg n)).mkAnd known)
       | .uint32 => ((ty, some (.uns32 (.arg n))) :: env, known)
       | .uint64 => ((ty, some (.uns64 (.arg n))) :: env, known)
+      | .single | .double => ((ty, none) :: env, known)
       | .big => ((ty, some (.arg n)) :: env, known)
     else ((ty, none) :: env, known)
 
@@ -302,7 +311,13 @@ def VC.holdAll (E : Env) : List VC → Prop
   | [] => True
   | v :: vs => v.holds E ∧ holdAll E vs
 
+/-- The refinement tactic uses integer terms. -/
+def symbolicType : Ty → Bool
+  | .single | .double => false
+  | _ => true
+
 def comparable (new old : Contract) : Bool :=
+  (types old).all (fun t => symbolicType t.1) &&
   new.params == old.params && new.returns == old.returns && new.observe == old.observe && new.items.isEmpty && old.items.isEmpty &&
   [new.requires, old.requires].all (reads (fun i => (old.observe[i]?).any (·.isBefore)) none) &&
   [new.requires, old.requires, new.ensures, old.ensures].all (reads (· < old.observe.length) (scalarTy old.returns))
@@ -314,6 +329,8 @@ def toValue : Val → Value
   | .uint32 b => .num (.i32 b)
   | .uint64 b => .num (.i64 b)
   | .big n => .big n
+  | .single n => .single n
+  | .double n => .double n
 
 theorem holdAll_mem {E : Env} : ∀ {l : List VC}, VC.holdAll E l → ∀ v ∈ l, v.holds E
   | _ :: _, h, _, .head _ => h.1
@@ -321,11 +338,13 @@ theorem holdAll_mem {E : Env} : ∀ {l : List VC}, VC.holdAll E l → ∀ v ∈ 
 
 /-- For every list of observed values one of the masks describes it. -/
 theorem symbols_sound {E : Env} : ∀ (tys : List (Ty × Bool)) (vals : List Val) (n : Nat), vals.length = tys.length →
+    (∀ t ∈ tys, symbolicType t.1 = true) →
     (∀ (i : Nat) (ty : Ty × Bool) (v : Val), tys[i]? = some ty → vals[i]? = some v → Observed ty v) → (∀ i : Nat, vals[i]?.map toValue = E.args[n + i]?) →
     ∃ mask ∈ masks tys, EnvRep E (symbols mask n).1 vals ∧ E.prop (symbols mask n).2
-  | [], [], _, _, _, _ => ⟨[], .head _, .nil, by simp [symbols, Env.prop]⟩
-  | (ty, sure) :: tys, v :: vals, n, hl, ho, ha => by
-    obtain ⟨mask, hm, hrep, hk⟩ := symbols_sound (E := E) tys vals (n + 1) (by simpa using hl) (fun i ty w a b => ho (i + 1) ty w (by simpa using a) (by simpa using b))
+  | [], [], _, _, _, _, _ => ⟨[], .head _, .nil, by simp [symbols, Env.prop]⟩
+  | (ty, sure) :: tys, v :: vals, n, hl, supported, ho, ha => by
+    have ht : symbolicType ty = true := supported _ (.head _)
+    obtain ⟨mask, hm, hrep, hk⟩ := symbols_sound (E := E) tys vals (n + 1) (by simpa using hl) (fun t h => supported t (.tail _ h)) (fun i ty w a b => ho (i + 1) ty w (by simpa using a) (by simpa using b))
       (fun i => by have := ha (i + 1); simpa [Nat.add_assoc, Nat.add_comm 1] using this)
     have hv : E.args[n]? = some (toValue v) := by have := ha 0; simpa using this.symm
     have hint : E.int (.arg n) = (toValue v).int := by simp [Env.int, hv]
@@ -349,6 +368,8 @@ theorem symbols_sound {E : Env} : ∀ (tys : List (Ty × Bool)) (vals : List Val
         rw [show E.int (.uns64 (.arg n)) = E.int (.arg n) % 18446744073709551616 by simp only [Env.int], hint, this]; rfl
       · rename_i b
         exact ⟨.cons ⟨b, rfl, hint⟩ hrep, hk⟩
+      · contradiction
+      · contradiction
     · refine ⟨(ty, false) :: mask, List.mem_flatMap.mpr ⟨mask, hm, by simp only at hs; subst hs; exact .tail _ (.head _)⟩, ?_⟩
       simp only [symbols]
       exact ⟨.cons (by subst h; exact missing_ne ty) hrep, hk⟩
@@ -376,14 +397,14 @@ theorem holdsTerm_sound {E : Env} {env : List (Ty × Option Term)} {vals : List 
 theorem refines_of {new old : Contract} {vcs : List VC} (hc : comparable new old = true) (hvc : refineAll new old = vcs)
     (h : ∀ E, VC.holdAll E vcs) : Refines new old := by
   simp only [comparable, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.isEmpty_iff] at hc
-  obtain ⟨⟨⟨⟨⟨⟨hp, hr⟩, ho⟩, hni⟩, hoi⟩, before⟩, bounded⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨supported, hp⟩, hr⟩, ho⟩, hni⟩, hoi⟩, before⟩, bounded⟩ := hc
   refine ⟨⟨hp, hr, ho, hni, hoi, before⟩, fun vals res hlen htyped hres hreq => ?_⟩
   have lifted := fun e he => eval_lift (vals := vals) (r := scalarTy old.returns) (res := res) hres e (by rw [hlen]; exact bounded e he)
   let all := withResult vals (scalarTy old.returns) res
   let E : Env := { image := ⟨0, [], [], [], [], [], [], [], none, [], [], [], []⟩, params := [], args := all.map toValue, world := ⟨[], fun _ => .ref none, .base⟩ }
   have hall : all.length = (types old).length := by
     simp only [all, withResult, types, List.length_append, List.length_map, hlen]; cases scalarTy old.returns <;> rfl
-  obtain ⟨mask, hm, hrep, hknown⟩ := symbols_sound (E := E) (types old) all 0 hall (by
+  obtain ⟨mask, hm, hrep, hknown⟩ := symbols_sound (E := E) (types old) all 0 hall supported (by
     intro i ty v hty hv
     simp only [all, withResult, types] at hty hv
     by_cases hi : i < vals.length

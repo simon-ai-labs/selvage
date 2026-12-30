@@ -38,7 +38,7 @@ theorem holds_and : Holds ps r (.binary .and c l rr) ↔ Holds ps r l ∧ Holds 
     | int64 _ => simp
     | uint32 _ => simp
     | uint64 _ => simp
-    | big _ => simp
+    | big _ | single _ | double _ => simp
 
 theorem fails_and : Fails ps r (.binary .and c l rr) ↔ Fails ps r l ∨ (Holds ps r l ∧ Fails ps r rr) := by
   simp only [Holds, Fails, eval]
@@ -57,7 +57,7 @@ theorem fails_and : Fails ps r (.binary .and c l rr) ↔ Fails ps r l ∨ (Holds
     | int64 _ => simp
     | uint32 _ => simp
     | uint64 _ => simp
-    | big _ => simp
+    | big _ | single _ | double _ => simp
 
 theorem holds_or : Holds ps r (.binary .or c l rr) ↔ Holds ps r l ∨ (Fails ps r l ∧ Holds ps r rr) := by
   simp only [Holds, Fails, eval]
@@ -76,7 +76,7 @@ theorem holds_or : Holds ps r (.binary .or c l rr) ↔ Holds ps r l ∨ (Fails p
     | int64 _ => simp
     | uint32 _ => simp
     | uint64 _ => simp
-    | big _ => simp
+    | big _ | single _ | double _ => simp
 
 theorem fails_or : Fails ps r (.binary .or c l rr) ↔ Fails ps r l ∧ Fails ps r rr := by
   simp only [Fails, eval]
@@ -95,7 +95,7 @@ theorem fails_or : Fails ps r (.binary .or c l rr) ↔ Fails ps r l ∧ Fails ps
     | int64 _ => simp
     | uint32 _ => simp
     | uint64 _ => simp
-    | big _ => simp
+    | big _ | single _ | double _ => simp
 
 theorem holds_cond : Holds ps r (.cond cnd a b) ↔
     (Holds ps r cnd ∧ Holds ps r a) ∨ (Fails ps r cnd ∧ Holds ps r b) := by
@@ -109,7 +109,7 @@ theorem holds_cond : Holds ps r (.cond cnd a b) ↔
     | int64 _ => simp
     | uint32 _ => simp
     | uint64 _ => simp
-    | big _ => simp
+    | big _ | single _ | double _ => simp
 
 theorem holds_not : Holds ps r (.unary .not c a) ↔ Fails ps r a := by
   simp only [Holds, Fails, eval]
@@ -121,7 +121,7 @@ theorem holds_not : Holds ps r (.unary .not c a) ↔ Fails ps r a := by
     | int64 _ => simp [unop]
     | uint32 _ => simp [unop]
     | uint64 _ => simp [unop]
-    | big _ => simp [unop]
+    | big _ | single _ | double _ => simp [unop]
 
 theorem fails_not : Fails ps r (.unary .not c a) ↔ Holds ps r a := by
   simp only [Holds, Fails, eval]
@@ -133,7 +133,7 @@ theorem fails_not : Fails ps r (.unary .not c a) ↔ Holds ps r a := by
     | int64 _ => simp [unop]
     | uint32 _ => simp [unop]
     | uint64 _ => simp [unop]
-    | big _ => simp [unop]
+    | big _ | single _ | double _ => simp [unop]
 
 theorem fails_cond : Fails ps r (.cond cnd a b) ↔
     (Holds ps r cnd ∧ Fails ps r a) ∨ (Fails ps r cnd ∧ Fails ps r b) := by
@@ -147,11 +147,11 @@ theorem fails_cond : Fails ps r (.cond cnd a b) ↔
     | int64 _ => simp
     | uint32 _ => simp
     | uint64 _ => simp
-    | big _ => simp
+    | big _ | single _ | double _ => simp
 
 /-- The node can only evaluate to a truth value. -/
 def Expr.truth : Expr → Bool
-  | .const (.bool _) | .param _ .bool | .result .bool | .unary .not _ _ => true
+  | .const (.bool _) | .param _ .bool | .result .bool | .unary .not _ _ | .unary .isNaN _ _ => true
   | .binary .add _ _ _ | .binary .sub _ _ _ | .binary .mul _ _ _ | .binary .div _ _ _ | .binary .rem _ _ _ => false
   | .binary .bitAnd _ _ _ | .binary .bitOr _ _ _ | .binary .bitXor _ _ _ => false
   | .binary _ _ _ _ => true
@@ -167,7 +167,7 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
     | int64 _ => simp [Expr.truth] at h
     | uint32 _ => simp [Expr.truth] at h
     | uint64 _ => simp [Expr.truth] at h
-    | big _ => simp [Expr.truth] at h
+    | big _ | single _ | double _ => simp [Expr.truth] at h
   | param i ty => cases ty with
     | bool =>
       simp only [Holds, Fails, eval]
@@ -179,12 +179,12 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
         | int64 _ => simp
         | uint32 _ => simp
         | uint64 _ => simp
-        | big _ => simp
+        | big _ | single _ | double _ => simp
     | int32 => simp [Expr.truth] at h
     | int64 => simp [Expr.truth] at h
     | uint32 => simp [Expr.truth] at h
     | uint64 => simp [Expr.truth] at h
-    | big => simp [Expr.truth] at h
+    | big | single | double => simp [Expr.truth] at h
   | result ty => cases ty with
     | bool =>
       simp only [Holds, Fails, eval]
@@ -196,12 +196,12 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
         | int64 _ => simp
         | uint32 _ => simp
         | uint64 _ => simp
-        | big _ => simp
+        | big _ | single _ | double _ => simp
     | int32 => simp [Expr.truth] at h
     | int64 => simp [Expr.truth] at h
     | uint32 => simp [Expr.truth] at h
     | uint64 => simp [Expr.truth] at h
-    | big => simp [Expr.truth] at h
+    | big | single | double => simp [Expr.truth] at h
   | unary op c x _ => cases op with
     | not =>
       simp only [Holds, Fails, eval]
@@ -213,7 +213,12 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
         | int64 _ => simp [unop]
         | uint32 _ => simp [unop]
         | uint64 _ => simp [unop]
-        | big _ => simp [unop]
+        | big _ | single _ | double _ => simp [unop]
+    | isNaN =>
+      simp only [Holds, Fails, eval]
+      cases eval ps r x with
+      | error => simp
+      | ok v => cases v <;> simp [unop]
     | neg => simp [Expr.truth] at h
   | binary op c x y _ _ =>
     simp only [Holds, Fails]
@@ -229,7 +234,7 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
           | int64 _ => simp
           | uint32 _ => simp
           | uint64 _ => simp
-          | big _ => simp
+          | big _ | single _ | double _ => simp
         | ok w =>
           cases v with
           | bool t => cases w with
@@ -238,35 +243,35 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
             | int64 _ => cases t <;> simp [binop]
             | uint32 _ => cases t <;> simp [binop]
             | uint64 _ => cases t <;> simp [binop]
-            | big _ => cases t <;> simp [binop]
+            | big _ | single _ | double _ => cases t <;> simp [binop]
           | int32 m => cases w with
             | int32 n => first | (simp [binop, numeric]; done) | (simp [binop, numeric]; omega)
             | bool _ => simp [binop]
             | int64 _ => simp [binop]
             | uint32 _ => simp [binop]
             | uint64 _ => simp [binop]
-            | big _ => simp [binop]
+            | big _ | single _ | double _ => simp [binop]
           | int64 m => cases w with
             | int64 n => first | (simp [binop, numeric]; done) | (simp [binop, numeric]; omega)
             | bool _ => simp [binop]
             | int32 _ => simp [binop]
             | uint32 _ => simp [binop]
             | uint64 _ => simp [binop]
-            | big _ => simp [binop]
+            | big _ | single _ | double _ => simp [binop]
           | uint32 m => cases w with
             | uint32 n => first | (simp [binop, numeric]; done) | (simp [binop, numeric]; omega)
             | bool _ => simp [binop]
             | int32 _ => simp [binop]
             | int64 _ => simp [binop]
             | uint64 _ => simp [binop]
-            | big _ => simp [binop]
+            | big _ | single _ | double _ => simp [binop]
           | uint64 m => cases w with
             | uint64 n => first | (simp [binop, numeric]; done) | (simp [binop, numeric]; omega)
             | bool _ => simp [binop]
             | int32 _ => simp [binop]
             | int64 _ => simp [binop]
             | uint32 _ => simp [binop]
-            | big _ => simp [binop]
+            | big _ | single _ | double _ => simp [binop]
           | big m => cases w with
             | big n => first | (simp [binop, bigOp, numeric]; done) | (simp [binop, bigOp, numeric]; omega)
             | bool _ => simp [binop]
@@ -274,6 +279,8 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
             | int64 _ => simp [binop]
             | uint32 _ => simp [binop]
             | uint64 _ => simp [binop]
+            | single _ | double _ => simp [binop]
+          | single _ | double _ => cases w <;> simp [binop, floatOp]
   | cond c x y _ hx hy =>
     simp only [Expr.truth, Bool.and_eq_true] at h
     simp only [Holds, Fails, eval]
@@ -287,7 +294,7 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
       | int64 _ => simp
       | uint32 _ => simp
       | uint64 _ => simp
-      | big _ => simp
+      | big _ | single _ | double _ => simp
   | widen x _ => simp [Expr.truth] at h
   | widenUn x _ => simp [Expr.truth] at h
   | widenBig x _ => simp [Expr.truth] at h

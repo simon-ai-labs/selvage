@@ -240,8 +240,14 @@ namespace Selvage.Frontend.Emit
             }
         }
 
-        /// <summary>The type of a value a rule about a program reads. The model of a single method has no BigInteger, so <see cref="Ty"/> refuses it.</summary>
-        private static string Read(IrType type) => type == IrType.BigInteger ? "Selvage.Ty.big" : Ty(type);
+        /// <summary>Program contracts can read additional scalar types outside the single-method profile.</summary>
+        private static string Read(IrType type) => type switch
+        {
+            IrType.BigInteger => "Selvage.Ty.big",
+            IrType.Single => "Selvage.Ty.single",
+            IrType.Double => "Selvage.Ty.double",
+            _ => Ty(type),
+        };
 
         /// <param name="position">Where an input stands in Lean, if not at its own index.</param>
         private static void Expr(StringBuilder sb, IrExpr e, int depth, IReadOnlyList<int>? position = null)
@@ -259,7 +265,7 @@ namespace Selvage.Frontend.Emit
                     sb.Append("(Selvage.Expr.result ").Append(Read(e.Type)).Append(')');
                     return;
                 case IrKind.Unary:
-                    sb.Append("(Selvage.Expr.unary Selvage.Op1.").Append(IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
+                    sb.Append("(Selvage.Expr.unary Selvage.Op1.").Append(e.Op == IrOp.IsNaN ? "isNaN" : IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
                 case IrKind.Binary:
                     sb.Append("(Selvage.Expr.binary Selvage.Op2.").Append(BinaryName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');

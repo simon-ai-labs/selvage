@@ -31,7 +31,11 @@ def _root_.Selvage.Ty.width : Selvage.Ty → Width
   | .uint32 => .w32
   | .uint64 => .w64
   -- Never asked for, see `Valid`.
-  | .big => .w32
+  | .big | .single | .double => .w32
+
+def supportedType : Selvage.Ty → Bool
+  | .big | .single | .double => false
+  | _ => true
 
 /-- The result of a comparison is an `int32`; every other operation keeps the width of its operands. -/
 def BinOp.width : BinOp → Width → Width
@@ -93,10 +97,10 @@ def consistent (m : Method) (params : List Width) (returns : Width) (table : Sha
     | some after => after.all fun (pc', stack') => decide (stack'.length ≤ m.maxStack) && shapeAt table pc' == some stack'
 
 /-- Every path through the method is valid code for these parameter and result types. An instruction adds at
-    most two entries to the work list, which bounds the fuel. A `BigInteger` is outside this model (ADR-36). -/
+    most two entries to the work list, which bounds the fuel. Only integer and Boolean signatures belong to this model. -/
 def Valid (params : List Selvage.Ty) (returns : Selvage.Ty) (m : Method) : Prop :=
   let ps := params.map Selvage.Ty.width
-  consistent m ps returns.width (shapes m ps returns.width (2 * m.code.length + 2) [(0, [])] []) = true ∧ (returns :: params).all (· != .big) = true
+  consistent m ps returns.width (shapes m ps returns.width (2 * m.code.length + 2) [(0, [])] []) = true ∧ (returns :: params).all supportedType = true
 
 instance (params : List Selvage.Ty) (returns : Selvage.Ty) (m : Method) : Decidable (Valid params returns m) := by
   unfold Valid; infer_instance

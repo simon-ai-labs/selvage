@@ -1,9 +1,48 @@
 import Selvage.Program.Floats
-import Selvage.Program.Paths
+import Selvage.Program.Cases
 
 open Selvage.Program.Floats
 -- issue 361
 namespace Selvage.Program.FloatExamples
+
+-- issue 351
+namespace ContractTests
+
+-- An integer range must never stand in for all encodings of a floating-point slot.
+example : Cil.supportedType .single = false ∧ Cil.supportedType .double = false := by decide +kernel
+example : plainAt 0 [.single] [.value ⟨.arg 0, [], true⟩ .single] = false := rfl
+example : translate [] none (.const (.double 0)) = none := rfl
+
+private def identity : Contract where
+  params := [.double]
+  returns := some .double
+  observe := [.value ⟨.arg 0, [], true⟩ .double]
+  requires := .const (.bool true)
+  ensures := .binary .eq false (.result .double) (.param 0 .double)
+
+example : comparable identity identity = false := rfl
+
+example (x : UInt32) : toVal .single (.single x) = some (.single x) := rfl
+example (x : UInt64) : resultVal (some .double) (some (.double x)) = some (.double x) := rfl
+example : toVal .double (.single 0) = none := rfl
+example : resultVal (some .single) (some (.double 0)) = none := rfl
+
+example : eval [.single 0x7fc00000] none (.unary .isNaN false (.param 0 .single)) =
+    .ok (.bool true) := by rfl
+example : eval [] (some (.double 0)) (.unary .neg false (.result .double)) =
+    .ok (.double 0x8000000000000000) := by rfl
+example : Selvage.binop .eq false (.single 0) (.single 0x80000000) = .ok (.bool true) := by rfl
+example : Selvage.binop .ne false (.double 0x7ff8000000000000) (.double 0x7ff8000000000000) =
+    .ok (.bool true) := by rfl
+example : Selvage.binop .ge false (.single 0x7fc00000) (.single 0) = .ok (.bool false) := by rfl
+example : Selvage.binop .gt false (.double 1) (.double 0) = .ok (.bool true) := by rfl
+example : Selvage.binop .le false (.single 0xff800000) (.single 0) = .ok (.bool true) := by rfl
+example : Selvage.binop .lt false (.double 0) (.double 0x7ff0000000000000) = .ok (.bool true) := by rfl
+example : Selvage.binop .lt false (.single 0) (.double 0) = .error .illTyped := rfl
+example : Selvage.binop .add false (.single 0) (.single 0) = .error .illTyped := rfl
+example : unop .isNaN false (.int32 0) = .error .illTyped := rfl
+
+end ContractTests
 
 namespace FloatTests
 

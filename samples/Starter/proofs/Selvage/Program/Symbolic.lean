@@ -761,6 +761,7 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
   | .const (.int64 b) => some (.int64, .tt, .lit b.toInt)
   | .const (.uint32 b) => some (.uint32, .tt, .lit b.toNat)
   | .const (.uint64 b) => some (.uint64, .tt, .lit b.toNat)
+  | .const (.single _) | .const (.double _) | .unary .isNaN _ _ => none
   | .const (.big n) => some (.big, .tt, .lit n)
   | .param n ty => match env[n]? with
     | some (ty', some t) => if ty' = ty then some (ty, .tt, t) else none
@@ -823,7 +824,7 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
 where
   arith (c : Bool) (ty : Ty) (d t : Term) : Option (Ty × Term × Term) :=
     match ty with
-    | .bool => none
+    | .bool | .single | .double => none
     | .int32 => some (if c then (.int32, d.mkAnd t.fits32, t) else (.int32, d, t.mkWrap32))
     | .int64 => some (if c then (.int64, d.mkAnd t.fits64, t) else (.int64, d, t.mkWrap64))
     | .uint32 => some (if c then (.uint32, d.mkAnd t.fitsU32, t) else (.uint32, d, t.mkUns32))

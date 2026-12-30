@@ -67,4 +67,24 @@ public sealed class FloatingContractTests
         var other = Enum.Parse<IrType>(name == "Single" ? "Double" : "Single");
         Assert.IsNotEmpty(Errors(IrExpr.Binary(IrOp.Ge, IrType.Bool, false, x, IrExpr.Const(other, "0"))));
     }
+
+    // issue 351
+    [TestMethod]
+    [DataRow(IrType.Single, "single", "2147483648")]
+    [DataRow(IrType.Double, "double", "9223372036854775808")]
+    public void ProgramContractPreservesWidthAndNegativeZero(IrType type, string name, string bits)
+    {
+        var nan = IrExpr.Unary(IrOp.IsNaN, IrType.Bool, false, IrExpr.Param(0, type));
+        var post = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(type), IrExpr.Const(type, bits));
+        var rule = new IrRule("R01", new IrTarget("A", "T", "M", [type], type), nan, post,
+            [IrObservation.Value(new IrPlace(0, [], true), type)]);
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+
+        var contract = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
+        StringAssert.Contains(contract, "Selvage.Op1.isNaN");
+        StringAssert.Contains(contract, "Selvage.Expr.param 0 Selvage.Ty." + name);
+        StringAssert.Contains(contract, "Selvage.Expr.result Selvage.Ty." + name);
+        StringAssert.Contains(contract, "Selvage.Val." + name + " " + bits);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LeanEmitter.Contract(rule));
+    }
 }

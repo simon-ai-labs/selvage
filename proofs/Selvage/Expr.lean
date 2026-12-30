@@ -5,7 +5,7 @@ Typed contract nodes as data and their meaning. The C# side (`Selvage.Frontend.I
 produces the same nodes from resolved Roslyn operations; `spec/contract-ir-v1.md`
 describes typing rules and meaning in prose.
 
-Machine values carry their width (`BitVec 32`, `BitVec 64`). Arithmetic and comparisons
+Integer values carry their width (`BitVec 32`, `BitVec 64`). Integer arithmetic and comparisons
 compute via the explicit projection `BitVec.toInt` onto mathematical integers:
 
   (`BitVec.toNat` for the unsigned types);
@@ -16,6 +16,7 @@ compute via the explicit projection `BitVec.toInt` onto mathematical integers:
 * `and` and `or` evaluate the right operand only if the left one does not decide;
 * `cond` evaluates exactly one branch.
 
+The internal program model also reads IEEE bit patterns for comparisons, sign changes and NaN checks.
 Parameters are bound by their position. A wrong index or type yields
 `Err.illTyped`, never a substitute value. This module imports nothing but the core.
 -/
@@ -31,6 +32,8 @@ inductive Ty where
   | uint64
   /-- `System.Numerics.BigInteger` (ADR-36). -/
   | big
+  | single
+  | double
   deriving DecidableEq, Repr, Inhabited
 
 /-- A machine value with its width. -/
@@ -42,6 +45,8 @@ inductive Val where
   | uint64 (bits : BitVec 64)
   /-- An integer without a width. -/
   | big (value : Int)
+  | single (bits : UInt32)
+  | double (bits : UInt64)
   deriving DecidableEq, Repr, Inhabited
 
 /-- The type of a value. -/
@@ -52,10 +57,13 @@ inductive Val where
   | .uint32 _ => .uint32
   | .uint64 _ => .uint64
   | .big _ => .big
+  | .single _ => .single
+  | .double _ => .double
 
 inductive Op1 where
   | not
   | neg
+  | isNaN
   deriving DecidableEq, Repr
 
 inductive Op2 where
@@ -130,17 +138,25 @@ def fitU64 (checked : Bool) (exact : Int) : Except Err Val :=
 def unop (op : Op1) (checked : Bool) : Val → Except Err Val
   | .bool b => match op with
     | .not => .ok (.bool (!b))
-    | .neg => .error .illTyped
+    | .neg | .isNaN => .error .illTyped
   | .int32 a => match op with
     | .neg => fit32 checked (-a.toInt)
-    | .not => .error .illTyped
+    | .not | .isNaN => .error .illTyped
   | .int64 a => match op with
     | .neg => fit64 checked (-a.toInt)
+    | .not | .isNaN => .error .illTyped
+  | .single a => match op with
+    | .neg => .ok (.single (a ^^^ 0x80000000))
+    | .isNaN => .ok (.bool (Float32.Model.ofBits a).isNaN)
+    | .not => .error .illTyped
+  | .double a => match op with
+    | .neg => .ok (.double (a ^^^ 0x8000000000000000))
+    | .isNaN => .ok (.bool (Float.Model.ofBits a).isNaN)
     | .not => .error .illTyped
   | .uint32 _ | .uint64 _ => .error .illTyped
   | .big a => match op with
     | .neg => .ok (.big (-a))
-    | .not => .error .illTyped
+    | .not | .isNaN => .error .illTyped
 
 /-- Bitwise operations on numbers in two's complement. 65 bits hold every signed and every unsigned 64-bit number, so the result is the
     one of the narrower type. -/
@@ -176,6 +192,18 @@ def bigOp (op : Op2) (a b : Int) : Except Err Val :=
   | .div | .rem | .bitAnd | .bitOr | .bitXor => .error .illTyped
   | op => numeric op false (fun _ n => .ok (.big n)) a b
 
+/-- Ordered relations use the IEEE comparison directly. Negating a strict
+    comparison would give the wrong answer for NaN (issue 351). -/
+def floatOp (op : Op2) (a b : Float.Model.UnpackedFloat) : Except Err Val :=
+  match op with
+  | .eq => .ok (.bool (a.beq b))
+  | .ne => .ok (.bool (!a.beq b))
+  | .lt => .ok (.bool (a.lt b))
+  | .le => .ok (.bool (a.le b))
+  | .gt => .ok (.bool (b.lt a))
+  | .ge => .ok (.bool (b.le a))
+  | _ => .error .illTyped
+
 /-- Strict binary operators on evaluated operands. `and` and `or` are handled by `eval`. -/
 def binop (op : Op2) (checked : Bool) : Val → Val → Except Err Val
   | .int64 a, .int64 b => numeric op checked fit64 a.toInt b.toInt
@@ -183,6 +211,8 @@ def binop (op : Op2) (checked : Bool) : Val → Val → Except Err Val
   | .uint64 a, .uint64 b => numeric op checked fitU64 a.toNat b.toNat
   | .uint32 a, .uint32 b => numeric op checked fitU32 a.toNat b.toNat
   | .big a, .big b => bigOp op a b
+  | .single a, .single b => floatOp op (Float32.Model.ofBits a).unpack (Float32.Model.ofBits b).unpack
+  | .double a, .double b => floatOp op (Float.Model.ofBits a).unpack (Float.Model.ofBits b).unpack
   | .bool a, .bool b => match op with
     | .eq => .ok (.bool (a == b))
     | .ne => .ok (.bool (a != b))
