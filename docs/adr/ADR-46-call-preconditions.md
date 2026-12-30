@@ -47,6 +47,21 @@ A change to the predicate, even with identical method bytes, changes the proof
 source and invalidates reuse. A proof for the old statement must fail the
 regenerated statement check with SEL4012.
 
+## Proof strategies
+
+For bounded scalar domains, enumerate the admitted cases and check each
+execution to completion. The symbolic strategy follows branches and returns
+with a shared bound on instruction depth. Each entry contributes a condition
+that the callee predicate has a value and that its value is true. Both old and
+current field reads in that predicate use the current heap of the caller.
+The ordinary execution proof still checks the caller’s postcondition.
+
+The symbolic call proof currently covers normal returns. Shortcuts that
+summarize several calls, such as a counted loop or an array comparison, lack
+evidence for the individual entries. They leave the call goal open. The
+concrete check can still identify a violation on a prefix of such a run,
+including an entry before a throw.
+
 ## Confirmation
 
 A successful run of the DLL cannot witness failure of a clause erased at

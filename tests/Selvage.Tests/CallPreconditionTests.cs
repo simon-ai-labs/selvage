@@ -59,6 +59,7 @@ public sealed class CallPreconditionTests
         var guarded = Hull("Spec.Requires(x <= 100L);");
         Assert.AreNotEqual(plain, guarded, "A new callee precondition must change the caller proof even through Forward.");
         StringAssert.Contains(guarded, "contract.ObligationWithCalls");
+        StringAssert.Contains(guarded, "sel_call_paths");
         Assert.IsFalse(guarded.Contains("sel_call_cases", StringComparison.Ordinal), "Never enumerate the full Int64 domain.");
         StringAssert.Contains(guarded, "Selvage.Op2.le");
         Assert.AreNotEqual(guarded, Hull("Spec.Requires(x <= 99L);"));

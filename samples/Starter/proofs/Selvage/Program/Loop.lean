@@ -319,7 +319,7 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
       · rcases ih h2 hok h5 with h | ⟨g, w3, W3, h1', h2', h3', h4'⟩
         · exact .inl (.of_reaches (reach .refl) h)
         · exact .inr ⟨g, w3, W3, reach h1', h2', h3', h4'⟩
-    | counted c r v w' W1 hr' hok hn hc hk =>
+    | counted c r v w' W1 hr' hok hn hc hk _ =>
       obtain ⟨n, hc⟩ := hc
       have reach {g W3} (h : Reaches p ((r.push (some v)).den E) W1 g W3) : Reaches p (f.den E) W g W3 := .call hstep hc (by rw [push_den] at h; exact h)
       split at hk
@@ -327,7 +327,7 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
       · rcases ih hr' hok hk with h | ⟨g, w3, W3, h1', h2', h3', h4'⟩
         · exact .inl (.of_reaches (reach .refl) h)
         · exact .inr ⟨g, w3, W3, reach h1', h2', h3', h4'⟩
-    | all cs r v w' W1 W' hr' hok hn hc hk =>
+    | all cs r v w' W1 W' hr' hok hn hc hk _ =>
       obtain ⟨n, hc⟩ := hc
       have reach {g W3} (h : Reaches p ((r.push (some v)).den E) W' g W3) : Reaches p (f.den E) W g W3 := .all hstep hc (by rw [push_den] at h; exact h)
       split at hk

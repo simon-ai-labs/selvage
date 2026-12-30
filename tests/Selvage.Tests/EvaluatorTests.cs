@@ -405,6 +405,38 @@ public sealed class EvaluatorTests
         Assert.IsNotNull(doc.Results[0].Counterexample);
     }
 
+    // issue 293
+    [TestMethod]
+    public void CallDiagnosticsKeepTheInvocationAndDistinguishOpenFromRefuted()
+    {
+        var site = new SourcePlace("Rates.cs", 16, 23, "Percent");
+        var raw = Raw(failureKind: "unsolved-goal");
+        var failure = new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, "Percent remains open.") { CallSite = site };
+        var open = Bundle(raw: raw, change: e => e with { Failure = failure });
+        var unresolved = Evaluate(open);
+        AssertRejected(unresolved, ResultStatus.Unknown, Codes.CallOpen, 3);
+        Assert.AreEqual(site, unresolved.Results.Single().CallSite);
+        Assert.IsNull(unresolved.Results.Single().Counterexample);
+
+        var violation = new Counterexample
+        {
+            Args = ["101"], Actual = "101", Source = "call-precondition",
+            FailedPrecondition = "Percent (Spec.Requires(x <= 100))", Leaves = site,
+        };
+        var refuted = Evaluate(Bundle(raw: raw, change: e => e with { Observations = new Observations { Counterexample = violation } }));
+        AssertRejected(refuted, ResultStatus.Refuted, Codes.CallRefuted, 2);
+        Assert.AreEqual(site, refuted.Results.Single().CallSite);
+        StringAssert.Contains(refuted.Results.Single().Reason, "101");
+        StringAssert.Contains(refuted.Results.Single().Reason, "Percent");
+
+        var ordinary = Evaluate(Bundle(raw: raw));
+        AssertRejected(ordinary, ResultStatus.Unknown, Codes.ProofOpen, 3);
+        Assert.IsNull(ordinary.Results.Single().CallSite);
+        var proven = Evaluate(Bundle());
+        Assert.IsTrue(proven.Released);
+        Assert.IsNull(proven.Results.Single().CallSite);
+    }
+
     [TestMethod]
     public void CounterexampleOutranksAnOpenProof()
     {

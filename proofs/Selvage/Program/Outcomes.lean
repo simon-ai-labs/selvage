@@ -435,17 +435,17 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
       intro wants w1 hs1 hr1 h
       rw [← hs1.news] at hf land
       have := exec_sound (m := f.method) (code := f.code) (pc := f.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hf.args hf.locals hf.stack h
-      change Outcome p E _ _ _ _ (exec p (f.den E) W next instr) at this
+      change Outcome p E _ _ _ _ instr (exec p (f.den E) W next instr) at this
       rw [← hstep] at this
       rw [← hs1.news]
       generalize hst : step p (f.den E) W = s at this
       cases this with
       | next f' w' W' hr' hf' hn hk => exact (ih hr' hf' hk).before hn fun r he => he.next hst
-      | counted c r v w' _ hr' hok hn hc hk =>
+      | counted c r v w' _ hr' hok hn hc hk _ =>
         obtain ⟨m, hc⟩ := hc
         refine (ih hr' hok hk).before hn fun q he => Ends.call hst ⟨by simp, m, hc⟩ (r := q) ?_
         rw [push_den] at he; exact he
-      | all cs r v w' _ W' hr' hok hn hc hk =>
+      | all cs r v w' _ W' hr' hok hn hc hk _ =>
         obtain ⟨m, hc⟩ := hc
         refine (ih hr' hok hk).before hn fun q he => Ends.all hst hc (r := q) ?_
         rw [push_den] at he; exact he

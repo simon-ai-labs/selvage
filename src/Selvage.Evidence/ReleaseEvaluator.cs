@@ -497,6 +497,12 @@ public static class ReleaseEvaluator
             RequiredLevel = rule.Level,
             Code = code,
             Reason = reason,
+            CallSite = code switch
+            {
+                Codes.CallRefuted => e?.Observations?.Counterexample?.Leaves,
+                Codes.CallOpen => e?.Failure?.CallSite,
+                _ => null,
+            },
             ProofKind = rule.Proof.Kind.ToString(),
             Subject = e?.Subject,
             Tool = e?.Tool,

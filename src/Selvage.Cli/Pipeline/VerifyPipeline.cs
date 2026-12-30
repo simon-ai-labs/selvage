@@ -1062,13 +1062,20 @@ public static class VerifyPipeline
             }
         }
 
-        string OpenCalls() => "Preconditions at calls remain open for " + string.Join(", ", plan.Calls.Select(c => DescribeCall(c.Rule, inputs.Sources))) + ".";
+        PipelineFailure OpenCalls(string detail = "")
+        {
+            var methods = plan.Calls.Select(c => c.Rule.Target.Method).ToHashSet(StringComparer.Ordinal);
+            var sites = source!.Invocations.Where(at => methods.Contains(at.Text.Split('.').Last())).Take(2).ToList();
+            var message = "Preconditions at calls remain open for " + string.Join(", ", plan.Calls.Select(c => DescribeCall(c.Rule, inputs.Sources))) + "." + detail;
+            // Do not attribute an unresolved path to a particular invocation when several could be reached.
+            return new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, message) { CallSite = sites.Count == 1 ? sites[0] : null };
+        }
 
         if (hull is null)
         {
             if (plan.Unsupported is null && plan.Calls.Count > 0)
             {
-                return Fail(ResultStatus.Unknown, Codes.CallOpen, OpenCalls() + " " + uncovered);
+                return evidence with { Failure = OpenCalls(" " + uncovered) };
             }
 
             return plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
@@ -1143,7 +1150,7 @@ public static class VerifyPipeline
         {
             if (plan.Calls.Count > 0 && verified.Value.Report.FailureMessage?.Contains("CallsHold", StringComparison.Ordinal) == true)
             {
-                evidence = evidence with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, OpenCalls()) };
+                evidence = evidence with { Failure = OpenCalls() };
             }
 
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
@@ -1652,9 +1659,9 @@ public static class VerifyPipeline
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Selvage";
             var reason = r.Reason.ReplaceLineEndings(" ");
-            if (r.Code == Codes.CallRefuted && r.Counterexample is { } call)
+            if (r.Code is Codes.CallRefuted or Codes.CallOpen)
             {
-                if (call.Leaves is { } at)
+                if (r.CallSite is { } at)
                 {
                     origin = $"{at.File}({at.Line},{at.Column})";
                 }

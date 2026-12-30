@@ -113,7 +113,10 @@ public sealed record VerifierFacts
 public sealed record PipelineFailure(
     [property: JsonRequired] ResultStatus Status,
     [property: JsonRequired] string Code,
-    [property: JsonRequired] string Message);
+    [property: JsonRequired] string Message)
+{
+    public SourcePlace? CallSite { get; init; }
+}
 
 /// <summary>
 /// Observations from concrete executions on the identified DLL (LS-24). They can
@@ -254,6 +257,7 @@ public sealed record SourcePlace(string File, int Line, int Column, string Text)
 /// <summary>Result of a required rule in a profile.</summary>
 public sealed record RuleResult
 {
+    public SourcePlace? CallSite { get; init; }
     [JsonRequired] public string Rule { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";
     [JsonRequired] public ResultStatus Status { get; init; }

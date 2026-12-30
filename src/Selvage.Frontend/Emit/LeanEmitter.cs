@@ -219,9 +219,8 @@ namespace Selvage.Frontend.Emit
             {
                 if (calls)
                 {
-                    imports += "import Selvage.Program.Calls\n";
-                    // Only the finite strategy bounds the number of inputs. Leave other call goals open.
-                    var checkCalls = cases ? "sel_call_cases " + limit : "skip";
+                    imports += cases ? "import Selvage.Program.Calls\n" : "import Selvage.Program.CallPaths\n";
+                    var checkCalls = (cases ? "sel_call_cases " : "sel_call_paths ") + limit;
                     proof = "  constructor\n  · " + proof.TrimStart() + "  · " + checkCalls + "\n";
                 }
 

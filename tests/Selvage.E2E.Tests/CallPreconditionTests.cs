@@ -342,13 +342,17 @@ public sealed class CallPreconditionTests
             }
             """);
         var output = fixture.NewOut();
-        var run = await fixture.RunAsync("verify", output);
+        var run = await fixture.RunAsync("verify", output, "--format", "msbuild");
         var caller = E2E.ReadResult(output).Results.Single(r => r.Rule.StartsWith("APPLY", StringComparison.Ordinal));
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.All);
         Assert.AreEqual(ResultStatus.Unknown, caller.Status);
         Assert.AreEqual("SEL3003", caller.Code);
         Assert.IsNull(caller.Counterexample);
         StringAssert.Contains(caller.Reason, "Percent");
+        var text = File.ReadAllLines(fixture.SourcePath);
+        var line = Array.FindIndex(text, s => s.Contains("Percent(i", StringComparison.Ordinal));
+        var column = text[line].IndexOf("Percent", StringComparison.Ordinal) + 1;
+        StringAssert.Contains(run.All, $"{fixture.SourcePath}({line + 1},{column}): error SEL3003");
     }
 
     // issue 293
