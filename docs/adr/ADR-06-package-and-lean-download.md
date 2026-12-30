@@ -35,7 +35,11 @@ all projects of the machine share the result ([ADR-17](ADR-17-shared-library.md)
   several target frameworks only the `net11.0` assembly is verified. Each other inner build names its framework in warning SEL1102.
   When `--no-build` skips that step, packing reports each unverified framework and publishing reports the selected framework if it is unverified.
 - The first build needs the network, or the archive as a file (`SelvageLeanArchive`).
-- The toolchain lock names archives for Windows and Linux on x64. Elsewhere Lean has to come from elan.
+- The toolchain lock names archives for Windows and Linux on x64 and, since issue 339, for Macs with an Apple processor (`osx-arm64`). Elsewhere Lean has to come from elan.
+  The archive for the Mac is another build of the same version of Lean, bound by its SHA-256; it was downloaded and hashed on 2026-12-30. A platform is named as supported only if the workflow `verify`
+  installs Lean there and proves with it. The job `macos` does that on `macos-15` for Apple processors: an ordinary project and one from the template, each proven and refuted, `selvage accept` with the
+  second kernel, and the sample Starter. It does not run the end-to-end tests or the other samples. For Macs with an Intel processor there is no such job, so the lock has no archive for them. The same goes for
+  Linux on arm64.
 - The package is called `Selvage.Build`. The earlier name `Sizzle` belongs to a JavaScript library of somebody else on nuget.org.
 
 ## Addition of 23 December 2026: the package `Selvage`

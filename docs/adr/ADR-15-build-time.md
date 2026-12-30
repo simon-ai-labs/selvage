@@ -18,6 +18,22 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 | dotnet/roslyn, `docs/compilers/Compiler Server.md` | a process that stays alive saves the start of the compiler | not taken over: a proof is checked by a new Lean process |
 | [dotnet/runtime](https://github.com/dotnet/runtime) `8259517f`, `clrconfigvalues.h` and `eeconfig.cpp` | `TieredPGO` is on by default and instruments code at its first tier; a value in the environment comes before that of `runtimeconfig.json` | switched off for the tool, and back on for the method under test |
 | Lean 4.37.1, `import` | `import Lean` loads all of Lean, about 0.6 s in every process; the modules the library needs, about 0.3 s | the library imports those modules |
+| Lean 4.37.1, `--incr-header-save` and `--incr-load` | save the state after the imports and start from it; marked EXPERIMENTAL in `Shell.lean`. The import alone falls from 0.284 s to 0.110 s, but a real proof file takes 2.62 s instead of 1.68 s, and its memory grows from 797 MB to 1501 MB | not taken over: slower where it counts, and the snapshot would be one more unchecked file that a proof rests on. To be looked at again when Lean drops the mark |
+| Lake, `precompileModules` | compiles the tactics of a library to native code. `simp` and `omega` belong to Lean and are native already; interpreting our own takes 0.04 s to 0.32 s per proof file, which is the most it can save | not taken over: a native library for each platform, built on the user's machine or shipped, and loaded with `--load-dynlib` |
+| Lean 4.37.1, module system | a `module` can import only a `module`, so all files of the library, 45 at that time, would have to become one. It can save at most the import, 0.284 s per process | not taken over: everything the kernel unfolds would have to be exposed by hand |
+| Several rules in one Lean process | saves the start of a process per rule, about 0.3 s | not taken over: an error, the time limit or the memory limit of one rule would take the report of the others with it, and a report would no longer belong to one proof. Questions that decide no rule may share a process |
+| Starting Lean while Roslyn still binds | `lean --version` 0.050 s, `lake env` 0.061 s, `lake build` with nothing to do 0.159 s: together about 0.3 s per build | not taken over: the time before the first proof was Roslyn, 3.5 s to 8.4 s measured on two projects of Selvage. Issues 178 and 179 have made that part shorter since (point 6); the 0.3 s stay the most this can save |
+| Parsing the sources in parallel | parsing all sources of `Selvage.Cli` took 0.14 s of the 8.4 s | not taken over |
+| File times instead of digests | the digest of the proof library takes 0.02 s | not taken over: a file time says nothing about the content, and evidence is bound to content |
+| Fewer threads for each Lean process, `-j` | a proof keeps about one core busy; `CanRaise` takes 15.2 s of processor time with `-j1` and 17.0 s with `-j2`. `lean` reads the number from `-j` only, not from `LEAN_NUM_THREADS` | not taken over: rules side by side do not start more busy threads than there are rules |
+
+The numbers in the last eight rows and in the next paragraph were measured on 2026-12-24 for issue 224, on a machine with 4 cores and 15 GB, with Lean 4.37.1 and the .NET SDK 11.0.100; medians where a series was run. They were not
+measured again after later changes.
+
+Most of these rows attack the same thing, the start of a Lean process. How much that is depends on the rule. A heavy rule takes about a minute or more, and the start does
+not show: the three heaviest of the 104 rules Selvage then had about itself took 74 s, 78 s and 93 s, three at a time. A small rule takes one to two seconds, and there the start is a large part: the median hint process of the
+self-verification takes 0.37 s, the import alone 0.28 s. For a project with many small rules the way that works is fewer processes; none of the ways to a faster start
+above paid off. A heavy rule gains only from a smaller proof.
 
 ## Decision
 
@@ -39,7 +55,7 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
    the user has set the variable. So the method runs with the same settings as before.
 6. **The packages carry Roslyn precompiled** (added 2026-12-26, issue 179). The NuGet package `Microsoft.CodeAnalysis.CSharp` holds IL only, so every start of the tool compiled the
    compiler anew. `Selvage`, `Selvage.Build` and `Selvage.Sdk` have its two DLLs, `Microsoft.CodeAnalysis.dll` and `Microsoft.CodeAnalysis.CSharp.dll`, a second and third time below
-   `runtimes/<platform>/lib/net10.0/`, with native code (ReadyToRun) for `win-x64` and `linux-x64`, the platforms for which the lock names a Lean. The native code is made
+   `runtimes/<platform>/lib/net10.0/`, with native code (ReadyToRun) for `win-x64` and `linux-x64`. The native code is made
    from the same package by `crossgen2` 11.0.0, which belongs to the SDK 11.0.100, and a file with native code still contains the IL.
    `selvage.dll` and the other DLLs of this repository stay as they were proven.
 
@@ -54,7 +70,8 @@ How point 6 works:
   packs (Windows or Linux, x64) and the .NET runtime of both platforms, all in the fixed version 11.0.0 and not in that of the installed SDK. NuGet writes no such download into `packages.lock.json`; the project names
   the content hash of each and stops before `crossgen2` is started if one differs.
 
-Not taken: the Roslyn of the installed SDK, which is precompiled but another build than the one the tool is built and tested with; a process that stays alive between builds; a package for each platform, because
+Not taken: native code for `osx-arm64`, for which the lock names a Lean since issue 339. It would add two files to each of the three packages for every user, about 12 MB if they are as large as those of the
+other two platforms, and saves a Mac only the time the runtime needs to compile Roslyn, which was not measured there. On a Mac the host takes the IL. Also not taken: the Roslyn of the installed SDK, which is precompiled but another build than the one the tool is built and tested with; a process that stays alive between builds; a package for each platform, because
 one `PackageReference` has to serve a project on Windows and on Linux.
 
 ## Consequences

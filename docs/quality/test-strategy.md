@@ -64,7 +64,8 @@ carries the number of the issue. No check in the CI enforces this order. The pul
 | `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance` | 1 min | recorded cases, bound to the library | PR blocked |
 | The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every Release build of the command-line tool, so every PR in the jobs `acceptance` and `e2e` | not set | the published `Selvage.Build`, pinned by digest | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
-| `eng/release/try.ps1` | every PR (job `windows`) and tag | 60 min limit | fresh Windows machine, only the packages of the commit | PR blocked; no draft release |
+| `eng/release/try.ps1` | every PR (jobs `windows` and `macos`) and tag | 60 min limit | fresh Windows machine and fresh Mac with an Apple processor, only the packages of the commit | PR blocked; no draft release |
+| The sample Starter on a Mac | every PR, job `macos` | 60 min limit, with the row above | the SDK package of the commit and the Lean that `try.ps1` installed | PR blocked |
 
 The budgets are targets for the wall time in CI. No test asserts a duration (AGENTS 7).
 
@@ -73,9 +74,9 @@ In `Selvage.E2E.Tests`, `SkillTests.EveryEntryOfTheTableHasACase` matches both c
 checks source diagnostics for rejected clauses and requires an open or unsupported result for every other negative example.
 The examples printed in the skill also run in `EveryRuleTheSkillShowsIsProven`.
 
-**Jobs.** `acceptance`, the five parts of `e2e` and `packages` start after `tests` and run at the same time; `windows` uses the packages of `packages`. `proofs` runs last, also when a job before it failed,
+**Jobs.** `tests`, `acceptance`, the five parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; `windows` and `macos` use the packages of `packages`. `proofs` runs last, also when a job before it failed,
 passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first four
-parts; the fifth runs every other class, so a new test class cannot be left out.
+parts; the fifth runs every other class, so a new test class cannot be left out. `run.sh` stops if a class it names does not exist or is named for two parts, and `eng/ci/test_parts.py` tests that in the job `tests`.
 
 **Stand-ins.** The prover is never replaced where a result is claimed. `FakeTool` stands in for Lean only
 in tests of process handling and output decoding. What such a test leaves open: whether real Lean prints
@@ -130,7 +131,7 @@ are read again for every release, because a file in the repository does not show
 | When | What |
 |---|---|
 | Pull request | everything except the release files. The proof run takes minutes, so nothing is postponed to a nightly run |
-| `main` and daily | the same on `main`; Semgrep and Trivy daily |
+| `main`, `dev/**` and daily | the same on every push to `main`, because the ruleset does not require an up-to-date branch and a merge can so produce a tree that no pull request has tested; `verify` also on every push to a branch `dev/**` and by hand; Semgrep and Trivy daily |
 | Release candidate | tag, `verify` for the tag, packages, trial on a fresh machine, dated review with GO or NO-GO |
 | After publication | see below |
 

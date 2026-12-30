@@ -1,6 +1,6 @@
 <Project>
   <!--
-    The compiler of the command-line tool with native code (ReadyToRun), once for each platform the toolchain lock has a Lean for. The package
+    The compiler of the command-line tool with native code (ReadyToRun), once for Windows and once for Linux on x64. The package
     Microsoft.CodeAnalysis.CSharp holds IL only, which the runtime would compile anew at every start (docs/adr/ADR-15-build-time.md).
     Restored and published only by src/Selvage.Cli when that is published for a package, and not part of the solution: no other build or restore
     needs its downloads.

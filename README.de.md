@@ -4,6 +4,45 @@ Selvage bringt formale Verifikation direkt in den .NET-Build. Die Regel steht an
 der Build prueft sie mit Lean 4 gegen die kompilierte DLL, und ein gescheiterter Nachweis ist ein
 Build-Fehler an der Codezeile.
 
+Ein Rabatt auf eine Bestellung, in ganzen Cent: nichts unter 100,00, dann 5 %; ab 500,00 10 %, fuer Mitglieder 15 %, und nie mehr als 100,00.
+Die Regel wiederholt die Stufen nicht. Sie sagt, was unabhaengig davon gelten muss: Der Rabatt ist nie negativ, nie hoeher als die
+Bestellung und nie hoeher als die Obergrenze.
+
+```csharp
+private const long MaxCents = 10_000L;
+
+[Verify]
+public static long DiscountCents(long totalCents, bool isMember)
+{
+    Spec.Requires(totalCents >= 0L && totalCents <= 1_000_000L);
+    Spec.Ensures((long result) => result >= 0L && result <= totalCents);
+    Spec.Ensures((long result) => result <= 10_000L);
+
+    if (totalCents < 10_000L)
+        return 0L;
+    if (totalCents < 50_000L)
+        return totalCents / 20L;
+    if (isMember)
+        return Capped(totalCents / 100L * 15L);
+    return Capped(totalCents / 10L);
+}
+
+private static long Capped(long discount) => discount > MaxCents ? MaxCents : discount;
+```
+
+```text
+$ dotnet build
+  Discounts net11.0 succeeded → bin/Debug/net11.0/Discounts.dll (Selvage: all rules proven for the optimised form)
+
+# nach einem Fehler im Code (Capped im Zweig fuer Mitglieder vergessen):
+Discounts.cs(25,13): error SEL2001: Method DiscountCents is refuted. Input (totalCents = 999999, isMember = true):
+  the optimised form returns 149985. Violated: (long result) => result <= 10_000L in Discounts.cs(16,22).
+```
+
+Beide Ausgaben stammen aus Builds von [samples/Discounts](samples/Discounts), die zweite mit der fehlerhaften Variante; Pfade sind gekuerzt, die Dauer des Builds fehlt.
+
+Eine Regel kann das Ergebnis auch vollstaendig festlegen:
+
 ```csharp
 [Verify]
 public static long Outstanding(long total, long paid)
@@ -16,15 +55,6 @@ public static long Outstanding(long total, long paid)
 }
 ```
 
-```text
-$ dotnet build
-  Invoice net11.0 succeeded → bin/Debug/net11.0/Invoice.dll (Selvage: all rules proven for the optimised form)
-
-# nach einem Fehler im Code (Begrenzung auf null entfernt):
-Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
-  the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
-```
-
 Im Projekt liegt keine Lean-Datei. Selvage erzeugt den Beweis selbst und laesst ihn von Lean pruefen;
 einen handgeschriebenen Beweis als Ausweichweg gibt es nicht.
 
@@ -35,6 +65,24 @@ Lean wird nichts gebraucht.
 
 Veroeffentlicht ist Version [1.1.1](docs/release-notes-1.1.1.md). Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
+
+## Selvage und Unit-Tests
+
+Ein Unit-Test prueft die Eingaben, an die jemand gedacht hat. Ein Beweis gilt fuer jede Eingabe, die die Vorbedingung zulaesst, und zu
+einer verletzten Regel nennt der Build meist eine Eingabe, die es zeigt. Kein Wert muss beim Build bekannt sein: Im Beispiel oben steht `totalCents` fuer
+jeden Betrag von 0 bis 1.000.000. Tests braucht es weiterhin fuer Ein- und Ausgabe, fuer das Zusammenspiel der Teile, fuer alles ausserhalb
+des Modells und fuer die Frage, ob die Regel selbst die richtige ist: Auch eine falsche Regel wird bewiesen.
+
+**Wofuer:** Entscheidungen ueber Werte, etwa Betraege, Grenzen, Berechtigungen und Zustandsuebergaenge.
+
+**Wofuer nicht:**
+
+- Code, der vor allem .NET oder andere Pakete aufruft: Nur wenige dieser Aufrufe gehoeren zum Modell ([Einschraenkungen](#wichtigste-einschraenkungen)), jeder andere laesst die Regel unbewiesen (`SEL1101`)
+- `async`-Methoden (`SEL1009`) und Aussagen ueber mehrere Threads
+- die Aufrufer einer Methode: Fuer einen Aufruf, der die Vorbedingung verletzt, sagt die Regel nichts, und Selvage prueft nicht, ob die Aufrufer sie einhalten ([Annahme A5](docs/assumptions.md))
+
+Verwandte Werkzeuge: Code Contracts hatte dieselbe Idee. Sein statischer Pruefer nutzte [abstrakte Interpretation](https://www.microsoft.com/en-us/research/publication/static-contract-checking-with-abstract-interpretation/) und [nahm manche Unsoundness bewusst in Kauf](https://link.springer.com/chapter/10.1007/978-3-662-46081-8_19); [ab .NET 5 wird es nicht unterstuetzt](https://learn.microsoft.com/en-us/dotnet/framework/debug-trace-profile/code-contracts).
+[Dafny](https://dafny.org) ist eine eigene Sprache, die unter anderem nach C# kompiliert; hier bleibt der Code C#, und geprueft wird die kompilierte DLL.
 
 ## Installation
 
@@ -71,7 +119,8 @@ dotnet new install selvage
 `Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
 
 Lean ist fuer ein Paket zu gross: Der erste Build laedt die festgelegte Version einmal je Rechner
-(rund 1 GB: Windows 992 MB, Linux 1.018 MB; entpackt 3,8 GB unter Windows und 3,7 GB unter Linux) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
+(rund 1 GB: Windows 992 MB, Linux 1.018 MB, Mac 973 MB; entpackt 3,8 GB unter Windows, 3,7 GB unter Linux und 3,5 GB auf einem Mac) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`.
+Unterstuetzt sind Windows und Linux auf x64 und nach `1.1.1` Macs mit Apple-Prozessor; anderswo, auch auf einem Mac mit Intel-Prozessor, muss Lean mit elan installiert werden. Ohne Netz gibt
 `-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
 [nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
 Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release` (unter Windows oder Linux, x64).
@@ -171,7 +220,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 | `small-range` | statische Methoden auf Zahlen und `bool`, denen Typen und Vorbedingung hoechstens 256 Eingaben lassen, zum Beispiel `month >= 1 && month <= 12`; ohne Zugriff auf Objekte | fuehrt die kompilierte Methode im Kernel fuer jede Eingabe aus; Schleifen, Rekursion und Produkte sind hier erlaubt |
 | `program` | alles andere: Zahlen und Enums als Parameter oder Ergebnis (auch fuer Enum-Werte ohne Namen), Instanzmethoden, Klassen, Verzweigungen, lokale Variablen, `switch`, Aufrufe innerhalb der Assembly, `new`, in der Methode erzeugte Lambdas | fuehrt die Methode mit allen erreichbaren Methoden symbolisch aus, ueber alle Objektzustaende und hoechstens 512 Pfade; uebrig bleibt lineare Arithmetik ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
+Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Discounts](samples/Discounts) (das Beispiel oben), [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
 Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Enums](samples/Enums) (sechs Methoden), [samples/Programs](samples/Programs) (57 Methoden mit lokalen Variablen, `switch`, Objekten, zusammengesetzten Strings, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
@@ -181,7 +230,7 @@ die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sorti
 
 Zu jeder bewiesenen Methode gibt es eine Falsifizierung: unter `#if REFUTED` steht bei gleichem Vertrag ein
 Rumpf mit einem Fehler. [samples/Refuted](samples/Refuted/Refuted.csproj) kompiliert die Dateien von Starter,
-Native, Examples, Objects, Enums, Payments, Programs und Reconciliation auf diese Weise; der Build muss fehlschlagen, mit einem Gegenbeispiel fuer
+Native, Examples, Discounts, Objects, Enums, Payments, Programs und Reconciliation auf diese Weise; der Build muss fehlschlagen, mit einem Gegenbeispiel fuer
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
@@ -260,7 +309,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `pack/Selvage.Templates` | Projektvorlage: `dotnet new selvage -n MeinProjekt` |
 | `eng/release`, `eng/docker` | Bauen und Ausprobieren der Pakete; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Selvage` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
-| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
+| `samples/` | Beispielprojekte: Discounts, Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
 | `tests/` | Komponenten- und End-to-End-Tests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).

@@ -14,7 +14,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 `Selvage.Sdk` builds `net11.0` unless the project names another framework, or the project or its `Directory.Build.props` names several. A single `TargetFramework` in `Directory.Build.props` is not taken. One in the project opts it out of an inherited list, as with `Microsoft.NET.Sdk`; to pack such a project, write the one framework into `TargetFrameworks` instead. If the project itself names both properties, the list wins, unlike with `Microsoft.NET.Sdk`.
 
-**Lean** is not in the package, because it is too large for one. The first build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](../eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB), unpacked it takes 3.8 GB on Windows and 3.7 GB on Linux. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
+**Lean** is not in the package, because it is too large for one. The first build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](../eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB, Mac 973 MB), unpacked it takes 3.8 GB on Windows, 3.7 GB on Linux and 3.5 GB on a Mac. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported, and after `1.1.1` Macs with an Apple processor; elsewhere, also on a Mac with an Intel processor, Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
 **For AI assistants** the package brings a skill, [`SKILL.md`](../pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. **An update of the package replaces the file** if its text is newer: the last line, `Skill revision:`, has a higher number. The build says so, and an edit is then only in Git, so put instructions of your own into a file of their own. `-p:SelvageSkill=false`, or the property in the project, writes and replaces nothing. It has no part in the verification: if it cannot be read or written, the build gives a warning of MSBuild and goes on. The packages contain it from `1.0.1` on; those up to `1.1.0` never replace a file that is there.
 
@@ -60,17 +60,36 @@ SDK 11.0.1xx, and one proven example method.
 
 ## 3. Write the rule into the method
 
+A discount in whole cents, with tiers and a cap. The rule does not repeat the tiers; it says what must hold whatever they are:
+
 ```csharp
 using Selvage;
 
-[Verify]
-public static long ApplyDiscount(long amount, long discount)
-{
-    Spec.Requires(0L <= discount && discount <= amount);
-    Spec.Ensures((long result) => result == checked(amount - discount));
+private const long MaxCents = 10_000L;
 
-    return checked(amount - discount);
+[Verify]
+public static long DiscountCents(long totalCents, bool isMember)
+{
+    Spec.Requires(totalCents >= 0L && totalCents <= 1_000_000L);
+    Spec.Ensures((long result) => result >= 0L && result <= totalCents);
+    Spec.Ensures((long result) => result <= 10_000L);
+
+    if (totalCents < 10_000L)
+        return 0L;
+    if (totalCents < 50_000L)
+        return totalCents / 20L;
+    if (isMember)
+        return Capped(totalCents / 100L * 15L);
+    return Capped(totalCents / 10L);
 }
+
+private static long Capped(long discount) => discount > MaxCents ? MaxCents : discount;
+```
+
+If `Capped` is forgotten in the branch for members, the build stops with an input that shows it ([samples/Discounts](../samples/Discounts), path shortened):
+
+```text
+Discounts.cs(25,13): error SEL2001: Method DiscountCents is refuted. Input (totalCents = 999999, isMember = true): the optimised form returns 149985. Violated: (long result) => result <= 10_000L in Discounts.cs(16,22).
 ```
 
 No registration, no additional project, no Lean file. The analyzer reports typos and

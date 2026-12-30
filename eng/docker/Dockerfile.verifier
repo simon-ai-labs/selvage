@@ -21,18 +21,20 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync unzip libicu74 \
  && rm -rf /var/lib/apt/lists/*
 
+# The modes are set where the files are created. A later layer would hold every file a second time.
 RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
+ && chmod -R a+rX /opt/dotnet \
  && rm /tmp/dotnet-install.sh
 
 # The Lean of the toolchain lock, compared with its SHA-256; another archive ends the build of the image.
 COPY eng/toolchain.lock.json proofs/lean-toolchain eng/docker/install-lean.sh /tmp/lean/
 RUN sh /tmp/lean/install-lean.sh /tmp/lean/toolchain.lock.json /tmp/lean/lean-toolchain "$ELAN_HOME" \
+ && chmod -R a+rX "$ELAN_HOME" \
  && rm -r /tmp/lean
 
 # Unprivileged user; the repository is mounted as /work. The container may run under any user id (CI passes
 # the id of the runner), and only root can write to Lean and the .NET SDK.
-RUN useradd --create-home --uid 10001 verifier \
- && chmod -R a+rX /opt/elan /opt/dotnet
+RUN useradd --create-home --uid 10001 verifier
 USER verifier
 WORKDIR /work

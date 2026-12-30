@@ -10,6 +10,10 @@ every `dotnet build` proves them for every input they admit, or stops with an er
 Only methods with `[Verify]` are proven, and only against the rules written there. So read the rules, even if you do not
 read all of the code: a rule that says the wrong thing is proven too.
 
+A unit test checks the inputs somebody thought of; Selvage is for decisions on values, such as amounts, limits, permissions and state transitions, where every
+admitted input counts. It is not for code that mostly calls .NET or other packages, for `async`, or for statements about several threads, and a rule says
+nothing for a call that violates its precondition. Those, and the question whether the rule is the right one, still need tests and review.
+
 ```powershell
 dotnet add package Selvage.Build
 ```
@@ -22,26 +26,41 @@ dotnet add package Selvage.Build
 
 The .NET SDK 11.0.1xx must be installed and selected. With a later feature band, such as 11.0.2xx, the build stops with `SEL4009`;
 a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. The first build on a machine fetches the pinned version of Lean
-(about 1 GB, unpacked 3.8 GB on Windows and 3.7 GB on Linux) and checks its SHA-256.
+(about 1 GB, unpacked 3.8 GB on Windows, 3.7 GB on Linux and 3.5 GB on a Mac) and checks its SHA-256. It does so on Windows and Linux with x64 and on
+Macs with an Apple processor; elsewhere install Lean with elan.
 
 The first build also puts a skill for AI assistants into the repository (`.claude/skills/selvage/SKILL.md` and
 `.agents/skills/selvage/SKILL.md`): when and how to write rules. An update of the package replaces the file if its text is newer, and the build says so;
 put instructions of your own into a file of their own. `SelvageSkill=false` writes and replaces nothing.
 
+A discount in whole cents, with tiers and a cap. The rule does not repeat the tiers:
+
 ```csharp
+private const long MaxCents = 10_000L;
+
 [Verify]
-public static long Outstanding(long total, long paid)
+public static long DiscountCents(long totalCents, bool isMember)
 {
-    Spec.Requires(total >= 0L && paid >= 0L);
-    Spec.Ensures((long result) => result >= 0L);
-    return total > paid ? checked(total - paid) : 0L;
+    Spec.Requires(totalCents >= 0L && totalCents <= 1_000_000L);
+    Spec.Ensures((long result) => result >= 0L && result <= totalCents);
+    Spec.Ensures((long result) => result <= 10_000L);
+
+    if (totalCents < 10_000L)
+        return 0L;
+    if (totalCents < 50_000L)
+        return totalCents / 20L;
+    if (isMember)
+        return Capped(totalCents / 100L * 15L);
+    return Capped(totalCents / 10L);
 }
+
+private static long Capped(long discount) => discount > MaxCents ? MaxCents : discount;
 ```
 
-`dotnet build` proves the rule for all admissible inputs or fails at the source line, in Debug as in Release, and so does `dotnet test`, which builds first:
+`dotnet build` proves the rule for all admissible inputs or fails at the source line, in Debug as in Release, and so does `dotnet test`, which builds first. With `Capped` forgotten in the branch for members:
 
 ```text
-Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the optimised form returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
+Discounts.cs(25,13): error SEL2001: Method DiscountCents is refuted. Input (totalCents = 999999, isMember = true): the optimised form returns 149985. Violated: (long result) => result <= 10_000L in Discounts.cs(16,22).
 ```
 
 A project with the package needs at least one `[Verify]` (`SEL4019`), so leave the package out of projects without rules, such as test projects, and do not put it into a `Directory.Build.props` for a whole repository. With `-v q` a proven build prints nothing.

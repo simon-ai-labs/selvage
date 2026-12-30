@@ -26,13 +26,16 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync unzip libicu74 \
  && rm -rf /var/lib/apt/lists/*
 
+# The modes are set where the files are created. A later layer would hold every file a second time.
 RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
+ && chmod -R a+rX /opt/dotnet \
  && rm /tmp/dotnet-install.sh
 
 # The Lean of the toolchain lock, compared with its SHA-256; another archive ends the build of the image.
 COPY eng/toolchain.lock.json proofs/lean-toolchain eng/docker/install-lean.sh /tmp/lean/
 RUN sh /tmp/lean/install-lean.sh /tmp/lean/toolchain.lock.json /tmp/lean/lean-toolchain "$ELAN_HOME" \
+ && chmod -R a+rX "$ELAN_HOME" \
  && rm -r /tmp/lean
 
 # Selvage itself: CLI, SDK package, Lean library.
@@ -56,7 +59,7 @@ RUN useradd --create-home --uid 10001 builder \
  && cp /opt/selvage/NuGet.Config /opt/selvage/starter/nuget.config \
  && rm -rf /src \
  && chown -R builder /opt/selvage/home /opt/selvage/starter \
- && chmod -R a+rX /opt/elan /opt/dotnet /opt/selvage
+ && chmod -R a+rX /opt/selvage
 USER builder
 
 # Run everything once: the starter project is compiled and proven in five stages. If this run fails, no image is produced.

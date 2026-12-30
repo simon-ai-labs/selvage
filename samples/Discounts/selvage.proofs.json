@@ -1,0 +1,10 @@
+{
+  "schema": "selvage.proofs/1",
+  "selvageVersion": "1.1.2-dev",
+  "leanToolchain": "leanprover/lean4:v4.37.1",
+  "proofLibrarySha256": "e1f6ecbcebaa02c88396de15621db533762ce187cf50727aba6a947f3062729d",
+  "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
+  "proofs": {
+    "System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)": "1f5969505b614530993b0c24a44f4b4f459cc4e5857854164102cb47312a7e64"
+  }
+}
