@@ -167,7 +167,7 @@ public static class Decision
         {
             if (File.Exists(path))
             {
-                delivered[name] = (path, new AssemblyImage(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false)));
+                delivered[name] = new DeliveredDll(path, inputs.Beside(path), new AssemblyImage(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false)));
             }
             else
             {
@@ -205,12 +205,14 @@ public static class Decision
             problems.Add($"{Codes.ToolFailure}: {unread}");
         }
 
+        var generated = await ExpectedProofs.GenerateAsync(SourceRules(o, inputs, bundles), delivered, ct).ConfigureAwait(false);
+        var signatures = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).ToDictionary(r => r.Rule.Id, r => r.Rule.Target.Signature, StringComparer.Ordinal);
         var expectations = new ReleaseExpectations
         {
             DeliveredAssemblies = digests,
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             SelvageVersion = VerifyPipeline.ToolVersion,
-            ExpectedProofs = ExpectedProofs(o, inputs, delivered, bundles),
+            ExpectedProofs = generated.ToDictionary(p => p.Key, p => p.Value with { Listed = inputs.Index?.Matches(signatures[p.Key], p.Value.ProofSha256) == true }, StringComparer.Ordinal),
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
             SecondKernel = o.SecondKernel,
@@ -221,60 +223,30 @@ public static class Decision
         return (ReleaseEvaluator.Evaluate(inputs.Catalog, o.Profile, expectations, bundles, DecodeRaw), bundles, expectations.ExpectedProofs);
     }
 
-    /// <summary>
-    /// The proof file each rule must have for the current contract and the delivered bytes, generated
-    /// anew and independently of the evidence. Rules without one are missing from the result.
-    /// </summary>
-    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, DeliveredImages delivered, List<EvidenceBundle> bundles)
+    /// <summary>The rules whose proof file is generated here, with the places of their loops from the evidence.</summary>
+    private static List<SourceRule> SourceRules(VerifyOptions o, Inputs inputs, List<EvidenceBundle> bundles)
     {
-        var expected = new Dictionary<string, ExpectedProof>(StringComparer.Ordinal);
-        var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
-
-        // Where a loop is, the evidence may say: nothing rests on it, and the DLL that is delivered need not come with its PDB.
         var recorded = bundles.Where(b => b.Evidence.Loops is not null).GroupBy(b => b.Evidence.Rule, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (IReadOnlyList<LoopPlace>)g.First().Evidence.Loops!, StringComparer.Ordinal);
-        foreach (var rule in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule))
+        var rules = new List<SourceRule>();
+        foreach (var (rule, _) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
         {
-            if (!inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) || !inputs.Sources.TryGetValue(rule.Id, out var source)
-                || !delivered.TryGetValue(rule.Target.Assembly, out var dll))
+            if (inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) && inputs.Sources.TryGetValue(rule.Id, out var source))
             {
-                continue;
-            }
-
-            if (!inspected.TryGetValue(dll.Path, out var facts))
-            {
-                try
-                {
-                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Image, dll.Path, inputs.Beside(dll.Path));
-                }
-                catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
-                {
-                    continue; // The evaluator reports the rule: its digest does not match, or no proof is expected.
-                }
-            }
-
-            if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
-                && ProofPlan.For(bound, source, dll.Image, MethodSignature.Token(subject), facts.Enums, inputs.Beside(dll.Path), rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
-            {
-                expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
-                {
-                    Listed = inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true,
-                    Throws = LeanEmitter.Asks(bound),
-                    References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
-                };
+                rules.Add(new SourceRule(rule, bound, source, recorded.GetValueOrDefault(rule.Id)));
             }
         }
 
-        return expected;
+        return rules;
     }
 
     /// <summary>The DLLs a decision is about, by assembly name, each read once for it.</summary>
-    private sealed class DeliveredImages() : Dictionary<string, (string Path, AssemblyImage Image)>(StringComparer.Ordinal), IDisposable
+    private sealed class DeliveredImages() : Dictionary<string, DeliveredDll>(StringComparer.Ordinal), IDisposable
     {
         public void Dispose()
         {
-            foreach (var (_, image) in Values)
+            foreach (var dll in Values)
             {
-                image.Dispose();
+                dll.Image.Dispose();
             }
         }
     }
