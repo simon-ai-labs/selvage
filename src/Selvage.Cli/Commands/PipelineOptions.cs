@@ -39,6 +39,7 @@ public static class PipelineOptions
             Reuse = reuse is not null,
             ProofFile = file,
             SecondKernel = a.Flag(OptionNames.SecondKernel),
+            RequireApproval = a.Flag(OptionNames.RequireApproval),
             Hints = !a.Flag(OptionNames.NoHints),
             Timings = a.Flag(OptionNames.Timings),
             OnlyRules = a.Many(OptionNames.Rule).Count == 0 ? null : a.Many(OptionNames.Rule).ToHashSet(StringComparer.Ordinal),

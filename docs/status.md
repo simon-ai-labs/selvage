@@ -29,6 +29,8 @@ decides nothing: only the digests in `selvage.proofs.json` keep a proof.
 **A new method no longer costs the proofs of rules it has nothing to do with ([issue 199](https://github.com/simon-ai-labs/selvage/issues/199)):** Metadata tokens that no body names are numbered in the proof file independently of their
 place in the DLL ([ADR-46](adr/ADR-46-token-labels.md)). Rules whose IL names a member that moved are still proven again.
 
+**A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4032`. Without it nothing changes.
+
 **`selvage prove <method>` proves one method ([issue 207](https://github.com/simon-ai-labs/selvage/issues/207)):** The method is named as in the code, and the answer is about it alone, with an exit code of its own. It writes to `obj/selvage/prove`, no result and no receipt, and is no release.
 
 **The search for branches that are never taken no longer holds up the proofs ([issue 168](https://github.com/simon-ai-labs/selvage/issues/168)):** It runs after all proofs, only if every rule was proven, and has 20 seconds for the whole run instead of 900 for each rule

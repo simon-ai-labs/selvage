@@ -10,6 +10,8 @@
     <!-- SelvageReuseProofs defaults to true in every configuration. Set false to prove all rules and refresh selvage.proofs.json (ADR-43). -->
     <!-- true: a second kernel, independent of Lean, checks every finished proof as well (ADR-11). A release run always does. -->
     <SelvageSecondKernel Condition="'$(SelvageSecondKernel)' == ''">false</SelvageSecondKernel>
+    <!-- true: a proven rule whose contract is not recorded in selvage.required.json stops the build (SEL4032). For a team that accepts every contract, usually in the CI only. -->
+    <SelvageRequireApproval Condition="'$(SelvageRequireApproval)' == ''">false</SelvageRequireApproval>
     <!-- false: no information about branches that no admitted input takes and checked arithmetic that never overflows (SEL5001, SEL5002).
          It never changes the result of a build. -->
     <SelvageHints Condition="'$(SelvageHints)' == ''">true</SelvageHints>

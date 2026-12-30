@@ -198,6 +198,30 @@ public sealed class EvaluatorTests
         }
     }
 
+    // issue 164
+    [TestMethod]
+    public void DemandedApprovalRefusesOnlyAProvenRuleThatNobodyApproved()
+    {
+        var signature = Catalog().Rules.Single().Target.Signature;
+        foreach (var none in new[] { new HashSet<string>(), new HashSet<string> { "another" } })
+        {
+            var demanded = Expectations() with { ApprovedSignatures = none };
+            AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.NotApproved, ExitCodes.TechnicalError);
+            foreach (var change in new Func<JobEvidence, JobEvidence>[] { Refuted, Open })
+            {
+                var (plain, still) = (Evaluate(Bundle(change: change)), Evaluate(Bundle(change: change), demanded));
+                Assert.AreEqual((plain.Results[0].Code, plain.ExitCode), (still.Results[0].Code, still.ExitCode), "It has to be corrected before anybody approves it.");
+                Assert.AreNotEqual(Codes.NotApproved, still.Results[0].Code);
+            }
+        }
+
+        Assert.IsTrue(Evaluate(Bundle(), Expectations() with { ApprovedSignatures = new HashSet<string> { signature } }).Released);
+        Assert.IsTrue(Evaluate(Bundle(), Expectations() with { ApprovedSignatures = null }).Released, "It is not demanded.");
+
+        static JobEvidence Refuted(JobEvidence e) => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Observations = new Observations { InDomain = 1, Counterexample = new Counterexample { Args = ["1"], Actual = "0", Source = "search" } } };
+        static JobEvidence Open(JobEvidence e) => e with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "m") };
+    }
+
     [TestMethod]
     public void EvidenceNeedsTheSdkTheLockAdmits()
     {

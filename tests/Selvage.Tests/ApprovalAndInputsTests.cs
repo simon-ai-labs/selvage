@@ -7,6 +7,16 @@ public sealed class ApprovalAndInputsTests
     private static string Approval(string schema, string profile, string rule)
         => $$"""{ "schema": "{{schema}}", "profile": "{{profile}}", "rules": [ { "id": "A1", "signature": "S", "title": "T"{{rule}} } ] }""";
 
+    // issue 164
+    [TestMethod]
+    public void OnlyAnApprovedContractCountsAsApproval()
+    {
+        static RequiredRule Entry(string signature, string? contract) => new() { Id = signature, Signature = signature, ContractSha256 = contract };
+        Assert.IsEmpty(ApprovedContracts.Signatures(null));
+        Assert.IsEmpty(ApprovedContracts.Signatures(new RequiredSet { Schema = RequiredSet.LegacySchemaId, Profile = "p", Rules = [Entry("a", null)] }), "The old schema protects only the presence.");
+        CollectionAssert.AreEquivalent(new[] { "b" }, ApprovedContracts.Signatures(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = "p", Rules = [Entry("a", null), Entry("b", "c")] }).ToArray());
+    }
+
     [TestMethod]
     public void ApprovalIsReadOnlyInItsSchemaForItsProfileAndWithEveryContract()
     {

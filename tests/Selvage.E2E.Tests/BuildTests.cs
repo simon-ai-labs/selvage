@@ -1683,6 +1683,23 @@ public sealed class BuildTests
         Assert.AreEqual(0, approve.ExitCode, approve.ToString());
     }
 
+    // issue 164
+    [TestMethod]
+    public async Task DemandedApprovalStopsTheBuildAtTheMethod()
+    {
+        var fixture = CreateWithPackage(TwoRules(OtherRule));
+        var build = await BuildAsync(fixture, "-c", "Release", "-p:SelvageRequireApproval=true");
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Matches(build.StandardOutput, new System.Text.RegularExpressions.Regex($@"\.cs\(6,\d+(,\d+,\d+)?\): error {Codes.NotApproved}:"));
+        StringAssert.Matches(build.StandardOutput, new System.Text.RegularExpressions.Regex($@"\.cs\(12,\d+(,\d+,\d+)?\): error {Codes.NotApproved}:"));
+        await DeliveryRefusedAsync(fixture);
+
+        await ApproveAsync(fixture, ApprovedOf(fixture));
+        build = await BuildAsync(fixture, "-c", "Release", "-p:SelvageRequireApproval=true");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        await DeliveredAsync("publish", fixture, "--no-build");
+    }
+
     /// <summary>A build ends with SEL4003 if an approved rule is gone. A run by hand that does not name the approved rules ends the same way, and releases nothing (issue 332).</summary>
     [TestMethod]
     public async Task RunByHandFindsTheApprovedRulesNextToTheProject()

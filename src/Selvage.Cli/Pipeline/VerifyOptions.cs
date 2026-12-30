@@ -57,6 +57,9 @@ public sealed record VerifyOptions
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
 
+    /// <summary>Refuse a proven rule whose contract nobody has approved (<see cref="ApprovedContracts"/>).</summary>
+    public bool RequireApproval { get; init; }
+
     /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002).</summary>
     public bool Hints { get; init; } = true;
 

@@ -53,6 +53,7 @@ public static class Constants
         public const string Proofs = "proofs";
         public const string Receipt = "receipt";
         public const string Required = "required";
+        public const string RequireApproval = "require-approval";
         public const string Reuse = "reuse";
         public const string Sdk = "sdk";
         public const string SecondKernel = "second-kernel";

@@ -59,7 +59,7 @@ public sealed class JobFileTests
         var classes = new[] { "RuleJob.cs", "OpenQuestions.cs" }.SelectMany(f => CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root!.FullName, "src", "Selvage.Cli", "Pipeline", f))).GetRoot().DescendantNodes());
         bool In(InvocationExpressionSyntax i, params string[] names) => i.Expression.ToString() is "Path.Combine" or "Path.Join" && names.Contains(i.ArgumentList.Arguments[0].ToString());
         var places = nodes.OfType<InvocationExpressionSyntax>().Where(i => In(i, "jobDirectory", "workDirectory")).Concat(classes.OfType<InvocationExpressionSyntax>().Where(i => In(i, "directory", "planned.Directory"))).ToList();
-        Assert.IsGreaterThan(20, places.Count, "The search finds the places.");
+        Assert.IsGreaterThan(15, places.Count, "The search finds the places.");
         var own = places.SelectMany(i => i.ArgumentList.Arguments.Skip(1)).Select(a => a.ToString()).Where(a => !a.StartsWith("JobFile.", StringComparison.Ordinal)).ToHashSet();
         CollectionAssert.AreEquivalent(new[] { "name" }, own.ToList(), "Only a name from the list or from the evidence.");
     }

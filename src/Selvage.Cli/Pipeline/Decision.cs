@@ -64,7 +64,7 @@ public static class Decision
             foreach (var (rule, _) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
             {
                 var current = results.GetValueOrDefault(rule.Id);
-                decisions[rule.Target.Signature] = current?.Status == ResultStatus.Proven && current.Run == o.RunId
+                decisions[rule.Target.Signature] = current is { Status: ResultStatus.Proven } or { Code: Codes.NotApproved } && current.Run == o.RunId
                     ? expected[rule.Id].ProofSha256 : null;
             }
 
@@ -222,6 +222,7 @@ public static class Decision
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
             SecondKernel = o.SecondKernel,
+            ApprovedSignatures = o.RequireApproval ? ApprovedContracts.Signatures(inputs.Approved) : null,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,
             ProofTreeSha256 = proofTree ?? "",

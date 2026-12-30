@@ -231,6 +231,16 @@ In `Directory.Build.props` the same line has no effect: `Optimize` is still empt
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
 commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. The file beside the project is not delivered, also not with a web project, which takes other JSON files for content. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
+The build only mentions a rule that is not in the file. If your team wants every contract to be accepted by a person, let the CI demand it, in `Directory.Build.props`:
+
+```xml
+<PropertyGroup>
+  <SelvageRequireApproval Condition="'$(CI)' == 'true'">true</SelvageRequireApproval>
+</PropertyGroup>
+```
+
+A proven rule that nobody approved is then the error `SEL4032` at its method, and nothing can be delivered. Developers can still try a rule before it is approved. `verify`, `accept` and `check` have the option `--require-approval` for the same. Whoever can write the file can approve anything, so protect it with a review rule of the repository.
+
 ### Signing or rewriting the DLL
 
 Sign the intermediate DLL in `obj` as part of compilation. The SDK then copies those bytes to `bin`, Selvage verifies them,

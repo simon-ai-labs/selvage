@@ -53,8 +53,6 @@ public sealed class SelfVerificationTests
         ["IrValue.Equals/1"] = OfAStruct,
         ["IrValue.get_IsTrue/0"] = OfAStruct,
         ["IrValue.get_Overflow/0"] = OfAStruct,
-        ["LeanBudget.get_Left/0"] = "asks a clock and another budget; the amount itself is LeanBudget.Limit, which has a rule",
-        ["LeanBudget.Share/1"] = "makes an object and says nothing about a value",
         ["JobSlots.Enter/1"] = "makes an object and counts",
         ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
         ["Lowering.get_Tree/0"] = "returns a field, so a rule would repeat the body",

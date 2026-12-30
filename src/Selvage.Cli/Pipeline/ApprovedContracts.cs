@@ -114,6 +114,13 @@ public static class ApprovedContracts
         return [.. catalog.Rules.Where(r => rules.Contains(r.Id) && !signatures.Contains(r.Target.Signature)).Select(r => r.Title)];
     }
 
+    /// <summary>
+    /// The signatures whose contract is approved. An entry without a contract, as all of the old schema are, protects only the presence of a rule and does not count.
+    /// </summary>
+    /// <param name="approved">Null without an approved set.</param>
+    public static IReadOnlySet<string> Signatures(RequiredSet? approved)
+        => (approved?.Rules ?? []).Where(r => r.ContractSha256 is not null).Select(r => r.Signature).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>The line about a release.</summary>
     /// <param name="open">How many of the proven rules the approved set does not name, null without such a set.</param>
     public static string Summary(int proven, int? open, string? file)

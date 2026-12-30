@@ -53,6 +53,9 @@ public sealed record ReleaseExpectations
     /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-11).</summary>
     public bool SecondKernel { get; init; }
 
+    /// <summary>The signatures whose contract a person has approved, if every rule needs that; without any approval it is empty. Null: it is not demanded.</summary>
+    public IReadOnlySet<string>? ApprovedSignatures { get; init; }
+
     /// <summary>Errors found while reading declared inputs, each starting with its code. They refuse the release.</summary>
     public IReadOnlyList<string> InputProblems { get; init; } = [];
 
@@ -419,6 +422,12 @@ public static class ReleaseEvaluator
         if (!ReleaseDecisions.Reaches(level, rule.Level))
         {
             return Error(Codes.LevelInsufficient, $"The proven level is {level}, the required level is {rule.Level}.");
+        }
+
+        // 9. Only a rule that holds is worth a look: a refuted or open one has to change before anybody approves it.
+        if (expectations.ApprovedSignatures is { } approved && !approved.Contains(rule.Target.Signature))
+        {
+            return Error(Codes.NotApproved, "The proof is accepted, but this contract is not in the approved set, and this decision requires that. Read it and record it with 'selvage approve'.");
         }
 
         return new RuleResult

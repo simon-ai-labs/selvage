@@ -291,6 +291,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, for each a path on which it is open (`on the path where a <= 0 is false (line 12), up to line 15`), and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Rule written as `Verify.For(...)` instead of in the method, which would not be checked | `SEL1017` at `Verify.For` |
+| A proven rule that nobody approved, if the build demands it (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4032` |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it; `verify`, `accept` and `check` find the file next to the project, as the build does |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
 | Approved contract changed | `SEL4004` with the clauses that are missing or new, and whether the contract became weaker (with an input), stronger or stayed equivalent |
