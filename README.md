@@ -370,7 +370,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit and end-to-end tests; acceptance scripts are under `samples/*/Acceptance` |
 
-Getting started step by step: [docs/quickstart.md](docs/quickstart.md).
+Getting started step by step: [docs/quickstart.md](docs/quickstart.md). What came with each version, and why: [change log (PDF)](docs/datasheet/Selvage-Changelog-EN.pdf).
 
 ## License
 
