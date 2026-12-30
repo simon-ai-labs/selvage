@@ -48,6 +48,31 @@ public async Task<bool> PayAsync(Guid id, long amount)
 }
 ```
 
+## Bring it into existing code
+
+The .NET tool `selvage` answers what the code alone does not show. Install it with `dotnet tool install selvage`, in the version of the package. Every command
+below takes `--format json` for an answer in JSON. Only `dotnet build` proves something. None of these commands does.
+
+| Question | Command |
+|---|---|
+| Can this project use Selvage, and what comes next? | `selvage status --project Shop.csproj` |
+| Which methods can carry a rule? | `selvage candidates --project Shop.csproj` |
+| What does a rule at this method need? | `selvage method Shop.Invoices.MayPay --project Shop.csproj` |
+| Are the rules written correctly? | `selvage bind --contracts Shop.csproj` |
+| What did the last build say, and is it still about these files? | `selvage result --project Shop.csproj` |
+| How does this or that work? | `selvage guide`, then `selvage guide <topic>` |
+
+`candidates` gives every method one verdict. `readable`: Selvage can read the code, which does not mean that a certain rule can be shown to hold. `smallChange`: only the outer form
+prevents a rule, and the change is named. `outside`: something in the signature or the code prevents it, with its line. `hasRule` and `notUseful` need nothing.
+
+1. Look at the `readable` methods that decide or calculate something. Leave the others alone.
+2. Ask `selvage method`. It returns the clauses with holes such as `<<condition: ...>>`, and questions. Answer the questions **from the requirement**, and ask the user what it does not say.
+   The code is not evidence: a rule read off a wrong implementation is proven too.
+3. Fill the holes, run `selvage bind`, then `dotnet build`. If the rule is refuted, you may have found an old defect. Tell the user before you change what the code does.
+4. If the decision stands in a method that is `outside`, move it into a small method over plain values and start again with that one.
+
+The project must build `net11.0`. Do not change the target framework without asking the user.
+
 ## What can be proven
 
 | | Works | Does not work |

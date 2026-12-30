@@ -1300,7 +1300,7 @@ public static class VerifyPipeline
     }
 
     /// <summary>The files in which a decision is reported. The receipt is not one of them: it permits a delivery.</summary>
-    private static readonly string[] Reported = ["result.json", "report.md", "report.sarif"];
+    private static readonly string[] Reported = ["result.json", "report.md", "report.sarif", ExplainedRun.FileName];
 
     /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
     private static void DeleteDecision(VerifyOptions o) => DeleteOutput(o, [.. Reported, ReceiptFile]);
@@ -1441,6 +1441,8 @@ public static class VerifyPipeline
         }
 
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
+        var explanations = result.Results.ToDictionary(r => r.Rule, r => RuleExplanation.Of(r, inputs.Sources.GetValueOrDefault(r.Rule), inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar), StringComparer.Ordinal);
+        await File.WriteAllTextAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun { Run = o.RunId, Rules = [.. explanations.Values] }), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
         // The build may accept open rules. Mark every DLL separately so even a partial write can never
@@ -1466,7 +1468,7 @@ public static class VerifyPipeline
 
         if (o.Format == Formats.MsBuild)
         {
-            WriteBuildDiagnostics(o, inputs, result, warn);
+            WriteBuildDiagnostics(o, inputs, result, explanations, warn);
             if (warn)
             {
                 o.Out.WriteLine($"Selvage: {result.Results.Count(r => r.Status != ResultStatus.Proven)} open rule(s). Warnings requested by {o.WarningFile}.");
@@ -1586,7 +1588,7 @@ public static class VerifyPipeline
     /// Messages in MSBuild format, so that editor and build show them at the method. Proven
     /// rules produce no line except hints.
     /// </summary>
-    private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result, bool warn)
+    private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result, IReadOnlyDictionary<string, RuleExplanation> explanations, bool warn)
     {
         foreach (var r in result.Results)
         {
@@ -1601,50 +1603,10 @@ public static class VerifyPipeline
             }
 
             var severity = warn ? "warning" : "error";
-            var origin = inputs.Sources.TryGetValue(r.Rule, out var source) && source.File.Length > 0
-                ? $"{source.File}({source.Line},{source.Column})"
-                : "Selvage";
-            var reason = r.Reason.ReplaceLineEndings(" ");
-            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
-            {
-                reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
-                if (known.Violated is { } clause)
-                {
-                    reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", known.ClauseOverflows == true);
-                }
-
-                if (known.Leaves is { } left)
-                {
-                    origin = $"{left.File}({left.Line},{left.Column})";
-                }
-            }
-            else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
-            {
-                // Explain at the source code: named inputs, the return reached, the violated postcondition.
-                var names = trace.ParameterNames;
-                var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
-                var why = trace.Explain(counter.Args, counter.Actual);
-                var expected = counter.Violated is not null ? counter.Expected is { } wanted ? Counterexample.Wanted(wanted) : null : why.Expected ?? counter.Expected;
-                reason = $"Input ({inputs2}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(trace.DisplayResult(counter.Actual))}" + (expected is null ? "." : $", expected {expected}.");
-                if (counter.Violated is { } asked)
-                {
-                    reason += Violated(asked.Text, $"{asked.File}({asked.Line},{asked.Column})", counter.ClauseOverflows == true);
-                }
-                else if (why.Clause is { } clause)
-                {
-                    reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", why.ClauseOverflows);
-                }
-
-                if (why.Sequence is { } sequence)
-                {
-                    reason += $" Event sequence: {sequence}.";
-                }
-
-                if (why.Return is { } reached)
-                {
-                    origin = $"{reached.File}({reached.Line},{reached.Column})";
-                }
-            }
+            var source = inputs.Sources.GetValueOrDefault(r.Rule);
+            var explained = explanations[r.Rule];
+            var origin = explained.Place is { } place ? $"{place.File}({place.Line},{place.Column})" : "Selvage";
+            var reason = explained.Message(Counterexample.Subject(r.OptimisedForm)) ?? r.Reason.ReplaceLineEndings(" ");
 
             // With [Verify] the identifier is internal; the developer knows the method.
             var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Method {source.Title}" : $"Rule {r.Rule}";
@@ -1662,9 +1624,6 @@ public static class VerifyPipeline
             o.Out.WriteLine("Selvage: " + note.ReplaceLineEndings(" "));
         }
     }
-
-    private static string Violated(string clause, string place, bool overflows)
-        => overflows ? $" The clause {clause} in {place} overflows for this input and therefore does not hold." : $" Violated: {clause} in {place}.";
 
     private static string Label(ResultStatus status) => status switch
     {

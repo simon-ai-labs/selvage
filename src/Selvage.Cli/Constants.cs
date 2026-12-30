@@ -22,7 +22,10 @@ public static class Constants
         public const string Inspect = "inspect";
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
+        public const string Guide = "guide";
         public const string Method = "method";
+        public const string Result = "result";
+        public const string Status = "status";
         public const string Setup = "setup";
         public const string Verify = "verify";
         public const string Help = "help";
@@ -60,6 +63,7 @@ public static class Constants
         public const string Reuse = "reuse";
         public const string Sdk = "sdk";
         public const string SecondKernel = "second-kernel";
+        public const string Status = "status";
         public const string NoHints = "no-hints";
         public const string Rule = "rule";
         public const string Run = "run";

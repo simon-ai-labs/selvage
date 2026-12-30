@@ -15,7 +15,14 @@ public static class HelpText
                               Creates the Lean package of a project and builds the Selvage library. No proof depends on the name.
           selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]
           selvage inspect   <assembly.dll> [--method <signature>]
-          selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>]
+          selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>] [--format text|json]
+                              Checks how the rules are written (SEL10xx) and lists them. It proves nothing.
+          selvage status    --project <project.csproj> [--lock <file>] [--format text|json]
+                              Says whether Selvage can be used in this project, what is set up and what to do next. It builds nothing.
+          selvage result    --project <project.csproj> [--rule <method or ID>] [--status <name>] [--limit <n>] [--cursor <text>] [--out <directory>] [--format text|json]
+                              The last result again, and whether it is still about the current files. It builds and proves nothing.
+          selvage guide     [<topic>] [--format text|json]
+                              One topic of the instructions; without an argument the list of topics.
           selvage emit-lean --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] --rule <ID>
           selvage verify    --project <project.csproj>... [--lock <file>] --proofs <directory> --out <directory>
                               [--profile <name>] [--format text|msbuild]

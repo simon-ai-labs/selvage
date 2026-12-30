@@ -41,13 +41,7 @@ public static class CandidatesCommand
             throw new UsageException($"--verdict expects one of {string.Join(", ", known.Keys)}: '{verdict}'.");
         }
 
-        var limit = CandidatesQuery.DefaultLimit;
-        if (a.Single(OptionNames.Limit) is { } text && (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > CandidatesQuery.MaxLimit))
-        {
-            throw new UsageException($"--limit expects a number from 1 to {CandidatesQuery.MaxLimit}: '{text}'.");
-        }
-
-        return new CandidatesQuery { Path = a.SinglePath(OptionNames.Path), Type = a.Single(OptionNames.Type), Verdict = verdict is null ? null : known[verdict], Cursor = a.Single(OptionNames.Cursor), Limit = limit };
+        return new CandidatesQuery { Path = a.SinglePath(OptionNames.Path), Type = a.Single(OptionNames.Type), Verdict = verdict is null ? null : known[verdict], Cursor = a.Single(OptionNames.Cursor), Limit = Pages.Limit(a) };
     }
 
     private static string Text(CandidatesAnswer answer)
