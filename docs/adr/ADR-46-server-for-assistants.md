@@ -48,7 +48,7 @@ processes at once.
 
 ## Not done
 
-Tools that prove (`selvage_prove`, `selvage_verify`), install Lean or compare contracts, prompts and resources. They are built only if the trial of
-[issue 413](https://github.com/simon-ai-labs/selvage/issues/413) shows that the server helps. `selvage_explain` needs [issue 212](https://github.com/simon-ai-labs/selvage/issues/212).
+Tools that prove (`selvage_prove`, `selvage_verify`), install Lean or compare contracts, prompts and resources. They were to be built only if a trial
+shows that the server helps. [It did not show that](../research/assistant-server-trial.md), so they are not built. `selvage_explain` needs [issue 212](https://github.com/simon-ai-labs/selvage/issues/212).
 
 An HTTP server is rejected. It would take and run foreign assemblies and need identities and operation.

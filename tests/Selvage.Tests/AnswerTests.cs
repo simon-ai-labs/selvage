@@ -267,6 +267,8 @@ public sealed class AnswerTests
     {
         var answer = StatusAnswer.Of(new ProjectFacts { Sdk = sdk, Frameworks = frameworks.Split(';'), Package = package, PackageVersion = version, LeanInstalled = lean }, "1.4.0");
         Assert.AreEqual((next, usable, problems), (answer.Next!.Kind, answer.Usable, answer.Problems.Count));
+        // issue 413: one point is no plural.
+        Assert.AreEqual(problems == 1, answer.Summary.StartsWith("1 point is open ", StringComparison.Ordinal), answer.Summary);
     }
 
     [TestMethod]
