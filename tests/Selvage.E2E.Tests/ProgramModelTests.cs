@@ -1,6 +1,6 @@
 using System.Reflection.Emit;
+using Selvage.Cli.Identity;
 using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
 
 namespace Selvage.E2E.Tests;
 
@@ -456,9 +456,9 @@ public sealed class ProgramModelTests
 
         foreach (var (rule, extraction) in clamps)
         {
-            await CheckClampAsync(rule, extraction, true);
+            await CheckClampAsync(rule, extraction, image, true);
             var unguarded = new IrRule(rule.Id, rule.Target, null, rule.Ensures, rule.Observations);
-            await CheckClampAsync(unguarded, extraction, false);
+            await CheckClampAsync(unguarded, extraction, image, false);
         }
 
         void Compare<T>(string name, T[] inputs, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
@@ -496,16 +496,17 @@ public sealed class ProgramModelTests
     }
 
     // issue 351
-    private static async Task CheckClampAsync(IrRule rule, ProgramExtraction extraction, bool expected)
+    private static async Task CheckClampAsync(IrRule rule, ProgramExtraction extraction, byte[] image, bool expected)
     {
         Assert.IsEmpty(IrTypeChecker.Check(rule));
-        var contract = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
-        var section = ProgramText.Section(extraction, rule.Target.Signature);
-        var hull = LeanEmitter.ProgramHull(rule, section, contract, extraction.Fuel);
-        var check = await ToolTests.CheckAsync(rule.Id, hull);
+        var source = new CodeRule { Id = rule.Id, IsContract = true, Assembly = rule.Target.Assembly, Signature = rule.Target.Signature };
+        var plan = ProofPlan.For(rule, source, image, extraction.MethodToken, new Dictionary<string, EnumFact>(), null);
+        Assert.IsNotNull(plan.Hull, plan.Unsupported ?? plan.Uncovered);
+        var check = await ToolTests.CheckAsync(rule.Id, plan.Hull);
         Assert.AreEqual(expected, check.Report.Verified, check.Raw);
         if (expected)
         {
+            Assert.IsTrue(check.Report.Satisfiable, check.Raw);
             Assert.IsTrue(check.Report.Axioms.All(a => a is "propext" or "Classical.choice" or "Quot.sound"), check.Raw);
         }
     }

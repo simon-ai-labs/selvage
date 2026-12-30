@@ -1693,6 +1693,8 @@ public static class VerifyPipeline
         IrType? Map(string name) => (enums is not null && enums.TryGetValue(name, out var fact) ? fact.Underlying : name) switch
         {
             "System.Boolean" => IrType.Bool,
+            "System.Single" => IrType.Single,
+            "System.Double" => IrType.Double,
             "System.Numerics.BigInteger" => IrType.BigInteger,
             var integer => IrNumbers.Parse(integer)?.Type(),
         };

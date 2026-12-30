@@ -165,7 +165,14 @@ example in `FloatExamples.lean` checks the minimum of two variable inputs.
 
 ## Source binding
 
-The test opts into floating-point binding and extraction separately.
+The test opts into floating-point binding. For a bound static scalar rule
+with a floating-point parameter or result, the CLI proof planner enables
+floating-point extraction and checks the width of every slot against the
+compiled signature. It writes the first input admitted by the precondition
+as unsigned IEEE bits in the corresponding Lean slots. Lean checks this
+witness independently of the proof about all inputs. If the search finds
+no admitted input, the file has no satisfiability theorem.
+
 The binder reads the converted constants from Roslyn, preserving their
 width and the sign of zero. It recognizes the static `IsNaN` method on
 `System.Single` and `System.Double` by symbol. Comparisons including
@@ -203,5 +210,5 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Connecting the binder, extractor and proof generation to the CLI remains part of #351.
+Enabling this binding in the public CLI remains part of #351.
 No existing verification result uses these comparisons yet.
