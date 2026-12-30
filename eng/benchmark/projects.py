@@ -5,7 +5,7 @@ KINDS = ("scalar", "crossfile", "shared", "cases", "branches")
 
 def method(kind, i, change=0, broken=False, contract=0):
     """One method with its rule. 'change' alters the instructions and not the meaning, 'contract' the rule and not the code."""
-    requires = f"total >= 0L && paid >= {-contract}L" if contract else "total >= 0L && paid >= 0L"
+    requires = f"total >= 0L && paid >= {contract}L" if contract else "total >= 0L && paid >= 0L"
     head = f"  [Verify]\n  public static long {kind.capitalize()}{i}(long total, long paid)\n  {{\n    Spec.Requires({requires});\n    Spec.Ensures((long result) => result >= 0L);\n"
     # Every method has a number of its own, so that no two have the same proof file.
     condition = "true" if broken else "total > paid"
