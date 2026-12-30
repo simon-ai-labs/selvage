@@ -19,8 +19,8 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>selvage</ToolCommandName>
     <PackageId>Selvage</PackageId>
-    <!-- In addition to DotnetTool, which PackAsTool sets. -->
-    <PackageType>Template</PackageType>
+    <!-- In addition to DotnetTool, which PackAsTool sets. With McpServer nuget.org shows how an assistant starts 'selvage mcp' (ADR-46). -->
+    <PackageType>Template;McpServer</PackageType>
     <!-- The template has files whose names begin with a dot. -->
     <NoDefaultExcludes>true</NoDefaultExcludes>
     <Description>Command-line tool and project template of Selvage, for vibe coding in C# with a safety net: AI assistants write the code, every build proves its rules with Lean 4. The tool checks the setup, records the required rules and decides the release. The proofs in dotnet build come with the package Selvage.Build.</Description>
@@ -34,6 +34,7 @@
     <ProjectReference Include="..\Selvage.Backend.Lean\Selvage.Backend.Lean.csproj" />
     <ProjectReference Include="..\Selvage.Reporting\Selvage.Reporting.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="ModelContextProtocol.Core" />
     <!-- The CLI records generated sources with the same targets as the build. -->
     <Content Include="..\..\pack\Selvage.Build\build\Selvage.Capture.targets" Link="Selvage.Capture.targets" CopyToOutputDirectory="PreserveNewest" Pack="false" />
   </ItemGroup>
@@ -44,12 +45,22 @@
   </ItemGroup>
   <!-- What Selvage.Build puts next to its CLI, at the same relative places: the lock beside selvage.dll, the library in ../lean. -->
   <ItemGroup>
-    <None Include="$(RepoRoot)pack\README.md" Pack="true" PackagePath="" Visible="false" />
+    <None Include="$(RepoRoot)pack\README.md;$(RepoRoot)pack\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" Visible="false" />
     <None Include="$(RepoRoot)eng\toolchain.lock.json" Pack="true" PackagePath="$(ToolContent)/any" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="$(ToolContent)/lean" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\**\Conformance*.lean" Pack="true" PackagePath="$(ToolContent)/lean/Selvage" Visible="false" />
     <None Include="$(RepoRoot)pack\Selvage.Templates\content\**\*" Exclude="$(RepoRoot)pack\Selvage.Templates\content\**\bin\**;$(RepoRoot)pack\Selvage.Templates\content\**\obj\**" Pack="true" PackagePath="content" Visible="false" />
   </ItemGroup>
+  <!-- nuget.org makes its entry for MCP clients out of this file. It names the version of the package, so it is written for each one. -->
+  <Target Name="WriteServerJson" BeforeTargets="GenerateNuspec;_GetPackageFiles">
+    <PropertyGroup>
+      <_ServerJson>$(IntermediateOutputPath)server.json</_ServerJson>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ServerJson)" Lines="$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Mcp/server.json').Replace('0.0.0', '$(PackageVersion)'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <None Include="$(_ServerJson)" Pack="true" PackagePath=".mcp/server.json" Visible="false" />
+    </ItemGroup>
+  </Target>
   <!--
     Publishing is what the three packages with the tool are made of. It adds Roslyn with native code for the platforms of the toolchain lock, below
     runtimes/, and names the files in selvage.deps.json: the .NET host takes the one of its platform, and the IL next to selvage.dll where none is

@@ -15,6 +15,17 @@ NaN through needs a guard to satisfy both bounds. Binary floating-point arithmet
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
+## In development for 1.4.0
+
+`selvage status`, `candidates`, `method`, `result` and `guide` are new, `bind` takes `--format json`, and `selvage mcp` offers these six to AI assistants
+([answers.md](answers.md), [ADR-46](adr/ADR-46-server-for-assistants.md)). They prove nothing and change neither the library nor the release decision. Every run also writes `explained.json`.
+
+- End-to-end on Linux: a refuted build, a changed file and a proven build are each answered as such; every approved rule of this repository is on a method that `candidates` finds; a client of protocol revision
+  2025-06-18 and one of 2026-07-28 get from the server what the command line answers.
+- By hand on Linux: after the client closed the input during a build, no process of it was left. The package was installed as a tool, as a template and with `dotnet dnx`.
+- Not run: Windows, and any other client than those of the tests.
+- `selvage method` and a rule on a method with a pointer parameter ended in a `NullReferenceException`; both now report it.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

@@ -65,7 +65,7 @@ The published version is [1.1.1](docs/release-notes-1.1.1.md). There has been no
 dotnet add package Selvage.Build
 ```
 
-The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. It has about 29 MB, because it brings the C# compiler precompiled for Windows and Linux on x64. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
+The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. It has about 30 MB, because it brings the C# compiler precompiled for Windows and Linux on x64. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
 **Lean** is not in the package, because it is too large for one. The first build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB), unpacked it takes 3.8 GB on Windows and 3.7 GB on Linux. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
@@ -91,6 +91,21 @@ dotnet selvage doctor
 ```
 
 `doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; that has to be the version of `Selvage.Build`: `verify`, `accept`, `check` and `approve` refuse a proof library of another version (`SEL4029`). With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
+
+**Questions about a project** are answered by the same tool. None of these commands proves anything; each takes `--format json` ([answers.md](docs/answers.md)).
+
+| Question | Command |
+|---|---|
+| Can this project use Selvage, and what comes next? | `selvage status --project Shop.csproj` |
+| Which methods can carry a rule, and what prevents it for the others? | `selvage candidates --project Shop.csproj` |
+| What does a rule at this method need? | `selvage method Shop.Invoices.MayPay --project Shop.csproj` |
+| Are the rules written correctly? | `selvage bind --contracts Shop.csproj` |
+| What did the last build say, and is it still about these files? | `selvage result --project Shop.csproj` |
+| How does this or that work? | `selvage guide` |
+
+`selvage mcp` offers the same six to an AI assistant as tools of a local MCP server. `dotnet selvage mcp --configure` enters it in `.mcp.json` at the root of the repository; a build never does. The server takes
+projects below that directory, starts one process for each call and cannot approve or release anything. Three of the tools build the project, which runs its MSBuild code. Whether an assistant does better with it
+than with the skill alone is [not known yet](https://github.com/simon-ai-labs/selvage/issues/413) ([ADR-46](docs/adr/ADR-46-server-for-assistants.md)).
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
@@ -359,7 +374,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |
-| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / mcp / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
 | `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
 | `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |

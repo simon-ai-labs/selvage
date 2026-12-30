@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{30\,Dec\,2026, revision 63}
+\docdate{30\,Dec\,2026, revision 64}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -190,7 +190,7 @@ dotnet add package Selvage.Build
 \end{codeblockt}
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the
-Lean library. It has about 29 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first build on a machine
+Lean library. It has about 30 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first build on a machine
 downloads the pinned archive (about 1\,GB: Windows 992 MB, Linux 1,018 MB), compares its SHA-256 with the toolchain lock and
 unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.8 GB on Windows, 3.7 GB on Linux). Another file than
 the pinned one is rejected (\code{SEL4009}). Without network access,
@@ -277,6 +277,27 @@ invent a digest. For untrusted changes use \code{-p:SelvageReuseProofs=false} to
 refresh the file. A second kernel requires fresh proofs. \code{selvage accept} neither reads nor writes the file.
 The search runs again after a checkout. A change of platform can change the digest of the base library and
 therefore the lines of rules that name it.
+
+\subsection{Questions about a project}\label{sec:questions}
+
+The tool answers questions without proving anything. Each command takes \code{--format json}; the answer
+(\code{selvage.answer/1}) is described in \repodoc{answers.md}.
+
+\begin{labstable}{P{40mm}L}
+  \labsheadrow\thc{Command} & \thc{Answer}\\
+  \code{selvage status}     & Whether the project can use Selvage, what is set up, and one next step. Builds nothing.\\
+  \code{selvage candidates} & Which methods Selvage can read, and what prevents it for the others. That a rule can be shown to hold is not said.\\
+  \code{selvage method}     & What a rule at one method may name, a frame with holes, and questions for the requirement.\\
+  \code{selvage bind}       & Whether the rules are written correctly.\\
+  \code{selvage result}     & The last result, and whether it is still about the current files. If that is not certain, there is no status.\\
+  \code{selvage guide}      & One topic of the instructions.\\
+\end{labstable}
+
+\code{selvage mcp} offers these six to an AI assistant as tools of a local server (Model Context Protocol
+over standard input and output), and \code{selvage mcp --configure} enters it in \code{.mcp.json}. A build never writes
+that file. The server takes projects below its root, starts one process for each call, and cannot approve
+rules or release anything. A call that builds runs the MSBuild code of the project. Whether an assistant does better with
+it than with the skill alone is not known yet.
 
 % =============================================================================
 \section{Contract language}\label{sec:language}
@@ -500,7 +521,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
   \code{SEL4012} & A different theorem was checked than the one required.\\
   \code{SEL4017} & The evidence was altered.\\
-  \code{SEL4018} & The result for a required rule is missing.\\
+  \code{SEL4018} & The result for a required rule is missing, or \code{selvage result} finds no result yet.\\
   \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable. Or the build is an app of a single file (\code{dotnet run app.cs}), which has no project to verify.\\
   \code{SEL4020} & The verification of a build was switched off by a property, in whichever configuration.\\
   \code{SEL4021} & The build makes no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
@@ -552,8 +573,8 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{hints}                 & Optional observations that do not affect the decision.\\
 \end{labstable}
 
-Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{bind}, \code{emit-lean},
-\code{doctor}, \code{inspect}.
+Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{emit-lean},
+\code{doctor}, \code{inspect}, and those of the next section.
 
 % =============================================================================
 \section{What a proof claims}\label{sec:claims}
@@ -664,7 +685,7 @@ Each project has exactly one job. The command-line tool is the only composition 
   \code{src/Selvage.Backend.Lean}   & Extracts the method body, runs Lean and decodes its output.\\
   \code{src/Selvage.Evidence}       & Evidence format, comparison of required and actual, release decision.\\
   \code{src/Selvage.Reporting}      & Reports from the results.\\
-  \code{src/Selvage.Cli}            & The command-line tool \code{selvage}; packed as \code{Selvage}, the .NET tool and project template.\\
+  \code{src/Selvage.Cli}            & The command-line tool \code{selvage}; packed as \code{Selvage}, the .NET tool, project template and local MCP server.\\
   \code{pack/Selvage.Build}         & The package: attributes, analyzer, CLI, build targets and Lean library.\\
   \code{pack/Selvage.Sdk}           & The same content as an MSBuild project SDK.\\
   \code{pack/Selvage.Templates}     & Project template for \code{dotnet new selvage}.\\
@@ -853,6 +874,9 @@ software is provided as it is, without warranty of any kind, as the licence stat
 
 Lean is a separate project under its own licence. It is not part of Selvage and is fetched at
 the pinned version by the build.
+
+The packages contain the C\# compiler Roslyn (MIT), the C\# SDK of the Model Context Protocol (Apache-2.0) and
+\code{Microsoft.Extensions.AI.Abstractions} (MIT); the licence texts are in \code{THIRD-PARTY-NOTICES.txt} in each of them.
 
 \subsection{Technical tool, no assurance of fitness}
 

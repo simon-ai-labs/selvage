@@ -23,6 +23,7 @@ public static class Constants
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
         public const string Guide = "guide";
+        public const string Mcp = "mcp";
         public const string Method = "method";
         public const string Result = "result";
         public const string Status = "status";
@@ -41,6 +42,7 @@ public static class Constants
         public const string Check = "check";
         public const string Compilation = "compilation";
         public const string Configuration = "configuration";
+        public const string Configure = "configure";
         public const string Contracts = "contracts";
         public const string Cursor = "cursor";
         public const string Delivered = "delivered";
@@ -65,6 +67,7 @@ public static class Constants
         public const string SecondKernel = "second-kernel";
         public const string Status = "status";
         public const string NoHints = "no-hints";
+        public const string Root = "root";
         public const string Rule = "rule";
         public const string Run = "run";
         public const string Timeout = "timeout";

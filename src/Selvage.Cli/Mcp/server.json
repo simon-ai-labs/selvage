@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.simon-ai-labs/selvage",
+  "description": "Answers an AI assistant about Selvage in a C# project: which methods can carry a rule, what a rule needs, and what the last build proved.",
+  "version": "0.0.0",
+  "packages": [
+    {
+      "registryType": "nuget",
+      "registryBaseUrl": "https://api.nuget.org",
+      "identifier": "Selvage",
+      "version": "0.0.0",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ],
+  "repository": { "url": "https://github.com/simon-ai-labs/selvage", "source": "github" }
+}
