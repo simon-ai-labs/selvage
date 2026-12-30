@@ -50,7 +50,7 @@ The order is that of this table, then more branches first, then file, line and c
 
 ## `selvage_method`
 
-`method`, `verdict`, `place`, `signals`, for `smallChange` and `outside` also `reason` and `reasonPlace`, `strategy` (the likely one), `mayName` (what a clause can use), `assumed` (what is taken for granted and not checked) and `frame`. The frame holds the clauses with holes such as
+`method`, `verdict`, `place`, `signals`, for `smallChange` and `outside` also `reason` and `reasonPlace`, for `smallChange` also `change`, `strategy` (the likely one), `mayName` (what a clause can use), `assumed` (what is taken for granted and not checked) and `frame`. The frame holds the clauses with holes such as
 `<<condition: ...>>`. It does not compile until the holes are filled, and they are filled from the requirement: no condition is read off the code.
 
 ## `selvage_check`

@@ -49,6 +49,45 @@ public sealed class AnswerTests
         Assert.AreEqual((true, "Selvage.Sdk", "personApproves"), ((bool)status["usable"]!, (string?)status["package"], (string?)status["next"]!["kind"]), status.ToJsonString());
     }
 
+    /// <summary>One build with a rule of each kind: each has its status, its diagnostic and its line. A proven build without its receipt is an error and never proven (issue 411).</summary>
+    [TestMethod]
+    public async Task EachStatusHasItsDiagnosticAndItsPlace()
+    {
+        var fixture = BuildTests.Create("""
+            using Selvage;
+
+            public static class Kinds
+            {
+                [Verify]
+                public static int Same(int a) { Spec.Ensures((int r) => r == a); return a; }
+                [Verify]
+                public static int Wrong(int a) { Spec.Ensures((int r) => r == a); return 0; }
+                [Verify]
+                public static int Open(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return (a ^ b) + (a & b); }
+                [Verify]
+                public static int Outside(int a) { Spec.Ensures((int r) => r == a); return int.Parse(a.ToString()); }
+            }
+            """);
+        var status = Json(await Cli.RunAsync("status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--format", "json"));
+        Assert.IsNull(status["lastResult"]);
+        Assert.IsFalse(Directory.Exists(Path.Combine(fixture.Directory, "obj")) || Directory.Exists(Path.Combine(fixture.Directory, "bin")), "The status builds nothing.");
+
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        var answer = Json(await Cli.RunAsync("result", "--project", fixture.ProjectPath, "--format", "json"));
+        Assert.AreEqual(("Refuted", 2), ((string?)answer["status"], (int)answer["exitCode"]!), build.StandardOutput);
+        var rules = answer["rules"]!.AsArray().ToDictionary(r => ((string?)r!["method"])!, r => ((string?)r!["status"], ((string?)r["code"])?[..4], (int)r["place"]!["line"]!), StringComparer.Ordinal);
+        CollectionAssert.AreEquivalent(new Dictionary<string, (string?, string?, int)>
+        {
+            ["Same"] = ("Proven", null, 6), ["Wrong"] = ("Refuted", "SEL2", 8), ["Open"] = ("Unknown", "SEL3", 10), ["Outside"] = ("Unsupported", "SEL1", 12),
+        }, rules, answer.ToJsonString());
+
+        fixture.WriteSource(Two.Replace("BODY", "total > paid ? total - paid : 0L", StringComparison.Ordinal));
+        Assert.AreEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
+        File.Delete(Path.Combine(E2E.ProfileDirectory(BuildTests.OutDir(fixture)), "verified.txt"));
+        var error = Json(await Cli.RunAsync("result", "--project", fixture.ProjectPath, "--format", "json"));
+        Assert.AreEqual(("Error", 4, false), ((string?)error["status"], (int)error["exitCode"]!, (bool)error["outdated"]!), error.ToJsonString());
+    }
+
     /// <summary>
     /// Every rule a person approved in this repository is on a method that the search finds (issue 409). The search does not read a method with a rule again, so this says that none is missed and
     /// nothing about the verdict it would have without one.

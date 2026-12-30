@@ -335,6 +335,28 @@ public sealed class AnswerTests
         StringAssert.Contains(unknown.Error, "guide has no topic 'cooking'. The topics are adopt-existing-code");
     }
 
+    /// <summary>docs/answers.md names every field an answer can have, in the section of its tool or in the one about every answer.</summary>
+    [TestMethod]
+    [DataRow(typeof(StatusAnswer), "selvage_status")]
+    [DataRow(typeof(GuideAnswer), "selvage_guide")]
+    [DataRow(typeof(CandidatesAnswer), "selvage_candidates")]
+    [DataRow(typeof(MethodAnswer), "selvage_method")]
+    [DataRow(typeof(CheckAnswer), "selvage_check")]
+    [DataRow(typeof(ResultAnswer), "selvage_result")]
+    [DataRow(typeof(ProblemAnswer), null)]
+    [DataRow(typeof(RuleAnswer), "selvage_result")]
+    [DataRow(typeof(CheckFinding), "selvage_check")]
+    [DataRow(typeof(LastSummary), "selvage_status")]
+    public void EveryFieldIsDocumented(Type answer, string? tool)
+    {
+        var sections = File.ReadAllText(Path.Combine(Repo.Root, "docs", "answers.md")).Split("\n## ");
+        var text = string.Join('\n', sections.Where(s => s.StartsWith("Every answer", StringComparison.Ordinal) || (tool is not null && s.StartsWith($"`{tool}`", StringComparison.Ordinal))));
+        foreach (var property in answer.GetProperties())
+        {
+            StringAssert.Contains(text, $"`{JsonNamingPolicy.CamelCase.ConvertName(property.Name)}`", answer.Name);
+        }
+    }
+
     [TestMethod]
     public void TheCheckNamesCodeAndPlace()
     {
