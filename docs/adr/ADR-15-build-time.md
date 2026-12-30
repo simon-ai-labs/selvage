@@ -158,12 +158,12 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
 ### The paths of one rule stay in one thread
 
 Issue 173 asks for the paths of one rule to be proven side by side, but only if a rule still bounds the build of its project after #170 and #171. None does. The self-verification with the library before and after the steps above (three rules side
-by side, one run each, on a machine that other work was using; the time of a rule includes its hints):
+by side, one run each, on a machine that other work was using; the time of a rule includes its hints). After is the state with #166, while another build ran beside it:
 
 | Project | All rules before | After | Slowest rule before | After | Whole run after |
 |---|---:|---:|---|---|---:|
-| `Selvage.Frontend` (37 rules) | 344 s | 77 s | `ComputesIn`, 115 s | `OperatorOf`, 5.5 s | 47 s |
-| `Selvage.Backend.Lean` (71 rules) | 611 s | 165 s | `CanRaise`, 136 s | `IsStatic`, 9.9 s | 97 s |
+| `Selvage.Frontend` (37 rules) | 344 s | 114 s | `ComputesIn`, 115 s | `OperatorOf`, 9.0 s | 68 s |
+| `Selvage.Backend.Lean` (71 rules) | 611 s | 194 s | `CanRaise`, 136 s | `UnknownOfImplementation`, 14.8 s | 110 s |
 
 In `Selvage.Evidence`, `Selvage.Reporting` and `Selvage.Cli`, measured after #171, the slowest rule takes 2.2 of 12 s, 2.9 of 14 s and 4.8 of 66 s. So no rule needs a quarter of the wall time of its project, the limit the issue names, and neither parallel goals in
 the tactic nor several theorems in the file are built. If a rule bounds a build again, the issue describes both ways and what is to be solved for each: the auxiliary theorems of `omega`, `lean -j`, and the memory limit of one process.
