@@ -789,7 +789,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract("public static int M(Cell c) { if (c == null) return 0; Func<int> f = () => 3; return c.A + f(); }");
         var text = ProgramText.Section(extraction, "sig");
-        foreach (var part in new[] { "\"sig\"", $"entry := {ProgramText.Token(extraction.MethodToken)}", "-- T::M", "-- Cell::A", ".delegateNew", ".delegateInvoke [] (some (.int32))", ".cache", ".instance" })
+        foreach (var part in new[] { "\"sig\"", $"entry := {new TokenLabels(extraction.Image!).Text(extraction.MethodToken)}", "-- T::M", "-- Cell::A", ".delegateNew", ".delegateInvoke [] (some (.int32))", ".cache", ".instance" })
         {
             StringAssert.Contains(text, part);
         }
@@ -853,7 +853,7 @@ public sealed class ProgramExtractorTests
 
         Assert.AreEqual((ProgramShape.Array, shape), (kind.Shape, kind.Element.Shape));
         CollectionAssert.AreEqual(shape == ProgramShape.Reference ? new[] { "Loner" } : [], program.Classes.Where(c => c.Name != "T").Select(c => c.Name).ToArray(), "The class of the entries belongs to the program.");
-        StringAssert.Contains(ProgramText.Kind(kind), ".array (");
+        StringAssert.Contains(ProgramText.Kind(kind, ProgramText.Token), ".array (");
     }
 
     [TestMethod]
@@ -880,7 +880,7 @@ public sealed class ProgramExtractorTests
         }
 
         Assert.AreEqual((ProgramShape.List, shape), (kind.Shape, kind.Element.Shape));
-        StringAssert.Contains(ProgramText.Kind(kind), ".list (");
+        StringAssert.Contains(ProgramText.Kind(kind, ProgramText.Token), ".list (");
         Assert.AreNotEqual(ProgramKind.ArrayOf(kind.Element), kind, "A list is no array.");
     }
 
@@ -1163,7 +1163,7 @@ public sealed class ProgramExtractorTests
         Assert.IsTrue(Enum.TryParse<ProgramShape>(name, out var shape), name);
         var kind = new ProgramKind(shape);
         Assert.IsFalse(kind.IsInteger);
-        Assert.AreEqual(lean, ProgramText.Kind(kind));
+        Assert.AreEqual(lean, ProgramText.Kind(kind, ProgramText.Token));
         var other = new ProgramKind(Enum.Parse<ProgramShape>(name == "Single" ? "Double" : "Single"));
 
         string? Invalid(ProgramKind arg, ProgramKind local, ProgramKind field, ProgramKind result)
@@ -1393,7 +1393,7 @@ public sealed class ProgramExtractorTests
             CollectionAssert.AreEqual(new[] { type.Token }, program.Structs.ToArray());
             Assert.AreEqual(called, program.Methods.Count(m => m.Owner == type.Token));
             Assert.IsFalse(program.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
-            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"  structs := [{ProgramText.Token(type.Token)}]\n");
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"  structs := [{new TokenLabels(program).Text(type.Token)}]\n");
         }
 
         Assert.IsEmpty(Program("public static int M(Cell c) => c.A;").Structs, "Neighbouring case: a class.");
@@ -1976,7 +1976,8 @@ public sealed class ProgramExtractorTests
             Assert.IsNull(extraction.Unsupported);
             var kept = extraction.Image!.Statics.Single();
             Assert.AreEqual<(int, string?)>((0, type), (kept.Method, extraction.Image.Classes.SingleOrDefault(c => c.Token == kept.Class)?.Name));
-            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"({ProgramText.Token(kept.Token)}, .instance {ProgramText.Token(kept.Class)})");
+            var labels = new TokenLabels(extraction.Image);
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"({labels.Text(kept.Token)}, .instance {labels.Text(kept.Class)})");
         }
     }
 

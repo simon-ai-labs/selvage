@@ -1466,6 +1466,7 @@ public sealed class ProgramModelTests
             }
 
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
+            var labels = new TokenLabels(program);
             List<string> inputs = [];
             long?[]?[] contents = [null, [], [0], [5, -3], [5, null], [-3, 5, 2147483647]];
             foreach (var (left, right) in contents.SelectMany(l => contents.Append(l).Select((r, n) => (l, n == contents.Length ? "same" : (object?)r))))
@@ -1485,14 +1486,14 @@ public sealed class ProgramModelTests
                     {
                         if (element == item && value is not null)
                         {
-                            heap.Add($"thing Extracted.body {kind.Class} {program.Fields.Single(f => f.Name == "Item::V").Token} ({Lean(item.GetField("V")!.GetValue(value)!)})");
+                            heap.Add($"thing Extracted.body {labels.Of(kind.Class)} {labels.Of(program.Fields.Single(f => f.Name == "Item::V").Token)} ({Lean(item.GetField("V")!.GetValue(value)!)})");
                         }
 
                         entries.Add(element == item ? value is null ? ".ref none" : $".ref (some {heap.Count - 1})" : kind.Element.Shape == ProgramShape.Int64
                             ? Lean(Convert.ToInt64(value, CultureInfo.InvariantCulture)) : Lean(value!));
                     }
 
-                    heap.Add($".{(shape == ProgramShape.List ? "list" : "array")} ({ProgramText.Kind(kind.Element)}) [{string.Join(", ", entries)}]");
+                    heap.Add($".{(shape == ProgramShape.List ? "list" : "array")} ({ProgramText.Kind(kind.Element, labels.Text)}) [{string.Join(", ", entries)}]");
                     return $".ref (some {heap.Count - 1})";
                 }
 

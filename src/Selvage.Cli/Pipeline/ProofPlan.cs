@@ -14,6 +14,9 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
+    /// <summary>The number the proof file of a program has for the method (<see cref="TokenLabels"/>).</summary>
+    public int Entry { get; init; }
+
     /// <summary>Where the loops with clauses are.</summary>
     public IReadOnlyList<LoopPlace>? Loops { get; init; }
 
@@ -117,10 +120,12 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         }
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
-        var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]), loops);
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch), small ? CasesStrategy : ProgramStrategy, null, null, read)
+        var labels = new TokenLabels(read);
+        var contract = LeanEmitter.ProgramContract(bound, name => labels.Text(classes[name]), field => labels.Text(program.Named[named[field]]), loops);
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature, labels), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken, labels), small, loops.Count > 0, !small && !compares && read.HasCatch), small ? CasesStrategy : ProgramStrategy, null, null, read)
         {
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
+            Entry = labels.Of(read.Entry),
             Loops = found,
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };

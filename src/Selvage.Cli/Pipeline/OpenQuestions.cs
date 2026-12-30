@@ -44,8 +44,8 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
             var path = Path.Combine(planned.Directory, JobFile.Hints);
             try
             {
-                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, Hints.Inputs(program, admitted)), ct).ConfigureAwait(false);
-                var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, program.Entry, b))).ToList(), run.Inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, plan.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, Hints.Inputs(program, admitted)), ct).ConfigureAwait(false);
+                var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))).ToList(), run.Inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
                 unreached = blocks.Where((_, i) => shown[i]).ToList();
             }
             finally

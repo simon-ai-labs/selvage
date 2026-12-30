@@ -79,6 +79,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
+  The numbers that stand there for tokens no body names are part of these tables ([ADR-46](adr/ADR-46-token-labels.md)).
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
   The metadata keeps the namespace, the name and the type around a nested one apart, and the runtime looks for exactly these, but the extractor compares one text, such as `N.T/C`. So it refuses an assembly in which that text could stand for two types,
   or in which a name of a type, method, field or referenced assembly holds U+FFFD, as every byte reads that is no UTF-8 (`ProgramNames.cs`), and the text by which a rule finds its method marks a type that no contract can name ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). For an attribute it is the other way round: there the runtime joins the two itself, and so does the extractor.

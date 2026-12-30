@@ -57,4 +57,5 @@ Measured on four cores, three rules at a time, with the SDK 11.0.101 and Lean 4.
 - **Tokens that move cost their proofs.** A new method or class can move the tokens of all that follow, and rules whose proof file names tokens are proven again.
   Rules proven in the model of a single method (ADR-04) name none. Numbering the tokens independently of their place would avoid the rest, but tokens also stand in the IL
   bytes: Lean would then check bytes that are not in the DLL, and the renumbering would have to be trusted, or proven to change nothing. That is a decision of its own.
+  Since [ADR-46](ADR-46-token-labels.md) this holds only for tokens in the bytes: the others are numbered independently of their place.
 - The formats became `selvage.evidence/6` and `selvage.result/6`. Older evidence is proven again once. The proof library, the statements, the axioms and the lock are unchanged.

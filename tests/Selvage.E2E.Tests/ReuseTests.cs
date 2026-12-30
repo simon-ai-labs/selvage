@@ -322,27 +322,43 @@ public sealed class ReuseTests
         Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 5)).All(r => r.ProvenFor is null && r.ProvenIn == ProofIndex.FileName));
     }
 
+    // issue 199
     [TestMethod]
     public async Task NewMethodInFrontMovesTheTokensAndOnlyProofsThatNameThemRunAgain()
     {
         var fixture = Fixture.Create("Parts", Parts);
         var outDir = fixture.NewOut();
         await VerifyAsync(fixture, outDir, kept: 0);
-        var small = Directory.GetDirectories(E2E.ProfileDirectory(outDir)).Where(d => !File.ReadAllText(Path.Combine(d, "hull.lean")).Contains("0x06", StringComparison.Ordinal)).Select(d => Path.GetFileName(d)!).ToList();
 
+        // The new class has no field, so the token of the field in the IL does not move. The IL of the other two calls a method that does.
         fixture.WriteSource(Parts.Replace("public enum Kind", "public static class Added { public static int One() => 1; }\npublic enum Kind", StringComparison.Ordinal));
-        var results = await VerifyAsync(fixture, outDir, small.Count);
-
-        CollectionAssert.AreEquivalent(small, results.Where(r => r.FreshProof == false).Select(r => r.Rule).ToList());
+        var results = await VerifyAsync(fixture, outDir, kept: 3);
+        Assert.AreEqual("Clamp Field Member", Names(results.Where(r => r.FreshProof == false)));
+        Assert.AreEqual("Called Virtual", Names(results.Where(r => r.FreshProof == true)));
         Assert.IsTrue(Reasons(outDir).Values.All(r => r == Rerun.Tokens));
 
         // Another class in front and a changed body in one step.
         fixture.WriteSource(Parts.Replace("public enum Kind", "public static class First { public static int One() => 1; }\npublic static class Second { public static int Two() => 2; }\npublic enum Kind", StringComparison.Ordinal)
             .Replace("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", StringComparison.Ordinal));
-        await VerifyAsync(fixture, outDir, small.Count);
+        await VerifyAsync(fixture, outDir, kept: 3);
         var reasons = Reasons(outDir);
         Assert.AreEqual(Rerun.Program, reasons.Single(r => r.Key.StartsWith("CALLED", StringComparison.Ordinal)).Value);
-        Assert.IsTrue(reasons.Where(r => !r.Key.StartsWith("CALLED", StringComparison.Ordinal)).All(r => r.Value == Rerun.Tokens));
+        Assert.AreEqual(Rerun.Tokens, reasons.Single(r => r.Key.StartsWith("VIRTUAL", StringComparison.Ordinal)).Value);
+    }
+
+    // issue 199
+    [TestMethod]
+    public async Task NewMethodInFrontOfTheExamplesKeepsAllTheirProofs()
+    {
+        var lines = Directory.GetFiles(Path.Combine(E2E.RepoRoot, "samples", "Examples"), "*.cs").Order(StringComparer.Ordinal).SelectMany(File.ReadAllLines);
+        var (usings, members) = (lines.Where(l => l.StartsWith("using ", StringComparison.Ordinal)).Distinct(), lines.Where(l => !l.StartsWith("using ", StringComparison.Ordinal) && !l.StartsWith("namespace ", StringComparison.Ordinal)));
+        string With(string front) => string.Join('\n', usings.Append("namespace Examples;").Append(front).Concat(members));
+        var fixture = Fixture.Create("Examples", With(""));
+        var outDir = fixture.NewOut();
+        var count = (await VerifyAsync(fixture, outDir, kept: 0)).Count;
+        Assert.AreEqual(10, count);
+        fixture.WriteSource(With("public static class Added { public static int One() => 1; }"));
+        await VerifyAsync(fixture, outDir, kept: count);
     }
 
     // issue 198

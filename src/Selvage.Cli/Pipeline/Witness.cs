@@ -16,7 +16,8 @@ internal static class Witness
         : $"⟨[{string.Join(", ", input.Select((v, i) => LeanEmitter.Value(bound.Target.Parameters[i], v)))}], by decide +kernel, by decide +kernel⟩";
 
     /// <summary>For the model of programs: <c>Selvage.Program.Contract.Satisfiable</c>.</summary>
-    public static string? Program(IrRule bound, IReadOnlyList<string>? values, ProgramImage program, AssemblyImage image, int token)
+    /// <param name="labels">The numbers of the tokens in the proof file.</param>
+    public static string? Program(IrRule bound, IReadOnlyList<string>? values, ProgramImage program, AssemblyImage image, int token, TokenLabels labels)
     {
         var input = !bound.Target.IsScalar
             ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token)).FirstOrDefault()?.Input
@@ -36,23 +37,23 @@ internal static class Witness
         var others = input.Objects.Except(arrays).ToList();
         string Place(string text) => text[0] != '#' ? text : "#" + At(input.Objects[int.Parse(text.AsSpan(1), CultureInfo.InvariantCulture)]).ToString(CultureInfo.InvariantCulture);
         int At(ObjectProber.Cell cell) => ObjectProber.IsArray(cell.Type) ? others.Count + held.Count + arrays.IndexOf(cell) : others.IndexOf(cell);
-        var objects = others.Select(o => $"({ProgramText.Token(classes[o.Type])}, [{string.Join(", ", o.Fields.Select(f => $"({ProgramText.Token(fields[f.Key].Token)}, {Value(fields[f.Key].Kind, Place(f.Value))})"))}])").ToList();
+        var objects = others.Select(o => $"({labels.Text(classes[o.Type])}, [{string.Join(", ", o.Fields.Select(f => $"({labels.Text(fields[f.Key].Token)}, {Value(fields[f.Key].Kind, Place(f.Value))})"))}])").ToList();
 
         // The object of a readonly field and the one on which the compiler calls the methods of lambdas exist; a delegate the compiler keeps may not be there yet.
         var statics = new List<string>();
         foreach (var kept in held)
         {
-            statics.Add($"({ProgramText.Token(kept.Token)}, .ref (some {objects.Count.ToString(CultureInfo.InvariantCulture)}))");
-            objects.Add($"({ProgramText.Token(kept.Class)}, [])");
+            statics.Add($"({labels.Text(kept.Token)}, .ref (some {objects.Count.ToString(CultureInfo.InvariantCulture)}))");
+            objects.Add($"({labels.Text(kept.Class)}, [])");
         }
 
         var parameters = program.Methods.First(m => m.Token == program.Entry).Parameters;
         ProgramKind Declared(ObjectProber.Cell array) => fields.TryGetValue(array.Type[..^2], out var field) ? field.Kind : parameters[bound.Target.Arguments.ToList().FindIndex(a => a.Name == array.Type)];
-        var entries = arrays.Select(a => $"({(Declared(a).Shape == ProgramShape.List ? "true" : "false")}, {ProgramText.Kind(Declared(a).Element)}, [{string.Join(", ", a.Fields.Values.Select(v => Value(Declared(a).Element, Place(v))))}])");
+        var entries = arrays.Select(a => $"({(Declared(a).Shape == ProgramShape.List ? "true" : "false")}, {ProgramText.Kind(Declared(a).Element, labels.Text)}, [{string.Join(", ", a.Fields.Values.Select(v => Value(Declared(a).Element, Place(v))))}])");
         // Array.Empty returns an array that exists before the call as well.
         var empty = program.Statics.Where(s => s.Empty is not null).ToList();
-        statics.AddRange(empty.Select((s, i) => $"({ProgramText.Token(s.Token)}, .ref (some {(objects.Count + arrays.Count + i).ToString(CultureInfo.InvariantCulture)}))"));
-        entries = entries.Concat(empty.Select(s => $"(false, {ProgramText.Kind(s.Empty!.Value)}, [])"));
+        statics.AddRange(empty.Select((s, i) => $"({labels.Text(s.Token)}, .ref (some {(objects.Count + arrays.Count + i).ToString(CultureInfo.InvariantCulture)}))"));
+        entries = entries.Concat(empty.Select(s => $"(false, {ProgramText.Kind(s.Empty!.Value, labels.Text)}, [])"));
         var arguments = input.Arguments.Zip(parameters, (a, k) => Value(k, Place(a)));
         // The texts that occur: those of the objects, those the program and the rule name, and those the rule joins.
         var call = IrCall.Entered(bound.Target.IsScalar

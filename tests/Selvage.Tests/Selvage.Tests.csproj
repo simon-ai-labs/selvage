@@ -9,6 +9,7 @@
     <ProjectReference Include="..\..\samples\Invoice\Invoice\Invoice.csproj" />
     <Compile Include="..\fixtures\ILVerification\IlVerification.cs" Link="Fixtures\IlVerification.cs" />
     <Compile Include="..\fixtures\Images\ImageOverloads.cs" Link="Fixtures\ImageOverloads.cs" />
+    <Compile Include="..\fixtures\Images\RawTokens.cs" Link="Fixtures\RawTokens.cs" />
     <Compile Include="..\fixtures\TypeNames\TypeNames.cs" Link="Fixtures\TypeNames.cs" />
   </ItemGroup>
 </Project>

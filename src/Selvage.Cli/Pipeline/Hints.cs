@@ -128,6 +128,7 @@ public static class Hints
     /// inputs is not asked about (<c>sel_never</c>): the answer is known, and the prover would search for it in vain. The questions keep the limit of Lean, 200000 heartbeats
     /// each, and not the higher one of the proof: a question given up costs a hint and nothing else.
     /// </summary>
+    /// <param name="method">The number of the method in the proof file (<see cref="ProofPlan.Entry"/>).</param>
     /// <param name="inputs">Admitted inputs that the model can run (<see cref="Inputs"/>).</param>
     public static string Questions(string hull, string rule, int method, IReadOnlyList<int> offsets, int fuel, bool cases, IReadOnlyList<IReadOnlyList<string>> inputs)
     {

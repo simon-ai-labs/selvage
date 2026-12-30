@@ -277,7 +277,7 @@ Selvage: 3 proofs were run: 2 because only metadata tokens moved, 1 because the 
 | Reason | What to do |
 |---|---|
 | the rule is new, the contract changed, the method or something it uses changed, the rule was not proven before | Nothing: this proof did not exist yet. |
-| only metadata tokens moved | Nothing. The proof names a method, type or field by its number in the DLL, and another member moved that number. |
+| only metadata tokens moved | Nothing. The IL of the method names a method, type or field of the assembly, or its local variables, by a number, and another member moved that number. A rule whose IL names none keeps its proof. |
 | the tools changed, the proof library changed, the evidence is of another version of Selvage | Nothing. It happens once after an update of Selvage, Lean or the .NET SDK. If it happens in every build, two different versions build the same directory. |
 | selvage.proofs.json does not list this proof | Commit the file. If it is committed, the last build that wrote it had another state of the method or other tools. |
 
