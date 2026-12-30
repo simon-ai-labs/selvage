@@ -103,6 +103,9 @@ public sealed record VerifierFacts
 
     /// <summary>The proof file also proves that the precondition can be met.</summary>
     public bool Satisfiable { get; init; }
+
+    /// <summary>The proof file also proves that the rule holds although other threads write (ADR-47).</summary>
+    public bool Independent { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
@@ -194,12 +197,15 @@ public sealed record SecondKernelCheck
     [JsonRequired] public string Output { get; init; } = "";
 
     /// <summary>The definitions the kernel has to print back for a proof.</summary>
-    public static IReadOnlyList<string> Shown(string theorem) => [theorem, Space(theorem) + ".satisfiable", Digest(theorem)];
+    /// <param name="independent">Whether the proof file also proves that the rule holds although other threads write.</param>
+    public static IReadOnlyList<string> Shown(string theorem, bool independent = false)
+        => [theorem, Space(theorem) + ".satisfiable", .. independent ? [Space(theorem) + ".independent"] : Array.Empty<string>(), Digest(theorem)];
 
     /// <summary>Why the answer is no acceptance of this theorem in this proof file. Null: it is one.</summary>
     /// <param name="throws">Whether the rule names exceptions; then the statement is another one.</param>
     /// <param name="calls">Whether the statement must include preconditions at calls.</param>
-    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false, bool calls = false)
+    /// <param name="independent">Whether the proof file also has to prove that the rule holds although other threads write.</param>
+    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false, bool calls = false, bool independent = false)
     {
         if (ExitCode != 0)
         {
@@ -210,14 +216,17 @@ public sealed record SecondKernelCheck
         var parts = Output.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
         var asked = $"{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")} {space}.contract{(throws ? $" {space}.asked" : "")}{(calls ? $" {space}.calls" : "")}";
         (string Model, string About)[] models = [("Selvage.Contract", ""), ("Selvage.Program.Contract", $" {space}.Extracted.body")];
-        if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{asked} {space}.Extracted.body := _"
+        // The digest comes last, behind the statement about other threads if there is one.
+        var last = independent ? 3 : 2;
+        if (parts.Count <= last || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{asked} {space}.Extracted.body := _"
                 && parts[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
-            || parts[2] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
+            || (independent && parts[2] != $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _")
+            || parts[last] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
         {
             return "its answer does not name the required statement in this proof file";
         }
 
-        return parts.Skip(3).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
+        return parts.Skip(last + 1).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
             ? "it names something other than the allowed axioms: " + other : null;
     }
 
@@ -308,6 +317,12 @@ public sealed record RuleResult
 
     /// <summary>Legacy origin field. A portable line names no DLL and this field must be absent.</summary>
     public string? ProvenFor { get; init; }
+
+    /// <summary>
+    /// For a proven rule whether it needs assumption A14, that no other thread changes during the call what the method reads. False only if Lean checked that it does not, or if
+    /// the rule is about a model without memory (ADR-47). Without influence on the decision.
+    /// </summary>
+    public bool? NeedsA14 { get; init; }
 
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
     public List<Hint>? Hints { get; init; }

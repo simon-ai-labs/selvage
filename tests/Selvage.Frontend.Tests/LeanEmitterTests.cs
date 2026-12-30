@@ -143,6 +143,18 @@ public sealed class LeanEmitterTests
         Assert.AreEqual("(Selvage.Val.int64 (-3))", LeanEmitter.Value(IrType.Int64, "-3"));
     }
 
+    // issue 352
+    [TestMethod]
+    public void ProgramHullProvesThatOtherThreadsDoNotMatterOnlyWithTheOrderOfItsMethods()
+    {
+        var text = LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w", independent: [0x06000002, 0x06000001]);
+        StringAssert.Contains(text, "import Selvage.Program.Threads\n");
+        StringAssert.Contains(text, "  w\ntheorem independent : Selvage.Program.Independent Extracted.body :=\n  .of_check [0x06000002, 0x06000001] (by decide +kernel)\nend SelvageGenerated.R01\n");
+        StringAssert.EndsWith(text, "#print axioms SelvageGenerated.R01.satisfiable\n#check (SelvageGenerated.R01.independent : Selvage.Program.Independent SelvageGenerated.R01.Extracted.body)\n#print axioms SelvageGenerated.R01.independent\n");
+        Assert.DoesNotContain("independent", LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w"));
+        StringAssert.Contains(LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w", independent: []), "  .of_check [] ");
+    }
+
     [TestMethod]
     public void AutoHullWithoutPreambleStartsTheTheoremDirectlyAndRejectsInvalidRuleIds()
     {

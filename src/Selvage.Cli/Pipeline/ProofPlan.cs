@@ -20,6 +20,9 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <summary>Preconditions of the methods a run can enter, in token order (ADR-46).</summary>
     public IReadOnlyList<(int Token, IrRule Rule)> Calls { get; init; } = [];
 
+    /// <summary>For a rule about a program whether it holds although other threads write (ADR-47). Null in the model of a single method, which has no memory.</summary>
+    public ThreadReads? Threads { get; init; }
+
     /// <summary>Where the loops with clauses are.</summary>
     public IReadOnlyList<LoopPlace>? Loops { get; init; }
 
@@ -182,11 +185,13 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             strategy = finite.Strategy;
         }
 
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0), strategy, null, null, read)
+        var threads = ThreadReads.Of(read);
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0, threads.Order), strategy, null, null, read)
         {
             EnumeratesInputs = small,
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
             Calls = calls,
+            Threads = threads,
             Loops = found,
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };

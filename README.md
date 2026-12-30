@@ -185,6 +185,8 @@ The accessor of a property or an indexer can carry `[Verify]` as well: it stands
 
 **A proven method also says something about its code.** A branch that no admitted input takes is named at its line (`SEL5001`), and so is checked arithmetic that never overflows (`SEL5002`). That is information only and never changes a result; `<SelvageHints>false</SelvageHints>` or `--no-hints` switches it off. Guards that throw are not reported.
 
+**Each proven rule says whether it holds although other threads write.** `needsA14` in `result.json` and the line "Other threads" in `report.md` are `false` or "not needed" if Lean checked that the method, with those it calls, does the same as alone in one fixed state of the memory. That is so for a method on values only, and for one that writes nothing and reads no field twice on any path. A second read is named at its line (`SEL5003`). In every other case the rule assumes that no other thread changes during the call what the method reads. This is no statement about races in general, see [ADR-47](docs/adr/ADR-47-other-threads.md).
+
 **A limit that comes from the business belongs into the clause as a literal.** In `Spec.Ensures((long r) => r == checked(now + Lifetime))` rule and code use the same constant, so a mistyped `Lifetime` stays proven. With `1800L` in the clause it is refuted. `selvage approve` protects the other way: it records the value, and a change is `SEL4004`.
 
 No registration, no separate contract project and no Lean file are needed. A new `[Verify]` method is found and proven by the next build.
@@ -236,7 +238,7 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`. `selv
 | `SEL1103` | Build, warning | unusable proof file, proving again |
 | `SEL1104` | Build, warning | could not update the proof file |
 | `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, or the DLL was written again after it was compared with its sources, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered, `SEL4025` DLL with native code (ReadyToRun) |
-| `SEL50xx` | Information about a proven method | `SEL5001` branch that no admitted input takes, `SEL5002` checked arithmetic that never overflows |
+| `SEL50xx` | Information about a proven method | `SEL5001` branch that no admitted input takes, `SEL5002` checked arithmetic that never overflows, `SEL5003` second read of a field that another thread can change |
 
 The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 
@@ -293,6 +295,7 @@ Per-rule proof details include `proofSource`, `strategy`, `strategySha256`, `app
 
 - `freshProof` says whether Lean checked the proof in this run. A kept proof has `freshProof: false`, names `selvage.proofs.json` in `provenIn` and omits `axioms`.
 - `provenFor` used to name the earlier DLL by digest. A portable entry names no earlier DLL, so a valid proof in this format omits the field.
+- `needsA14` says for a proven rule whether it assumes that no other thread writes during the call ([ADR-47](docs/adr/ADR-47-other-threads.md)). It has no influence on the release.
 - `secondKernel` identifies the independent kernel and its version when a second check was performed.
 - `hints` contains optional observations about the implementation. They do not affect the decision.
 

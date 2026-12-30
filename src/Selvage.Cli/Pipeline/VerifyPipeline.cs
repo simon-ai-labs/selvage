@@ -59,7 +59,7 @@ public sealed record VerifyOptions
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
 
-    /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002).</summary>
+    /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002, SEL5003).</summary>
     public bool Hints { get; init; } = true;
 
     /// <summary>The configuration in which a project is read or built whose compiler inputs are not in <see cref="Compilations"/>. The DLL decides whether it is optimised (SEL4016), not this name.</summary>
@@ -378,6 +378,7 @@ public static class VerifyPipeline
         ProofSha256 = report.ProofSha256,
         FailureKind = report.FailureKind,
         Satisfiable = report.Satisfiable,
+        Independent = report.Independent,
         FailureMessage = report.FailureMessage,
         FailureFile = report.FailureFile,
         FailureLine = report.FailureLine,
@@ -1086,7 +1087,7 @@ public static class VerifyPipeline
         {
             return evidence with
             {
-                Hints = o.Hints && plan.Program is { } same && Explains(bound!) ? HintsOf(same, evidence.Unreached ?? [], assemblyPath, bound!) : null,
+                Hints = o.Hints && plan.Program is { } same ? HintsOf(same, plan.Threads?.Second, evidence.Unreached ?? [], assemblyPath, bound!) : null,
                 FreshProof = false,
                 ProvenIn = ProofIndex.FileName,
                 CacheKey = CacheKey(),
@@ -1159,7 +1160,7 @@ public static class VerifyPipeline
 
         if (module is not null && verified.Value.Report.Verified)
         {
-            var second = await new SecondKernel(o.Lake, o.Timeout).CheckAsync(o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+            var second = await new SecondKernel(o.Lake, o.Timeout).CheckAsync(o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id), plan.Threads?.Order is not null), inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
             if (second.Value is not { } answer)
             {
                 return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);
@@ -1168,10 +1169,10 @@ public static class VerifyPipeline
             evidence = evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
         }
 
-        if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven && Explains(bound!))
+        if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven)
         {
-            var unreached = await UnreachedAsync(o, runner, rule.Id, plan, proven, assemblyPath, inputs.Lock.AllowedAxioms, admitted, jobDirectory, ct).ConfigureAwait(false);
-            evidence = evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = HintsOf(proven, unreached, assemblyPath, bound!) };
+            var unreached = !Explains(bound!) ? null : await UnreachedAsync(o, runner, rule.Id, plan, proven, assemblyPath, inputs.Lock.AllowedAxioms, admitted, jobDirectory, ct).ConfigureAwait(false);
+            evidence = evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = HintsOf(proven, plan.Threads?.Second, unreached ?? [], assemblyPath, bound!) };
         }
 
         return evidence with
@@ -1198,8 +1199,16 @@ public static class VerifyPipeline
     /// <summary>With an overflow among its named exceptions a proof does not say that the method never overflows.</summary>
     private static bool Explains(IrRule bound) => !bound.Throws.Any(t => t.Exception == "System.OverflowException");
 
-    private static List<Hint>? HintsOf(ProgramImage program, IReadOnlyCollection<int> unreached, string assembly, IrRule bound)
-        => Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(assembly, program.Entry), bound.Requires is not null) is { Count: > 0 } hints ? hints : null;
+    private static List<Hint>? HintsOf(ProgramImage program, SecondRead? second, IReadOnlyCollection<int> unreached, string assembly, IrRule bound)
+    {
+        var hints = Explains(bound) ? Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(assembly, program.Entry), bound.Requires is not null) : [];
+        if (second is not null && Hints.Of(second, Hints.Places(assembly, second.Method)) is { } read)
+        {
+            hints.Add(read);
+        }
+
+        return hints.Count > 0 ? hints : null;
+    }
 
     /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
     private static async Task<List<int>> UnreachedAsync(VerifyOptions o, LeanRunner runner, string rule, ProofPlan plan, ProgramImage program, string assembly, IReadOnlyList<string> axioms, IReadOnlyList<IReadOnlyList<string>> admitted, string jobDirectory, CancellationToken ct)
@@ -1416,6 +1425,8 @@ public static class VerifyPipeline
                     Listed = inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true,
                     Throws = LeanEmitter.Asks(bound),
                     Calls = plan.Calls.Count > 0,
+                    Independent = plan.Threads?.Order is not null,
+                    WithoutMemory = plan.Threads is null,
                     References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
                 };
             }

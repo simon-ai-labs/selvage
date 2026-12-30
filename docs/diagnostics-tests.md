@@ -76,6 +76,7 @@ structured result, where the build places the message at the method.
 | SEL4031 | `EveryBuildTests.WarningBuildKeepsTheRefutationAndDeliveryChecksTheBytes` | `BuildPolicyTests.NearestFileReplacesAllSettings` | run |
 | SEL5001 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | line |
 | SEL5002 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintsTests.MessageNamesThePlaceAndTheReason` | line |
+| SEL5003 | `ThreadTests.EachRuleSaysWhetherItNeedsThatNoOtherThreadWrites` | `ThreadReadsTests.EachFieldReadOnceNeedsNoAssumption` | line |
 
 A test that stands in both columns contains both cases.
 

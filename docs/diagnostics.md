@@ -1,6 +1,6 @@
 # Diagnostics
 
-By default, errors stop the build. SEL1102 to SEL1104 are warnings and SEL5001 and SEL5002 are informational. With [selvage.config](quickstart.md#selvageconfig), only SEL1101, SEL2001, SEL2002, SEL3001 and SEL3002 can become build warnings after a completed check of the DLL. SEL4024 can warn on delivery of those same bytes with open rules when `publish` is `warning`. Tool failures and altered evidence remain errors.
+By default, errors stop the build. SEL1102 to SEL1104 are warnings and SEL5001, SEL5002 and SEL5003 are informational. With [selvage.config](quickstart.md#selvageconfig), only SEL1101, SEL2001, SEL2002, SEL3001 and SEL3002 can become build warnings after a completed check of the DLL. SEL4024 can warn on delivery of those same bytes with open rules when `publish` is `warning`. Tool failures and altered evidence remain errors.
 
 Every code has an anchor here, for example `#sel1013`. The link behind a message of the analyzer leads to it, on
 the page as it was at the release of the installed version. The packages up to 1.1.0 link to the page of the main branch.
@@ -100,6 +100,7 @@ The terminal display of `dotnet build` leaves them out; `-tl:off` shows them ([q
 |---|---|
 | SEL5001 | <a name="sel5001"></a>No input that the precondition admits takes this branch; Lean proved it. Either the code is dead, or the precondition is tighter than intended. A branch that ends in a `throw` is not reported: that a guard is never reached is part of every proof. At most 32 branches of a method are asked about, none of a called method |
 | SEL5002 | <a name="sel5002"></a>The checked arithmetic of the method never overflows for an input that the precondition admits. The proof of the rule includes this, because the method returns for every such input |
+| SEL5003 | <a name="sel5003"></a>The method, or one it calls, may read this field a second time in the same run. The rule then holds only if no other thread changes the field between the two reads (A14). Two objects count as one, because they can be the same, and a read in a loop counts as a second one. With one read into a local variable the rule would hold whatever other threads write. It is given only if nothing else stands in the way of that ([ADR-47](adr/ADR-47-other-threads.md)) |
 
 The summary diagnostics <a name="sel2000"></a>`SEL2000`, <a name="sel3000"></a>`SEL3000` and <a name="sel4000"></a>`SEL4000` of the build target summarize the result.
 

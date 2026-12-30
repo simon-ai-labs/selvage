@@ -13,4 +13,8 @@
 - Calls of `Math.Min`, `Math.Max`, `Math.Clamp` and `ArgumentNullException.ThrowIfNull` ([ADR-44](adr/ADR-44-integer-math-and-null-guard.md)).
 - Comparisons of `float` and `double` in static methods ([ADR-45](adr/ADR-45-floating-comparisons.md)).
 
+## What a result says now
+
+- Each proven rule says whether it holds although other threads write during the call: `needsA14` in `result.json`, "Other threads" in `report.md`. `false` is a theorem that Lean checked. A second read of a field that stands in the way is named at its line with the information `SEL5003` ([#352](https://github.com/simon-ai-labs/selvage/issues/352), [ADR-47](adr/ADR-47-other-threads.md)).
+
 The proof library changed. The toolchain lock and the allowed axioms are unchanged. All proofs are made again on the first build. See the [status report](status.md) for what was run.

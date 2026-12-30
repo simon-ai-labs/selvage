@@ -51,6 +51,10 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 - For `[Transition]` the theorem holds for every single transition (every pair of state and
   action), not as a theorem about whole event sequences. States that `Spec.State` excludes are not covered; that the workflow
   does not get there is checked for the initial state and for every value of `Spec.Step` that is a state number (SEL1014, SEL1015).
+- **Other threads.** A rule about objects says nothing for a call during which another thread changes them (A14). For each proven rule `needsA14` says whether it needs this assumption. `false` means that Lean checked: whatever other threads
+  write during the call, the method does what it does alone in one state of the memory in which each field has a value that it had while the method ran. The rule then holds for that state, if the state satisfies the precondition. It need not have
+  existed at any moment. This is no statement about races in general: nothing is said about methods that write, about whether a `lock` is the right one, or about a check in the caller that is out of date
+  when the method runs ([ADR-47](adr/ADR-47-other-threads.md)).
 - The business rules themselves are only as good as their wording. Whether `r = max(0, t - p)` is the
   right rule is decided by the business, not by Lean.
 

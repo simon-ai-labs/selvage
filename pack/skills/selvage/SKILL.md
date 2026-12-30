@@ -74,6 +74,11 @@ each of them; there loops without clauses, loops inside loops and short recursio
 
 **`lock`.** The rule needs `Spec.Requires(_gate != null)` for the field, and it says nothing about other threads.
 
+**Other threads.** A rule about objects assumes that no other thread changes them during the call, unless `result.json` says `needsA14: false` for it. That is so for a method on values only, and for
+one that writes nothing, reads no field twice on any path, also not in a method it calls or on another object, and does not combine a field with a loop, a handler, a virtual call, a string literal or an
+entry of an array. `SEL5003` names a second read that alone stands in the way: read the field once into a local variable and use that. The rule then holds for the values the method read. It says nothing about
+methods that write or about a check in the caller that is out of date when the method runs, so do not call a method thread-safe because of it.
+
 Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
 outside and pass the outcome in, for example `bool isExpired`. About a product of two
 variables, a quotient and bit operations Selvage knows some facts, for example bounds. With two variables `r == (a | b)` and `(a & n) == n` stay open, and so does `r == (a | 4)` for

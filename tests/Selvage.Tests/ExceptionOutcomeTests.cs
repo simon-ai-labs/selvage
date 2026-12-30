@@ -145,5 +145,14 @@ public sealed class ExceptionOutcomeTests
         Assert.IsNotNull(plain.Problem(theorem, "ab", [], calls: true), "The rule needs the preconditions at its calls, the answer does not name them.");
         Assert.IsNotNull(throwing.Problem(theorem, "ab", [], throws: true, calls: true));
         Assert.IsNotNull(calling.Problem(theorem, "ab", []));
+
+        // issue 352
+        CollectionAssert.AreEqual(new[] { theorem, space + ".satisfiable", space + ".independent", space + ".proofSha256" }, SecondKernelCheck.Shown(theorem, independent: true).ToList());
+        CollectionAssert.AreEqual(new[] { theorem, space + ".satisfiable", space + ".proofSha256" }, SecondKernelCheck.Shown(theorem).ToList());
+        var threads = plain with { Output = plain.Output.Replace($"def {space}", $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _\n\ndef {space}") };
+        Assert.IsNull(threads.Problem(theorem, "ab", [], independent: true));
+        Assert.IsNotNull(threads.Problem(theorem, "ab", []), "The proof file does not say that.");
+        Assert.IsNotNull(plain.Problem(theorem, "ab", [], independent: true));
+        Assert.IsNotNull((threads with { Output = threads.Output.Replace("Program.Independent", "Trivial") }).Problem(theorem, "ab", [], independent: true));
     }
 }

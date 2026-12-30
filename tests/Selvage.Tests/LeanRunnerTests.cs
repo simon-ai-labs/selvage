@@ -462,6 +462,28 @@ public sealed class LeanReportDecoderTests
         AssertRejected("Lean's output names 0 axiom lists.", Report(more: EvaluatorTests.Message("information", 43, values)));
     }
 
+    // issue 352
+    [TestMethod]
+    public void RuleIsIndependentOfOtherThreadsOnlyIfTheReportStatesAndProvesIt()
+    {
+        static string With(int line, params string[] more) => Report(more: [.. more.Select((m, i) => EvaluatorTests.Message("information", line + i, m))]);
+        const string values = Space + ".satisfiable : " + Space + ".contract.Satisfiable";
+        const string met = "'" + Space + ".satisfiable' does not depend on any axioms";
+        const string threads = Space + ".independent : Selvage.Program.Independent " + Space + ".Extracted.body";
+        const string none = "'" + Space + ".independent' does not depend on any axioms";
+        Assert.IsFalse(LeanRunner.Decode(With(43, values, met)).Independent);
+        var both = LeanRunner.Decode(With(43, values, met, threads, none));
+        Assert.IsTrue(both is { Independent: true, Satisfiable: true });
+        Assert.IsTrue(LeanRunner.Decode(With(43, threads.Replace("Selvage.Program", "Program"), none)) is { Independent: true, Satisfiable: false });
+        CollectionAssert.Contains(LeanRunner.Decode(With(43, threads, "'" + Space + ".independent' depends on axioms: [sorryAx]")).Axioms.ToList(), "sorryAx", "Its axioms count as well.");
+
+        AssertRejected("The statement about other threads is not the required one.", With(43, Space + ".independent : True", none));
+        AssertRejected("The statement about other threads is not the required one.", With(43, threads.Replace("I01.Extracted", "I02.Extracted"), none));
+        AssertRejected("The axiom list has an unknown format or names a different theorem.", With(43, threads, met));
+        AssertRejected("Lean's output says something behind the statements that are required.", With(43, values, met, threads, none, threads));
+        AssertRejected("Lean's output says something behind the statements that are required.", With(43, "SelvageGenerated.I02.independent : True"));
+    }
+
     [TestMethod]
     public void AxiomListMustBelongToTheTheorem()
     {
