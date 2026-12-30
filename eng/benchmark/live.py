@@ -193,12 +193,24 @@ class Editor:
         prepared, _ = self.wait(lambda s: s["state"] == "Judged" and s["prepared"] is not None, start) if state["prepared"] is None else (shown, state)
         after = status(self.workspace)
         sample = {"ms": shown, "preparedMs": prepared}
-        return sample | (report.difference(before, after) if before else {}) | {"serviceMemoryBytes": after["memoryBytes"]}
+        if state["phases"]:
+            times = [(p["name"], p["atMs"]) for p in state["phases"]]
+            sample["phasesMs"] = report.spans(times[:-1], times[-1][1])
+        return sample | (report.difference(before, after) if before else {}) | {"serviceMemoryBytes": after["memoryBytes"], "servicePeakBytes": peak(after["process"])}
 
     def close(self):
         self.ask("shutdown", None)
         self.tell("exit", None)
         self.process.wait(timeout=PATIENCE)
+
+
+def peak(process):
+    """The largest memory the service has had since its start. Only Linux tells it."""
+    try:
+        with open(f"/proc/{process}/status", encoding="utf-8") as f:
+            return next(int(line.split()[1]) * 1024 for line in f if line.startswith("VmHWM"))
+    except OSError:
+        return report.UNAVAILABLE
 
 
 def status(workspace):

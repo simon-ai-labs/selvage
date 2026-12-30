@@ -207,6 +207,20 @@ public sealed class LspServerTests
         Assert.AreEqual(1, (int)bench.State["prepared"]!);
     }
 
+    // issue 374
+    [TestMethod]
+    public async Task TheStatusOfAVerdictNamesItsPhasesAndThatOfANewTextDoesNot()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var request = await bench.PausedAsync();
+        Assert.AreEqual("[]", bench.State["phases"]!.ToJsonString());
+        bench.Server.Heard(new LiveEvent { Type = LiveEvent.Verdict, Id = request.Id, Rules = [bench.Rule(ResultStatus.Proven)], Phases = [new("compile", 3), new("verdict", 40)] });
+        Assert.AreEqual("""[{"name":"compile","atMs":3},{"name":"verdict","atMs":40}]""", bench.State["phases"]!.ToJsonString());
+        bench.Type(BuiltProject.Rule + "\n");
+        Assert.AreEqual(("Pending", "[]"), (bench.StateName, bench.State["phases"]!.ToJsonString()));
+    }
+
     /// <summary>The example of the issue: a payment above the total gives a negative rest, and the repair takes the message away with the first key.</summary>
     [TestMethod]
     public async Task ARefutationIsShownAtTheReturnAndTakenBackWithTheNextChange()

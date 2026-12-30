@@ -47,6 +47,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         public string? Text { get; set; }
         public string? Request { get; set; }
         public int? Prepared { get; set; }
+        public IReadOnlyList<LivePhase> Phases { get; set; } = [];
         public IReadOnlyList<LiveRule> Rules { get; set; } = [];
         public HashSet<string> Shown { get; } = new(StringComparer.Ordinal);
         public CancellationTokenSource? Waiting { get; set; }
@@ -311,7 +312,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
             if (said.Rules is { } rules)
             {
-                view.Rules = rules;
+                (view.Rules, view.Phases) = (rules, said.Phases ?? []);
                 foreach (var file in rules.SelectMany(r => r.Messages.Select(m => (Rule: r, Message: m))).GroupBy(m => m.Message.Place?.File ?? m.Rule.Declared.File, StringComparer.Ordinal))
                 {
                     Show(view, file.Key, [.. file.Select(m => Diagnostic(file.Key, m.Message, m.Message.Place ?? m.Rule.Declared))]);
@@ -433,6 +434,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         ["project"] = project, ["state"] = view.State.ToString(), ["text"] = view.Text, ["rules"] = view.Rules.Count,
         ["proven"] = view.Rules.Count(r => r.Status == ResultStatus.Proven), ["prepared"] = view.Prepared,
+        ["phases"] = new JsonArray([.. (view.State == LiveState.Judged ? view.Phases : []).Select(p => new JsonObject { ["name"] = p.Name, ["atMs"] = p.AtMs })]),
     };
 
     private void Say(string project, View view, LiveState state, string? text)
