@@ -119,6 +119,11 @@ The template creates a class library with the package, a `global.json` that asks
 dotnet build
 ```
 
+A proven `[Verify]` method satisfies the preconditions of the methods it calls in the same assembly,
+including calls through unmarked helpers. The check uses the arguments and field values at each call.
+A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
+and callers in other assemblies remain responsible for meeting the preconditions.
+
 Selvage generates the proof and Lean checks it against the built DLL. A rule that is refuted, open or not covered stops the build in every configuration; `dotnet test` and `dotnet run` build first and stop there too.
 
 A Debug build is not optimised, and the compiler writes other instructions for it than for what is shipped. So Selvage has the compiler of the build compile the same sources once more with the command line of the build, but with optimisation, without the symbol `DEBUG` and with `RELEASE`. The rules are proven for this **optimised form**, and the build says so. The DLL in `bin/Debug` stays the one of the compiler, byte for byte, for running and debugging; what stands below `#if DEBUG` is not part of the proof ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`, as Release does.

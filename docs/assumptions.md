@@ -3,6 +3,11 @@
 The proof covers one method, with the methods of the same assembly it calls. Everything around it is an assumption. This list names every assumption,
 its scope and how it is safeguarded.
 
+A proven `[Verify]` method satisfies the preconditions of the methods it calls in the same assembly,
+including calls through unmarked helpers. The check uses the arguments and field values at each call.
+A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
+and callers in other assemblies remain responsible for meeting the preconditions.
+
 | No. | Assumption | Safeguarded by | If it does not hold |
 |---|---|---|---|
 | A1 | The Lean kernel and the three permitted axioms are correct | not checked; state pinned | all evidence is void |

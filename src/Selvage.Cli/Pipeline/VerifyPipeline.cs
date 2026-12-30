@@ -946,6 +946,7 @@ public static class VerifyPipeline
             }
 
             Observations observations;
+            var starts = new List<(ObjectProber.Input Input, List<string> Args, string Actual)>();
             string? divergence = null;
             if (bound!.Target.IsScalar)
             {
@@ -966,6 +967,10 @@ public static class VerifyPipeline
                 }
 
                 observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes, source?.Throws);
+                if (plan.Calls.Count > 0)
+                {
+                    starts.AddRange(candidates.Zip(outcomes, (args, outcome) => (new ObjectProber.Input([], [.. args]), args.ToList(), outcome.Text)));
+                }
                 if (hull is not null && observations is { Counterexample: null, ExampleConflict: null })
                 {
                     var (optimised, optimisedError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
@@ -993,6 +998,11 @@ public static class VerifyPipeline
                 }
 
                 observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs, source.Throws);
+                if (plan.Calls.Count > 0)
+                {
+                    starts.AddRange(candidates.Zip(outputs).Where(pair => pair.Second.Built)
+                        .Select(pair => (pair.First.Input, new List<string> { ObjectProber.Shown(pair.First) }, ObjectProber.Shown(pair.Second))));
+                }
                 if (hull is not null && observations.Counterexample is null)
                 {
                     var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
@@ -1021,6 +1031,30 @@ public static class VerifyPipeline
                 return Fail(ResultStatus.Error, Codes.RuntimeDiverges, divergence);
             }
 
+            if (starts.Count > 0 && hull is not null && observations.ExampleConflict is null)
+            {
+                var candidates = starts.Take(SmallRanges.MaxCases).Select(s => Witness.Start(bound!, plan.Program!, s.Input)).ToList();
+                var bad = await runner.FindCallAsync(o.ProofRoot, Path.Combine(jobDirectory, JobFile.Call), LeanEmitter.BeforeTheorem(hull),
+                    bound!.Id, plan.Fuel, candidates, ct).ConfigureAwait(false);
+                if (bad is not null && plan.Calls.FirstOrDefault(c => c.Token == bad.Target).Rule is { } called)
+                {
+                    var input = starts[bad.Index];
+                    var place = Hints.Places(assemblyPath, bad.Caller)(bad.Offset)?.Place;
+                    if (place is not null && bad.Caller == Token(resolution.Subject))
+                    {
+                        place = source!.Invocations.FirstOrDefault(at => at.Line == place.Line && at.Column >= place.Column &&
+                            (at.Text == called.Target.Method || at.Text.EndsWith("." + called.Target.Method, StringComparison.Ordinal))) ?? place;
+                    }
+
+                    var failed = new Counterexample
+                    {
+                        Args = input.Args, Actual = input.Actual, Source = "call-precondition", Leaves = place,
+                        FailedPrecondition = DescribeCall(called, inputs.Sources),
+                    };
+                    return evidence with { Observations = observations with { Counterexample = failed } };
+                }
+            }
+
             if (observations.Counterexample is not null || observations.ExampleConflict is not null)
             {
                 // A refuted rule needs no proof attempt.
@@ -1028,8 +1062,23 @@ public static class VerifyPipeline
             }
         }
 
+        PipelineFailure OpenCalls(string detail = "")
+        {
+            var methods = plan.Calls.Select(c => c.Rule.Target.Method).ToHashSet(StringComparer.Ordinal);
+            var sites = source!.Invocations.Where(at => methods.Contains(at.Text.Split('.').Last())).Take(2).ToList();
+            var message = "Preconditions at calls remain open for " + string.Join(", ", plan.Calls.Select(c => DescribeCall(c.Rule, inputs.Sources))) + "." + detail;
+            // Do not attribute an unresolved path to a particular invocation when several could be reached.
+            return new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, message) { CallSite = sites.Count == 1 ? sites[0] : null };
+        }
+
         if (hull is null)
         {
+            // Where the method only calls itself, nothing but the missing proof of the method stands in the way.
+            if (plan.Unsupported is null && plan.Calls.Any(c => c.Rule.Id != rule.Id))
+            {
+                return evidence with { Failure = OpenCalls(" " + uncovered) };
+            }
+
             return plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
         }
 
@@ -1100,6 +1149,11 @@ public static class VerifyPipeline
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
+            if (plan.Calls.Count > 0 && verified.Value.Report.FailureMessage?.Contains("CallsHold", StringComparison.Ordinal) == true)
+            {
+                evidence = evidence with { Failure = OpenCalls() };
+            }
+
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
         }
 
@@ -1160,7 +1214,7 @@ public static class VerifyPipeline
             var path = Path.Combine(jobDirectory, JobFile.Hints);
             try
             {
-                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, Hints.Inputs(program, admitted)), ct).ConfigureAwait(false);
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.EnumeratesInputs, Hints.Inputs(program, admitted)), ct).ConfigureAwait(false);
                 var shown = await runner.ProvenAsync(o.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, program.Entry, b))).ToList(), axioms, ct).ConfigureAwait(false);
                 unreached = blocks.Where((_, i) => shown[i]).ToList();
             }
@@ -1361,6 +1415,7 @@ public static class VerifyPipeline
                 {
                     Listed = inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true,
                     Throws = LeanEmitter.Asks(bound),
+                    Calls = plan.Calls.Count > 0,
                     References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
                 };
             }
@@ -1605,7 +1660,21 @@ public static class VerifyPipeline
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Selvage";
             var reason = r.Reason.ReplaceLineEndings(" ");
-            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
+            if (r.Code is Codes.CallRefuted or Codes.CallOpen)
+            {
+                if (r.Counterexample is { FailedPrecondition: { } failed } violation)
+                {
+                    var names = source?.Trace?.ParameterNames;
+                    var arguments = violation.Args.Select((a, i) => names is not null && i < names.Count ? names[i] + " = " + a : a);
+                    reason = $"Input ({string.Join(", ", arguments)}): {Counterexample.Subject(r.OptimisedForm)} violates the precondition of {failed}.";
+                }
+
+                if (r.CallSite is { } at)
+                {
+                    origin = $"{at.File}({at.Line},{at.Column})";
+                }
+            }
+            else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
             {
                 reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
                 if (known.Violated is { } clause)
@@ -1661,6 +1730,14 @@ public static class VerifyPipeline
         {
             o.Out.WriteLine("Selvage: " + note.ReplaceLineEndings(" "));
         }
+    }
+
+    private static string DescribeCall(IrRule rule, IReadOnlyDictionary<string, CodeRule> sources)
+    {
+        var clauses = sources.TryGetValue(rule.Id, out var source)
+            ? source.Clauses.Where(s => s.Contains("Requires(", StringComparison.Ordinal) || s.Contains("State(", StringComparison.Ordinal))
+            : [];
+        return $"{rule.Target.Method} ({string.Join(" and ", clauses)})";
     }
 
     private static string Violated(string clause, string place, bool overflows)

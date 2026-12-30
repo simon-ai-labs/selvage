@@ -1,0 +1,16 @@
+# Selvage 1.1.2 — Release notes (draft, not released)
+
+## Check your project before upgrading
+
+- **A green build can become red although neither the code nor the DLL changed.** A `[Verify]` method that calls a method of the same assembly now has to satisfy the `Spec.Requires` (or `Spec.State`) of that method at the call, also through helper methods without `[Verify]` ([#293](https://github.com/simon-ai-labs/selvage/issues/293), [ADR-46](adr/ADR-46-call-preconditions.md)). A violation is `SEL2003` with an input, an unproven call is `SEL3003`. There are two ways to fix such a build:
+  1. add the missing condition to the `Spec.Requires` of the caller, or
+  2. guard the call with an `if`, so that only admitted arguments reach it.
+
+  Do not weaken the precondition of the called method to silence the message. In a method with a loop such a call stays open unless Selvage can run all admitted inputs one by one. Callers without `[Verify]` and callers in other assemblies are not checked.
+
+## What can be proven now
+
+- Calls of `Math.Min`, `Math.Max`, `Math.Clamp` and `ArgumentNullException.ThrowIfNull` ([ADR-44](adr/ADR-44-integer-math-and-null-guard.md)).
+- Comparisons of `float` and `double` in static methods ([ADR-45](adr/ADR-45-floating-comparisons.md)).
+
+The proof library changed. The toolchain lock and the allowed axioms are unchanged. All proofs are made again on the first build. See the [status report](status.md) for what was run.

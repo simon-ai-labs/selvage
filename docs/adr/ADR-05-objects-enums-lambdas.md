@@ -36,7 +36,9 @@ The compiled form is simpler than the C# suggests. Measured on a Release build f
    about a parameter; what is needed is written as `Spec.Requires`.
 4. **Calls are executed, not assumed.** A call runs the body of the called method in the model. Only a
    target that is fixed is followed: static, non-virtual, sealed, or an object created in the
-   same run. Everything else is `SEL1101`.
+   same run. Everything else is `SEL1101`. [ADR-46](ADR-46-call-preconditions.md) adds an entry check
+   for each reached method with a precondition in the same assembly. The obligation starts at a
+   `[Verify]` method. An unmarked caller has no independent proof.
 5. **Lambdas.** `Invoke` is followed only for a delegate created in the same method. A `Func`
    parameter stays outside: nothing is known about it.
 6. **Case splits come from the IL.** The generator follows the branches of the decoded method

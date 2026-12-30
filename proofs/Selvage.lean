@@ -4,6 +4,8 @@ import Selvage.Binding
 import Selvage.Tactics
 import Selvage.Cil.Examples
 import Selvage.Program
+import Selvage.Program.Calls
+import Selvage.Program.CallPaths
 import Selvage.Program.Examples
 import Selvage.Program.Oracle
 import Selvage.Program.FloatExamples

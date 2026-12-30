@@ -7,7 +7,7 @@ named here exists. It also checks that every code has its anchor in `diagnostics
 to these anchors; `DocumentationLinkTests` does the same for the links between the documents. That GitHub shows the page at
 the anchor is not tested. That the tests pass is shown by a run, not by this table.
 
-*Method* means the name of the marked method, *line* the source line of the `return` or clause, *run* a
+*Method* means the name of the marked method, *line* the source line of the `return` or clause, *call* the name of the called method at the call, *run* a
 message without a source position because it concerns the whole run, *result* an assertion on the
 structured result, where the build places the message at the method.
 
@@ -37,9 +37,11 @@ structured result, where the build places the message at the method.
 | SEL2000 | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
 | SEL2001 | `VerifyTests.BrokenVariantIsRefutedWithNamedInputsAtTheReturnStatement` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | line |
 | SEL2002 | `ReleaseDecisionTests.CatalogExampleCounterexampleNamesTheExpectedValue` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL2003 | `CallPreconditionTests.BookMustEnterRemainingInsideItsDomain` | `CallPreconditionTests.BookMustEnterRemainingInsideItsDomain` | call |
 | SEL3000 | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | run |
 | SEL3001 | `VerifyTests.MethodOutsideTheAutomationWithoutACounterexampleStaysOpen` | `VerifyTests.WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees` | method |
 | SEL3002 | `EvaluatorTests.ResourceLimitIsUnknown` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL3003 | `CallPreconditionTests.WithoutAConfirmedCounterexampleTheCallStaysOpen` | `CallPreconditionTests.BookMustEnterRemainingInsideItsDomain` | call |
 | SEL4000 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4001 | `VerifyTests.MissingProverIsReportedAsMissingComponent` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
 | SEL4002 | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | run |

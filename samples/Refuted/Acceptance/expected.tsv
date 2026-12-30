@@ -80,6 +80,7 @@ Programs	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	pro
 Programs	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	proven	-	-
 Programs	System.Boolean Programs.Account::TryWithdraw(System.Int64)	proven	-	-
 Programs	System.Int32 Programs.Prices::Twice(System.Int32)	proven	-	-
+Programs	System.Int64 Programs.Prices::WithCoupon(System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	proven	-	-
 Programs	System.Int32 Programs.Parcels::Days(Programs.Parcel)	proven	-	-
 Programs	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	proven	-	-
@@ -210,6 +211,7 @@ Refuted	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	refu
 Refuted	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	refuted	Locals.cs:25	net = 0, shipping = 1, express = true
 Refuted	System.Boolean Programs.Account::TryWithdraw(System.Int64)	refuted	Account.cs:47	this = new, this._balance = 1, amount = 1
 Refuted	System.Int32 Programs.Prices::Twice(System.Int32)	refuted	Prices.cs:82	value = -1000
+Refuted	System.Int64 Programs.Prices::WithCoupon(System.Int64)	refuted	Prices.cs:112	coupon = -1
 Refuted	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	refuted	Prices.cs:69	net = 0, reduced = true
 Refuted	System.Int32 Programs.Parcels::Days(Programs.Parcel)	refuted	Parcels.cs:45	parcel = new Programs.Crate, parcel.Weight = 4611686018427387903
 Refuted	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	refuted	Parcels.cs:33	parcel = new Programs.Crate, parcel.Deposit = -1

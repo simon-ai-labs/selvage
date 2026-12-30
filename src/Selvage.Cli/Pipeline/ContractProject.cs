@@ -38,6 +38,13 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
 /// <summary>A rule from the source code together with its location for build messages.</summary>
 public sealed record CodeRule
 {
+    /// <summary>Same-compilation entry conditions. The planner selects the methods reached in the DLL.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<IrRule> Preconditions { get; init; } = [];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<SourcePlace> Invocations { get; init; } = [];
+
     public required string Id { get; init; }
     public required bool IsContract { get; init; }
     public required string Assembly { get; init; }
@@ -499,6 +506,7 @@ public static class ContractProject
         }
 
         var code = new List<CodeRule>();
+        var preconditions = rules.Values.Where(r => r.Requires is not null).ToList();
         foreach (var declared in result.Declared)
         {
             string? problem = null;
@@ -520,6 +528,13 @@ public static class ContractProject
             var auto = bound is { Rule.Target.IsScalar: true } ? Selvage.Frontend.Emit.AutoProof.For(declared.Method) : null;
             code.Add(new CodeRule
             {
+                Preconditions = preconditions,
+                Invocations = declared.Method.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    .Select(call =>
+                    {
+                        var span = call.GetLocation().GetLineSpan();
+                        return new SourcePlace(span.Path, span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1, call.Expression.ToString());
+                    }).ToList(),
                 Trace = declared.IsContract ? Selvage.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
                 Postconditions = bound is null ? [] : (bound.Postconditions.Count > 0 ? bound.Postconditions : Conjuncts(bound.Rule.Ensures, declared.Postconditions))
                     .Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),

@@ -347,6 +347,19 @@ public sealed class LeanReportDecoderTests
     private static void AssertRejected(string expected, string raw)
         => StringAssert.StartsWith(Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(raw)).Message, expected);
 
+    // issue 293
+    [TestMethod]
+    [DataRow("ObligationWithCalls", "")]
+    [DataRow("ThrowingWithCalls", Space + ".asked ")]
+    public void CallStatementBindsTheTableToTheRule(string relation, string asked)
+    {
+        string Checked(string table) => $"{Theorem} : {Space}.contract.{relation} {asked}{table}.calls {Space}.Extracted.body";
+        var report = LeanRunner.Decode(Report(Checked(Space)));
+        Assert.IsTrue(report.Verified);
+        Assert.AreEqual(Checked(Space), report.Statement);
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Report(Checked("Other"))));
+    }
+
     [TestMethod]
     public void CompleteReportIsAProofOfTheRequiredStatement()
     {

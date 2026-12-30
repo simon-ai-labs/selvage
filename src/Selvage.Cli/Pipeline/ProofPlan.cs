@@ -14,6 +14,12 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
+    /// <summary>Whether the program proof executes all admitted inputs, including finite transition and Boolean domains.</summary>
+    public bool EnumeratesInputs { get; init; }
+
+    /// <summary>Preconditions of the methods a run can enter, in token order (ADR-46).</summary>
+    public IReadOnlyList<(int Token, IrRule Rule)> Calls { get; init; } = [];
+
     /// <summary>Where the loops with clauses are.</summary>
     public IReadOnlyList<LoopPlace>? Loops { get; init; }
 
@@ -56,14 +62,43 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
             // What is joined is read by the number and the length of its parts.
             .Concat(bound.Observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
-        var program = ProgramExtractor.Extract(image, methodToken, named.Values,
+        ProgramExtraction Extract() => ProgramExtractor.Extract(image, methodToken, named.Values,
             enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0, beside, floatingPoint: floatingPoint);
+        var program = Extract();
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);
         }
 
-        var written = IrText.In(bound).Distinct(StringComparer.Ordinal).ToList();
+        var calls = Callees(image, read, source);
+        var originalFields = named.Count;
+        foreach (var (_, rule) in calls)
+        {
+            if (AssemblyInspector.StorageMismatch(image, rule.Storage) is { } problem)
+            {
+                return new ProofPlan(null, "", problem, null);
+            }
+
+            var observed = rule.Observed;
+            foreach (var field in observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
+                .Concat(observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()))
+            {
+                named.TryAdd(field, new FieldName(field.DeclaringType, field.Name));
+            }
+        }
+
+        if (named.Count != originalFields)
+        {
+            program = Extract();
+            if (program.Image is not { } expanded)
+            {
+                return new ProofPlan(null, "", program.Unsupported, null);
+            }
+
+            read = expanded;
+        }
+
+        var written = IrText.In(bound).Concat(calls.SelectMany(c => IrText.In(c.Rule))).Distinct(StringComparer.Ordinal).ToList();
         if (IrText.Collide(written.Concat(read.Texts.Values), IrText.Number))
         {
             return new ProofPlan(null, "", "two strings of the rule and the code have the same number in the model; it cannot tell them apart", null);
@@ -113,17 +148,88 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         var small = bound.Throws.Count == 0 && source.Loops.Count == 0 && SmallRanges.Apply(bound, read, program.Uncovered is null);
         if (!small && program.Uncovered is { } uncovered)
         {
-            return new ProofPlan(null, "", null, uncovered, read);
+            return new ProofPlan(null, "", null, uncovered, read) { Calls = calls };
         }
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]), loops);
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch), small ? CasesStrategy : ProgramStrategy, null, null, read)
+        if (calls.Count > 0)
         {
+            var definitions = new StringBuilder();
+            var entries = new List<string>();
+            foreach (var (token, rule) in calls)
+            {
+                var name = "Entry" + entries.Count.ToString(CultureInfo.InvariantCulture);
+                var target = read.Methods.Single(m => m.Token == token);
+                var types = rule.Target.Arguments.Zip(target.Parameters)
+                    .Append((rule.Target.Result, target.Returns.GetValueOrDefault()))
+                    .Where(s => s.Item1.IsReference).GroupBy(s => s.Item1.Element?.Name ?? s.Item1.Name, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.First().Item2.Class, StringComparer.Ordinal);
+                definitions.Append("\nnamespace ").Append(name).Append('\n')
+                    .Append(LeanEmitter.ProgramContract(rule, type => ProgramText.Token(types[type]), field => ProgramText.Token(program.Named[named[field]])))
+                    .Append("end ").Append(name).Append('\n');
+                entries.Add($"({ProgramText.Token(token)}, {name}.contract)");
+            }
+
+            contract += definitions.Append("\ndef calls : Selvage.Program.Calls := [").Append(string.Join(", ", entries)).Append("]\n").ToString();
+        }
+
+        // The program evaluator follows nested calls. It still enumerates every Boolean assignment
+        // or state/action pair when the signature supplies that finite domain.
+        var strategy = small ? CasesStrategy : ProgramStrategy;
+        if (small && calls.Count > 0 && source.AutoProof is { } finite)
+        {
+            strategy = finite.Strategy;
+        }
+
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0), strategy, null, null, read)
+        {
+            EnumeratesInputs = small,
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
+            Calls = calls,
             Loops = found,
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };
+    }
+
+    private static List<(int Token, IrRule Rule)> Callees(byte[] image, ProgramImage program, CodeRule source)
+    {
+        if (source.Preconditions.Count == 0)
+        {
+            return [];
+        }
+
+        // Include recursive entry only if a call, dispatch or delegate can enter it again.
+        var tokens = program.Methods.Select(m => m.Token).ToHashSet();
+        if (!program.Methods.SelectMany(m => m.Code.Instructions).Any(i =>
+                i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn && i.Operand == program.Entry)
+            && !program.Overrides.Any(o => o.Target == program.Entry) && !program.Statics.Any(s => s.Method == program.Entry))
+        {
+            tokens.Remove(program.Entry);
+        }
+
+        if (tokens.Count == 0)
+        {
+            return [];
+        }
+
+        using var stream = new MemoryStream(image, writable: false);
+        var preconditions = source.Preconditions.Where(r => r.Target.Assembly == source.Assembly)
+            .ToLookup(r => (r.Target.Signature, r.Target.IsInstance));
+        var result = new List<(int Token, IrRule Rule)>();
+        foreach (var method in AssemblyInspector.Methods(stream))
+        {
+            var token = int.Parse(method.Token.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            if (tokens.Contains(token))
+            {
+                foreach (var rule in preconditions[(method.Signature, !method.IsStatic)].OrderBy(r => r.Id, StringComparer.Ordinal))
+                {
+                    result.Add((token, rule.Entry()));
+                }
+            }
+        }
+
+        return result.OrderBy(c => c.Token).ToList();
     }
 
     private static bool Cil(IrTarget target) => target.Declared.Append(target.Result).All(s => RunDecisions.IsCil(s.Number));
