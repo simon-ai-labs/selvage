@@ -107,7 +107,9 @@ public sealed class FloatingContractTests
                 }
             }
             """);
-        Assert.AreEqual("SEL1009", ContractBinder.Bind(compilation).Diagnostics.Single().Id);
+        var rejected = ContractBinder.Bind(compilation).Diagnostics.Single();
+        Assert.AreEqual("SEL1009", rejected.Id);
+        TestSources.AssertAt(rejected, "M");
         var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var rule = bound.Rules.Single().Rule;
@@ -121,20 +123,20 @@ public sealed class FloatingContractTests
 
     // issue 351
     [TestMethod]
-    [DataRow("x + 1f > 0f")]
-    [DataRow("x / 2f == r")]
-    [DataRow("x % 2f == r")]
-    [DataRow("x > 0.1d")]
-    [DataRow("double.IsNaN(x)")]
-    [DataRow("IsNaN(x)")]
-    [DataRow("float.IsInfinity(x)")]
-    public void FloatingClausesRejectUnsupportedOperations(string condition)
+    [DataRow("x + 1f > 0f", "SEL1001", "x + 1f")]
+    [DataRow("x / 2f == r", "SEL1001", "x / 2f")]
+    [DataRow("x % 2f == r", "SEL1001", "x % 2f")]
+    [DataRow("x > 0.1d", "SEL1006", "x")]
+    [DataRow("double.IsNaN(x)", "SEL1006", "x")]
+    [DataRow("IsNaN(x)", "SEL1002", "IsNaN(x)")]
+    [DataRow("float.IsInfinity(x)", "SEL1002", "float.IsInfinity(x)")]
+    public void FloatingClausesRejectUnsupportedOperations(string condition, string code, string span)
     {
         var compilation = TestSources.Compile($$"""
             using Selvage;
-            public static class Box
+            public static class C
             {
-                static bool IsNaN(float x) => false;
+                static bool IsNaN(float input) => false;
                 [Verify] public static float M(float x)
                 {
                     Spec.Ensures((float r) => {{condition}});
@@ -144,7 +146,9 @@ public sealed class FloatingContractTests
             """);
         var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
         Assert.IsEmpty(bound.Rules);
-        Assert.IsNotEmpty(bound.Diagnostics);
+        var diagnostic = bound.Diagnostics.Single();
+        Assert.AreEqual(code, diagnostic.Id);
+        TestSources.AssertAt(diagnostic, span, span == "x" ? 1 : 0);
     }
 
     // issue 351
@@ -185,7 +189,13 @@ public sealed class FloatingContractTests
                 }
             }
             """);
-        Assert.IsNotEmpty(ContractBinder.Bind(compilation).Diagnostics);
+        var rejected = ContractBinder.Bind(compilation).Diagnostics.OrderBy(d => d.Location.SourceSpan.Start).ToArray();
+        Assert.HasCount(4, rejected);
+        Assert.IsTrue(rejected.All(d => d.Id == "SEL1001"));
+        TestSources.AssertAt(rejected[0], "X", 1);
+        TestSources.AssertAt(rejected[1], "X", 2);
+        TestSources.AssertAt(rejected[2], "X", 3);
+        TestSources.AssertAt(rejected[3], "0f");
         var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var fields = bound.Rules.Single().Rule.Observed.Where(o => o.Type == IrType.Single).ToList();
