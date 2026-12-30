@@ -47,7 +47,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         if (earlier is not null)
         {
             Why = failed is null && !_listed && _plan.Hull is { } hull ? Rerun.Reason(earlier, _inputs.Index!.Names(rule.Target.Signature), _evidence, hull) : null;
-            if (kept is null)
+            if (kept is null || Why is not null)
             {
                 run.Announce(rule, Why);
             }
@@ -79,8 +79,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             StatementDefinition = isContract ? null : rule.Statement.Definition,
             ProofModule = rule.Proof.Module,
             ProofTheorem = rule.Proof.Theorem,
-            ProofTreeSha256 = run.ProofTree,
-            Tool = run.Tool is null ? null : run.Tool with { SdkVersion = InputLoader.Sdk(_inputs.Sdks, _inputs.Contracts, rule.Target.Assembly) },
+            Tool = run.Identity with { SdkVersion = InputLoader.Sdk(_inputs.Sdks, _inputs.Contracts, rule.Target.Assembly) },
         };
 
         if (isContract && _bound is null)
@@ -127,11 +126,6 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         _subject = resolution.Subject;
         _evidence = _evidence with { Subject = _subject };
-        if (run.Tool is null)
-        {
-            return Fail(ResultStatus.Error, run.Version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, run.Version.Diagnostic);
-        }
-
         return Extract();
     }
 
@@ -196,12 +190,35 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             ProofSource = "SelvageGenerated",
             Strategy = _plan.Strategy,
             StrategySha256 = Hashing.Sha256Hex(_plan.Strategy + "\n" + VerifyPipeline.ToolVersion),
-            ApplicationProofFiles = ProofDirectory.ApplicationProofFiles(_o.ProofRoot),
             Loops = _plan.Loops?.ToList(),
             HullTheorem = LeanEmitter.HullTheorem(rule.Id),
             HullSha256 = Hashing.Sha256Hex(hull),
         };
         _listed = _inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
+        return _listed ? null : WithLean();
+    }
+
+    /// <summary>A rule whose proof is run names the Lean that answered and the directory it reads.</summary>
+    private JobEvidence? WithLean()
+    {
+        if (run.Lean is not { } lean)
+        {
+            // What has to be proven was decided before, from the same sources and bytes.
+            return Fail(ResultStatus.Error, Codes.ToolFailure, $"The DLL '{_assemblyPath}' or '{ProofIndex.FileName}' changed during the verification. Verify again.");
+        }
+
+        if (lean.Tool is not { } tool)
+        {
+            _evidence = _evidence with { Tool = null };
+            return Fail(ResultStatus.Error, lean.Version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, lean.Version.Diagnostic);
+        }
+
+        _evidence = _evidence with
+        {
+            Tool = tool with { SdkVersion = _evidence.Tool!.SdkVersion },
+            ProofTreeSha256 = lean.ProofTree,
+            ApplicationProofFiles = ProofDirectory.ApplicationProofFiles(_o.ProofRoot),
+        };
         return null;
     }
 
@@ -490,10 +507,10 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         ["assembly"] = _facts.Sha256,
         ["signature"] = rule.Target.Signature,
         ["hull"] = _evidence.HullSha256!,
-        ["proofs"] = run.ProofTree,
-        ["lean"] = run.Tool!.LeanToolchain,
+        ["proofs"] = _evidence.ProofTreeSha256 ?? "",
+        ["lean"] = _evidence.Tool!.LeanToolchain,
         ["sdk"] = _evidence.Tool!.SdkVersion ?? "",
-        ["selvage"] = run.Tool.SelvageVersion,
+        ["selvage"] = _evidence.Tool.SelvageVersion,
         ["profile"] = profile,
     });
 }

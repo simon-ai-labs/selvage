@@ -4,8 +4,9 @@ namespace Selvage.Cli.Pipeline;
 public static class InputLoader
 {
     /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
+    /// <param name="library">Whether the proof directory is looked at now. A run looks at it only when it has to prove something, or to say how a changed contract relates to the approved one.</param>
     /// <param name="needsProofs">False for <c>approve</c>, which proves no rule and works without the proof directory. The approved rules are not compared either: it records them.</param>
-    internal static async Task<(Inputs? Inputs, List<string> Errors)> LoadAsync(VerifyOptions o, bool mayBuild, bool needsProofs, CancellationToken ct)
+    internal static async Task<(Inputs? Inputs, List<string> Errors, int? Missing)> LoadAsync(VerifyOptions o, bool mayBuild, bool needsProofs, bool library, CancellationToken ct)
     {
         var errors = new List<string>();
         var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
@@ -20,22 +21,33 @@ public static class InputLoader
         var approvals = needsProofs ? ApprovedContracts.Files(o.RequiredPath, o.ContractsProject is null ? o.Projects : [o.ContractsProject]) : [];
         errors.AddRange(approvals.Where(f => !File.Exists(f)).Select(f => $"{Codes.CatalogInvalid}: The required set '{f}' was not found."));
 
-        var (librarySources, libraryErrors) = ReadLibrary(o, needsProofs);
-        errors.AddRange(libraryErrors);
-
-        if (needsProofs && !Directory.Exists(o.ProofRoot))
+        var libraryErrors = new Lazy<List<string>>(() => ReadLibrary(o, needsProofs).Errors);
+        if (library)
         {
-            errors.Add(File.Exists(o.ProofRoot)
-                ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
-                : $"{Codes.ToolFailure}: The proof directory '{o.ProofRoot}' was not found. Create it with 'selvage init --proofs \"{o.ProofRoot}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project.");
+            errors.AddRange(libraryErrors.Value);
         }
 
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
         var toolLock = read.Lock;
         List<string> lockErrors = (toolLock is null ? read.Message : LockProblem(toolLock)) is { } unusable ? [unusable]
             : mayBuild && needsProofs ? [.. RefusedSdks(o, toolLock!, catalog, code)] : [];
-        var toCompareWith = libraryErrors.Count + lockErrors.Count == 0 ? toolLock : null;
-        var (approved, approvedSha256) = await ReadApprovedAsync(o, approvals, (catalog, code), toCompareWith, errors, ct).ConfigureAwait(false);
+        int? missing = null;
+        ToolchainLock? ToCompareWith()
+        {
+            if (lockErrors.Count > 0 || (o.AsksForLean && (missing = Preparation.Missing(o, toolLock!)) is not null))
+            {
+                return null;
+            }
+
+            if (!library && !libraryErrors.IsValueCreated)
+            {
+                errors.AddRange(libraryErrors.Value);
+            }
+
+            return libraryErrors.Value.Count == 0 ? toolLock : null;
+        }
+
+        var (approved, approvedSha256) = await ReadApprovedAsync(o, approvals, (catalog, code), ToCompareWith, errors, ct).ConfigureAwait(false);
         errors.AddRange(lockErrors.Select(p => $"{Codes.ToolchainMismatch}: {p}"));
 
         var contracts = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
@@ -49,8 +61,8 @@ public static class InputLoader
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), OptimisedForms = code?.OptimisedForms ?? new HashSet<string>(), LockDigest = read.Digest, LibrarySources = librarySources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
-            : (null, errors);
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), OptimisedForms = code?.OptimisedForms ?? new HashSet<string>(), LockDigest = read.Digest, Approved = approved, ApprovedSha256 = approvedSha256 }, errors, missing)
+            : (null, errors, missing);
     }
 
     /// <summary>The required rules, from the source code or from a catalog.</summary>
@@ -102,11 +114,13 @@ public static class InputLoader
     /// The sources of the library in the proof directory, and why no proof can rest on it. The digest comes first: a change after it, before or after
     /// the comparison, is noticed when the library is built. A tool from a checkout cannot compare the library; there only the source rule looks at its sources.
     /// </summary>
-    private static (string Sources, List<string> Errors) ReadLibrary(VerifyOptions o, bool needsProofs)
+    internal static (string Sources, List<string> Errors) ReadLibrary(VerifyOptions o, bool needsProofs)
     {
         if (!Directory.Exists(o.ProofRoot))
         {
-            return ("", []);
+            return ("", !needsProofs ? [] : [File.Exists(o.ProofRoot)
+                ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
+                : $"{Codes.ToolFailure}: The proof directory '{o.ProofRoot}' was not found. Create it with 'selvage init --proofs \"{o.ProofRoot}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project when it has to prove a rule."]);
         }
 
         var (about, unreadable) = ProofDirectory.AskProofs<(string Sources, string? Foreign, IReadOnlyList<PolicyViolation> Forbidden)>(o.ProofRoot, root => (
@@ -120,8 +134,8 @@ public static class InputLoader
     /// <summary>
     /// The approved required set: a required rule that disappeared is noticed, even if the code builds, and so is a contract that is no longer the approved one.
     /// </summary>
-    /// <param name="toolLock">Null if Lean cannot be asked how two contracts relate.</param>
-    private static async Task<(RequiredSet? Approved, List<string> Sha256)> ReadApprovedAsync(VerifyOptions o, IEnumerable<string> approvals, (Catalog? Catalog, CodeCatalogResult? Code) rules, ToolchainLock? toolLock, List<string> errors, CancellationToken ct)
+    /// <param name="toolLock">Asked only when a contract changed. Null if Lean cannot be asked how two contracts relate.</param>
+    private static async Task<(RequiredSet? Approved, List<string> Sha256)> ReadApprovedAsync(VerifyOptions o, IEnumerable<string> approvals, (Catalog? Catalog, CodeCatalogResult? Code) rules, Func<ToolchainLock?> toolLock, List<string> errors, CancellationToken ct)
     {
         var (catalog, code) = rules;
         RequiredSet? approved = null;
@@ -152,7 +166,7 @@ public static class InputLoader
 
                 if (code is not null)
                 {
-                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, o.RequiredName, (before, now, source) => VerdictAsync(o, toolLock, before, now, source, ct)).ConfigureAwait(false));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, o.RequiredName, (before, now, source) => VerdictAsync(o, toolLock(), before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {o.RequiredName} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");

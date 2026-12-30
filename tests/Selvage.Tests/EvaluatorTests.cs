@@ -202,7 +202,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void DemandedApprovalRefusesOnlyAProvenRuleThatNobodyApproved()
     {
-        var signature = Catalog().Rules.Single().Target.Signature;
+        var signature = Catalog("I01").Rules.Single().Target.Signature;
         foreach (var none in new[] { new HashSet<string>(), new HashSet<string> { "another" } })
         {
             var demanded = Expectations() with { ApprovedSignatures = none };
@@ -553,7 +553,7 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(old), ResultStatus.Error, Codes.EvidenceTampered, 4);
         var listed = Bundle(change: e => e with
         {
-            FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null,
+            FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null, ProofTreeSha256 = null,
         }) with { RawReportText = null };
         var proof = Expectations().ExpectedProofs["I01"] with { Listed = true };
         var current = Expectations() with
@@ -563,6 +563,9 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(listed, current with { SelvageVersion = "next" }), ResultStatus.Error, Codes.StatementMismatch, 4);
         AssertRejected(Evaluate(listed, Expectations() with { SelvageVersion = "0.1.0" }), ResultStatus.Error, Codes.StatementMismatch, 4);
         AssertRejected(Evaluate(listed with { RawReportText = Raw("I01") }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        // issue 265: it used no proof directory, and none has to be there.
+        AssertRejected(Evaluate(listed with { Evidence = listed.Evidence with { ProofTreeSha256 = Sha } }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Assert.IsTrue(Evaluate(listed, current with { ProofTreeSha256 = Sha }).Released);
         AssertRejected(Evaluate(listed, current with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, 4);
         var doc = Evaluate(listed, current);
         Assert.IsTrue(doc.Released);

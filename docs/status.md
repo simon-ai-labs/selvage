@@ -31,6 +31,11 @@ place in the DLL ([ADR-46](adr/ADR-46-token-labels.md)). Rules whose IL names a 
 
 **A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4032`. Without it nothing changes.
 
+**Lean only when a rule has to be proven ([issue 265](https://github.com/simon-ai-labs/selvage/issues/265)):** The run reads the project and generates the proof files first. If all of them are listed in `selvage.proofs.json`, neither Lean nor the proof directory is installed,
+created, compared or read, and the evidence of a kept rule names no proof directory. Otherwise the build names the rule and prepares Lean as before. `accept` installs Lean and creates the package itself. The download of Lean by `accept` was not run in a test.
+
+**The Lean package lies in `obj/selvage/proofs` ([issue 209](https://github.com/simon-ai-labs/selvage/issues/209)):** A `proofs/` with a `lakefile.toml` from an earlier version stays in use.
+
 **`selvage prove <method>` proves one method ([issue 207](https://github.com/simon-ai-labs/selvage/issues/207)):** The method is named as in the code, and the answer is about it alone, with an exit code of its own. It writes to `obj/selvage/prove`, no result and no receipt, and is no release.
 
 **The search for branches that are never taken no longer holds up the proofs ([issue 168](https://github.com/simon-ai-labs/selvage/issues/168)):** It runs after all proofs, only if every rule was proven, and has 20 seconds for the whole run instead of 900 for each rule

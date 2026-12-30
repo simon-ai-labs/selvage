@@ -109,7 +109,7 @@ dotnet add package Selvage.Build
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. It has about 29 MB, because it brings the C# compiler precompiled for Windows and Linux on x64. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
-**Lean** is not in the package, because it is too large for one. The first build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB, Mac 973 MB), unpacked it takes 3.8 GB on Windows, 3.7 GB on Linux and 3.5 GB on a Mac. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported, and after `1.1.1` Macs with an Apple processor; elsewhere, also on a Mac with an Intel processor, Lean has to be installed with elan. A pinned Lean that elan already installed is used.
+**Lean** is not in the package, because it is too large for one. The first build on a machine that has to prove a rule downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB, Mac 973 MB), unpacked it takes 3.8 GB on Windows, 3.7 GB on Linux and 3.5 GB on a Mac. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported, and after `1.1.1` Macs with an Apple processor; elsewhere, also on a Mac with an Intel processor, Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
 **For AI assistants** the package brings a skill, [`SKILL.md`](pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. **An update of the package replaces the file** if its text is newer: the last line, `Skill revision:`, has a higher number. The build says so, and an edit is then only in Git, so put instructions of your own into a file of their own. `-p:SelvageSkill=false`, or the property in the project, writes and replaces nothing. It has no part in the verification: if it cannot be read or written, the build gives a warning of MSBuild and goes on. The packages contain it from `1.0.1` on; those up to `1.1.0` never replace a file that is there.
 
@@ -136,7 +136,7 @@ dotnet selvage doctor
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
-The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 42 seconds). It is kept under `~/.selvage/library`, and every further project gets a copy in its `proofs` folder ([ADR-17](docs/adr/ADR-17-shared-library.md)).
+The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 42 seconds). It is kept under `~/.selvage/library`, and every further project gets a copy in `obj/selvage/proofs` ([ADR-17](docs/adr/ADR-17-shared-library.md)).
 
 ## Projects
 
@@ -169,7 +169,7 @@ Results are written to `obj/selvage-Debug/net11-release/`, those of a Release bu
 
 A green build shows that code and rule agree. That nobody removed a rule or changed it together with the code is noticed only against a recorded set: as long as there is none, the build says so. Record it with `selvage approve` as soon as the first rules are proven (see [Release](#release)).
 
-A terminal shows the result behind the DLL, as above. `dotnet build -tl:off` shows every line of Selvage, and so does output that goes to a file. The first build on a machine also fetches Lean; `dotnet selvage setup` does that before.
+A terminal shows the result behind the DLL, as above. `dotnet build -tl:off` shows every line of Selvage, and so does output that goes to a file. The first build that has to prove a rule also fetches Lean; `dotnet selvage setup` does that before. If `selvage.proofs.json` is committed and nothing changed since, a fresh checkout needs no Lean at all.
 
 Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
@@ -316,8 +316,8 @@ To ask about one method while you write its contract, name it: `selvage prove Ch
 ## Release
 
 ```bash
-selvage approve --project <Project.csproj> --proofs proofs --out obj/selvage --required selvage.required.json
-selvage accept  --project <Project.csproj> --proofs proofs --out obj/selvage-accept --required selvage.required.json
+selvage approve --project <Project.csproj> --proofs obj/selvage/proofs --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --proofs obj/selvage/proofs --out obj/selvage-accept --required selvage.required.json
 selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 ```
 

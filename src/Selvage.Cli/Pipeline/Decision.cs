@@ -22,7 +22,10 @@ public static class Decision
         var decided = false;
         try
         {
-            var (inputs, errors) = await times.InAsync(PhaseName.Load, () => InputLoader.LoadAsync(o, mayBuild: false, needsProofs: true, ct)).ConfigureAwait(false);
+            // Proofs that were kept used no library of the project, and there may be none.
+            var (evidence, _) = await EvidenceStore.ReadAsync(o.OutDir, EvidenceStore.ProfileDirectory(o), ct).ConfigureAwait(false);
+            var library = !evidence.TrueForAll(b => b.Evidence.FreshProof == false) || evidence.Count == 0;
+            var (inputs, errors, _) = await times.InAsync(PhaseName.Load, () => InputLoader.LoadAsync(o, mayBuild: false, needsProofs: true, library, ct)).ConfigureAwait(false);
             if (inputs is null)
             {
                 BuildMessages.WriteLoadErrors(o, errors);
@@ -154,7 +157,8 @@ public static class Decision
     }
 
     /// <summary>Reads the evidence in the output directory and judges it against the current inputs. Writes nothing.</summary>
-    internal static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
+    /// <param name="beforeRun">True if the proofs of this run are planned from the answer. The evidence can be about an older DLL then, so nothing for the proof files is taken from it.</param>
+    internal static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool beforeRun = false)
     {
         var (bundles, unreadable) = await EvidenceStore.ReadAsync(o.OutDir, EvidenceStore.ProfileDirectory(o), ct).ConfigureAwait(false);
         List<string> problems = [.. inputs.ForeignAssemblies, .. unreadable];
@@ -205,13 +209,14 @@ public static class Decision
         }
 
         // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.
-        var (proofTree, unread) = ProofDirectory.AskProofs(o.ProofRoot, ProofDirectory.ProofTreeDigest);
+        // Only a report of Lean rests on the directory. Where every proof was kept there may be none.
+        var (proofTree, unread) = bundles.Exists(b => b.Evidence.Verifier is not null || b.RawReportText is not null) ? ProofDirectory.AskProofs(o.ProofRoot, ProofDirectory.ProofTreeDigest) : ("", null);
         if (unread is not null)
         {
             problems.Add($"{Codes.ToolFailure}: {unread}");
         }
 
-        var generated = await ExpectedProofs.GenerateAsync(SourceRules(o, inputs, bundles), delivered, ct).ConfigureAwait(false);
+        var generated = await ExpectedProofs.GenerateAsync(SourceRules(o, inputs, beforeRun ? [] : bundles), delivered, ct).ConfigureAwait(false);
         var signatures = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).ToDictionary(r => r.Rule.Id, r => r.Rule.Target.Signature, StringComparer.Ordinal);
         var expectations = new ReleaseExpectations
         {
@@ -294,12 +299,13 @@ public static class Decision
     public static VerifierFacts? DecodeRaw(string raw) => ToFacts(LeanRunner.Decode(raw));
 
     // Only the observations and hints can come from obj. Even a valid report never substitutes for the line.
-    internal static async Task<Dictionary<string, JobEvidence>> ObservedAsync(VerifyOptions o, Inputs inputs, ToolIdentity tool, CancellationToken ct)
+    /// <returns>With them the proof file each rule must have now. A rule without one is missing.</returns>
+    internal static async Task<(Dictionary<string, JobEvidence> Observed, IReadOnlyDictionary<string, ExpectedProof> Expected)> ObservedAsync(VerifyOptions o, Inputs inputs, ToolIdentity tool, CancellationToken ct)
     {
-        var (result, bundles, _) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        var (result, bundles, expected) = await EvaluateAsync(o, inputs, ct, beforeRun: true).ConfigureAwait(false);
         var proven = result.Results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
-        return bundles.Select(b => b.Evidence).Where(e => e.Profile == o.Profile && proven.Contains(e.Rule)
+        return (bundles.Select(b => b.Evidence).Where(e => e.Profile == o.Profile && proven.Contains(e.Rule)
             && e.Tool == tool with { SdkVersion = InputLoader.Sdk(inputs.Sdks, inputs.Contracts, e.Subject!.AssemblyName) })
-            .ToDictionary(e => e.Rule, StringComparer.Ordinal);
+            .ToDictionary(e => e.Rule, StringComparer.Ordinal), expected);
     }
 }

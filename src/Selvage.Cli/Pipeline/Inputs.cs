@@ -26,8 +26,6 @@ internal sealed record Inputs(Catalog Catalog, ToolchainLock Lock, BoundContract
     /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
     public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
 
-    /// <summary><see cref="LibrarySources"/> right before the library was compared with the one of this version.</summary>
-    public string LibrarySources { get; init; } = "";
     public string LockDigest { get; init; } = "";
     public ProofIndex? Index { get; init; }
 

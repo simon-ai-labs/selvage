@@ -1,3 +1,5 @@
+using Selvage.Cli.Commands;
+
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>What the build still has to provide before it can prove. Both take minutes on a new machine, so the build gives each a step of its own with a name (ADR-06).</summary>
@@ -21,40 +23,40 @@ public static class Preparation
     /// <summary>With SELVAGE_LAKE the caller brings Lean; nothing is installed.</summary>
     public static bool HasLean(ToolchainLock toolLock) => Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null;
 
-    /// <summary>
-    /// Asked by the build at the start of its one call. Nothing is changed here. If something is missing, the rules are looked at first: a project without any ends with
-    /// SEL4019 before one of the steps that take minutes. Only this one error comes earlier; whatever else is wrong, the verification says.
-    /// </summary>
-    /// <returns>Null if the verification can begin, otherwise the exit code.</returns>
-    public static async Task<int?> MissingAsync(VerifyOptions o, string? sdk, CancellationToken ct = default)
-    {
-        var (toolLock, refused) = await LockAsync(o.LockPath, sdk).ConfigureAwait(false);
-        if (toolLock is null)
-        {
-            BuildMessages.WriteLoadErrors(o, [$"{Codes.ToolchainMismatch}: {refused}"]);
-            return ExitCodes.TechnicalError;
-        }
-
-        int? missing = !HasLean(toolLock) ? LeanMissing
+    /// <summary>What is missing on this machine. Asked by the build, and only when a proof has to be run. Nothing is changed here.</summary>
+    /// <returns>Null if Lean and the library of this version are there, otherwise the exit code.</returns>
+    public static int? Missing(VerifyOptions o, ToolchainLock toolLock)
+        => !HasLean(toolLock) ? LeanMissing
             : !File.Exists(Path.Combine(o.ProofRoot, "lakefile.toml")) || !ProofWorkspace.HasLibrary(o.ProofRoot, o.Library) ? LibraryMissing
             : null;
-        return missing is null || await AnyRuleAsync(o, ct).ConfigureAwait(false) ? missing : ExitCodes.TechnicalError;
+
+    /// <summary>Why Lean is needed now, in a build that has to provide it first.</summary>
+    public static string Reason(IReadOnlyList<string> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        return $"Selvage: Lean is needed to prove {rules[0]}{(rules.Count == 1 ? "" : $" and {rules.Count - 1} more")}.";
     }
 
-    /// <summary>Reads the rules as the verification does.</summary>
-    private static async Task<bool> AnyRuleAsync(VerifyOptions o, CancellationToken ct)
+    /// <summary>
+    /// A release run proves everything, and the build before it may have needed neither Lean nor the package. A package that is there stays as it is: whether its library is the one
+    /// of this version, the run says.
+    /// </summary>
+    /// <returns>0, or the exit code after the reason was written.</returns>
+    public static async Task<int> ProvideAsync(VerifyOptions o)
     {
-        if (o.Projects.Count == 0)
+        ArgumentNullException.ThrowIfNull(o);
+        var (toolLock, _) = await LockAsync(o.LockPath, null).ConfigureAwait(false);
+        if (toolLock is null || (o.Projects.FirstOrDefault() ?? o.ContractsProject) is not { } project || !ProofWorkspace.Brings(o.Library))
         {
-            return true;
+            return 0; // The run names what is wrong with its inputs.
         }
 
-        var code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, o.Configuration, new ProjectAccess(true, o.Assemblies, o.Compilations), ct).ConfigureAwait(false);
-        if (code.NoRule)
+        if (!HasLean(toolLock) && await SetupCommand.InstallAsync(toolLock, null).ConfigureAwait(false) is not 0 and var failed)
         {
-            BuildMessages.WriteLoadErrors(o, code.Errors);
+            return failed;
         }
 
-        return !code.NoRule;
+        return File.Exists(Path.Combine(o.ProofRoot, "lakefile.toml")) || File.Exists(Path.Combine(o.ProofRoot, "lakefile.lean")) || File.Exists(o.ProofRoot) ? 0
+            : await InitCommand.CreateAsync(o.ProofRoot, Path.GetFileNameWithoutExtension(project), toolLock, o.Library).ConfigureAwait(false);
     }
 }

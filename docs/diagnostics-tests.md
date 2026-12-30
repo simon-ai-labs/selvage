@@ -72,7 +72,7 @@ structured result, where the build places the message at the method.
 | SEL4029 | `ProofLibraryTests.AnotherLibraryStopsEveryCommandThatRestsOnIt` | `ProofLibraryTests.LineEndingsAndFurtherFilesMakeNoOtherLibrary` | run |
 | SEL4030 | `EveryBuildTests.CodeThatNeedsDebugStopsTheBuildAndIsNotProvenLater` | `EveryBuildTests.SymbolsAreThoseOfARelease` | run |
 | SEL4031 | `EveryBuildTests.WarningBuildKeepsTheRefutationAndDeliveryChecksTheBytes` | `BuildPolicyTests.NearestFileReplacesAllSettings` | run |
-| SEL4032 | `EvaluatorTests.DemandedApprovalRefusesOnlyAProvenRuleThatNobodyApproved`, `BuildTests.DemandedApprovalStopsTheBuildAtTheMethod` | `ReleaseTests.DemandedApprovalStopsVerifyAcceptAndCheckAtEveryRuleNobodyApproved` | method |
+| SEL4032 | `BuildTests.DemandedApprovalStopsTheBuildAtTheMethod` | `ReleaseTests.DemandedApprovalStopsVerifyAcceptAndCheckAtEveryRuleNobodyApproved` | method |
 | SEL5001 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | line |
 | SEL5002 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintsTests.MessageNamesThePlaceAndTheReason` | line |
 

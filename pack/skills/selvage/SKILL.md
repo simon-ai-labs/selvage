@@ -206,7 +206,7 @@ Read it from left to right: the `return` the input reaches, the input, what the 
 
 The proof is done when the output says `all rules of <project> are proven`; a terminal shows `(Selvage: all rules proven…)` behind the DLL instead, and
 every line with `-tl:off`. With `-v q` a proven build prints nothing, like one that proved nothing, so do not use it to check a rule. Say "proven" only then, and only about methods with `[Verify]`. `dotnet build --no-restore` proves as well; `dotnet test --no-build` and
-`dotnet run --no-build` prove nothing, so build before them. The first build on a machine downloads the prover (about 1 GB) and takes minutes: let it finish.
+`dotnet run --no-build` prove nothing, so build before them. The first build on a machine that has to prove a rule downloads the prover (about 1 GB) and takes minutes: let it finish. If every proof is kept (`selvage.proofs.json`), the build needs no prover.
 
 Reference the package only in projects with rules, never in a `Directory.Build.props` for the whole repository: a project without any `[Verify]`, such as a test project, stops with `SEL4019`.
 
@@ -232,7 +232,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
-| `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs proofs --name MyAssembly` with the assembly name. |
+| `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs obj/selvage/proofs --name MyAssembly` with the assembly name. |
 | `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
 | `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |

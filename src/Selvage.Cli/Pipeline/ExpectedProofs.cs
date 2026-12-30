@@ -6,7 +6,7 @@ namespace Selvage.Cli.Pipeline;
 public sealed record DeliveredDll(string Path, string Beside, AssemblyImage Image);
 
 /// <summary>A required rule with what its source code says.</summary>
-/// <param name="Loops">Where the loops are, as the evidence says. Nothing rests on it, and the DLL that is delivered need not come with its PDB.</param>
+/// <param name="Loops">Where the loops are, as the evidence says. Nothing rests on it, and the DLL that is delivered need not come with its PDB. Null: they are read from the PDB.</param>
 public sealed record SourceRule(CatalogRule Rule, IrRule Bound, CodeRule Source, IReadOnlyList<LoopPlace>? Loops = null);
 
 /// <summary>The proof file each rule must have for the current contract and the delivered bytes, generated anew and independently of the evidence.</summary>
@@ -47,7 +47,7 @@ public static class ExpectedProofs
 
     private static ExpectedProof? For(SourceRule rule, DeliveredDll dll, AssemblyFacts facts)
         => AssemblyInspector.Resolve(facts, rule.Rule.Target.Signature, rule.Bound.Target.IsInstance).Subject is { } subject
-            && ProofPlan.For(rule.Bound, rule.Source, dll.Image, MethodSignature.Token(subject), facts.Enums, dll.Beside, rule.Rule.Examples, _ => (rule.Loops, null)) is { Hull: { } hull } plan
+            && ProofPlan.For(rule.Bound, rule.Source, dll.Image, MethodSignature.Token(subject), facts.Enums, dll.Beside, rule.Rule.Examples, m => rule.Loops is { } loops ? (loops, null) : LoopPlaces.Find(dll.Image, dll.Path, m, rule.Source.Loops, "the method")) is { Hull: { } hull } plan
             ? new ExpectedProof(LeanEmitter.HullTheorem(rule.Rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
             {
                 Throws = LeanEmitter.Asks(rule.Bound),

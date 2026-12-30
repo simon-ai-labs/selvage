@@ -62,7 +62,7 @@ public sealed record ReleaseExpectations
     /// <summary>The assemblies whose DLL is the optimised form of a build without Optimize (ADR-41). The messages say so, because another DLL of that name lies in the output directory.</summary>
     public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
 
-    /// <summary>Digest of the proof tree that is to be released. Null: not checked.</summary>
+    /// <summary>Digest of the proof tree that is to be released, compared for every rule with a report of Lean. Null: not checked.</summary>
     public string? ProofTreeSha256 { get; init; }
 }
 
@@ -250,7 +250,7 @@ public static class ReleaseEvaluator
             return Error(Codes.ToolchainMismatch, $"The evidence was produced with .NET SDK {tool.SdkVersion ?? "(not recorded)"}; the toolchain lock pins {expectations.Lock.VerifierSdk.Version} (rollForward {expectations.Lock.VerifierSdk.RollForward}).");
         }
 
-        if (expectations.ProofTreeSha256 is { } tree && tree != e.ProofTreeSha256)
+        if (expectations.ProofTreeSha256 is { } tree && (e.Verifier is not null || bundle.RawReportText is not null) && tree != e.ProofTreeSha256)
         {
             return Error(Codes.EvidenceTampered, "The proof tree of the evidence does not match the state to be released.");
         }
@@ -282,9 +282,9 @@ public static class ReleaseEvaluator
         if (listed)
         {
             if (e.FreshProof != false || e.ProvenFor is not null || e.RawReport is not null || e.RawReportSha256 is not null
-                || bundle.RawReportText is not null || e.Verifier is not null || e.SecondKernel is not null)
+                || bundle.RawReportText is not null || e.Verifier is not null || e.SecondKernel is not null || e.ProofTreeSha256 is not null)
             {
-                return Error(Codes.EvidenceTampered, "A kept proof cannot claim a verifier report or a previous DLL.");
+                return Error(Codes.EvidenceTampered, "A kept proof cannot claim a verifier report, a proof directory or a previous DLL.");
             }
         }
         else

@@ -18,6 +18,11 @@ public static class InitCommand
             return ExitCodes.TechnicalError;
         }
 
+        return await CreateAsync(proofs, name, toolLock, library).ConfigureAwait(false);
+    }
+
+    internal static async Task<int> CreateAsync(string proofs, string name, ToolchainLock toolLock, string library)
+    {
         Toolchain.UseLean(toolLock.LeanToolchain);
         try
         {

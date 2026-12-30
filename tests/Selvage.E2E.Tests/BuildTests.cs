@@ -2831,7 +2831,8 @@ public sealed class BuildTests
             StringAssert.Contains(build.StandardOutput, "error SEL4001: Lean could not be installed");
             StringAssert.Contains(build.StandardOutput, $"--archive \"{absent}\"");
             StringAssert.Contains(build.StandardOutput, "error SEL4000");
-            Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture) + evidence)), "The verification did not start.");
+            StringAssert.Contains(build.StandardOutput, "Selvage: Lean is needed to prove Value.", "The project was read before (issue 265).");
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(OutDir(fixture) + evidence), "result.json")), "Nothing was decided.");
         }
         finally
         {
@@ -2840,5 +2841,184 @@ public sealed class BuildTests
                 Environment.SetEnvironmentVariable(name, value);
             }
         }
+    }
+
+    /// <summary>The tool of the package, which has its library next to it.</summary>
+    private static Task<ProcessResult> ToolAsync(string package, Fixture fixture, string command, string proofs, string outDir)
+        => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["exec", "--roll-forward", "LatestMajor", Path.Combine(package, "tools", "selvage.dll"), command,
+            "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", proofs, "--out", outDir], fixture.Directory, TimeSpan.FromMinutes(30)));
+
+    /// <summary>The directories a build makes, gone as in a fresh checkout. The file with the digests stays.</summary>
+    private static void FreshCheckout(Fixture fixture)
+    {
+        foreach (var directory in new[] { "obj", "bin", "proofs" }.Select(d => Path.Combine(fixture.Directory, d)).Where(Directory.Exists))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Runs with an empty home for Lean and with a Lake that does not exist, or with none named.</summary>
+    private static async Task WithoutLeanAsync(string? lake, Func<string, Task> work)
+    {
+        var empty = E2E.NewDirectory("home");
+        var values = new Dictionary<string, string?> { ["SELVAGE_HOME"] = empty, ["ELAN_HOME"] = empty, ["SELVAGE_LAKE"] = lake };
+        var saved = values.Keys.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var (name, value) in values)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+
+            await work(empty);
+        }
+        finally
+        {
+            foreach (var (name, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+    }
+
+    // issue 265
+    [TestMethod]
+    public async Task BuildThatKeepsEveryProofNeedsNoLean()
+    {
+        var fixture = Create(TwoRules(OtherRule));
+        var package = Path.Combine(fixture.Directory, "proofs");
+        var tool = AsPackage(fixture, package);
+        var first = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, first.ExitCode, first.StandardOutput);
+        FreshCheckout(fixture);
+
+        await WithoutLeanAsync(Path.Combine(fixture.Directory, "no-lake"), async home =>
+        {
+            var kept = await BuildAsync(fixture, "-c", "Release");
+            Assert.AreEqual(0, kept.ExitCode, kept.StandardOutput);
+            Assert.IsFalse(Directory.Exists(package), "Nothing was created.");
+            Assert.IsEmpty(Directory.GetFileSystemEntries(home));
+            await DeliveredAsync("publish", fixture, "--no-build");
+            var check = await ToolAsync(tool, fixture, "check", package, OutDir(fixture));
+            Assert.AreEqual(0, check.ExitCode, check.StandardOutput);
+        });
+
+        // One changed body: the message names the rule that needs Lean.
+        fixture.WriteSource(TwoRules(OtherRule.Replace("return 7;", "return x - x + 7;", StringComparison.Ordinal)));
+        await WithoutLeanAsync(null, async _ =>
+        {
+            var changed = await BuildAsync(fixture, "-c", "Release", "-p:SelvageLeanArchive=" + Path.Combine(fixture.Directory, "absent.zip"));
+            Assert.AreNotEqual(0, changed.ExitCode);
+            StringAssert.Contains(changed.StandardOutput, "Selvage: Lean is needed to prove Other.");
+            StringAssert.Contains(changed.StandardOutput, "error SEL4001: Lean could not be installed");
+        });
+
+        // With Lean the package is created once, and one rule is proven.
+        var proven = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
+        StringAssert.Contains(proven.StandardOutput, "1 of 2 proofs were kept");
+        Assert.IsTrue(File.Exists(Path.Combine(package, "Selvage.lean")));
+
+        // A library of another version matters only for a rule that is proven.
+        var module = Path.Combine(package, "Selvage", "Program.lean");
+        File.AppendAllText(module, "-- another version\n");
+        var old = File.ReadAllText(module);
+        var again = await BuildAsync(fixture, "-c", "Release", "--no-incremental");
+        Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
+        Assert.AreEqual(old, File.ReadAllText(module), "It was not looked at.");
+        fixture.WriteSource(TwoRules(OtherRule.Replace("return 7;", "return 7 + x - x;", StringComparison.Ordinal)));
+        var renewed = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, renewed.ExitCode, renewed.StandardOutput);
+        Assert.AreNotEqual(old, File.ReadAllText(module), "The library was replaced first.");
+    }
+
+    // issue 265
+    [TestMethod]
+    public async Task ReleaseRunCreatesTheProofPackageThatTheBuildDidNotNeed()
+    {
+        var fixture = Create(TwoRules(OtherRule));
+        var package = Path.Combine(fixture.Directory, "proofs");
+        var tool = AsPackage(fixture, package);
+        Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
+        await ApproveAsync(fixture, ApprovedOf(fixture));
+        FreshCheckout(fixture);
+        var build = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.IsFalse(Directory.Exists(package));
+
+        // A changed contract is still explained by Lean, and for that the build creates the package first.
+        fixture.WriteSource(TwoRules(OtherRule.Replace("r == 7", "r >= 7", StringComparison.Ordinal)));
+        var changed = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, changed.ExitCode);
+        StringAssert.Contains(changed.StandardOutput, "error SEL4004");
+        StringAssert.Contains(changed.StandardOutput, "Selvage: Lean is needed to say how a changed contract relates to the approved one.");
+        StringAssert.Contains(changed.StandardOutput, "weaker");
+
+        fixture.WriteSource(TwoRules(OtherRule));
+        FreshCheckout(fixture);
+        Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
+        var accept = await ToolAsync(tool, fixture, "accept", package, fixture.NewOut("accept"));
+        Assert.AreEqual(0, accept.ExitCode, accept.StandardOutput);
+        Assert.IsTrue(File.Exists(Path.Combine(package, "Selvage.lean")));
+    }
+
+    // issue 209
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task LeanPackageLiesInTheOutputUnlessAnEarlierVersionMadeOne(bool sdkPackage)
+    {
+        var fixture = sdkPackage ? Create(TwoRules(OtherRule)) : CreateWithPackage(TwoRules(OtherRule));
+        var project = File.ReadAllText(fixture.ProjectPath);
+        var package = sdkPackage ? AsPackage(fixture, "unused") : project.Split("<Import Project=\"")[2].Split("/build/Selvage.Build.props")[0];
+        if (!sdkPackage)
+        {
+            E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
+            E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
+        }
+
+        project = Regex.Replace(File.ReadAllText(fixture.ProjectPath), "<SelvageProofs>.*?</SelvageProofs>", "").Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal);
+        File.WriteAllText(fixture.ProjectPath, project);
+        var (old, output) = (Path.Combine(fixture.Directory, "proofs"), Path.Combine(fixture.Directory, "obj", "selvage", "proofs"));
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "mine.txt"), "of the user");
+        async Task Proven(string expected)
+        {
+            var build = await BuildAsync(fixture, "-c", "Release", "-p:SelvageReuseProofs=false");
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+            Assert.IsTrue(File.Exists(Path.Combine(expected, "lakefile.toml")), build.StandardOutput);
+        }
+
+        await Proven(output);
+        CollectionAssert.AreEqual(new[] { Path.Combine(old, "mine.txt") }, Directory.GetFileSystemEntries(old), "A directory without a lakefile belongs to the user.");
+        Directory.Delete(Path.Combine(fixture.Directory, "obj"), recursive: true);
+        await Proven(output);
+
+        Directory.Move(output, Path.Combine(fixture.Directory, "kept"));
+        Directory.Delete(old, recursive: true);
+        Directory.Move(Path.Combine(fixture.Directory, "kept"), old);
+        await Proven(old);
+        Assert.IsFalse(Directory.Exists(output));
+
+        var own = Path.Combine(fixture.Directory, "own");
+        File.WriteAllText(fixture.ProjectPath, project.Replace("<PropertyGroup>", $"<PropertyGroup><SelvageProofs>{own}</SelvageProofs>", StringComparison.Ordinal));
+        await Proven(own);
+    }
+
+    // issue 209
+    [TestMethod]
+    [DataRow("proofs")]
+    [DataRow("obj/selvage/proofs")]
+    public async Task WebProjectPublishesNothingOfTheLeanPackage(string place)
+    {
+        var fixture = CreateWithPackage(TwoRules(OtherRule) + "\npublic static class Start { public static void Main() { } }\n", "Microsoft.NET.Sdk.Web");
+        var package = Path.Combine(fixture.Directory, place);
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "lakefile.toml"), "name = \"x\"\n");
+        File.WriteAllText(Path.Combine(package, "lake-manifest.json"), "{}");
+        var target = E2E.NewDirectory("published");
+        var publish = await DotnetAsync("publish", fixture, "-c", "Release", "-o", target);
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        Assert.IsEmpty(Directory.GetFiles(target, "lake*", SearchOption.AllDirectories));
     }
 }

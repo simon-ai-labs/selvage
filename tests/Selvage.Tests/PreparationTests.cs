@@ -40,8 +40,11 @@ public sealed class PreparationTests
 
     private Dictionary<string, string> Files() => Directory.EnumerateFiles(Proofs, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllText);
 
-    private Task<int?> MissingAsync(string? sdk = null, string? lockPath = null)
-        => Preparation.MissingAsync(new VerifyOptions { LockPath = lockPath ?? Lock, Profile = "net11-release", ProofRoot = Proofs, OutDir = Path.Combine(_directory.Path, "out"), Library = Library, Format = "msbuild" }, sdk);
+    private int? Missing()
+        => Preparation.Missing(new VerifyOptions { LockPath = Lock, Profile = "net11-release", ProofRoot = Proofs, OutDir = Path.Combine(_directory.Path, "out"), Library = Library }, EvidenceJson.Read<ToolchainLock>(File.ReadAllText(Lock)));
+
+    private (int Exit, string Out, string Error) Build(string sdk, string lockPath)
+        => ProcessState.Run("build-verify", "debug", "--if-prepared", "--sdk", sdk, "--project", "p.csproj", "--format", "msbuild", "--lock", lockPath, "--proofs", Proofs, "--out", Path.Combine(_directory.Path, "out"));
 
     [TestMethod]
     [DataRow("nothing", null)]
@@ -53,7 +56,7 @@ public sealed class PreparationTests
     [DataRow("lakefile", 7)]
     [DataRow("lean", 6)]
     [DataRow("lean and changed", 6)]
-    public async Task TheFirstMissingPartIsNamedAndNothingIsChanged(string change, int? expected)
+    public void TheFirstMissingPartIsNamedAndNothingIsChanged(string change, int? expected)
     {
         var module = Path.Combine(Proofs, "Selvage", "A.lean");
         switch (change)
@@ -72,31 +75,41 @@ public sealed class PreparationTests
         }
 
         var before = Files();
-        Assert.AreEqual(expected, await MissingAsync());
+        Assert.AreEqual(expected, Missing());
         CollectionAssert.AreEquivalent(before, Files());
         Assert.AreEqual("", _state.Out);
     }
 
-    /// <summary>Said before anything is fetched, also if something is missing.</summary>
+    /// <summary>Said before the project is read and before anything is fetched, also if something is missing.</summary>
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public async Task RefusedSdkComesFirst(bool missing)
+    public void RefusedSdkComesFirst(bool missing)
     {
         if (missing)
         {
             Directory.Delete(Proofs, recursive: true);
         }
 
-        Assert.AreEqual(ExitCodes.TechnicalError, await MissingAsync("9.0.100"));
-        StringAssert.StartsWith(_state.Out, "Selvage: error SEL4009: This build runs with the .NET SDK 9.0.100;");
+        var (exit, output, _) = Build("9.0.100", Lock);
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.StartsWith(output, "Selvage: error SEL4009: This build runs with the .NET SDK 9.0.100;");
     }
 
     [TestMethod]
-    public async Task UnreadableLockIsAnError()
+    public void UnreadableLockIsAnError()
     {
-        Assert.AreEqual(ExitCodes.TechnicalError, await MissingAsync(lockPath: Path.Combine(_directory.Path, "none.json")));
-        StringAssert.StartsWith(_state.Out, "Selvage: error SEL4009: ");
+        var (exit, output, _) = Build("11.0.100", Path.Combine(_directory.Path, "none.json"));
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.StartsWith(output, "Selvage: error SEL4009: ");
+    }
+
+    // issue 265
+    [TestMethod]
+    public void TheBuildNamesTheRuleThatNeedsLean()
+    {
+        Assert.AreEqual("Selvage: Lean is needed to prove A.", Preparation.Reason(["A"]));
+        Assert.AreEqual("Selvage: Lean is needed to prove A and 2 more.", Preparation.Reason(["A", "B", "C"]));
     }
 
     /// <summary>The build is the only one that asks. Everybody else gets an error about an old library, and it stays as it is.</summary>

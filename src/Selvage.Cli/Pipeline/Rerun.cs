@@ -98,7 +98,7 @@ public static partial class Rerun
         }
 
         return before.ContractSha256 != now.ContractSha256 ? Contract
-            : before.ProofTreeSha256 != now.ProofTreeSha256 ? Library
+            : before.ProofTreeSha256 is { } tree && tree != now.ProofTreeSha256 ? Library // A kept proof names none.
             : before.Tool != now.Tool || (earlier.Hull is { } old && !Runtimes(old).SequenceEqual(Runtimes(hull))) ? Tools
             : earlier.Hull == hull ? Unlisted
             : earlier.Hull is { } moved && Normalised(moved) == Normalised(hull) ? Tokens : Program;

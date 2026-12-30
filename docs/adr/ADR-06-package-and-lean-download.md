@@ -125,3 +125,17 @@ package of the project holds the library of this version, by content (`ProofWork
 - A target of the project hooked to `SelvageSetup` or `SelvageInit` still runs in every build, on its side of the step. It now runs after the first start of the tool. A target that has to come before the
   verification belongs before `SelvageVerify`.
 - `6` and `7` are known to these targets alone. `selvage verify` never ends with them and never changes `proofs/`. `selvage setup --check` stays for scripts.
+
+## Addition of 30 December 2026: Lean only for a proof
+
+**Context.** The build made sure of Lean and its library before it looked at a rule. With committed digests ([issue 263](https://github.com/simon-ai-labs/selvage/issues/263)) a fresh checkout usually keeps every proof and used neither ([issue 265](https://github.com/simon-ai-labs/selvage/issues/265)).
+
+**Decision.** The tool reads the project, generates all proof files and only then asks for Lean, if one of them is not listed. The answers `6` and `7` of the last addition come at this point, with the name of the rule. The identity of the tools for a kept rule is the one in the lock and the
+version of Selvage; what is listed was already bound to both and to the library of the package. For a rule that is proven, Lean is asked for its version as before. The proof directory is compared and read only for a rule with a report of Lean, in `verify` and in `check`, and the evidence of a kept rule may name none.
+A contract that differs from the approved one needs Lean for the sentence about how they relate, so it is prepared there too. `accept` proves everything and provides Lean and a missing package itself; it never renews one.
+
+**Consequences.**
+- When something is missing, the project is read twice, because the tool starts again after the steps with a name.
+- Errors of the project are now reported before Lean is fetched, not only a project without a rule.
+- A search for branches that an earlier run left out ([issue 168](https://github.com/simon-ai-labs/selvage/issues/168)) is made up for also when every proof is kept, but only where Lean and the library are ready. Nothing is installed or reported for it.
+- A first call that only answers whether Lean is needed was rejected: every build would read the project twice.

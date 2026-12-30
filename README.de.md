@@ -118,8 +118,9 @@ dotnet new install selvage
 `dotnet add package selvage` geht nicht: NuGet lehnt ein Tool als Paketverweis ab (`NU1212`). Ein Projekt verweist auf
 `Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
 
-Lean ist fuer ein Paket zu gross: Der erste Build laedt die festgelegte Version einmal je Rechner
+Lean ist fuer ein Paket zu gross: Der erste Build, der eine Regel beweisen muss, laedt die festgelegte Version einmal je Rechner
 (rund 1 GB: Windows 992 MB, Linux 1.018 MB, Mac 973 MB; entpackt 3,8 GB unter Windows, 3,7 GB unter Linux und 3,5 GB auf einem Mac) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`.
+Sind alle Beweise in `selvage.proofs.json` festgehalten, braucht der Build kein Lean.
 Unterstuetzt sind Windows und Linux auf x64 und nach `1.1.1` Macs mit Apple-Prozessor; anderswo, auch auf einem Mac mit Intel-Prozessor, muss Lean mit elan installiert werden. Ohne Netz gibt
 `-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
 [nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses

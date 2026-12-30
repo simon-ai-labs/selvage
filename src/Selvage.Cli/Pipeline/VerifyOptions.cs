@@ -57,6 +57,9 @@ public sealed record VerifyOptions
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
 
+    /// <summary>The build provides Lean and the library itself. If a proof has to be run and one of them is missing, the run ends with an exit code of <see cref="Preparation"/> and nothing is changed.</summary>
+    public bool AsksForLean { get; init; }
+
     /// <summary>Refuse a proven rule whose contract nobody has approved (<see cref="ApprovedContracts"/>).</summary>
     public bool RequireApproval { get; init; }
 

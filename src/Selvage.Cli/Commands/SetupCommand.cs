@@ -16,12 +16,6 @@ public static class SetupCommand
         var sdk = a.Single(OptionNames.Sdk);
         a.RejectUnused();
 
-        static int Fail(string code, string message)
-        {
-            Console.Out.WriteLine($"Selvage: error {code}: {message.ReplaceLineEndings(" ")}");
-            return ExitCodes.TechnicalError;
-        }
-
         var (toolLock, refused) = await Preparation.LockAsync(lockPath, sdk).ConfigureAwait(false);
         if (toolLock is null)
         {
@@ -39,6 +33,19 @@ public static class SetupCommand
             return ExitCodes.Open;
         }
 
+        return await InstallAsync(toolLock, archive).ConfigureAwait(false);
+    }
+
+    private static int Fail(string code, string message)
+    {
+        Console.Out.WriteLine($"Selvage: error {code}: {message.ReplaceLineEndings(" ")}");
+        return ExitCodes.TechnicalError;
+    }
+
+    /// <summary>Installs the Lean of the lock.</summary>
+    /// <param name="archive">A file to take it from, or null for the address in the lock.</param>
+    internal static async Task<int> InstallAsync(ToolchainLock toolLock, string? archive)
+    {
         if (Toolchain.LeanDirectory(toolLock.LeanToolchain) is not { } target)
         {
             return Fail(Codes.ToolchainMismatch, $"The toolchain lock names no release of Lean: '{toolLock.LeanToolchain}'.");

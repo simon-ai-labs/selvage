@@ -1,12 +1,22 @@
 namespace Selvage.Cli.Pipeline;
 
-/// <summary>What all rules of a run share. Only the two dictionaries change while the rules run.</summary>
+/// <summary>Lean for the rules of one run.</summary>
 /// <param name="Version">What Lean answered about its version, or why it cannot be used.</param>
 /// <param name="Tool">Null if Lean or its library cannot be used; then no rule is proven.</param>
 /// <param name="ProofTree">The digest of the proof directory.</param>
+internal sealed record PreparedLean(LeanRunner Runner, ToolCall<string> Version, ToolIdentity? Tool, string ProofTree);
+
+/// <summary>What all rules of a run share. Only the two dictionaries change while the rules run.</summary>
+/// <param name="Identity">The tools as the lock and this version name them. A kept proof rests on them; what Lean itself answers is in <see cref="Lean"/>.</param>
 /// <param name="Times">Where the run notes what takes how long.</param>
-internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, LeanRunner Runner, ToolCall<string> Version, ToolIdentity? Tool, string ProofTree, Timings Times) : IDisposable
+internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, ToolIdentity Identity, Timings Times) : IDisposable
 {
+    /// <summary>Null as long as no rule needs Lean.</summary>
+    public PreparedLean? Lean { get; set; }
+
+    /// <summary>Only for a rule that is asked about, so after Lean was prepared.</summary>
+    public LeanRunner Runner => Lean!.Runner;
+
     private readonly ConcurrentDictionary<string, Lazy<AssemblyImage>> _images = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<AssemblyFacts>> _inspected = new(StringComparer.Ordinal);
 

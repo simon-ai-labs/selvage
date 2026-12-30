@@ -42,7 +42,7 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        var (inputs, errors) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: false, ct).ConfigureAwait(false);
+        var (inputs, errors, _) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: false, library: true, ct).ConfigureAwait(false);
         if (inputs is null)
         {
             BuildMessages.WriteLoadErrors(o, errors);
@@ -119,6 +119,11 @@ public static class VerifyPipeline
             {
                 JobFile.Delete(job);
             }
+        }
+
+        if (await Preparation.ProvideAsync(o).ConfigureAwait(false) is not 0 and var unprepared)
+        {
+            return unprepared;
         }
 
         var documents = new List<ResultDocument?>();
@@ -216,7 +221,13 @@ public static class VerifyPipeline
         }
 
         EvidenceStore.DeleteDecision(o);
-        var (inputs, errors) = await times.InAsync(PhaseName.Load, () => InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, ct)).ConfigureAwait(false);
+        var (inputs, errors, missing) = await times.InAsync(PhaseName.Load, () => InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, library: false, ct)).ConfigureAwait(false);
+        if (missing is { } gap)
+        {
+            o.Out.WriteLine("Selvage: Lean is needed to say how a changed contract relates to the approved one.");
+            return gap;
+        }
+
         if (inputs is not null && o.OnlyRules is not null)
         {
             var known = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
@@ -244,14 +255,38 @@ public static class VerifyPipeline
             await File.WriteAllTextAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
         }
 
-        using var run = await PrepareAsync(o, inputs, times, ct).ConfigureAwait(false);
+        if (o.ProofFile is not null)
+        {
+            inputs = InputLoader.WithIndex(o, inputs, o.ProofFile, o.Reuse && !o.SecondKernel);
+        }
+
+        using var run = new RunContext(o, inputs, Identity(inputs.Lock), times);
+        var keeps = inputs.Index is not null && o.Reuse && !o.SecondKernel;
+        var (observed, expected) = keeps ? await times.InAsync(PhaseName.Reuse, () => Decision.ObservedAsync(o, inputs, run.Identity, ct)).ConfigureAwait(false) : ([], null);
+        var toProve = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule).Where(r => (o.OnlyRules is null || o.OnlyRules.Contains(r.Id))
+            && (expected is null || (expected.TryGetValue(r.Id, out var proof) && !proof.Listed))).Select(r => r.Title).ToList();
+        if (toProve.Count > 0)
+        {
+            if (o.AsksForLean && Preparation.Missing(o, inputs.Lock) is { } lacking)
+            {
+                o.Out.WriteLine(Preparation.Reason(toProve));
+                return lacking;
+            }
+
+            if (await PrepareAsync(run, ct).ConfigureAwait(false) is { Count: > 0 } problems)
+            {
+                BuildMessages.WriteLoadErrors(o, problems);
+                return ExitCodes.TechnicalError;
+            }
+        }
+
         if (o.Projects.Count > 0)
         {
             // Only when the required set is derived from the project: there a removal cannot hide a required rule that a protected catalog demands.
             EvidenceStore.DeleteStale(directory, CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id));
         }
 
-        await ProveAsync(run, directory, ct).ConfigureAwait(false);
+        await ProveAsync(run, directory, keeps ? observed : null, ct).ConfigureAwait(false);
         var exit = await times.InAsync(PhaseName.Decide, () => Decision.DecideAsync(o, run.Inputs, ct, ownRun: true, run.Adapted.Values, times.Reasons)).ConfigureAwait(false);
         await times.WriteAsync(o, ct).ConfigureAwait(false);
         return exit;
@@ -265,7 +300,7 @@ public static class VerifyPipeline
     {
         using var alone = await EvidenceStore.EnterAsync(o, ct).ConfigureAwait(false);
         var times = new Timings();
-        var (inputs, errors) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, ct).ConfigureAwait(false);
+        var (inputs, errors, _) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, library: false, ct).ConfigureAwait(false);
         if (inputs is null)
         {
             BuildMessages.WriteLoadErrors(o, errors);
@@ -281,8 +316,14 @@ public static class VerifyPipeline
         o = o with { OnlyRules = [chosen[0].Id] };
         var directory = EvidenceStore.ProfileDirectory(o);
         EvidenceStore.DeleteStale(directory, CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id));
-        using var run = await PrepareAsync(o, inputs, times, ct).ConfigureAwait(false);
-        await ProveAsync(run, directory, ct).ConfigureAwait(false);
+        using var run = new RunContext(o, inputs, Identity(inputs.Lock), times);
+        if (await PrepareAsync(run, ct).ConfigureAwait(false) is { Count: > 0 } problems)
+        {
+            BuildMessages.WriteLoadErrors(o, problems);
+            return ExitCodes.TechnicalError;
+        }
+
+        await ProveAsync(run, directory, null, ct).ConfigureAwait(false);
         var (result, _, _) = await Decision.EvaluateAsync(o, run.Inputs, ct).ConfigureAwait(false);
         var answer = result.Results.Single(r => r.Rule == chosen[0].Id);
         BuildMessages.WriteLoadErrors(o, result.Problems);
@@ -295,22 +336,30 @@ public static class VerifyPipeline
         return result.Problems.Count > 0 ? ExitCodes.TechnicalError : ExitCodes.From([answer.Status]);
     }
 
-    /// <summary>Asks Lean for its version and builds the reviewed library once for all rules; without it no proof file can be checked.</summary>
-    private static async Task<RunContext> PrepareAsync(VerifyOptions o, Inputs inputs, Timings times, CancellationToken ct)
+    private static ToolIdentity Identity(ToolchainLock toolLock) => new() { LeanToolchain = toolLock.LeanToolchain, SelvageVersion = ToolVersion };
+
+    /// <summary>
+    /// Compares the library, asks Lean for its version and builds the library once for all rules; without it no proof file can be checked. Only for a run that proves something:
+    /// where every proof is kept, neither Lean nor the proof directory has to be there.
+    /// </summary>
+    /// <returns>Why no proof can rest on the library. That ends the run.</returns>
+    private static async Task<List<string>> PrepareAsync(RunContext run, CancellationToken ct)
     {
+        var (o, times) = (run.Options, run.Times);
+        var (before, problems) = InputLoader.ReadLibrary(o, needsProofs: true);
+        if (problems.Count > 0)
+        {
+            return problems;
+        }
+
         var workers = Toolchain.Workers();
         var runner = new LeanRunner(o.Lake, o.Timeout, gate: new LeanGate(workers, new JobSlots(Path.Combine(Toolchain.Home, "slots"), workers, o.Out)));
         var version = await times.InAsync(PhaseName.Toolchain, () =>
         {
-            Toolchain.UseLean(inputs.Lock.LeanToolchain);
+            Toolchain.UseLean(run.Inputs.Lock.LeanToolchain);
             return runner.ToolchainAsync(o.ProofRoot, ct);
         }).ConfigureAwait(false);
-        var tool = version.Value is null ? null : new ToolIdentity
-        {
-            LeanToolchain = version.Value,
-            SelvageVersion = ToolVersion,
-        };
-
+        var tool = version.Value is null ? null : new ToolIdentity { LeanToolchain = version.Value, SelvageVersion = ToolVersion };
         if (tool is not null)
         {
             var library = await times.InAsync(PhaseName.Library, () => runner.BuildLibraryAsync(o.ProofRoot, ct)).ConfigureAwait(false);
@@ -324,31 +373,25 @@ public static class VerifyPipeline
         // What was compared, compiled and named in the evidence is one library only if nothing changed in between.
         using var policy = times.Phase(PhaseName.Policy);
         var ((proofTree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
-        if (tool is not null && sources != inputs.LibrarySources)
+        if (tool is not null && sources != before)
         {
             version = new ToolCall<string>(ToolOutcome.Failed, null, unreadable ?? $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.", null);
             tool = null;
         }
 
-        if (o.ProofFile is not null && tool is not null)
-        {
-            inputs = InputLoader.WithIndex(o, inputs, o.ProofFile, o.Reuse && !o.SecondKernel);
-        }
-
-        return new RunContext(o, inputs, runner, version, tool, proofTree, times);
+        run.Lean = new PreparedLean(runner, version, tool, proofTree ?? "");
+        return [];
     }
 
     /// <summary>Every rule has a directory and processes of its own and shares only what is read. An exception ends the run, as it would one by one (ADR-15).</summary>
-    private static async Task ProveAsync(RunContext run, string directory, CancellationToken ct)
+    /// <param name="observed">The evidence of earlier runs that still holds, by rule. Null if this run keeps no proof.</param>
+    private static async Task ProveAsync(RunContext run, string directory, Dictionary<string, JobEvidence>? observed, CancellationToken ct)
     {
         var (o, inputs) = (run.Options, run.Inputs);
         // Read before the first rule deletes its own.
         var required = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id)).ToDictionary(r => r.Rule.Id, StringComparer.Ordinal);
         var known = await EvidenceStore.DurationsAsync(directory, required.Keys, ct).ConfigureAwait(false);
         var order = RunDecisions.Order([.. required.Keys], known);
-        var keeps = inputs.Index is not null && o.Reuse && !o.SecondKernel && run.Tool is not null;
-        var reusable = keeps && run.Tool is { } tool
-            ? await run.Times.InAsync(PhaseName.Reuse, () => Decision.ObservedAsync(o, inputs, tool, ct)).ConfigureAwait(false) : [];
         ConcurrentDictionary<string, (RuleJob Job, JobEvidence Evidence)> done = new(StringComparer.Ordinal);
         using (run.Times.Phase(PhaseName.Rules))
         await using (run.Proving.Report(run.Say))
@@ -358,10 +401,10 @@ public static class VerifyPipeline
                 var (rule, profile) = next;
                 var times = run.Times.Rule();
                 var jobDirectory = Path.Combine(directory, rule.Id);
-                var earlier = keeps ? await EarlierRun.ReadAsync(jobDirectory, token).ConfigureAwait(false) : null;
+                var earlier = observed is not null ? await EarlierRun.ReadAsync(jobDirectory, token).ConfigureAwait(false) : null;
                 JobFile.Delete(jobDirectory);
                 Directory.CreateDirectory(jobDirectory);
-                var job = new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id), times, earlier);
+                var job = new RuleJob(run, rule, profile, jobDirectory, observed?.GetValueOrDefault(rule.Id), times, earlier);
                 var evidence = await job.RunAsync(token).ConfigureAwait(false);
                 // A kept proof has the time of the run that proved it, not that of looking at it again.
                 evidence = evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.WorkMs };
@@ -371,7 +414,14 @@ public static class VerifyPipeline
             }).ConfigureAwait(false);
         }
 
-        if (o.Hints && done.Values.All(d => RunDecisions.IsClear(d.Evidence)))
+        // A search that an earlier run left out is made up for, but nothing is installed, renewed or reported for it.
+        var asks = o.Hints && done.Values.All(d => RunDecisions.IsClear(d.Evidence)) && done.Values.Any(d => d.Evidence.Searched == false);
+        if (asks && run.Lean is null && Preparation.Missing(o, inputs.Lock) is null)
+        {
+            await PrepareAsync(run, ct).ConfigureAwait(false);
+        }
+
+        if (asks && run.Lean?.Tool is not null)
         {
             await SearchAsync(run, directory, [.. order.Where(id => done[id].Evidence.Searched == false).Select(id => (required[id].Rule, done[id].Job, done[id].Evidence))], done.Count, ct).ConfigureAwait(false);
         }
@@ -381,7 +431,7 @@ public static class VerifyPipeline
         {
             foreach (var (rule, profile) in order.Select(id => required[id]))
             {
-                if (!keeps)
+                if (observed is null)
                 {
                     run.Announce(rule);
                 }

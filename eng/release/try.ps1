@@ -81,7 +81,7 @@ Copy-Item FromTemplate/Amounts.cs FromPackage/Amounts.cs
 # The tool beside the packages, as a local tool of the work directory. --lock is left out: its own lock applies.
 Invoke-Dotnet new tool-manifest
 Invoke-Dotnet tool install selvage --version $version
-$toolArguments = '--project', (Get-Native 'FromPackage/FromPackage.csproj'), '--proofs', (Get-Native 'FromPackage/proofs'), '--required', (Get-Native 'FromPackage/selvage.required.json')
+$toolArguments = '--project', (Get-Native 'FromPackage/FromPackage.csproj'), '--proofs', (Get-Native 'FromPackage/obj/selvage/proofs'), '--required', (Get-Native 'FromPackage/selvage.required.json')
 
 $tests = @'
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -135,7 +135,7 @@ foreach ($project in 'FromPackage', 'FromTemplate') {
       if ($text -match 'earlier version' -or $text -notmatch '(?m)^Skill revision: \d+') { throw "The build did not replace the older $skill." }
       if (@(Get-ChildItem (Split-Path $skill) -Force).Count -ne 1) { throw "The build left more than the skill beside $skill." }
     }
-    Invoke-Dotnet selvage doctor --proofs (Get-Native 'FromPackage/proofs')
+    Invoke-Dotnet selvage doctor --proofs (Get-Native 'FromPackage/obj/selvage/proofs')
     Invoke-Dotnet selvage approve @toolArguments --out (Get-Native 'tool/approve')
     Invoke-Dotnet selvage accept @toolArguments --out (Get-Native 'tool/accept')
     Invoke-Dotnet test Checks

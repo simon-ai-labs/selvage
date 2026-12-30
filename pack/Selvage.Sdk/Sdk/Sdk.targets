@@ -6,7 +6,9 @@
     <TargetFramework Condition="'$(_SelvageDefaultFramework)' != '' and '$(TargetFrameworks)' != ''"></TargetFramework>
     <!-- The project took back the list of Directory.Build.props and names nothing in its place. -->
     <TargetFramework Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' == ''">net11.0</TargetFramework>
-    <SelvageProofs Condition="'$(SelvageProofs)' == ''">$(MSBuildProjectDirectory)/proofs</SelvageProofs>
+    <!-- The Lean package is build output. One that an earlier version made next to the sources stays in use. -->
+    <SelvageProofs Condition="'$(SelvageProofs)' == '' and Exists('$(MSBuildProjectDirectory)/proofs/lakefile.toml')">$(MSBuildProjectDirectory)/proofs</SelvageProofs>
+    <SelvageProofs Condition="'$(SelvageProofs)' == ''">$(MSBuildProjectDirectory)/obj/selvage/proofs</SelvageProofs>
     <!-- Intermediate Lean output is not part of the project files. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);proofs/.lake/**;proofs/SelvageGenerated/**</DefaultItemExcludes>
   </PropertyGroup>

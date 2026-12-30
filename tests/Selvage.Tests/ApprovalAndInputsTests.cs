@@ -423,8 +423,6 @@ public sealed class ApprovalAndInputsTests
     [DataRow("public static class A { public static void Verify() { } public static void Same() => Verify(); }", "", true)]
     [DataRow("public static class A { [Selvage.Verify] public static int Same(int a) { Selvage.Spec.Ensures((int r) => r == a); return a; } }", "", false)]
     [DataRow("public static class A { }", "public static class G { [Selvage.Verify] public static int Same(int a) { Selvage.Spec.Ensures((int r) => r == a); return a; } }", false)]
-    [DataRow("public static class A { [Selvage.Verify] public static int Same(int a) { return a; } }", "", false)]
-    [DataRow("public static class A { public static int Same(int a) => a; public static object R = Selvage.Contracts.Verify.For<int, int>(Same).Rule(\"I01\").Ensures((a, r) => r == a); }", "", false)]
     public void ProjectWithoutARuleIsNamedBeforeLeanIsNeeded(string source, string generated, bool stops)
     {
         using var build = new Handover();
@@ -441,8 +439,30 @@ public sealed class ApprovalAndInputsTests
             "--out", Path.Combine(build.Root, "out"), "--format", "msbuild");
 
         Assert.AreEqual(stops ? ExitCodes.TechnicalError : Preparation.LibraryMissing, exit, output + error);
-        Assert.AreEqual(stops ? "Selvage: error SEL4019: No method in the given projects carries a [Verify] attribute, so there is nothing to prove. Write a rule at a method, or take Selvage out of a project that has none.\n" : "", output);
-        Assert.IsFalse(Directory.Exists(Path.Combine(build.Root, "proofs")) || Directory.Exists(Path.Combine(build.Root, "out")), "It only looks.");
+        Assert.AreEqual(stops ? "Selvage: error SEL4019: No method in the given projects carries a [Verify] attribute, so there is nothing to prove. Write a rule at a method, or take Selvage out of a project that has none.\n" : "Selvage: Lean is needed to prove Same.\n", output);
+        Assert.IsFalse(Directory.Exists(Path.Combine(build.Root, "proofs")), "It only looks.");
+    }
+
+    // issue 265
+    [TestMethod]
+    [DataRow("public static class A { [Selvage.Verify] public static int Same(int a) { return a; } }", "SEL1005")]
+    [DataRow("public static class A { public static int Same(int a) => a; public static object R = Selvage.Contracts.Verify.For<int, int>(Same).Rule(\"I01\").Ensures((a, r) => r == a); }", "SEL1017")]
+    public void RuleThatCannotBeReadIsReportedBeforeLeanIsNeeded(string source, string code)
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.WriteAllText(build.Source, source);
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        var (inputs, problem) = build.Read([.. Handover.References, .. build.Lines()]);
+        Assert.IsNotNull(inputs, problem);
+
+        using var state = new ProcessState();
+        Environment.SetEnvironmentVariable("SELVAGE_LAKE", Path.Combine(build.Root, "own-lake"));
+        var (exit, output, _) = ProcessState.Run("build-verify", "debug", "--if-prepared", "--project", project, "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--compilation", Path.Combine(build.Root, "compilation.txt"), "--proofs", Path.Combine(build.Root, "proofs"),
+            "--out", Path.Combine(build.Root, "out"), "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
+        StringAssert.Contains(output, $"error {code}: ");
+        Assert.DoesNotContain("Lean is needed", output);
     }
 
     /// <summary>The key is looked for as the compiler does it. Without it the internal members a clause can name are not known, and "no key" would be another answer.</summary>

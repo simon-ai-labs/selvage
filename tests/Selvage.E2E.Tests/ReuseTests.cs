@@ -288,7 +288,7 @@ public sealed class ReuseTests
     [TestMethod]
     [DataRow("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", "Clamp", Rerun.Program, DisplayName = "body")]
     [DataRow("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", "Called", Rerun.Program, DisplayName = "body of a called method")]
-    [DataRow("public int Open;", "public long Open;", "Field", Rerun.Program, DisplayName = "type of a field")]
+    [DataRow("public int Open;", "public long Open;", "Field", Rerun.Contract, DisplayName = "type of a field")]
     [DataRow("public override long Of() => 4L;", "public override long Of() => 5L;", "Virtual", Rerun.Program, DisplayName = "override")]
     [DataRow("Large = 2", "Large = 3", "Member", Rerun.Contract, DisplayName = "value of an enum member")]
     [DataRow("r >= 0L && r <= 100L", "r >= 0L && r <= 101L", "Clamp", Rerun.Contract, DisplayName = "contract")]

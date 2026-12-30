@@ -25,7 +25,7 @@ dotnet add package Selvage.Build
 - `Selvage.Templates`: the same template on its own. Install only one of the two.
 
 The .NET SDK 11.0.1xx must be installed and selected. With a later feature band, such as 11.0.2xx, the build stops with `SEL4009`;
-a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. The first build on a machine fetches the pinned version of Lean
+a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. The first build on a machine that has to prove a rule fetches the pinned version of Lean
 (about 1 GB, unpacked 3.8 GB on Windows, 3.7 GB on Linux and 3.5 GB on a Mac) and checks its SHA-256. It does so on Windows and Linux with x64 and on
 Macs with an Apple processor; elsewhere install Lean with elan.
 
