@@ -60,17 +60,36 @@ SDK 11.0.1xx, and one proven example method.
 
 ## 3. Write the rule into the method
 
+A discount in whole cents, with tiers and a cap. The rule does not repeat the tiers; it says what must hold whatever they are:
+
 ```csharp
 using Selvage;
 
-[Verify]
-public static long ApplyDiscount(long amount, long discount)
-{
-    Spec.Requires(0L <= discount && discount <= amount);
-    Spec.Ensures((long result) => result == checked(amount - discount));
+private const long MaxCents = 10_000L;
 
-    return checked(amount - discount);
+[Verify]
+public static long DiscountCents(long totalCents, bool isMember)
+{
+    Spec.Requires(totalCents >= 0L && totalCents <= 1_000_000L);
+    Spec.Ensures((long result) => result >= 0L && result <= totalCents);
+    Spec.Ensures((long result) => result <= 10_000L);
+
+    if (totalCents < 10_000L)
+        return 0L;
+    if (totalCents < 50_000L)
+        return totalCents / 20L;
+    if (isMember)
+        return Capped(totalCents / 100L * 15L);
+    return Capped(totalCents / 10L);
 }
+
+private static long Capped(long discount) => discount > MaxCents ? MaxCents : discount;
+```
+
+If `Capped` is forgotten in the branch for members, the build stops with an input that shows it ([samples/Discounts](../samples/Discounts), path shortened):
+
+```text
+Discounts.cs(25,13): error SEL2001: Method DiscountCents is refuted. Input (totalCents = 999999, isMember = true): the optimised form returns 149985. Violated: (long result) => result <= 10_000L in Discounts.cs(16,22).
 ```
 
 No registration, no additional project, no Lean file. The analyzer reports typos and

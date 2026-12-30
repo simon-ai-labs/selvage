@@ -15,6 +15,43 @@ Selvage supports:
 - A Roslyn analyzer that reports invalid contracts in the editor, at the position in the expression
 - A release decision over the evidence: `selvage approve`, `selvage accept`, `selvage check`
 
+A discount on an order, in whole cents: nothing below 100.00, then 5 %; from 500.00 on 10 %, for members 15 %, and never more than 100.00. The rule does not repeat the tiers. It says what must hold whatever they are: the discount is never negative, never more than the order and never more than the cap.
+
+```csharp
+private const long MaxCents = 10_000L;
+
+[Verify]
+public static long DiscountCents(long totalCents, bool isMember)
+{
+    Spec.Requires(totalCents >= 0L && totalCents <= 1_000_000L);
+    Spec.Ensures((long result) => result >= 0L && result <= totalCents);
+    Spec.Ensures((long result) => result <= 10_000L);
+
+    if (totalCents < 10_000L)
+        return 0L;
+    if (totalCents < 50_000L)
+        return totalCents / 20L;
+    if (isMember)
+        return Capped(totalCents / 100L * 15L);
+    return Capped(totalCents / 10L);
+}
+
+private static long Capped(long discount) => discount > MaxCents ? MaxCents : discount;
+```
+
+```text
+$ dotnet build
+  Discounts net11.0 succeeded → bin/Debug/net11.0/Discounts.dll (Selvage: all rules proven for the optimised form)
+
+# after a defect in the code (Capped forgotten in the branch for members):
+Discounts.cs(25,13): error SEL2001: Method DiscountCents is refuted. Input (totalCents = 999999, isMember = true):
+  the optimised form returns 149985. Violated: (long result) => result <= 10_000L in Discounts.cs(16,22).
+```
+
+Both outputs are from builds of [samples/Discounts](samples/Discounts), the second with its broken variant; paths are shortened and the time of the build is left out.
+
+A rule can also fix the result completely:
+
 ```csharp
 [Verify]
 public static long Outstanding(long total, long paid)
@@ -25,15 +62,6 @@ public static long Outstanding(long total, long paid)
 
     return total > paid ? checked(total - paid) : 0L;
 }
-```
-
-```text
-$ dotnet build
-  Invoice net11.0 succeeded → bin/Debug/net11.0/Invoice.dll (Selvage: all rules proven for the optimised form)
-
-# after a defect in the code (the clamp to zero removed):
-Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
-  the optimised form returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
 ```
 
 A rule can also be about objects. `Spec.Old` is the value before the call:
@@ -199,9 +227,9 @@ Outside the automation, where the build reports `SEL3001`: loops and recursion o
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. Where a proof about numbers stays open, the SAT solver that comes with Lean is asked as well: an input it names is run on the DLL, and only what the DLL confirms is reported. That it names none is never used. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`. The search runs the DLL. One built for arm64 is searched on x64 and the other way round, with a note in the result; one for 32 bits (`win-x86`, `linux-arm`) cannot be searched and is `SEL4010` as well. Set `PlatformTarget` to `AnyCPU` for it.
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (57 methods with local variables, `switch`, objects and their classes, joined strings, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+Examples, all proven without a Lean file in the project: [samples/Discounts](samples/Discounts) (the example above), [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (57 methods with local variables, `switch`, objects and their classes, joined strings, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
-Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums, Payments, Programs and Reconciliation that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
+Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Discounts, Objects, Enums, Payments, Programs and Reconciliation that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
 ## Diagnostics
 
@@ -367,7 +395,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `pack/Selvage.Templates` | Project template: `dotnet new selvage -n MyProject` |
 | `eng/release`, `eng/docker` | Building and trying the packages; build containers |
 | `proofs/` | Lean library `Selvage` (contract semantics, CIL model, tactics); no proofs of individual methods |
-| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (their broken variants), Invoice, Filing |
+| `samples/` | Sample projects: Discounts, Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit and end-to-end tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).
