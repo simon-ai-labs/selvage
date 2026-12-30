@@ -1,0 +1,226 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Selvage.Tests;
+
+/// <summary>What is said about the methods of a project before they have a rule (issue 409).</summary>
+[TestClass]
+public sealed class ProjectForecastTests
+{
+    internal static CSharpCompilation Project(string source, string path = "/work/Shop/Code.cs", OptimizationLevel optimization = OptimizationLevel.Release)
+        => CSharpCompilation.Create("Shop", [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), path, System.Text.Encoding.UTF8)],
+            [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(typeof(Spec).Assembly.Location),
+                MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "netstandard.dll"))],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization, allowUnsafe: true));
+
+    internal static IReadOnlyList<MethodForecast> Forecast(string source)
+    {
+        var compilation = Project(source);
+        Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), string.Join("\n", compilation.GetDiagnostics()));
+        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop");
+        Assert.IsNull(problem);
+        return methods;
+    }
+
+    private static MethodForecast One(string members, string name = "M", string types = "")
+        => Forecast($"using System; using Selvage;\n{types}\npublic static class T\n{{\n{members}\n}}\n").Single(m => m.Method.Contains("." + name + "(", StringComparison.Ordinal) || m.Method.EndsWith("." + name, StringComparison.Ordinal));
+
+    /// <summary>For each verdict a method that gets it, and its neighbour that gets another one.</summary>
+    [TestMethod]
+    [DataRow("public static int M(int a) => a < 0 ? 0 : a;", CandidateVerdict.Readable, "public static int M(int a) => typeof(T).Name.Length + a;", CandidateVerdict.Outside, DisplayName = "readable")]
+    [DataRow("private static int M(int a) => a < 0 ? 0 : a;", CandidateVerdict.SmallChange, "internal static int M(int a) => a < 0 ? 0 : a;", CandidateVerdict.Readable, DisplayName = "private")]
+    [DataRow("private static int M(int a) => a < 0 ? 0 : a;", CandidateVerdict.SmallChange, "private static int M(int a) => typeof(T).Name.Length + a;", CandidateVerdict.Outside, DisplayName = "private with a body outside")]
+    [DataRow("public static int M(int a, int b, int c, int d, int e, int f) => a + f;", CandidateVerdict.SmallChange, "public static int M(int a, int b, int c, int d, int e) => a + e;", CandidateVerdict.Readable, DisplayName = "six parameters")]
+    [DataRow("[Verify] public static int M(int a) { Spec.Ensures((int r) => r >= 0); return a < 0 ? 0 : a; }", CandidateVerdict.HasRule, "public static int M(int a) { return a < 0 ? 0 : a; }", CandidateVerdict.Readable, DisplayName = "has a rule")]
+    [DataRow("public static int M(int a) => Math.Abs(a);", CandidateVerdict.Outside, "public static int M(int a) => Math.Max(a, 0);", CandidateVerdict.Readable, DisplayName = "calls outside")]
+    [DataRow("public static decimal M(int a) => a;", CandidateVerdict.Outside, "public static long M(int a) => a;", CandidateVerdict.Readable, DisplayName = "type outside")]
+    [DataRow("private static int f; public static int M => f;", CandidateVerdict.NotUseful, "public static int M(int a) => a + 1;", CandidateVerdict.Readable, DisplayName = "hands on a field")]
+    [DataRow("public static int M { get; set; }", CandidateVerdict.NotUseful, "public static int M(int a) => a + 1;", CandidateVerdict.Readable, DisplayName = "written by the compiler")]
+    public void EachVerdictHasANeighbourWithAnotherOne(string members, CandidateVerdict verdict, string neighbour, CandidateVerdict other)
+    {
+        var all = Forecast($"using System; using Selvage;\npublic static class T\n{{\n{members}\n}}\n");
+        Assert.IsTrue(all.Count > 0 && all.All(m => m.Verdict == verdict), string.Join("\n", all));
+        Assert.AreEqual(other, One(neighbour).Verdict);
+    }
+
+    [TestMethod]
+    public void MembersOfARecordAreWrittenByTheCompiler()
+    {
+        var methods = Forecast("public sealed record Pair(int A, int B) { public int Sum() => A + B; }");
+        Assert.AreEqual(CandidateVerdict.Readable, methods.Single(m => m.Method == "Pair.Sum()").Verdict);
+        Assert.IsTrue(methods.Where(m => m.Method != "Pair.Sum()").All(m => m.Verdict == CandidateVerdict.NotUseful));
+    }
+
+    [TestMethod]
+    public void TheReasonNamesItsLineAlsoInACalledMethod()
+    {
+        var methods = Forecast("""
+            public static class T
+            {
+                public static int M(int a)
+                {
+                    if (a < 0)
+                    {
+                        return 0;
+                    }
+
+                    return Inner(a);
+                }
+
+                public static int Inner(int a)
+                {
+                    var b = a + 1;
+                    return typeof(T).Name.Length + b;
+                }
+            }
+            """);
+        var inner = methods.Single(m => m.Method == "T.Inner(int)");
+        Assert.AreEqual(new ForecastPlace("Code.cs", 13, 23), inner.Place);
+        Assert.AreEqual(new ForecastPlace("Code.cs", 16, 9), inner.ReasonPlace);
+        StringAssert.StartsWith(inner.Reason, "uses typeof");
+
+        var outer = methods.Single(m => m.Method == "T.M(int)");
+        Assert.AreEqual(CandidateVerdict.Outside, outer.Verdict);
+        Assert.AreEqual(inner.ReasonPlace, outer.ReasonPlace);
+        StringAssert.StartsWith(outer.Reason, "calls T.Inner, which uses typeof");
+    }
+
+    [TestMethod]
+    public void AReasonOfTheSignatureStandsAtTheNameOfTheMethod()
+    {
+        var method = One("public static decimal M(int a) => a;");
+        StringAssert.Contains(method.Reason, "return type decimal is outside the profile");
+        Assert.AreEqual(method.Place, method.ReasonPlace);
+    }
+
+    [TestMethod]
+    [DataRow("private static int M(int a) => a + 1;", "internal")]
+    [DataRow("public static int M(int a, int b, int c, int d, int e, int f) => a + f;", "at most five parameters")]
+    public void ASmallChangeIsNamed(string member, string change)
+    {
+        var method = One(member);
+        Assert.AreEqual(CandidateVerdict.SmallChange, method.Verdict);
+        StringAssert.Contains(method.Change, change);
+        Assert.IsNotNull(method.Reason);
+    }
+
+    /// <summary>Every construct here is outside; a reader of the reason knows C# and neither IL nor the tables of a DLL.</summary>
+    [TestMethod]
+    [DataRow("public static int M(int a) => typeof(T).Name.Length + a;", "typeof")]
+    [DataRow("public static unsafe int M(int a) { int* p = stackalloc int[4]; return p[0] + a; }", "a pointer or stackalloc")]
+    [DataRow("public static object M(int a, object o) => a > 0 ? a : (object)a;", "object")]
+    [DataRow("public static int M(double a) => (int)a;", "")]
+    [DataRow("public static int M(int[] a) { a[0]++; return a[0]; }", "entry of an array")]
+    [DataRow("public static int M(int a) { try { return a; } catch (Exception) { throw; } }", "")]
+    [DataRow("public static int M(int a) { Console.WriteLine(a); return a; }", "System.Console.WriteLine")]
+    [DataRow("public static int M(int a) => DateTime.Now.Day + a;", "the address of a variable")]
+    [DataRow("public static string M(int a) => $\"{a}\";", "")]
+    [DataRow("public static int M(int a) { var x = new int[a]; return x.Length; }", "array whose length")]
+    [DataRow("public static int M(int a) { Func<int> f = () => a; Own o = b => b; return f() + o(a); } public delegate int Own(int b);", "")]
+    [DataRow("public static int M(int a) { return Inner(a); static int Inner(int b) => typeof(T).Name.Length + b; }", "calls T.Inner, which uses typeof")]
+    [DataRow("public static int M(int a) { Func<int, int> f = b => typeof(T).Name.Length + b; return f(a); }", "a lambda in M, which uses typeof")]
+    [DataRow("private static int M(decimal a) => 1;", "parameter type decimal")]
+    [DataRow("static readonly int[] Table = [1, 2, 3]; public static int M(int a) => Table[0] + a;", "static field")]
+    [DataRow("static readonly string Kind = typeof(T).Name; public static int M(int a) => Kind.Length + a;", "static field")]
+    [DataRow("static int s; public static int M(int a) { s = a; return s; }", "static field")]
+    public void AReasonSpeaksOfCSharp(string member, string part)
+    {
+        var method = Forecast($"using System;\npublic static class T\n{{\n{member}\n}}\n").First(m => m.Method.StartsWith("T.M(", StringComparison.Ordinal));
+        if (method.Verdict == CandidateVerdict.Readable)
+        {
+            Assert.AreEqual("", part, "This one is inside after all.");
+            return;
+        }
+
+        StringAssert.Contains(method.Reason, part);
+        AssertReadable(method);
+    }
+
+    internal static void AssertReadable(MethodForecast method)
+    {
+        Assert.IsNotNull(method.Reason, method.Method);
+        Assert.IsGreaterThan(0, method.ReasonPlace!.Line, method.Method);
+        foreach (var word in new[] { "0x", "opcode", "token", "offset", "IL ", "::", "newarr", "g__", "b__", "`", "ldtoken", "stack ", "proven" })
+        {
+            Assert.IsFalse(method.Reason.Contains(word, StringComparison.OrdinalIgnoreCase), $"{method.Method}: {method.Reason}");
+        }
+    }
+
+    [TestMethod]
+    public void SignalsAreCountedAndTheClausesOfARuleAreNot()
+    {
+        const string body = """
+            {
+                #
+                if (a > 10 && b != 0)
+                {
+                    throw new InvalidOperationException();
+                }
+
+                count = checked(a + b);
+                count++;
+                return a switch { 1 => b, 2 => b * 2, _ => a };
+            }
+            """;
+        const string caller = " public int First(int a) => M(a, 1) + M(a, 2); public int Second(int a) => M(a, 1);";
+        MethodForecast In(string attribute, string clause) => Forecast("using System; using Selvage; public sealed class C { private int count; " + attribute + " public int M(int a, int b) " + body.Replace("#", clause) + caller + " }")
+            .Single(m => m.Method == "C.M(int, int)");
+
+        var expected = new MethodSignals { Branches = 4, ComparisonsWithConstants = 4, CheckedArithmetic = 1, UncheckedArithmetic = 2, Throws = 1, FieldsWritten = 1, Callers = 2 };
+        Assert.AreEqual(expected, In("", "").Signals);
+        Assert.AreEqual(expected, In("[Verify]", "Spec.Requires(a > 0 && b > 0); Spec.Ensures((int r) => r > 0);").Signals);
+    }
+
+    [TestMethod]
+    public void TwoRunsGiveTheSameListInTheDocumentedOrder()
+    {
+        const string source = """
+            public static class T
+            {
+                public static decimal Out(int a) => a;
+                private static int Hidden(int a) => a + 1;
+                public static int Plain(int a) => a + 1;
+                public static int Zero(int a) => a < 0 ? 0 : a;
+                public static int Zeros(int a, int b) => a < 0 ? 0 : b < 0 ? 0 : a;
+            }
+            """;
+        Assert.AreEqual(EvidenceJson.Write(Forecast(source)), EvidenceJson.Write(Forecast(source)));
+        CollectionAssert.AreEqual(new[] { "T.Zeros(int, int)", "T.Zero(int)", "T.Plain(int)", "T.Hidden(int)", "T.Out(int)" }, Forecast(source).Select(m => m.Method).ToList());
+    }
+
+    [TestMethod]
+    public void TheOptimisedCodeIsReadWhateverTheProjectSays()
+    {
+        const string source = "public static class T { public static int M(int a) { var b = a; if (b < 0) { b = 0; } return b; } }";
+        var (methods, _) = ProjectForecast.Of(Project(source, optimization: OptimizationLevel.Debug), null, "/work/Shop");
+        Assert.AreEqual(CandidateVerdict.Readable, methods.Single().Verdict);
+    }
+
+    [TestMethod]
+    public void AProjectThatDoesNotCompileIsAProblemAndNoEmptyList()
+    {
+        var (methods, problem) = ProjectForecast.Of(Project("public static class T { public static int M(int a) => nothing; }"), null, "/work/Shop");
+        Assert.IsEmpty(methods);
+        StringAssert.Contains(problem, "CS0103");
+    }
+
+    [TestMethod]
+    public void ACancelledTokenEndsIt()
+        => Assert.ThrowsExactly<OperationCanceledException>(() => ProjectForecast.Of(Project("public static class T { public static int M(int a) => a; }"), null, "/work/Shop", new CancellationToken(true)));
+
+    /// <summary>What a session answers about a method is what an assembly opened for it alone answers.</summary>
+    [TestMethod]
+    public void AnAssemblyOpenedOnceAnswersAsOneOpenedForEachMethod()
+    {
+        var path = typeof(ExitCodes).Assembly.Location;
+        var image = File.ReadAllBytes(path);
+        using var source = new ProgramSource(image, Path.GetDirectoryName(path));
+        var tokens = AssemblyInspector.Methods(new MemoryStream(image)).Where(m => m.HasBody).Select(m => Convert.ToInt32(m.Token[2..], 16)).ToList();
+        Assert.IsGreaterThan(100, tokens.Count);
+        foreach (var token in tokens)
+        {
+            var (alone, shared) = (ProgramExtractor.Extract(image, token, [], beside: Path.GetDirectoryName(path)), ProgramExtractor.Extract(source, token, []));
+            Assert.AreEqual((alone.Unsupported, alone.Uncovered, alone.Place, alone.Image is null), (shared.Unsupported, shared.Uncovered, shared.Place, shared.Image is null));
+        }
+    }
+}

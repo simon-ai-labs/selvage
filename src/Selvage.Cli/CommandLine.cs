@@ -44,6 +44,7 @@ public static class CommandLine
         CommandNames.Check => await VerifyPipeline.DecideAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Accept => await VerifyPipeline.AcceptAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Approve => await VerifyPipeline.ApproveAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
+        CommandNames.Candidates => await CandidatesCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Catalog => await CatalogCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Setup => await SetupCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Init => await InitCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),

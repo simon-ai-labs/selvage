@@ -300,7 +300,8 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        private static bool IsVerified(IMethodSymbol method)
+        /// <summary>Whether the method carries the <c>[Verify]</c> of Selvage.</summary>
+        public static bool IsVerified(IMethodSymbol method)
             => method.GetAttributes().Any(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "VerifyAttribute"
                 && t.ContainingNamespace?.ToDisplayString() == "Selvage" && t.ContainingAssembly?.Name == Contracts);
 

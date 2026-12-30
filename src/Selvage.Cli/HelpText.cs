@@ -37,6 +37,9 @@ public static class HelpText
                               without it there is no source code to generate a proof from, and no contract rule is checked.
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
+          selvage candidates --project <project.csproj> [--path <file or directory>] [--type <Namespace.Type>] [--verdict <name>] [--limit <n>] [--cursor <text>]
+                              [--configuration <name>] [--framework <tfm>] [--format text|json]
+                              Lists the methods that Selvage can read, and for the others what prevents it. It builds the project but proves nothing.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
 
         --lock names the toolchain lock; without it the one that came with this tool applies.

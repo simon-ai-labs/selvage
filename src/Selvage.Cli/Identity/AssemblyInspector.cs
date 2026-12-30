@@ -40,9 +40,13 @@ public static class AssemblyInspector
 {
     /// <param name="path">The DLL.</param>
     /// <param name="beside">The directory of the DLLs that it refers to; null if they are next to it.</param>
-    public static AssemblyFacts Inspect(string path, string? beside = null)
+    public static AssemblyFacts Inspect(string path, string? beside = null) => Inspect(File.ReadAllBytes(path), path, beside);
+
+    /// <param name="bytes">The DLL. It need not be a file.</param>
+    /// <param name="path">What it is called.</param>
+    /// <param name="beside">The directory of the DLLs that it refers to; null if they are where <paramref name="path"/> is.</param>
+    public static AssemblyFacts Inspect(byte[] bytes, string path, string? beside)
     {
-        var bytes = File.ReadAllBytes(path);
         var sha = Hashing.Sha256Hex(bytes);
         using var pe = new PEReader(new MemoryStream(bytes, writable: false));
         if (!pe.HasMetadata)

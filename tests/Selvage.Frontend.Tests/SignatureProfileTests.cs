@@ -51,6 +51,32 @@ public sealed class SignatureProfileTests
         Assert.IsFalse(Bind(source).Any(d => d.Id == "SEL1009"));
     }
 
+    /// <summary>Only the outer form can be changed; a type that is outside stays outside (issue 409).</summary>
+    [TestMethod]
+    [DataRow("public class C { @public static bool operator !(C c) { #return true; } }", "ordinary method")]
+    [DataRow("public struct C { @public int M(int a) { #return a; } }", "static method")]
+    [DataRow("public class C { @public static int M(int a, int b, int c, int d, int e, int f) { #return a; } }", "at most five parameters")]
+    [DataRow("public class C { @private static int M(int a) { #return a; } }", "at least internal")]
+    [DataRow("public class C { @private static int M(decimal a) { #return 1; } }", null)]
+    [DataRow("public class C { @public static int M(decimal a, int b, int c, int d, int e, int f) { #return b; } }", null)]
+    [DataRow("public class C { @public static int M<T>(int a) { #return a; } }", null)]
+    [DataRow("public ref struct C { @public int M(int a) { #return a; } }", null)]
+    [DataRow("public class C { @public static int M() { #return 1; } }", null)]
+    [DataRow("public class C { @internal static int M(int a) { #return a; } }", null)]
+    public void AChangeIsNamedOnlyWhereItIsEnough(string source, string? part)
+    {
+        var (compilation, method) = Marked(source);
+        var change = SignatureProfile.Change(compilation, method);
+        if (part is null)
+        {
+            Assert.IsNull(change);
+        }
+        else
+        {
+            StringAssert.Contains(change, part);
+        }
+    }
+
     private static IEnumerable<Diagnostic> Bind(string source)
     {
         var (_, method) = Marked(source);
