@@ -8,7 +8,8 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 /// <param name="kept">Evidence of an earlier run whose observations may still hold.</param>
 /// <param name="times">Where the job notes what takes how long.</param>
-internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, string directory, JobEvidence? kept, RuleTimings times)
+/// <param name="earlier">What an earlier run left, if proofs are kept where they can be. The rule is named only when it is known why its proof is run.</param>
+internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, string directory, JobEvidence? kept, RuleTimings times, EarlierRun? earlier = null)
 {
     private readonly VerifyOptions _o = run.Options;
     private readonly Inputs _inputs = run.Inputs;
@@ -37,9 +38,26 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
     private JobEvidence Fail(ResultStatus status, string code, string message) => _evidence with { Failure = new PipelineFailure(status, code, message) };
 
+    /// <summary>Why the proof was run (<see cref="Rerun"/>). Null if it was kept, or if nothing is kept in this run.</summary>
+    public string? Why { get; private set; }
+
     public async Task<JobEvidence> RunAsync(CancellationToken ct)
-        => await times.InAsync(PhaseName.Extract, async () => Read() ?? await PlanAsync(ct).ConfigureAwait(false)).ConfigureAwait(false)
-            ?? await ObserveAsync(ct).ConfigureAwait(false)
+    {
+        var failed = await times.InAsync(PhaseName.Extract, async () => Read() ?? await PlanAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
+        if (earlier is not null)
+        {
+            Why = failed is null && !_listed && _plan.Hull is { } hull ? Rerun.Reason(earlier, _inputs.Index!.Names(rule.Target.Signature), _evidence, hull) : null;
+            if (kept is null)
+            {
+                run.Announce(rule, Why);
+            }
+        }
+
+        return failed ?? await ProvenAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<JobEvidence> ProvenAsync(CancellationToken ct)
+        => await ObserveAsync(ct).ConfigureAwait(false)
             ?? WithoutProver()
             ?? await ProveAsync(ct).ConfigureAwait(false);
 

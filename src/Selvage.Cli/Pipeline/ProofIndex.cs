@@ -27,6 +27,7 @@ public sealed class ProofIndex
     private readonly Dictionary<string, string> _initial;
     private readonly bool _reuse;
     private readonly string? _catalog;
+    private bool _refused;
 
     public ProofIndex(string path, ProofContext context, TextWriter output, bool reuse, string? catalog = null)
     {
@@ -43,6 +44,9 @@ public sealed class ProofIndex
 
     public bool Matches(string signature, string proofSha256)
         => _reuse && _initial.TryGetValue(signature, out var line) && line == Digest(proofSha256);
+
+    /// <summary>Whether an earlier run recorded a proof for the method. A file that cannot be used may hold one.</summary>
+    public bool Names(string signature) => _refused || _initial.ContainsKey(signature);
 
     private Dictionary<string, string> Read(bool warn, out string? original)
     {
@@ -76,6 +80,7 @@ public sealed class ProofIndex
         {
             if (warn)
             {
+                _refused = true;
                 _output.WriteLine($"Selvage: warning SEL1103: Cannot reuse {_path}. {e.Message.ReplaceLineEndings(" ")} Proving every rule again.");
             }
 

@@ -25,6 +25,16 @@ internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, LeanRunn
         }
     }
 
+    /// <summary>Names a rule that is at work now.</summary>
+    /// <param name="why">Why its proof is run although proofs are kept (<see cref="Rerun"/>).</param>
+    public void Announce(CatalogRule rule, string? why = null)
+    {
+        if (Options.Format != Formats.MsBuild)
+        {
+            Say($"[{rule.Id}] {rule.Title}" + (why is null ? "" : $" ({Rerun.Text(why)})"));
+        }
+    }
+
     public AssemblyFacts Inspect(string assembly)
         => _inspected.GetOrAdd(assembly, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(Image(path), path, Inputs.Beside(path)))).Value;
 

@@ -268,6 +268,21 @@ After a checkout the counterexample search runs again. Switching build options m
 
 Only proven methods get a line, even when an open rule is configured as a warning.
 
+The build says why it ran a proof although proofs are kept, unless all of them are new:
+
+```
+Selvage: 3 proofs were run: 2 because only metadata tokens moved, 1 because the method or something it uses changed.
+```
+
+| Reason | What to do |
+|---|---|
+| the rule is new, the contract changed, the method or something it uses changed, the rule was not proven before | Nothing: this proof did not exist yet. |
+| only metadata tokens moved | Nothing. The proof names a method, type or field by its number in the DLL, and another member moved that number. |
+| the tools changed, the proof library changed, the evidence is of another version of Selvage | Nothing. It happens once after an update of Selvage, Lean or the .NET SDK. If it happens in every build, two different versions build the same directory. |
+| selvage.proofs.json does not list this proof | Commit the file. If it is committed, the last build that wrote it had another state of the method or other tools. |
+
+`timings.json` in the output directory names the reason for each rule (`why`), and `selvage verify --reuse` behind its title.
+
 ## 5. Release
 
 In the project directory, after the first build (it creates `proofs`), with the tool from section 1:

@@ -23,6 +23,9 @@ without an answer to some of its questions, each of these is asked once more on 
 A proof that reaches its limit is asked about as well, clause by clause and without paths, and the message names what was not decided. The build says at once when it asks about an open rule, and every 30 seconds which rules are being proven.
 What only elapsed time triggers is not tested.
 
+**Why a proof was run ([issue 198](https://github.com/simon-ai-labs/selvage/issues/198)):** Where proofs are kept, the build names the reason for each proof it runs ([quickstart](quickstart.md#reusing-proofs)). The reason
+decides nothing: only the digests in `selvage.proofs.json` keep a proof.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

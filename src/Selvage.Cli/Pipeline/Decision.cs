@@ -52,7 +52,8 @@ public static class Decision
 
     /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written. Otherwise one is at most kept.</param>
     /// <param name="searches">What this run says about its searches: that they ran an image whose architecture was adapted.</param>
-    internal static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null)
+    /// <param name="reasons">Why the proofs of this run were run although proofs are kept where they can be (<see cref="Rerun"/>).</param>
+    internal static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null, IReadOnlyCollection<string>? reasons = null)
     {
         var directory = EvidenceStore.ProfileDirectory(o);
         var (result, _, expected) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
@@ -74,6 +75,11 @@ public static class Decision
         if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
         {
             result.Notes.Add($"{reused} of {result.Results.Count} proofs were kept (selvage.proofs.json).");
+        }
+
+        if (reasons is not null && Rerun.Summary(reasons) is { } again)
+        {
+            result.Notes.Add(again);
         }
 
         if (!ProofWorkspace.Brings(o.Library))

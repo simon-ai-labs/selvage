@@ -252,7 +252,7 @@ public static class VerifyPipeline
         }
 
         await ProveAsync(run, directory, ct).ConfigureAwait(false);
-        var exit = await times.InAsync(PhaseName.Decide, () => Decision.DecideAsync(o, run.Inputs, ct, ownRun: true, run.Adapted.Values)).ConfigureAwait(false);
+        var exit = await times.InAsync(PhaseName.Decide, () => Decision.DecideAsync(o, run.Inputs, ct, ownRun: true, run.Adapted.Values, times.Reasons)).ConfigureAwait(false);
         await times.WriteAsync(o, ct).ConfigureAwait(false);
         return exit;
     }
@@ -308,7 +308,8 @@ public static class VerifyPipeline
         var required = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id)).ToDictionary(r => r.Rule.Id, StringComparer.Ordinal);
         var known = await EvidenceStore.DurationsAsync(directory, required.Keys, ct).ConfigureAwait(false);
         var order = RunDecisions.Order([.. required.Keys], known);
-        var reusable = inputs.Index is not null && o.Reuse && !o.SecondKernel && run.Tool is { } tool
+        var keeps = inputs.Index is not null && o.Reuse && !o.SecondKernel && run.Tool is not null;
+        var reusable = keeps && run.Tool is { } tool
             ? await run.Times.InAsync(PhaseName.Reuse, () => Decision.ObservedAsync(o, inputs, tool, ct)).ConfigureAwait(false) : [];
         using var rules = run.Times.Phase(PhaseName.Rules);
         await using var still = run.Proving.Report(run.Say);
@@ -317,22 +318,24 @@ public static class VerifyPipeline
             var (rule, profile) = next;
             var times = run.Times.Rule();
             var jobDirectory = Path.Combine(directory, rule.Id);
+            var earlier = keeps ? await EarlierRun.ReadAsync(jobDirectory, token).ConfigureAwait(false) : null;
             JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
-            var evidence = await new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id), times).RunAsync(token).ConfigureAwait(false);
+            var job = new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id), times, earlier);
+            var evidence = await job.RunAsync(token).ConfigureAwait(false);
             // A kept proof has the time of the run that proved it, not that of looking at it again.
             await EvidenceStore.WriteAsync(jobDirectory, evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.WorkMs }, token).ConfigureAwait(false);
-            run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof));
+            run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof) with { Why = job.Why });
         }).ConfigureAwait(false);
 
-        // Each rule is named when it is handed out. Only one worker at a time asks for the next.
+        // Each rule is named when it is handed out; only one worker at a time asks for the next. Where proofs are kept, the job names it, with the reason why its proof is run.
         IEnumerable<(CatalogRule Rule, string Profile)> Announced()
         {
             foreach (var (rule, profile) in order.Select(id => required[id]))
             {
-                if (o.Format != Formats.MsBuild && !reusable.ContainsKey(rule.Id))
+                if (!keeps)
                 {
-                    run.Say($"[{rule.Id}] {rule.Title}");
+                    run.Announce(rule);
                 }
 
                 yield return (rule, profile);

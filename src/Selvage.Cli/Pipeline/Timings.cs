@@ -30,7 +30,11 @@ public sealed record PhaseTiming(string Name, long StartMs, long Ms, int Process
 
 /// <param name="Proof"><c>fresh</c>, <c>kept</c>, or <c>none</c> for a rule that is not proven.</param>
 /// <param name="Phases">Empty for a kept proof about the same DLL: nothing was done for it.</param>
-public sealed record RuleTiming(string Rule, string Title, string Proof, long StartMs, long Ms, IReadOnlyList<PhaseTiming> Phases);
+public sealed record RuleTiming(string Rule, string Title, string Proof, long StartMs, long Ms, IReadOnlyList<PhaseTiming> Phases)
+{
+    /// <summary>Why the proof was run although proofs are kept where they can be (<see cref="Rerun"/>).</summary>
+    public string? Why { get; init; }
+}
 
 /// <summary>What <c>timings.json</c> holds. Nothing reads it to decide anything, and it names no path, no command line and nothing of the environment.</summary>
 public sealed record TimingDocument
@@ -79,6 +83,9 @@ public sealed class Timings
             _rules.Add(rule);
         }
     }
+
+    /// <summary>Why the proofs of this run were run that succeeded.</summary>
+    internal IReadOnlyList<string> Reasons => [.. _rules.Where(r => r.Proof == RuleTimings.Fresh).Select(r => r.Why).OfType<string>()];
 
     private TimingDocument Document(VerifyOptions o, int workers) => new()
     {
