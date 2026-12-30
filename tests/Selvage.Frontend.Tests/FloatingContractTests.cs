@@ -1,8 +1,44 @@
+extern alias analyzers;
+
 namespace Selvage.Frontend.Tests;
 
 [TestClass]
 public sealed class FloatingContractTests
 {
+    // issue 351
+    [TestMethod]
+    [DataRow("float")]
+    [DataRow("double")]
+    public void EditorAcceptsFloatingBoundsAndRejectsAddition(string type)
+    {
+        var compilation = TestSources.Compile($$"""
+            using Selvage;
+            public static class Rules
+            {
+                [Verify] public static {{type}} Bound({{type}} x)
+                {
+                    Spec.Requires(!{{type}}.IsNaN(x));
+                    Spec.Ensures(({{type}} r) => r >= 0);
+                    return x;
+                }
+                [Verify] public static {{type}} Sum({{type}} x)
+                {
+                    Spec.Ensures(({{type}} r) => r == x + x);
+                    return x;
+                }
+            }
+            """);
+        var diagnostics = compilation.WithAnalyzers([new analyzers::Selvage.Analyzers.ContractAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+        Assert.HasCount(1, diagnostics, TestSources.Show(diagnostics));
+        TestSources.AssertAt(TestSources.Single(diagnostics, "SEL1001"), "x + x");
+        var target = ContractBinder.TargetOf(TestSources.Method(compilation, "Rules", "Bound"));
+        Assert.IsNotNull(target);
+        var width = type == "float" ? IrType.Single : IrType.Double;
+        Assert.AreEqual(width, target.Parameters.Single());
+        Assert.AreEqual(width, target.Returns);
+    }
+
     // issue 351
     [TestMethod]
     [DataRow("Single", 32, 0x7f800000UL)]

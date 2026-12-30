@@ -275,6 +275,7 @@ public sealed class ProberDetailTests
             {
                 public static long Add(long a, long b) => checked(a + b);
                 public static int Twice(int a) => checked(a * 2);
+                public static double Second(float x, double y) => y;
                 public static float Clamp(float x) => x < 0f ? 0f : x > 1f ? 1f : x;
                 public static double Clamp(double x) => x < 0d ? 0d : x > 1d ? 1d : x;
                 public static bool Not(bool a) => !a;
@@ -540,6 +541,47 @@ public sealed class ProberDetailTests
 
     private static IrExpr Positive(int index, IrType type)
         => IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(index, type), type == IrType.Int32 ? IrExpr.Int32(0) : IrExpr.Int64(0));
+
+    // issue 351
+    [TestMethod]
+    public void FloatingSignatureKeepsBothWidths()
+    {
+        var parsed = VerifyPipeline.ParseSignature("System.Single Probe.Subject::First(System.Single,System.Double)");
+        Assert.IsNotNull(parsed.Parameters);
+        CollectionAssert.AreEqual(new[] { IrType.Single, IrType.Double }, parsed.Parameters.ToArray());
+        Assert.AreEqual(IrType.Single, parsed.Returns);
+        Assert.AreEqual(IrType.Double, VerifyPipeline.ParseSignature("System.Double Probe.Subject::Clamp(System.Double)").Returns);
+        Assert.IsNull(VerifyPipeline.ParseSignature("System.Single Probe.Subject::Other(System.Half)").Parameters);
+    }
+
+    // issue 351
+    [TestMethod]
+    [DataRow("-0", "-0", "2147483648", "9223372036854775808")]
+    [DataRow("1E-45", "5E-324", "1", "1")]
+    [DataRow("Infinity", "-Infinity", "2139095040", "18442240474082181120")]
+    [DataRow("NaN", "NaN", "4290772992", "18444492273895866368")]
+    public void FloatingWitnessKeepsWidthAndBits(string single, string wide, string first, string second)
+    {
+        var image = File.ReadAllBytes(_subject);
+        var token = Assembly.Load(image).GetType("Probe.Subject")!.GetMethod("Second")!.MetadataToken;
+        ProofPlan Plan(IrType left, IrType result, IrExpr? requires = null)
+        {
+            var target = new IrTarget("ProbeSubject", "Probe.Subject", "Second", [left, IrType.Double], result);
+            var rule = new IrRule("R01", target, requires, IrExpr.Bool(true));
+            var source = new CodeRule { Id = rule.Id, IsContract = true, Assembly = target.Assembly, Signature = target.Signature };
+            return ProofPlan.For(rule, source, image, token, new Dictionary<string, EnumFact>(), null, [new CatalogExample { Args = [single, wide] }]);
+        }
+
+        var plan = Plan(IrType.Single, IrType.Double);
+        Assert.IsNotNull(plan.Hull, plan.Unsupported ?? plan.Uncovered);
+        StringAssert.Contains(plan.Hull, "sel_float_program contract");
+        StringAssert.Contains(plan.Hull, $"[.single {first}, .double {second}]");
+        var impossible = Plan(IrType.Single, IrType.Double, IrExpr.Bool(false));
+        Assert.IsNotNull(impossible.Hull);
+        Assert.DoesNotContain("theorem satisfiable", impossible.Hull);
+        Assert.IsNull(Plan(IrType.Double, IrType.Double).Hull);
+        Assert.IsNull(Plan(IrType.Single, IrType.Single).Hull);
+    }
 
     // issue 351
     [TestMethod]

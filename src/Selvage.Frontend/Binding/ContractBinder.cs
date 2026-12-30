@@ -293,7 +293,7 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>Target of a rule declared via attribute; <c>null</c> if the method lies outside the profile.</summary>
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
-            => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+            => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)), floatingPoint: true);
 
         private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
         {

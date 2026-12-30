@@ -2,8 +2,8 @@
 
 Decision input for the ADR of [#351](https://github.com/simon-ai-labs/selvage/issues/351), from
 [#361](https://github.com/simon-ai-labs/selvage/issues/361). The library proves the order lemmas
-and the concrete program model runs floating-point methods in tests. Verification of
-C# contracts with these types remains outside the public profile.
+and the concrete program model runs floating-point methods in tests. The public scope for C# contracts
+is recorded in [ADR-45](../adr/ADR-45-floating-comparisons.md).
 
 Use separate single and double terms and a small tactic that applies the order lemmas to facts
 on the current path. Keep the original bits available when constructing the two models.
@@ -71,7 +71,7 @@ converts through a host floating-point value.
 and a return per input. The test checks the actual IL against both decoders,
 including the next offset and the NaN payload before unpacking.
 `FloatingLiteralsKeepWidthAndBits` checks every truncated length. The
-extractor enables these loads only when requested for concrete execution.
+extractor enables these loads for the floating-point program profile.
 
 ## Concrete stack execution
 
@@ -165,7 +165,14 @@ example in `FloatExamples.lean` checks the minimum of two variable inputs.
 
 ## Source binding
 
-The test opts into floating-point binding and extraction separately.
+The test opts into floating-point binding. For a bound static scalar rule
+with a floating-point parameter or result, the CLI proof planner enables
+floating-point extraction and checks the width of every slot against the
+compiled signature. It writes the first input admitted by the precondition
+as unsigned IEEE bits in the corresponding Lean slots. Lean checks this
+witness independently of the proof about all inputs. If the search finds
+no admitted input, the file has no satisfiability theorem.
+
 The binder reads the converted constants from Roslyn, preserving their
 width and the sign of zero. It recognizes the static `IsNaN` method on
 `System.Single` and `System.Double` by symbol. Comparisons including
@@ -203,5 +210,4 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Connecting the binder, extractor and proof generation to the CLI remains part of #351.
-No existing verification result uses these comparisons yet.
+The CLI and editor enable this binding for attributed methods. See [ADR-45](../adr/ADR-45-floating-comparisons.md) for the supported scope.

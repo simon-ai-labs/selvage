@@ -55,7 +55,9 @@ internal static class Witness
         entries = entries.Concat(empty.Select(s => $"(false, {ProgramText.Kind(s.Empty!.Value)}, [])"));
         var arguments = input.Arguments.Zip(parameters, (a, k) => Value(k, Place(a)));
         // The texts that occur: those of the objects, those the program and the rule name, and those the rule joins.
-        var call = IrCall.Entered(ObjectProber.Heap(input.Objects, input.Arguments, input.Texts));
+        var call = IrCall.Entered(bound.Target.IsScalar
+            ? input.Arguments.Select((a, i) => (object?)Prober.ToValue(bound.Target.Parameters[i], a)).ToList()
+            : ObjectProber.Heap(input.Objects, input.Arguments, input.Texts));
         IEnumerable<string> texts = !program.HasTexts ? [] : input.Objects.Where(o => o.Type == ProgramStrings.Name).Select(o => input.Texts![o.Fields[ProgramStrings.Content.Name]]).Concat(program.Texts.Values).Concat(program.RuleTexts.Values)
             .Concat(bound.Observed.SelectMany(o => o.Text?.All ?? []).Where(t => t.Left is not null).Select(t => call.TryJoin(t, out var joined) ? joined : "").Where(t => t.Length > 0));
         return $"Selvage.Program.Start.satisfies ⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}],\n    {ProgramText.Texts(texts.Select(t => KeyValuePair.Create(IrText.Number(t), t)))}⟩ (by decide +kernel)";
@@ -64,6 +66,8 @@ internal static class Witness
     private static string Value(ProgramKind kind, string text) => kind.Shape switch
     {
         ProgramShape.Bool => text == "true" ? ".num (.i32 1)" : ".num (.i32 0)",
+        ProgramShape.Single => $".single {Prober.ToValue(IrType.Single, text).Number.ToString(CultureInfo.InvariantCulture)}",
+        ProgramShape.Double => $".double {Prober.ToValue(IrType.Double, text).Number.ToString(CultureInfo.InvariantCulture)}",
         ProgramShape.BigInteger => $".big ({text})",
         _ when kind.IsInteger => $".num (.{(kind.IsWide ? "i64" : "i32")} ({text}))",
         _ => text[0] == '#' ? $".ref (some {text[1..]})" : ".ref none",

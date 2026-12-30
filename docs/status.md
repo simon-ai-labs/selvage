@@ -9,6 +9,12 @@ Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer ty
 `ArgumentNullException.ThrowIfNull(object, string)`. Clauses can use the three Math calls.
 [ADR-44](adr/ADR-44-integer-math-and-null-guard.md) records the runtime assumption.
 
+For static methods on `float` and `double`, the program strategy can prove bounds
+using comparisons, constants, branches, unary minus and `IsNaN`. A clamp that lets
+NaN through needs a guard to satisfy both bounds. Binary floating-point arithmetic
+and conversions between widths remain outside the model.
+[ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
