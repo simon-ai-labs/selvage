@@ -110,7 +110,7 @@ public sealed class EvaluatorTests
             ProofTheorem = "Invoice.Outstanding.obligation",
             ProofTreeSha256 = new string('b', 64),
             Tool = new ToolIdentity { LeanToolchain = "leanprover/lean4:v4.35.0", SelvageVersion = "0.1.0", SdkVersion = "11.0.100" },
-            Verifier = VerifyPipeline.DecodeRaw(raw),
+            Verifier = Decision.DecodeRaw(raw),
             RawReport = "lean.raw.json",
             RawReportSha256 = Hashing.Sha256Hex(raw),
             Observations = new Observations { CandidatesTried = 10, InDomain = 4, ExamplesConfirmed = 1 },
@@ -135,7 +135,7 @@ public sealed class EvaluatorTests
     };
 
     private static ResultDocument Evaluate(EvidenceBundle bundle, ReleaseExpectations? expectations = null, Catalog? catalog = null)
-        => ReleaseEvaluator.Evaluate(catalog ?? Catalog("I01"), "p", expectations ?? Expectations(), [bundle], VerifyPipeline.DecodeRaw);
+        => ReleaseEvaluator.Evaluate(catalog ?? Catalog("I01"), "p", expectations ?? Expectations(), [bundle], Decision.DecodeRaw);
 
     private static void AssertRejected(ResultDocument doc, ResultStatus status, string code, int exit)
     {
@@ -240,7 +240,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void MissingResultIsAnError()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", Expectations(ids: ["I01", "I02"]), [Bundle()], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", Expectations(ids: ["I01", "I02"]), [Bundle()], Decision.DecodeRaw);
         Assert.AreEqual(ResultStatus.Proven, doc.Results[0].Status);
         Assert.AreEqual(Codes.MissingResult, doc.Results[1].Code);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
@@ -250,14 +250,14 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void DuplicateResultIsAmbiguous()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "p", Expectations(), [Bundle(), Bundle()], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "p", Expectations(), [Bundle(), Bundle()], Decision.DecodeRaw);
         AssertRejected(doc, ResultStatus.Error, Codes.MissingResult, 4);
     }
 
     [TestMethod]
     public void EmptyRequiredSetIsNeverARelease()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "other", Expectations(), [Bundle()], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "other", Expectations(), [Bundle()], Decision.DecodeRaw);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
         Assert.AreEqual(0, doc.Results.Count);
@@ -318,7 +318,7 @@ public sealed class EvaluatorTests
     public void NormalizedFieldsMustMatchRawReport()
     {
         var failed = Raw(failureKind: "unsolved-goal");
-        var forged = Bundle(raw: failed, change: e => e with { Verifier = VerifyPipeline.DecodeRaw(Raw()) });
+        var forged = Bundle(raw: failed, change: e => e with { Verifier = Decision.DecodeRaw(Raw()) });
         AssertRejected(Evaluate(forged), ResultStatus.Error, Codes.EvidenceTampered, 4);
     }
 

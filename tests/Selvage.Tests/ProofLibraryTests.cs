@@ -100,7 +100,7 @@ public sealed class ProofLibraryTests
         var exit = await (command switch
         {
             "verify" => VerifyPipeline.RunAsync(options),
-            "check" => VerifyPipeline.DecideAsync(options),
+            "check" => Decision.DecideAsync(options),
             "accept" => VerifyPipeline.AcceptAsync(options),
             _ => VerifyPipeline.ApproveAsync(options),
         });

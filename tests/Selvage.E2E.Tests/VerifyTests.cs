@@ -2170,7 +2170,7 @@ public sealed class VerifyTests
     [DataRow("System.Boolean N.Outer/Inner::Check(System.Int32)", 1, "N.Outer/Inner", "Check")]
     public void SignatureOfTheProfileIsParsed(string signature, int parameters, string type, string method)
     {
-        var parsed = VerifyPipeline.ParseSignature(signature);
+        var parsed = MethodSignature.Parse(signature);
 
         Assert.HasCount(parameters, parsed.Parameters!);
         Assert.AreEqual(type, parsed.DeclaringType);
@@ -2186,7 +2186,7 @@ public sealed class VerifyTests
     [DataRow("System.String N.T::M(System.Int64)", DisplayName = "return type outside the profile")]
     [DataRow("System.Int64 N.T::M(System.Half)", DisplayName = "parameter type outside the profile")]
     public void SignatureOutsideTheProfileIsNotParsed(string signature)
-        => Assert.IsNull(VerifyPipeline.ParseSignature(signature).Parameters);
+        => Assert.IsNull(MethodSignature.Parse(signature).Parameters);
 
     [TestMethod]
     public async Task UnreadableArgumentsAreUsageErrorsBeforeAnythingRuns()

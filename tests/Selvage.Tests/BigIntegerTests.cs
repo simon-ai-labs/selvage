@@ -257,9 +257,9 @@ public sealed class BigIntegerTests
     [TestMethod]
     public void SignatureOfTheDllNamesTheType()
     {
-        var (parameters, returns, _, method) = VerifyPipeline.ParseSignature("System.Boolean T::M(System.Numerics.BigInteger,System.Int32)");
+        var (parameters, returns, _, method) = MethodSignature.Parse("System.Boolean T::M(System.Numerics.BigInteger,System.Int32)");
         CollectionAssert.AreEqual(new[] { IrType.BigInteger, IrType.Int32 }, parameters!.ToArray());
         Assert.AreEqual((IrType.Bool, "M"), (returns, method));
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Boolean T::M(System.Numerics.Complex)").Parameters);
+        Assert.IsNull(MethodSignature.Parse("System.Boolean T::M(System.Numerics.Complex)").Parameters);
     }
 }

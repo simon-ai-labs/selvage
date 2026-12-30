@@ -406,7 +406,7 @@ public sealed class IdentityAndSerializationTests
 public sealed class ReleaseDecisionTests
 {
     private static ResultDocument Evaluate(EvidenceBundle bundle, ReleaseExpectations? expectations = null, Catalog? catalog = null, Func<string, VerifierFacts?>? decode = null)
-        => ReleaseEvaluator.Evaluate(catalog ?? EvaluatorTests.Catalog("I01"), "p", expectations ?? EvaluatorTests.Expectations(), [bundle], decode ?? VerifyPipeline.DecodeRaw);
+        => ReleaseEvaluator.Evaluate(catalog ?? EvaluatorTests.Catalog("I01"), "p", expectations ?? EvaluatorTests.Expectations(), [bundle], decode ?? Decision.DecodeRaw);
 
     private static EvidenceBundle Change(Func<JobEvidence, JobEvidence> change, string? raw = null) => EvaluatorTests.Bundle(raw: raw, change: change);
 
@@ -450,7 +450,7 @@ public sealed class ReleaseDecisionTests
     public void EvidenceOutsideTheRequiredSetIsIgnoredWithAHint()
     {
         var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", EvaluatorTests.Expectations(),
-            [EvaluatorTests.Bundle(), EvaluatorTests.Bundle("X9"), Change(e => e with { Rule = "Y1", Profile = "other" })], VerifyPipeline.DecodeRaw);
+            [EvaluatorTests.Bundle(), EvaluatorTests.Bundle("X9"), Change(e => e with { Rule = "Y1", Profile = "other" })], Decision.DecodeRaw);
         CollectionAssert.AreEqual(new[] { "Evidence for X9 does not belong to the required set and is ignored." }, doc.Notes);
         Assert.IsEmpty(doc.Problems);
         StringAssert.Contains(Reports.Markdown(doc), "\nNote: Evidence for X9");
@@ -461,7 +461,7 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void UnknownProfileIsATechnicalErrorWithoutResults()
     {
-        var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "q", EvaluatorTests.Expectations(), [EvaluatorTests.Bundle()], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "q", EvaluatorTests.Expectations(), [EvaluatorTests.Bundle()], Decision.DecodeRaw);
         CollectionAssert.AreEqual(new[]
         {
             "SEL4019: Profile 'q' is not defined in the catalog.",
@@ -478,7 +478,7 @@ public sealed class ReleaseDecisionTests
     {
         var catalog = EvaluatorTests.Catalog("I01");
         catalog.Profiles["q"] = new CatalogProfile { TargetFramework = "net11.0", Configuration = "Release" };
-        var doc = ReleaseEvaluator.Evaluate(catalog, "q", EvaluatorTests.Expectations(), [], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(catalog, "q", EvaluatorTests.Expectations(), [], Decision.DecodeRaw);
         Assert.AreEqual(1, doc.Problems.Count);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
@@ -790,7 +790,7 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void MissingResultCarriesNoEvidenceFields()
     {
-        var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", EvaluatorTests.Expectations(), [], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", EvaluatorTests.Expectations(), [], Decision.DecodeRaw);
         var result = AssertRejected(doc, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule.");
         Assert.IsNull(result.Subject);
         Assert.IsNull(result.Tool);
@@ -955,10 +955,10 @@ public sealed class ReportFormatTests
     public void MessagesNameTheOptimisedForm(bool optimised, string subject, string where, string assembly)
     {
         var expectations = EvaluatorTests.Expectations() with { OptimisedForms = optimised ? new HashSet<string> { "Invoice" } : new HashSet<string> { "Other" } };
-        var proven = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", expectations, [EvaluatorTests.Bundle()], VerifyPipeline.DecodeRaw);
+        var proven = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", expectations, [EvaluatorTests.Bundle()], Decision.DecodeRaw);
         var bundle = EvaluatorTests.Bundle();
         var refuted = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", expectations,
-            [bundle with { Evidence = bundle.Evidence with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" } } } }], VerifyPipeline.DecodeRaw);
+            [bundle with { Evidence = bundle.Evidence with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" } } } }], Decision.DecodeRaw);
 
         Assert.AreEqual(ResultStatus.Proven, proven.Results.Single().Status, proven.Results.Single().Reason);
         StringAssert.Contains(Reports.Markdown(proven), $", {assembly}\n");

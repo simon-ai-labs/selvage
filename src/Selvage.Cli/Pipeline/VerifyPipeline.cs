@@ -6,7 +6,7 @@ namespace Selvage.Cli.Pipeline;
 /// The verification chain (LS-18 to LS-28): load the catalog, bind the contracts, and for each
 /// required rule identify the DLL, extract, generate the hull theorem, run the examples, have the
 /// theorem checked and store the evidence. The release decision is then made separately in
-/// <see cref="DecideAsync(VerifyOptions, CancellationToken)"/> and reads all evidence again from disk.
+/// <see cref="Decision.DecideAsync(VerifyOptions, CancellationToken)"/> and reads all evidence again from disk.
 /// </summary>
 public static class VerifyPipeline
 {
@@ -22,7 +22,7 @@ public static class VerifyPipeline
     /// The profile names a directory in which results of earlier runs are deleted. It is therefore checked
     /// before the first change to a file.
     /// </summary>
-    private static bool RejectProfile(VerifyOptions o)
+    internal static bool RejectProfile(VerifyOptions o)
     {
         var problem = !IsSimpleName(o.Profile)
             ? $"{Codes.CatalogInvalid}: The profile '{o.Profile}' is not a valid name; letters, digits, '.', '_' and '-' are allowed."
@@ -215,23 +215,6 @@ public static class VerifyPipeline
         return code;
     }
 
-    public static VerifierFacts ToFacts(VerifyReport report) => new()
-    {
-        Verified = report.Verified,
-        Stage = report.Stage,
-        Theorem = report.Theorem,
-        Statement = report.Statement,
-        Axioms = report.Axioms.ToList(),
-        ProofSha256 = report.ProofSha256,
-        FailureKind = report.FailureKind,
-        Satisfiable = report.Satisfiable,
-        FailureMessage = report.FailureMessage,
-        FailureFile = report.FailureFile,
-        FailureLine = report.FailureLine,
-    };
-
-    public static VerifierFacts? DecodeRaw(string raw) => ToFacts(LeanRunner.Decode(raw));
-
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
         if (RejectProfile(o))
@@ -325,7 +308,7 @@ public static class VerifyPipeline
         }
 
         var reusable = inputs.Index is not null && o.Reuse && !o.SecondKernel && tool is not null
-            ? await ObservedAsync(o, inputs, tool, ct).ConfigureAwait(false) : [];
+            ? await Decision.ObservedAsync(o, inputs, tool, ct).ConfigureAwait(false) : [];
         // Every rule has a directory and processes of its own and shares only what is read. An exception ends the run, as it would one by one (ADR-15).
         await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Toolchain.Workers(), CancellationToken = ct }, async (required, token) =>
         {
@@ -359,17 +342,7 @@ public static class VerifyPipeline
             }
         }
 
-        return await DecideAsync(o, inputs, ct, ownRun: true, adapted.Values).ConfigureAwait(false);
-    }
-
-    // Only the observations and hints can come from obj. Even a valid report never substitutes for the line.
-    private static async Task<Dictionary<string, JobEvidence>> ObservedAsync(VerifyOptions o, Inputs inputs, ToolIdentity tool, CancellationToken ct)
-    {
-        var (result, bundles, _) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
-        var proven = result.Results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
-        return bundles.Select(b => b.Evidence).Where(e => e.Profile == o.Profile && proven.Contains(e.Rule)
-            && e.Tool == tool with { SdkVersion = InputLoader.Sdk(inputs.Sdks, inputs.Contracts, e.Subject!.AssemblyName) })
-            .ToDictionary(e => e.Rule, StringComparer.Ordinal);
+        return await Decision.DecideAsync(o, inputs, ct, ownRun: true, adapted.Values).ConfigureAwait(false);
     }
 
     private static AssemblyFacts Inspect(Inputs inputs, ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, string assembly)
@@ -457,7 +430,7 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' cannot be read: {e.Message}");
         }
 
-        var (extraction, unreadable) = CilExtractor.Extract(image, Token(resolution.Subject));
+        var (extraction, unreadable) = CilExtractor.Extract(image, MethodSignature.Token(resolution.Subject));
         if (extraction is null)
         {
             return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {unreadable}");
@@ -471,7 +444,7 @@ public static class VerifyPipeline
         // The contract was read from the source; the types it speaks about must be those of the DLL.
         // For a rule about objects the plan below compares them with the tables of the program.
         var values = bound is { Target.IsScalar: true };
-        var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature, facts.Enums);
+        var (parameters, returns, declaringType, method) = MethodSignature.Parse(rule.Target.Signature, facts.Enums);
         if (values && parameters is null)
         {
             return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, BigInteger, and enums that the DLL or one next to it declares).");
@@ -490,7 +463,7 @@ public static class VerifyPipeline
         inputs.Sources.TryGetValue(rule.Id, out var source);
         if (!isContract)
         {
-            if (ProgramExtractor.Extract(image, Token(resolution.Subject), [], texts: IrText.Number, beside: beside).Unsupported is { } beyond)
+            if (ProgramExtractor.Extract(image, MethodSignature.Token(resolution.Subject), [], texts: IrText.Number, beside: beside).Unsupported is { } beyond)
             {
                 return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + beyond);
             }
@@ -499,7 +472,7 @@ public static class VerifyPipeline
         }
 
         // A method outside the model or the automation gets no proof file, but the search below may still refute it.
-        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, beside, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops, subject));
+        var plan = ProofPlan.For(bound!, source, image, MethodSignature.Token(resolution.Subject), facts.Enums, beside, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops, subject));
         var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
         var hull = plan.Hull;
@@ -554,7 +527,7 @@ public static class VerifyPipeline
                 // A rule without a contract ended above, so the types are known here.
                 var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
                 // The rule says nothing about other inputs, and a loop may never end for them.
-                var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
+                var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, MethodSignature.Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
                 admitted = candidates;
                 var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
                 if (outcomes is null)
@@ -581,9 +554,9 @@ public static class VerifyPipeline
             else if (plan.Program is { } program)
             {
                 var names = (bound.Target.IsInstance ? new[] { "this" } : []).Concat(source!.Trace?.ParameterNames ?? bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
-                var candidates = ObjectProber.Candidates(bound, program, names, code: CodeConstants.Of(image, Token(resolution.Subject)));
+                var candidates = ObjectProber.Candidates(bound, program, names, code: CodeConstants.Of(image, MethodSignature.Token(resolution.Subject)));
                 admitted = candidates.Select(c => c.Input.Arguments).ToList();
-                var (outputs, probeError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
+                var (outputs, probeError) = await ObjectProber.ExecuteAsync(assemblyPath, MethodSignature.Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
                 if (outputs is null)
                 {
                     return Broken(probeError!);
@@ -592,7 +565,7 @@ public static class VerifyPipeline
                 observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs, source.Throws);
                 if (hull is not null && observations.Counterexample is null)
                 {
-                    var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
+                    var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, MethodSignature.Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
                     if (optimised is null)
                     {
                         return Broken(optimisedError!);
@@ -697,7 +670,7 @@ public static class VerifyPipeline
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
-            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
+            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, MethodSignature.Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
         }
 
         if (module is not null && verified.Value.Report.Verified)
@@ -719,7 +692,7 @@ public static class VerifyPipeline
 
         return evidence with
         {
-            Verifier = ToFacts(verified.Value.Report),
+            Verifier = Decision.ToFacts(verified.Value.Report),
             // This is the proof that Lean accepted in this run. A proof kept from an earlier one never gets here.
             FreshProof = verified.Value.Report.Verified ? true : null,
             CacheKey = CacheKey(),
@@ -851,348 +824,5 @@ public static class VerifyPipeline
         {
             File.Delete(path);
         }
-    }
-
-    /// <summary>
-    /// The release decision. Reads the evidence again, computes the digests of the delivery itself
-    /// and passes everything to the pure <see cref="ReleaseEvaluator"/>. It proves nothing and never makes a receipt: it keeps the one of the
-    /// run whose evidence it confirms, and every other end takes it away.
-    /// </summary>
-    public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct = default)
-    {
-        if (RejectProfile(o))
-        {
-            return ExitCodes.TechnicalError;
-        }
-
-        EvidenceStore.DeleteOutput(o, EvidenceStore.Reported);
-        var decided = false;
-        try
-        {
-            var (inputs, errors) = await InputLoader.LoadAsync(o, mayBuild: false, needsProofs: true, ct).ConfigureAwait(false);
-            if (inputs is null)
-            {
-                BuildMessages.WriteLoadErrors(o, errors);
-
-                return ExitCodes.TechnicalError;
-            }
-
-            var path = o.ProofFile ?? Path.Join(o.Projects.Count > 0 ? Path.GetDirectoryName(o.Projects[0]) : o.OutDir, ProofIndex.FileName);
-            if (!o.SecondKernel && File.Exists(path))
-            {
-                inputs = InputLoader.WithIndex(o, inputs, path, true);
-            }
-
-            var exit = await DecideAsync(o, inputs, ct).ConfigureAwait(false);
-            decided = true;
-            return exit;
-        }
-        finally
-        {
-            if (!decided)
-            {
-                EvidenceStore.DeleteOutput(o, EvidenceStore.ReceiptFile);
-            }
-        }
-    }
-
-    /// <summary>What the receipt of this run says about the DLLs after this decision. Null if the release is refused or a proof carries the identifier of another run.</summary>
-    public static List<string>? Receipt(ResultDocument result, string? run)
-        => result.Released && result.Results.All(r => r.Run == run)
-            ? [.. result.Results.Select(r => $"{run} {result.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal)]
-            : null;
-
-    /// <summary>
-    /// The proof file each rule must have for the current contract and the delivered bytes, generated
-    /// anew and independently of the evidence. Rules without one are missing from the result.
-    /// </summary>
-    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, Dictionary<string, (string Path, byte[] Image)> delivered, List<EvidenceBundle> bundles)
-    {
-        var expected = new Dictionary<string, ExpectedProof>(StringComparer.Ordinal);
-        var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
-
-        // Where a loop is, the evidence may say: nothing rests on it, and the DLL that is delivered need not come with its PDB.
-        var recorded = bundles.Where(b => b.Evidence.Loops is not null).GroupBy(b => b.Evidence.Rule, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (IReadOnlyList<LoopPlace>)g.First().Evidence.Loops!, StringComparer.Ordinal);
-        foreach (var rule in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule))
-        {
-            if (!inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) || !inputs.Sources.TryGetValue(rule.Id, out var source)
-                || !delivered.TryGetValue(rule.Target.Assembly, out var dll))
-            {
-                continue;
-            }
-
-            if (!inspected.TryGetValue(dll.Path, out var facts))
-            {
-                try
-                {
-                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Path, inputs.Beside(dll.Path));
-                }
-                catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
-                {
-                    continue; // The evaluator reports the rule: its digest does not match, or no proof is expected.
-                }
-            }
-
-            if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
-                && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
-                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, inputs.Beside(dll.Path), rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
-            {
-                expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
-                {
-                    Listed = inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true,
-                    Throws = LeanEmitter.Asks(bound),
-                    References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
-                };
-            }
-        }
-
-        return expected;
-    }
-
-    private static bool HasNativeCode(byte[] delivered)
-    {
-        try
-        {
-            return AssemblyInspector.HasNativeCode(delivered);
-        }
-        catch (BadImageFormatException)
-        {
-            return false; // No assembly at all: no proof is expected for it, so the evaluator refuses its rules.
-        }
-    }
-
-    private static int Token(SubjectIdentity subject)
-        => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
-
-    /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written. Otherwise one is at most kept.</param>
-    /// <param name="searches">What this run says about its searches: that they ran an image whose architecture was adapted.</param>
-    private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null)
-    {
-        var directory = EvidenceStore.ProfileDirectory(o);
-        var (result, _, expected) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
-        if (ownRun && inputs.Index is { } index && o.OnlyRules is null)
-        {
-            var decisions = new Dictionary<string, string?>(StringComparer.Ordinal);
-            var results = result.Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
-            foreach (var (rule, _) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
-            {
-                var current = results.GetValueOrDefault(rule.Id);
-                decisions[rule.Target.Signature] = current?.Status == ResultStatus.Proven && current.Run == o.RunId
-                    ? expected[rule.Id].ProofSha256 : null;
-            }
-
-            await index.UpdateAsync(decisions, ct).ConfigureAwait(false);
-        }
-        result = result with { Run = o.RunId };
-        result.Notes.AddRange((searches ?? []).Order(StringComparer.Ordinal));
-        if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
-        {
-            result.Notes.Add($"{reused} of {result.Results.Count} proofs were kept (selvage.proofs.json).");
-        }
-
-        if (!ProofWorkspace.Brings(o.Library))
-        {
-            result.Notes.Add(ProofWorkspace.NotCompared);
-        }
-
-        // A catalog names the required rules itself. From the source alone nobody can tell that one is gone.
-        if (result.Released && o.Projects.Count > 0 && inputs.Approved is null)
-        {
-            result.Notes.Add("No approved rules are recorded (selvage.required.json), so a removed [Verify] or a rule changed together with the code is not noticed. Record them with 'selvage approve', see the quickstart.");
-        }
-
-        if (result.Released && inputs.Approved is { } approved && ApprovedContracts.NotYetApproved(approved, inputs.Catalog, result) is { Count: > 0 } open)
-        {
-            result.Notes.Add($"Not approved yet in {o.RequiredName}: {string.Join(", ", open)}. That such a rule is removed or changed together with the code is not noticed. Record it with 'selvage approve'.");
-        }
-
-        Directory.CreateDirectory(directory);
-
-        // Only the receipt of the run whose evidence was just confirmed stays, and only if it says what that run proved. Any other one goes
-        // before the decision is written, so that no refused release lies next to a receipt, wherever the tool is stopped. Which approved rules that run
-        // compared stands in no evidence: it stays as the run wrote it, whatever this decision compared, and a delivery asks for the ones of its project.
-        var receiptFile = Path.Join(directory, EvidenceStore.ReceiptFile);
-        var run = ownRun ? o.RunId : result.Results.FirstOrDefault()?.Run;
-        var receipt = Receipt(result, run);
-        if (receipt is null || !File.Exists(receiptFile)
-            || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).Where(l => !l.StartsWith($"{run} {EvidenceStore.ApprovedMark} ", StringComparison.Ordinal)).SequenceEqual(receipt, StringComparer.Ordinal))
-        {
-            File.Delete(receiptFile);
-        }
-
-        await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
-        // The build may accept open rules. Mark every DLL separately so even a partial write can never
-        // supply a proof receipt. Only the bytes compared with the sources of this run are eligible.
-        var warn = ownRun && o.WarningFile is not null && o.OwnReceipt is not null && o.Format == Formats.MsBuild
-            && BuildPolicy.CanWarn(result, o.RunId)
-            && result.Results.All(r => inputs.Compared.GetValueOrDefault(r.Subject!.AssemblyName) == r.Subject.AssemblySha256);
-        if (warn)
-        {
-            receipt = [.. result.Results.Select(r => $"{run} !open! {result.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal),
-                .. result.Results.Where(r => r.Status != ResultStatus.Proven).Select(r => $"{run} !rule! {r.Title ?? r.Rule}")];
-        }
-
-        if (ownRun && receipt is not null)
-        {
-            string[] written = [.. inputs.ApprovedSha256.Select(s => $"{run} {EvidenceStore.ApprovedMark} {s}"), .. receipt];
-            await File.WriteAllLinesAsync(receiptFile, written, ct).ConfigureAwait(false);
-            if (o.OwnReceipt is not null)
-            {
-                await File.WriteAllLinesAsync(o.OwnReceipt, written, ct).ConfigureAwait(false);
-            }
-        }
-
-        if (o.Format == Formats.MsBuild)
-        {
-            BuildMessages.WriteBuildDiagnostics(o, inputs, result, warn);
-            if (warn)
-            {
-                o.Out.WriteLine($"Selvage: {result.Results.Count(r => r.Status != ResultStatus.Proven)} open rule(s). Warnings requested by {o.WarningFile}.");
-                return 5;
-            }
-        }
-        else
-        {
-            o.Out.Write(Reports.Console(result));
-        }
-
-        return result.ExitCode;
-    }
-
-    /// <summary>Reads the evidence in the output directory and judges it against the current inputs. Writes nothing.</summary>
-    private static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
-    {
-        var directory = EvidenceStore.ProfileDirectory(o);
-        var bundles = new List<EvidenceBundle>();
-        var problems = new List<string>(inputs.ForeignAssemblies);
-        if (Directory.Exists(directory))
-        {
-            foreach (var jobDirectory in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
-            {
-                var file = Path.Combine(jobDirectory, JobFile.Evidence);
-                if (!File.Exists(file))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var evidence = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false));
-                    string? raw = null;
-                    if (evidence.RawReport is { } name && name == Path.GetFileName(name) && File.Exists(Path.Combine(jobDirectory, name)))
-                    {
-                        raw = await File.ReadAllTextAsync(Path.Combine(jobDirectory, name), ct).ConfigureAwait(false);
-                    }
-
-                    bundles.Add(new EvidenceBundle(evidence, raw, Path.GetRelativePath(o.OutDir, jobDirectory).Replace('\\', '/')));
-                }
-                catch (System.Text.Json.JsonException e)
-                {
-                    problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/{JobFile.Evidence} is invalid: {e.Message}");
-                }
-            }
-        }
-
-        // Everything declared, in either list, must exist and belong to the required set: an input that is not
-        // checked is an error. The names allowed come from the rules alone, never from the inputs.
-        var assemblies = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Target.Assembly).ToHashSet(StringComparer.Ordinal);
-        foreach (var (option, name) in inputs.DeclaredAssemblies.Keys.Select(n => ("--assembly", n)).Concat(o.Delivered.Keys.Select(n => ("--delivered", n))).Where(d => !assemblies.Contains(d.n)))
-        {
-            problems.Add($"{Codes.SubjectMismatch}: {option} names the assembly '{name}', which no required rule belongs to.");
-        }
-
-        var delivered = new Dictionary<string, (string Path, byte[] Image)>(StringComparer.Ordinal);
-        foreach (var (name, path) in (o.Delivered.Count > 0 ? o.Delivered : o.Assemblies).Where(d => assemblies.Contains(d.Key)))
-        {
-            if (File.Exists(path))
-            {
-                delivered[name] = (path, await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
-            }
-            else
-            {
-                problems.Add($"{Codes.SubjectMismatch}: The delivery DLL '{path}' was not found.");
-            }
-        }
-
-        // With a separate delivery the DLLs named with --assembly are compared as well: both sides must be the same bytes.
-        foreach (var (name, path) in inputs.DeclaredAssemblies.Where(d => o.Delivered.Count > 0 && assemblies.Contains(d.Key)))
-        {
-            if (!File.Exists(path))
-            {
-                problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly was not found.");
-            }
-            else if (delivered.TryGetValue(name, out var shipped) && Hashing.Sha256File(path) != Hashing.Sha256Hex(shipped.Image))
-            {
-                problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly and the delivered DLL '{shipped.Path}' are not the same.");
-            }
-        }
-
-        // The evidence binds the proof to a DLL, and only this binds the DLL to the sources the rules were read from. Between the comparison and the proof
-        // the build of another project or another process can have written it again. Without a rule from a source file nothing was read and nothing is proven.
-        var digests = delivered.ToDictionary(d => d.Key, d => Hashing.Sha256Hex(d.Value.Image), StringComparer.Ordinal);
-        foreach (var name in inputs.Sources.Values.Select(s => s.Assembly).Distinct(StringComparer.Ordinal).Where(n => digests.TryGetValue(n, out var digest) && inputs.Compared.GetValueOrDefault(n) != digest))
-        {
-            problems.Add($"{Codes.SubjectMismatch}: The DLL '{delivered[name].Path}' is not the one that was compared with the sources of its project; it was written again after that, or was not there yet. "
-                + "The build of another project of the run does so if it compiles this project with other options, for example because of a condition on TargetFramework, which not every build names. "
-                + "Give the project the same options in every build. If another process writes the file, let it end first.");
-        }
-
-        // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.
-        var (proofTree, unreadable) = ProofDirectory.AskProofs(o.ProofRoot, ProofDirectory.ProofTreeDigest);
-        if (unreadable is not null)
-        {
-            problems.Add($"{Codes.ToolFailure}: {unreadable}");
-        }
-
-        var expectations = new ReleaseExpectations
-        {
-            DeliveredAssemblies = digests,
-            NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
-            SelvageVersion = ToolVersion,
-            ExpectedProofs = ExpectedProofs(o, inputs, delivered, bundles),
-            InputProblems = problems,
-            OptimisedForms = inputs.OptimisedForms,
-            SecondKernel = o.SecondKernel,
-            Lock = inputs.Lock,
-            ContractDigests = inputs.Contracts.Digests,
-            ProofTreeSha256 = proofTree ?? "",
-        };
-        return (ReleaseEvaluator.Evaluate(inputs.Catalog, o.Profile, expectations, bundles, DecodeRaw), bundles, expectations.ExpectedProofs);
-    }
-
-    /// <summary>
-    /// Splits a canonical signature of the released profile. A name from <paramref name="enums"/>, the
-    /// enums the DLL declares, stands for the underlying type it has there.
-    /// </summary>
-    public static (IReadOnlyList<IrType>? Parameters, IrType Returns, string DeclaringType, string Method) ParseSignature(string signature,
-        IReadOnlyDictionary<string, EnumFact>? enums = null)
-    {
-        var space = signature.IndexOf(' ');
-        var separator = signature.IndexOf("::", StringComparison.Ordinal);
-        var open = signature.IndexOf('(');
-        if (space < 0 || separator < space || open < separator || !signature.EndsWith(')'))
-        {
-            return (null, IrType.Bool, "", "");
-        }
-
-        IrType? Map(string name) => (enums is not null && enums.TryGetValue(name, out var fact) ? fact.Underlying : name) switch
-        {
-            "System.Boolean" => IrType.Bool,
-            "System.Single" => IrType.Single,
-            "System.Double" => IrType.Double,
-            "System.Numerics.BigInteger" => IrType.BigInteger,
-            var integer => IrNumbers.Parse(integer)?.Type(),
-        };
-        var returns = Map(signature[..space]);
-        var inner = signature[(open + 1)..^1];
-        var parameters = inner.Length == 0 ? [] : inner.Split(',').Select(Map).ToList();
-        if (returns is null || parameters.Any(p => p is null))
-        {
-            return (null, IrType.Bool, "", "");
-        }
-
-        return (parameters.Select(p => p!.Value).ToList(), returns.Value, signature[(space + 1)..separator], signature[(separator + 2)..open]);
     }
 }

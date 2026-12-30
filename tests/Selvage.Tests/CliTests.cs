@@ -546,12 +546,12 @@ public sealed class ProberDetailTests
     [TestMethod]
     public void FloatingSignatureKeepsBothWidths()
     {
-        var parsed = VerifyPipeline.ParseSignature("System.Single Probe.Subject::First(System.Single,System.Double)");
+        var parsed = MethodSignature.Parse("System.Single Probe.Subject::First(System.Single,System.Double)");
         Assert.IsNotNull(parsed.Parameters);
         CollectionAssert.AreEqual(new[] { IrType.Single, IrType.Double }, parsed.Parameters.ToArray());
         Assert.AreEqual(IrType.Single, parsed.Returns);
-        Assert.AreEqual(IrType.Double, VerifyPipeline.ParseSignature("System.Double Probe.Subject::Clamp(System.Double)").Returns);
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Single Probe.Subject::Other(System.Half)").Parameters);
+        Assert.AreEqual(IrType.Double, MethodSignature.Parse("System.Double Probe.Subject::Clamp(System.Double)").Returns);
+        Assert.IsNull(MethodSignature.Parse("System.Single Probe.Subject::Other(System.Half)").Parameters);
     }
 
     // issue 351

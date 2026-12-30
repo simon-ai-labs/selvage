@@ -294,13 +294,13 @@ public sealed class IdentityTests
     [TestMethod]
     public void SignatureParserAcceptsOnlyTheProfile()
     {
-        var (parameters, returns, type, method) = VerifyPipeline.ParseSignature("System.Int32 A.B/C::M(System.Int32,System.Int64,System.Boolean)");
+        var (parameters, returns, type, method) = MethodSignature.Parse("System.Int32 A.B/C::M(System.Int32,System.Int64,System.Boolean)");
         CollectionAssert.AreEqual(new[] { IrType.Int32, IrType.Int64, IrType.Bool }, parameters!.ToArray());
         Assert.AreEqual(IrType.Int32, returns);
         Assert.AreEqual("A.B/C", type);
         Assert.AreEqual("M", method);
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.String A::M()").Parameters);
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Int32 A::M(System.Decimal)").Parameters);
+        Assert.IsNull(MethodSignature.Parse("System.String A::M()").Parameters);
+        Assert.IsNull(MethodSignature.Parse("System.Int32 A::M(System.Decimal)").Parameters);
     }
 }
 
@@ -423,7 +423,7 @@ public sealed class ReportTests
 {
     private static ResultDocument Document()
         => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]),
-            [EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", failureKind: "unsolved-goal"))], VerifyPipeline.DecodeRaw);
+            [EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", failureKind: "unsolved-goal"))], Decision.DecodeRaw);
 
     [TestMethod]
     public void AllFormatsCarryTheSameDecision()

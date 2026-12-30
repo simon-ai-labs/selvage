@@ -43,7 +43,7 @@ public sealed class ReceiptTests
             }
             """);
         File.WriteAllText(Receipt, "r0 net11-release Rules " + new string('0', 64) + "\n");
-        File.WriteAllText(Decision, "{}");
+        File.WriteAllText(DecisionFile, "{}");
     }
 
     [TestCleanup]
@@ -51,12 +51,12 @@ public sealed class ReceiptTests
 
     private string Receipt => Path.Combine(_directory.Path, "out", ProfileName, EvidenceStore.ReceiptFile);
 
-    private string Decision => Path.Combine(_directory.Path, "out", ProfileName, "result.json");
+    private string DecisionFile => Path.Combine(_directory.Path, "out", ProfileName, "result.json");
 
     private async Task<int> CheckAsync(string? lockFile = null, string profile = ProfileName, CancellationToken ct = default)
     {
         using var state = new ProcessState();
-        return await VerifyPipeline.DecideAsync(new VerifyOptions
+        return await Decision.DecideAsync(new VerifyOptions
         {
             Projects = [Path.Combine(_directory.Path, "Rules.csproj")],
             LockPath = lockFile ?? Path.Combine(Repo.Root, "eng", "toolchain.lock.json"),
@@ -74,7 +74,7 @@ public sealed class ReceiptTests
     {
         Assert.AreEqual(ExitCodes.TechnicalError, await CheckAsync());
 
-        var result = EvidenceJson.Read<ResultDocument>(File.ReadAllText(Decision));
+        var result = EvidenceJson.Read<ResultDocument>(File.ReadAllText(DecisionFile));
         Assert.IsFalse(result.Released);
         Assert.AreEqual(Codes.MissingResult, result.Results.Single().Code, "It was decided: there is no evidence.");
         Assert.AreEqual("later", result.Run, "The result names the check that decided, also where no rule has a run.");
@@ -87,7 +87,7 @@ public sealed class ReceiptTests
     {
         Assert.AreEqual(ExitCodes.TechnicalError, await CheckAsync(lockFile: Path.Combine(_directory.Path, "gone.json")));
 
-        Assert.IsFalse(File.Exists(Decision));
+        Assert.IsFalse(File.Exists(DecisionFile));
         Assert.IsFalse(File.Exists(Receipt));
     }
 
@@ -96,7 +96,7 @@ public sealed class ReceiptTests
     {
         await Assert.ThrowsAsync<OperationCanceledException>(() => CheckAsync(ct: new CancellationToken(canceled: true)));
 
-        Assert.IsFalse(File.Exists(Decision));
+        Assert.IsFalse(File.Exists(DecisionFile));
         Assert.IsFalse(File.Exists(Receipt));
     }
 
@@ -145,7 +145,7 @@ public sealed class ReceiptTests
             {
                 "verify" => VerifyPipeline.RunAsync(options),
                 "accept" => VerifyPipeline.AcceptAsync(options),
-                "check" => VerifyPipeline.DecideAsync(options),
+                "check" => Decision.DecideAsync(options),
                 _ => VerifyPipeline.ApproveAsync(options),
             });
             Assert.AreEqual(command == "approve" ? ExitCodes.Fulfilled : ExitCodes.TechnicalError, exit, output.ToString());
@@ -189,7 +189,7 @@ public sealed class ReceiptTests
     {
         Assert.AreEqual(ExitCodes.TechnicalError, await CheckAsync(profile: "net9-debug"));
 
-        Assert.IsTrue(File.Exists(Decision));
+        Assert.IsTrue(File.Exists(DecisionFile));
         Assert.IsTrue(File.Exists(Receipt));
     }
 
@@ -199,7 +199,7 @@ public sealed class ReceiptTests
         var result = Evaluate([EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02")]);
 
         Assert.IsTrue(result.Released);
-        CollectionAssert.AreEqual(new[] { $"r0 p Invoice {result.Results[0].Subject!.AssemblySha256}" }, VerifyPipeline.Receipt(result, "r0"));
+        CollectionAssert.AreEqual(new[] { $"r0 p Invoice {result.Results[0].Subject!.AssemblySha256}" }, Decision.Receipt(result, "r0"));
     }
 
     /// <summary>
@@ -232,13 +232,13 @@ public sealed class ReceiptTests
         var refused = Evaluate([EvaluatorTests.Bundle("I01")]);
 
         Assert.IsTrue(proven.Released && mixed.Released);
-        Assert.IsNull(VerifyPipeline.Receipt(proven, "r1"));
-        Assert.IsNull(VerifyPipeline.Receipt(mixed, "r0"));
-        Assert.IsNull(VerifyPipeline.Receipt(mixed, "r1"));
+        Assert.IsNull(Decision.Receipt(proven, "r1"));
+        Assert.IsNull(Decision.Receipt(mixed, "r0"));
+        Assert.IsNull(Decision.Receipt(mixed, "r1"));
         Assert.IsFalse(refused.Released);
-        Assert.IsNull(VerifyPipeline.Receipt(refused, "r0"));
+        Assert.IsNull(Decision.Receipt(refused, "r0"));
     }
 
     private static ResultDocument Evaluate(IReadOnlyList<EvidenceBundle> bundles)
-        => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]), bundles, VerifyPipeline.DecodeRaw);
+        => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]), bundles, Decision.DecodeRaw);
 }
