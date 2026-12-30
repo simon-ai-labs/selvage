@@ -550,6 +550,46 @@ public sealed class CallPreconditionTests
 
     // issue 293
     [TestMethod]
+    public async Task ASecondKernelAcceptsTheStatementAboutTheCalls()
+    {
+        var fixture = Fixture.Create("Kernel", """
+            using System;
+            using Selvage;
+            public static class Stock
+            {
+                [Verify] public static int Half(int amount)
+                {
+                    Spec.Requires(amount >= 0 && amount <= 100);
+                    Spec.Ensures((int r) => r <= amount);
+                    return amount - 1 < 0 ? 0 : amount - 1;
+                }
+
+                [Verify] public static int Take(int amount)
+                {
+                    Spec.Requires(amount >= 0 && amount <= 100);
+                    Spec.Ensures((int r) => r <= amount);
+                    return Half(amount);
+                }
+
+                [Verify] public static int TakeOrThrow(int amount)
+                {
+                    Spec.Throws<ArgumentOutOfRangeException>(amount < 0 || amount > 100);
+                    Spec.Ensures((int r) => r <= amount);
+                    if (amount < 0 || amount > 100) throw new ArgumentOutOfRangeException();
+                    return Half(amount);
+                }
+            }
+            """);
+        var output = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", output, "--second-kernel");
+        Assert.AreEqual(0, run.ExitCode, run.All);
+        var results = E2E.ReadResult(output).Results;
+        Assert.IsTrue(results.All(r => r.SecondKernel is not null), run.All);
+        Assert.AreEqual(2, results.Count(r => r.Statement!.Contains("WithCalls", StringComparison.Ordinal)), run.All);
+    }
+
+    // issue 293
+    [TestMethod]
     public async Task CheckRejectsAProofWithTheCallObligationRemoved()
     {
         var fixture = Fixture.Create("CallEvidence", Indirect(101));

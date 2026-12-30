@@ -198,7 +198,8 @@ public sealed record SecondKernelCheck
 
     /// <summary>Why the answer is no acceptance of this theorem in this proof file. Null: it is one.</summary>
     /// <param name="throws">Whether the rule names exceptions; then the statement is another one.</param>
-    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false)
+    /// <param name="calls">Whether the statement must include preconditions at calls.</param>
+    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false, bool calls = false)
     {
         if (ExitCode != 0)
         {
@@ -207,8 +208,9 @@ public sealed record SecondKernelCheck
 
         var space = Space(theorem);
         var parts = Output.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
+        var asked = $"{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")} {space}.contract{(throws ? $" {space}.asked" : "")}{(calls ? $" {space}.calls" : "")}";
         (string Model, string About)[] models = [("Selvage.Contract", ""), ("Selvage.Program.Contract", $" {space}.Extracted.body")];
-        if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{(throws ? $"Throwing {space}.contract {space}.asked" : $"Obligation {space}.contract")} {space}.Extracted.body := _"
+        if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{asked} {space}.Extracted.body := _"
                 && parts[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
             || parts[2] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
         {

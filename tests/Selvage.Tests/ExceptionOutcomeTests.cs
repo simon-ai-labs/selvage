@@ -136,5 +136,14 @@ public sealed class ExceptionOutcomeTests
         Assert.IsNull(plain.Problem(theorem, "ab", []));
         Assert.IsNotNull(plain.Problem(theorem, "ab", [], throws: true), "The rule names exceptions, the answer does not.");
         Assert.IsNotNull(throwing.Problem(theorem, "ab", []));
+
+        // issue 293
+        var calling = Answer($"ObligationWithCalls {space}.contract {space}.calls");
+        var both = Answer($"ThrowingWithCalls {space}.contract {space}.asked {space}.calls");
+        Assert.IsNull(calling.Problem(theorem, "ab", [], calls: true));
+        Assert.IsNull(both.Problem(theorem, "ab", [], throws: true, calls: true));
+        Assert.IsNotNull(plain.Problem(theorem, "ab", [], calls: true), "The rule needs the preconditions at its calls, the answer does not name them.");
+        Assert.IsNotNull(throwing.Problem(theorem, "ab", [], throws: true, calls: true));
+        Assert.IsNotNull(calling.Problem(theorem, "ab", []));
     }
 }
