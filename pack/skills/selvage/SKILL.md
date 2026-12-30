@@ -224,6 +224,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 
 `dotnet selvage explain SEL3001` prints what a diagnostic means, an example and its correction, for every code and without a network. If the project has no command-line tool, the build prints the links to the same text.
 The table names only what matters for you besides that.
+`dotnet format analyzers --diagnostics SEL1013 --severity error` adds `[Verify]` to every method that already has clauses.
 
 | Diagnostic | Meaning | What to do |
 |---|---|---|

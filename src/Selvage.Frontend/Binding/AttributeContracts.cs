@@ -289,6 +289,9 @@ namespace Selvage.Frontend.Binding
         };
 
         /// <summary>Whether a rule can speak about this kind of method: an ordinary one, or an accessor of a property or an indexer.</summary>
+        /// <summary>What the light bulb of the editor may offer for this diagnostic (Selvage.CodeFixes); null for nothing.</summary>
+        private static ImmutableDictionary<string, string?>? Fix(bool applies, string kind) => applies ? ImmutableDictionary<string, string?>.Empty.Add("fix", kind) : null;
+
         internal static bool CanCarryARule(IMethodSymbol method) => BindingDecisions.CanCarryARule(method.MethodKind);
 
         private static void Read(Compilation compilation, GlobalNames names, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
@@ -317,7 +320,9 @@ namespace Selvage.Frontend.Binding
                 var symbol = model.GetDeclaredSymbol(member, cancellationToken);
                 if (!(symbol is IMethodSymbol method && IsVerified(method)))
                 {
-                    report(Diagnostic.Create(SelDiagnostics.OrphanedClause, call.GetLocation(), CalledName(model, call),
+                    // The attribute alone corrects a clause that already stands at the start of a method that can have a rule.
+                    var attribute = symbol is IMethodSymbol { IsGenericMethod: false, ContainingType: { IsGenericType: false } } unmarked && CanCarryARule(unmarked) && ContractBlock(model, member).Contains(call);
+                    report(Diagnostic.Create(SelDiagnostics.OrphanedClause, call.GetLocation(), Fix(attribute, "verify"), CalledName(model, call),
                         symbol?.Name ?? "this place"));
                 }
             }
@@ -425,6 +430,7 @@ namespace Selvage.Frontend.Binding
         {
             var id = VerifyId(method);
             string? problem = null;
+            var makesVisible = false;
             // An accessor has no name in C# that a delegate could take, so its rule is always bound directly.
             var floats = floatingPoint && (ContractBinder.FloatingType(method.ReturnType) != null ||
                 method.Parameters.Any(p => ContractBinder.FloatingType(p.Type) != null));
@@ -453,12 +459,15 @@ namespace Selvage.Frontend.Binding
             else if (!objects && (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType)))
             {
                 problem = "a static method on values must be visible within the assembly (at least internal), and so must its class";
+                // Only the word 'private' is in the way. The types of the signature must not be less visible than the method becomes.
+                makesVisible = method.DeclaredAccessibility == Accessibility.Private && !method.IsPartialDefinition && Visible(compilation, method.ContainingType)
+                    && method.Parameters.Select(p => p.Type).Append(method.ReturnType).All(t => Visible(compilation, t));
             }
 
             var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
             if (problem != null || syntax is null)
             {
-                report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, method.Name, problem ?? "the source text of the method is missing"));
+                report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, Fix(makesVisible, "visible"), method.Name, problem ?? "the source text of the method is missing"));
                 return;
             }
 
@@ -503,7 +512,7 @@ namespace Selvage.Frontend.Binding
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
             foreach (var call in misplaced)
             {
-                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), method.Name, CalledName(model, call), "the method body; here it would silently hold for every call"));
+                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), Fix(CalledName(model, call) is "Requires" or "Ensures", "start"), method.Name, CalledName(model, call), "the method body; here it would silently hold for every call"));
             }
 
             if (misplaced.Count > 0)
@@ -594,7 +603,8 @@ namespace Selvage.Frontend.Binding
                     if (parameter is null || !(((LambdaExpressionSyntax)argument).Body is ExpressionSyntax clause)
                         || (resultName != null && resultName != parameter))
                     {
-                        report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), method.Name, parameter != null && resultName != null && resultName != parameter
+                        var otherName = parameter != null && resultName != null && resultName != parameter;
+                        report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), Fix(otherName, "result-name"), method.Name, otherName
                             ? "all Spec.Ensures of a method name the return value the same ('" + resultName + "')"
                             : "Spec.Ensures expects a lambda of the form (long result) => condition"));
                         return;
@@ -606,7 +616,9 @@ namespace Selvage.Frontend.Binding
                     if (!SymbolEqualityComparer.Default.Equals(stated, method.ReturnType))
                     {
                         var at = argument is ParenthesizedLambdaExpressionSyntax typed ? typed.ParameterList.Parameters[0].GetLocation() : argument.GetLocation();
-                        report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, at, method.Name, "return value",
+                        // Spec.Ensures<long>(...) states the type twice.
+                        var typedOnce = argument is ParenthesizedLambdaExpressionSyntax && !call.Expression.DescendantNodesAndSelf().OfType<GenericNameSyntax>().Any();
+                        report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, at, Fix(typedOnce, "result-type"), method.Name, "return value",
                             method.ReturnType.ToDisplayString(), stated.ToDisplayString()));
                         return;
                     }

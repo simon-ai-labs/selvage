@@ -152,7 +152,7 @@ public static int Half(int a)
 }
 ```
 
-**What to do.** Add what is missing: usually a `Spec.Ensures` that says what is true of the result. A method without a statement worth proving needs no `[Verify]`.
+**What to do.** Add what is missing: usually a `Spec.Ensures` that says what is true of the result. A method without a statement worth proving needs no `[Verify]`. If a further `Spec.Ensures` names the return value differently, the editor offers the name of the first one.
 
 ```csharp works
 [Verify]
@@ -181,7 +181,7 @@ public static int Sum(int a, int b)
 }
 ```
 
-**What to do.** Compare values of the same type, or use a conversion that keeps every value, such as `int` to `long`. The parameter of the lambda in `Spec.Ensures` has the type of the return value.
+**What to do.** Compare values of the same type, or use a conversion that keeps every value, such as `int` to `long`. The parameter of the lambda in `Spec.Ensures` has the type of the return value. If the parameter of `Spec.Ensures` has another type than the method returns, the editor offers the return type.
 
 ```csharp works
 [Verify]
@@ -226,7 +226,7 @@ public static bool TryHalf(int a, out int half)
 }
 ```
 
-**What to do.** Move the decision into a static method that takes values, or into an ordinary method of a class, mark that one and call it from here.
+**What to do.** Move the decision into a static method that takes values, or into an ordinary method of a class, mark that one and call it from here. For a `private` static method on values the editor offers `internal`.
 
 ```csharp works
 public static bool TryHalf(int a, out int half)
@@ -325,7 +325,7 @@ public static int Limit(int a)
 }
 ```
 
-**What to do.** Move the clauses to the start of the method body, before the first other statement; those of a loop to the start of the body of that loop.
+**What to do.** Move the clauses to the start of the method body, before the first other statement; those of a loop to the start of the body of that loop. The editor offers to move a clause that reads nothing but parameters the method never assigns.
 
 ```csharp works
 [Verify]
@@ -353,7 +353,7 @@ public static int Half(int x)
 }
 ```
 
-**What to do.** Mark the method with `[Verify]`, or remove the clause.
+**What to do.** Mark the method with `[Verify]`, or remove the clause. The editor offers the attribute.
 
 ```csharp works
 [Verify]

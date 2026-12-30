@@ -251,6 +251,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `src/Selvage.Contracts` | `[Verify]`, `[Transition]` und die Spec-Aufrufe |
 | `src/Selvage.Frontend` | Bindet Vertraege (IR v1), erzeugt Lean-Solltypen und die Beweise |
 | `src/Selvage.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
+| `src/Selvage.CodeFixes` | Bietet im Editor die Korrektur an, wo es nur eine gibt |
 | `src/Selvage.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
 | `src/Selvage.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
 | `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / explain / inspect` |

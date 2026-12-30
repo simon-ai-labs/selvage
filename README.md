@@ -356,6 +356,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Contracts` | `[Verify]`, `[Transition]` and the `Spec` calls |
 | `src/Selvage.Frontend` | Binds contracts (IR v1), generates the Lean statement types and the proofs |
 | `src/Selvage.Analyzers` | Reports invalid contracts while typing, at the position in the expression |
+| `src/Selvage.CodeFixes` | Offers the correction in the editor where there is only one |
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |

@@ -35,6 +35,9 @@ and `report.sarif` show the same sentence, which was one and the same for all of
 binder are bound by the unit tests, those of the proof run with the real prover. `report.sarif` describes its rules, the errors of the build targets carry a link, and a run that is not released ends with the command, in a build with the links. Without an example are
 `SEL1007`, `SEL1008`, `SEL1017` and the codes about the setup.
 
+**The editor corrects five contract errors (issue 213, [ADR-46](adr/ADR-46-code-fixes.md)).** `SEL1005`, `SEL1006`, `SEL1009`, `SEL1012` and `SEL1013` have a code fix where there is only one correction. None of them touches a precondition or removes a clause.
+Tried with `dotnet format analyzers` and both packages, not in an IDE.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

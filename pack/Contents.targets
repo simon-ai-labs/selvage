@@ -18,6 +18,7 @@
   <ItemGroup>
     <None Include="$(RepoRoot)pack\README.md" Pack="true" PackagePath="" Visible="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Analyzers\Selvage.Analyzers.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(RepoRoot)src\Selvage.CodeFixes\Selvage.CodeFixes.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Contracts\Selvage.Contracts.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Cli\Selvage.Cli.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" UndefineProperties="TargetFramework" />
     <None Include="$(RepoRoot)pack\Selvage.Build\build\**" Pack="true" PackagePath="targets" Visible="false" />
@@ -42,6 +43,7 @@
     <ItemGroup>
       <None Include="$(_SelvageVersionFile)" Pack="true" PackagePath="targets" Visible="false" />
       <None Include="$(ArtifactsPath)\bin\Selvage.Analyzers\$(Cfg)\Selvage.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+      <None Include="$(ArtifactsPath)\bin\Selvage.CodeFixes\$(Cfg)\Selvage.CodeFixes.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
       <!-- Not under lib/: the targets reference it, so that no project gets it twice or passes it on. -->
       <None Include="$(ArtifactsPath)\bin\Selvage.Contracts\$(Cfg)\Selvage.Contracts.dll" Pack="true" PackagePath="contracts" Visible="false" />
       <None Include="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />

@@ -75,7 +75,9 @@ public static long ApplyDiscount(long amount, long discount)
 
 No registration, no additional project, no Lean file. The analyzer reports typos and
 unsupported constructs in the contract ([diagnostics.md](diagnostics.md)). `dotnet selvage explain SEL1013` prints what a
-diagnostic means, an example and what to do, without a network. Which operators a clause may use
+diagnostic means, an example and what to do, without a network.
+For `SEL1005`, `SEL1006`, `SEL1009`, `SEL1012` and `SEL1013` the light bulb of the editor offers the correction where there is only one.
+`dotnet format analyzers --diagnostics SEL1013 --severity error` adds a missing `[Verify]` everywhere. Which operators a clause may use
 and which methods can carry `[Verify]` is in the [README](../README.md#contract-language).
 
 Write a limit that comes from the business as a literal in the clause. If rule and code share a constant, a mistyped

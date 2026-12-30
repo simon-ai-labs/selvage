@@ -5,6 +5,7 @@
   <ItemGroup>
     <!-- The compiler of the pinned .NET SDK 11.0.100: the CLI must read the C# version that the build compiles. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
     <PackageVersion Include="MSTest" Version="3.10.4" />
     <!-- The released verifier that proves the rules of this repository (eng/build/SelfVerification.props). Not the version being built. -->
