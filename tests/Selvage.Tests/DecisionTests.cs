@@ -323,4 +323,18 @@ public sealed class DecisionTests
     [DataRow(true, true, null, false)]
     public void AReleaseRunCountsOnlyFreshGeneratedProofs(bool generated, bool? fresh, int? applicationFiles, bool expected)
         => Assert.AreEqual(expected, RunDecisions.IsFreshlyGenerated(generated, fresh, applicationFiles));
+
+    // issue 196
+    [TestMethod]
+    [DataRow("", "a b c d", DisplayName = "no times")]
+    [DataRow("a=5 b=9 c=1 d=7", "b d a c", DisplayName = "all times")]
+    [DataRow("a=5 c=8", "b d c a", DisplayName = "some times")]
+    [DataRow("a=5 b=5 c=6 d=5", "c a b d", DisplayName = "equal times")]
+    [DataRow("a=0 b=0 c=0 d=1", "d a b c", DisplayName = "a time of zero is known")]
+    public void LongestRuleIsHandedOutFirstAndAnUnknownOneBeforeIt(string known, string expected)
+    {
+        var durations = known.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(k => k.Split('=')).ToDictionary(k => k[0], k => long.Parse(k[1], CultureInfo.InvariantCulture));
+        Assert.AreEqual(expected, string.Join(' ', RunDecisions.Order(["a", "b", "c", "d"], durations)));
+        Assert.AreEqual("a", string.Join(' ', RunDecisions.Order(["a"], durations)), "A run about one rule hands out no other.");
+    }
 }

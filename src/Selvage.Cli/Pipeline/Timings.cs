@@ -12,7 +12,8 @@ public static class PhaseName
     public const string Rules = "rules";
     public const string Decide = "decide";
 
-    // The phases of a rule. Each occurs only if it ran.
+    // The phases of a rule. Each occurs only if it ran, and none of the others contains the wait.
+    public const string Wait = "wait";
     public const string Extract = "extract";
     public const string Probe = "probe";
     public const string ProbeOptimised = "probe-optimised";
@@ -40,7 +41,7 @@ public sealed record TimingDocument
     public required string Profile { get; init; }
     public required string SelvageVersion { get; init; }
 
-    /// <summary>How many rules were checked at the same time.</summary>
+    /// <summary>How many Lean processes the run may have had at the same time. The rest of a rule is not limited by it.</summary>
     public required int Workers { get; init; }
     public required long TotalMs { get; init; }
     public required IReadOnlyList<PhaseTiming> Phases { get; init; }
@@ -140,16 +141,22 @@ public sealed class Timings
         private readonly long _start;
         private readonly ProcessCount _processes = ProcessCount.Begin();
 
-        public Running(Stopwatch watch, List<PhaseTiming> to, string name)
+        private readonly Action<long>? _waited;
+
+        /// <param name="waited">Is told how long the phase waited for a place. That is taken off the phase then.</param>
+        public Running(Stopwatch watch, List<PhaseTiming> to, string name, Action<long>? waited = null)
         {
-            (_watch, _to, _name) = (watch, to, name);
+            (_watch, _to, _name, _waited) = (watch, to, name, waited);
             _start = watch.ElapsedMilliseconds;
         }
 
         public void Dispose()
         {
             _processes.Dispose();
-            _to.Add(new PhaseTiming(_name, _start, _watch.ElapsedMilliseconds - _start, _processes.Count));
+            var elapsed = _watch.ElapsedMilliseconds - _start;
+            var waited = _waited is null ? 0 : Math.Min(_processes.WaitedMs, elapsed);
+            _to.Add(new PhaseTiming(_name, _start, elapsed - waited, _processes.Count));
+            _waited?.Invoke(waited);
         }
     }
 }
@@ -164,6 +171,7 @@ public sealed class RuleTimings
     private readonly Stopwatch _watch;
     private readonly List<PhaseTiming> _phases = [];
     private readonly long _start;
+    private long _waited;
 
     internal RuleTimings(Stopwatch watch)
     {
@@ -177,13 +185,15 @@ public sealed class RuleTimings
         return await work().ConfigureAwait(false);
     }
 
-    public IDisposable Phase(string name) => new Timings.Running(_watch, _phases, name);
+    public IDisposable Phase(string name) => new Timings.Running(_watch, _phases, name, ms => _waited += ms);
 
-    /// <summary>The time the rule has taken so far.</summary>
-    public long ElapsedMs => _watch.ElapsedMilliseconds - _start;
+    private long ElapsedMs => _watch.ElapsedMilliseconds - _start;
+
+    /// <summary>The time the rule has taken so far, without that in which it waited for others.</summary>
+    public long WorkMs => ElapsedMs - _waited;
 
     /// <param name="fresh">As in the evidence: true if this run proved the rule, false if an earlier one did.</param>
     public RuleTiming End(string rule, string title, bool? fresh)
         => new(rule, title, fresh switch { true => Fresh, false => Kept, null => None }, _start, ElapsedMs,
-            fresh == false && _phases.All(p => p.Name == PhaseName.Extract) ? [] : _phases);
+            fresh == false && _phases.All(p => p.Name == PhaseName.Extract) ? [] : _waited == 0 ? _phases : [.. _phases, new PhaseTiming(PhaseName.Wait, _start, _waited, 0)]);
 }

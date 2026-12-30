@@ -3,6 +3,14 @@ namespace Selvage.Cli.Pipeline;
 /// <summary>Decisions of the command line over plain values, each proven in the build (ADR-16).</summary>
 public static class RunDecisions
 {
+    /// <summary>
+    /// The order in which rules are handed out, so that no long one starts when the others are done. A rule nobody knows the time of comes first, because it may be long; the
+    /// others follow, the longest first. Otherwise the given order stays. No result depends on it.
+    /// </summary>
+    /// <param name="durations">The milliseconds of an earlier run.</param>
+    public static IReadOnlyList<string> Order(IReadOnlyList<string> rules, IReadOnlyDictionary<string, long> durations)
+        => [.. rules.OrderByDescending(r => durations.TryGetValue(r, out var ms) ? ms : long.MaxValue)];
+
     /// <summary>The exit code of a release run. Whatever was wrong in either run, nothing was accepted.</summary>
     /// <param name="worst">The largest exit code of the two runs.</param>
     [Verify]

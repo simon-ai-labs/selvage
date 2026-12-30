@@ -51,6 +51,16 @@ public sealed class EvidenceStoreTests
         EvidenceStore.DeleteStale(Path.Combine(_directory.Path, "missing"), []);
     }
 
+    // issue 196
+    [TestMethod]
+    public async Task TimeOfAnEarlierRunIsKnownOnlyFromReadableEvidence()
+    {
+        File.WriteAllText(Path.Combine(Rule(Current), JobFile.Evidence), EvidenceJson.Write(EvaluatorTests.Bundle(change: e => e with { DurationMs = 1234 }).Evidence));
+        File.WriteAllText(Path.Combine(Rule(Gone), JobFile.Evidence), "no JSON");
+        var known = await EvidenceStore.DurationsAsync(_directory.Path, [Current, Gone, "NONE12345678"]);
+        Assert.AreEqual((Current, 1234L), (known.Single().Key, known.Single().Value));
+    }
+
     [TestMethod]
     public async Task EvidenceThatCannotBeReadIsAProblemAndADirectoryWithoutItIsNot()
     {

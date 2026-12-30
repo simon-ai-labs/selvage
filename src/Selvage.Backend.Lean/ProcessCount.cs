@@ -9,12 +9,16 @@ public sealed class ProcessCount : IDisposable
     private static readonly AsyncLocal<ProcessCount?> Current = new();
     private readonly ProcessCount? _around = Current.Value;
     private int _count;
+    private long _waited;
 
     private ProcessCount()
     {
     }
 
     public int Count => Volatile.Read(ref _count);
+
+    /// <summary>How many milliseconds that code waited for a place for Lean (<see cref="LeanGate"/>).</summary>
+    public long WaitedMs => Volatile.Read(ref _waited);
 
     public static ProcessCount Begin() => Current.Value = new ProcessCount();
 
@@ -25,6 +29,14 @@ public sealed class ProcessCount : IDisposable
         for (var count = Current.Value; count is not null; count = count._around)
         {
             Interlocked.Increment(ref count._count);
+        }
+    }
+
+    internal static void Waited(long ms)
+    {
+        for (var count = Current.Value; count is not null; count = count._around)
+        {
+            Interlocked.Add(ref count._waited, ms);
         }
     }
 }

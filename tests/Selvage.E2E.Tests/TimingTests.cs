@@ -46,6 +46,41 @@ public sealed class TimingTests
         Assert.IsTrue(results.TrueForAll(r => r.ExitCode == 0 && r.Out == results[0].Out), string.Join('\n', results));
     }
 
+    // issue 196
+    [TestMethod]
+    public async Task RulesAreHandedOutByTheirEarlierTimeAndReportedInTheOrderOfTheCatalog()
+    {
+        var fixture = Fixture.Create("Ledger", """
+            using Selvage;
+            public static class Three
+            {
+                [Verify] public static int A(int x) { Spec.Ensures((int r) => r == x); return x; }
+                [Verify] public static int B(int x) { Spec.Ensures((int r) => r == 1); return 1; }
+                [Verify] public static int C(int x) { Spec.Ensures((int r) => r == 2); return 2; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var ids = E2E.ReadResult(outDir).Results.ConvertAll(r => r.Rule);
+        CollectionAssert.AreEqual(ids, Announced(run), "Nothing is known yet.");
+
+        foreach (var (id, ms) in ids.Zip([10L, 30L, 20L]))
+        {
+            var file = Path.Combine(E2E.ProfileDirectory(outDir), id, JobFile.Evidence);
+            var evidence = E2E.ReadJson(file);
+            evidence["durationMs"] = ms;
+            File.WriteAllText(file, evidence.ToJsonString());
+        }
+
+        run = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        CollectionAssert.AreEqual(new[] { ids[1], ids[2], ids[0] }, Announced(run));
+        CollectionAssert.AreEqual(ids, E2E.ReadResult(outDir).Results.ConvertAll(r => r.Rule));
+
+        static List<string> Announced(CliResult run) => [.. Regex.Matches(run.Out, @"(?m)^\[([A-Z0-9]+)\] ").Select(m => m.Groups[1].Value)];
+    }
+
     [TestMethod]
     public async Task PhasesThatDidNotRunAreNotNamed()
     {

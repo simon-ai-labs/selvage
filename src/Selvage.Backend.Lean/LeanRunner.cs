@@ -41,7 +41,8 @@ public sealed record LeanCheck(string Raw, VerifyReport Report);
 /// <c>#print</c> of the digest of the file and <c>#print axioms</c>. This class makes
 /// no business decision; it reports what Lean said.
 /// </summary>
-public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
+/// <param name="gate">Where a process that needs the memory of a proof waits for its place. Null: it never does.</param>
+public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null, LeanGate? gate = null)
 {
     public const string ReportSchema = "selvage.lean-run/1";
 
@@ -49,6 +50,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     private const string ToolError = "tool-error";
 
     public string Lake { get; } = lake;
+
+    public LeanGate? Gate { get; } = gate;
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
@@ -79,6 +82,13 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 
         var p = await ProcessRunner.RunAsync(lean.Lean, arguments, proofRoot, limit ?? timeout, new Dictionary<string, string?>([.. environment ?? new Dictionary<string, string?>(), .. lean.Variables]), ct).ConfigureAwait(false);
         return new ToolCall<ProcessResult>(ToolOutcome.Ok, p, "", p);
+    }
+
+    /// <summary>Has Lean check a file. It gets as much memory as a proof may use, so it waits for a place first.</summary>
+    private async Task<ToolCall<ProcessResult>> RunLarge(IReadOnlyList<string> arguments, string proofRoot, CancellationToken ct)
+    {
+        using var place = Gate is null ? null : await Gate.EnterAsync(ct).ConfigureAwait(false);
+        return await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. arguments], proofRoot, ct).ConfigureAwait(false);
     }
 
     /// <summary>Asks Lake for the Lean of the proof package, once for each package. The first call of a run is <see cref="ToolchainAsync"/>, so the later ones find the answer.</summary>
@@ -175,7 +185,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var full = Path.GetFullPath(hullPath);
         // A compiled file needs a module name: its path below the root.
         string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(full), "-o", Path.GetFullPath(module)];
-        var call = await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, full], proofRoot, ct).ConfigureAwait(false);
+        var call = await RunLarge([.. compiled, full], proofRoot, ct).ConfigureAwait(false);
         if (call.Value is not { } p)
         {
             return new ToolCall<LeanCheck>(call.Outcome, null, call.Diagnostic, call.Process);
@@ -230,7 +240,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(theorems);
-        var p = (await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
+        var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
         return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
     }
 
@@ -260,7 +270,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// </summary>
     public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default)
     {
-        var p = (await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
+        var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
         return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
     }
 

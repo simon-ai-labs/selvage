@@ -21,8 +21,7 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 
 ## Decision
 
-1. **Rules run side by side**, as many as `LEAN_NUM_THREADS` says: by default one for every 4 GB of memory, which is the limit of one Lean
-   process, and at most one per core. Every rule keeps its own directory, its own processes and its own time budget. The order of the catalog
+1. **Rules run side by side**, one per core. What needs memory, the Lean processes, is limited (changed 2026-12-30, see the addition below). Every rule keeps its own directory, its own processes and its own time budget. The order of the catalog
    decides the output, not the order in which rules finish.
 2. **A branch that is reached is not asked about.** `sel_never` runs the model with up to 256 of the inputs of the counterexample search and leaves
    out every branch one of them gets to. For the others the statement and its proof are as before: a mistake in this step can hide a hint, never
@@ -64,7 +63,6 @@ one `PackageReference` has to serve a project on Windows and on Linux.
   evidence of an earlier version is not kept (`--reuse`) but proven again.
 - `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build. For a proof kept from an
   earlier run it is the time of the run that proved the rule ([ADR-19](ADR-19-reuse-per-method.md)), so it says nothing about the build that kept it.
-- Projects that MSBuild builds in parallel do not know of each other; each runs as many rules at once as if it were alone. `LEAN_NUM_THREADS` limits it.
 - A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open. Since
   [ADR-38](ADR-38-joined-calls.md) the branches of a called method that answers yes or no and only reads are the exception.
 - The native code of Roslyn is not compared with its IL, neither when it is packed nor when it runs (assumption A37).
@@ -72,3 +70,22 @@ one `PackageReference` has to serve a project on Windows and on Linux.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake
   fell from 8.2 s to 6.3 s (median of five runs each) and the processor time of the tool up to there from 3.2 s to 1.9 s (three runs each). Packing takes longer, because `crossgen2` compiles both files for both platforms.
 - The precompiled files for Windows were made on Linux. That the tool runs with them on Windows is shown only by the job `try` of `release.yml`, which installs the packages there; it does not look which of the files the host took.
+
+## Addition of 30 December 2026: places for Lean, and the order of the rules
+
+**Context.** Up to `1.1.1` one number limited whole rules: one for every 4 GB of memory. So a rule that only ran its search on the DLL took the place of a proof, a machine with 4 cores and 16 GB used three cores, and every
+project that MSBuild built beside another counted for itself ([issue 194](https://github.com/simon-ai-labs/selvage/issues/194), [issue 195](https://github.com/simon-ai-labs/selvage/issues/195)).
+
+**Decision.**
+
+1. **Only Lean waits.** Rules run on all cores. `LeanGate` gives a place to each process that checks a proof, answers a question or is the second kernel. The place is taken before the process starts, so the wait does not count
+   against its time limit. The version of Lean and `lake build` need no place.
+2. **The number.** `1 + (memory - 4 GB) / 2 GB`, at least one, at most one per core (`Toolchain.LeanWorkers`, proven). One process may reach its limit of 4 GB; each further one is counted with 2 GB. `LEAN_NUM_THREADS` takes the place of the
+   number and does not limit the search on the DLL any more.
+3. **The places belong to the machine** (`JobSlots`). Each is an empty file in `~/.selvage/slots`, held open by the run that has it. The operating system closes it when the process ends, also after a crash. A run without a Lean process of its own
+   never waits, as in the job server of GNU make, where every process has one place without asking: otherwise a build that hangs would stop all others. With P projects at once there are at most P - 1 processes more than places. If the
+   directory cannot be used, the run says so once and looks only at itself.
+4. **The longest rule first.** A rule without a time from an earlier run comes first, then the others by their time, the longest first, equal ones in the order of the catalog (`RunDecisions.Order`). The time is `durationMs` in the evidence, without the
+   wait. Results are still decided and reported in the order of the catalog.
+
+**Rejected.** The memory that is free at the moment: it changes during the build. A named semaphore: .NET has it only on Windows, and nobody releases it if its owner is killed. `RequestCores` of MSBuild: it does not see a build in a second terminal.

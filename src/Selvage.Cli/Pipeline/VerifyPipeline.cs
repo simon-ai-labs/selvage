@@ -260,7 +260,8 @@ public static class VerifyPipeline
     /// <summary>Asks Lean for its version and builds the reviewed library once for all rules; without it no proof file can be checked.</summary>
     private static async Task<RunContext> PrepareAsync(VerifyOptions o, Inputs inputs, Timings times, CancellationToken ct)
     {
-        var runner = new LeanRunner(o.Lake, o.Timeout);
+        var workers = Toolchain.Workers();
+        var runner = new LeanRunner(o.Lake, o.Timeout, gate: new LeanGate(workers, new JobSlots(Path.Combine(Toolchain.Home, "slots"), workers, o.Out)));
         var version = await times.InAsync(PhaseName.Toolchain, () =>
         {
             Toolchain.UseLean(inputs.Lock.LeanToolchain);
@@ -303,26 +304,30 @@ public static class VerifyPipeline
     private static async Task ProveAsync(RunContext run, string directory, CancellationToken ct)
     {
         var (o, inputs) = (run.Options, run.Inputs);
+        // Read before the first rule deletes its own.
+        var required = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id)).ToDictionary(r => r.Rule.Id, StringComparer.Ordinal);
+        var known = await EvidenceStore.DurationsAsync(directory, required.Keys, ct).ConfigureAwait(false);
+        var order = RunDecisions.Order([.. required.Keys], known);
         var reusable = inputs.Index is not null && o.Reuse && !o.SecondKernel && run.Tool is { } tool
             ? await run.Times.InAsync(PhaseName.Reuse, () => Decision.ObservedAsync(o, inputs, tool, ct)).ConfigureAwait(false) : [];
         using var rules = run.Times.Phase(PhaseName.Rules);
-        await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Toolchain.Workers(), CancellationToken = ct }, async (required, token) =>
+        await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct }, async (next, token) =>
         {
-            var (rule, profile) = required;
+            var (rule, profile) = next;
             var times = run.Times.Rule();
             var jobDirectory = Path.Combine(directory, rule.Id);
             JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
             var evidence = await new RuleJob(run, rule, profile, jobDirectory, reusable.GetValueOrDefault(rule.Id), times).RunAsync(token).ConfigureAwait(false);
             // A kept proof has the time of the run that proved it, not that of looking at it again.
-            await EvidenceStore.WriteAsync(jobDirectory, evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.ElapsedMs }, token).ConfigureAwait(false);
+            await EvidenceStore.WriteAsync(jobDirectory, evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.WorkMs }, token).ConfigureAwait(false);
             run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof));
         }).ConfigureAwait(false);
 
-        // The rules of the run in the order of the catalog, each named when it is handed out. Only one worker at a time asks for the next.
+        // Each rule is named when it is handed out. Only one worker at a time asks for the next.
         IEnumerable<(CatalogRule Rule, string Profile)> Announced()
         {
-            foreach (var (rule, profile) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id)))
+            foreach (var (rule, profile) in order.Select(id => required[id]))
             {
                 if (o.Format != Formats.MsBuild && !reusable.ContainsKey(rule.Id))
                 {

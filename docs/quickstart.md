@@ -239,8 +239,14 @@ rejects it. The build test appends bytes to exercise this ordering. It does not 
 ### Where the time went
 
 Every run writes `timings.json` next to `result.json`: how long its steps took, and for each rule the search on the DLL (`probe`, `probe-optimised`), the proof (`lean`), the questions about an open rule (`question`, `open-parts`),
-the second kernel (`second-kernel`) and the information about the code (`hints`), with the number of processes each step started. `dotnet build -p:SelvageTimings=true -tl:off`, or `verify --timings`, prints a summary at the end with the ten slowest rules.
+the second kernel (`second-kernel`) and the information about the code (`hints`), with the number of processes each step started. `wait` is the time a rule waited for a place for its Lean process. `dotnet build -p:SelvageTimings=true -tl:off`, or `verify --timings`, prints a summary at the end with the ten slowest rules.
 If most of the time of a rule is `hints`, `<SelvageHints>false</SelvageHints>` saves it; if it is `lean`, a simpler method does. Nothing reads the file, and it changes no result.
+
+### How much runs at once
+
+A run looks at as many rules at once as the machine has cores. Only so many of them have a Lean process as the memory allows: one, and one more for every 2 GB above the first 4 GB. All builds of a machine share these places
+through the files in `~/.selvage/slots`, so a solution does not start more of them than a single project; only a build that has no Lean process at all starts one without waiting. The environment variable `LEAN_NUM_THREADS` sets
+the number, for example `LEAN_NUM_THREADS=1` on a machine that does other work meanwhile.
 
 ### selvage.config
 

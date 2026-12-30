@@ -53,6 +53,30 @@ public static class EvidenceStore
         }
     }
 
+    /// <summary>How long each of these rules took in an earlier run. Evidence that is missing or cannot be read says nothing.</summary>
+    public static async Task<IReadOnlyDictionary<string, long>> DurationsAsync(string directory, IEnumerable<string> rules, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var known = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var rule in rules)
+        {
+            var file = Path.Combine(directory, rule, JobFile.Evidence);
+            try
+            {
+                if (File.Exists(file))
+                {
+                    known[rule] = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)).DurationMs;
+                }
+            }
+            catch (JsonException)
+            {
+                // The order is no decision. Whatever is wrong with the file, the run replaces it.
+            }
+        }
+
+        return known;
+    }
+
     /// <summary>All evidence in the profile directory, and what is wrong with the rest.</summary>
     /// <param name="outDir">The directory the places in the result are relative to.</param>
     public static async Task<(List<EvidenceBundle> Bundles, List<string> Problems)> ReadAsync(string outDir, string directory, CancellationToken ct = default)

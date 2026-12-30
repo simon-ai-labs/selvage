@@ -51,6 +51,7 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
         };
         Task<ProcessResult> Run(string tool, params string[] arguments) => ProcessRunner.RunAsync(tool, arguments, proofRoot, timeout, search, ct);
 
+        using var place = lean.Gate is null ? null : await lean.Gate.EnterAsync(ct).ConfigureAwait(false);
         string Tool(string name) => Path.Combine(prefix, "bin", name + (OperatingSystem.IsWindows() ? ".exe" : ""));
         var version = await Run(Tool("nanoda_bin"), "--help").ConfigureAwait(false);
         if (version.Outcome != ToolOutcome.Ok)
