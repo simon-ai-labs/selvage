@@ -67,7 +67,7 @@ namespace Selvage.Frontend.Emit
         public static string Question(string hull)
             => hull.Replace("import Selvage.Program\n", "import Selvage.Program\nimport Selvage.Program.Oracle\n").Replace("  sel_program ", "  sel_oracle ");
 
-        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement)
+        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement, bool calls = false)
         {
             if (!SelvageRuleId.IsValid(rule.Id))
             {
@@ -85,8 +85,9 @@ namespace Selvage.Frontend.Emit
             sb.Append("\"\n\n");
             sb.Append(extracted).Append('\n');
             sb.Append(contract);
-            var (relation, asked) = Asks(rule) ? (".contract.Throwing ", space + ".asked ") : (".contract.Obligation ", "");
-            sb.Append(Required).Append(": ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append("Extracted.body := by\n");
+            var relation = (Asks(rule) ? ".contract.Throwing" : ".contract.Obligation") + (calls ? "WithCalls " : " ");
+            var asked = Asks(rule) ? space + ".asked " : "";
+            sb.Append(Required).Append(": ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append(calls ? "calls " : "").Append("Extracted.body := by\n");
             sb.Append(proof);
             if (satisfiable is not null)
             {
@@ -94,7 +95,7 @@ namespace Selvage.Frontend.Emit
             }
 
             sb.Append("end ").Append(space).Append("\n\n");
-            sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(space).Append(".Extracted.body)\n");
+            sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(calls ? space + ".calls " : "").Append(space).Append(".Extracted.body)\n");
             sb.Append("#print ").Append(space).Append(".proofSha256\n");
             sb.Append("#print axioms ").Append(space).Append(".required\n");
             if (satisfiable is not null)
@@ -210,18 +211,29 @@ namespace Selvage.Frontend.Emit
         /// Hull theorem about a program (ADR-05). Floating-point parameters use the IEEE comparison tactic. Other proofs run over all paths or with <paramref name="cases"/>
         /// over all inputs. A rule that names exceptions, one about a program with a <c>catch</c> and one with clauses at its <paramref name="loops"/> have a tactic of their own. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
         /// </summary>
-        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false)
+        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false)
         {
             var outcomes = Asks(rule) || loops || catches;
+            var limit = fuel.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string Complete(string imports, string proof)
+            {
+                if (calls)
+                {
+                    imports += "import Selvage.Program.Calls\n";
+                    proof = "  constructor\n  · " + proof.TrimStart() + "  · sel_call_cases " + limit + "\n";
+                }
+
+                return Hull(rule, imports + "\n", extracted, contract + "\n", proof, satisfiable, "contract.Satisfiable Extracted.body", calls);
+            }
+
             if (!outcomes && !cases && rule.Target.IsScalar && rule.Target.Parameters.Count > 0 &&
                 rule.Target.Parameters.All(t => t is IrType.Single or IrType.Double))
             {
-                return Hull(rule, "import Selvage.Program\nimport Selvage.Program.Floats\n\n", extracted, contract + "\n",
-                    "  sel_float_program contract\n", satisfiable, "contract.Satisfiable Extracted.body");
+                return Complete("import Selvage.Program\nimport Selvage.Program.Floats\n", "  sel_float_program contract\n");
             }
 
-            return Hull(rule, "import Selvage.Program\n\n", extracted, contract + "\n",
-                (outcomes ? "  sel_outcomes " : cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + (loops ? " loops" : outcomes ? " []" : "") + "\n", satisfiable, "contract.Satisfiable Extracted.body");
+            return Complete("import Selvage.Program\n",
+                (outcomes ? "  sel_outcomes " : cases ? "  sel_cases " : "  sel_program ") + limit + (loops ? " loops" : outcomes ? " []" : "") + "\n");
         }
 
         /// <summary>The name in <c>Selvage.Program.Exn</c>.</summary>

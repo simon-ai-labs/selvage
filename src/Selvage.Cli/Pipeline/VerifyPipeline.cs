@@ -946,6 +946,7 @@ public static class VerifyPipeline
             }
 
             Observations observations;
+            var starts = new List<(ObjectProber.Input Input, List<string> Args, string Actual)>();
             string? divergence = null;
             if (bound!.Target.IsScalar)
             {
@@ -966,6 +967,10 @@ public static class VerifyPipeline
                 }
 
                 observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes, source?.Throws);
+                if (plan.Calls.Count > 0)
+                {
+                    starts.AddRange(candidates.Zip(outcomes, (args, outcome) => (new ObjectProber.Input([], [.. args]), args.ToList(), outcome.Text)));
+                }
                 if (hull is not null && observations is { Counterexample: null, ExampleConflict: null })
                 {
                     var (optimised, optimisedError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
@@ -993,6 +998,11 @@ public static class VerifyPipeline
                 }
 
                 observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs, source.Throws);
+                if (plan.Calls.Count > 0)
+                {
+                    starts.AddRange(candidates.Zip(outputs).Where(pair => pair.Second.Built)
+                        .Select(pair => (pair.First.Input, new List<string> { ObjectProber.Shown(pair.First) }, ObjectProber.Shown(pair.Second))));
+                }
                 if (hull is not null && observations.Counterexample is null)
                 {
                     var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
@@ -1019,6 +1029,30 @@ public static class VerifyPipeline
             if (divergence is not null)
             {
                 return Fail(ResultStatus.Error, Codes.RuntimeDiverges, divergence);
+            }
+
+            if (starts.Count > 0 && hull is not null && observations.ExampleConflict is null)
+            {
+                var candidates = starts.Take(SmallRanges.MaxCases).Select(s => Witness.Start(bound!, plan.Program!, s.Input)).ToList();
+                var bad = await runner.FindCallAsync(o.ProofRoot, Path.Combine(jobDirectory, "call.lean"), LeanEmitter.BeforeTheorem(hull),
+                    bound!.Id, plan.Fuel, candidates, ct).ConfigureAwait(false);
+                if (bad is not null && plan.Calls.FirstOrDefault(c => c.Token == bad.Target).Rule is { } called)
+                {
+                    var input = starts[bad.Index];
+                    var place = Hints.Places(assemblyPath, bad.Caller)(bad.Offset)?.Place;
+                    if (place is not null && bad.Caller == Token(resolution.Subject))
+                    {
+                        place = source!.Invocations.FirstOrDefault(at => at.Line == place.Line && at.Column >= place.Column &&
+                            (at.Text == called.Target.Method || at.Text.EndsWith("." + called.Target.Method, StringComparison.Ordinal))) ?? place;
+                    }
+
+                    var failed = new Counterexample
+                    {
+                        Args = input.Args, Actual = input.Actual, Source = "call-precondition", Leaves = place,
+                        FailedPrecondition = DescribeCall(called, inputs.Sources),
+                    };
+                    return evidence with { Observations = observations with { Counterexample = failed } };
+                }
             }
 
             if (observations.Counterexample is not null || observations.ExampleConflict is not null)
@@ -1361,6 +1395,7 @@ public static class VerifyPipeline
                 {
                     Listed = inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true,
                     Throws = LeanEmitter.Asks(bound),
+                    Calls = plan.Calls.Count > 0,
                     References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
                 };
             }
@@ -1605,7 +1640,14 @@ public static class VerifyPipeline
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Selvage";
             var reason = r.Reason.ReplaceLineEndings(" ");
-            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
+            if (r.Code == Codes.CallRefuted && r.Counterexample is { } call)
+            {
+                if (call.Leaves is { } at)
+                {
+                    origin = $"{at.File}({at.Line},{at.Column})";
+                }
+            }
+            else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
             {
                 reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
                 if (known.Violated is { } clause)
@@ -1661,6 +1703,14 @@ public static class VerifyPipeline
         {
             o.Out.WriteLine("Selvage: " + note.ReplaceLineEndings(" "));
         }
+    }
+
+    private static string DescribeCall(IrRule rule, IReadOnlyDictionary<string, CodeRule> sources)
+    {
+        var clauses = sources.TryGetValue(rule.Id, out var source)
+            ? source.Clauses.Where(s => s.Contains("Requires(", StringComparison.Ordinal) || s.Contains("State(", StringComparison.Ordinal))
+            : [];
+        return $"{rule.Target.Method} ({string.Join(" and ", clauses)})";
     }
 
     private static string Violated(string clause, string place, bool overflows)

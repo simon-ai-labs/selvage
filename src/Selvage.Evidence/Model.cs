@@ -53,6 +53,8 @@ public static class Codes
     public const string UnsupportedExtraction = "SEL1101";
     public const string Refuted = "SEL2001";
     public const string ExampleViolated = "SEL2002";
+    public const string CallRefuted = "SEL2003";
+    public const string CallOpen = "SEL3003";
     public const string ProofOpen = "SEL3001";
     public const string ProofResourceLimit = "SEL3002";
     public const string MissingComponent = "SEL4001";

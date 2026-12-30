@@ -145,6 +145,9 @@ public sealed record Counterexample
     /// <summary>For a rule about objects: the statement at which the method leaves for this input. It only serves the message.</summary>
     public SourcePlace? Leaves { get; init; }
 
+    /// <summary>For a violation confirmed at entry to a called method, the method and its precondition.</summary>
+    public string? FailedPrecondition { get; init; }
+
     /// <summary>For a rule about objects the postcondition that is violated, for every rule the <c>Spec.Throws</c>.</summary>
     public SourcePlace? Violated { get; init; }
 

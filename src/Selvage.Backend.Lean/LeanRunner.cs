@@ -217,6 +217,46 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
     }
 
+    public sealed record FailedCall(int Index, int Caller, int Offset, int Target);
+
+    /// <summary>Search on closed inputs, then check the selected input and prefix independently in the kernel.</summary>
+    public async Task<FailedCall?> FindCallAsync(string proofRoot, string file, string declarations, string id, int fuel,
+        IReadOnlyList<string> starts, CancellationToken ct)
+    {
+        if (starts.Count == 0)
+        {
+            return null;
+        }
+
+        var end = $"\nend SelvageGenerated.{id}\n";
+        async Task<ProcessResult> Check(string text)
+        {
+            await File.WriteAllTextAsync(file, declarations + text + end, ct).ConfigureAwait(false);
+            return await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        }
+
+        var bound = fuel.ToString(CultureInfo.InvariantCulture);
+        var search = await Check($"#eval IO.println (Selvage.Program.findViolation contract calls Extracted.body {bound} [{string.Join(",\n", starts)}])").ConfigureAwait(false);
+        if (search.Outcome != ToolOutcome.Ok)
+        {
+            return null;
+        }
+
+        var answer = Messages(search.StandardOutput).Select(m => Text(m, "data")?.Trim()).FirstOrDefault(t => t?.StartsWith("call ", StringComparison.Ordinal) == true);
+        if (answer?.Split(' ') is not ["call", var at, var from, var pc, var to]
+            || !int.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index < 0 || index >= starts.Count
+            || !int.TryParse(from, NumberStyles.None, CultureInfo.InvariantCulture, out var caller)
+            || !int.TryParse(pc, NumberStyles.None, CultureInfo.InvariantCulture, out var offset)
+            || !int.TryParse(to, NumberStyles.None, CultureInfo.InvariantCulture, out var target))
+        {
+            return null;
+        }
+
+        var proof = FormattableString.Invariant($"set_option maxHeartbeats 1000000 in\ntheorem failedCall : contract.ViolatesCall calls Extracted.body {starts[index]} ⟨{caller}, {offset}, {target}⟩ :=\n  Selvage.Program.confirms {fuel} (by decide +kernel)\n");
+        var confirmed = await Check(proof).ConfigureAwait(false);
+        return confirmed.Outcome == ToolOutcome.Ok ? new FailedCall(index, caller, offset, target) : null;
+    }
+
     [GeneratedRegex(@"^input(\d{1,3}) = (\d{1,20})#64$", RegexOptions.Multiline)]
     private static partial Regex AssignedInput();
 
@@ -260,8 +300,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// obligation of the contract about the extracted body, both from the namespace of the theorem.
     /// </summary>
     /// <param name="throws">Whether the rule names exceptions.</param>
-    public static string RequiredStatement(string theorem, bool throws = false)
-        => $"{theorem} : {Space(theorem)}.contract.{(throws ? $"Throwing {Space(theorem)}.asked" : "Obligation")} {Space(theorem)}.Extracted.body";
+    public static string RequiredStatement(string theorem, bool throws = false, bool calls = false)
+        => $"{theorem} : {Space(theorem)}.contract.{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")}{(throws ? $" {Space(theorem)}.asked" : "")}{(calls ? $" {Space(theorem)}.calls" : "")} {Space(theorem)}.Extracted.body";
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
 
@@ -327,8 +367,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var statement = At(0, "statements");
-        // Which of the two the rule needs is decided where the rule is known.
-        if (Whitespace().Replace(statement, " ") is var stated && stated != RequiredStatement(theorem) && stated != RequiredStatement(theorem, throws: true))
+        // Which statement the rule needs is decided where the rule is known.
+        if (Whitespace().Replace(statement, " ") is var stated && stated != RequiredStatement(theorem) && stated != RequiredStatement(theorem, throws: true)
+            && stated != RequiredStatement(theorem, calls: true) && stated != RequiredStatement(theorem, throws: true, calls: true))
         {
             throw new FormatException("The statement checked is not the required one.");
         }
