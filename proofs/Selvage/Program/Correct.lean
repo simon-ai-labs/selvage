@@ -1801,7 +1801,7 @@ theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image 
   | zero => intro E _ _ _ f w W k _ _ h; exact h.elim
   | succ fuel ih =>
     intro E hi hE hR f w W k hr hf h
-    simp only [runVC] at h
+    simp only [runVC, seek_eq] at h
     split at h
     · exact h.elim
     rename_i instr next hfetch

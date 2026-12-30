@@ -35,6 +35,31 @@ inductive SVal where
   | built (number length : Term)
   deriving DecidableEq, Repr
 
+/-- `fetch`, written for the kernel: it computes `Nat.beq` of two literals in one step, while the `if` of `fetch` goes through `Nat.decEq` and its proof. -/
+def find : List (Nat × Instr × Nat) → Nat → Option (Instr × Nat)
+  | [], _ => none
+  | e :: rest, pc => bif Nat.beq e.1 pc then some e.2 else find rest pc
+
+/-- The instruction at `pc`, for the executor; the model keeps `fetch`. The kernel asks for one in every step of every path, and it remembers what it has
+    computed only for a term that comes again as it is written. Here `instrs` is the list of the program, and `n` is a literal, because the kernel evaluates
+    what it matches on. So it goes through the list once for each position, and not once for each step. -/
+def seek : Code → Nat → Option (Instr × Nat)
+  | ⟨_, instrs, _, _⟩, 0 => find instrs 0
+  | ⟨_, instrs, _, _⟩, n + 1 => find instrs (n + 1)
+
+theorem find_eq (l : List (Nat × Instr × Nat)) (pc : Nat) : find l pc = fetch l pc := by
+  induction l with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨o, i, n⟩ := e
+    by_cases h : o = pc
+    · subst h; simp [find, fetch]
+    · have : Nat.beq o pc = false := beq_eq_false_iff_ne.mpr h
+      simp [find, fetch, h, this, ih]
+
+theorem seek_eq (c : Code) (pc : Nat) : seek c pc = fetch c.instrs pc := by
+  cases pc <;> exact find_eq c.instrs _
+
 def Loc.fixed : Loc → Bool
   | .arg _ | .static _ | .target _ => true
   | .field l _ => l.fixed
@@ -1258,7 +1283,7 @@ def joinVC (callee : SFrame) (w : SWorld) (run : (Option SVal → SWorld → VC)
 
 def runVC : Nat → SFrame → SWorld → (Option SVal → SWorld → VC) → VC
   | 0, _, _, _ => .fail
-  | fuel + 1, f, w, k => match fetch f.code.instrs f.pc with
+  | fuel + 1, f, w, k => match seek f.code f.pc with
     | none => .fail
     | some (instr, next) => execVC params p f w next instr
         (fun f w => runVC fuel f w k)

@@ -86,3 +86,19 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
   `ConformanceFloatExamples.lean` now, so the rule that keeps `Conformance*.lean` out of the packages covers them. `Program/ConformanceExamples.lean` took 61 s, at a point where nothing else was left to compile.
   The self-tests run with `lake build Selvage.Cil.Conformance Selvage.Program.Conformance`, which the job `acceptance` does. A wrong `example` added to `Program/ConformanceExamples.lean` made this command end with exit code 1.
   `lake build Selvage` alone no longer notices such a mistake.
+
+### Proofs of the user
+
+- **The kernel looks up each instruction once** (issue 360). The executor asked `fetch` for the next instruction in every step of every path, and `fetch` goes through the body from its beginning. It asks `seek` now, which is
+  proven equal (`seek_eq`); the model keeps `fetch`. `seek` compares with `Nat.beq`, which the kernel computes in one step, and it matches on the code and on the position first. The kernel remembers the value of a term
+  that comes again as it is written, and after the match both are literals, so it goes through the body once for each position. A method with seven independent `if` (128 paths), proven from its Release build:
+
+  | Processor time of the proof file | Runs |
+  |---|---|
+  | `fetch` | 7.0, 6.2, 6.2, 6.5 s |
+  | `Nat.beq` alone, still through the list for every step (other runs than the row above) | 4.8, 5.2, 4.9, 5.5 s |
+  | as built | 2.8, 2.7, 3.2, 3.5 s |
+  | a decision tree (`Lean.RArray`), tried with a tree written for this method by hand | 2.6, 2.5, 2.9, 3.2 s |
+
+  The tree is not taken: it gains nothing that can be told from the noise, and it would have to be proven equal and built for each body. A short rule (`Abs`) takes as long as before (0.42 to 0.50 s and 0.43 to 0.47 s).
+  `ComputesIn`, where `omega` takes most of the time, went from 43 to 48 s to 39 to 46 s.
