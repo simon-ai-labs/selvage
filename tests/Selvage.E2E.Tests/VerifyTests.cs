@@ -65,7 +65,7 @@ public sealed class VerifyTests
         var receipt = File.ReadAllLines(Path.Combine(profile, "verified.txt")).Select(l => l.Split(' ')).ToList();
         Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), receipt[^1][^1]);
         Assert.IsTrue(receipt.All(words => words[0] == E2E.ReadResult(sample.OutDir).Run), "The result names the run whose receipt lies next to it.");
-        Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
+        Assert.AreEqual(ProofDirectory.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
         Assert.IsNull(evidence.Failure);
@@ -2158,8 +2158,8 @@ public sealed class VerifyTests
             File.WriteAllText(path, "");
         }
 
-        Assert.AreEqual(3, VerifyPipeline.ApplicationProofFiles(root), "Top.lean, App/A.lean and App/Deep/B.lean.");
-        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(Path.Combine(root, "missing")));
+        Assert.AreEqual(3, ProofDirectory.ApplicationProofFiles(root), "Top.lean, App/A.lean and App/Deep/B.lean.");
+        Assert.AreEqual(0, ProofDirectory.ApplicationProofFiles(Path.Combine(root, "missing")));
     }
 
     [TestMethod]

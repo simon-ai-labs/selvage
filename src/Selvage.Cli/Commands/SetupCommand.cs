@@ -29,7 +29,7 @@ public static class SetupCommand
         }
 
         // The build with such a lock or SDK would be refused in the end, also with a Lean of the caller.
-        if ((VerifyPipeline.LockProblem(toolLock) ?? (sdk is null ? null : VerifyPipeline.SdkProblem(toolLock, sdk))) is { } refused)
+        if ((InputLoader.LockProblem(toolLock) ?? (sdk is null ? null : InputLoader.SdkProblem(toolLock, sdk))) is { } refused)
         {
             return Fail(Codes.ToolchainMismatch, refused);
         }

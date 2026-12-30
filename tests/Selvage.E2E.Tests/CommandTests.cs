@@ -372,7 +372,7 @@ public sealed class InitTests
         var run = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath, "--library", library);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(proofs));
+        Assert.AreEqual(0, ProofDirectory.ApplicationProofFiles(proofs));
         Assert.IsFalse(Directory.Exists(Path.Combine(proofs, "SelvageGenerated")));
         Assert.IsFalse(Directory.Exists(Path.Combine(proofs, ".lake", "packages", "other")));
     }

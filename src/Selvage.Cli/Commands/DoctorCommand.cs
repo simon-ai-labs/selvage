@@ -23,7 +23,7 @@ public static class DoctorCommand
         if (toolLock is not null)
         {
             Line(true, $"Toolchain lock read: {toolLock.LeanToolchain}, .NET SDK {toolLock.VerifierSdk.Version}");
-            if (VerifyPipeline.LockProblem(toolLock) is { } problem)
+            if (InputLoader.LockProblem(toolLock) is { } problem)
             {
                 Line(false, problem);
             }
@@ -66,7 +66,7 @@ public static class DoctorCommand
         if (toolLock is not null)
         {
             Line(!refused, $".NET SDK {toolLock.VerifierSdk.Version} for the verifier, rollForward {toolLock.VerifierSdk.RollForward} (selected here: {selected ?? "none"})"
-                + (refused ? ". " + VerifyPipeline.SdkAdvice(toolLock) : ""));
+                + (refused ? ". " + InputLoader.SdkAdvice(toolLock) : ""));
         }
 
         if (proofRoot is not null && !package)
@@ -76,7 +76,7 @@ public static class DoctorCommand
         else if (proofRoot is { } proofs)
         {
             Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
-            var ((hasLibrary, violations), unreadable) = VerifyPipeline.AskProofs(proofs, root => (ProofWorkspace.HasLibrary(root, ProofWorkspace.DefaultLibrary), ProofPolicy.Check(root)));
+            var ((hasLibrary, violations), unreadable) = ProofDirectory.AskProofs(proofs, root => (ProofWorkspace.HasLibrary(root, ProofWorkspace.DefaultLibrary), ProofPolicy.Check(root)));
             if (unreadable is not null)
             {
                 Line(false, unreadable);

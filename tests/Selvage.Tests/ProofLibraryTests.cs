@@ -191,7 +191,7 @@ public sealed class ProofLibraryTests
     [DataRow("proofs/Selvage/Expr.lean")]
     public async Task LibraryBehindALinkIsTheOneThatLeanReads(string linked)
     {
-        var digest = VerifyPipeline.ProofTreeDigest(Proofs);
+        var digest = ProofDirectory.ProofTreeDigest(Proofs);
         var link = Path.Join(_directory.Path, linked);
         var target = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory.Path, "store", "deep")).FullName, "real");
         Directory.Move(link, target);
@@ -201,8 +201,8 @@ public sealed class ProofLibraryTests
 
         StringAssert.Contains(same, "SEL4018", "The run goes on until the evidence that was never written.");
         Assert.DoesNotContain(Codes.LibraryMismatch, same);
-        Assert.AreEqual(digest, VerifyPipeline.ProofTreeDigest(Proofs));
-        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(Proofs));
+        Assert.AreEqual(digest, ProofDirectory.ProofTreeDigest(Proofs));
+        Assert.AreEqual(0, ProofDirectory.ApplicationProofFiles(Proofs));
 
         var real = linked switch { "proofs" => Path.Combine(target, Expr), "proofs/Selvage" => Path.Combine(target, "Expr.lean"), _ => target };
         File.AppendAllText(real, "axiom b : False\n");
@@ -215,8 +215,8 @@ public sealed class ProofLibraryTests
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         const string Forbidden = "The declaration 'axiom' is not allowed in proof modules.";
         CollectionAssert.AreEqual(new[] { $"Selvage: error SEL4029: {Changed}", $"Selvage: error SEL4011: Own/Own.lean:2: {Forbidden}", $"Selvage: error SEL4011: Selvage/Expr.lean:3: {Forbidden}" }, lines);
-        Assert.AreNotEqual(digest, VerifyPipeline.ProofTreeDigest(Proofs));
-        Assert.AreEqual(1, VerifyPipeline.ApplicationProofFiles(Proofs));
+        Assert.AreNotEqual(digest, ProofDirectory.ProofTreeDigest(Proofs));
+        Assert.AreEqual(1, ProofDirectory.ApplicationProofFiles(Proofs));
     }
 
     /// <summary>
