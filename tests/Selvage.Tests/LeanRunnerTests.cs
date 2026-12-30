@@ -25,22 +25,96 @@ public sealed class LeanRunnerTests
     [TestMethod]
     public async Task SecondKernelWithoutLeanIsNotFound()
     {
-        var call = await new SecondKernel("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.Combine(Path.GetTempPath(), "hull.olean"), [], []);
+        var call = await new SecondKernel(new LeanRunner("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.Combine(Path.GetTempPath(), "hull.olean"), [], []);
         Assert.AreEqual(ToolOutcome.NotFound, call.Outcome);
         Assert.IsNull(call.Value);
-        StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: lean --print-prefix was not found: ");
+        StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: Lean was not found: ");
     }
 
     [TestMethod]
     public async Task SecondKernelThatFailsNamesNoGeneratedFile()
     {
+        // The programs of the toolchain are files with the ending .exe on Windows, which a script cannot play.
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Needs a script without an ending.");
+        }
+
         using var tool = new FakeTool();
         var module = Path.Combine(tool.Home, "hull.olean");
-        tool.Complains($"unknown module prefix 'hull'\nfailed to read file '{module}', invalid header\n");
-        var call = await new SecondKernel(tool.Executable, TimeSpan.FromMinutes(1), FakeTool.ExitCode(1)).CheckAsync(tool.Home, module, [], []);
+        var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
+        File.Copy(tool.Executable, Path.Combine(bin, "nanoda_bin"));
+        File.WriteAllText(Path.Combine(bin, "stderr.txt"), $"unknown module prefix 'hull'\nfailed to read file '{module}', invalid header\n");
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1), FakeTool.ExitCode(1)).CheckAsync(tool.Home, module, [], []);
+        Assert.AreEqual($"{tool.Home}/compiled:{tool.Home}", File.ReadAllText(Path.Combine(bin, "leanpath.txt")).Trim(), "What the proof file imports is found where Lean found it.");
         Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
-        Assert.AreEqual("The second kernel could not be run: lean --print-prefix exited with code 1: "
+        Assert.AreEqual("The second kernel could not be run: nanoda_bin --help exited with code 1: "
             + "unknown module prefix the generated proof file | failed to read file 'the generated proof file', invalid header", call.Diagnostic);
+    }
+
+    // issue 181
+    [TestMethod]
+    public async Task SecondKernelNeedsTheDirectoryOfTheToolchain()
+    {
+        using var tool = new FakeTool();
+        tool.Names($"LEAN={tool.Executable}\nLEAN_PATH=/x\n");
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, Path.Combine(tool.Home, "hull.olean"), [], []);
+        Assert.AreEqual(ToolOutcome.InvalidReport, call.Outcome);
+        Assert.AreEqual("The second kernel could not be run: lake env names no directory of the toolchain.", call.Diagnostic);
+    }
+
+    // issue 181
+    [TestMethod]
+    public async Task LakeIsAskedOnceAndLeanStartedWithWhatItNames()
+    {
+        using var tool = new FakeTool().Prints(VersionText);
+        var hull = Package(tool);
+        var runner = tool.Runner();
+        Assert.AreEqual("leanprover/lean4:v4.35.0", (await runner.ToolchainAsync(tool.Home)).Value);
+        Assert.AreEqual("--version", tool.Arguments);
+        await runner.CheckAsync(tool.Home, hull, Theorem);
+        Assert.AreEqual($"--json --memory=4096 {hull}", tool.Arguments);
+        await runner.ProvenAsync(tool.Home, hull, [("t", "s")], []);
+        await runner.AskAsync(tool.Home, hull);
+        Assert.AreEqual(Path.Combine(tool.Home, "compiled"), tool.SearchPath);
+        Assert.AreEqual(1, tool.EnvironmentsAsked);
+    }
+
+    // issue 181
+    [TestMethod]
+    [DataRow("LEAN_PATH=/x\n", "lake env names no LEAN.", DisplayName = "no LEAN")]
+    [DataRow("LEAN=\nLEAN_PATH=/x\n", "lake env names no LEAN.", DisplayName = "empty LEAN")]
+    [DataRow("LEAN={lean}\n", "lake env names no LEAN_PATH.", DisplayName = "no LEAN_PATH")]
+    [DataRow("LEAN={lean}\nLEAN_PATH=\n", "lake env names no LEAN_PATH.", DisplayName = "empty LEAN_PATH")]
+    [DataRow("LEAN={lean}-gone\nLEAN_PATH=/x\n", "lake env names a Lean that does not exist: {lean}-gone", DisplayName = "LEAN does not exist")]
+    [DataRow("", "lake env names no LEAN.", DisplayName = "nothing")]
+    public async Task IncompleteEnvironmentStartsNoLean(string environment, string expected)
+    {
+        using var tool = new FakeTool().Prints(VersionText);
+        var hull = Package(tool);
+        tool.Names(environment.Replace("{lean}", tool.Executable, StringComparison.Ordinal));
+        var runner = tool.Runner();
+        var version = await runner.ToolchainAsync(tool.Home);
+        var check = await runner.CheckAsync(tool.Home, hull, Theorem);
+        Assert.AreEqual((ToolOutcome.InvalidReport, null), (version.Outcome, version.Value));
+        Assert.AreEqual((ToolOutcome.InvalidReport, null), (check.Outcome, check.Value));
+        Assert.AreEqual(expected.Replace("{lean}", tool.Executable, StringComparison.Ordinal), version.Diagnostic);
+        Assert.AreEqual(version.Diagnostic, check.Diagnostic);
+        Assert.IsFalse((await runner.ProvenAsync(tool.Home, hull, [("t", "s")], []))[0]);
+        Assert.IsEmpty(await runner.AskAsync(tool.Home, hull));
+        Assert.IsFalse(tool.WasAsked, "Lean was not started, also not in another way.");
+    }
+
+    // issue 181
+    [TestMethod]
+    public async Task EnvironmentWithAnErrorCodeStartsNoLean()
+    {
+        using var tool = new FakeTool().Prints(VersionText).Names("error: no such command: env\n");
+        var runner = new LeanRunner(tool.Executable, TimeSpan.FromMinutes(1), new Dictionary<string, string?> { [FakeTool.EnvironmentExitVariable] = "2" });
+        var version = await runner.ToolchainAsync(tool.Home);
+        Assert.AreEqual(ToolOutcome.Failed, version.Outcome);
+        Assert.AreEqual("lake env exited with code 2: error: no such command: env", version.Diagnostic);
+        Assert.IsFalse(tool.WasAsked);
     }
 
     [TestMethod]
@@ -58,7 +132,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner().ToolchainAsync(tool.Home);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.AreEqual(expected, result.Value);
-        Assert.AreEqual("env lean --version", tool.Arguments);
+        Assert.AreEqual("--version", tool.Arguments);
         Assert.AreEqual(Path.GetFileName(tool.Home), Path.GetFileName(tool.WorkingDirectory));
         Assert.AreEqual(tool.Executable, tool.Runner().Lake);
     }
@@ -83,7 +157,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner(exitCode: 3).ToolchainAsync(tool.Home);
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.IsNull(result.Value, "Readable output does not turn an error code into a success.");
-        Assert.AreEqual("lake env lean --version exited with code 3: first | second | third | fourth ...", result.Diagnostic);
+        Assert.AreEqual("lean --version exited with code 3: first | second | third | fourth ...", result.Diagnostic);
         Assert.AreEqual(3, result.Process!.ExitCode);
     }
 
@@ -152,7 +226,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner().CheckAsync(tool.Home, hull, Theorem);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.IsTrue(result.Value!.Report.Verified);
-        Assert.AreEqual($"env lean --json --memory=4096 {hull}", tool.Arguments, "Behind a link a path relative to the package leads elsewhere.");
+        Assert.AreEqual($"--json --memory=4096 {hull}", tool.Arguments, "Behind a link a path relative to the package leads elsewhere.");
         var raw = JsonNode.Parse(result.Value.Raw)!;
         Assert.AreEqual(output, raw["output"]!.GetValue<string>());
         Assert.AreEqual(LeanRunner.ReportSchema, raw["schema"]!.GetValue<string>());

@@ -1434,7 +1434,7 @@ public sealed class DoctorTests
         StringAssert.StartsWith(lines[2], "  ok       ");
         Assert.AreEqual(0, exit);
         Assert.AreEqual("Environment complete.", lines[3]);
-        Assert.AreEqual("env lean --version", tool.Arguments);
+        Assert.AreEqual("--version", tool.Arguments);
     }
 
     [TestMethod]

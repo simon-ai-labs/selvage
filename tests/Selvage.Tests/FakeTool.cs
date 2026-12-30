@@ -10,9 +10,20 @@ namespace Selvage.Tests;
 internal sealed class FakeTool : IDisposable
 {
     private const string ExitVariable = "SELVAGE_FAKE_EXIT";
+    public const string EnvironmentExitVariable = "SELVAGE_FAKE_ENVIRONMENT_EXIT";
 
     private const string WindowsScript = """
         @echo off
+        if not "%1"=="env" goto other
+        echo asked>> "%~dp0environment-asked.txt"
+        if exist "%~dp0environment.txt" type "%~dp0environment.txt"
+        if exist "%~dp0environment.txt" exit %SELVAGE_FAKE_ENVIRONMENT_EXIT%
+        echo LEAN=%~f0
+        echo LEAN_PATH=%~dp0compiled
+        echo LEAN_SYSROOT=%~dp0toolchain
+        exit 0
+        :other
+        echo %LEAN_PATH%> "%~dp0leanpath.txt"
         echo %* > "%~dp0args.txt"
         cd > "%~dp0cwd.txt"
         if exist "%~dp0stdout.txt" type "%~dp0stdout.txt"
@@ -24,6 +35,13 @@ internal sealed class FakeTool : IDisposable
     private const string UnixScript = """
         #!/bin/sh
         dir=$(dirname "$0")
+        if [ "$1" = env ]; then
+          echo asked >> "$dir/environment-asked.txt"
+          if [ -f "$dir/environment.txt" ]; then cat "$dir/environment.txt"; exit "${SELVAGE_FAKE_ENVIRONMENT_EXIT:-0}"; fi
+          printf 'LEAN=%s\nLEAN_PATH=%s\nLEAN_SYSROOT=%s\n' "$0" "$dir/compiled" "$dir/toolchain"
+          exit 0
+        fi
+        echo "$LEAN_PATH" > "$dir/leanpath.txt"
         echo "$@" > "$dir/args.txt"
         pwd > "$dir/cwd.txt"
         if [ -f "$dir/stdout.txt" ]; then cat "$dir/stdout.txt"; fi
@@ -66,6 +84,19 @@ internal sealed class FakeTool : IDisposable
         return this;
     }
 
+    /// <summary>What <c>lake env</c> prints. Without this it names the script itself as Lean, so that one stand-in plays both.</summary>
+    public FakeTool Names(string environment)
+    {
+        File.WriteAllText(Path.Combine(Home, "environment.txt"), environment);
+        return this;
+    }
+
+    /// <summary>How often Lake was asked for the environment.</summary>
+    public int EnvironmentsAsked => File.Exists(Path.Combine(Home, "environment-asked.txt")) ? File.ReadAllLines(Path.Combine(Home, "environment-asked.txt")).Length : 0;
+
+    /// <summary>The <c>LEAN_PATH</c> of the last invocation that was no question for the environment.</summary>
+    public string SearchPath => File.ReadAllText(Path.Combine(Home, "leanpath.txt")).Trim();
+
     /// <summary>The command <c>build</c> appends a line to this file, as if somebody wrote it in that moment.</summary>
     public FakeTool Changes(string file)
     {
@@ -83,7 +114,7 @@ internal sealed class FakeTool : IDisposable
     /// <summary>Whether the tool was started at all.</summary>
     public bool WasAsked => File.Exists(Path.Combine(Home, "args.txt"));
 
-    /// <summary>The arguments of the last invocation, as they arrived at the tool.</summary>
+    /// <summary>The arguments of the last invocation that was no question for the environment, as they arrived at the tool.</summary>
     public string Arguments => File.ReadAllText(Path.Combine(Home, "args.txt")).Trim();
 
     /// <summary>The working directory of the last invocation.</summary>

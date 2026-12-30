@@ -62,8 +62,45 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     [GeneratedRegex(@"^def (.+)\.proofSha256 : String :=\s*""([0-9a-f]{64})""$")]
     private static partial Regex DigestMessage();
 
-    private Task<ProcessResult> Run(IReadOnlyList<string> arguments, string workingDirectory, CancellationToken ct, TimeSpan? limit = null)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LeanEnvironment> _environments = new(StringComparer.Ordinal);
+
+    private Task<ProcessResult> RunLake(IReadOnlyList<string> arguments, string workingDirectory, CancellationToken ct, TimeSpan? limit = null)
         => ProcessRunner.RunAsync(Lake, arguments, workingDirectory, limit ?? timeout, environment, ct);
+
+    /// <summary>Starts Lean itself: Lake in between would work out the same variables for every call. Without them Lean is not started, and there is no other way to it.</summary>
+    /// <returns>The process of Lean, or the failed question for its environment.</returns>
+    private async Task<ToolCall<ProcessResult>> RunLean(IReadOnlyList<string> arguments, string proofRoot, CancellationToken ct, TimeSpan? limit = null)
+    {
+        var asked = await EnvironmentAsync(proofRoot, ct, limit).ConfigureAwait(false);
+        if (asked.Value is not { } lean)
+        {
+            return new ToolCall<ProcessResult>(asked.Outcome, null, asked.Diagnostic, asked.Process);
+        }
+
+        var p = await ProcessRunner.RunAsync(lean.Lean, arguments, proofRoot, limit ?? timeout, new Dictionary<string, string?>([.. environment ?? new Dictionary<string, string?>(), .. lean.Variables]), ct).ConfigureAwait(false);
+        return new ToolCall<ProcessResult>(ToolOutcome.Ok, p, "", p);
+    }
+
+    /// <summary>Asks Lake for the Lean of the proof package, once for each package. The first call of a run is <see cref="ToolchainAsync"/>, so the later ones find the answer.</summary>
+    public async Task<ToolCall<LeanEnvironment>> EnvironmentAsync(string proofRoot, CancellationToken ct = default, TimeSpan? limit = null)
+    {
+        var package = Path.GetFullPath(proofRoot);
+        if (_environments.TryGetValue(package, out var known))
+        {
+            return new ToolCall<LeanEnvironment>(ToolOutcome.Ok, known, "", null);
+        }
+
+        var p = await RunLake(["env"], proofRoot, ct, limit ?? TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        if (p.Outcome != ToolOutcome.Ok)
+        {
+            return Classify<LeanEnvironment>(p, LeanEnvironment.Command);
+        }
+
+        var (read, problem) = LeanEnvironment.Read(p.StandardOutput);
+        return read is null
+            ? new ToolCall<LeanEnvironment>(ToolOutcome.InvalidReport, null, problem, p)
+            : new ToolCall<LeanEnvironment>(ToolOutcome.Ok, _environments.GetOrAdd(package, read), "", p);
+    }
 
     private static ToolCall<T> Classify<T>(ProcessResult p, string what)
     {
@@ -86,10 +123,15 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <param name="limit">Longer than a minute where elan may first have to fetch the toolchain.</param>
     public async Task<ToolCall<string>> ToolchainAsync(string proofRoot, CancellationToken ct = default, TimeSpan? limit = null)
     {
-        var p = await Run(["env", "lean", "--version"], proofRoot, ct, limit ?? TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        var call = await RunLean(["--version"], proofRoot, ct, limit ?? TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        if (call.Value is not { } p)
+        {
+            return new ToolCall<string>(call.Outcome, null, call.Diagnostic, call.Process);
+        }
+
         if (p.Outcome != ToolOutcome.Ok)
         {
-            return Classify<string>(p, "lake env lean --version");
+            return Classify<string>(p, "lean --version");
         }
 
         var version = VersionLine().Match(p.StandardOutput);
@@ -101,7 +143,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <summary>Builds the reviewed library of the proof package (a no-op when it is built).</summary>
     public async Task<ToolCall<bool>> BuildLibraryAsync(string proofRoot, CancellationToken ct = default)
     {
-        var p = await Run(["build", "Selvage"], proofRoot, ct).ConfigureAwait(false);
+        var p = await RunLake(["build", "Selvage"], proofRoot, ct).ConfigureAwait(false);
         return p.Outcome != ToolOutcome.Ok ? Classify<bool>(p, "lake build Selvage") : new ToolCall<bool>(ToolOutcome.Ok, true, "", p);
     }
 
@@ -133,7 +175,12 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var full = Path.GetFullPath(hullPath);
         // A compiled file needs a module name: its path below the root.
         string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(full), "-o", Path.GetFullPath(module)];
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, full], proofRoot, ct).ConfigureAwait(false);
+        var call = await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, full], proofRoot, ct).ConfigureAwait(false);
+        if (call.Value is not { } p)
+        {
+            return new ToolCall<LeanCheck>(call.Outcome, null, call.Diagnostic, call.Process);
+        }
+
         if (!p.Started || p.TimedOut)
         {
             return Classify<LeanCheck>(p, "lean");
@@ -183,7 +230,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(theorems);
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        var p = (await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
         return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
     }
 
@@ -213,7 +260,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// </summary>
     public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default)
     {
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        var p = (await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
         return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
     }
 

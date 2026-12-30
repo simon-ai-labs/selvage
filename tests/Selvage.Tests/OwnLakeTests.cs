@@ -119,7 +119,7 @@ public sealed class OwnLakeTests
         Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
         Assert.AreEqual($"Error: SEL4009: '{(named ? tool.Executable : "lake")}' runs leanprover/lean4:v4.36.0 in '{Proofs}'; the toolchain lock pins {Pinned}. "
             + "Let SELVAGE_LAKE name the Lake of the pinned version, or unset it and run 'selvage setup'.\n", error);
-        Assert.AreEqual("env lean --version", tool.Arguments, "Nothing was built.");
+        Assert.AreEqual("--version", tool.Arguments, "Nothing was built.");
         Assert.IsEmpty(Shared());
     }
 
@@ -135,7 +135,7 @@ public sealed class OwnLakeTests
         StringAssert.StartsWith(missing.Error, "Error: SEL4001: lake build Selvage was not started. Lean was not found: ");
         Assert.AreEqual(ExitCodes.TechnicalError, unknown.Exit);
         Assert.AreEqual("Error: SEL4010: lake build Selvage was not started. The output of lean --version has an unknown format.\n", unknown.Error);
-        Assert.AreEqual("env lean --version", tool.Arguments, "Nothing was built.");
+        Assert.AreEqual("--version", tool.Arguments, "Nothing was built.");
         Assert.IsEmpty(Shared());
     }
 }

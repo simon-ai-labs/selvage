@@ -8,7 +8,8 @@ public sealed record KernelReport(string Name, string Version, string Exporter, 
 /// with everything it rests on, down to the first definition of Lean itself, as text, and <c>nanoda</c> checks that text from
 /// scratch. Both are part of the pinned Lean and are started from its directory, never from the search path.
 /// </summary>
-public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
+/// <param name="lean">Names the Lean whose directory is meant.</param>
+public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
 {
     public const string Name = "nanoda";
 
@@ -36,16 +37,21 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
             : new(p.Outcome, null, "The second kernel could not be run: "
                 + (p.Started ? ToolText.Exited(what, p.ExitCode, p.StandardError, generated) : $"{what} was not found: {p.StandardError.Trim()}"), p);
 
-        var search = new Dictionary<string, string?>(environment ?? new Dictionary<string, string?>()) { ["LEAN_PATH"] = directory };
-        Task<ProcessResult> Run(string tool, params string[] arguments) => ProcessRunner.RunAsync(tool, arguments, proofRoot, timeout, search, ct);
-
-        var prefix = await Run(lake, "env", "lean", "--print-prefix").ConfigureAwait(false);
-        if (prefix.Outcome != ToolOutcome.Ok)
+        var asked = await lean.EnvironmentAsync(proofRoot, ct).ConfigureAwait(false);
+        if (asked.Value is not { Prefix: { } prefix } package)
         {
-            return Failed(prefix, "lean --print-prefix");
+            return new ToolCall<KernelReport>(asked.Value is null ? asked.Outcome : ToolOutcome.InvalidReport, null,
+                "The second kernel could not be run: " + (asked.Value is null ? asked.Diagnostic : $"{LeanEnvironment.Command} names no directory of the toolchain."), asked.Process);
         }
 
-        string Tool(string name) => Path.Combine(prefix.StandardOutput.Trim(), "bin", name + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        // The compiled proof file lies outside the package; everything it imports is found where Lean found it.
+        var search = new Dictionary<string, string?>([.. environment ?? new Dictionary<string, string?>(), .. package.Variables])
+        {
+            [LeanEnvironment.SearchPathVariable] = package.SearchPath + Path.PathSeparator + directory,
+        };
+        Task<ProcessResult> Run(string tool, params string[] arguments) => ProcessRunner.RunAsync(tool, arguments, proofRoot, timeout, search, ct);
+
+        string Tool(string name) => Path.Combine(prefix, "bin", name + (OperatingSystem.IsWindows() ? ".exe" : ""));
         var version = await Run(Tool("nanoda_bin"), "--help").ConfigureAwait(false);
         if (version.Outcome != ToolOutcome.Ok)
         {
@@ -54,7 +60,7 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
 
         try
         {
-            var written = await Run(lake, ["env", Tool("leanexport"), Path.GetFileNameWithoutExtension(module), "--", .. shown]).ConfigureAwait(false);
+            var written = await Run(Tool("leanexport"), [Path.GetFileNameWithoutExtension(module), "--", .. shown]).ConfigureAwait(false);
             if (written.Outcome != ToolOutcome.Ok)
             {
                 return Failed(written, "leanexport");

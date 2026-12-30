@@ -410,7 +410,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
     private async Task<JobEvidence?> SecondKernelAsync(string module, CancellationToken ct)
     {
-        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(_o.Lake, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, ct)).ConfigureAwait(false);
+        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(run.Runner, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, ct)).ConfigureAwait(false);
         if (second.Value is not { } answer)
         {
             return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);

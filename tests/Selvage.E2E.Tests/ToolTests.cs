@@ -247,7 +247,7 @@ public sealed class ToolTests
             var module = Path.ChangeExtension(file, ".olean");
             var lean = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, file, theorem, default, module));
             Assert.IsTrue(lean.Value!.Report.Verified);
-            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), axioms));
+            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), axioms));
             Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
             Assert.IsFalse(File.Exists(module));
             return call.Value!;
@@ -265,7 +265,7 @@ public sealed class ToolTests
     {
         // Lean is there, but the compiled file is not.
         var missing = Path.Combine(E2E.NewDirectory("hull"), "hull.olean");
-        var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, missing, ["A"], []));
+        var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, missing, ["A"], []));
         Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
         StringAssert.Contains(call.Diagnostic, "leanexport");
     }
