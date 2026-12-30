@@ -1,4 +1,5 @@
 using System.Reflection.Emit;
+using Selvage.Frontend.Emit;
 
 namespace Selvage.E2E.Tests;
 
@@ -468,6 +469,18 @@ public sealed class ProgramModelTests
         var nan = single ? "0x7fc00000" : "0x7ff8000000000000";
         var zeroBytes = single ? "0, 0, 0, 0" : "0, 0, 0, 0, 0, 0, 0, 0";
         var oneBytes = single ? "0, 0, 128, 63" : "0, 0, 0, 0, 0, 0, 240, 63";
+        var type = Enum.Parse<IrType>(name);
+        var isNaN = IrExpr.Unary(IrOp.IsNaN, IrType.Bool, false, IrExpr.Param(0, type));
+        var result = IrExpr.Result(type);
+        var upper = (single ? BitConverter.SingleToUInt32Bits(1f) : BitConverter.DoubleToUInt64Bits(1d)).ToString(CultureInfo.InvariantCulture);
+        var post = IrExpr.Binary(IrOp.And, IrType.Bool, false,
+            IrExpr.Binary(IrOp.Ge, IrType.Bool, false, result, IrExpr.Const(type, "0")),
+            IrExpr.Binary(IrOp.Le, IrType.Bool, false, result, IrExpr.Const(type, upper)));
+        var rule = new IrRule("R01", new IrTarget("A", "Box", "Clamp" + name, [type], type),
+            IrExpr.Unary(IrOp.Not, IrType.Bool, false, isNaN), post,
+            [IrObservation.Value(new IrPlace(0, [], true), type)]);
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        var contract = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
         return $$"""
             theorem bounds (x : {{word}}) (w : World) (hx : ({{model}}.ofBits x).isNaN = false) :
                 ∃ p f, load Extracted.body = some p ∧ p.valid ∧
@@ -483,6 +496,33 @@ public sealed class ProgramModelTests
                 show (Selvage.Cil.uLE [{{zeroBytes}}]).to{{word}} = 0 from rfl,
                 show (Selvage.Cil.uLE [{{oneBytes}}]).to{{word}} = {{one}} from rfl] at *
               all_goals sel_float
+
+            {{contract}}
+            theorem verified : contract.Obligation Extracted.body := by
+              obtain ⟨p, _, loadOk, valid, _⟩ := bounds 0 ⟨[], fun _ => .ref none, .base⟩ rfl
+              refine ⟨p, loadOk, valid, by decide +kernel, ?_⟩
+              intro args w _ types _ pre
+              change ArgsOk _ _ [.{{slot}}] args at types
+              cases types with
+              | cons h tail =>
+                cases tail
+                obtain ⟨x, rfl⟩ := h
+                change Except.ok (ε := Selvage.Err) (Selvage.Val.bool (!({{model}}.ofBits x).isNaN)) = .ok (.bool true) at pre
+                simp at pre
+                obtain ⟨p', f, hl, _, he, n, v, u, hr, same, post⟩ := bounds x w pre
+                subst u
+                rw [loadOk] at hl
+                cases hl
+                refine ⟨f, n, v, w, he, hr, ?_⟩
+                cases v with
+                | none => contradiction
+                | some val =>
+                  cases val <;> try contradiction
+                  rename_i y
+                  obtain ⟨lo, hi⟩ := post
+                  change Selvage.eval _ (some (.{{slot}} y)) _ = _
+                  simp only [{{model}}.le] at lo hi
+                  simp only [contract, Selvage.eval, Selvage.Val.ty, ite_true, Selvage.binop, Selvage.floatOp, lo, hi]
 
             theorem leaks (w : World) :
                 ∃ p f, load Extracted.body = some p ∧ p.valid ∧

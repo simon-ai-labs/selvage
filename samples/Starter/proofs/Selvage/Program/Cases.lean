@@ -154,7 +154,7 @@ def _root_.Selvage.Val.lies (s : Span) : Val → Prop
   | .int64 b => s.1 ≤ b.toInt ∧ b.toInt ≤ s.2
   | .uint32 b => s.1 ≤ b.toNat ∧ b.toNat ≤ s.2
   | .uint64 b => s.1 ≤ b.toNat ∧ b.toNat ≤ s.2
-  | .bool _ | .big _ => True
+  | .bool _ | .big _ | .single _ | .double _ => True
 
 def always : Span := (-2 ^ 63, 2 ^ 64 - 1)
 
@@ -202,11 +202,11 @@ where
 def _root_.Selvage.Val.number : Val → Option Int
   | .int32 b | .int64 b => some b.toInt
   | .uint32 b | .uint64 b => some b.toNat
-  | .bool _ | .big _ => none
+  | .bool _ | .big _ | .single _ | .double _ => none
 
 theorem lies_always (v : Val) : v.lies always := by
   cases v with
-  | bool | big => trivial
+  | bool | big | single | double => trivial
   | int32 b => have := in32_toInt b; unfold In32 at this; simp only [Selvage.Val.lies, always]; omega
   | int64 b => have := in64_toInt b; unfold In64 at this; simp only [Selvage.Val.lies, always]; omega
   | uint32 b => have := b.isLt; simp only [Selvage.Val.lies, always]; omega
@@ -214,7 +214,7 @@ theorem lies_always (v : Val) : v.lies always := by
 
 theorem lies_of {v : Val} {s : Span} (h : ∀ n, v.number = some n → s.1 ≤ n ∧ n ≤ s.2) : v.lies s := by
   cases v with
-  | bool | big => trivial
+  | bool | big | single | double => trivial
   | int32 b => exact h _ rfl
   | int64 b => exact h _ rfl
   | uint32 b => exact h _ rfl
@@ -257,7 +257,7 @@ theorem isParam_sound {i : Nat} {ps : List Val} {v : Val} (hv : ps[i]? = some v)
 
 theorem literal_sound {ps : List Val} : ∀ (e : Expr) {n : Int} {x : Val}, literal e = some n → eval ps none e = .ok x → x.number = some n
   | .const (.int32 _), _, _, h, he | .const (.int64 _), _, _, h, he | .const (.uint32 _), _, _, h, he | .const (.uint64 _), _, _, h, he => by cases h; cases he; rfl
-  | .const (.bool _), _, _, h, _ | .const (.big _), _, _, h, _ => by cases h
+  | .const (.bool _), _, _, h, _ | .const (.big _), _, _, h, _ | .const (.single _), _, _, h, _ | .const (.double _), _, _, h, _ => by cases h
   | .widen e, n, x, h, he => by
     simp only [eval] at he
     split at he
@@ -378,7 +378,7 @@ def every : List (List Value) → (List Value → Bool) → Bool
 /-- The contract reads its arguments, each once and in order, and they are numbers of a fixed width and truth values. -/
 def plainAt (n : Nat) : List Kind → List Observation → Bool
   | [], [] => true
-  | k :: ks, .value ⟨.arg m, [], true⟩ ty :: os => m == n && (scalarTy (some k) == some ty && ty != .big) && plainAt (n + 1) ks os
+  | k :: ks, .value ⟨.arg m, [], true⟩ ty :: os => m == n && (scalarTy (some k) == some ty && Cil.supportedType ty) && plainAt (n + 1) ks os
   | _, _ => false
 
 /-- Of the functions of texts nothing is asked here. -/
@@ -436,7 +436,7 @@ theorem spans_get {e : Expr} : ∀ {ks : List Kind} {n i : Nat} {vs : List Value
     exact ⟨k', by simpa using hk, by rw [hv]; congr 2; omega⟩
 
 theorem plain_get : ∀ {ks : List Kind} {os : List Observation} {n i : Nat} {k : Kind}, plainAt n ks os = true → ks[i]? = some k →
-    ∃ ty, os[i]? = some (.value ⟨.arg (n + i), [], true⟩ ty) ∧ scalarTy (some k) = some ty ∧ ty ≠ .big
+    ∃ ty, os[i]? = some (.value ⟨.arg (n + i), [], true⟩ ty) ∧ scalarTy (some k) = some ty ∧ Cil.supportedType ty = true
   | [], _, _, _, _, _, h => by simp at h
   | _ :: _, [], _, _, _, h, _ => by simp [plainAt] at h
   | k :: ks, o :: os, n, i, k', h, hk => by
@@ -445,7 +445,7 @@ theorem plain_get : ∀ {ks : List Kind} {os : List Observation} {n i : Nat} {k 
     · cases ‹_ :: _ = []›
     · rename_i e1 e2
       cases e1; cases e2
-      simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       cases i with
       | zero => simp at hk; subst hk; exact ⟨_, by rw [h.1.1]; rfl, h.1.2⟩
       | succ i =>
@@ -453,9 +453,9 @@ theorem plain_get : ∀ {ks : List Kind} {os : List Observation} {n i : Nat} {k 
         exact ⟨ty, by rw [List.getElem?_cons_succ, ho]; congr 4; omega, hs⟩
     · cases h
 
-theorem values_sound {i : Image} {heap : List Obj} {k : Kind} {v : Value} {ty : Ty} {x : Val} {s : Span} (hv : HasKind i heap k v) (hk : scalarTy (some k) = some ty) (hb : ty ≠ .big)
+theorem values_sound {i : Image} {heap : List Obj} {k : Kind} {v : Value} {ty : Ty} {x : Val} {s : Span} (hv : HasKind i heap k v) (hk : scalarTy (some k) = some ty) (hb : Cil.supportedType ty = true)
     (hx : toVal ty v = some x) (hs : x.lies s) : v ∈ k.values s := by
-  cases k <;> cases hk
+  cases k <;> cases hk <;> try contradiction
   · rcases hv with rfl | rfl <;> simp [Kind.values]
   · obtain ⟨b, rfl⟩ := hv
     cases hx
@@ -483,7 +483,6 @@ theorem values_sound {i : Image} {heap : List Obj} {k : Kind} {v : Value} {ty : 
       all_goals first
         | exact List.mem_map.mpr ⟨b.toInt, mem_ints (by simp only [NumTy.range]; omega), by simp only [bits, NumTy.wide, ite_true, BitVec.ofInt_toInt]⟩
         | exact List.mem_map.mpr ⟨b.toNat, mem_ints (by simp only [NumTy.range]; omega), by simp only [bits, NumTy.wide, ite_true, back64]⟩
-  · exact (hb rfl).elim
 
 theorem byCases {c : Contract} {p : Program} (fuel : Nat) (h : allCases c p fuel = true) : Holds c p := by
   simp only [allCases, Bool.and_eq_true, List.isEmpty_iff] at h
@@ -494,7 +493,7 @@ theorem byCases {c : Contract} {p : Program} (fuel : Nat) (h : allCases c p fuel
   have hcase : caseHolds c p fuel args = true := by
     refine every_sound hall (by rw [spans_length, hargs.length]) fun i vs v hvs hv => ?_
     obtain ⟨k, hk, rfl⟩ := spans_get hvs
-    obtain ⟨ty, ho, hty, hbig⟩ := plain_get hplain hk
+    obtain ⟨ty, ho, hty, hscalar⟩ := plain_get hplain hk
     obtain ⟨v', hv', hkind⟩ := hargs.get hk
     rw [hv] at hv'; cases hv'
     simp only [Nat.zero_add] at ho ⊢
@@ -502,7 +501,7 @@ theorem byCases {c : Contract} {p : Program} (fuel : Nat) (h : allCases c p fuel
     obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hs
     have hread : (c.observe.map (·.read p.image ⟨args, w.heap, w.heap, none, w.texts⟩))[i]? = some x := by
       rw [List.getElem?_map, ho]; simp only [Option.map_some, Observation.read, hx, Option.getD_some]
-    refine values_sound hkind hty hbig ?_ (span_sound hread _ hreq)
+    refine values_sound hkind hty hscalar ?_ (span_sound hread _ hreq)
     simpa [Place.at, hv, deref] using hx
   have same := fun b x r => plain_read (i := p.image) (a := args) (b := b) (x := x) (b' := []) (x' := []) (r := r) (r' := none) (t := w.texts) (t' := noWorld.texts) hplain
   unfold caseHolds at hcase

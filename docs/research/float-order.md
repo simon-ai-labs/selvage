@@ -138,8 +138,26 @@ shows that the result is NaN and fails the lower bound.
 `sel_float_run` uses `Returns.of_reaches` to follow the actual steps of the
 frame. When a symbolic comparison blocks reduction, it splits the branch
 or the intermediate flag stored by the Debug build. At return, `sel_float`
-proves the bounds from each path's comparisons. The test supplies the
-postcondition and the bit encodings of the endpoints directly.
+proves the bounds from each path's comparisons. The test also proves `Contract.Obligation` for the
+extracted image. This checks the signature and the precondition and
+postcondition under the standard contract semantics for all admissible
+arguments and worlds. The test builds the typed contract in C# and passes it to
+`LeanEmitter.ProgramContract`. It supplies the endpoint bits independently
+in the bounds proof.
+
+## Contract expressions
+
+`Ty.single` and `Ty.double` use distinct unsigned bit patterns in `Val`.
+Observations and the method result retain the bits from their program
+slots. A mismatched width fails to bind. Negation flips the sign bit,
+`isNaN` uses the model at the declared width and all six comparisons use
+the unpacked IEEE order. In particular `>=` reverses the arguments of
+`<=`. Mixed widths and floating-point arithmetic yield `illTyped`.
+
+The integer-only CIL model rejects both types in signatures. The integer
+range and refinement tactics also exclude floating-point slots from
+their enumeration and symbolic comparisons. The proof of the compiled
+clamps uses the program model and the order lemmas above.
 
 ## Contract probes
 
@@ -157,6 +175,5 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Binding C# clauses and generating proofs of the corresponding contract
-obligations remain part of #351.
+Binding C# clauses and automatically generating these proofs remain part of #351.
 No existing verification result uses these comparisons yet.

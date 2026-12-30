@@ -103,6 +103,8 @@ def toVal : Ty → Value → Option Val
   | .uint32, .num (.i32 b) => some (.uint32 b)
   | .uint64, .num (.i64 b) => some (.uint64 b)
   | .big, .big n => some (.big n)
+  | .single, .single n => some (.single n)
+  | .double, .double n => some (.double n)
   | _, _ => none
 
 /-- A value of another type than `ty`. The expression semantics turns its use into an error. -/
@@ -168,6 +170,8 @@ def resultVal : Option Kind → Option Value → Option Val
   | some .int64, some v => toVal .int64 v
   | some (.num t), some v => toVal t.ty v
   | some .big, some v => toVal .big v
+  | some .single, some v => toVal .single v
+  | some .double, some v => toVal .double v
   | _, _ => none
 
 /-- The object can be what a reference of this class refers to. Its class can be a derived one that the assembly does not

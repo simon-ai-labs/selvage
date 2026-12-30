@@ -37,6 +37,7 @@ def ValRep (E : Env) : Ty → Term → Val → Prop
   | .int64, t, v => ∃ b, v = .int64 b ∧ E.int t = b.toInt
   | .uint32, t, v => ∃ b, v = .uint32 b ∧ E.int t = b.toNat
   | .uint64, t, v => ∃ b, v = .uint64 b ∧ E.int t = b.toNat
+  | .single, _, _ | .double, _, _ => False
   | .big, t, v => ∃ b, v = .big b ∧ E.int t = b
 
 def ObsRep (E : Env) : Ty × Option Term → Val → Prop
@@ -72,7 +73,7 @@ def numberOf : Ty → Val → Option Int
   | _, _ => none
 
 def fitTo : Ty → Bool → Int → Except Err Val
-  | .bool, _, _ => .error .illTyped
+  | .bool, _, _ | .single, _, _ | .double, _, _ => .error .illTyped
   | .int32, c, n => fit32 c n
   | .int64, c, n => fit64 c n
   | .uint32, c, n => fitU32 c n
@@ -240,6 +241,7 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
     · cases h
   | unary op c a ih =>
     cases op with
+    | isNaN => cases h
     | not =>
       simp only [translate] at h
       split at h
@@ -276,6 +278,8 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
           · obtain ⟨b, rfl, hb⟩ := hr
             simp only [int_mkSub, hb, fitTo] at h2
             simpa [eval, hx, unop, Env.int] using h2
+          · cases hr
+          · cases hr
         · obtain ⟨e, hx⟩ := this.2 hd
           exact ⟨fun h => (hd (h1 h)).elim, fun _ => ⟨e, by simp only [eval, hx]⟩⟩
   | cond c a b ihc iha ihb =>

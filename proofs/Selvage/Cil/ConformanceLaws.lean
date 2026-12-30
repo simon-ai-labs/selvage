@@ -228,14 +228,14 @@ theorem unique_end {m : Method} {args : List SVal} {r s : Res} {n k : Nat} (hr :
 run ends, no proof of the rule exists. Each example below is a rule about real bytes that a wrong model
 could let through. -/
 
-theorem ofSVal_complete (r : Val) (h : r.ty ≠ .big) : ofSVal r.ty r.toSVal = some r := by
+theorem ofSVal_complete (r : Val) (h : supportedType r.ty = true) : ofSVal r.ty r.toSVal = some r := by
   cases r with
   | bool b => cases b <;> rfl
   | int32 _ => rfl
   | int64 _ => rfl
   | uint32 _ => rfl
   | uint64 _ => rfl
-  | big _ => exact (h rfl).elim
+  | big _ | single _ | double _ => contradiction
 
 theorem checkAt_refutes {c : Contract} {body : List Nat} {m : Method} {fuel : Nat} {args : List Val} (decoded : decode body = some m)
     (typed : args.map Val.ty = c.params) (ends : run m (args.map Val.toSVal) fuel 0 [] ≠ .outOfFuel)
@@ -245,7 +245,7 @@ theorem checkAt_refutes {c : Contract} {body : List Nat} {m : Method} {fuel : Na
   by_cases pre : Selvage.Holds args none c.requires
   · obtain ⟨result, ⟨k, e⟩, ty, post⟩ := holds args typed pre
     have same := unique_end ends (by simp) rfl e
-    have back := ofSVal_complete result (by rw [ty]; have := valid.2; simp only [List.all_cons, Bool.and_eq_true, bne_iff_ne] at this; exact this.1)
+    have back := ofSVal_complete result (by rw [ty]; have := valid.2; simp only [List.all_cons, Bool.and_eq_true] at this; exact this.1)
     rw [ty] at back
     simp [checkAt, pre, same, back, post] at fails
   · simp [checkAt, pre] at fails
