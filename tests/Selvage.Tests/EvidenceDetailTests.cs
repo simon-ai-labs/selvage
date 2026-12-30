@@ -678,6 +678,31 @@ public sealed class ReleaseDecisionTests
         Assert.AreEqual(Throws, Open(new OpenParts(true, []) { Exceptions = true, Undescribed = [] }, 0).Reason);
     }
 
+    // issue 203
+    [TestMethod]
+    public void ProofWithoutAnEndNamesTheClausesThatWereNotDecidedEither()
+    {
+        var place = new SourcePlace("/src/Rules.cs", 14, 9, "(int r) => r >= 0");
+        RuleResult Late(OpenParts? parts) => AssertRejected(Evaluate(EvaluatorTests.Bundle(change: e => e with
+        {
+            Verifier = null, RawReport = null, RawReportSha256 = null, Open = parts,
+            Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s."),
+        }) with { RawReportText = null }), ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s.");
+
+        var clause = Late(new OpenParts(false, [new OpenClause(place, null)]));
+        Assert.AreEqual("The proof did not end within 50 s. Not decided in the time left: (int r) => r >= 0 in /src/Rules.cs(14,9).", clause.Reason);
+        Assert.AreEqual("Rules.cs", clause.SourceFile);
+        Assert.AreEqual(14, clause.SourceLine);
+
+        Assert.AreEqual("The proof did not end within 50 s. Not decided in the time left: that the method returns for every admitted input, without an overflow or another exception.", Late(new OpenParts(true, [])).Reason);
+        foreach (var nothing in new[] { null, new OpenParts(false, []) })
+        {
+            var today = Late(nothing);
+            Assert.AreEqual("The proof did not end within 50 s.", today.Reason);
+            Assert.IsNull(today.SourceLine);
+        }
+    }
+
     [TestMethod]
     public void OutputOfTheProverIsNotPartOfTheMessageAboutAnOpenProof()
     {

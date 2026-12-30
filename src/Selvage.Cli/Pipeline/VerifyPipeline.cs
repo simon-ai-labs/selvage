@@ -311,6 +311,7 @@ public static class VerifyPipeline
         var reusable = inputs.Index is not null && o.Reuse && !o.SecondKernel && run.Tool is { } tool
             ? await run.Times.InAsync(PhaseName.Reuse, () => Decision.ObservedAsync(o, inputs, tool, ct)).ConfigureAwait(false) : [];
         using var rules = run.Times.Phase(PhaseName.Rules);
+        await using var still = run.Proving.Report(run.Say);
         await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct }, async (next, token) =>
         {
             var (rule, profile) = next;
@@ -331,7 +332,7 @@ public static class VerifyPipeline
             {
                 if (o.Format != Formats.MsBuild && !reusable.ContainsKey(rule.Id))
                 {
-                    o.Out.WriteLine($"[{rule.Id}] {rule.Title}");
+                    run.Say($"[{rule.Id}] {rule.Title}");
                 }
 
                 yield return (rule, profile);

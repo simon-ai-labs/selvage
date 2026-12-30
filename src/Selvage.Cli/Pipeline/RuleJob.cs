@@ -326,6 +326,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private async Task<JobEvidence> ProveAsync(CancellationToken ct)
     {
         var module = _o.SecondKernel ? Path.Combine(directory, JobFile.Module) : null;
+        using var named = run.Proving.Enter(rule.Title);
         var verified = await times.InAsync(PhaseName.Lean, () => run.Runner.CheckAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id), ct, module)).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
@@ -338,6 +339,8 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             await File.WriteAllTextAsync(Path.Combine(directory, JobFile.StandardError), process.StandardError, ct).ConfigureAwait(false);
         }
 
+        // The time limit is for the proof. All questions about what it left open share another one.
+        var budget = new LeanBudget(1000L * LeanBudget.ForQuestions((int)_o.Timeout.TotalSeconds));
         if (verified.Value is null)
         {
             var code = verified.Outcome switch
@@ -346,11 +349,18 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
                 ToolOutcome.InvalidReport => Codes.ReportInvalid,
                 _ => Codes.ToolFailure,
             };
-            return Fail(RunDecisions.WithoutAnswer(verified.Outcome), code, verified.Diagnostic);
+            if (verified.Outcome != ToolOutcome.TimedOut)
+            {
+                return Fail(RunDecisions.WithoutAnswer(verified.Outcome), code, verified.Diagnostic);
+            }
+
+            SayOpen();
+            _evidence = _evidence with { Open = await times.InAsync(PhaseName.OpenParts, () => new OpenQuestions(run, Planned).UndecidedAsync(budget, ct)).ConfigureAwait(false) };
+            return Fail(ResultStatus.Unknown, code, $"The proof did not end within {_o.Timeout.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture)} s.");
         }
 
         var report = verified.Value.Report;
-        if (!report.Verified && await SuggestedAsync(ct).ConfigureAwait(false) is { } refuted)
+        if (!report.Verified && await SuggestedAsync(budget, ct).ConfigureAwait(false) is { } refuted)
         {
             return refuted;
         }
@@ -366,7 +376,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return unchecked_;
         }
 
-        await ExplainAsync(report, ct).ConfigureAwait(false);
+        await ExplainAsync(report, budget, ct).ConfigureAwait(false);
         return _evidence with
         {
             Verifier = Decision.ToFacts(report),
@@ -379,7 +389,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     /// <summary>
     /// The search found nothing and neither did the prover. A solver may know an input that ties the parameters together; the DLL decides whether it counts.
     /// </summary>
-    private async Task<JobEvidence?> SuggestedAsync(CancellationToken ct)
+    private async Task<JobEvidence?> SuggestedAsync(LeanBudget budget, CancellationToken ct)
     {
         if (!_o.Probe || _plan.Strategy != ProofPlan.ProgramStrategy || !_bound!.Target.IsScalar || LeanEmitter.Asks(_bound) || _plan.Loops is not null)
         {
@@ -391,7 +401,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         try
         {
             await File.WriteAllTextAsync(question, LeanEmitter.Question(_plan.Hull!), ct).ConfigureAwait(false);
-            var answer = Prober.Suggested(await run.Runner.AskAsync(_o.ProofRoot, question, ct).ConfigureAwait(false), _bound.Target.Declared);
+            var answer = Prober.Suggested(await run.Runner.AskAsync(_o.ProofRoot, question, ct, budget).ConfigureAwait(false), _bound.Target.Declared);
             if (answer is null || !Prober.InDomain(_bound, answer))
             {
                 return null;
@@ -421,11 +431,12 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     }
 
     /// <summary>What there is to say besides the verdict: which part of an open rule is open, and what a finished proof tells about the code.</summary>
-    private async Task ExplainAsync(VerifyReport report, CancellationToken ct)
+    private async Task ExplainAsync(VerifyReport report, LeanBudget budget, CancellationToken ct)
     {
         if (report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
-            _evidence = _evidence with { Open = await times.InAsync(PhaseName.OpenParts, () => new OpenQuestions(run, Planned).OpenPartsAsync(ct)).ConfigureAwait(false) };
+            SayOpen();
+            _evidence = _evidence with { Open = await times.InAsync(PhaseName.OpenParts, () => new OpenQuestions(run, Planned).OpenPartsAsync(budget, ct)).ConfigureAwait(false) };
         }
 
         if (_o.Hints && report.Verified && _plan.Program is { } proven && OpenQuestions.Explains(_bound!))
@@ -434,6 +445,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             _evidence = _evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(proven, unreached, _image, _assemblyPath, _bound!) };
         }
     }
+
+    /// <summary>The questions take time, and the diagnostic comes at the end of the run.</summary>
+    private void SayOpen() => run.Say($"Selvage: {rule.Title} is not proven; asking which part is open.");
 
     private string CacheKey() => Hashing.CacheKey(new Dictionary<string, string>
     {

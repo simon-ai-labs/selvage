@@ -13,6 +13,18 @@ internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, LeanRunn
     /// <summary>What the run says about each DLL whose image was adapted for the search.</summary>
     public ConcurrentDictionary<string, string> Adapted { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The rules that Lean is asked about in this moment.</summary>
+    public RulesAtWork Proving { get; } = new();
+
+    /// <summary>A line of the run, at once. The rules run side by side.</summary>
+    public void Say(string line)
+    {
+        lock (Proving)
+        {
+            Options.Out.WriteLine(line);
+        }
+    }
+
     public AssemblyFacts Inspect(string assembly)
         => _inspected.GetOrAdd(assembly, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(Image(path), path, Inputs.Beside(path)))).Value;
 

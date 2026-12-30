@@ -290,7 +290,7 @@ public static class ReleaseEvaluator
             if (e.Verifier is not { } normalized || bundle.RawReportText is null || e.RawReportSha256 is null)
             {
                 return e.Failure is { } open
-                    ? Fail(rule, profile, open.Status, open.Code, open.Message, e, bundle.Location)
+                    ? AtClause(Fail(rule, profile, open.Status, open.Code, open.Message + Undecided(e), e, bundle.Location), e)
                     : Error(Codes.MissingResult, "The verifier's original report is missing.");
             }
 
@@ -329,11 +329,7 @@ public static class ReleaseEvaluator
                     _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
                 };
 
-                RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
-                {
-                    SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
-                    SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
-                };
+                RuleResult Open(string code, string reason) => AtClause(Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location), e);
             }
         }
 
@@ -460,11 +456,24 @@ public static class ReleaseEvaluator
         };
     }
 
+    private static RuleResult AtClause(RuleResult result, JobEvidence e) => result with
+    {
+        SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
+        SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
+    };
+
+    /// <summary>What is not shown either in the time for questions, after a proof that found no end. A clause that ran out of time is not decided, and never wrong.</summary>
+    private static string Undecided(JobEvidence e)
+        => NotShown(e) is { Count: > 0 } parts ? $" Not decided in the time left: {string.Join("; ", parts)}." : "";
+
+    private static List<string> NotShown(JobEvidence e)
+        => e.Open is null ? [] : [.. e.Open.Return ? [(e.Open.Exceptions ? "that the method throws exactly the exceptions that Spec.Throws names and returns for every other admitted input" : "that the method returns for every admitted input, without an overflow or another exception") + (e.Open.Loops ? ", and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases" : "") + Along(e.Open.Path)] : Array.Empty<string>(),
+            .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}")];
+
     /// <summary>What is not shown, in terms of the source. The output of the prover stays in the evidence.</summary>
     private static string StillOpen(JobEvidence e)
     {
-        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? [(e.Open.Exceptions ? "that the method throws exactly the exceptions that Spec.Throws names and returns for every other admitted input" : "that the method returns for every admitted input, without an overflow or another exception") + (e.Open.Loops ? ", and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases" : "") + Along(e.Open.Path)] : Array.Empty<string>(),
-            .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}")];
+        var parts = NotShown(e);
         var beyond = e.Open?.Undescribed is { Count: > 0 } calls ? $" The model does not describe {(calls.Count == 1 ? calls[0] : string.Join(", ", calls.SkipLast(1)) + " and " + calls[^1])}: an input for which the code comes to {(calls.Count == 1 ? "it" : "one of them")} leaves the rule open." : "";
         var tried = e.Observations is { InDomain: > 0 and var count, Counterexample: null }
             ? $" None of the {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} inputs tried violates the rule, which proves nothing." : "";

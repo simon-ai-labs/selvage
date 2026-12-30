@@ -19,6 +19,10 @@ and conversions between widths remain outside the model.
 each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
 without an answer to some of its questions, each of these is asked once more on its own.
 
+**One time limit for these questions ([issue 203](https://github.com/simon-ai-labs/selvage/issues/203)):** They share a quarter of `SelvageTimeoutSeconds`, at least 60 seconds and never more than the limit of the proof; the default gives 225 seconds.
+A proof that reaches its limit is asked about as well, clause by clause and without paths, and the message names what was not decided. The build says at once when it asks about an open rule, and every 30 seconds which rules are being proven.
+What only elapsed time triggers is not tested.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

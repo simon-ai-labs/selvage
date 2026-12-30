@@ -85,10 +85,18 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     }
 
     /// <summary>Has Lean check a file. It gets as much memory as a proof may use, so it waits for a place first.</summary>
-    private async Task<ToolCall<ProcessResult>> RunLarge(IReadOnlyList<string> arguments, string proofRoot, CancellationToken ct)
+    /// <param name="budget">What it may take of the time and what it took is noted there. Null: the limit of the runner. If nothing is left, Lean is not started.</param>
+    private async Task<ToolCall<ProcessResult>> RunLarge(IReadOnlyList<string> arguments, string proofRoot, CancellationToken ct, LeanBudget? budget = null)
     {
+        if (budget is { Left: 0 })
+        {
+            return new ToolCall<ProcessResult>(ToolOutcome.TimedOut, null, "The time for questions about the rule is used up.", null);
+        }
+
         using var place = Gate is null ? null : await Gate.EnterAsync(ct).ConfigureAwait(false);
-        return await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. arguments], proofRoot, ct).ConfigureAwait(false);
+        var call = await RunLean(["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. arguments], proofRoot, ct, budget is null ? null : TimeSpan.FromMilliseconds(budget.Left)).ConfigureAwait(false);
+        budget?.Spend(call.Process?.Elapsed ?? TimeSpan.Zero);
+        return call;
     }
 
     /// <summary>Asks Lake for the Lean of the proof package, once for each package. The first call of a run is <see cref="ToolchainAsync"/>, so the later ones find the answer.</summary>
@@ -250,14 +258,14 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// </summary>
     /// <param name="write">The text of the file with these theorems, in this order.</param>
     public async Task<IReadOnlyList<bool>> EachProvenAsync(string proofRoot, string file, int count, Func<IReadOnlyList<int>, (string Text, IReadOnlyList<(string Theorem, string Statement)> Theorems)> write,
-        IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
+        IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default, LeanBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(write);
         async Task<List<bool?>> Ask(List<int> which)
         {
             var (text, theorems) = write(which);
             await File.WriteAllTextAsync(file, text, ct).ConfigureAwait(false);
-            var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
+            var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct, budget).ConfigureAwait(false)).Value;
             var output = p?.StandardOutput ?? "";
             // The last line of a process that was stopped may be cut off.
             var whole = output[..(output.LastIndexOf('\n') + 1)];
@@ -310,9 +318,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// The assignment that the SAT solver of Lean names for the question in the file, by position of the input. Empty for every other outcome: no answer is not
     /// an answer.
     /// </summary>
-    public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default, LeanBudget? budget = null)
     {
-        var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
+        var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct, budget).ConfigureAwait(false)).Value;
         return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
     }
 

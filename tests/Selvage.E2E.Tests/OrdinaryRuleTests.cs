@@ -716,6 +716,10 @@ public sealed class OrdinaryRuleTests
             ["phases"]!.AsArray().Single(p => (string?)p!["name"] == PhaseName.OpenParts)!["processes"]!;
         Assert.AreEqual(2, Processes("Square"), "All clauses, then both ways of the first decision.");
         Assert.AreEqual(3, Processes("Both"), "All clauses, then a file for each decision.");
+
+        // issue 203
+        var early = run.Out.IndexOf("Selvage: Rules.Square is not proven; asking which part is open.", StringComparison.Ordinal);
+        Assert.IsTrue(early >= 0 && early < run.Out.IndexOf("SEL3001", StringComparison.Ordinal), run.ToString());
     }
 
     [TestMethod]
