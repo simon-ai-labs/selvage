@@ -161,12 +161,13 @@ public static class Decision
             problems.Add($"{Codes.SubjectMismatch}: {option} names the assembly '{name}', which no required rule belongs to.");
         }
 
-        var delivered = new Dictionary<string, (string Path, byte[] Image)>(StringComparer.Ordinal);
+        // Read here again and never taken from the run: a DLL that was replaced while its rules were proven is noticed.
+        using var delivered = new DeliveredImages();
         foreach (var (name, path) in (o.Delivered.Count > 0 ? o.Delivered : o.Assemblies).Where(d => assemblies.Contains(d.Key)))
         {
             if (File.Exists(path))
             {
-                delivered[name] = (path, await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+                delivered[name] = (path, new AssemblyImage(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false)));
             }
             else
             {
@@ -181,7 +182,7 @@ public static class Decision
             {
                 problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly was not found.");
             }
-            else if (delivered.TryGetValue(name, out var shipped) && Hashing.Sha256File(path) != Hashing.Sha256Hex(shipped.Image))
+            else if (delivered.TryGetValue(name, out var shipped) && Hashing.Sha256File(path) != shipped.Image.Sha256)
             {
                 problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly and the delivered DLL '{shipped.Path}' are not the same.");
             }
@@ -189,7 +190,7 @@ public static class Decision
 
         // The evidence binds the proof to a DLL, and only this binds the DLL to the sources the rules were read from. Between the comparison and the proof
         // the build of another project or another process can have written it again. Without a rule from a source file nothing was read and nothing is proven.
-        var digests = delivered.ToDictionary(d => d.Key, d => Hashing.Sha256Hex(d.Value.Image), StringComparer.Ordinal);
+        var digests = delivered.ToDictionary(d => d.Key, d => d.Value.Image.Sha256, StringComparer.Ordinal);
         foreach (var name in inputs.Sources.Values.Select(s => s.Assembly).Distinct(StringComparer.Ordinal).Where(n => digests.TryGetValue(n, out var digest) && inputs.Compared.GetValueOrDefault(n) != digest))
         {
             problems.Add($"{Codes.SubjectMismatch}: The DLL '{delivered[name].Path}' is not the one that was compared with the sources of its project; it was written again after that, or was not there yet. "
@@ -224,7 +225,7 @@ public static class Decision
     /// The proof file each rule must have for the current contract and the delivered bytes, generated
     /// anew and independently of the evidence. Rules without one are missing from the result.
     /// </summary>
-    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, Dictionary<string, (string Path, byte[] Image)> delivered, List<EvidenceBundle> bundles)
+    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, DeliveredImages delivered, List<EvidenceBundle> bundles)
     {
         var expected = new Dictionary<string, ExpectedProof>(StringComparer.Ordinal);
         var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
@@ -243,7 +244,7 @@ public static class Decision
             {
                 try
                 {
-                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Path, inputs.Beside(dll.Path));
+                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Image, dll.Path, inputs.Beside(dll.Path));
                 }
                 catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
                 {
@@ -252,7 +253,6 @@ public static class Decision
             }
 
             if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
-                && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
                 && ProofPlan.For(bound, source, dll.Image, MethodSignature.Token(subject), facts.Enums, inputs.Beside(dll.Path), rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
@@ -267,7 +267,19 @@ public static class Decision
         return expected;
     }
 
-    private static bool HasNativeCode(byte[] delivered)
+    /// <summary>The DLLs a decision is about, by assembly name, each read once for it.</summary>
+    private sealed class DeliveredImages() : Dictionary<string, (string Path, AssemblyImage Image)>(StringComparer.Ordinal), IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (_, image) in Values)
+            {
+                image.Dispose();
+            }
+        }
+    }
+
+    private static bool HasNativeCode(AssemblyImage delivered)
     {
         try
         {

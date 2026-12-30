@@ -18,7 +18,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private IrRule? _bound;
     private string _assemblyPath = "";
     private string _beside = "";
-    private byte[] _image = [];
+    private AssemblyImage _image = null!;
     private AssemblyFacts _facts = null!;
     private SubjectIdentity _subject = null!;
 
@@ -38,13 +38,13 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private JobEvidence Fail(ResultStatus status, string code, string message) => _evidence with { Failure = new PipelineFailure(status, code, message) };
 
     public async Task<JobEvidence> RunAsync(CancellationToken ct)
-        => await times.InAsync(PhaseName.Extract, async () => await ReadAsync(ct).ConfigureAwait(false) ?? await PlanAsync(ct).ConfigureAwait(false)).ConfigureAwait(false)
+        => await times.InAsync(PhaseName.Extract, async () => Read() ?? await PlanAsync(ct).ConfigureAwait(false)).ConfigureAwait(false)
             ?? await ObserveAsync(ct).ConfigureAwait(false)
             ?? WithoutProver()
             ?? await ProveAsync(ct).ConfigureAwait(false);
 
-    /// <summary>Identifies the method in the DLL. The bytes are read once, and everything after it is generated from these bytes.</summary>
-    private async Task<JobEvidence?> ReadAsync(CancellationToken ct)
+    /// <summary>Identifies the method in the DLL. The bytes are read once for all rules of a DLL, and everything after it is generated from these bytes.</summary>
+    private JobEvidence? Read()
     {
         var isContract = rule.Statement.Kind == "contract";
         _inputs.Contracts.Rules.TryGetValue(rule.Id, out _bound);
@@ -83,6 +83,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         _assemblyPath = assemblyPath;
         try
         {
+            _image = run.Image(assemblyPath);
             _facts = run.Inspect(assemblyPath);
         }
         catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
@@ -113,30 +114,16 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return Fail(ResultStatus.Error, run.Version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, run.Version.Diagnostic);
         }
 
-        return await ExtractAsync(ct).ConfigureAwait(false);
+        return Extract();
     }
 
     /// <summary>Extraction of the method body from exactly these bytes, read as data (ADR-04).</summary>
-    private async Task<JobEvidence?> ExtractAsync(CancellationToken ct)
+    private JobEvidence? Extract()
     {
-        try
-        {
-            _image = await File.ReadAllBytesAsync(_assemblyPath, ct).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{_assemblyPath}' cannot be read: {e.Message}");
-        }
-
         var (extraction, unreadable) = CilExtractor.Extract(_image, Token);
         if (extraction is null)
         {
             return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {unreadable}");
-        }
-
-        if (extraction.AssemblySha256 != _facts.Sha256)
-        {
-            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The extraction names different bytes than the job.");
         }
 
         // The contract was read from the source; the types it speaks about must be those of the DLL.
@@ -175,7 +162,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
 
         // A method outside the model or the automation gets no proof file, but the search may still refute it.
-        _plan = ProofPlan.For(_bound!, _source, _image, Token, _facts.Enums, _beside, rule.Examples, m => LoopPlaces.Find(_assemblyPath, m, _source!.Loops, Called));
+        _plan = ProofPlan.For(_bound!, _source, _image, Token, _facts.Enums, _beside, rule.Examples, m => LoopPlaces.Find(_image, _assemblyPath, m, _source!.Loops, Called));
         _uncovered = _plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : _source is null ? $"Proof open: {_plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({_plan.Uncovered}).";
         if (_plan.Hull is not { } hull)
@@ -223,7 +210,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
 
         _evidence = _evidence with { Observations = observations };
-        if (ProbeImage.Note(Path.GetFileName(_assemblyPath), _image, RuntimeInformation.ProcessArchitecture) is { } note)
+        if (ProbeImage.Note(Path.GetFileName(_assemblyPath), ImmutableCollectionsMarshal.AsArray(_image.Bytes)!, RuntimeInformation.ProcessArchitecture) is { } note)
         {
             run.Adapted.TryAdd(_assemblyPath, note);
         }
@@ -329,7 +316,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         return !_listed ? null : _evidence with
         {
-            Hints = _o.Hints && _plan.Program is { } same && OpenQuestions.Explains(_bound!) ? OpenQuestions.HintsOf(same, _evidence.Unreached ?? [], _assemblyPath, _bound!) : null,
+            Hints = _o.Hints && _plan.Program is { } same && OpenQuestions.Explains(_bound!) ? OpenQuestions.HintsOf(same, _evidence.Unreached ?? [], _image, _assemblyPath, _bound!) : null,
             FreshProof = false,
             ProvenIn = ProofIndex.FileName,
             CacheKey = CacheKey(),
@@ -444,7 +431,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         if (_o.Hints && report.Verified && _plan.Program is { } proven && OpenQuestions.Explains(_bound!))
         {
             var unreached = await times.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_admitted, ct)).ConfigureAwait(false);
-            _evidence = _evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(proven, unreached, _assemblyPath, _bound!) };
+            _evidence = _evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(proven, unreached, _image, _assemblyPath, _bound!) };
         }
     }
 

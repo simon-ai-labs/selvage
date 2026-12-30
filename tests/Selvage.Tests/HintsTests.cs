@@ -62,7 +62,11 @@ public sealed class HintsTests
     }
 
     [TestMethod]
-    public void WithoutAReadableDllThereAreNoPlaces() => Assert.IsNull(Hints.Places(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), 0x06000001)(0));
+    public void WithoutAPdbThereAreNoPlaces()
+    {
+        using var image = new AssemblyImage(TestAssemblies.Compile("Alone", "public static class T { public static int M() => 1; }"));
+        Assert.IsNull(Hints.Places(image, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), 0x06000001)(0));
+    }
 
     private const string Hull = "import Selvage.Program\nnamespace SelvageGenerated.R\nset_option maxHeartbeats 1000000 in\ntheorem required : x := by\n  sel_program 9\n";
 

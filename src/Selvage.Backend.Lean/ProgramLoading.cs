@@ -128,12 +128,12 @@ public static partial class ProgramExtractor
     }
 
     /// <summary>Why the runtime may not load the type a method stands in; null if nothing speaks against it.</summary>
-    internal static string? MayNotLoad(PEReader pe, MetadataReader md, TypeDefinitionHandle type, string? beside)
+    internal static string? MayNotLoad(AssemblyImage image, TypeDefinitionHandle type, string? beside)
     {
         try
         {
-            var referenced = new ReferencedAssemblies(pe, beside);
-            var reader = new Reader(pe, md, new Dictionary<string, ProgramKind>(), null, referenced);
+            var referenced = new ReferencedAssemblies(image, beside);
+            var reader = new Reader(image, new Dictionary<string, ProgramKind>(), null, referenced);
             reader.RequireDistinctNames();
             return (reader.MayNotLoad(type) ?? referenced.Unloaded(type)) is { } missing ? $"The type of the method needs {missing}." : null;
         }

@@ -9,10 +9,10 @@ namespace Selvage.Backend.Lean;
 /// <remarks>
 /// If both have a file of the name, it is not always known which one runs (see <see cref="Taken"/>). Then every question is asked twice, for either file, and both have to have what the DLL names.
 /// </remarks>
-/// <param name="pe">The DLL.</param>
+/// <param name="image">The DLL.</param>
 /// <param name="beside">The directory of the DLL; null if it has none.</param>
 /// <param name="takesInstalled">Whether the installed file counts where it is not known which one runs, and not the one next to the DLL.</param>
-internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, bool takesInstalled = false)
+internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? beside, bool takesInstalled = false)
 {
     /// <summary>More than any chain of forwarded types or base classes has.</summary>
     private const int MostSteps = 100;
@@ -37,10 +37,10 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
     /// <summary>A ReadyToRun file names its operating system in the same field, by turning round some bits of the architecture. The core library of .NET is one.</summary>
     private static readonly Lazy<int> SystemHere = new(() => (int)Framework.Value["System.Private.CoreLib"].Value.Pe!.PEHeaders.CoffHeader.Machine ^ (int)Here);
 
-    private readonly MetadataReader md = pe.GetMetadataReader();
-    private readonly Module own = new(pe.GetMetadataReader(), "the assembly", pe: pe);
+    private readonly MetadataReader md = image.Metadata;
+    private readonly Module own = new(image.Metadata, "the assembly", pe: image.Pe);
     private readonly Dictionary<(TypeReferenceHandle, SignatureTypeKind, int), string?> types = [];
-    private readonly Lazy<ReferencedAssemblies> withInstalled = new(() => new(pe, beside, takesInstalled: true));
+    private readonly Lazy<ReferencedAssemblies> withInstalled = new(() => new(image, beside, takesInstalled: true));
 
     /// <summary>What <see cref="EarlyImport"/> found for an assembly.</summary>
     private readonly Dictionary<Module, string?> earlyImports = [];
@@ -187,7 +187,7 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
             : library.IsAssembly && library.GetAssemblyDefinition().GetCustomAttributes().Any(a => CilExtractor.IsNamed(library, a, Services, "ReferenceAssemblyAttribute")) ? "is a reference assembly, which has no code"
             // A ReadyToRun file has its own flag in the place of that for pure IL.
             : (file.PEHeaders.CorHeader!.Flags & (CorFlags.ILOnly | CorFlags.ILLibrary)) == 0 ? "is no pure IL"
-            : BuiltFor(file) is { } built && built != (BuiltFor(pe) ?? Here) && (int)built != ((int)(BuiltFor(pe) ?? Here) ^ SystemHere.Value) ? "is built for another platform"
+            : BuiltFor(file) is { } built && built != (BuiltFor(image.Pe) ?? Here) && (int)built != ((int)(BuiltFor(image.Pe) ?? Here) ^ SystemHere.Value) ? "is built for another platform"
             : null;
 
     /// <summary>The architecture a file is built for; null if it runs on every one. An <c>AnyCPU</c> file is marked like one for x86 and lacks a further flag, or has two of them.</summary>

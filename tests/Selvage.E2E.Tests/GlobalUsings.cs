@@ -11,6 +11,7 @@ global using Microsoft.CodeAnalysis;
 global using Microsoft.CodeAnalysis.CSharp;
 global using Selvage.Backend.Lean;
 global using Selvage.Cli;
+global using Selvage.Cli.Identity;
 global using Selvage.Cli.Pipeline;
 global using Selvage.Evidence;
 global using Selvage.Frontend.Ir;

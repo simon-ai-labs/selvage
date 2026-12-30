@@ -8,6 +8,7 @@
     <ProjectReference Include="..\..\src\Selvage.Cli\Selvage.Cli.csproj" />
     <ProjectReference Include="..\..\samples\Invoice\Invoice\Invoice.csproj" />
     <Compile Include="..\fixtures\ILVerification\IlVerification.cs" Link="Fixtures\IlVerification.cs" />
+    <Compile Include="..\fixtures\Images\ImageOverloads.cs" Link="Fixtures\ImageOverloads.cs" />
     <Compile Include="..\fixtures\TypeNames\TypeNames.cs" Link="Fixtures\TypeNames.cs" />
   </ItemGroup>
 </Project>

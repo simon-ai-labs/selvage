@@ -5,13 +5,25 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Tool">Null if Lean or its library cannot be used; then no rule is proven.</param>
 /// <param name="ProofTree">The digest of the proof directory.</param>
 /// <param name="Times">Where the run notes what takes how long.</param>
-internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, LeanRunner Runner, ToolCall<string> Version, ToolIdentity? Tool, string ProofTree, Timings Times)
+internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, LeanRunner Runner, ToolCall<string> Version, ToolIdentity? Tool, string ProofTree, Timings Times) : IDisposable
 {
+    private readonly ConcurrentDictionary<string, Lazy<AssemblyImage>> _images = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<AssemblyFacts>> _inspected = new(StringComparer.Ordinal);
 
     /// <summary>What the run says about each DLL whose image was adapted for the search.</summary>
     public ConcurrentDictionary<string, string> Adapted { get; } = new(StringComparer.Ordinal);
 
     public AssemblyFacts Inspect(string assembly)
-        => _inspected.GetOrAdd(assembly, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(path, Inputs.Beside(path)))).Value;
+        => _inspected.GetOrAdd(assembly, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(Image(path), path, Inputs.Beside(path)))).Value;
+
+    /// <summary>The DLL as it was when the first rule asked for it. The decision reads the file again.</summary>
+    public AssemblyImage Image(string assembly) => _images.GetOrAdd(assembly, path => new Lazy<AssemblyImage>(() => AssemblyImage.Read(path))).Value;
+
+    public void Dispose()
+    {
+        foreach (var image in _images.Values.Where(i => i.IsValueCreated))
+        {
+            image.Value.Dispose();
+        }
+    }
 }

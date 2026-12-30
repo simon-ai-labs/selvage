@@ -1,10 +1,10 @@
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>A rule whose proof file was generated, with everything a further question to the prover is written from.</summary>
-/// <param name="Image">The bytes of the DLL the proof file was generated from.</param>
+/// <param name="Image">The DLL the proof file was generated from.</param>
 /// <param name="Token">The method in <paramref name="Image"/>.</param>
 /// <param name="Directory">The directory of the rule. A question lies in it only while it is asked.</param>
-internal sealed record PlannedRule(IrRule Bound, CodeRule Source, ProofPlan Plan, byte[] Image, int Token, string Directory)
+internal sealed record PlannedRule(IrRule Bound, CodeRule Source, ProofPlan Plan, AssemblyImage Image, int Token, string Directory)
 {
     public required string AssemblyPath { get; init; }
     public required string Beside { get; init; }
@@ -27,15 +27,15 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
     /// <summary>With an overflow among its named exceptions a proof does not say that the method never overflows.</summary>
     public static bool Explains(IrRule bound) => !bound.Throws.Any(t => t.Exception == "System.OverflowException");
 
-    public static List<Hint>? HintsOf(ProgramImage program, IReadOnlyCollection<int> unreached, string assembly, IrRule bound)
-        => Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(assembly, program.Entry), bound.Requires is not null) is { Count: > 0 } hints ? hints : null;
+    public static List<Hint>? HintsOf(ProgramImage program, IReadOnlyCollection<int> unreached, AssemblyImage image, string assembly, IrRule bound)
+        => Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(image, assembly, program.Entry), bound.Requires is not null) is { Count: > 0 } hints ? hints : null;
 
     /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
     public async Task<List<int>> UnreachedAsync(IReadOnlyList<IReadOnlyList<string>> admitted, CancellationToken ct)
     {
         var (plan, program, rule) = (planned.Plan, planned.Plan.Program!, _bound.Id);
         var method = program.Methods.First(m => m.Token == program.Entry);
-        var places = Hints.Places(planned.AssemblyPath, program.Entry);
+        var places = Hints.Places(planned.Image, planned.AssemblyPath, program.Entry);
         // That something is never reached would need the invariant of the loop as well.
         var blocks = plan.Loops is not null ? [] : Hints.Branches(method).Where(b => places(b) is not null).ToList();
         List<int> unreached = [];

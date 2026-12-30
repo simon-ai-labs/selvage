@@ -25,7 +25,7 @@ public sealed record AssemblyFacts(
     /// <summary>The enums the assembly declares or takes from a DLL next to it, by the name they have in signatures.</summary>
     public IReadOnlyDictionary<string, EnumFact> Enums { get; init; } = new Dictionary<string, EnumFact>();
 
-    /// <summary>The file carries native code besides its IL (<see cref="AssemblyInspector.HasNativeCode(byte[])"/>).</summary>
+    /// <summary>The file carries native code besides its IL (<see cref="AssemblyInspector.HasNativeCode(AssemblyImage)"/>).</summary>
     public bool HasNativeCode { get; init; }
 }
 
@@ -42,15 +42,21 @@ public static class AssemblyInspector
     /// <param name="beside">The directory of the DLLs that it refers to; null if they are next to it.</param>
     public static AssemblyFacts Inspect(string path, string? beside = null)
     {
-        var bytes = File.ReadAllBytes(path);
-        var sha = Hashing.Sha256Hex(bytes);
-        using var pe = new PEReader(new MemoryStream(bytes, writable: false));
+        using var image = AssemblyImage.Read(path);
+        return Inspect(image, path, beside);
+    }
+
+    /// <summary>The facts about these bytes, which were read from <paramref name="path"/>.</summary>
+    public static AssemblyFacts Inspect(AssemblyImage image, string path, string? beside = null)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        var pe = image.Pe;
         if (!pe.HasMetadata)
         {
             throw new BadImageFormatException("The file contains no .NET metadata.");
         }
 
-        var md = pe.GetMetadataReader();
+        var md = image.Metadata;
         if (!md.IsAssembly)
         {
             throw new BadImageFormatException("The file is a module without an assembly manifest.");
@@ -78,7 +84,7 @@ public static class AssemblyInspector
             enums.Add(type, fact);
         }
 
-        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(pe) };
+        return new AssemblyFacts(path, name, image.Sha256, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(pe) };
     }
 
     /// <summary>
@@ -86,10 +92,10 @@ public static class AssemblyInspector
     /// runtime runs the native code of such a file; its IL is at best a fallback. That both agree is a statement about the
     /// compiler that wrote the native code, so an unchanged ReadyToRun image counts as well.
     /// </summary>
-    public static bool HasNativeCode(byte[] image)
+    public static bool HasNativeCode(AssemblyImage image)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        return HasNativeCode(pe);
+        ArgumentNullException.ThrowIfNull(image);
+        return HasNativeCode(image.Pe);
     }
 
     internal static bool HasNativeCode(PEReader pe)
@@ -381,13 +387,12 @@ public static class AssemblyInspector
 
     /// <summary>Resolve the complete layout independently of the fields mentioned by the IL.
     /// A named-field lookup alone cannot detect an extra field, even on an empty type.</summary>
-    public static string? StorageMismatch(byte[] image, IReadOnlyList<IrStorage> storage)
+    public static string? StorageMismatch(AssemblyImage image, IReadOnlyList<IrStorage> storage)
     {
         if (storage.Count == 0) return null;
         try
         {
-            using var pe = new PEReader(new MemoryStream(image, writable: false));
-            var md = pe.GetMetadataReader();
+            var md = image.Metadata;
             var names = new NameProvider(md);
             var qualified = new NameProvider(md, true);
             var owners = md.TypeDefinitions.ToLookup(h => names.GetTypeFromDefinition(md, h, 0), StringComparer.Ordinal);

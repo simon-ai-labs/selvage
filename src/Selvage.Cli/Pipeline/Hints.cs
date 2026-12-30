@@ -62,12 +62,12 @@ public static class Hints
     }
 
     /// <summary>The statements of the method as the PDB of the DLL records them, or none without a PDB that belongs to it.</summary>
-    public static Func<int, Block?> Places(string dll, int token)
+    public static Func<int, Block?> Places(AssemblyImage image, string dll, int token)
     {
         var points = new List<SequencePoint>();
         var files = new Dictionary<DocumentHandle, string>();
         // Whether the PDB belongs to the sources is judged elsewhere (SEL4027). Without places there is nothing to say here.
-        if (!Symbols(dll, pdb =>
+        if (!Symbols(image, dll, pdb =>
             {
                 points.AddRange(pdb.GetMethodDebugInformation((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).GetSequencePoints());
                 foreach (var document in points.Select(p => p.Document).Distinct())
@@ -83,13 +83,12 @@ public static class Hints
             ? new Block(offset, new SourcePlace(files[at.Document], at.StartLine, at.StartColumn, ""), at.Offset == offset) : null;
     }
 
-    /// <summary>Reads the PDB of the DLL. False if there is none that belongs to it or it cannot be read.</summary>
-    internal static bool Symbols(string dll, Action<MetadataReader> read)
+    /// <summary>Reads the PDB of the DLL, which lies at <paramref name="dll"/>. False if there is none that belongs to it or it cannot be read.</summary>
+    internal static bool Symbols(AssemblyImage image, string dll, Action<MetadataReader> read)
     {
         try
         {
-            using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(dll), writable: false));
-            if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
+            if (!image.Pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
             {
                 return false;
             }

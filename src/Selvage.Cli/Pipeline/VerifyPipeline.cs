@@ -265,7 +265,7 @@ public static class VerifyPipeline
             await File.WriteAllTextAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
         }
 
-        var run = await PrepareAsync(o, inputs, times, ct).ConfigureAwait(false);
+        using var run = await PrepareAsync(o, inputs, times, ct).ConfigureAwait(false);
         if (o.Projects.Count > 0)
         {
             // Only when the required set is derived from the project: there a removal cannot hide a required rule that a protected catalog demands.

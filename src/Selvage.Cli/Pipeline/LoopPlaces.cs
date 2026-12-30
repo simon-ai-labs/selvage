@@ -21,7 +21,7 @@ public static class LoopPlaces
 
     /// <summary>The places for the loops of the source text, or why there are none. Names of variables come from the PDB of the DLL.</summary>
     /// <param name="subject">The name of the DLL in a message (<see cref="Counterexample.Subject"/>).</param>
-    public static (IReadOnlyList<LoopPlace>? Places, string? Problem) Find(string dll, ProgramMethod method, IReadOnlyList<IrLoop> loops, string subject)
+    public static (IReadOnlyList<LoopPlace>? Places, string? Problem) Find(AssemblyImage image, string dll, ProgramMethod method, IReadOnlyList<IrLoop> loops, string subject)
     {
         ArgumentNullException.ThrowIfNull(loops);
         var heads = Heads(method);
@@ -31,7 +31,7 @@ public static class LoopPlaces
         }
 
         var names = new List<(int Start, int End, string Name, int Slot)>();
-        if (loops.Any(l => l.Locals.Count > 0) && !Hints.Symbols(dll, pdb =>
+        if (loops.Any(l => l.Locals.Count > 0) && !Hints.Symbols(image, dll, pdb =>
             {
                 foreach (var scope in pdb.GetLocalScopes((MethodDefinitionHandle)MetadataTokens.EntityHandle(method.Token)).Select(pdb.GetLocalScope))
                 {

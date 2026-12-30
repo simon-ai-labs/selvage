@@ -7,7 +7,7 @@ namespace Selvage.Cli.Pipeline;
 internal static class Witness
 {
     /// <summary>The first admitted input of a rule about values, or null.</summary>
-    public static IReadOnlyList<string>? Values(IrRule bound, IReadOnlyList<CatalogExample> examples, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums)
+    public static IReadOnlyList<string>? Values(IrRule bound, IReadOnlyList<CatalogExample> examples, AssemblyImage image, int token, IReadOnlyDictionary<string, EnumFact> enums)
         => Prober.UnreadableExample(bound.Target, examples) is null
             ? Prober.Candidates(bound, examples, members: Prober.Members(bound.Target.Signature, enums), code: CodeConstants.Of(image, token)).FirstOrDefault(c => Prober.InDomain(bound, c)) : null;
 
@@ -16,7 +16,7 @@ internal static class Witness
         : $"⟨[{string.Join(", ", input.Select((v, i) => LeanEmitter.Value(bound.Target.Parameters[i], v)))}], by decide +kernel, by decide +kernel⟩";
 
     /// <summary>For the model of programs: <c>Selvage.Program.Contract.Satisfiable</c>.</summary>
-    public static string? Program(IrRule bound, IReadOnlyList<string>? values, ProgramImage program, byte[] image, int token)
+    public static string? Program(IrRule bound, IReadOnlyList<string>? values, ProgramImage program, AssemblyImage image, int token)
     {
         var input = !bound.Target.IsScalar
             ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token)).FirstOrDefault()?.Input

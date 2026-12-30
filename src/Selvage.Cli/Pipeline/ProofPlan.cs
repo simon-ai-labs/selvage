@@ -31,7 +31,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// model of a single method (ADR-04). Everything else is a program.
     /// </summary>
     /// <param name="beside">The directory of the DLL. The libraries in it must have the types and members the method names.</param>
-    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, string? beside, IReadOnlyList<CatalogExample>? examples = null,
+    public static ProofPlan For(IrRule bound, CodeRule? source, AssemblyImage image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, string? beside, IReadOnlyList<CatalogExample>? examples = null,
         Func<ProgramMethod, (IReadOnlyList<LoopPlace>? Places, string? Problem)>? places = null)
     {
         if (source is null)
