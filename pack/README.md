@@ -10,6 +10,10 @@ every `dotnet build` proves them for every input they admit, or stops with an er
 Only methods with `[Verify]` are proven, and only against the rules written there. So read the rules, even if you do not
 read all of the code: a rule that says the wrong thing is proven too.
 
+A unit test checks the inputs somebody thought of; Selvage is for decisions on values, such as amounts, limits, permissions and state transitions, where every
+admitted input counts. It is not for code that mostly calls .NET or other packages, for `async`, or for statements about several threads, and a rule says
+nothing for a call that violates its precondition. Those, and the question whether the rule is the right one, still need tests and review.
+
 ```powershell
 dotnet add package Selvage.Build
 ```

@@ -66,6 +66,24 @@ Lean wird nichts gebraucht.
 Veroeffentlicht ist Version [1.1.1](docs/release-notes-1.1.1.md). Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
+## Selvage und Unit-Tests
+
+Ein Unit-Test prueft die Eingaben, an die jemand gedacht hat. Ein Beweis gilt fuer jede Eingabe, die die Vorbedingung zulaesst, und zu
+einer verletzten Regel nennt der Build meist eine Eingabe, die es zeigt. Kein Wert muss beim Build bekannt sein: Im Beispiel oben steht `totalCents` fuer
+jeden Betrag von 0 bis 1.000.000. Tests braucht es weiterhin fuer Ein- und Ausgabe, fuer das Zusammenspiel der Teile, fuer alles ausserhalb
+des Modells und fuer die Frage, ob die Regel selbst die richtige ist: Auch eine falsche Regel wird bewiesen.
+
+**Wofuer:** Entscheidungen ueber Werte, etwa Betraege, Grenzen, Berechtigungen und Zustandsuebergaenge.
+
+**Wofuer nicht:**
+
+- Code, der vor allem .NET oder andere Pakete aufruft: Nur wenige dieser Aufrufe gehoeren zum Modell ([Einschraenkungen](#wichtigste-einschraenkungen)), jeder andere laesst die Regel unbewiesen (`SEL1101`)
+- `async`-Methoden (`SEL1009`) und Aussagen ueber mehrere Threads
+- die Aufrufer einer Methode: Fuer einen Aufruf, der die Vorbedingung verletzt, sagt die Regel nichts, und Selvage prueft nicht, ob die Aufrufer sie einhalten ([Annahme A5](docs/assumptions.md))
+
+Verwandte Werkzeuge: Code Contracts hatte dieselbe Idee. Sein statischer Pruefer nutzte [abstrakte Interpretation](https://www.microsoft.com/en-us/research/publication/static-contract-checking-with-abstract-interpretation/) und [nahm manche Unsoundness bewusst in Kauf](https://link.springer.com/chapter/10.1007/978-3-662-46081-8_19); [ab .NET 5 wird es nicht unterstuetzt](https://learn.microsoft.com/en-us/dotnet/framework/debug-trace-profile/code-contracts).
+[Dafny](https://dafny.org) ist eine eigene Sprache, die unter anderem nach C# kompiliert; hier bleibt der Code C#, und geprueft wird die kompilierte DLL.
+
 ## Installation
 
 Voraussetzung ist das [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0) ab 11.0.100; das Projekt muss `net11.0` bauen.

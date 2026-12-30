@@ -85,6 +85,20 @@ The proof is a statement about the assembly, not about the source text: Lean che
 
 The published version is [1.1.1](docs/release-notes-1.1.1.md). There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
+## Selvage and unit tests
+
+A unit test checks the inputs somebody thought of. A proof covers every input that the precondition admits, and a broken rule usually comes with an input that shows it. No value has to be known at build time: in the example above `totalCents` stands for every amount from 0 to 1,000,000. Tests are still needed for I/O, for the interplay of the parts, for everything outside the model, and for whether the rule itself is the right one: a wrong rule is proven too.
+
+**What it is for:** decisions on values, such as amounts, limits, permissions and state transitions.
+
+**What it is not for:**
+
+- code that mostly calls .NET or other packages: only a few of these calls are inside the model ([limitations](#limitations)); any other one leaves the rule unproven (`SEL1101`)
+- `async` methods (`SEL1009`), and statements about several threads
+- the callers of a method: a rule says nothing for a call that violates its precondition, and Selvage does not check that callers keep to it ([assumption A5](docs/assumptions.md))
+
+Related tools: Code Contracts had the same idea. Its static checker used [abstract interpretation](https://www.microsoft.com/en-us/research/publication/static-contract-checking-with-abstract-interpretation/) and [accepted some unsoundness on purpose](https://link.springer.com/chapter/10.1007/978-3-662-46081-8_19), and it is [not supported from .NET 5 on](https://learn.microsoft.com/en-us/dotnet/framework/debug-trace-profile/code-contracts). [Dafny](https://dafny.org) is a language of its own that compiles to C#, among others; here the code stays C#, and the compiled DLL is checked.
+
 ## Setup
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) stops the build with `SEL4009` before Lean is fetched; a `global.json` selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
