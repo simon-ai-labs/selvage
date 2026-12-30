@@ -97,6 +97,7 @@ public sealed class SelfVerificationTests
         ["LeanEmitter.HullTheorem/1"] = JoinsStrings,
         ["KindProvider.Qualified/2"] = JoinsStrings,
         ["Hints.Space/1"] = JoinsStrings,
+        ["LoopQuestions.Space/1"] = JoinsStrings,
         ["ToolchainLockFile.get_Message/0"] = JoinsStrings,
         ["NameProvider.GetSZArrayType/1"] = JoinsStrings,
         ["NameProvider.GetByReferenceType/1"] = JoinsStrings,

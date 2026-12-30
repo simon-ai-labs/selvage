@@ -55,8 +55,8 @@ namespace Selvage.Frontend.Ir
     /// Independent evaluator of the contract representation (LS-15). Computes on mathematical
     /// integers and models width, sign and overflow mode explicitly, instead of using the
     /// C# operators of the host program. The Lean semantics in
-    /// proofs/Selvage/Expr.lean follow the same rules; tests/ContractSemantics compares
-    /// both with compiled C#.
+    /// proofs/Selvage/Expr.lean follow the same rules. ClauseMeaningTests compares this
+    /// evaluator with compiled C#, not the Lean side.
     /// </summary>
     public static class IrEvaluator
     {

@@ -15,7 +15,8 @@
    say what the metadata of the DLL says: which method, field or class a token names, the types and the base classes,
    which override a virtual call reaches, and which static fields only ever hold one cached lambda, one constant or one object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)).
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
-7. The rules at the methods and the translation of each C# clause into the contract.
+7. The rules at the methods and the translation of each C# clause into the contract. `ClauseMeaningTests` compares the translation with compiled C# for a product of all integer types, enums, `bool` and their `Nullable`,
+   the operators and kinds of constants, at boundary values. It is a sample and not a proof, and does not cover names, `#if` or which field a property reads.
 8. The reading of compiler inputs (sources, options and references) and their comparison with the portable PDB.
 
 A mistake in either the translation or the compiler inputs can change the question being proved. No later stage detects that change reliably. The counterexample search also uses the translated contract. See [false proofs of published versions](status.md#false-proofs-of-published-versions).
