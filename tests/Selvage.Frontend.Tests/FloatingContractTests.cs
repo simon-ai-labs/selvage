@@ -87,4 +87,109 @@ public sealed class FloatingContractTests
         StringAssert.Contains(contract, "Selvage.Val." + name + " " + bits);
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LeanEmitter.Contract(rule));
     }
+
+    // issue 351
+    [TestMethod]
+    [DataRow("float", "f", IrType.Single, "1065353216", "2147483648")]
+    [DataRow("double", "d", IrType.Double, "4607182418800017408", "9223372036854775808")]
+    public void BindFloatingClauses(string keyword, string suffix, IrType type, string one, string minusZero)
+    {
+        var compilation = TestSources.Compile($$"""
+            using Selvage;
+            public static class Box
+            {
+                [Verify] public static {{keyword}} M({{keyword}} x)
+                {
+                    Spec.Requires(!{{keyword}}.IsNaN(x));
+                    Spec.Ensures(({{keyword}} r) => r >= -0{{suffix}} && r <= 1);
+                    Spec.Ensures(({{keyword}} r) => -r <= 0);
+                    return x;
+                }
+            }
+            """);
+        Assert.AreEqual("SEL1009", ContractBinder.Bind(compilation).Diagnostics.Single().Id);
+        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+        var rule = bound.Rules.Single().Rule;
+        Assert.AreEqual(type, rule.Target.Returns);
+        var text = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
+        StringAssert.Contains(text, "Selvage.Op1.isNaN");
+        StringAssert.Contains(text, "Selvage.Op1.neg");
+        StringAssert.Contains(text, "Selvage.Val." + type.ToString().ToLowerInvariant() + " " + one + ")");
+        StringAssert.Contains(text, "Selvage.Val." + type.ToString().ToLowerInvariant() + " " + minusZero + ")");
+    }
+
+    // issue 351
+    [TestMethod]
+    [DataRow("x + 1f > 0f")]
+    [DataRow("x / 2f == r")]
+    [DataRow("x % 2f == r")]
+    [DataRow("x > 0.1d")]
+    [DataRow("double.IsNaN(x)")]
+    [DataRow("IsNaN(x)")]
+    [DataRow("float.IsInfinity(x)")]
+    public void FloatingClausesRejectUnsupportedOperations(string condition)
+    {
+        var compilation = TestSources.Compile($$"""
+            using Selvage;
+            public static class Box
+            {
+                static bool IsNaN(float x) => false;
+                [Verify] public static float M(float x)
+                {
+                    Spec.Ensures((float r) => {{condition}});
+                    return x;
+                }
+            }
+            """);
+        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        Assert.IsEmpty(bound.Rules);
+        Assert.IsNotEmpty(bound.Diagnostics);
+    }
+
+    // issue 351
+    [TestMethod]
+    public void FloatingEqualityUsesValuesRatherThanReferences()
+    {
+        var compilation = TestSources.Compile("""
+            using Selvage;
+            public static class Box
+            {
+                [Verify] public static bool M(double x, double y)
+                {
+                    Spec.Ensures((bool r) => r == (x == y));
+                    return x == y;
+                }
+            }
+            """);
+        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+        var comparison = bound.Rules.Single().Rule.Ensures.Children[1];
+        Assert.AreEqual(IrOp.Eq, comparison.Op);
+        Assert.IsTrue(comparison.Children.All(e => e.Type == IrType.Double));
+    }
+
+    // issue 351
+    [TestMethod]
+    public void FloatingFieldsPreserveBeforeAndAfter()
+    {
+        var compilation = TestSources.Compile("""
+            using Selvage;
+            public sealed class Box
+            {
+                public float X;
+                [Verify] public void Flip()
+                {
+                    Spec.Ensures(() => X != Spec.Old(X) || X == 0f);
+                    X = -X;
+                }
+            }
+            """);
+        Assert.IsNotEmpty(ContractBinder.Bind(compilation).Diagnostics);
+        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+        var fields = bound.Rules.Single().Rule.Observed.Where(o => o.Type == IrType.Single).ToList();
+        Assert.AreEqual(2, fields.Count);
+        Assert.AreNotEqual(fields[0].Place.Old, fields[1].Place.Old);
+    }
 }

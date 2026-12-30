@@ -54,6 +54,10 @@ namespace Selvage.Frontend.Binding
         private const string ContractsNamespace = "Selvage.Contracts";
 
         public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken = default)
+            => Bind(compilation, cancellationToken, floatingPoint: false);
+
+        /// <summary>Opt into floating-point clauses for program proofs (issue 351).</summary>
+        public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken, bool floatingPoint)
         {
             var rules = ImmutableArray.CreateBuilder<BoundRule>();
             var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
@@ -61,7 +65,7 @@ namespace Selvage.Frontend.Binding
             var chains = Chains(compilation, cancellationToken).ToImmutableArray();
 
             // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
-            var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken);
+            var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken, floatingPoint);
             compilation = lowering.Compilation;
             rules.AddRange(lowering.Direct);
             var broken = new HashSet<string?>();
@@ -291,7 +295,7 @@ namespace Selvage.Frontend.Binding
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
 
-        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report)
+        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
             string? problem = null;
             if (!objects && !method.IsStatic)
@@ -322,6 +326,12 @@ namespace Selvage.Frontend.Binding
             var parameters = new List<IrSlot>();
             foreach (var p in problem is null ? method.Parameters : ImmutableArray<IParameterSymbol>.Empty)
             {
+                if (floatingPoint && FloatingType(p.Type) is { } parameter)
+                {
+                    parameters.Add(IrSlot.Of(parameter));
+                    continue;
+                }
+
                 problem = objects && (IsComparedArray(p.Type, method) || IsArray(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
                 if (problem != null)
                 {
@@ -331,7 +341,8 @@ namespace Selvage.Frontend.Binding
                 parameters.Add(Slot(p.Type));
             }
 
-            problem ??= objects && (method.ReturnsVoid || IsArray(method.ReturnType, method)) ? null : Outside("return type ", method.ReturnType, method, objects);
+            var result = floatingPoint ? FloatingType(method.ReturnType) : null;
+            problem ??= result != null || objects && (method.ReturnsVoid || IsArray(method.ReturnType, method)) ? null : Outside("return type ", method.ReturnType, method, objects);
             if (problem != null)
             {
                 report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, id, problem));
@@ -339,7 +350,7 @@ namespace Selvage.Frontend.Binding
             }
 
             return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, !method.IsStatic, parameters,
-                method.ReturnsVoid ? IrSlot.Void : Slot(method.ReturnType));
+                result is { } scalar ? IrSlot.Of(scalar) : method.ReturnsVoid ? IrSlot.Void : Slot(method.ReturnType));
         }
 
         /// <summary>The type of the entries of an array or of a <c>List</c>; null for any other type.</summary>
@@ -454,14 +465,14 @@ namespace Selvage.Frontend.Binding
         /// Binds a rule about objects. Its clauses are read where they stand in the method, because only there the private fields
         /// they may name are accessible.
         /// </summary>
-        internal static BoundRule? BindObjects(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
+        internal static BoundRule? BindObjects(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
-            if (BindTarget(method, method.Name, location, true, report) is not { } target)
+            if (BindTarget(method, method.Name, location, true, report, floatingPoint) is not { } target)
             {
                 return null;
             }
 
-            var translator = new ObjectTranslator(method.Name, target, method, report);
+            var translator = new ObjectTranslator(method.Name, target, method, report, floatingPoint);
             if (target.IsScalar)
             {
                 // The rule stays one on values alone: its inputs are the parameters in their order.
@@ -556,6 +567,13 @@ namespace Selvage.Frontend.Binding
         /// <summary>A built-in conversion from or to an enum; it converts the underlying integers.</summary>
         public static bool IsEnumConversion(ITypeSymbol? from, ITypeSymbol? to)
             => BindingDecisions.IsEnumConversion(from?.TypeKind ?? TypeKind.Unknown, to?.TypeKind ?? TypeKind.Unknown);
+
+        internal static IrType? FloatingType(ITypeSymbol? type) => type?.SpecialType switch
+        {
+            SpecialType.System_Single => IrType.Single,
+            SpecialType.System_Double => IrType.Double,
+            _ => null,
+        };
 
         internal static IrType? MapType(ITypeSymbol? type) => IsBigInteger(type) ? IrType.BigInteger : BindingDecisions.TypeOf(Underlying(type));
 

@@ -1,4 +1,5 @@
 using System.Reflection.Emit;
+using Selvage.Frontend.Binding;
 using Selvage.Frontend.Emit;
 
 namespace Selvage.E2E.Tests;
@@ -282,13 +283,20 @@ public sealed class ProgramModelTests
         return text.ToString();
     }
 
-    private static byte[] Compile(string source, OptimizationLevel optimization)
+    private static byte[] Compile(string source, OptimizationLevel optimization) => Emit(CompilationFor(source, optimization));
+
+    private static CSharpCompilation CompilationFor(string source, OptimizationLevel optimization)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll").Select(p => MetadataReference.CreateFromFile(p));
+            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll" or "netstandard.dll").Select(p => MetadataReference.CreateFromFile(p));
+        return CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization));
+    }
+
+    private static byte[] Emit(CSharpCompilation compilation)
+    {
         using var image = new MemoryStream();
-        var result = CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)).Emit(image);
+        var result = compilation.Emit(image);
         Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
         return image.ToArray();
     }
@@ -390,17 +398,37 @@ public sealed class ProgramModelTests
     [DataRow(OptimizationLevel.Debug)]
     public async Task FloatingSlotsAgreeWithCompiledMethods(OptimizationLevel optimization)
     {
-        var image = Compile("""
+        var compilation = CompilationFor("""
+            using Selvage;
             public sealed class Box
             {
                 public float S;
                 public double D;
-                public static float ClampSingle(float x) { if (x < 0f) return 0f; if (x > 1f) return 1f; return x; }
-                public static double ClampDouble(double x) { if (x < 0d) return 0d; if (x > 1d) return 1d; return x; }
+                [Verify]
+                public static float ClampSingle(float x)
+                {
+                    Spec.Requires(!float.IsNaN(x));
+                    Spec.Ensures((float r) => r >= 0f && r <= 1f);
+                    if (x < 0f) return 0f;
+                    if (x > 1f) return 1f;
+                    return x;
+                }
+                [Verify]
+                public static double ClampDouble(double x)
+                {
+                    Spec.Requires(!double.IsNaN(x));
+                    Spec.Ensures((double r) => r >= 0d && r <= 1d);
+                    if (x < 0d) return 0d;
+                    if (x > 1d) return 1d;
+                    return x;
+                }
                 public static float StoreSingle(float x) { var box = new Box(); box.S = -x; return box.S; }
                 public static double StoreDouble(double x) { var box = new Box(); box.D = -x; return box.D; }
             }
-            """, optimization);
+            """, optimization).AddReferences(MetadataReference.CreateFromFile(E2E.ContractsDll));
+        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+        var image = Emit(compilation);
         var box = Assembly.Load(image).GetType("Box")!;
         var lean = new StringBuilder("""
             import Selvage.Program.Floats
@@ -450,7 +478,7 @@ public sealed class ProgramModelTests
                 lean.AppendLine($"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval checkSlots Extracted.body [{string.Join(", ", args)}]");
                 if (prefix == "Clamp")
                 {
-                    lean.AppendLine(ClampProof(name));
+                    lean.AppendLine(ClampProof(name, bound.Rules.Single(b => b.TargetSymbol.Name == method.Name).Rule));
                 }
                 lean.AppendLine($"end {method.Name}");
                 expected.AddRange(inputs.Select(run.Invoke).Select(x => T.IsNaN(x) ? "NaN" : bits(x).ToString(CultureInfo.InvariantCulture)));
@@ -459,7 +487,7 @@ public sealed class ProgramModelTests
     }
 
     // issue 351
-    private static string ClampProof(string name)
+    private static string ClampProof(string name, IrRule rule)
     {
         var single = name == "Single";
         var slot = name.ToLowerInvariant();
@@ -469,16 +497,6 @@ public sealed class ProgramModelTests
         var nan = single ? "0x7fc00000" : "0x7ff8000000000000";
         var zeroBytes = single ? "0, 0, 0, 0" : "0, 0, 0, 0, 0, 0, 0, 0";
         var oneBytes = single ? "0, 0, 128, 63" : "0, 0, 0, 0, 0, 0, 240, 63";
-        var type = Enum.Parse<IrType>(name);
-        var isNaN = IrExpr.Unary(IrOp.IsNaN, IrType.Bool, false, IrExpr.Param(0, type));
-        var result = IrExpr.Result(type);
-        var upper = (single ? BitConverter.SingleToUInt32Bits(1f) : BitConverter.DoubleToUInt64Bits(1d)).ToString(CultureInfo.InvariantCulture);
-        var post = IrExpr.Binary(IrOp.And, IrType.Bool, false,
-            IrExpr.Binary(IrOp.Ge, IrType.Bool, false, result, IrExpr.Const(type, "0")),
-            IrExpr.Binary(IrOp.Le, IrType.Bool, false, result, IrExpr.Const(type, upper)));
-        var rule = new IrRule("R01", new IrTarget("A", "Box", "Clamp" + name, [type], type),
-            IrExpr.Unary(IrOp.Not, IrType.Bool, false, isNaN), post,
-            [IrObservation.Value(new IrPlace(0, [], true), type)]);
         Assert.IsEmpty(IrTypeChecker.Check(rule));
         var contract = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
         return $$"""
