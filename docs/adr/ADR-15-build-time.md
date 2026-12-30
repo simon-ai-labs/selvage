@@ -105,3 +105,16 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
 - **One question closes a path that cannot be taken** (issue 170). `sel_decided` decides the comparisons of a goal one by one if there are at least six. On a path whose conditions contradict each other it decided all of them,
   with a proof for each. It asks first whether the path can be taken at all now, but only behind the test for six comparisons: on a possible path that question fails, and `omega` fails late. `ComputesIn` (144 paths, 132 of them impossible)
   went from 45.8, 39.4 and 41.0 s of processor time to 24.0, 25.4 and 21.5 s. That a refuted comparison leaves the question, the second half of the issue, was already so since `decided?` states it as `p = False`; a self-test holds it now.
+- **`omega` gets the bounds of a choice instead of the choice** (issue 362, [ADR-05](ADR-05-objects-enums-lambdas.md)). A method that returns a constant, with the clause `r >= (o.A > 0 ? 1 : 0) + (o.B > 0 ? 2 : 0) + ...` over the fields of an
+  object, from its Release build, two runs each:
+
+  | Choices | Processor time before | After |
+  |---:|---|---|
+  | 5 | 0.48, 0.47 s | 0.47, 0.48 s |
+  | 6 | 0.60, 0.60 s | 0.43, 0.45 s |
+  | 8 | 1.26, 1.37 s | 0.52, 0.48 s |
+  | 10 | 6.1, 6.1 s | 0.56, 0.57 s |
+  | 12 | 38.9, 38.0 s | 0.82, 0.66 s |
+  | 16 | Lean ran out of memory (`SEL4010`) | proven |
+
+  The limit of six comes from this table. A bound that is too small by one stays refuted with its input (`ManyPathsTests`).

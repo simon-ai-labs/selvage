@@ -919,6 +919,7 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_bounds
   all_goals try sel_decided
   all_goals try sel_omega
   all_goals first
@@ -931,6 +932,7 @@ macro "sel_all_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_bounds
   all_goals try sel_decided
   first
     | (all_goals first

@@ -40,4 +40,37 @@ example (x y : Int) (h : x = 3) (h' : 5 ≤ y ∧ y ≤ 6) : x = 4 ∨ y = 1 ∨
   guard_target = y = 5 ∨ y = 6
   omega
 
+/-! ## Many independent choices (issue 362) -/
+
+section
+variable (a b c d e f g : Int)
+
+-- At the limit, and one below it.
+example : (if a > 0 then 1 else 0) + (if b > 0 then 2 else 0) + (if c > 0 then 4 else 0) + (if d > 0 then 8 else 0) + (if e > 0 then 16 else 0)
+    + (if f > 0 then 32 else 0) ≤ (63 : Int) := by sel_bounds
+example : (if a > 0 then 1 else 0) + (if b > 0 then 2 else 0) + (if c > 0 then 4 else 0) + (if d > 0 then 8 else 0) + (if e > 0 then 16 else 0) ≤ (31 : Int) := by
+  fail_if_success sel_bounds
+  sel_linear
+-- A bound that is too small by one is not proven.
+example (h : ¬ (if a > 0 then 1 else 0) + (if b > 0 then 2 else 0) + (if c > 0 then 4 else 0) + (if d > 0 then 8 else 0) + (if e > 0 then 16 else 0)
+    + (if f > 0 then 32 else 0) ≤ (62 : Int)) : a > 0 := by
+  fail_if_success (exfalso; sel_bounds)
+  sel_linear
+-- Negative constants, choices inside choices, and a choice in an assumption.
+example (r : Int) (h : r = (if a > 0 then -1 else 0) + (if b > 0 then -2 else 3) + (if c > 0 then (if d > 0 then -4 else 5) else 6) + (if d > 0 then 8 else -8)
+    + (if e > 0 then 16 else 0) + (if f > 0 then 32 else 0)) : -15 ≤ r ∧ r ≤ 65 := by
+  sel_bounds
+-- One condition for two choices: they are answered alike. The bounds alone would give 0 to 2 for their sum.
+example : (if a > 0 then 1 else 0) + (if a > 0 then 0 else 1) + (if b > 0 then 2 else 0) + (if c > 0 then 4 else 0) + (if d > 0 then 8 else 0) + (if e > 0 then 16 else 0)
+    + (if f > 0 then 32 else 0) + (if g > 0 then 64 else 0) ≤ (127 : Int) := by sel_bounds
+-- A choice of an unknown has no bounds. Few of them are left to `omega`.
+example (h : a ≤ b) : (if a > b then a else b) - b + (if b > 0 then 2 else 0) + (if c > 0 then 4 else 0) + (if d > 0 then 8 else 0) + (if e > 0 then 16 else 0)
+    + (if f > 0 then 32 else 0) ≤ (62 : Int) := by sel_bounds
+-- What needs the side that was taken stays for the steps after this one.
+example (h : a = b) : (if a > 0 then 1 else 0) + (if b > 0 then 0 else 1) + (if c > 0 then 4 else 0) + (if d > 0 then 8 else 0) + (if e > 0 then 16 else 0)
+    + (if f > 0 then 32 else 0) ≤ (61 : Int) := by
+  fail_if_success sel_bounds
+  sel_omega
+end
+
 end Selvage.Program.Executor
