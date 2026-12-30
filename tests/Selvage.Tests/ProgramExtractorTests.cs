@@ -4124,4 +4124,23 @@ public sealed class ProgramExtractorTests
         Assert.Contains("System.Math::Abs", Extract("public static int M(int a) => Math.Abs(a);").Unsupported!);
         Assert.Contains("ThrowIfNullOrEmpty", Texts("public static int M(string a) { ArgumentException.ThrowIfNullOrEmpty(a); return 1; }").Unsupported!);
     }
+
+    // issue 182
+    [TestMethod]
+    public void BaseLibraryIsHashedOnceForAllProofFiles()
+    {
+        System.Reflection.Assembly[] libraries = [typeof(List<>).Assembly, typeof(Enumerable).Assembly];
+        var expected = string.Concat(libraries.Select(l => $"-- {l.FullName} SHA-256 {Hashing.Sha256File(l.Location)}\n"));
+        foreach (var members in new[] { "public static int M(System.Collections.Generic.List<int> a) => a.Count;", "public static int M(System.Collections.Generic.List<int> a) => a[0];" })
+        {
+            StringAssert.Contains(ProgramText.Section(Extract(members), "M"), "\n" + expected);
+        }
+
+        foreach (var library in libraries)
+        {
+            Assert.AreSame(ProgramText.BaseLibrary(library), ProgramText.BaseLibrary(library), "The line is made once.");
+        }
+
+        Assert.DoesNotContain("SHA-256", ProgramText.Section(Extract("public static int M(int a) => a;"), "M"));
+    }
 }

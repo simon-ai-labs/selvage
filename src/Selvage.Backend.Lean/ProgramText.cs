@@ -18,13 +18,13 @@ public static class ProgramText
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
-                Library(sb, library);
+                sb.Append(BaseLibrary(library));
             }
         }
 
         if (image.Externals.Any(e => e.Kind == ExternalKind.BigInteger))
         {
-            Library(sb, typeof(System.Numerics.BigInteger).Assembly);
+            sb.Append(BaseLibrary(typeof(System.Numerics.BigInteger).Assembly));
         }
 
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
@@ -99,12 +99,18 @@ public static class ProgramText
         => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => unchecked((ulong)t.Key)).ThenBy(t => t.Value, StringComparer.Ordinal)
             .Select(t => $"(0x{t.Key.ToString("X16", CultureInfo.InvariantCulture)}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
 
-    private static void Library(StringBuilder sb, System.Reflection.Assembly library)
-    {
-        using var stream = File.OpenRead(library.Location);
-        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
-        sb.Append("-- ").Append(library.FullName).Append(" SHA-256 ").Append(digest).Append('\n');
-    }
+    private static readonly ConcurrentDictionary<System.Reflection.Assembly, Lazy<string>> Libraries = new();
+
+    /// <summary>
+    /// The line of a proof file that names a file of the base library and its digest. This process has loaded the file, so the line is the same for every
+    /// proof file of a run, and the file is read once.
+    /// </summary>
+    public static string BaseLibrary(System.Reflection.Assembly library)
+        => Libraries.GetOrAdd(library, named => new Lazy<string>(() =>
+        {
+            using var stream = File.OpenRead(named.Location);
+            return $"-- {named.FullName} SHA-256 {Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream))}\n";
+        })).Value;
 
     /// <summary>One entry per line, after a comment with its name in the assembly.</summary>
     private static void Table<T>(StringBuilder sb, string field, IReadOnlyList<T> entries, Func<T, string?> name, Func<T, string> text)
