@@ -51,13 +51,13 @@ public sealed record ThreadReads(IReadOnlyList<int>? Order, SecondRead? Second)
         _ => false,
     };
 
-    /// <summary>Whether a member outside the assembly does the same in every state of the memory (<c>External.isFree</c> in the proof library, and the calculation with <c>BigInteger</c>).</summary>
+    /// <summary>Whether a member outside the assembly does the same in every state of the memory (<c>External.isFree</c> in the proof library, and the calculation with <c>BigInteger</c> and <c>decimal</c>).</summary>
     [Verify]
     internal static bool IsFree(ExternalKind kind)
     {
-        Spec.Ensures((bool r) => r == (kind == ExternalKind.ObjectInit || kind == ExternalKind.DelegateNew || kind == ExternalKind.DelegateInvoke || kind == ExternalKind.Opaque || kind == ExternalKind.BigInteger));
+        Spec.Ensures((bool r) => r == (kind == ExternalKind.ObjectInit || kind == ExternalKind.DelegateNew || kind == ExternalKind.DelegateInvoke || kind == ExternalKind.Opaque || kind == ExternalKind.BigInteger || kind == ExternalKind.Decimal));
 
-        return kind is ExternalKind.ObjectInit or ExternalKind.DelegateNew or ExternalKind.DelegateInvoke or ExternalKind.Opaque or ExternalKind.BigInteger;
+        return kind is ExternalKind.ObjectInit or ExternalKind.DelegateNew or ExternalKind.DelegateInvoke or ExternalKind.Opaque or ExternalKind.BigInteger or ExternalKind.Decimal;
     }
 
     private sealed class Walk(ProgramImage program)
@@ -140,7 +140,7 @@ public sealed record ThreadReads(IReadOnlyList<int>? Order, SecondRead? Second)
         private bool InOneStep(ProgramKind kind) => kind.Shape switch
         {
             ProgramShape.Reference => !program.Structs.Contains(kind.Class) && !program.Optionals.Contains(kind.Class),
-            ProgramShape.Other or ProgramShape.BigInteger or ProgramShape.Builder => false,
+            ProgramShape.Other or ProgramShape.BigInteger or ProgramShape.Decimal or ProgramShape.Builder => false,
             _ => true,
         };
 

@@ -127,6 +127,9 @@ Programs	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	pr
 Programs	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	proven	-	-
 Programs	System.UInt16 Programs.Numbers::Next(System.UInt16)	proven	-	-
 Programs	System.Byte Programs.Numbers::Distance(System.SByte,System.SByte)	proven	-	-
+Programs	System.Boolean Programs.Bill::MayPay(System.Decimal,System.Decimal,System.Decimal)	proven	-	-
+Programs	System.Decimal Programs.Bill::Reduced(System.Decimal,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Bill::Pay(System.Decimal)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -266,3 +269,6 @@ Refuted	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	ref
 Refuted	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	refuted	Numbers.cs:46	items = 1, size = 2
 Refuted	System.UInt16 Programs.Numbers::Next(System.UInt16)	refuted	Numbers.cs:61	number = 65535
 Refuted	System.Byte Programs.Numbers::Distance(System.SByte,System.SByte)	refuted	Numbers.cs:75	a = -128, b = -127
+Refuted	System.Boolean Programs.Bill::MayPay(System.Decimal,System.Decimal,System.Decimal)	refuted	Bill.cs:23	total = 2m, paid = 0m, amount = 2m
+Refuted	System.Decimal Programs.Bill::Reduced(System.Decimal,System.Int32)	refuted	Bill.cs:39	price = 0m, euros = 1
+Refuted	System.Boolean Programs.Bill::Pay(System.Decimal)	refuted	Bill.cs:65	this = new, this._paid = 0m, amount = 10000m

@@ -190,10 +190,10 @@ namespace Selvage.Frontend.Emit
         private static long Member(IFieldSymbol member) => member.ConstantValue is ulong large ? unchecked((long)large) : Convert.ToInt64(member.ConstantValue, CultureInfo.InvariantCulture);
 
         // A Nullable with a value is this value here, one without is null; a string is its number.
-        private static object FromHeap(object? value) => value is Ir.IrObject at && (at.Type.StartsWith(Optional, StringComparison.Ordinal) || at.Type == Ir.IrText.Field.DeclaringType) ? FromHeap(at.Type == Ir.IrText.Field.DeclaringType ? at.Fields[Ir.IrText.Field] : at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : scalar.Type == Ir.IrType.BigInteger ? (object)scalar.Number : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
+        private static object FromHeap(object? value) => value is Ir.IrObject at && (at.Type.StartsWith(Optional, StringComparison.Ordinal) || at.Type == Ir.IrText.Field.DeclaringType) ? FromHeap(at.Type == Ir.IrText.Field.DeclaringType ? at.Fields[Ir.IrText.Field] : at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : scalar.Type is Ir.IrType.BigInteger ? (object)scalar.Number : scalar.Type == Ir.IrType.Decimal ? new Money(scalar.Number) : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
 
         private static object? ToHeap(object value)
-            => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : value is BigInteger big ? Ir.IrValue.Of(Ir.IrType.BigInteger, big) : ReferenceEquals(value, Null) ? null : value;
+            => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : value is BigInteger big ? Ir.IrValue.Of(Ir.IrType.BigInteger, big) : value is Money money ? Ir.IrValue.Of(Ir.IrType.Decimal, money.Units) : ReferenceEquals(value, Null) ? null : value;
 
         /// <summary>Explains the input <paramref name="arguments"/> with the value returned by the DLL.</summary>
         public Explanation Explain(IReadOnlyList<string> arguments, string actual)
@@ -643,12 +643,14 @@ namespace Selvage.Frontend.Emit
                         return Convert.ToInt64(operation.ConstantValue.Value, CultureInfo.InvariantCulture);
                     case string text:
                         return Ir.IrText.Number(text);
+                    case decimal number:
+                        return new Money(Ir.IrDecimal.Units(number));
                     case null:
                         return Null;
                 }
             }
 
-            if (Exact(operation, environment, depth) is { } exact)
+            if ((Exact(operation, environment, depth) ?? Decimal(operation, environment, depth)) is { } exact)
             {
                 return exact;
             }
@@ -806,6 +808,35 @@ namespace Selvage.Frontend.Emit
             }
         }
 
+        /// <summary>A <c>decimal</c> here, in units of 10^-28.</summary>
+        private readonly record struct Money(BigInteger Units)
+        {
+            public override string ToString() => Ir.IrDecimal.Text(Units);
+        }
+
+        /// <summary>The described operations of decimal (ADR-48); null for any other operation.</summary>
+        private object? Decimal(IOperation operation, Dictionary<ISymbol, object> environment, int depth)
+        {
+            BigInteger Units(IOperation operand) => Evaluate(operand, environment, depth) is Money money ? money.Units : throw new Stop();
+            // A sum is rounded; one that is too large throws.
+            object Sum(BinaryOperatorKind kind, BigInteger left, BigInteger right) => kind is BinaryOperatorKind.Multiply ? throw new Stop()
+                : Operate(kind, left, right) is BigInteger exact ? new Money(Ir.IrDecimal.Round(exact) ?? throw new Overflow()) : Operate(kind, left, right);
+
+            switch (operation)
+            {
+                case IConversionOperation conversion when Binding.ContractBinder.IsDecimal(conversion.Type) && Binding.ContractBinder.MapNumber(conversion.Operand.Type) != null:
+                    return Evaluate(conversion.Operand, environment, depth) is long number ? new Money(number * Ir.IrDecimal.One) : throw new Stop();
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus, IsLifted: false } minus when Binding.ContractBinder.IsDecimal(minus.Operand.Type):
+                    return new Money(-Units(minus.Operand));
+                case IBinaryOperation { IsLifted: false } binary when Binding.ContractBinder.IsDecimal(binary.LeftOperand.Type) && Binding.ContractBinder.IsDecimal(binary.RightOperand.Type):
+                    return Sum(binary.OperatorKind, Units(binary.LeftOperand), Units(binary.RightOperand));
+                case ICompoundAssignmentOperation compound when Binding.ContractBinder.IsDecimal(compound.Target.Type) && Binding.ContractBinder.IsDecimal(compound.Value.Type):
+                    return Assign(compound.Target, Sum(compound.OperatorKind, Units(compound.Target), Units(compound.Value)), environment, depth);
+                default:
+                    return null;
+            }
+        }
+
         private static object Operate(BinaryOperatorKind what, BigInteger left, BigInteger right) => what switch
         {
             BinaryOperatorKind.Add => left + right,
@@ -933,6 +964,11 @@ namespace Selvage.Frontend.Emit
             if (Binding.ContractBinder.IsBigInteger(type))
             {
                 return BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var big) ? big : (object?)null;
+            }
+
+            if (Binding.ContractBinder.IsDecimal(type))
+            {
+                return Ir.IrDecimal.Parse(text) is { } units ? new Money(units) : (object?)null;
             }
 
             return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : (object?)null;

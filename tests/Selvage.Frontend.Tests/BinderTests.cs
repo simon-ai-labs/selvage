@@ -204,11 +204,11 @@ public sealed class BinderTests
 
     [TestMethod]
     public void RejectsOverloadedOperator()
-        => Rejected(Bind("""Verify.For<decimal, decimal>(Calc.Money).Rule("R07").Ensures((a, r) => r == a)"""), "SEL1009");
+        => Rejected(Bind("""Verify.For<System.Half, System.Half>(Calc.Money).Rule("R07").Ensures((a, r) => r == a)"""), "SEL1009");
 
     [TestMethod]
     public void RejectsUserDefinedOperatorInsidePredicate()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R08").Ensures((a, b, r) => (decimal)r == 1m)"""), "SEL1006");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R08").Ensures((a, b, r) => (long)(System.Int128)r == 1L)"""), "SEL1006");
 
     [TestMethod]
     public void RejectsNarrowingConversion()

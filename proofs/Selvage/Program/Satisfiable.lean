@@ -124,7 +124,7 @@ def hasKind (i : Image) (heap : List Obj) : Kind → Value → Bool
     | _ => false
   | .other, _ => true
   | .single, .single _ | .double, .double _ => true
-  | .big, .big _ => true
+  | .big, .big _ | .dec, .big _ => true
   | .builder, .built _ => true
   | _, _ => false
 
@@ -192,6 +192,7 @@ theorem hasKind_sound {i heap k v} (h : hasKind i heap k v = true) : HasKind i h
       exact ⟨items, at'⟩
     · cases h
   · trivial
+  · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩

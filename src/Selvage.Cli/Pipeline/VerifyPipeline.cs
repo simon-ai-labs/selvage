@@ -878,7 +878,7 @@ public static class VerifyPipeline
         var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature, facts.Enums);
         if (values && parameters is null)
         {
-            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, BigInteger, and enums that the DLL or one next to it declares).");
+            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, decimal, BigInteger, and enums that the DLL or one next to it declares).");
         }
 
         if (values && (returns != bound!.Target.Returns || !parameters!.SequenceEqual(bound.Target.Parameters)))
@@ -1784,6 +1784,7 @@ public static class VerifyPipeline
             "System.Single" => IrType.Single,
             "System.Double" => IrType.Double,
             "System.Numerics.BigInteger" => IrType.BigInteger,
+            "System.Decimal" => IrType.Decimal,
             var integer => IrNumbers.Parse(integer)?.Type(),
         };
         var returns = Map(signature[..space]);

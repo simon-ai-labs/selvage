@@ -50,7 +50,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
 
         var floatingPoint = bound.Target.IsScalar && bound.Target.Parameters.Append(bound.Target.Returns).Any(t => t is IrType.Single or IrType.Double);
         var values = bound.Target.IsScalar ? Witness.Values(bound, examples ?? [], image, methodToken, enums) : null;
-        if (bound.Throws.Count == 0 && source.Loops.Count == 0 && bound.Target.IsScalar && source.AutoProof is { } proof && !bound.HasBigInteger && !floatingPoint && Cil(bound.Target) && CilExtractor.Extract(image, methodToken, beside).Extraction is { Decoding.Method: { } method } single
+        if (bound.Throws.Count == 0 && source.Loops.Count == 0 && bound.Target.IsScalar && source.AutoProof is { } proof && !bound.HasExact && !floatingPoint && Cil(bound.Target) && CilExtractor.Extract(image, methodToken, beside).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(RunDecisions.Width).ToList(), RunDecisions.Width(bound.Target.Returns)) is null)
         {
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
@@ -169,7 +169,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
                     .Where(s => s.Item1.IsReference).GroupBy(s => s.Item1.Element?.Name ?? s.Item1.Name, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.First().Item2.Class, StringComparer.Ordinal);
                 definitions.Append("\nnamespace ").Append(name).Append('\n')
-                    .Append(LeanEmitter.ProgramContract(rule, type => ProgramText.Token(types[type]), field => ProgramText.Token(program.Named[named[field]])))
+                    .Append(LeanEmitter.ProgramContract(rule, type => ProgramText.Token(types[type]), field => ProgramText.Token(program.Named[named[field]]), inputs: false))
                     .Append("end ").Append(name).Append('\n');
                 entries.Add($"({ProgramText.Token(token)}, {name}.contract)");
             }
@@ -245,6 +245,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         IrType.Single => kind.Shape == ProgramShape.Single,
         IrType.Double => kind.Shape == ProgramShape.Double,
         IrType.BigInteger => kind.Shape == ProgramShape.BigInteger,
+        IrType.Decimal => kind.Shape == ProgramShape.Decimal,
         null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element
             || (!slot.IsList && element.Number is { } entry ? RunDecisions.Fits(IrArray.Stored(entry), kind.Entries) : Fits(element, kind.Element))),
         _ => slot.Number is { } number && RunDecisions.Fits(number, kind.Shape),

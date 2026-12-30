@@ -69,6 +69,7 @@ internal static class Witness
         ProgramShape.Single => $".single {Prober.ToValue(IrType.Single, text).Number.ToString(CultureInfo.InvariantCulture)}",
         ProgramShape.Double => $".double {Prober.ToValue(IrType.Double, text).Number.ToString(CultureInfo.InvariantCulture)}",
         ProgramShape.BigInteger => $".big ({text})",
+        ProgramShape.Decimal => $".big ({Prober.ToValue(IrType.Decimal, text).Number.ToString(CultureInfo.InvariantCulture)})",
         _ when kind.IsInteger => $".num (.{(kind.IsWide ? "i64" : "i32")} ({text}))",
         _ => text[0] == '#' ? $".ref (some {text[1..]})" : ".ref none",
     };

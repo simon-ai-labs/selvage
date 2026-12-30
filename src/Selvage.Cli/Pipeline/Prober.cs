@@ -149,6 +149,7 @@ public static class Prober
         "Bool" => typeof(bool),
         "Single" => typeof(float),
         "Double" => typeof(double),
+        "Decimal" => typeof(decimal),
         "Numerics.BigInteger" => typeof(BigInteger),
         _ when IrNumbers.Parse("System." + name) is { } number => typeof(int).Assembly.GetType(number.ClrName())!,
         _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly, beside)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
@@ -183,6 +184,11 @@ public static class Prober
             return BigInteger.Parse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
         }
 
+        if (type == typeof(decimal))
+        {
+            return decimal.Parse(text.TrimEnd('m'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        }
+
         // For an integer type this reads the text and refuses a number out of range.
         return Convert.ChangeType(text, type, CultureInfo.InvariantCulture);
     }
@@ -191,6 +197,7 @@ public static class Prober
     {
         bool b => b ? "true" : "false",
         Enum e => e.ToString("D"),
+        decimal d => IrDecimal.Text(IrDecimal.Units(d)),
         char c => ((ushort)c).ToString(CultureInfo.InvariantCulture),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         null => "void",
@@ -346,6 +353,12 @@ public static class Prober
                 continue;
             }
 
+            if (rule.Target.Declared[index].Scalar == IrType.Decimal)
+            {
+                perParameter.Add(Decimals(rule, constants).ToList());
+                continue;
+            }
+
             if (slot is not { } number)
             {
                 perParameter.Add(["false", "true"]);
@@ -439,6 +452,26 @@ public static class Prober
             .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(CultureInfo.InvariantCulture));
     }
 
+    /// <summary>
+    /// Values of a <c>decimal</c>: small amounts with and without digits behind the point, the limits with their neighbours, the whole numbers of the code
+    /// and the constants of the contract with the numbers one hundredth and one unit beside them, the smallest amount first.
+    /// </summary>
+    internal static IEnumerable<string> Decimals(IrRule rule, IEnumerable<BigInteger> constants)
+    {
+        var cent = IrDecimal.One / 100;
+        var most = IrDecimal.Units(decimal.MaxValue);
+        List<BigInteger> values = [0, IrDecimal.One, -IrDecimal.One, 2 * IrDecimal.One, 100 * IrDecimal.One, IrDecimal.One / 2, cent, -cent, 1, -1, most, -most, most - IrDecimal.One, IrDecimal.One - most];
+        values.AddRange(constants.Select(c => c * IrDecimal.One));
+        CollectConstants(rule, (kind, value) =>
+        {
+            if (kind == IrType.Decimal)
+            {
+                values.AddRange([value, -value, value - cent, value + cent, value - 1, value + 1]);
+            }
+        });
+        return values.Select(IrDecimal.Round).OfType<BigInteger>().Distinct().OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(IrDecimal.Text);
+    }
+
     private static List<string> Floating<T>(IrRule rule, IrType type, Func<BigInteger, T> decode) where T : IFloatingPointIeee754<T>
     {
         // Deduplicate the text, since numeric equality would lose the sign of zero.
@@ -473,7 +506,7 @@ public static class Prober
 
         CollectConstants(rule, (kind, value) =>
         {
-            if (kind is not (IrType.Single or IrType.Double))
+            if (kind is not (IrType.Single or IrType.Double or IrType.Decimal))
             {
                 Add(value);
             }
@@ -514,6 +547,7 @@ public static class Prober
         IrType.Bool => IrValue.Of(text == "true"),
         IrType.Single => IrValue.Of(type, BitConverter.SingleToUInt32Bits(float.Parse(text, CultureInfo.InvariantCulture))),
         IrType.Double => IrValue.Of(type, BitConverter.DoubleToUInt64Bits(double.Parse(text, CultureInfo.InvariantCulture))),
+        IrType.Decimal => IrValue.Of(type, IrDecimal.Parse(text) ?? throw new FormatException(text)),
         _ => IrValue.Of(type, BigInteger.Parse(text, CultureInfo.InvariantCulture)),
     };
 
@@ -523,6 +557,7 @@ public static class Prober
         static bool Readable(IrSlot slot, string text) => slot.Scalar == IrType.Bool ? text is "true" or "false"
             : slot.Scalar == IrType.Single ? float.TryParse(text, CultureInfo.InvariantCulture, out var f) && Format(f) == text
             : slot.Scalar == IrType.Double ? double.TryParse(text, CultureInfo.InvariantCulture, out var d) && Format(d) == text
+            : slot.Scalar == IrType.Decimal ? IrDecimal.Parse(text) is not null
             : BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text && slot.Number?.Contains(n) != false;
         return examples.Where(e => e.Args.Count == target.Parameters.Count)
             .FirstOrDefault(e => !e.Args.Zip(target.Declared).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Result, e.Expect))) is { } example
@@ -550,10 +585,10 @@ public static class Prober
         // The model holds a number of 32 or 64 bits with a sign; the unsigned types read the same bits without one.
         static BigInteger Read(IrNumber? number, long held)
             => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number!.Value.Bits()) : held;
-        // A BigInteger is no number of the solver; its place holds 0 then.
-        var values = parameters.Select((slot, i) => (slot.Number, IsBool: slot.Scalar == IrType.Bool, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
+        // A BigInteger or a decimal is no number of the solver; its place holds 0 then.
+        var values = parameters.Select((slot, i) => (slot.Number, IsBool: slot.Scalar == IrType.Bool, IsDecimal: slot.Scalar == IrType.Decimal, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
         return values.Exists(v => v.IsBool ? v.Value != 0 && v.Value != 1 : v.Number?.Contains(v.Value) == false) ? null
-            : values.Select(v => v.IsBool ? (v.Value.IsOne ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
+            : values.Select(v => v.IsBool ? (v.Value.IsOne ? "true" : "false") : v.IsDecimal ? "0m" : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
     }
 
     /// <summary>Whether an execution ends as the rule asks: in the named exception, or with a return that satisfies the postcondition.</summary>

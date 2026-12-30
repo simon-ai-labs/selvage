@@ -326,6 +326,9 @@ public static class ObjectProber
                 case ProgramShape.BigInteger:
                     slot.Choices.AddRange(Prober.Exact(constants));
                     break;
+                case ProgramShape.Decimal:
+                    slot.Choices.AddRange(Prober.Decimals(rule, constants));
+                    break;
                 case ProgramShape.Reference when classes.TryGetValue(kind.Class, out var type) && (depth < 2 || (field is null && kind.Class == ProgramStrings.Class) || below.Exists(p => p.Fields.Count > depth)):
                     var derived = image.Classes.Where(c => c != type && c.Bases.Contains(kind.Class)).ToList();
                     slot.Choices.Add(New);
@@ -419,6 +422,7 @@ public static class ObjectProber
             Null => null,
             "true" or "false" => IrValue.Of(text == "true"),
             _ when text[0] == '#' => objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)],
+            _ when IrDecimal.Parse(text) is { } units => IrValue.Of(IrType.Decimal, units),
             _ => IrValue.Of(IrType.Int64, BigInteger.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
         };
         foreach (var (at, cell) in objects.Zip(cells))

@@ -79,6 +79,8 @@ def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr 
       | _ => []
   | .call t => match p.image.method t, assoc p.image.externals t, stack with
     | none, some (.big (.toInt wide)), .big a :: _ => [⟨a.fits wide, false, .overflow⟩]
+    | none, some (.big .decAdd), .big b :: .big a :: _ => [⟨(a.mkAdd b).fitsDec, false, .overflow⟩]
+    | none, some (.big .decSub), .big b :: .big a :: _ => [⟨(a.mkSub b).fitsDec, false, .overflow⟩]
     | _, _, _ => []
   | .throwNew e => [⟨.tt, true, e⟩]
   | .throw => [⟨.tt, true, .other⟩]
@@ -265,7 +267,23 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
       obtain ⟨he, h⟩ := h.one
       have hf : signedRange wide (E.int a) = false := by
         rw [← Bool.not_eq_true, ← fits_sound]; simpa using h
-      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
+      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.covers, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
+      simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
+    · rename_i b a s hm hx
+      obtain ⟨he, h⟩ := h.one
+      have hf : Dec.round? (E.int a + E.int b) = none := by
+        apply Dec.round?_none
+        have : ¬ E.prop (a.mkAdd b).fitsDec := by simpa using h
+        rwa [prop_fitsDec, int_mkAdd] at this
+      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.covers, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
+      simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
+    · rename_i b a s hm hx
+      obtain ⟨he, h⟩ := h.one
+      have hf : Dec.round? (E.int a - E.int b) = none := by
+        apply Dec.round?_none
+        have : ¬ E.prop (a.mkSub b).fitsDec := by simpa using h
+        rwa [prop_fitsDec, int_mkSub] at this
+      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.covers, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
       simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
     · exact h.nil.elim
   · rw [h.one.1]; rfl

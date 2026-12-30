@@ -1,3 +1,4 @@
+import Selvage.Decimal
 import Selvage.Expr
 import Selvage.Cil
 import Selvage.Binding

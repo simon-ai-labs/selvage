@@ -446,18 +446,18 @@ public static partial class ProgramExtractor
             }
 
             var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
-            var numbers = externals.Values.Where(e => e.Kind == ExternalKind.BigInteger).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
+            var numbers = externals.Values.Where(e => e.Kind is ExternalKind.BigInteger or ExternalKind.Decimal).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
             RequireSameType(method, code.Instructions);
             code = ProgramBuilder.Resolve(code, locals);
-            var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].ToHashSet(), Structs(method),
-                numbers[".const"].Where(e => e.Operation == ProgramBigInteger.Zero).Select(e => e.Token).ToHashSet());
+            var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].Concat(externals.Values.Where(ProgramDecimal.Makes).Select(e => e.Token)).ToHashSet(), Structs(method),
+                numbers[".const"].Concat(numbers[".decConst"]).Where(e => e.Operation is ProgramBigInteger.Zero or ProgramDecimal.Zero).Select(e => e.Token).ToHashSet());
             if (left is not null)
             {
-                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL offset {left.Offset}); that is outside the profile.");
+                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
             }
 
-            // The one store to a constant field is in the static constructor, which is never read as a method.
-            resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && methods.ContainsKey((int)i.Operand) ? i with { Op = ProgramOp.Call } : i)] };
+            // The constants of decimal are members of the table. The one store to a constant field is in the static constructor, which is never read as a method.
+            resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && (methods.ContainsKey((int)i.Operand) || externals.ContainsKey((int)i.Operand)) ? i with { Op = ProgramOp.Call } : i)] };
             // Array.Empty returns the same object every time, as the load of a field does.
             resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Call && statics.ContainsKey((int)i.Operand) ? i with { Op = ProgramOp.Ldsfld } : i)] };
             methods[token] = method with { Code = texts is null ? resolved : ProgramStrings.Resolve(resolved) };
@@ -493,7 +493,7 @@ public static partial class ProgramExtractor
             Class(token);
         }
 
-        /// <summary>What <c>initobj</c> puts into a struct of the assembly or a <c>BigInteger</c>. Any other type it names counts as a <c>Nullable</c> (<see cref="ProgramAddresses"/>).</summary>
+        /// <summary>What <c>initobj</c> puts into a struct of the assembly, a <c>BigInteger</c> or a <c>decimal</c>. Any other type it names counts as a <c>Nullable</c> (<see cref="ProgramAddresses"/>).</summary>
         private void Cleared(ProgramInstruction i, TypeDefinitionHandle from, string name)
         {
             var (type, token) = (Type(i, name), (int)i.Operand);
@@ -505,6 +505,10 @@ public static partial class ProgramExtractor
             else if (kinds.IsBigInteger(type))
             {
                 externals[token] = ProgramBigInteger.Empty(token);
+            }
+            else if (kinds.IsDecimal(type))
+            {
+                externals[token] = ProgramDecimal.Empty(token);
             }
         }
 
@@ -814,6 +818,12 @@ public static partial class ProgramExtractor
                 return;
             }
 
+            if (i.Op is ProgramOp.Call or ProgramOp.Newobj && kinds.IsDecimal(member.Parent) && Computed(member, name) is { } calculated && (i.Op == ProgramOp.Call || ProgramDecimal.Makes(calculated)))
+            {
+                externals[token] = calculated with { Token = token };
+                return;
+            }
+
             if (kinds.IsBuilder(member.Parent))
             {
                 externals[token] = ProgramBuilder.Member(token, name, md.GetBlobBytes(member.Signature)) is { } part && (i.Op == ProgramOp.Call || (i.Op == ProgramOp.Newobj && part.Operation == ProgramBuilder.Start)) ? part : throw new Refused(OtherHole(from, member, i));
@@ -910,7 +920,7 @@ public static partial class ProgramExtractor
         private void RequireDeclared(MemberReferenceHandle handle, ProgramInstruction i, string from)
         {
             var member = md.GetMemberReference(handle);
-            if (referenced.Lacks(handle, i.Op, kinds.IsBuilder(member.Parent)) is { } lacks)
+            if (referenced.Lacks(handle, i.Op, kinds.IsBuilder(member.Parent) || (kinds.IsDecimal(member.Parent) && Computed(member, md.GetString(member.Name)) is { } made && ProgramDecimal.Makes(made))) is { } lacks)
             {
                 throw new Refused($"{from} uses {kinds.Parent(member.Parent).Name}::{md.GetString(member.Name)}{lacks} (IL offset {i.Offset}); {(lacks.Contains(", but ", StringComparison.Ordinal) ? "that is outside the profile" : "the runtime throws there")}.");
             }
@@ -978,29 +988,57 @@ public static partial class ProgramExtractor
                 : null;
         }
 
-        /// <summary>A described member of BigInteger. Its signature is read as it stands (ECMA-335 II.23.2.2), because an enum of the assembly looks like its integer elsewhere.</summary>
+        /// <summary>A described member of BigInteger or decimal. Its signature is read as it stands (ECMA-335 II.23.2.2), because an enum of the assembly looks like its integer elsewhere.</summary>
         private ProgramExternal? Computed(MemberReference member, string name)
         {
             var signature = md.GetBlobReader(member.Signature);
             var header = signature.ReadByte();
             var count = signature.ReadCompressedInteger();
-            var types = new List<ProgramShape>();
+            var types = new List<ProgramShape?>();
             for (var i = 0; i <= count && types.Count == i; i++)
             {
-                if (signature.RemainingBytes > 0 && signature.ReadByte() switch
-                    {
-                        0x02 => ProgramShape.Bool,
-                        0x08 => ProgramShape.Int32,
-                        0x0A => ProgramShape.Int64,
-                        0x11 when kinds.IsBigInteger(signature.ReadTypeHandle()) => ProgramShape.BigInteger,
-                        _ => ProgramShape.Other,
-                    } is var type and not ProgramShape.Other)
+                switch (signature.RemainingBytes > 0 ? signature.ReadByte() : 0)
                 {
-                    types.Add(type);
+                    // Nothing, which only a result can be.
+                    case 0x01 when i == 0:
+                        types.Add(null);
+                        break;
+                    case 0x02:
+                        types.Add(ProgramShape.Bool);
+                        break;
+                    case 0x05:
+                        types.Add(ProgramShape.Byte);
+                        break;
+                    case 0x08:
+                        types.Add(ProgramShape.Int32);
+                        break;
+                    case 0x09:
+                        types.Add(ProgramShape.UInt32);
+                        break;
+                    case 0x0A:
+                        types.Add(ProgramShape.Int64);
+                        break;
+                    case 0x0B:
+                        types.Add(ProgramShape.UInt64);
+                        break;
+                    case 0x11 when signature.ReadTypeHandle() is var type:
+                        if (kinds.IsBigInteger(type) || kinds.IsDecimal(type))
+                        {
+                            types.Add(kinds.IsDecimal(type) ? ProgramShape.Decimal : ProgramShape.BigInteger);
+                        }
+
+                        break;
                 }
             }
 
-            return header is 0x00 or 0x20 && types.Count == count + 1 && signature.RemainingBytes == 0 ? ProgramBigInteger.Member(name, header == 0x20, types[0], types[1..]) : null;
+            if (header is not (0x00 or 0x20) || types.Count != count + 1 || signature.RemainingBytes > 0)
+            {
+                return null;
+            }
+
+            IReadOnlyList<ProgramShape> parameters = [.. types.Skip(1).Select(t => t!.Value)];
+            return kinds.IsDecimal(member.Parent) ? ProgramDecimal.Member(name, header == 0x20, types[0], parameters)
+                : types[0] is { } returns ? ProgramBigInteger.Member(name, header == 0x20, returns, parameters) : null;
         }
 
         private static bool Bytes(ref BlobReader blob, params ReadOnlySpan<byte> expected)
@@ -1493,6 +1531,20 @@ public static partial class ProgramExtractor
 
         /* Static fields */
 
+        /// <summary>Whether the field is one of the constants of decimal (ADR-48).</summary>
+        private bool Constant(int token, MemberReferenceHandle handle)
+        {
+            var field = md.GetMemberReference(handle);
+            var signature = md.GetBlobReader(field.Signature);
+            if (!kinds.IsDecimal(field.Parent) || ProgramDecimal.Field(token, md.GetString(field.Name)) is not { } constant || !Bytes(ref signature, 0x06, 0x11) || !kinds.IsDecimal(signature.ReadTypeHandle()) || signature.RemainingBytes > 0)
+            {
+                return false;
+            }
+
+            externals[token] = constant;
+            return true;
+        }
+
         /// <summary>
         /// A constant or an object of a <c>static readonly</c> field (ADR-22, ADR-30), and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
         /// the object a delegate without captured variables is called on. The content is not believed because of the name; every
@@ -1500,6 +1552,11 @@ public static partial class ProgramExtractor
         /// </summary>
         private void Static(int token, string from)
         {
+            if (externals.ContainsKey(token) || (Entity(token) is { Kind: HandleKind.MemberReference } reference && Constant(token, (MemberReferenceHandle)reference)))
+            {
+                return;
+            }
+
             // First: under another token can stand a method of the program or a call of Array.Empty.
             if (Entity(token) is not { Kind: HandleKind.FieldDefinition } handle)
             {
@@ -1802,6 +1859,11 @@ public static partial class ProgramExtractor
                 return new ProgramKind(ProgramShape.BigInteger);
             }
 
+            if (IsDecimal(handle))
+            {
+                return new ProgramKind(ProgramShape.Decimal);
+            }
+
             if (IsBuilder(handle))
             {
                 return Handler;
@@ -2010,6 +2072,9 @@ public static partial class ProgramExtractor
 
         /// <summary>Whether the token names the <c>BigInteger</c> of .NET.</summary>
         public bool IsBigInteger(EntityHandle type) => type.Kind == HandleKind.TypeReference && RuntimeScope(type) == "System.Runtime.Numerics" && NameOf((TypeReferenceHandle)type) == ProgramBigInteger.Name;
+
+        /// <summary>Whether the token names the <c>decimal</c> of .NET.</summary>
+        public bool IsDecimal(EntityHandle type) => type.Kind == HandleKind.TypeReference && IsCore(type) && NameOf((TypeReferenceHandle)type) == ProgramDecimal.Name;
 
         /// <summary>Whether the token names the builder of interpolated texts of .NET.</summary>
         public bool IsBuilder(EntityHandle type) => type.Kind == HandleKind.TypeReference && IsCore(type) && NameOf((TypeReferenceHandle)type) == ProgramBuilder.Name;
