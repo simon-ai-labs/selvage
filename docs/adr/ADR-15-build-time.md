@@ -72,3 +72,13 @@ one `PackageReference` has to serve a project on Windows and on Linux.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake
   fell from 8.2 s to 6.3 s (median of five runs each) and the processor time of the tool up to there from 3.2 s to 1.9 s (three runs each). Packing takes longer, because `crossgen2` compiles both files for both platforms.
 - The precompiled files for Windows were made on Linux. That the tool runs with them on Windows is shown only by the job `try` of `release.yml`, which installs the packages there; it does not look which of the files the host took.
+
+## Addendum: the library and the tactics (2026-12-30)
+
+Each part below changes the search for a proof, a proof of the library or how the kernel computes. None changes the model, the statement of a rule or the axioms. All of them change the digest of the
+proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while other work ran on the machine, before and after in turns, so only the comparison counts.
+
+### The library itself
+
+- **`translate_sound` names its cases** (issue 177). The case "the left operand has an error" tried four proofs for every pair of type and operator, and Lean unfolds the terms on both sides before a wrong
+  one fails. `Observe.lean` alone took 56.1 s, 59.7 s and 58.2 s before and 7.8 s, 10.8 s and 8.6 s after. It lies on the critical path of the library build.
