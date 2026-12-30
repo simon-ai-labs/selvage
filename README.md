@@ -214,7 +214,7 @@ Outside the automation, where the build reports `SEL3001`: loops and recursion o
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. Where a proof about numbers stays open, the SAT solver that comes with Lean is asked as well: an input it names is run on the DLL, and only what the DLL confirms is reported. That it names none is never used. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`. The search runs the DLL. One built for arm64 is searched on x64 and the other way round, with a note in the result; one for 32 bits (`win-x86`, `linux-arm`) cannot be searched and is `SEL4010` as well. Set `PlatformTarget` to `AnyCPU` for it.
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (57 methods with local variables, `switch`, objects and their classes, joined strings, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (64 methods with local variables, loops with an invariant, unsigned and narrow integers, `switch`, objects and their classes, joined strings, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
 Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums, Payments, Programs and Reconciliation that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
@@ -385,7 +385,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit and end-to-end tests; acceptance scripts are under `samples/*/Acceptance` |
 
-Getting started step by step: [docs/quickstart.md](docs/quickstart.md).
+Getting started step by step: [docs/quickstart.md](docs/quickstart.md). What came with each version, and why: [change log (PDF)](docs/datasheet/Selvage-Changelog-EN.pdf).
 
 ## License
 
