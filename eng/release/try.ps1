@@ -4,7 +4,8 @@
   the same with 'dotnet new selvage'. Both projects must be proven in both configurations, and with one defect in the
   method each of these builds must fail with a counterexample. A plain 'dotnet test' of a test project must stop at the
   defect in the same way, and run the tests once it is corrected. The .NET tool Selvage, installed in between, must approve and
-  accept the proven project and reject the one with the defect. The .NET SDK 11 must be installed; the first build fetches Lean.
+  accept the proven project and reject the one with the defect. The local service must refute and prove the text of a file
+  without a build, and the build after it must take its proof (issues 373 and 380). The .NET SDK 11 must be installed; the first build fetches Lean.
 
   Packages, templates and Lean go into the work directory, not into the profile of the user.
 
@@ -112,6 +113,30 @@ function Assert-Proven([string]$project, [string]$form, [string[]]$options) {
   }
 }
 
+# The verification of edits, by hand and without an editor. It is another process of the same tool, reached over a pipe.
+function Assert-Live {
+  $file = 'FromPackage\Amounts.cs'
+  $live = 'selvage', 'live', 'verify', '--project', 'FromPackage\FromPackage.csproj', '--trust'
+  $kept = Get-Content $file -Raw
+  try {
+    Invoke-Dotnet @live
+    Set-Content $file $kept.Replace($body, 'return checked(total - paid);')
+    Assert-Refuted @live
+    Set-Content $file $kept.Replace($body, 'return total >= paid ? checked(total - paid) : 0L;')
+    Invoke-Dotnet @live
+    & dotnet build FromPackage | Tee-Object -Variable built | Out-Host
+    if ($LASTEXITCODE -ne 0 -or -not ($built -match 'proofs were accepted by Lean before this build')) { throw 'The build did not take the proof of the edit.' }
+    Set-Content FromPackage\selvage.config '{"liveVerification":false}'
+    & dotnet @live | Out-Host
+    if ($LASTEXITCODE -ne 4) { throw "The verification of edits is switched off and ended with exit code $LASTEXITCODE instead of 4." }
+    Remove-Item FromPackage\selvage.config
+  }
+  finally {
+    Set-Content $file $kept
+    Invoke-Dotnet selvage live stop
+  }
+}
+
 # The skill as a version up to 1.1.0 left it, without a revision. The first build has to replace both copies.
 $skills = 'FromPackage\.claude\skills\selvage\SKILL.md', 'FromPackage\.agents\skills\selvage\SKILL.md'
 foreach ($skill in $skills) {
@@ -135,6 +160,7 @@ foreach ($project in 'FromPackage', 'FromTemplate') {
     Invoke-Dotnet selvage approve @toolArguments --out tool\approve
     Invoke-Dotnet selvage accept @toolArguments --out tool\accept
     Invoke-Dotnet test Checks
+    Assert-Live
   }
 
   $source = Get-Content $project\Amounts.cs -Raw
@@ -152,5 +178,5 @@ foreach ($project in 'FromPackage', 'FromTemplate') {
 }
 dotnet selvage verify @toolArguments --out tool\refuted | Out-Host
 if ($LASTEXITCODE -ne 2) { throw "The tool ended with exit code $LASTEXITCODE instead of 2 for the project with the defect." }
-Write-Output 'The packages are usable: both projects are proven in Debug and Release, a defect in each is refuted by both, and the tool decides the same.'
+Write-Output 'The packages are usable: both projects are proven in Debug and Release, a defect in each is refuted by both, the tool decides the same, and an edit is judged without a build.'
 exit 0
