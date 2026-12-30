@@ -118,6 +118,11 @@ Tippfehler in ihr bewiesen. Umgekehrt schuetzt `selvage approve`: es haelt den W
 Attribute und Spec-Aufrufe sind bedingt uebersetzt: der Compiler prueft Namen und Typen, schreibt sie
 aber nicht in die DLL. Die ausgelieferte Assembly verweist nicht auf `Selvage.Contracts`.
 
+Eine bewiesene `[Verify]`-Methode erfuellt die Vorbedingungen der aufgerufenen Methoden derselben
+Assembly, auch bei Aufrufen ueber unmarkierte Hilfsmethoden. Es gelten die Argumente und Feldwerte
+zum Zeitpunkt des Aufrufs. Ein bestaetigter Verstoss ergibt `SEL2003`, ein offener Beweis `SEL3003`.
+Aufrufer ohne `[Verify]` und Aufrufer aus anderen Assemblies muessen die Vorbedingungen selbst sicherstellen.
+
 Was der Build meldet (an den Beispielen ausgefuehrt):
 
 | Fall | Meldung |

@@ -1661,6 +1661,13 @@ public static class VerifyPipeline
             var reason = r.Reason.ReplaceLineEndings(" ");
             if (r.Code is Codes.CallRefuted or Codes.CallOpen)
             {
+                if (r.Counterexample is { FailedPrecondition: { } failed } violation)
+                {
+                    var names = source?.Trace?.ParameterNames;
+                    var arguments = violation.Args.Select((a, i) => names is not null && i < names.Count ? names[i] + " = " + a : a);
+                    reason = $"Input ({string.Join(", ", arguments)}): {Counterexample.Subject(r.OptimisedForm)} violates the precondition of {failed}.";
+                }
+
                 if (r.CallSite is { } at)
                 {
                     origin = $"{at.File}({at.Line},{at.Column})";

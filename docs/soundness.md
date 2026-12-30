@@ -131,8 +131,13 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not run, whatever their arguments are (A19).
 - **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
   contain them, and the theorem that a loop with them ends and keeps the rule is proven in `Invariants.lean`.
+- **Preconditions at calls.** [ADR-46](adr/ADR-46-call-preconditions.md) adds `Contract.CallsHold` to the theorem.
+  The kernel checks the audit of the actual dispatched bodies for all admitted starts. Both reads of the pre-state
+  and ordinary field reads use the heap at entry. The binding of source predicates to method tokens depends on
+  extraction. A caller without `[Verify]` has no independent guarantee, even when a verified path passes through it.
+
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
-  would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
+  would refuse. Use `Spec.Requires` to restrict the admitted states. A field that no clause mentions may change.
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
   and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
   ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.

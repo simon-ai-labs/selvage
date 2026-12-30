@@ -45,6 +45,14 @@ class RefutedBuild(unittest.TestCase):
         self.assertTrue(check.compare(EXPECTED, result(), LOG, 1, "P", "the optimised form"))
         self.assertTrue(self.deviations(log=optimised))
 
+    def test_call_diagnostic_must_match_result_and_site(self):
+        doc = result()
+        doc["results"][0]["code"] = "SEL2003"
+        call = LOG.replace("SEL2001", "SEL2003", 1).replace("returns 1, expected 2.", "violates the precondition of Fee.", 1)
+        self.assertEqual([], check.compare(EXPECTED, doc, call, 1, "P"))
+        self.assertTrue(check.compare(EXPECTED, doc, LOG, 1, "P"))
+        self.assertTrue(check.compare(EXPECTED, doc, call.replace("(8,9)", "(9,9)"), 1, "P"))
+
     def test_wrong_expected_line_is_rejected(self):
         problems = self.deviations(expected={**EXPECTED, FIRST: ("refuted", "T.cs:9", "a = -1, b = Red (0)")})
         self.assertTrue(any("does not report T.cs:9" in p for p in problems), problems)
