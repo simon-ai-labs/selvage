@@ -110,7 +110,7 @@ Alles andere wird abgelehnt: andere Konstrukte, etwa Schiebeoperationen, mit `SE
 in einen kleineren Typ, von `byte` oder `ushort` nach `uint` oder `ulong` und von einem `char` eines Strings. Eine Klausel, die in C# eine Ausnahme wirft, etwa beim Teilen durch null, gilt als verletzt.
 
 Eine Methode mit `[Verify]` hat hoechstens fuenf Parameter (`this` zaehlt nicht mit). Eine statische Methode ueber Werte hat
-mindestens einen (ein statischer Getter hat keinen; Version `1.1.0` lehnt ihn noch ab) und ist samt ihrer Klasse mindestens `internal`; eine private wird abgelehnt (`SEL1009`).
+mindestens einen (ein statischer Getter hat keinen; Version `1.1.0` lehnt ihn noch ab). Sie darf `private` sein, ihre Klasse auch.
 
 **Fachliche Grenzwerte gehoeren als Literal in die Klausel.** Stehen Regel und Code auf derselben Konstanten, bleibt ein
 Tippfehler in ihr bewiesen. Umgekehrt schuetzt `selvage approve`: es haelt den Wert fest, eine Aenderung ist `SEL4004`.

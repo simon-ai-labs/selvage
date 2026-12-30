@@ -64,22 +64,8 @@ namespace Selvage.Frontend.Binding
 
             var chains = Chains(compilation, cancellationToken).ToImmutableArray();
 
-            // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
-            var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken, floatingPoint);
-            compilation = lowering.Compilation;
-            rules.AddRange(lowering.Direct);
-            var broken = new HashSet<string?>();
-            if (lowering.Tree != null)
-            {
-                foreach (var error in compilation.GetSemanticModel(lowering.Tree).GetDiagnostics(null, cancellationToken)
-                             .Where(d => d.Severity == DiagnosticSeverity.Error))
-                {
-                    broken.Add(lowering.RuleAt(error.Location));
-                    diagnostics.Add(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, lowering.Map(error.Location),
-                        lowering.Declared.FirstOrDefault(r => r.Id == lowering.RuleAt(error.Location))?.Method.Name ?? "?", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
-                }
-            }
-
+            var marked = AttributeContracts.Read(compilation, diagnostics.Add, cancellationToken, floatingPoint);
+            rules.AddRange(marked.Bound);
             foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -87,17 +73,9 @@ namespace Selvage.Frontend.Binding
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>().Where(MayBeRuleCall))
                 {
                     if (model.GetOperation(node, cancellationToken) is IInvocationOperation invocation && IsRuleCall(invocation)
-                        && !(tree == lowering.Tree && broken.Contains(lowering.RuleAt(node.GetLocation()))))
+                        && BindRule(invocation, diagnostics.Add) is { } bound)
                     {
-                        var bound = BindRule(invocation, d => diagnostics.Add(lowering.Map(d)));
-                        if (bound != null)
-                        {
-                            rules.Add(new BoundRule(bound.Rule, lowering.Map(bound.Location), bound.TargetSymbol));
-                            if (tree == lowering.Tree && lowering.Declared.First(r => r.Id == bound.Rule.Id) is { Workflow: { } workflow } declared)
-                            {
-                                workflow.Check(bound.Rule, declared.Method.Name, diagnostics.Add);
-                            }
-                        }
+                        rules.Add(bound);
                     }
                 }
             }
@@ -112,7 +90,7 @@ namespace Selvage.Frontend.Binding
 
             var unique = rules.GroupBy(r => r.Rule.Id, System.StringComparer.Ordinal).Where(g => g.Count() == 1).Select(g => g.First())
                 .OrderBy(r => r.Rule.Id, System.StringComparer.Ordinal).ToImmutableArray();
-            foreach (var group in lowering.Declared.GroupBy(r => r.Id, System.StringComparer.Ordinal).Where(g => g.Count() > 1))
+            foreach (var group in marked.Declared.GroupBy(r => r.Id, System.StringComparer.Ordinal).Where(g => g.Count() > 1))
             {
                 foreach (var duplicate in group)
                 {
@@ -124,12 +102,12 @@ namespace Selvage.Frontend.Binding
             }
 
             // The required set is made of the marked methods, so next to one a chain would be bound and then dropped without a word.
-            if (lowering.Declared.Length > 0)
+            if (marked.Declared.Length > 0)
             {
                 diagnostics.AddRange(chains);
             }
 
-            return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), lowering.Declared) { Chains = chains };
+            return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), marked.Declared) { Chains = chains };
         }
 
         /// <summary>Every use of <c>Verify.For</c>, called or as a method group, whether a rule follows it or not.</summary>
@@ -276,21 +254,6 @@ namespace Selvage.Frontend.Binding
             return new BoundRule(rule, location, target!);
         }
 
-        /// <summary>
-        /// True if target and clauses of a method with <c>[Verify]</c> lie in the approved language. The
-        /// clauses are the Spec calls as bound in the user's own source; whatever is not allowed is reported there.
-        /// </summary>
-        internal static bool Accepts(IMethodSymbol method, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
-        {
-            if (BindTarget(method, method.Name, location, false, report) is not { } target)
-            {
-                return false;
-            }
-
-            var translator = new ExpressionTranslator(method.Name, target, report);
-            return clauses.Select(c => translator.Accepts(c, method)).ToList().TrueForAll(ok => ok);
-        }
-
         /// <summary>Target of a rule declared via attribute; <c>null</c> if the method lies outside the profile.</summary>
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)), floatingPoint: true);
@@ -382,13 +345,6 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>
-        /// True for a method whose rule can speak about objects: an instance method, or one that takes or returns an
-        /// object, an array or a list or returns nothing, or one with a <c>BigInteger</c>, which only that model has. All others keep the rule on values alone.
-        /// </summary>
-        internal static bool IsAboutObjects(IMethodSymbol method)
-            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsBigInteger(t) || IsObject(t, method.ContainingAssembly));
-
-        /// <summary>
         /// Why a method cannot carry a rule in the type it stands in; <c>null</c> if it can. An instance method needs a class: in a struct C# lets
         /// no lambda read <c>this</c>, so a clause could not say anything about it. A static method can stand in a struct or an interface as well,
         /// but nothing in a <c>ref struct</c> can carry a rule (ADR-23).
@@ -462,10 +418,11 @@ namespace Selvage.Frontend.Binding
                     : element.IsSealed && IsObjectClass(element, method.ContainingAssembly)));
 
         /// <summary>
-        /// Binds a rule about objects. Its clauses are read where they stand in the method, because only there the private fields
-        /// they may name are accessible.
+        /// Binds the rule of a method with <c>[Verify]</c>. Its clauses are read where they stand in the method, because only there the names
+        /// in them mean what the user meant and private fields are accessible.
         /// </summary>
-        internal static BoundRule? BindObjects(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report, bool floatingPoint = false)
+        /// <param name="workflow">For a method with <c>[Transition]</c>; its conditions are filled in.</param>
+        internal static BoundRule? BindMethod(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
             if (BindTarget(method, method.Name, location, true, report, floatingPoint) is not { } target)
             {
@@ -484,7 +441,34 @@ namespace Selvage.Frontend.Binding
             IrExpr? requires = translator.Structs(), ensures = null;
             var postconditions = new List<(IrExpr, Location)>();
             var complete = true;
-            foreach (var clause in clauses)
+            static IrExpr Both(IrExpr? all, IrExpr one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one);
+            var written = clauses.ToList();
+            if (workflow != null)
+            {
+                // The bounds of the numbers and Spec.State come first, and what Spec.Step says is returned, wherever the two are written.
+                foreach (var clause in written.OfType<IInvocationOperation>().ToList())
+                {
+                    if (clause.TargetMethod.Name is not ("State" or "Step"))
+                    {
+                        continue;
+                    }
+
+                    written.Remove(clause);
+                    var part = translator.TranslateClause(clause);
+                    complete &= part != null;
+                    (workflow.Valid, workflow.Next) = clause.TargetMethod.Name == "State" ? (part, workflow.Next) : (workflow.Valid, part);
+                }
+
+                requires = workflow.Bounds();
+                requires = workflow.Valid is null ? requires : Both(requires, workflow.Valid);
+                if (workflow.Next != null)
+                {
+                    ensures = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), workflow.Next);
+                    postconditions.Add((ensures, workflow.Step));
+                }
+            }
+
+            foreach (var clause in written)
             {
                 if (translator.TranslateClause(clause) is not { } condition)
                 {
@@ -492,7 +476,7 @@ namespace Selvage.Frontend.Binding
                 }
                 else if (((IInvocationOperation)clause!).TargetMethod.Name == "Requires")
                 {
-                    requires = requires is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, requires, condition);
+                    requires = Both(requires, condition);
                 }
                 else if (((IInvocationOperation)clause).TargetMethod is { Name: "Throws" } named)
                 {
@@ -501,7 +485,7 @@ namespace Selvage.Frontend.Binding
                 else
                 {
                     postconditions.Add((condition, ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
-                    ensures = ensures is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, ensures, condition);
+                    ensures = Both(ensures, condition);
                 }
             }
 
@@ -721,30 +705,6 @@ namespace Selvage.Frontend.Binding
             }
 
             return body;
-        }
-
-        /// <summary>
-        /// Whether the argument of a Spec call lies in the approved language. A lambda parameter stands for the
-        /// return value in Spec.Ensures and for the state, the first parameter, in Spec.State.
-        /// </summary>
-        public bool Accepts(IOperation? operation, IMethodSymbol method)
-        {
-            if (!(operation is IInvocationOperation clause))
-            {
-                // With a dynamic argument the call itself is bound only at run time.
-                _report(Diagnostic.Create(SelDiagnostics.Dynamic, ((InvocationExpressionSyntax)operation!.Syntax).ArgumentList.Arguments[0].GetLocation(), _rule));
-                return false;
-            }
-
-            Name(method, false);
-            var argument = ContractBinder.Unwrap(clause.Arguments[0].Value);
-            if (argument is IAnonymousFunctionOperation lambda)
-            {
-                _parameters[lambda.Symbol.Parameters[0]] = clause.TargetMethod.Name == "Ensures" ? IrExpr.Result(_target.Returns) : IrExpr.Param(0, _target.Parameters[0]);
-                argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
-            }
-
-            return Translate(argument) != null;
         }
 
         /// <summary>The parameters a predicate may use: those of the target, and the return value as the last one if there is one.</summary>

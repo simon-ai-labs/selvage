@@ -68,12 +68,6 @@ public sealed class CodeFixTests
         ("name of the result behind a dot", "SEL1005",
             "using Selvage;\npublic class C\n{\n    public int r;\n    [Verify]\n    public static C Same(C x)\n    {\n        Spec.Ensures((C r) => r == x);\n        Spec.Ensures((C @new) => @new == null || @new.r == x.r);\n        return x;\n    }\n}\n",
             "using Selvage;\npublic class C\n{\n    public int r;\n    [Verify]\n    public static C Same(C x)\n    {\n        Spec.Ensures((C r) => r == x);\n        Spec.Ensures((C r) => r == null || r.r == x.r);\n        return x;\n    }\n}\n"),
-        ("private becomes internal", "SEL1009",
-            Class("    [Verify]\n    private static int Same(int x) { Spec.Ensures((int r) => r == x); return x; }"),
-            Class("    [Verify]\n    internal static int Same(int x) { Spec.Ensures((int r) => r == x); return x; }")),
-        ("internal is added", "SEL1009",
-            Class("    /// <summary>Same.</summary>\n    [Verify]\n    static int Same(int x) { Spec.Ensures((int r) => r == x); return x; }"),
-            Class("    /// <summary>Same.</summary>\n    [Verify]\n    internal static int Same(int x) { Spec.Ensures((int r) => r == x); return x; }")),
         ("clause behind the clauses", "SEL1012",
             Class("    [Verify]\n    public static int Limit(int x)\n    {\n        Spec.Requires(x < 100);\n        const int Zero = 0;\n\n        if (x < Zero) return 0;\n\n        // Never below zero.\n        Spec.Ensures((int r) => r >= 0); // see above\n\n        return x;\n    }"),
             Class("    [Verify]\n    public static int Limit(int x)\n    {\n        Spec.Requires(x < 100);\n        // Never below zero.\n        Spec.Ensures((int r) => r >= 0); // see above\n        const int Zero = 0;\n\n        if (x < Zero) return 0;\n\n        return x;\n    }")),
@@ -108,9 +102,6 @@ public sealed class CodeFixTests
     [DataRow("SEL1013", "public static int M<T>(int x) { Spec.Ensures((int r) => r == x); return x; }", DisplayName = "nor can a generic method")]
     [DataRow("SEL1013", "public static int M(int x) { if (x > 0) return x; Spec.Ensures((int r) => r == x); return x; }", DisplayName = "the attribute alone does not correct a clause at the wrong place")]
     [DataRow("SEL1009", "[Verify] private static int M<T>(int x) { Spec.Ensures((int r) => r == x); return x; }", DisplayName = "private is not what is in the way of a generic method")]
-    [DataRow("SEL1009", "private static class D { [Verify] public static int M(int x) { Spec.Ensures((int r) => r == x); return x; } }", DisplayName = "the class is private")]
-    [DataRow("SEL1009", "private static class D { [Verify] private static int M(int x) { Spec.Ensures((int r) => r == x); return x; } }", DisplayName = "the class is private as well")]
-    [DataRow("SEL1009", "private enum E { A } [Verify] private static int M(E x) { Spec.Ensures((int r) => r == (int)x); return (int)x; }", DisplayName = "the type of a parameter is private")]
     [DataRow("SEL1012", "[Verify] public static int M(int x) { var y = x; Spec.Ensures((int r) => r == y); return x; }", DisplayName = "a local variable does not exist yet")]
     [DataRow("SEL1012", "[Verify] public static int M(int x) { const int K = 1; if (x > 0) return x; const int L = 1; Spec.Ensures((int r) => r == x || L == K); return x; }", DisplayName = "nor does a local constant")]
     [DataRow("SEL1012", "[Verify] public static int M(int x) { x++; Spec.Ensures((int r) => r == x); return x; }", DisplayName = "the parameter is assigned")]
@@ -157,12 +148,11 @@ public sealed class CodeFixTests
         {
             "SEL1005: Name the return value as in the first Spec.Ensures, everywhere",
             "SEL1006: Write the return type of the method, everywhere",
-            "SEL1009: Make the method internal",
             "SEL1012: Move the clause to the start of the method",
             "SEL1013: Add [Verify], everywhere",
         }, titles.ToArray());
         CollectionAssert.AreEqual(new[] { "SEL1005", "SEL1006", "SEL1013" }, Providers[0].FixableDiagnosticIds.ToArray());
-        CollectionAssert.AreEqual(new[] { "SEL1009", "SEL1012" }, Providers[1].FixableDiagnosticIds.ToArray());
+        CollectionAssert.AreEqual(new[] { "SEL1012" }, Providers[1].FixableDiagnosticIds.ToArray());
     }
 
     private sealed class Known(ImmutableArray<Diagnostic> all) : FixAllContext.DiagnosticProvider

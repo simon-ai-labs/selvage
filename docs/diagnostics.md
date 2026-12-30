@@ -213,7 +213,7 @@ Duplicate rule ID.
 
 `[Verify]` stands at a member that cannot carry a rule.
 
-Target method outside the profile: `[Verify]` on an operator, a finalizer, the accessor of an event, a local function or a lambda, a generic or an `async` method, one with a `ref`, `out` or `in` parameter, an instance member of a struct or an interface (in a struct no lambda can read `this`, CS1673; a static method or getter can carry a rule), any member of a `ref struct`, of a generic type or of an extension block, more than five parameters, a static method without parameters (a static getter is allowed), a static method on values that is not visible within the assembly, or a parameter or result of another type than `bool`, an integer type from `sbyte` to `ulong`, an enum (not one of .NET itself), a `Nullable<T>` of one of these, `BigInteger`, `string` and a class or struct of the assembly; a parameter or result may also be an array of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly, and a parameter a `List<T>` of `int`, `long`, an enum over them or a sealed class of the assembly.
+Target method outside the profile: `[Verify]` on an operator, a finalizer, the accessor of an event, a local function or a lambda, a generic or an `async` method, one with a `ref`, `out` or `in` parameter, an instance member of a struct or an interface (in a struct no lambda can read `this`, CS1673; a static method or getter can carry a rule), any member of a `ref struct`, of a generic type or of an extension block, more than five parameters, a static method without parameters (a static getter is allowed), or a parameter or result of another type than `bool`, an integer type from `sbyte` to `ulong`, an enum (not one of .NET itself), a `Nullable<T>` of one of these, `BigInteger`, `string` and a class or struct of the assembly; a parameter or result may also be an array of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly, and a parameter a `List<T>` of `int`, `long`, an enum over them or a sealed class of the assembly.
 
 ```csharp fails
 [Verify]
@@ -226,7 +226,7 @@ public static bool TryHalf(int a, out int half)
 }
 ```
 
-**What to do.** Move the decision into a static method that takes values, or into an ordinary method of a class, mark that one and call it from here. For a `private` static method on values the editor offers `internal`.
+**What to do.** Move the decision into a static method that takes values, or into an ordinary method of a class, mark that one and call it from here.
 
 ```csharp works
 public static bool TryHalf(int a, out int half)

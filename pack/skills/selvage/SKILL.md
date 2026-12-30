@@ -234,7 +234,7 @@ The table names only what matters for you besides that.
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs proofs --name MyAssembly` with the assembly name. |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
-| `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
+| `SEL1009` | Signature not supported | See the table above |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
 | `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
 | `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded or unpacked | Not your code. Tell the user what the message names: network access, or the archive with `-p:SelvageLeanArchive=<file>`; or about 5 GB of free space, elsewhere with the environment variable `SELVAGE_HOME` |

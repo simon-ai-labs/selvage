@@ -129,29 +129,18 @@ namespace Selvage.CodeFixes
             => node.Ancestors().FirstOrDefault(a => a is BaseMethodDeclarationSyntax || a is AccessorDeclarationSyntax) is { } member ? model.GetDeclaredSymbol(member, cancellationToken) as IMethodSymbol : null;
     }
 
-    /// <summary>Corrections a person decides about at each place: they change who may call the method, or to which paths a clause applies. There is no "fix all".</summary>
+    /// <summary>A correction a person decides about at each place: it changes to which paths a clause applies. There is no "fix all".</summary>
     [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(SingleContractFix)), Shared]
     public sealed class SingleContractFix : ContractFix
     {
-        public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create("SEL1009", "SEL1012");
+        public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create("SEL1012");
 
         public override FixAllProvider? GetFixAllProvider() => null;
 
-        protected override string Title(string kind) => kind == "visible" ? "Make the method internal" : "Move the clause to the start of the method";
+        protected override string Title(string kind) => "Move the clause to the start of the method";
 
         protected override IEnumerable<TextChange> Changes(string kind, SyntaxNode node, SemanticModel model, SourceText text, CancellationToken cancellationToken)
-            => kind == "visible" ? Visible(node) : ToTheStart(node, model, text, cancellationToken);
-
-        private static IEnumerable<TextChange> Visible(SyntaxNode node)
-        {
-            if (node.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { } method)
-            {
-                var written = method.Modifiers.FirstOrDefault(m => m.IsKind(SyntaxKind.PrivateKeyword));
-                yield return written.IsKind(SyntaxKind.PrivateKeyword)
-                    ? new TextChange(written.Span, "internal")
-                    : new TextChange(new TextSpan(method.Modifiers[0].SpanStart, 0), "internal ");
-            }
-        }
+            => ToTheStart(node, model, text, cancellationToken);
 
         private static IEnumerable<TextChange> ToTheStart(SyntaxNode node, SemanticModel model, SourceText text, CancellationToken cancellationToken)
         {

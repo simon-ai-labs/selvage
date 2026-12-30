@@ -57,7 +57,6 @@ public sealed class SelfVerificationTests
         ["IrValue.get_IsTrue/0"] = OfAStruct,
         ["IrValue.get_Overflow/0"] = OfAStruct,
         ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
-        ["Lowering.get_Tree/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",

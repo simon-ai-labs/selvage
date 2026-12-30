@@ -12,6 +12,7 @@ namespace Selvage.Frontend.Binding
         private List<IrObservation> _observations = new List<IrObservation>();
         private Dictionary<IrObservation, int> _indices = new Dictionary<IrObservation, int>();
         private IParameterSymbol? _result;
+        private IParameterSymbol? _state;
         private bool _ensures;
         private bool _old;
         private bool _asksForNull;
@@ -80,7 +81,8 @@ namespace Selvage.Frontend.Binding
             var argument = ContractBinder.Unwrap(clause.Arguments[0].Value);
             if (argument is IAnonymousFunctionOperation lambda)
             {
-                _result = lambda.Symbol.Parameters.FirstOrDefault();
+                var parameter = lambda.Symbol.Parameters.FirstOrDefault();
+                (_result, _state) = clause.TargetMethod.Name == "State" ? (null, parameter) : (parameter, (IParameterSymbol?)null);
                 argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
             }
 
@@ -226,6 +228,11 @@ namespace Selvage.Frontend.Binding
             var isComparison = isUnequal || binary.OperatorKind == BinaryOperatorKind.Equals;
             if (isComparison && ContractBinder.IsText(left.Type) && ContractBinder.IsText(right.Type))
             {
+                if (binary.ConstantValue is { HasValue: true, Value: bool known })
+                {
+                    return IrExpr.Bool(known);
+                }
+
                 return EqualTexts(left, right) is not { } texts ? null : isUnequal ? Not(texts) : texts;
             }
 
@@ -261,6 +268,12 @@ namespace Selvage.Frontend.Binding
                 }
 
                 return IrExpr.Result(returned);
+            }
+
+            // Spec.State speaks about the state, the first parameter, under a name of its own.
+            if (op is IParameterReferenceOperation { Parameter: var s } && SymbolEqualityComparer.Default.Equals(s, _state))
+            {
+                return IrExpr.Param(0, IrType.Int32);
             }
 
             if (PlaceOf(op) is not { } place)
@@ -797,7 +810,9 @@ namespace Selvage.Frontend.Binding
         private IrType? ScalarType(ITypeSymbol? type)
             => ContractBinder.MapType(type) ?? (_floatingPoint ? ContractBinder.FloatingType(type) : null);
 
-        private bool IsReference(IOperation op) => ScalarType(op.Type) is null && op.Type?.TypeKind != TypeKind.Dynamic;
+        /// <summary>A number outside the language, such as a decimal, is none; the conversion to it is what gets reported.</summary>
+        private bool IsReference(IOperation op) => ScalarType(op.Type) is null && op.Type?.TypeKind != TypeKind.Dynamic
+            && op.Type is not { IsValueType: true, OriginalDefinition: { SpecialType: not SpecialType.System_Nullable_T } };
 
         private IrExpr? Compare(IOperation left, IOperation right, bool negate)
         {

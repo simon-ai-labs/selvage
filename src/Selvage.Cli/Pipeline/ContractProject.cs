@@ -521,8 +521,7 @@ public static class ContractProject
             code.Add(new CodeRule
             {
                 Trace = declared.IsContract ? Selvage.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
-                Postconditions = bound is null ? [] : (bound.Postconditions.Count > 0 ? bound.Postconditions : Conjuncts(bound.Rule.Ensures, declared.Postconditions))
-                    .Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
+                Postconditions = bound is null ? [] : bound.Postconditions.Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
                 Throws = bound is null ? [] : bound.Throws.Select(Selvage.Frontend.Emit.SourceTrace.At).ToList(),
                 Loops = declared.Loops,
                 AutoProof = auto,
@@ -614,21 +613,6 @@ public static class ContractProject
         // Outside of the try: what fails here is not the output of MSBuild.
         var (inputs, problem) = CompilationInputs.From(lines, $"The compiler inputs of '{projectPath}'");
         return (inputs, inputs is null ? $"{Codes.CatalogInvalid}: {problem}" : null);
-    }
-
-    /// <summary>The postconditions of a rule on values. They were joined with &amp;&amp; in the order of their places.</summary>
-    private static List<(IrExpr Condition, Location Location)> Conjuncts(IrExpr whole, IReadOnlyList<Location> places)
-    {
-        var parts = new List<(IrExpr, Location)>();
-        foreach (var place in places.Skip(1).Reverse())
-        {
-            parts.Add((whole.Children[1], place));
-            whole = whole.Children[0];
-        }
-
-        parts.AddRange(places.Take(1).Select(p => (whole, p)));
-        parts.Reverse();
-        return parts;
     }
 
     /// <summary>The clauses of a method as text, for [Transition] with the bounds that belong to the contract.</summary>

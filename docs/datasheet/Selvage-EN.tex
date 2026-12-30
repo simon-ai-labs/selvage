@@ -364,8 +364,8 @@ operators, comparisons, logical and, or and not, the conditional operator, liter
 that can change the number are not allowed; a clause that throws in C\#, for example by dividing by zero or reading a field of null, counts as violated. A limit that comes from the business belongs into the clause as a literal: a
 constant that rule and code share changes in both at once.
 
-A method has at most five parameters. A static method on values has at least one and is at least
-\code{internal}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
+A method has at most five parameters. A static method on values has at least one and
+can be \code{private}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
 \code{ref struct} cannot (\code{SEL1009}). Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
 another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, measured and joined, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.
 

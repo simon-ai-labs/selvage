@@ -36,12 +36,6 @@ namespace Selvage.Frontend.Binding
         public int Version { get; }
         public IReadOnlyList<DeclaredExample> Examples { get; }
 
-        /// <summary>Set for a rule with <c>[Transition]</c> and <c>Spec.State</c>.</summary>
-        internal Workflow? Workflow { get; set; }
-
-        /// <summary>Where the postconditions are written, in the order in which the rule joins them: <c>Spec.Step</c>, then every <c>Spec.Ensures</c>.</summary>
-        public IReadOnlyList<Location> Postconditions { get; set; } = new Location[0];
-
         /// <summary>What the source text says about the loops of the method, in their order.</summary>
         public IReadOnlyList<IrLoop> Loops { get; set; } = new IrLoop[0];
 
@@ -59,18 +53,36 @@ namespace Selvage.Frontend.Binding
     }
 
     /// <summary>
-    /// The finite workflow of a rule with <c>[Transition]</c> and <c>Spec.State</c>, together with where its conditions stand in the bound
-    /// rule: the precondition is <c>bounds &amp;&amp; state &amp;&amp; requires...</c>, the postcondition <c>result == step &amp;&amp; ensures...</c>.
+    /// The finite workflow of a rule with <c>[Transition]</c> and <c>Spec.State</c>, together with its conditions in the bound rule.
     /// </summary>
     internal sealed class Workflow
     {
         public int Initial;
         public int States;
         public int Actions;
-        public int Requires;
-        public int Ensures;
         public Location State = Location.None;
         public Location Step = Location.None;
+
+        /// <summary>The condition of <c>Spec.State</c>, over the parameters of the method.</summary>
+        public IrExpr? Valid;
+
+        /// <summary>The successor that <c>Spec.Step</c> states, over the same.</summary>
+        public IrExpr? Next;
+
+        /// <summary>That state and action, the two parameters, are numbers of one.</summary>
+        public IrExpr Bounds()
+        {
+            static IrExpr Within(int parameter, int count, IrExpr? before)
+            {
+                IrExpr Compare(IrOp op, IrExpr left, IrExpr right) => IrExpr.Binary(op, IrType.Bool, false, left, right);
+                IrExpr Number(int value) => IrExpr.Const(IrType.Int32, value.ToString(CultureInfo.InvariantCulture));
+                var value = IrExpr.Param(parameter, IrType.Int32);
+                var positive = Compare(IrOp.Le, Number(0), value);
+                return Compare(IrOp.And, before is null ? positive : Compare(IrOp.And, before, positive), Compare(IrOp.Lt, value, Number(count)));
+            }
+
+            return Within(1, Actions, Within(0, States, null));
+        }
 
         /// <summary>
         /// Reports an initial state and a step that <c>Spec.State</c> leaves out. The rule covers every state that satisfies the condition,
@@ -79,22 +91,8 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         public void Check(IrRule rule, string method, Action<Diagnostic> report)
         {
-            var valid = rule.Requires!;
-            for (var i = 0; i < Requires; i++)
-            {
-                valid = valid.Children[0];
-            }
-
-            valid = valid.Children[1];
-            var step = rule.Ensures;
-            for (var i = 0; i < Ensures; i++)
-            {
-                step = step.Children[0];
-            }
-
-            step = step.Children[1];
             IrValue[] At(int state, int action) => new[] { IrValue.Of(state), IrValue.Of(action) };
-            bool IsValid(int state) => IrEvaluator.Evaluate(valid, At(state, 0), null).IsTrue;
+            bool IsValid(int state) => IrEvaluator.Evaluate(Valid!, At(state, 0), null).IsTrue;
 
             if (!IsValid(Initial))
             {
@@ -110,7 +108,7 @@ namespace Selvage.Frontend.Binding
                         continue;
                     }
 
-                    var next = IrEvaluator.Evaluate(step, At(state, action), null);
+                    var next = IrEvaluator.Evaluate(Next!, At(state, action), null);
                     if (!next.IsOverflow && next.Number >= 0 && next.Number < States && !IsValid((int)next.Number))
                     {
                         report(Diagnostic.Create(SelDiagnostics.StepLeavesStates, Step, method, state, action, (int)next.Number));
@@ -121,99 +119,24 @@ namespace Selvage.Frontend.Binding
         }
     }
 
-    /// <summary>
-    /// Result of the lowering: a compilation with an additional, generated source text in which
-    /// every contract rule is written as <c>Verify.For(...).Rule(...).Requires(...).Ensures(...)</c>.
-    /// The binder then processes both notations with the same translation.
-    /// </summary>
-    public sealed class Lowering
+    /// <summary>The rules of a compilation that stand at a method.</summary>
+    public sealed class AttributeRules
     {
-        private readonly SyntaxTree? _tree;
-        private readonly List<Segment> _segments;
-
-        internal Lowering(Compilation compilation, SyntaxTree? tree, List<Segment> segments, ImmutableArray<DeclaredRule> declared, IReadOnlyList<BoundRule> direct)
+        internal AttributeRules(ImmutableArray<DeclaredRule> declared, IReadOnlyList<BoundRule> bound)
         {
-            Compilation = compilation; _tree = tree; _segments = segments; Declared = declared; Direct = direct;
+            Declared = declared; Bound = bound;
         }
 
-        /// <summary>Rules about objects. They name private members, so they are bound where they stand and not in the generated text.</summary>
-        public IReadOnlyList<BoundRule> Direct { get; }
-
-        public Compilation Compilation { get; }
+        /// <summary>Every one that is written completely.</summary>
         public ImmutableArray<DeclaredRule> Declared { get; }
 
-        /// <summary>The generated source text, if there are contract rules on methods.</summary>
-        public SyntaxTree? Tree => _tree;
-
-        /// <summary>Rule to which a position in the generated source text belongs.</summary>
-        public string? RuleAt(Location location)
-            => location.SourceTree == _tree && _tree != null ? Find(location.SourceSpan.Start)?.Rule : null;
-
-        /// <summary>Maps a position in the generated source text to the attribute or the method.</summary>
-        public Location Map(Location location)
-        {
-            if (_tree is null || location.SourceTree != _tree)
-            {
-                return location;
-            }
-
-            var segment = Find(location.SourceSpan.Start);
-            if (segment is null)
-            {
-                return Location.None;
-            }
-
-            if (segment.PreciseStart < 0 || segment.Origin.SourceTree is null)
-            {
-                return segment.Origin;
-            }
-
-            int offset = location.SourceSpan.Start - segment.Start;
-            int length = System.Math.Max(1, System.Math.Min(location.SourceSpan.Length, segment.Length - offset));
-            return Location.Create(segment.Origin.SourceTree, new TextSpan(segment.PreciseStart + offset, length));
-        }
-
-        /// <summary>The same diagnostic at the mapped location.</summary>
-        public Diagnostic Map(Diagnostic diagnostic)
-        {
-            if (_tree is null || diagnostic.Location.SourceTree != _tree)
-            {
-                return diagnostic;
-            }
-
-            return Diagnostic.Create(diagnostic.Descriptor.Id, diagnostic.Descriptor.Category, diagnostic.GetMessage(CultureInfo.InvariantCulture),
-                diagnostic.Severity, diagnostic.DefaultSeverity, true, diagnostic.WarningLevel,
-                title: diagnostic.Descriptor.Title, location: Map(diagnostic.Location));
-        }
-
-        private Segment? Find(int position)
-        {
-            Segment? best = null;
-            foreach (var s in _segments)
-            {
-                if (position >= s.Start && position < s.Start + s.Length && (best is null || s.Length < best.Length))
-                {
-                    best = s;
-                }
-            }
-
-            return best;
-        }
-
-        internal sealed class Segment
-        {
-            public int Start;
-            public int Length;
-            public string Rule = "";
-            public Location Origin = Location.None;
-
-            /// <summary>Position in the original source text if it can be mapped character by character; otherwise -1.</summary>
-            public int PreciseStart = -1;
-        }
+        /// <summary>Those of them whose clauses lie in the language.</summary>
+        public IReadOnlyList<BoundRule> Bound { get; }
     }
 
     /// <summary>
-    /// Reads <c>[Verify]</c> with the Spec calls in the method body.
+    /// Reads <c>[Verify]</c> with the Spec calls in the method body. Each clause is translated once, where the user wrote it: only there do its names,
+    /// constants and <c>#if</c> mean what the user meant (issue 145).
     /// Attributes are recognized by the symbol from Selvage.Contracts, never by name alone.
     /// </summary>
     public static class AttributeContracts
@@ -223,28 +146,20 @@ namespace Selvage.Frontend.Binding
 
         private const string Contracts = "Selvage.Contracts";
 
-        public static Lowering Lower(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken = default)
-            => Lower(compilation, report, cancellationToken, floatingPoint: false);
+        public static AttributeRules Read(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken = default)
+            => Read(compilation, report, cancellationToken, floatingPoint: false);
 
         /// <summary>Opt into floating-point clauses for program proofs (issue 351).</summary>
-        internal static Lowering Lower(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken, bool floatingPoint)
+        internal static AttributeRules Read(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken, bool floatingPoint)
         {
             var declared = ImmutableArray.CreateBuilder<DeclaredRule>();
-            var segments = new List<Lowering.Segment>();
-            var direct = new List<BoundRule>();
+            var bound = new List<BoundRule>();
             // All types of this name: the singular form answers null as soon as a second assembly has one, whether it is accessible or not.
             if (!compilation.GetTypesByMetadataName("Selvage.VerifyAttribute").Any(t => t.ContainingAssembly?.Name == Contracts))
             {
-                return new Lowering(compilation, null, segments, declared.ToImmutable(), direct);
+                return new AttributeRules(declared.ToImmutable(), bound);
             }
 
-            var text = new StringBuilder();
-            var names = new GlobalNames(compilation);
-            var options = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions ?? CSharpParseOptions.Default;
-            // Before C# 8, the default for netstandard2.0, there is nothing to switch off, and the directive itself is an error.
-            var nullable = options.LanguageVersion < LanguageVersion.CSharp8 ? "" : "#nullable disable\n";
-            text.Append("// <auto-generated/> Generated by Selvage from contract attributes.\n").Append(nullable).Append(names.Head).Append("namespace SelvageGenerated\n{\n");
-            int count = 0;
             foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -258,21 +173,14 @@ namespace Selvage.Frontend.Binding
                     }
 
                     model ??= compilation.GetSemanticModel(tree);
-                    if ((node is LambdaExpressionSyntax ? model.GetSymbolInfo(node, cancellationToken).Symbol : model.GetDeclaredSymbol(node, cancellationToken)) is IMethodSymbol method)
+                    if ((node is LambdaExpressionSyntax ? model.GetSymbolInfo(node, cancellationToken).Symbol : model.GetDeclaredSymbol(node, cancellationToken)) is IMethodSymbol method && IsVerified(method))
                     {
-                        Read(compilation, names, method, name.GetLocation(), declared, direct, segments, text, ref count, report, floatingPoint);
+                        ReadVerify(compilation, method, name.GetLocation(), declared, bound, report, floatingPoint);
                     }
                 }
             }
 
-            if (count == 0)
-            {
-                return new Lowering(compilation, null, segments, declared.ToImmutable(), direct);
-            }
-
-            text.Append("}\n");
-            var generated = CSharpSyntaxTree.ParseText(text.ToString(), options, "Selvage.Generated.Contracts.g.cs", Encoding.UTF8, cancellationToken);
-            return new Lowering(compilation.AddSyntaxTrees(generated), generated, segments, declared.ToImmutable(), direct);
+            return new AttributeRules(declared.ToImmutable(), bound);
         }
 
         /// <summary>The name, or what stands in its place, of everything with attributes that the compiler lets carry one for methods.</summary>
@@ -288,20 +196,11 @@ namespace Selvage.Frontend.Binding
             _ => null,
         };
 
-        /// <summary>Whether a rule can speak about this kind of method: an ordinary one, or an accessor of a property or an indexer.</summary>
         /// <summary>What the light bulb of the editor may offer for this diagnostic (Selvage.CodeFixes); null for nothing.</summary>
         private static ImmutableDictionary<string, string?>? Fix(bool applies, string kind) => applies ? ImmutableDictionary<string, string?>.Empty.Add("fix", kind) : null;
 
+        /// <summary>Whether a rule can speak about this kind of method: an ordinary one, or an accessor of a property or an indexer.</summary>
         internal static bool CanCarryARule(IMethodSymbol method) => BindingDecisions.CanCarryARule(method.MethodKind);
-
-        private static void Read(Compilation compilation, GlobalNames names, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
-            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report, bool floatingPoint)
-        {
-            if (IsVerified(method))
-            {
-                ReadVerify(compilation, names, method, location, declared, direct, segments, text, ref count, report, floatingPoint);
-            }
-        }
 
         private static bool IsVerified(IMethodSymbol method)
             => method.GetAttributes().Any(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "VerifyAttribute"
@@ -425,16 +324,11 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        private static void ReadVerify(Compilation compilation, GlobalNames names, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
-            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report, bool floatingPoint)
+        private static void ReadVerify(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
+            List<BoundRule> bound, System.Action<Diagnostic> report, bool floatingPoint)
         {
             var id = VerifyId(method);
             string? problem = null;
-            var makesVisible = false;
-            // An accessor has no name in C# that a delegate could take, so its rule is always bound directly.
-            var floats = floatingPoint && (ContractBinder.FloatingType(method.ReturnType) != null ||
-                method.Parameters.Any(p => ContractBinder.FloatingType(p.Type) != null));
-            var objects = floats || method.MethodKind != MethodKind.Ordinary || ContractBinder.IsAboutObjects(method);
             if (!CanCarryARule(method))
             {
                 problem = "only an ordinary method or an accessor of a property can carry a rule";
@@ -456,28 +350,19 @@ namespace Selvage.Frontend.Binding
                 // A static getter has none either, but it stands for one value, and a rule can say which.
                 problem = "it is static and has no parameters; there is no input a rule could speak about";
             }
-            else if (!objects && (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType)))
-            {
-                problem = "a static method on values must be visible within the assembly (at least internal), and so must its class";
-                // Only the word 'private' is in the way. The types of the signature must not be less visible than the method becomes.
-                makesVisible = method.DeclaredAccessibility == Accessibility.Private && !method.IsPartialDefinition && Visible(compilation, method.ContainingType)
-                    && method.Parameters.Select(p => p.Type).Append(method.ReturnType).All(t => Visible(compilation, t));
-            }
 
             var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
             if (problem != null || syntax is null)
             {
-                report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, Fix(makesVisible, "visible"), method.Name, problem ?? "the source text of the method is missing"));
+                report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, method.Name, problem ?? "the source text of the method is missing"));
                 return;
             }
 
             var model = compilation.GetSemanticModel(syntax.SyntaxTree);
             var transition = method.GetAttributes().FirstOrDefault(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "TransitionAttribute"
                 && t.ContainingNamespace?.ToDisplayString() == "Selvage" && t.ContainingAssembly?.Name == Contracts);
-            (ExpressionSyntax Body, string Parameter)? stateClause = null;
             Location? stateLocation = null;
             ExpressionSyntax? stepClause = null;
-            string? bounds = null;
             int states = 0, actions = 0, initial = 0;
             if (transition != null)
             {
@@ -490,24 +375,14 @@ namespace Selvage.Frontend.Binding
                         "[Transition] expects int Method(int state, int action), 1 to 64 states and actions and an initial state within the bounds"));
                     return;
                 }
-
-                var s0 = "@" + method.Parameters[0].Name;
-                var a0 = "@" + method.Parameters[1].Name;
-                bounds = "0 <= " + s0 + " && " + s0 + " < " + states.ToString(CultureInfo.InvariantCulture)
-                    + " && 0 <= " + a0 + " && " + a0 + " < " + actions.ToString(CultureInfo.InvariantCulture);
             }
 
-            var requires = new List<ExpressionSyntax>();
-            var ensures = new List<ExpressionSyntax>();
+            var ensures = false;
             Location? ensuresLocation = null;
             string? resultName = null;
             var throws = false;
             var written = SpecCalls(model, syntax).ToList();
             var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(model, c))).ToList();
-            // Bind BigInteger and Math directly where possible. Copying clauses into expression trees
-            // loses names and cannot preserve out-of-order named arguments.
-            objects |= calls.Exists(c => CalledName(model, c) == "Throws" || (transition is null && model.GetOperation(c)?.DescendantsAndSelf().Any(o =>
-                ContractBinder.IsBigInteger(o.Type) || o is IInvocationOperation math && ExpressionTranslator.IsIntegerMath(math.TargetMethod)) == true));
             var contractBlock = ContractBlock(model, syntax);
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
             foreach (var call in misplaced)
@@ -535,7 +410,7 @@ namespace Selvage.Frontend.Binding
 
                 if (name == "State" || name == "Step")
                 {
-                    if (transition is null || (name == "State" ? stateClause != null : stepClause != null))
+                    if (transition is null || (name == "State" ? stateLocation != null : stepClause != null))
                     {
                         report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), method.Name, transition is null
                             ? "Spec." + name + " belongs to a method with [Transition]"
@@ -552,19 +427,13 @@ namespace Selvage.Frontend.Binding
                     var one = argument is ParenthesizedLambdaExpressionSyntax p1 && p1.ParameterList.Parameters.Count == 1
                         ? p1.ParameterList.Parameters[0].Identifier.ValueText
                         : (argument as SimpleLambdaExpressionSyntax)?.Parameter.Identifier.ValueText;
-                    if (one is null || !(((LambdaExpressionSyntax)argument).Body is ExpressionSyntax stateBody))
+                    if (one is null || !(((LambdaExpressionSyntax)argument).Body is ExpressionSyntax))
                     {
                         report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), method.Name, "Spec.State expects a lambda of the form (int s) => condition"));
                         return;
                     }
 
-                    // The lambda parameter stands for the state, i.e. the first parameter of the method.
-                    stateClause = (stateBody, one);
                     stateLocation = argument.GetLocation();
-                }
-                else if (name == "Requires")
-                {
-                    requires.Add(argument);
                 }
                 else if (name == "Throws")
                 {
@@ -586,21 +455,21 @@ namespace Selvage.Frontend.Binding
                 }
                 else if (name == "Ensures" && method.ReturnsVoid)
                 {
-                    if (!(argument is ParenthesizedLambdaExpressionSyntax { ParameterList: { Parameters: { Count: 0 } }, Body: ExpressionSyntax condition }))
+                    if (!(argument is ParenthesizedLambdaExpressionSyntax { ParameterList: { Parameters: { Count: 0 } }, Body: ExpressionSyntax _ }))
                     {
                         report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), method.Name,
                             "the method returns nothing; Spec.Ensures expects a lambda of the form () => condition"));
                         return;
                     }
 
-                    ensures.Add(condition);
+                    ensures = true;
                 }
                 else if (name == "Ensures")
                 {
                     string? parameter = argument is ParenthesizedLambdaExpressionSyntax wide && wide.ParameterList.Parameters.Count == 1
                         ? wide.ParameterList.Parameters[0].Identifier.ValueText
                         : (argument as SimpleLambdaExpressionSyntax)?.Parameter.Identifier.ValueText;
-                    if (parameter is null || !(((LambdaExpressionSyntax)argument).Body is ExpressionSyntax clause)
+                    if (parameter is null || !(((LambdaExpressionSyntax)argument).Body is ExpressionSyntax)
                         || (resultName != null && resultName != parameter))
                     {
                         var otherName = parameter != null && resultName != null && resultName != parameter;
@@ -623,7 +492,7 @@ namespace Selvage.Frontend.Binding
                         return;
                     }
 
-                    ensures.Add(clause);
+                    ensures = true;
                     ensuresLocation ??= argument.GetLocation();
                     resultName = parameter;
                 }
@@ -636,7 +505,7 @@ namespace Selvage.Frontend.Binding
             }
 
             resultName ??= stepClause != null ? "result" : null;
-            if (ensures.Count == 0 && stepClause is null && !throws)
+            if (!ensures && stepClause is null && !throws)
             {
                 report(Diagnostic.Create(SelDiagnostics.IncompleteRule, location, method.Name, "the postcondition (Spec.Ensures) is missing"));
                 return;
@@ -657,285 +526,22 @@ namespace Selvage.Frontend.Binding
             declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>())
             {
                 Loops = loops,
-                Postconditions = new[] { stepClause }.OfType<ExpressionSyntax>().Concat(ensures).Select(e => (e.Parent is LambdaExpressionSyntax whole ? whole : e).GetLocation()).ToList(),
             });
 
-            if (objects)
+            var workflow = transition is null ? null : new Workflow
             {
-                if (ContractBinder.BindObjects(method, id, location, calls.Select(c => model.GetOperation(c)), report, floatingPoint) is { } rule)
-                {
-                    direct.Add(rule);
-                }
-
-                return;
-            }
-
-            // The clauses are judged where the user wrote them: only there do the names mean what the user
-            // meant. What is lowered afterwards consists of parameters, constants and operators.
-            var accepted = ContractBinder.Accepts(method, location, calls.Select(c => model.GetOperation(c)), report);
-            var sources = new Dictionary<ExpressionSyntax, (string Text, bool Changed)>();
-            foreach (var clause in requires.Concat(ensures).Concat(new[] { stateClause?.Body, stepClause }).OfType<ExpressionSyntax>())
-            {
-                if (accepted && Inline(names, model, clause, clause == stateClause?.Body ? stateClause?.Parameter : null, method.Parameters[0].Name,
-                    node => report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, node.GetLocation(), method.Name, node.ToString()))) is { } source)
-                {
-                    sources.Add(clause, source);
-                }
-                else
-                {
-                    accepted = false;
-                }
-            }
-
-            if (!accepted)
+                Initial = initial, States = states, Actions = actions, State = stateLocation ?? location, Step = stepClause!.GetLocation(),
+            };
+            if (ContractBinder.BindMethod(method, id, location, calls.Select(c => model.GetOperation(c)), workflow, report, floatingPoint) is not { } rule)
             {
                 return;
             }
 
-            var inputs = string.Join(", ", method.Parameters.Select(p => "@" + p.Name));
-            // C# demands that these are the very types of the method, and the compiler reports a missing name.
-            var types = string.Join(", ", method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Select(names.Of));
-            int start = text.Length;
-            text.Append("    static class C").Append(count.ToString(CultureInfo.InvariantCulture)).Append("\n    {\n        static readonly object R = global::Selvage.Contracts.Verify.For<")
-                .Append(types).Append(">(").Append(names.Of(method.ContainingType)).Append(".@").Append(method.Name)
-                .Append(").Rule(\"").Append(id).Append("\")");
-            var inner = new List<Lowering.Segment>();
-            if (requires.Count > 0 || bounds != null)
+            bound.Add(rule);
+            if (workflow?.Valid != null)
             {
-                text.Append("\n            .Requires((").Append(inputs).Append(") => ");
-                if (bounds != null)
-                {
-                    var whole = new Lowering.Segment { Start = text.Length, Rule = id, Origin = stateLocation ?? location };
-                    text.Append("(").Append(bounds).Append(stateClause is null ? "" : " && (" + sources[stateClause.Value.Body].Text + ")").Append(")");
-                    whole.Length = text.Length - whole.Start;
-                    inner.Add(whole);
-                    text.Append(requires.Count > 0 ? " && " : "");
-                }
-
-                for (var i = 0; i < requires.Count; i++)
-                {
-                    text.Append(i == 0 ? "(" : " && (");
-                    inner.Add(Source(requires[i], sources[requires[i]], id, text));
-                    text.Append(")");
-                }
-
-                text.Append(")");
+                workflow.Check(rule.Rule, method.Name, report);
             }
-
-            text.Append("\n            .Ensures((").Append(inputs).Append(", @").Append(resultName).Append(") => ");
-            if (stepClause != null)
-            {
-                text.Append("(@").Append(resultName).Append(" == (");
-                inner.Add(Source(stepClause, sources[stepClause], id, text));
-                text.Append("))").Append(ensures.Count > 0 ? " && " : "");
-            }
-
-            for (var i = 0; i < ensures.Count; i++)
-            {
-                text.Append(i == 0 ? "(" : " && (");
-                inner.Add(Source(ensures[i], sources[ensures[i]], id, text));
-                text.Append(")");
-            }
-
-            text.Append(");\n    }\n");
-            segments.Add(new Lowering.Segment { Start = start, Length = text.Length - start, Rule = id, Origin = location });
-            segments.AddRange(inner);
-            if (stateClause != null)
-            {
-                declared[declared.Count - 1].Workflow = new Workflow
-                {
-                    Initial = initial, States = states, Actions = actions, Requires = requires.Count, Ensures = ensures.Count,
-                    State = stateLocation!, Step = stepClause!.GetLocation(),
-                };
-            }
-
-            count++;
-        }
-
-        /// <summary>Copies an expression character for character so that diagnostics appear at the position in the method body.</summary>
-        private static Lowering.Segment Source(ExpressionSyntax expression, (string Text, bool Changed) source, string rule, StringBuilder text)
-        {
-            var segment = new Lowering.Segment { Start = text.Length, Length = source.Text.Length, Rule = rule, Origin = expression.GetLocation(), PreciseStart = source.Changed ? -1 : expression.SpanStart };
-            text.Append(source.Text);
-            return segment;
-        }
-
-        /// <summary>
-        /// The expression as text for transfer into the contract. The contract is bound outside the class,
-        /// where a name can be missing or mean something else. Therefore no name but that of a parameter is
-        /// taken over: constants are replaced by their value, types by a full name that means the same type there, and
-        /// optionally a lambda parameter by a parameter of the method. A constant keeps its type.
-        /// The tokens are those the compiler has chosen; no <c>#if</c> between them is decided again.
-        /// <c>null</c> if a name cannot be replaced; it is handed to <paramref name="refuse"/>.
-        /// </summary>
-        private static (string Text, bool Changed)? Inline(GlobalNames names, SemanticModel model, ExpressionSyntax expression, string? from, string to, System.Action<SyntaxNode> refuse)
-        {
-            var replacements = new Dictionary<SyntaxNode, string>();
-            foreach (var node in expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
-            {
-                if (!(node is NameSyntax) && !(node is MemberAccessExpressionSyntax))
-                {
-                    continue;
-                }
-
-                if (node.Ancestors().Any(replacements.ContainsKey) || node.Parent is MemberAccessExpressionSyntax parent && parent.Name == node)
-                {
-                    continue; // The access as a whole is replaced.
-                }
-
-                var symbol = model.GetSymbolInfo(node).Symbol;
-                if (symbol is IMethodSymbol math && ExpressionTranslator.IsIntegerMath(math) && names.Of(math.ContainingType) is { } owner)
-                {
-                    replacements[node] = owner + "." + math.Name;
-                    continue;
-                }
-
-                if (symbol is IParameterSymbol)
-                {
-                    if (from != null && symbol.Name == from && !(node.Parent is NameColonSyntax))
-                    {
-                        replacements[node] = "@" + to;
-                    }
-
-                    continue;
-                }
-
-                if (SyntaxFacts.IsInTypeOnlyContext(node) && symbol is ITypeSymbol type && names.Of(type) is { } name)
-                {
-                    replacements[node] = name;
-                    continue;
-                }
-
-                // A constant of a type without a literal here, such as string, is replaced together with the
-                // expression around it that is a truth value or a number.
-                var constant = node.AncestorsAndSelf().TakeWhile(expression.Contains).OfType<ExpressionSyntax>()
-                    .Select(e => (Node: e, Literal: Literal(names, model, e))).FirstOrDefault(c => c.Literal != null);
-                if (constant.Literal is null)
-                {
-                    refuse(node);
-                    return null;
-                }
-
-                replacements[constant.Node] = constant.Literal;
-            }
-
-            if (replacements.Count == 0)
-            {
-                return (WithoutDirectives(expression).ToString(), false);
-            }
-
-            // Outer matches first; a replaced node contains no further matches.
-            var outer = replacements.Keys.Where(n => !n.Ancestors().Any(replacements.ContainsKey)).ToList();
-            return (WithoutDirectives(expression.ReplaceNodes(outer, (node, _) =>
-                (SyntaxFacts.IsInTypeOnlyContext((ExpressionSyntax)node) ? SyntaxFactory.ParseTypeName(replacements[node]) : SyntaxFactory.ParseExpression(replacements[node]))
-                    .WithTriviaFrom(node))).ToString(), true);
-        }
-
-        /// <summary>
-        /// The expression with spaces in place of the directives and of the text that they switch off. A <c>#define</c> holds only in the file
-        /// it stands in, so the generated file could choose other tokens than the compiler did. Every token keeps its position.
-        /// A <c>#pragma</c> chooses no tokens and stays: the warnings it switches off can be errors in the project.
-        /// </summary>
-        private static ExpressionSyntax WithoutDirectives(ExpressionSyntax expression)
-            => expression.ReplaceTrivia(expression.DescendantTrivia().Where(t => t.IsKind(SyntaxKind.DisabledTextTrivia) || t.IsDirective && !t.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia)),
-                (trivia, _) => SyntaxFactory.Whitespace(new string(' ', trivia.FullSpan.Length)));
-
-        /// <summary>The value of a constant expression as a literal of its type, or of the type its position gives it; <c>null</c> if there is none.</summary>
-        private static string? Literal(GlobalNames names, SemanticModel model, ExpressionSyntax expression)
-        {
-            var value = model.GetConstantValue(expression).Value;
-            var info = model.GetTypeInfo(expression);
-            if (value is null || (ContractBinder.MapType(info.Type) is null ? info.ConvertedType : info.Type) is not { } type || ContractBinder.MapType(type) is not { } kind)
-            {
-                return null;
-            }
-
-            if (kind == IrType.Bool)
-            {
-                return (bool)value ? "true" : "false";
-            }
-
-            // A character is the number behind it wherever a number is expected.
-            var digits = System.Convert.ToString(value is char letter ? (int)letter : value, CultureInfo.InvariantCulture)!;
-            // No literal has one of these types, and the type decides which operator is meant: uint - short is computed in long, uint - 1 in uint.
-            if (type.TypeKind == TypeKind.Enum || kind == IrType.Int32 && type.SpecialType != SpecialType.System_Int32)
-            {
-                return names.Of(type) is { } name ? "((" + name + ")(" + digits + "))" : null;
-            }
-
-            digits += kind == IrType.Int64 ? "L" : kind == IrType.UInt32 ? "U" : kind == IrType.UInt64 ? "UL" : "";
-            return digits[0] == '-' ? "(" + digits + ")" : digits;
-        }
-
-        /// <summary>True if the contract, which stands outside the class and in another file, can name the type.</summary>
-        private static bool Visible(Compilation compilation, ITypeSymbol type)
-        {
-            for (var outer = type as INamedTypeSymbol; outer != null; outer = outer.ContainingType)
-            {
-                if (outer.IsFileLocal)
-                {
-                    return false;
-                }
-            }
-
-            return compilation.IsSymbolAccessibleWithin(type, compilation.Assembly);
-        }
-
-        /// <summary>
-        /// Names of types for the generated file. A type can have a namesake: in another library behind <c>extern alias</c>, or in the project itself,
-        /// which hides the one of a library. Therefore the compiler is asked what a name means in such a file, and only a name of the very type is used.
-        /// </summary>
-        private sealed class GlobalNames
-        {
-            private readonly Compilation _compilation;
-            private readonly List<string> _roots;
-            private readonly Lazy<SemanticModel> _file;
-            private readonly Dictionary<ITypeSymbol, string?> _known = new Dictionary<ITypeSymbol, string?>(SymbolEqualityComparer.Default);
-
-            public GlobalNames(Compilation compilation)
-            {
-                _compilation = compilation;
-                var aliases = compilation.References.SelectMany(r => r.Properties.Aliases).Where(a => a != MetadataReferenceProperties.GlobalAlias)
-                    .Distinct(System.StringComparer.Ordinal).OrderBy(a => a, System.StringComparer.Ordinal).Select(a => "@" + a).ToList();
-                Head = string.Concat(aliases.Select(a => "extern alias " + a + ";\n"));
-                _roots = aliases.Prepend("global").ToList();
-                _file = new Lazy<SemanticModel>(() =>
-                {
-                    var options = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions;
-                    var tree = CSharpSyntaxTree.ParseText(Head, options, "Selvage.Generated.Names.g.cs");
-                    return compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
-                });
-            }
-
-            /// <summary>The aliases of all references, as the generated file declares them.</summary>
-            public string Head { get; }
-
-            /// <summary>A name that means this type in the generated file; null if there is none.</summary>
-            public string? Of(ITypeSymbol type)
-            {
-                if (!_known.TryGetValue(type, out var name))
-                {
-                    _known[type] = name = Visible(_compilation, type) ? Find(type) : null;
-                }
-
-                return name;
-            }
-
-            private string? Find(ITypeSymbol type)
-            {
-                var full = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                const string global = "global::";
-                // Without it the name is a keyword such as long.
-                return !full.StartsWith(global, System.StringComparison.Ordinal) ? full
-                    : _roots.Select(r => r + "::" + full.Substring(global.Length)).FirstOrDefault(n => IsSame(type,
-                        _file.Value.GetSpeculativeTypeInfo(Head.Length, SyntaxFactory.ParseTypeName(n), SpeculativeBindingOption.BindAsTypeOrNamespace).Type));
-            }
-
-            /// <summary>Whether both are one type. A type of the project itself is another symbol in each compilation, but its declaration is the same.</summary>
-            private static bool IsSame(ITypeSymbol type, ITypeSymbol? found)
-                => SymbolEqualityComparer.Default.Equals(type, found)
-                    || type.DeclaringSyntaxReferences.FirstOrDefault() is { } declared && found?.DeclaringSyntaxReferences.FirstOrDefault() is { } other
-                        && declared.SyntaxTree == other.SyntaxTree && declared.Span == other.Span;
         }
     }
 }

@@ -139,23 +139,4 @@ public sealed class ClauseDirectiveTests
         TestSources.AssertAt(diagnostic, "F(x)");
         TestSources.AssertAt(Analyze(compilation).Single(), "F(x)");
     }
-
-    [TestMethod]
-    public void GeneratedPositionsBehindADirectiveBelongToTheSamePlaceInTheSource()
-    {
-        const string condition = "r >= 0\n#if STRICT\n&& r == x\n#else\n&& false\n#endif\n&& r <= 100";
-        Location Mapped(string clause, string at)
-        {
-            var lowering = AttributeContracts.Lower(Compile(Source(Lambda + clause + ");", "#define STRICT")), d => Assert.Fail(d.ToString()));
-            var text = lowering.Tree!.ToString();
-            Assert.IsFalse(text.Contains("STRICT", StringComparison.Ordinal), text);
-            return lowering.Map(Location.Create(lowering.Tree, new TextSpan(text.IndexOf(at, StringComparison.Ordinal), at.Length)));
-        }
-
-        TestSources.AssertAt(Mapped(condition, "r == x"), "r == x");
-        TestSources.AssertAt(Mapped(condition, "r <= 100"), "r <= 100");
-        // With a constant replaced by its value the positions differ, and the whole clause is meant.
-        var named = condition.Replace(">= 0", ">= Low");
-        TestSources.AssertAt(Mapped(named, "r == x"), named);
-    }
 }

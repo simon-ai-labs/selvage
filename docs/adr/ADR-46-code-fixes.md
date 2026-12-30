@@ -16,10 +16,10 @@ The analyzer reports a contract error while the user types. For some of them onl
    | `SEL1013` | `verify` | add `[Verify]` to a method or accessor whose clause already stands at the start | yes |
    | `SEL1006` | `result-type` | write the return type of the method at the parameter of `Spec.Ensures` | yes |
    | `SEL1005` | `result-name` | name the return value as the first `Spec.Ensures` does | yes |
-   | `SEL1009` | `visible` | make a `private` static method on values `internal` | no |
    | `SEL1012` | `start` | move `Spec.Requires` or `Spec.Ensures` behind the clauses at the start | no |
 
-   Without "everywhere at once" `dotnet format analyzers` leaves the code alone, and a person decides at each place: who may call a method, and to which paths a clause applies, is more than a slip of the pen.
+   Without "everywhere at once" `dotnet format analyzers` leaves the code alone, and a person decides at each place: to which paths a clause applies is more than a slip of the pen.
+   A correction for `SEL1009`, `private` to `internal`, went away with issue 145: such a method can carry a rule now.
 4. **Some changes are never offered.** No correction adds or changes the condition of a `Spec.Requires`, removes a clause or a `[Verify]`, or proposes an invariant. The compiler of another language checks a corrected program by the same rules. A weaker contract
    would be accepted here and proven, and assumption A10 says that nobody weakens a rule along with the code. A correction is applied with one key, and by `dotnet format` with none.
 5. A clause is moved only if it reads its own parameters, constants, and parameters of the method that nothing assigns. A local variable does not exist at the start, and a member of an object may have another value there.

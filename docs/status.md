@@ -41,6 +41,9 @@ Tried with `dotnet format analyzers` and both packages, not in an IDE.
 **An open loop names its condition (issue 215, [ADR-12](adr/ADR-12-exceptions-and-loops.md) point 9).** `SEL3001` says for each loop which of six conditions is the first one that is not shown, with the clause. The proof library has a new file, `Obligations.lean`, and `firstVC` and `roundVC` in `Invariants.lean`
 are a more general definition; statements, axioms and lock are unchanged. The evidence has the format `selvage.evidence/8`.
 
+**Each clause is translated once, where it is written (issue 145, [ADR-01](adr/ADR-01-contract-language.md)).** The copy of a clause about values in a generated file is gone. A `private` static method on values, one of a private or `file` class and a cast to a private enum can carry a rule now.
+Compared before and after: the contracts of 269 rules of `samples/` and `src/` and 5738 different ones of the test sources; none changed. `ClauseMeaningTests` compares about 7,000 generated conditions with compiled C# (issue 146).
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
