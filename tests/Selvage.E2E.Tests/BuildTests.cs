@@ -1037,13 +1037,14 @@ public sealed class BuildTests
     private static readonly string[] Roslyn = ["Microsoft.CodeAnalysis.CSharp.dll", "Microsoft.CodeAnalysis.dll"];
 
     /// <summary>
-    /// The three packages with the tool, packed here from this checkout: Roslyn lies in them as IL and with native code for the platforms of the
-    /// toolchain lock, and nothing else has native code. The .NET host takes the file of its platform and, where there is none, the IL (ADR-15).
+    /// The three packages with the tool, packed here from this checkout: Roslyn lies in them as IL and with native code for Windows and Linux on x64, and
+    /// nothing else has native code. The .NET host takes the file of its platform and, where there is none, as on a Mac, the IL (ADR-15).
     /// </summary>
     [TestMethod]
-    public async Task PackagesHoldRoslynPrecompiledForThePlatformsOfTheLock()
+    public async Task PackagesHoldRoslynPrecompiledForWindowsAndLinux()
     {
-        var platforms = E2E.ReadJson(E2E.LockPath)["leanArchives"]!.AsObject().Select(p => p.Key).ToList();
+        string[] platforms = ["win-x64", "linux-x64"];
+        CollectionAssert.IsSubsetOf(platforms, E2E.ReadJson(E2E.LockPath)["leanArchives"]!.AsObject().Select(p => p.Key).ToList());
         var tool = "";
         foreach (var (project, directory) in new[] { ("pack/Selvage.Build", "tools"), ("pack/Selvage.Sdk", "tools"), ("src/Selvage.Cli", "tools/net11.0/any") })
         {

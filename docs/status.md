@@ -15,6 +15,13 @@ NaN through needs a guard to satisfy both bounds. Binary floating-point arithmet
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
+On a Mac with an Apple processor the build installs Lean by itself ([issue 339](https://github.com/simon-ai-labs/selvage/issues/339)). Up to `1.1.1` the toolchain lock names no archive for it, and `selvage setup`
+ends with `SEL4001`. **The lock is part of the trust base:** it now names a third archive of the same Lean version, bound by its SHA-256. What a rule means, the proof library and the axioms are unchanged.
+Every pull request runs this on `macos-15` in the job `macos`: the packages in an ordinary project and in one from the template, proven in Debug and Release and refuted with one defect, `selvage accept` with the second
+kernel, and the sample Starter. Not run on a Mac: the unit and end-to-end tests, the other samples, and anything on an Intel processor.
+With the changed lock, on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 (2026-12-30): the acceptance runs of Invoice and Filing, nine samples proven and all 124 broken variants refuted in Release and Debug, and
+`eng/release/try.ps1` in PowerShell 7.7.1. Left to the CI: the end-to-end tests except the one about the content of the packages, the coverage, Windows and the Mac.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

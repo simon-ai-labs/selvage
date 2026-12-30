@@ -40,7 +40,7 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
    the user has set the variable. So the method runs with the same settings as before.
 6. **The packages carry Roslyn precompiled** (added 2026-12-26, issue 179). The NuGet package `Microsoft.CodeAnalysis.CSharp` holds IL only, so every start of the tool compiled the
    compiler anew. `Selvage`, `Selvage.Build` and `Selvage.Sdk` have its two DLLs, `Microsoft.CodeAnalysis.dll` and `Microsoft.CodeAnalysis.CSharp.dll`, a second and third time below
-   `runtimes/<platform>/lib/net10.0/`, with native code (ReadyToRun) for `win-x64` and `linux-x64`, the platforms for which the lock names a Lean. The native code is made
+   `runtimes/<platform>/lib/net10.0/`, with native code (ReadyToRun) for `win-x64` and `linux-x64`. The native code is made
    from the same package by `crossgen2` 11.0.0, which belongs to the SDK 11.0.100, and a file with native code still contains the IL.
    `selvage.dll` and the other DLLs of this repository stay as they were proven.
 
@@ -55,7 +55,8 @@ How point 6 works:
   packs (Windows or Linux, x64) and the .NET runtime of both platforms, all in the fixed version 11.0.0 and not in that of the installed SDK. NuGet writes no such download into `packages.lock.json`; the project names
   the content hash of each and stops before `crossgen2` is started if one differs.
 
-Not taken: the Roslyn of the installed SDK, which is precompiled but another build than the one the tool is built and tested with; a process that stays alive between builds; a package for each platform, because
+Not taken: native code for `osx-arm64`, for which the lock names a Lean since issue 339. It would add two files to each of the three packages for every user, about 12 MB if they are as large as those of the
+other two platforms, and saves a Mac only the time the runtime needs to compile Roslyn, which was not measured there. On a Mac the host takes the IL. Also not taken: the Roslyn of the installed SDK, which is precompiled but another build than the one the tool is built and tested with; a process that stays alive between builds; a package for each platform, because
 one `PackageReference` has to serve a project on Windows and on Linux.
 
 ## Consequences

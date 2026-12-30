@@ -46,7 +46,7 @@
     <None Include="$(RepoRoot)pack\Selvage.Templates\content\**\*" Exclude="$(RepoRoot)pack\Selvage.Templates\content\**\bin\**;$(RepoRoot)pack\Selvage.Templates\content\**\obj\**" Pack="true" PackagePath="content" Visible="false" />
   </ItemGroup>
   <!--
-    Publishing is what the three packages with the tool are made of. It adds Roslyn with native code for the platforms of the toolchain lock, below
+    Publishing is what the three packages with the tool are made of. It adds Roslyn with native code for Windows and Linux on x64, below
     runtimes/, and names the files in selvage.deps.json: the .NET host takes the one of its platform, and the IL next to selvage.dll where none is
     named. An ordinary build does not get here. The host does not look for another file if a named one is missing, so both come from one list.
   -->

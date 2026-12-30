@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Selvage.Cli;
 
 /// <summary>
@@ -21,10 +23,17 @@ public static partial class Toolchain
     /// <summary>The Lake of a command that is not told another one: the caller's own, otherwise the one on the search path.</summary>
     public static string Lake => OwnLake ?? Tools.Lake;
 
-    /// <summary>Platform of this process in the notation of the toolchain lock, for example <c>win-x64</c>.</summary>
-    public static string Platform =>
-        (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : OperatingSystem.IsMacOS() ? "osx" : "other")
-        + "-" + System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
+    /// <summary>Platform of this machine in the notation of the toolchain lock, for example <c>win-x64</c>.</summary>
+    public static string Platform => PlatformName(
+        OperatingSystem.IsWindows() ? OSPlatform.Windows : OperatingSystem.IsLinux() ? OSPlatform.Linux : OperatingSystem.IsMacOS() ? OSPlatform.OSX : OSPlatform.Create("OTHER"),
+        RuntimeInformation.OSArchitecture);
+
+    /// <summary>
+    /// The name of a platform in the toolchain lock. The processor is that of the machine and not of this process: a Mac with an Apple processor also runs
+    /// processes for x64, and Lean is installed for the machine.
+    /// </summary>
+    public static string PlatformName(OSPlatform system, Architecture architecture)
+        => (system == OSPlatform.Windows ? "win" : system == OSPlatform.Linux ? "linux" : system == OSPlatform.OSX ? "osx" : "other") + "-" + architecture.ToString().ToLowerInvariant();
 
     public static void Prepare()
     {
