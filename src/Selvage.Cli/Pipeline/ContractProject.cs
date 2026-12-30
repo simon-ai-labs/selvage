@@ -479,7 +479,7 @@ public static class ContractProject
     public static BoundContracts FromCompilation(Compilation compilation, CancellationToken ct = default)
     {
         var errors = new List<string>();
-        var result = ContractBinder.Bind(compilation, ct);
+        var result = ContractBinder.Bind(compilation, ct, floatingPoint: true);
         foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
         {
             errors.Add(diagnostic.ToString());

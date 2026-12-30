@@ -2,8 +2,8 @@
 
 Decision input for the ADR of [#351](https://github.com/simon-ai-labs/selvage/issues/351), from
 [#361](https://github.com/simon-ai-labs/selvage/issues/361). The library proves the order lemmas
-and the concrete program model runs floating-point methods in tests. Verification of
-C# contracts with these types remains outside the public profile.
+and the concrete program model runs floating-point methods in tests. The public scope for C# contracts
+is recorded in [ADR-45](../adr/ADR-45-floating-comparisons.md).
 
 Use separate single and double terms and a small tactic that applies the order lemmas to facts
 on the current path. Keep the original bits available when constructing the two models.
@@ -71,7 +71,7 @@ converts through a host floating-point value.
 and a return per input. The test checks the actual IL against both decoders,
 including the next offset and the NaN payload before unpacking.
 `FloatingLiteralsKeepWidthAndBits` checks every truncated length. The
-extractor enables these loads only when requested for concrete execution.
+extractor enables these loads for the floating-point program profile.
 
 ## Concrete stack execution
 
@@ -210,5 +210,4 @@ directly and invokes both compiled overloads through the probe entry point. The
 unguarded rule fails on NaN. Excluding NaN leaves no counterexample in the sample.
 A successful probe gives no proof.
 
-Enabling this binding in the public CLI remains part of #351.
-No existing verification result uses these comparisons yet.
+The CLI and editor enable this binding for attributed methods. See [ADR-45](../adr/ADR-45-floating-comparisons.md) for the supported scope.

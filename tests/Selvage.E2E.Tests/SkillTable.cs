@@ -44,7 +44,14 @@ internal static class SkillTable
 
         static string Parameter(string type) => $"int M({type} a) {{ Spec.Ensures((int r) => r == 1); return 1; }}";
         Rejected("`char` (fine inside a method, see Strings)", Parameter("char"));
-        foreach (var type in new[] { "decimal", "double", "DateTime", "Guid", "object" })
+        // issue 351
+        foreach (var type in new[] { "float", "double" })
+        {
+            Works($"`{type}`", Parameter(type));
+        }
+
+        Rejected("floating-point addition", "double M(double a) { Spec.Ensures((double r) => r == a + a); return a; }");
+        foreach (var type in new[] { "decimal", "DateTime", "Guid", "object" })
         {
             Rejected($"`{type}`", Parameter(type));
         }

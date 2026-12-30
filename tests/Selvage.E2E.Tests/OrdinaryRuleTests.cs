@@ -25,6 +25,41 @@ public sealed class OrdinaryRuleTests
         return (run, E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal));
     }
 
+    // issue 351
+    [TestMethod]
+    [DataRow("float")]
+    [DataRow("double")]
+    public async Task FloatingClampNeedsTheNaNGuard(string type)
+    {
+        var fixture = Fixture.Create("FloatingClamp", Class($$"""
+            [Verify] public static {{type}} Guarded({{type}} x)
+            {
+                Spec.Requires(!{{type}}.IsNaN(x));
+                Spec.Ensures(({{type}} r) => r >= 0 && r <= 1);
+                if (x < 0) return 0;
+                if (x > 1) return 1;
+                return x;
+            }
+            [Verify] public static {{type}} Leaky({{type}} x)
+            {
+                Spec.Ensures(({{type}} r) => r >= 0 && r <= 1);
+                if (x < 0) return 0;
+                if (x > 1) return 1;
+                return x;
+            }
+            """));
+        var output = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", output);
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(output).Results;
+        Assert.HasCount(2, results);
+        Assert.AreEqual(ResultStatus.Proven, results.Single(r => r.Rule.StartsWith("GUARDED", StringComparison.Ordinal)).Status, run.ToString());
+        var failed = results.Single(r => r.Rule.StartsWith("LEAKY", StringComparison.Ordinal));
+        Assert.AreEqual(ResultStatus.Refuted, failed.Status, run.ToString());
+        Assert.AreEqual("NaN", failed.Counterexample!.Args.Single());
+        Assert.AreEqual("NaN", failed.Counterexample.Actual);
+    }
+
     [TestMethod]
     public async Task AccessorsAreProvenAndAWrongOneIsRefuted()
     {
