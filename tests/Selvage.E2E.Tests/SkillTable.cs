@@ -163,7 +163,9 @@ internal static class SkillTable
         Works("comparisons, `if`", "int M(int a) { Spec.Ensures((int r) => r >= 0); if (a < 0) return 0; return a; }");
         Works("`switch`", "int M(int a) { Spec.Ensures((int r) => r >= 0); switch(a) { case 1:return 1; case 2:return 2; default:return 0; } }");
         Works("`?:`", "int M(int a) { Spec.Ensures((int r) => r >= 0); return a < 0 ? 0 : a; }");
-        Works("`??`", "int M(int? a) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : 5)); return a ?? 5; }");
+        Works("`??`", "int M(int? a) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : 5)); return a ?? 5; }",
+            "int M(int? a, int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a ?? b; }",
+            "int M(int? a, int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a.GetValueOrDefault(b); }");
         Works("local variables, fields, `new`", "int M(int a) { Spec.Ensures((int r) => r == a); var x = new C { X = a }; return x.X; } public int X;");
         Works("`is`, `as`, `switch` and casts with a class of the same assembly",
             "int M(C a) { Spec.Ensures((int r) => r >= 0); return a is D ? ((D)a).X & 1 : 0; } public sealed class D : C { public int X; }",
@@ -219,10 +221,8 @@ internal static class SkillTable
         Open("other calls into .NET (including `Math.Abs` and `ArgumentException.ThrowIfNullOrEmpty`)",
             "int M(int a) { Spec.Requires(a != int.MinValue); Spec.Ensures((int r) => r >= 0); return Math.Abs(a); }",
             "int M(string a) { Spec.Requires(a != null && a.Length > 0); Spec.Ensures((int r) => r == 1); ArgumentException.ThrowIfNullOrEmpty(a); return 1; }");
-        Open("for an `int? a`: `a ?? b` with a parameter or local variable `int b` (write `a.HasValue ? a.Value : b`; `a ?? 5` and `a ?? b + 1` work)",
-            "int M(int? a,int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a ?? b; }");
-        Open("`a.GetValueOrDefault(b)` and assigning to the parameter `a` (copy it first)",
-            "int M(int? a,int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a.GetValueOrDefault(b); }",
+        Open("for an `int? a`: `a.GetValueOrDefault(b + 1)` with a calculation in it (write `a ?? b + 1`) and assigning to the parameter `a` (copy it first)",
+            "int M(int? a,int b) { Spec.Requires(b < 9); Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b + 1)); return a.GetValueOrDefault(b + 1); }",
             "int M(int? a) { Spec.Ensures((int r) => r == 1); a=1; return a.Value; }");
         Open("static fields other than `static readonly` ones with a constant or a new object, or in a type with a field initializer that calls a method or makes an array",
             "int M(int a) { Spec.Ensures((int r) => r >= 0); return X & 1; } public static int X;",

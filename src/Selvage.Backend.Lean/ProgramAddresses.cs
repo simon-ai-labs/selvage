@@ -54,10 +54,14 @@ public static class ProgramAddresses
     /// <param name="readers">The described methods that read a value.</param>
     /// <param name="constructors">The described constructors.</param>
     /// <param name="zeros">The types for which <c>initobj</c> makes the zero the table states for the token.</param>
+    /// <param name="defaults">Those of <paramref name="readers"/> that take one argument. Behind the address may then stand the load of a variable, as C# writes it for <c>a ?? b</c>. For a method without
+    /// an argument the loaded value would be what it is called on.</param>
     /// <returns>The code without addresses, or the instruction that keeps one.</returns>
-    public static (ProgramCode Code, ProgramInstruction? Left) Resolve(ProgramCode code, IReadOnlySet<int> readers, IReadOnlySet<int> constructors, Structs? structs = null, IReadOnlySet<int>? zeros = null)
+    public static (ProgramCode Code, ProgramInstruction? Left) Resolve(ProgramCode code, IReadOnlySet<int> readers, IReadOnlySet<int> constructors, Structs? structs = null, IReadOnlySet<int>? zeros = null,
+        IReadOnlySet<int>? defaults = null)
     {
         structs ??= Structs.None;
+        defaults ??= Structs.None.Types;
         if (!code.Instructions.Any(i => IsAddress(i.Op) || IsCall(i, readers) || IsCall(i, constructors)))
         {
             return (code, null);
@@ -90,6 +94,14 @@ public static class ProgramAddresses
 
             if (!IsAddress(i.Op))
             {
+                continue;
+            }
+
+            if (at + 2 < result.Count && result[at + 1] is { Op: ProgramOp.Ldloc } or { Op: ProgramOp.Core, Core: CilOp.Ldarg } && IsCall(result[at + 2], defaults)
+                && !jumped.Contains(result[at + 1].Offset) && !jumped.Contains(result[at + 2].Offset))
+            {
+                result[at] = Read(i);
+                at += 2;
                 continue;
             }
 

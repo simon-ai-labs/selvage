@@ -21,6 +21,9 @@ and conversions between widths remain outside the model.
 added to the search for proofs (`square` and `squares` in `Program/Facts.lean`). The meaning of a rule, the axioms and the lock are unchanged; the digest of the library changes, so every kept proof runs once more.
 Not covered: what remainders a square leaves, and squares with other coefficients such as `x * x - 4 * x * y + 4 * y * y`.
 
+**`a ?? b` with a parameter or a local variable `b` (issue 233).** C# writes `a.GetValueOrDefault(b)` for it, and the load of `b` between the address and the call was `SEL1101`. Now one load may stand there if the called
+method takes one argument ([ADR-20](adr/ADR-20-nullable-values.md)). **This changes the trusted part of the proof library:** `Decode.lean` says what an address means. The axioms and the lock are unchanged, and there is no new assumption.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

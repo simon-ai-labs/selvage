@@ -266,6 +266,15 @@ def readsNext (readers jumped : List Nat) : List (Nat × Instr × Nat) → Bool
     | .core (.ldcI4 _) | .core (.ldcI8 _) | .core .convI8 => readsNext readers jumped rest
     | _ => false
 
+/-- What `a ?? b` with a variable `b` compiles to: behind the address one load of a variable, and directly behind it the call of a described method that takes one argument
+    (`defaults`). For a method without an argument the loaded value would be its `this`, and the mark for the address would hide that. -/
+def readsLoaded (defaults jumped : List Nat) : List (Nat × Instr × Nat) → Bool
+  | (o, i, _) :: (o', .call t, _) :: _ =>
+    !jumped.contains o && !jumped.contains o' && defaults.contains t && match i with
+      | .core (.ldarg _) | .ldloc _ => true
+      | _ => false
+  | _ => false
+
 /-- `x = null` in place: `initobj` directly behind the address. For a field its object stays on the stack, and the six bytes of `initobj` are two
     instructions then. For a struct it makes a new one with zeros, for a type in `zeros` the member with its token does. -/
 def markEmpty (structs zeros jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
@@ -302,18 +311,19 @@ def markThis (i : Image) (m : Method) (readers : List Nat) (next : Bool) : List 
 
 /-- Resolves the addresses whose use directly follows. What is left is no valid code: an address nobody resolves, and a described method
     that is called on anything but an address. -/
-def markReads (readers constructors jumped : List Nat) : Bool → List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+def markReads (readers defaults constructors jumped : List Nat) : Bool → List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | _, [] => []
   | asked, (o, i, next) :: rest =>
     let (i, after) := match i, asked with
       | .address a, _ => match a.value with
-        | some v => if readsNext readers jumped rest then (v, true) else (i, false)
+        | some v => if readsNext readers jumped rest || readsLoaded defaults jumped rest then (v, true) else (i, false)
         | none => (i, false)
       | .call _, true => (i, false)
       | .call t, _ => (if readers.contains t || constructors.contains t then .address (.init 0) else i, false)
-      | .core (.ldcI4 _), true | .core (.ldcI8 _), true | .core .convI8, true => (i, true)
+      | .core (.ldcI4 _), true | .core (.ldcI8 _), true | .core .convI8, true
+      | .core (.ldarg _), true | .ldloc _, true => (i, true)
       | _, _ => (i, false)
-    (o, i, next) :: markReads readers constructors jumped after rest
+    (o, i, next) :: markReads readers defaults constructors jumped after rest
 
 /-- The instance methods of the given types, first the constructors, then the others. -/
 def Image.methodsOf (i : Image) (types : List Nat) : List Nat × List Nat :=
@@ -340,7 +350,8 @@ def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) :
   let (structConstructors, structReaders) := i.methodsOf i.structs
   let jumped := code.flatMap (·.2.1.targets)
   let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs zeros jumped code))
-  markReads (readers ++ asked) constructors jumped false (markThis i m structReaders false stored)
+  let defaults := readers.filter fun t => i.methods.any fun m => m.token == t && m.params.length == 2
+  markReads (readers ++ asked) defaults constructors jumped false (markThis i m structReaders false stored)
 
 /-! ## Strings (ADR-21)
 

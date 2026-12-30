@@ -515,6 +515,21 @@ def emptied : Image := optional [.ref (some 5)]
   [0x13, 0x30, 0x02, 0, 0x11, 0, 0, 0, 1, 0, 0, 0x11, 0x12, 0x00, 0xFE, 0x15, 1, 0, 0, 0x1B, 0x12, 0x00, 0x1B, 0x28, 41, 0, 0, 0, 0x2A]
 example : start made [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
 example : start emptied [] [.ref none, .num (.i32 8)] = .inr 5 := by decide +kernel
+/-- `ldarga.s 0; ldarg.1; call GetValueOrDefault`, which is `a ?? b` with two variables (issue 233). -/
+def orElse : Image := optional [] [0x26, 0x0F, 0x00, 0x03, 0x28, 41, 0, 0, 0, 0x2A]
+example : start orElse [.inst (some 5) [5] fun _ => .num (.i32 3)] [.ref (some 0), .num (.i32 8)] = .inr 3 := by decide +kernel
+example : start orElse [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
+example : (load orElse).any (·.valid) = true := by decide +kernel
+/-- The code between the header of a method with a local variable of `bool` and its end. -/
+private def withFlag (code : List Nat) : Image := optional [.bool] ([0x13, 0x30, 0x03, 0, code.length, 0, 0, 0, 1, 0, 0, 0x11] ++ code)
+/-- `ldarga.s 0; ldarg.0; call HasValue; stloc.0; pop; ldloc.0; ret`: the method without an argument is called on the value, and the address stays below it. -/
+example : (load (withFlag [0x0F, 0x00, 0x02, 0x28, 40, 0, 0, 0, 0x0A, 0x26, 0x06, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- The same with `GetValueOrDefault` behind two loads. -/
+example : (load (optional [.int32] [0x13, 0x30, 0x03, 0, 13, 0, 0, 0, 1, 0, 0, 0x11, 0x0F, 0x00, 0x03, 0x03, 0x28, 41, 0, 0, 0, 0x0A, 0x26, 0x06, 0x2A])).any (·.valid) = false := by
+  decide +kernel
+/-- `ldarg.1; brfalse A; ldarga.s 0; L: ldarg.1; call GetValueOrDefault; ret; A: ldarg.0; br L`, and with the jump to the call. -/
+example : (load (optional [] [0x3E, 0x03, 0x2C, 0x09, 0x0F, 0x00, 0x03, 0x28, 41, 0, 0, 0, 0x2A, 0x02, 0x2B, 0xF6])).any (·.valid) = false := by decide +kernel
+example : (load (optional [] [0x42, 0x03, 0x2C, 0x09, 0x0F, 0x00, 0x03, 0x28, 41, 0, 0, 0, 0x2A, 0x02, 0x03, 0x2B, 0xF6])).any (·.valid) = false := by decide +kernel
 
 /-! ## BigInteger (ADR-36) -/
 

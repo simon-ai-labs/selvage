@@ -1286,6 +1286,11 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int? M(int a) => a;", ".ctor")]
     [DataRow("public static int M(int a) { int? x = a; if (a > 3) x = null; return x.Value; }", ".ctor", "get_Value", DisplayName = "local variable set in place and emptied")]
     [DataRow("public static byte? M(DayOfWeek a, byte? b) => b;", DisplayName = "only passed on")]
+    // issue 233
+    [DataRow("public static int M(int? a, int b) => a ?? b;", "GetValueOrDefault", DisplayName = "a parameter where there is no value")]
+    [DataRow("public static int M(int? a, int b) { var c = b * 2; if (c > 9) c = 9; return (a ?? c) + c; }", "GetValueOrDefault", DisplayName = "a local variable where there is no value")]
+    [DataRow("class Kept { public int? N; } static int M(Kept k, int b) => k.N ?? b;", "GetValueOrDefault", DisplayName = "a parameter where the field has no value")]
+    [DataRow("public static int M(int? a, int b) => a.GetValueOrDefault(b);", "GetValueOrDefault", DisplayName = "the call written out")]
     public void MethodsOfNullableAreDescribed(string members, params string[] expected)
     {
         var foreign = new Dictionary<string, ProgramKind> { ["System.DayOfWeek"] = ProgramKind.Int32 };
@@ -1326,6 +1331,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static string M(int? a) => a.ToString();", "opcode 0xFE16", DisplayName = "another method")]
     [DataRow("static int S(ref int a) => a; public static int M(int a) => S(ref a);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "reference to a parameter")]
     [DataRow("public static object M(int? a) => a;", "opcode 0x8C", DisplayName = "boxed")]
+    [DataRow("public static int M(int? a, int b) => a.GetValueOrDefault(b + 1);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "a calculation as the argument")]
     [DataRow("public static TimeSpan M() { TimeSpan t = default; return t; }", "invalid path", DisplayName = "initobj of another struct")]
     [DataRow("public static void M(ref int? a) { a = null; }", "uses the address of a variable or a field (IL offset 1)", DisplayName = "initobj behind something else than an address")]
     public void OtherUsesOfAddressesAreRefused(string members, string reason)
@@ -1510,9 +1516,9 @@ public sealed class ProgramExtractorTests
     [TestMethod]
     public void AddressIsReplacedOnlyWhereItsUseFollowsAtOnce()
     {
-        const int reader = 1, constructor = 2;
+        const int reader = 1, constructor = 2, orElse = 3;
         static byte[] Call(int token) => [0x28, (byte)token, 0, 0, 0];
-        static (ProgramCode Code, ProgramInstruction? Left) Resolve(params byte[] il) => ProgramAddresses.Resolve(ProgramDecoder.Decode(Tiny(il), false).Code!, new HashSet<int> { reader }, new HashSet<int> { constructor });
+        static (ProgramCode Code, ProgramInstruction? Left) Resolve(params byte[] il) => ProgramAddresses.Resolve(ProgramDecoder.Decode(Tiny(il), false).Code!, new HashSet<int> { reader, orElse }, new HashSet<int> { constructor }, defaults: new HashSet<int> { orElse });
         void Left(ProgramOp op, params byte[] il) => Assert.AreEqual(op, Resolve(il).Left?.Op);
 
         Assert.IsNull(Resolve([0x0F, 0, .. Call(reader), 0x2A]).Left);
@@ -1520,6 +1526,19 @@ public sealed class ProgramExtractorTests
         Left(ProgramOp.Ldarga, [0x0F, 0, 0x00, .. Call(reader), 0x2A]);
         Left(ProgramOp.Ldarga, [0x0F, 0, 0x2B, 0x00, .. Call(reader), 0x2A]);
         Left(ProgramOp.Ldarga, [0x0F, 0]);
+        // One load of a variable, and the call of a method with one argument (issue 233).
+        foreach (var load in new byte[] { 0x03, 0x06 })
+        {
+            Assert.IsNull(Resolve([0x0F, 0, load, .. Call(orElse), 0x2A]).Left);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, .. Call(reader), 0x2A]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, load, .. Call(orElse), 0x2A]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, 0x1B, load, .. Call(orElse), 0x2A]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, .. Call(orElse), 0x2B, 0xF8]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, .. Call(orElse), 0x2B, 0xF9]);
+            Assert.IsNull(Resolve([0x0F, 0, load, .. Call(orElse), 0x2B, 0xF6]).Left);
+        }
+
         Left(ProgramOp.Call, [0x02, .. Call(reader), 0x2A]);
         Assert.IsNull(Resolve([0x12, 0, 0x03, .. Call(constructor), 0x2A]).Left);
         Left(ProgramOp.Call, [0x02, 0x03, .. Call(constructor), 0x2A]);

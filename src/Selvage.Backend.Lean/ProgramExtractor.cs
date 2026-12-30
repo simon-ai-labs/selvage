@@ -450,7 +450,8 @@ public static partial class ProgramExtractor
             RequireSameType(method, code.Instructions);
             code = ProgramBuilder.Resolve(code, locals);
             var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].ToHashSet(), Structs(method),
-                numbers[".const"].Where(e => e.Operation == ProgramBigInteger.Zero).Select(e => e.Token).ToHashSet());
+                numbers[".const"].Where(e => e.Operation == ProgramBigInteger.Zero).Select(e => e.Token).ToHashSet(),
+                described[false].Where(t => methods[t].Parameters.Count == 2).ToHashSet());
             if (left is not null)
             {
                 throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL offset {left.Offset}); that is outside the profile.");

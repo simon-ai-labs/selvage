@@ -130,6 +130,10 @@ public sealed class ProgramModelTests
             static int? Maybe(int a, bool b) => b ? a : null;
             public static int MaybeOr(int a, bool b) => Maybe(a, b) ?? 7;
             public static long MaybeOrWide(long a, bool b) { long? x = b ? a : null; return x ?? 7L; }
+            public static int MaybeOther(int a, bool b) { var c = a > 3 ? 3 : a; return unchecked((Maybe(a, b) ?? c) + 2 * (Maybe(a, !b) ?? a)); }
+            public static int MaybeDefault(int a, bool b) { var x = Maybe(a, b); var y = unchecked(a + 1); return x.GetValueOrDefault(y); }
+            private sealed class Kept { public int? N; }
+            public static int MaybeField(int a, bool b) { var k = new Kept(); k.N = Maybe(a, b); return k.N ?? a; }
             public static int MaybeZero(int a, bool b) => Maybe(a, b).GetValueOrDefault();
             public static int MaybeValue(int a, bool b) => Maybe(a, b).Value;
             public static bool MaybeAsked(int a, bool b) { var x = Maybe(a, b); if (x.HasValue) x = null; else x = 3; return x.HasValue; }
