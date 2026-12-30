@@ -27,12 +27,11 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 2. **A branch that is reached is not asked about.** `sel_never` runs the model with up to 256 of the inputs of the counterexample search and leaves
    out every branch one of them gets to. For the others the statement and its proof are as before: a mistake in this step can hide a hint, never
    cause one.
-   The method may return anything, but it has to take only numbers and truth values: `sel_never` reads no objects. For a method with `this`, an
-   object, a string, an array or a `Nullable` among its arguments no input is run, and every branch is asked about.
-   The same holds if the method, or one it calls, reads a `static readonly` field with an object or `Array.Empty`, whatever it returns: `sel_never`
-   starts with null in every static field, so it would take the branch behind `if (Default is null)`, which no input takes, and the hint would
-   be lost. The field in which the compiler keeps a delegate can be null and does not matter. A lambda without captured variables also reads the
-   one object of its class, so a method with one runs no input either.
+   For a method that takes only numbers and truth values these inputs are written as text, and a run starts with null in every static field. A method
+   with `this`, an object, a string, an array or a `Nullable` among its arguments gets up to 64 whole starts instead (`Start`, as in the proof that
+   the precondition can be met). So does a method that reads, itself or through a call, a `static readonly` field with an object or
+   `Array.Empty`: with null there it would take the branch behind `if (Default is null)`, which no input takes, and the hint would be lost.
+   The field in which the compiler keeps a delegate can be null and does not matter.
 3. **A question ends at the first open path.** One such path is the answer; the others were tried as well before. It also ends at the limit of Lean,
    200,000 heartbeats, and not at the 1,000,000 of the proof of a rule. A question given up is no answer: there is no hint.
 4. **The library imports only what it uses of Lean**, not `import Lean`.
@@ -142,3 +141,16 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
   It states the program and this equation once now (`loadedProgram`, `loadedEq`), if a question is left at all. `Variable` of `Selvage.Frontend` has twelve questions: the kernel checked the equation twelve times and checks it once, and the
   time the profiler names for type checking went from 9.6 s to 4.6 s. Processor time of the hint file in three alternating runs: 10.7, 9.8 and 10.3 s before, 6.3, 6.0 and 6.7 s after; for `CanRaise` (eight questions) 19.8, 20.2 and 20.0 s,
   after it 15.9, 18.8 and 17.0 s. Writing the program out in each question instead of naming the constant made no difference (four runs each).
+- **The model also runs inputs with objects** (issue 166). Before, no input was run for them and every branch was asked about. In `Selvage.Backend.Lean` and `Selvage.Frontend` 69 proven rules have branches, 271 in all. The table counts
+  the questions that the prover was asked and could not answer, and adds up the time of the 69 hint processes, three side by side; one run each on a shared machine, with #169
+  only in the rows with starts:
+
+  | Starts | Questions without an answer | Hint processes | `CanRaise` | `Variable` |
+  |---|---:|---:|---:|---:|
+  | none | 59 | 79.7 s | 21.9 s | 10.2 s |
+  | up to 16 | 16 | 49.2 s | 2.1 s | 4.2 s |
+  | up to 64 | 9 | 52.9 s | 3.6 s | 1.9 s |
+  | up to 256 | 7 | 49.8 s | 2.7 s | 1.4 s |
+
+  As built it is up to 64, and first one of every shape: most inputs of the search differ only in a number, and in a method with an `int?` 15 of 375 inputs had null there and none of the 64 taken evenly. That again left nine questions, with
+  59.2 s for the processes (2.4 s and 2.1 s for the two rules) while another build was running. What is left is mostly the start of 69 processes. The hints are the same. A weaker search for the remaining questions, which the issue offers as a second step, is not built: with nine of them there is little to gain and a hint to lose.

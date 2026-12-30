@@ -928,7 +928,7 @@ public static class VerifyPipeline
         }
 
         // Examples and boundary values on the DLL.
-        IReadOnlyList<IReadOnlyList<string>> admitted = [];
+        IReadOnlyList<ObjectProber.Input> admitted = [];
         var listed = hull is not null && inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
         if (listed && kept?.Subject is { } previous && kept.HullSha256 == evidence.HullSha256
             && previous.AssemblySha256 == resolution.Subject.AssemblySha256 && previous.References.SequenceEqual(resolution.Subject.References)
@@ -958,7 +958,7 @@ public static class VerifyPipeline
                 var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
                 // The rule says nothing about other inputs, and a loop may never end for them.
                 var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
-                admitted = candidates;
+                admitted = candidates.Select(c => new ObjectProber.Input([], [.. c])).ToList();
                 var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
                 if (outcomes is null)
                 {
@@ -985,7 +985,7 @@ public static class VerifyPipeline
             {
                 var names = (bound.Target.IsInstance ? new[] { "this" } : []).Concat(source!.Trace?.ParameterNames ?? bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
                 var candidates = ObjectProber.Candidates(bound, program, names, code: CodeConstants.Of(image, Token(resolution.Subject)));
-                admitted = candidates.Select(c => c.Input.Arguments).ToList();
+                admitted = candidates.Select(c => c.Input).ToList();
                 var (outputs, probeError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
                 if (outputs is null)
                 {
@@ -1116,7 +1116,7 @@ public static class VerifyPipeline
 
         if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven && Explains(bound!))
         {
-            var unreached = await UnreachedAsync(o, runner, rule.Id, plan, proven, assemblyPath, inputs.Lock.AllowedAxioms, admitted, jobDirectory, ct).ConfigureAwait(false);
+            var unreached = await UnreachedAsync(o, runner, bound!, plan, proven, assemblyPath, inputs.Lock.AllowedAxioms, admitted, jobDirectory, ct).ConfigureAwait(false);
             evidence = evidence with { Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = HintsOf(proven, unreached, assemblyPath, bound!) };
         }
 
@@ -1148,7 +1148,7 @@ public static class VerifyPipeline
         => Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(assembly, program.Entry), bound.Requires is not null) is { Count: > 0 } hints ? hints : null;
 
     /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
-    private static async Task<List<int>> UnreachedAsync(VerifyOptions o, LeanRunner runner, string rule, ProofPlan plan, ProgramImage program, string assembly, IReadOnlyList<string> axioms, IReadOnlyList<IReadOnlyList<string>> admitted, string jobDirectory, CancellationToken ct)
+    private static async Task<List<int>> UnreachedAsync(VerifyOptions o, LeanRunner runner, IrRule bound, ProofPlan plan, ProgramImage program, string assembly, IReadOnlyList<string> axioms, IReadOnlyList<ObjectProber.Input> admitted, string jobDirectory, CancellationToken ct)
     {
         var method = program.Methods.First(m => m.Token == program.Entry);
         var places = Hints.Places(assembly, program.Entry);
@@ -1160,8 +1160,9 @@ public static class VerifyPipeline
             var path = Path.Combine(jobDirectory, JobFile.Hints);
             try
             {
-                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, Hints.Inputs(program, admitted)), ct).ConfigureAwait(false);
-                var shown = await runner.ProvenAsync(o.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, program.Entry, b))).ToList(), axioms, ct).ConfigureAwait(false);
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, bound.Id, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy,
+                    Hints.Inputs(program, admitted.Select(i => i.Arguments).ToList()), Hints.Starts(bound, program, admitted)), ct).ConfigureAwait(false);
+                var shown = await runner.ProvenAsync(o.ProofRoot, path, blocks.Select(b => (Hints.Theorem(bound.Id, b), Hints.Statement(bound.Id, program.Entry, b))).ToList(), axioms, ct).ConfigureAwait(false);
                 unreached = blocks.Where((_, i) => shown[i]).ToList();
             }
             finally

@@ -199,6 +199,37 @@ sel_never 1 10 "0;4" [4, 12]
 #guard_msgs in example : load Extracted.body = none := loadedEq
 end Neither
 
+/-- `static int G(C c, bool b) { if (c == null) return 1; if (c.N > 3) return 2; return 3; }`, where `N` is a `long`; `c` also holds a `float` and a `double`. The returns are at 3, 15 and 17. -/
+private def onObjects : Image where
+  entry := 1
+  methods := [⟨1, 1, true, false, [.ref (some 1), .bool], some .int32, 0, [],
+    [0x4E, 0x02, 0x2D, 0x02, 0x17, 0x2A, 0x02, 0x7B, 0x0A, 0x00, 0x00, 0x00, 0x19, 0x6A, 0x31, 0x02, 0x18, 0x2A, 0x19, 0x2A]⟩]
+  externals := []
+  fields := [⟨10, 1, .int64⟩, ⟨11, 1, .single⟩, ⟨12, 1, .double⟩]
+  classes := [⟨1, [1], false⟩]
+  overrides := []
+  statics := []
+
+private def notNull : Contract where
+  params := [.ref (some 1), .bool]
+  returns := some .int32
+  observe := [.isNull ⟨.arg 0, [], true⟩]
+  requires := .unary .not false (.param 0 .bool)
+  ensures := .const (.bool true)
+
+-- issue 166. A start with an object gets to the third return, the one for null to no other. Only the first question is left, and the start that does not fit is no end.
+namespace Object
+def Extracted.body : Image := onObjects
+def contract : Contract := notNull
+sel_never 1 10 from [⟨[.ref none], [], [], [], []⟩, ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 3)), (11, .single 1), (12, .double 2)])], [], [], []⟩,
+  ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 4))])], [], [], []⟩] [3, 15, 17]
+example : NeverReached contract Extracted.body 1 3 := unreached3
+/-- error: Unknown identifier `unreached15` -/
+#guard_msgs in example : NeverReached contract Extracted.body 1 15 := unreached15
+/-- error: Unknown identifier `unreached17` -/
+#guard_msgs in example : NeverReached contract Extracted.body 1 17 := unreached17
+end Object
+
 -- Without the command around it the tactic loads the program itself.
 example : NeverReached (upTo 3) twoTests 1 4 := by sel_unreached 10
 

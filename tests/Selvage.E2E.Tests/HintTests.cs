@@ -120,9 +120,53 @@ public sealed class HintTests
         return (script, asked);
     }
 
+    // issue 166
+    [TestMethod]
+    public async Task OnlyTheBranchThatNoObjectTakesIsAskedAbout()
+    {
+        var fixture = Fixture.Create("Parcels", """
+            using Selvage;
+            namespace Parcels;
+            public sealed class Parcel { public int Weight; public Parcel Next; }
+            public static class Fees
+            {
+                [Verify]
+                public static int Of(Parcel p, int? discount, int[] sides)
+                {
+                    Spec.Requires(p != null && p.Weight <= 20);
+                    Spec.Ensures((int r) => r >= 0 && r <= 3);
+                    if (p.Weight > 30)
+                    {
+                        return 3;
+                    }
+
+                    if (p.Weight > 10 && p.Next == p)
+                    {
+                        return 2;
+                    }
+
+                    return discount == null && sides != null && sides.Length > 1 ? 1 : 0;
+                }
+            }
+            """);
+        var (lake, asked) = LakeThatKeepsTheQuestions();
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild", "--lake", lake);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, fixture.SourcePath + "(13,13): message SEL5001: This statement is never reached under Spec.Requires.");
+        Assert.AreEqual(1, run.Out.Split("message SEL5001").Length - 1, "The branches behind it are taken. " + run);
+
+        // Lean is asked about this one branch and about no other: a theorem about another one was never stated.
+        var text = await File.ReadAllTextAsync(asked);
+        StringAssert.Contains(text, " from [⟨[");
+        Assert.IsGreaterThanOrEqualTo(4, text.Split("\n#print axioms ").Length - 1, "All branches are named. " + text);
+        var answers = await AnswersAsync(asked);
+        Assert.AreEqual(1, answers.Split("' depends on axioms").Length - 1, answers);
+        Assert.IsFalse(answers.Contains("a path stays open", StringComparison.Ordinal), answers);
+    }
+
     /// <summary>
-    /// <c>sel_never</c> starts with null in every static field, and no input finds that in one that always holds an object. Its runs would take the first branch and hide the hint,
-    /// both for a result that is a number and for one that is none.
+    /// <c>sel_never</c> starts with null in every static field where it gets only numbers, and no input finds that in one that always holds an object. Such a run would take the first branch
+    /// and hide the hint, both for a result that is a number and for one that is none. So it gets the object here (issue 166).
     /// </summary>
     [TestMethod]
     public async Task BranchForNullInAStaticFieldWithAnObjectIsNamed()
@@ -167,11 +211,39 @@ public sealed class HintTests
     }
 
     /// <summary>
-    /// The jump to the last arm is taken, for example for the kind 0, and Lean gives up on the question whether it is. The method takes an object, so no input is run in the model
-    /// and the question is asked.
+    /// The branch for 1 is taken, for example for the kind 5777, but by none of the inputs that are run in the model. So the question about it is asked, and Lean finds no proof.
     /// </summary>
     [TestMethod]
-    public async Task BranchOnWhichTheProverGivesUpIsNotCalledUnreached()
+    public async Task BranchThatNoTriedInputTakesIsNotCalledUnreached()
+    {
+        var fixture = Fixture.Create("Rare", """
+            using Selvage;
+            namespace Rare;
+            public sealed class Node { public int Kind; }
+            public static class Map
+            {
+                [Verify]
+                public static int Of(Node n)
+                {
+                    Spec.Requires(n != null && n.Kind >= 0);
+                    Spec.Ensures((int r) => r >= 0 && r <= 1);
+                    return n.Kind % 1000 == 777 && n.Kind > 5000 ? 1 : 0;
+                }
+            }
+            """);
+        var (lake, asked) = LakeThatKeepsTheQuestions();
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild", "--lake", lake);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.IsFalse(run.Out.Contains("SEL5001", StringComparison.Ordinal), run.Out);
+        StringAssert.Contains(await AnswersAsync(asked), "a path stays open");
+    }
+
+    private static async Task<string> AnswersAsync(string asked)
+        => (await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("lake", ["env", "lean", "--json", asked], E2E.ProofRoot, TimeSpan.FromMinutes(10)))).StandardOutput;
+
+    /// <summary>The jump to the last arm is taken, for example for the kind 0. An object with this kind is among the starts of the model (issue 166), so nothing has to be proven for it.</summary>
+    [TestMethod]
+    public async Task ArmsOfASwitchOverAFieldAreNotCalledUnreached()
     {
         var fixture = Fixture.Create("Mapping", """
             using Selvage;

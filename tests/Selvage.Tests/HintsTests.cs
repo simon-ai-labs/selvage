@@ -89,6 +89,8 @@ public sealed class HintsTests
             public static int? Optional(int? a, bool b) => a.HasValue ? 1 : b ? 2 : null;
             public static Asked Same(Asked a) => a;
             public int? OfAnObject(uint a, bool b) => a > 3u ? 1 : b ? 2 : null;
+            public int Size;
+            public int OfAField(int[] a) => a.Length > 1 ? Size : a[0];
         }
         public static class Held
         {
@@ -104,6 +106,19 @@ public sealed class HintsTests
     /// <summary>What <see cref="Hints.Inputs"/> gives of the inputs that the search tries for the method, without those where the number at <paramref name="number"/> is below 3.</summary>
     private static (IReadOnlyList<IReadOnlyList<string>> Given, IReadOnlyList<ObjectProber.Candidate> Tried) Asked(string name, bool instance, IrSlot result, int number, params IrSlot[] parameters)
     {
+        var (_, program, tried) = Searched(name, instance, result, number, parameters);
+        return (Hints.Inputs(program, tried.Select(t => t.Input.Arguments).ToList()), tried);
+    }
+
+    /// <summary>What <see cref="Hints.Starts"/> gives of the same inputs.</summary>
+    private static (IReadOnlyList<string> Given, IReadOnlyList<ObjectProber.Candidate> Tried) Started(string name, bool instance, IrSlot result, int number, params IrSlot[] parameters)
+    {
+        var (rule, program, tried) = Searched(name, instance, result, number, parameters);
+        return (Hints.Starts(rule, program, tried.Select(t => t.Input).ToList()), tried);
+    }
+
+    private static (IrRule Rule, ProgramImage Program, IReadOnlyList<ObjectProber.Candidate> Tried) Searched(string name, bool instance, IrSlot result, int number, IrSlot[] parameters)
+    {
         using var pe = new PEReader(new MemoryStream(Subject));
         var md = pe.GetMetadataReader();
         var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name));
@@ -112,9 +127,10 @@ public sealed class HintsTests
         var type = number < 0 ? default : target.Arguments[number].Scalar!.Value;
         var requires = number < 0 ? null : IrExpr.Binary(IrOp.Ge, IrType.Bool, false, IrExpr.Param(0, type), IrExpr.Const(type, "3"));
         var observed = number < 0 ? Array.Empty<IrObservation>() : [IrObservation.Value(new IrPlace(number, [], true), type)];
-        var tried = ObjectProber.Candidates(new IrRule("R", target, requires, IrExpr.Bool(true), observed), program, target.Arguments.Select((_, i) => "a" + i).ToList());
+        var rule = new IrRule("R", target, requires, IrExpr.Bool(true), observed);
+        var tried = ObjectProber.Candidates(rule, program, target.Arguments.Select((_, i) => "a" + i).ToList());
         Assert.IsNotEmpty(tried);
-        return (Hints.Inputs(program, tried.Select(t => t.Input.Arguments).ToList()), tried);
+        return (rule, program, tried);
     }
 
     [TestMethod]
@@ -140,6 +156,66 @@ public sealed class HintsTests
         Assert.IsTrue(tried.Any(t => t.Input.Objects.Count == 0), "Not even where null leaves no object: the prover reads no null.");
         Assert.IsEmpty(Asked("OfAnObject", true, optional, 1, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool)).Given, "The object itself is the first argument.");
         Assert.IsEmpty(Asked("Same", false, IrSlot.Class("Asked"), -1, IrSlot.Class("Asked")).Given);
+    }
+
+    // issue 166
+    [TestMethod]
+    public void MethodThatTakesAReferenceGivesStartsWithTheObjects()
+    {
+        var optional = IrSlot.Class("System.Nullable`1<System.Int32>");
+        var (given, tried) = Started("Optional", false, optional, -1, optional, IrSlot.Of(IrType.Bool));
+        Assert.IsTrue(given.All(s => s.StartsWith("⟨[.ref ", StringComparison.Ordinal) && s.EndsWith('⟩')), given[0]);
+        Assert.IsTrue(given.Any(s => s.StartsWith("⟨[.ref none, .num (.i32 1)],", StringComparison.Ordinal)), "null and true");
+        Assert.IsTrue(given.Any(s => s.StartsWith("⟨[.ref (some 0), .num (.i32 0)],", StringComparison.Ordinal)), "a value and false");
+        Assert.HasCount(Math.Min(tried.Count, 64), given);
+
+        // The object is the first argument, with its field; the array lies behind it and holds its entries.
+        given = Started("OfAField", true, IrSlot.Of(IrType.Int32), -1, IrSlot.Array(IrSlot.Of(IrType.Int32))).Given;
+        Assert.IsTrue(given.Any(s => s.StartsWith("⟨[.ref (some 0), .ref (some 1)],\n    [(0x", StringComparison.Ordinal) && s.Contains("[(false, .int32, [.num (.i32 (", StringComparison.Ordinal)), string.Join("\n", given));
+        Assert.IsTrue(given.Any(s => s.Contains(", .num (.i32 (1)))])]", StringComparison.Ordinal)), "Size = 1");
+        Assert.IsTrue(Started("Same", false, IrSlot.Class("Asked"), -1, IrSlot.Class("Asked")).Given.Any(s => s.StartsWith("⟨[.ref none],", StringComparison.Ordinal)));
+    }
+
+    // issue 166
+    [TestMethod]
+    public void StaticObjectIsPartOfTheStart()
+    {
+        var (given, _) = Started("WithAnObject", false, IrSlot.Class("System.Nullable`1<System.Int32>"), 0, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool));
+        Assert.IsNotEmpty(given);
+        Assert.IsTrue(given.All(s => s.Contains(", .ref (some 0))], [],", StringComparison.Ordinal)), given[0]);
+        Assert.IsTrue(Started("WithNoEntries", false, IrSlot.Class("System.Nullable`1<System.Int32>"), 0, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool)).Given
+            .All(s => s.Contains(", .ref (some 0))], [(false, .int32, [])],", StringComparison.Ordinal)), "The array of Array.Empty.");
+        Assert.IsEmpty(Started("Number", false, IrSlot.Class("System.Nullable`1<System.Int32>"), 0, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool)).Given, "Numbers are enough here.");
+    }
+
+    // issue 166
+    [TestMethod]
+    [DataRow(64, 1, DisplayName = "as many as are run")]
+    [DataRow(65, 2, DisplayName = "one more")]
+    [DataRow(192, 5, DisplayName = "three times as many")]
+    [DataRow(4096, 89, DisplayName = "as many as the search gives")]
+    public void ManyStartsAreTakenEvenly(int count, int widest)
+    {
+        var (rule, program, _) = Searched("OfAnObject", true, IrSlot.Class("System.Nullable`1<System.Int32>"), 1, [IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool)]);
+        ObjectProber.Input Number(int i, bool flag = true) => new([new("Asked", [])], ["#0", i.ToString(CultureInfo.InvariantCulture), flag ? "true" : "false"]);
+        var given = Hints.Starts(rule, program, Enumerable.Range(0, count).Select(i => Number(i)).ToList());
+        Assert.HasCount(64, given);
+        var taken = given.Select(s => int.Parse(s.Split("(.i32 (")[1].Split(')')[0], CultureInfo.InvariantCulture)).Order().ToList();
+        Assert.IsLessThanOrEqualTo(widest, taken.Prepend(-1).Zip(taken.Append(count), (a, b) => b - a).Max(), string.Join(" ", taken));
+
+        // The only one with another truth value is among them, wherever it stands.
+        given = Hints.Starts(rule, program, Enumerable.Range(0, count).Select(i => Number(i, i != count - 2)).ToList());
+        Assert.HasCount(64, given);
+        Assert.AreEqual(1, given.Count(s => s.Contains(".num (.i32 0)]", StringComparison.Ordinal)));
+    }
+
+    // issue 166
+    [TestMethod]
+    public void QuestionsNameTheStartsInPlaceOfTheInputs()
+    {
+        StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2, 5], 9, cases: false, [], ["⟨a⟩", "⟨b⟩"]), "\nsel_never 7 9 from [⟨a⟩,\n  ⟨b⟩] [2, 5]\nend SelvageGenerated.R\n");
+        StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: true, [], ["⟨a⟩"]), "\nsel_never 7 9 from [⟨a⟩] cases [2]\n");
+        StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: false, [], []), "\nsel_never 7 9 \"\" [2]\n");
     }
 
     /// <summary>The prover starts with null in every static field. Where the program never finds null there, its runs say nothing about the method.</summary>
