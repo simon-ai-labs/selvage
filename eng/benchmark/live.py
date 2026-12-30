@@ -229,7 +229,7 @@ def store_bytes(workspace):
     return sum(os.path.getsize(os.path.join(directory, f)) for f in os.listdir(directory)) if os.path.isdir(directory) else 0
 
 
-def measure(base, tool, contracts, methods, kinds, samples, add):
+def measure(base, tool, contracts, methods, kinds, samples, add, builds=False):
     """All scenarios for one size. Each sample of an edit writes a text that nobody has seen, so no proof of an earlier sample can help."""
     name = "mixed" if len(kinds) > 1 else "scalar"
     space = Workspace(base, tool, contracts, f"{name}{methods}")
@@ -259,6 +259,8 @@ def measure(base, tool, contracts, methods, kinds, samples, add):
     add(label("unchanged build"), "standalone", methods, repeat(lambda: space.verified(methods, 0)))
     add(label("one edit"), "standalone", methods, repeat(lambda: edited(True)))
     space.write(text())
+    if builds:
+        return store_bytes(space)
     space.verified(methods, 0)
     if methods >= 40 and name == "scalar":
         for setting, shown in ((False, "no selvage.config"), (None, "without the key"), ("on", "liveVerification true"), ("off", "liveVerification false")):
@@ -364,6 +366,40 @@ def measure(base, tool, contracts, methods, kinds, samples, add):
     return store_bytes(space)
 
 
+def processor(process):
+    """The processor time of a process in milliseconds. Only Linux tells it here."""
+    with open(f"/proc/{process}/stat", encoding="utf-8") as f:
+        user, system = f.read().rsplit(")", 1)[1].split()[11:13]
+    return (int(user) + int(system)) * 1000 / os.sysconf("SC_CLK_TCK")
+
+
+def rest(base, tool, contracts, methods, cycles, seconds):
+    """What the service costs while nobody types, and what it keeps after the project was opened and closed again and again."""
+    space = Workspace(base, tool, contracts, "rest")
+    text = projects.project(methods)
+    space.write(text)
+    space.forget()
+    space.verified(methods, methods)
+    kept, service = [], None
+    for _ in range(cycles):
+        editor = Editor(space)
+        editor.verdict(lambda e=editor: e.open(text["M.cs"]), methods)
+        editor.close()
+        after = status(space)
+        if service not in (None, after["process"]):
+            raise Invalid("the service was started anew between two editors")
+        service = after["process"]
+        kept.append(after["memoryBytes"])
+    editor = Editor(space)
+    editor.verdict(lambda: editor.open(text["M.cs"]), methods)
+    before = processor(service), processor(editor.process.pid)
+    time.sleep(seconds)
+    after = processor(service), processor(editor.process.pid)
+    editor.close()
+    stop(space)
+    return {"methods": methods, "seconds": seconds, "serviceCpuMs": after[0] - before[0], "languageServerCpuMs": after[1] - before[1], "memoryAfterEachCycleBytes": kept}
+
+
 def environment(tool):
     with open(os.path.join(ROOT, "eng", "toolchain.lock.json"), encoding="utf-8") as f:
         lock = json.load(f)
@@ -375,6 +411,12 @@ def environment(tool):
     code, lean = run(["lake", "env", "lean", "--version"], cwd=os.path.join(ROOT, "proofs"))
     if code != 0:
         raise Invalid(f"Lean does not answer:\n{lean}")
+    # The library is built before anything is measured, or its minutes would be in the first build.
+    start = now()
+    code, built = run(["lake", "build"], cwd=os.path.join(ROOT, "proofs"))
+    if code != 0:
+        raise Invalid(f"the library is not built:\n{built[-3000:]}")
+    library = now() - start
     cpu = platform.processor()
     if os.path.exists("/proc/cpuinfo"):
         with open("/proc/cpuinfo", encoding="utf-8") as f:
@@ -383,7 +425,7 @@ def environment(tool):
     found = {
         "revision": run(["git", "rev-parse", "HEAD"], cwd=ROOT)[1].strip(), "uncommitted": bool(run(["git", "status", "--porcelain", "src", "pack", "proofs"], cwd=ROOT)[1].strip()),
         "selvage": run(["dotnet", tool, "--version"])[1].split()[-1], "sdk": run(["dotnet", "--version"], cwd=ROOT)[1].strip(),
-        "lean": lean.strip(), "os": platform.platform(), "cpu": cpu or platform.machine(), "cores": os.cpu_count(), "memoryBytes": memory,
+        "lean": lean.strip(), "os": platform.platform(), "cpu": cpu or platform.machine(), "cores": os.cpu_count(), "memoryBytes": memory, "libraryBuildMs": library,
     }
     report.check_versions(found, {"selvage": version, "sdk": lock["verifierSdk"]["version"]})
     pinned = lock["leanToolchain"].split(":v")[1]
@@ -397,6 +439,8 @@ def main():
     parser.add_argument("--tool", required=True)
     parser.add_argument("--sizes", default="1,10,40,100,500")
     parser.add_argument("--samples", type=int, default=7)
+    parser.add_argument("--builds", action="store_true", help="only the builds, for a version without the service")
+    parser.add_argument("--rest", action="store_true", help="only the costs while nobody types, written to rest.json (Linux)")
     parser.add_argument("--out", default=os.path.join(ROOT, "artifacts", "benchmark"))
     options = parser.parse_args()
     tool = os.path.join(os.path.abspath(options.tool), "selvage.dll")
@@ -405,6 +449,14 @@ def main():
         if not os.path.isfile(needed):
             raise Invalid(f"'{needed}' was not found. Build and publish first.")
     found, scenarios = environment(tool), []
+    if options.rest:
+        with tempfile.TemporaryDirectory(prefix="sb") as base:
+            measured = rest(base, tool, contracts, 40, 10, 60)
+        os.makedirs(options.out, exist_ok=True)
+        with open(os.path.join(options.out, "rest.json"), "w", encoding="utf-8") as f:
+            json.dump({"environment": found, "rest": measured}, f, indent=1)
+        print(json.dumps(measured))
+        return
 
     def add(name, mode, methods, taken, note=None):
         entry = report.scenario(name, mode, methods, taken, note)
@@ -414,10 +466,10 @@ def main():
     # A short name: the path of a socket has little room.
     with tempfile.TemporaryDirectory(prefix="sb") as base:
         for size in map(int, options.sizes.split(",")):
-            store = measure(base, tool, contracts, size, ("scalar",), options.samples, add)
+            store = measure(base, tool, contracts, size, ("scalar",), options.samples, add, options.builds)
             print(f"{size:4} proof store: {store} bytes", flush=True)
             found.setdefault("storeBytes", {})[str(size)] = store
-        measure(base, tool, contracts, 40, projects.KINDS, options.samples, add)
+        measure(base, tool, contracts, 40, projects.KINDS, options.samples, add, options.builds)
 
     document = report.report(found, scenarios)
     os.makedirs(options.out, exist_ok=True)

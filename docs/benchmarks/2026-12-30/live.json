@@ -1,0 +1,7662 @@
+{
+ "schema": "selvage.benchmark/1",
+ "percentile": "nearest rank",
+ "environment": {
+  "revision": "914b946404d54850be623bcfd67f874fbca7977a",
+  "uncommitted": false,
+  "selvage": "1.1.2-dev",
+  "sdk": "11.0.100",
+  "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+  "os": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "memoryBytes": 16868573184,
+  "storeBytes": {
+   "1": 91755,
+   "10": 129597,
+   "40": 682943,
+   "100": 1439742,
+   "500": 6478541
+  }
+ },
+ "scenarios": [
+  {
+   "scenario": "unchanged build",
+   "mode": "plain",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 468.25750399939716,
+   "p95Ms": 512.3839180003852,
+   "samples": [
+    {
+     "ms": 468.25750399939716,
+     "cpuMs": 255.12800000000001
+    },
+    {
+     "ms": 474.0988739989698,
+     "cpuMs": 260.17900000000003
+    },
+    {
+     "ms": 475.9975119996816,
+     "cpuMs": 244.26599999999996
+    },
+    {
+     "ms": 441.4854359999299,
+     "cpuMs": 222.33400000000003
+    },
+    {
+     "ms": 443.32071799971163,
+     "cpuMs": 252.03900000000013
+    },
+    {
+     "ms": 512.3839180003852,
+     "cpuMs": 235.769
+    },
+    {
+     "ms": 449.09128399938345,
+     "cpuMs": 256.9009999999999
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "plain",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 449.74863800033927,
+   "p95Ms": 510.5102310013026,
+   "samples": [
+    {
+     "ms": 510.5102310013026,
+     "cpuMs": 252.05499999999986
+    },
+    {
+     "ms": 491.98148800060153,
+     "cpuMs": 257.76399999999995
+    },
+    {
+     "ms": 449.74863800033927,
+     "cpuMs": 251.2099999999998
+    },
+    {
+     "ms": 463.12776399962604,
+     "cpuMs": 241.97700000000032
+    },
+    {
+     "ms": 428.5694040004164,
+     "cpuMs": 239.24000000000035
+    },
+    {
+     "ms": 430.2797439992428,
+     "cpuMs": 258.6029999999995
+    },
+    {
+     "ms": 440.5502860005945,
+     "cpuMs": 246.40100000000032
+    }
+   ]
+  },
+  {
+   "scenario": "first build",
+   "mode": "standalone",
+   "methods": 1,
+   "count": 3,
+   "medianMs": 3871.0089800003916,
+   "p95Ms": 3912.1229269988835,
+   "samples": [
+    {
+     "ms": 3912.1229269988835,
+     "cpuMs": 224.27500000000043,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3610.9692069999874,
+     "cpuMs": 229.81900000000067,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3871.0089800003916,
+     "cpuMs": 212.2240000000002,
+     "freshProofs": 1,
+     "keptProofs": 0
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "standalone",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 2285.363920999691,
+   "p95Ms": 2632.9799380004406,
+   "samples": [
+    {
+     "ms": 2191.637753000483,
+     "cpuMs": 219.09299999999976,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2250.4279069993645,
+     "cpuMs": 220.4999999999995,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2305.017509000376,
+     "cpuMs": 229.30399999999952,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2285.363920999691,
+     "cpuMs": 222.91600000000034,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2459.103012001142,
+     "cpuMs": 223.99400000000003,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2632.9799380004406,
+     "cpuMs": 299.55799999999954,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2122.2386420015246,
+     "cpuMs": 221.8359999999997,
+     "freshProofs": 0,
+     "keptProofs": 1
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "standalone",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 3440.625520998612,
+   "p95Ms": 3567.2180120013654,
+   "samples": [
+    {
+     "ms": 3567.2180120013654,
+     "cpuMs": 219.13300000000092,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3534.351639000699,
+     "cpuMs": 205.54099999999954,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3440.625520998612,
+     "cpuMs": 230.4830000000002,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3365.160539999604,
+     "cpuMs": 205.5520000000002,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3486.49149800092,
+     "cpuMs": 208.96500000000094,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3324.916280997917,
+     "cpuMs": 215.81499999999986,
+     "freshProofs": 1,
+     "keptProofs": 0
+    },
+    {
+     "ms": 3414.17931499891,
+     "cpuMs": 207.56400000000008,
+     "freshProofs": 1,
+     "keptProofs": 0
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, service not started",
+   "mode": "live",
+   "methods": 1,
+   "count": 3,
+   "medianMs": 2537.8239949997514,
+   "p95Ms": 2616.09162200056,
+   "samples": [
+    {
+     "ms": 2537.8239949997514,
+     "preparedMs": 2538.9995060004294,
+     "phasesMs": {
+      "compile": 705,
+      "tools": 636,
+      "rules": 45,
+      "jobs": 381,
+      "decision": 34
+     },
+     "serviceMemoryBytes": 183738368,
+     "servicePeakBytes": 183771136
+    },
+    {
+     "ms": 2518.3355339989066,
+     "preparedMs": 2519.851715998724,
+     "phasesMs": {
+      "compile": 698,
+      "tools": 621,
+      "rules": 45,
+      "jobs": 377,
+      "decision": 32
+     },
+     "serviceMemoryBytes": 182874112,
+     "servicePeakBytes": 182878208
+    },
+    {
+     "ms": 2616.09162200056,
+     "preparedMs": 2618.820933001116,
+     "phasesMs": {
+      "compile": 725,
+      "tools": 669,
+      "rules": 46,
+      "jobs": 392,
+      "decision": 31
+     },
+     "serviceMemoryBytes": 183558144,
+     "servicePeakBytes": 183590912
+    }
+   ]
+  },
+  {
+   "scenario": "nothing changed",
+   "mode": "live",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 41.07667000219226,
+   "p95Ms": 54.387869998812675,
+   "samples": [
+    {
+     "ms": 54.387869998812675,
+     "preparedMs": 55.975617999210954,
+     "phasesMs": {
+      "compile": 29,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 8,
+      "decision": 6
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 207110144,
+     "servicePeakBytes": 207114240
+    },
+    {
+     "ms": 48.943944001570344,
+     "preparedMs": 50.549082001671195,
+     "phasesMs": {
+      "compile": 23,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 6,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 216825856,
+     "servicePeakBytes": 217124864
+    },
+    {
+     "ms": 41.07667000219226,
+     "preparedMs": 43.56706400029361,
+     "phasesMs": {
+      "compile": 20,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 5,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 226959360,
+     "servicePeakBytes": 226959360
+    },
+    {
+     "ms": 49.99314500205219,
+     "preparedMs": 51.309514002874494,
+     "phasesMs": {
+      "compile": 26,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 5,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 236240896,
+     "servicePeakBytes": 236265472
+    },
+    {
+     "ms": 40.5655090007931,
+     "preparedMs": 41.920380000025034,
+     "phasesMs": {
+      "compile": 20,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 4,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 250339328,
+     "servicePeakBytes": 250347520
+    },
+    {
+     "ms": 36.28528100065887,
+     "preparedMs": 37.729400001466274,
+     "phasesMs": {
+      "compile": 17,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 4,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 259301376,
+     "servicePeakBytes": 259317760
+    },
+    {
+     "ms": 40.420905001461506,
+     "preparedMs": 41.16017300263047,
+     "phasesMs": {
+      "compile": 17,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 5,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 268193792,
+     "servicePeakBytes": 268193792
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "live",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 808.7236369997263,
+   "p95Ms": 1700.7504430003464,
+   "samples": [
+    {
+     "ms": 1700.7504430003464,
+     "preparedMs": 2227.1664079986513,
+     "phasesMs": {
+      "compile": 29,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 1257,
+      "decision": 6
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 1,
+     "leanStarts": 3,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 304902144,
+     "servicePeakBytes": 324149248
+    },
+    {
+     "ms": 788.6331219989806,
+     "preparedMs": 1292.9201059993356,
+     "phasesMs": {
+      "compile": 19,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 347,
+      "decision": 9
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 329842688,
+     "servicePeakBytes": 329842688
+    },
+    {
+     "ms": 799.6973019987345,
+     "preparedMs": 1285.0138889998198,
+     "phasesMs": {
+      "compile": 17,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 368,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 353415168,
+     "servicePeakBytes": 353415168
+    },
+    {
+     "ms": 825.2190559990704,
+     "preparedMs": 1322.7874839995056,
+     "phasesMs": {
+      "compile": 47,
+      "tools": 2,
+      "rules": 3,
+      "jobs": 363,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 381739008,
+     "servicePeakBytes": 381739008
+    },
+    {
+     "ms": 808.7236369997263,
+     "preparedMs": 1369.3387709986418,
+     "phasesMs": {
+      "compile": 23,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 370,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 379916288,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 767.3638659995049,
+     "preparedMs": 1312.8701740019023,
+     "phasesMs": {
+      "compile": 15,
+      "tools": 2,
+      "rules": 3,
+      "jobs": 339,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 401616896,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 829.3694529980421,
+     "preparedMs": 1380.8527150005102,
+     "phasesMs": {
+      "compile": 23,
+      "tools": 3,
+      "rules": 6,
+      "jobs": 386,
+      "decision": 7
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 380080128,
+     "servicePeakBytes": 404705280
+    }
+   ]
+  },
+  {
+   "scenario": "break one method",
+   "mode": "live",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 510.9154790006578,
+   "p95Ms": 530.0316499993205,
+   "samples": [
+    {
+     "ms": 527.5945100001991,
+     "preparedMs": 527.6668780017644,
+     "phasesMs": {
+      "compile": 15,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 79,
+      "decision": 14
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 402370560,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 507.4920300003141,
+     "preparedMs": 510.1621599998325,
+     "phasesMs": {
+      "compile": 18,
+      "tools": 2,
+      "rules": 8,
+      "jobs": 71,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 376803328,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 510.90300599858165,
+     "preparedMs": 512.7983719985932,
+     "phasesMs": {
+      "compile": 18,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 77,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 386203648,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 508.40317000076175,
+     "preparedMs": 510.2766019999981,
+     "phasesMs": {
+      "compile": 15,
+      "tools": 3,
+      "rules": 4,
+      "jobs": 77,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 283029504,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 522.5167489983141,
+     "preparedMs": 523.9714330006391,
+     "phasesMs": {
+      "compile": 17,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 89,
+      "decision": 6
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 288362496,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 530.0316499993205,
+     "preparedMs": 530.5655080024153,
+     "phasesMs": {
+      "compile": 18,
+      "tools": 2,
+      "rules": 3,
+      "jobs": 95,
+      "decision": 6
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 250740736,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 510.9154790006578,
+     "preparedMs": 512.382494000718,
+     "phasesMs": {
+      "compile": 17,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 77,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 0,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 269815808,
+     "servicePeakBytes": 404705280
+    }
+   ]
+  },
+  {
+   "scenario": "undo it",
+   "mode": "live",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 433.45097600109875,
+   "p95Ms": 437.7103380020708,
+   "samples": [
+    {
+     "ms": 433.1654789969325,
+     "preparedMs": 435.5815899986774,
+     "phasesMs": {
+      "compile": 16,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 3,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 402518016,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 432.5172839984298,
+     "preparedMs": 433.77212499827147,
+     "phasesMs": {
+      "compile": 14,
+      "tools": 3,
+      "rules": 4,
+      "jobs": 3,
+      "decision": 5
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 376803328,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 434.0734760016203,
+     "preparedMs": 436.5912000015378,
+     "phasesMs": {
+      "compile": 17,
+      "tools": 2,
+      "rules": 3,
+      "jobs": 4,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 386211840,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 433.45097600109875,
+     "preparedMs": 435.02613299898803,
+     "phasesMs": {
+      "compile": 16,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 3,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 283033600,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 429.61358699947596,
+     "preparedMs": 430.5796540006995,
+     "phasesMs": {
+      "compile": 14,
+      "tools": 2,
+      "rules": 3,
+      "jobs": 3,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 288366592,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 437.7103380020708,
+     "preparedMs": 439.90787000209093,
+     "phasesMs": {
+      "compile": 18,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 4,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 250757120,
+     "servicePeakBytes": 404705280
+    },
+    {
+     "ms": 437.38688800111413,
+     "preparedMs": 439.1484070010483,
+     "phasesMs": {
+      "compile": 19,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 4,
+      "decision": 4
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 1,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 271613952,
+     "servicePeakBytes": 404705280
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, proven in the editor before",
+   "mode": "standalone",
+   "methods": 1,
+   "count": 7,
+   "medianMs": 2772.085686000064,
+   "p95Ms": 3043.864578999579,
+   "samples": [
+    {
+     "ms": 2568.8685320001096,
+     "cpuMs": 235.7469999999986,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 3043.864578999579,
+     "cpuMs": 246.20999999999827,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2772.085686000064,
+     "cpuMs": 239.1659999999982,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2819.778022998944,
+     "cpuMs": 269.92300000000125,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2571.2038380019367,
+     "cpuMs": 248.43499999999887,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2817.296967001632,
+     "cpuMs": 235.9700000000018,
+     "freshProofs": 0,
+     "keptProofs": 1
+    },
+    {
+     "ms": 2750.1340350005776,
+     "cpuMs": 237.228,
+     "freshProofs": 0,
+     "keptProofs": 1
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "plain",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 309.79670399799943,
+   "p95Ms": 350.92822100035846,
+   "samples": [
+    {
+     "ms": 301.5477459989488,
+     "cpuMs": 216.11899999999906
+    },
+    {
+     "ms": 302.22210499830544,
+     "cpuMs": 240.02900000000426
+    },
+    {
+     "ms": 309.79670399799943,
+     "cpuMs": 238.17200000000048
+    },
+    {
+     "ms": 330.243651997298,
+     "cpuMs": 268.85700000000236
+    },
+    {
+     "ms": 346.46279800124466,
+     "cpuMs": 258.7130000000002
+    },
+    {
+     "ms": 278.0478620007634,
+     "cpuMs": 221.75099999999847
+    },
+    {
+     "ms": 350.92822100035846,
+     "cpuMs": 237.24000000000078
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "plain",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 345.3037969991565,
+   "p95Ms": 379.4186779987067,
+   "samples": [
+    {
+     "ms": 365.8431100025773,
+     "cpuMs": 230.11999999999944
+    },
+    {
+     "ms": 347.96280500106514,
+     "cpuMs": 252.26400000000294
+    },
+    {
+     "ms": 300.1820300016552,
+     "cpuMs": 210.9469999999982
+    },
+    {
+     "ms": 345.3037969991565,
+     "cpuMs": 231.1709999999989
+    },
+    {
+     "ms": 379.4186779987067,
+     "cpuMs": 257.3270000000001
+    },
+    {
+     "ms": 343.37495199777186,
+     "cpuMs": 237.59399999999786
+    },
+    {
+     "ms": 332.4410119988024,
+     "cpuMs": 236.02500000000416
+    }
+   ]
+  },
+  {
+   "scenario": "first build",
+   "mode": "standalone",
+   "methods": 10,
+   "count": 3,
+   "medianMs": 7999.645656000823,
+   "p95Ms": 8359.836359998211,
+   "samples": [
+    {
+     "ms": 8359.836359998211,
+     "cpuMs": 264.04299999999824,
+     "freshProofs": 10,
+     "keptProofs": 0
+    },
+    {
+     "ms": 7999.645656000823,
+     "cpuMs": 229.15799999999908,
+     "freshProofs": 10,
+     "keptProofs": 0
+    },
+    {
+     "ms": 7812.444576000795,
+     "cpuMs": 239.18500000000085,
+     "freshProofs": 10,
+     "keptProofs": 0
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "standalone",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 2347.9013790003955,
+   "p95Ms": 2381.8067769985646,
+   "samples": [
+    {
+     "ms": 2347.9013790003955,
+     "cpuMs": 217.70299999999932,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2381.8067769985646,
+     "cpuMs": 218.98300000000236,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2238.319560000673,
+     "cpuMs": 206.08699999999746,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2301.7635570000857,
+     "cpuMs": 212.4499999999996,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2341.402599999681,
+     "cpuMs": 229.63699999999588,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2364.279953001067,
+     "cpuMs": 220.27300000000238,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2361.2642709985375,
+     "cpuMs": 210.70100000000113,
+     "freshProofs": 0,
+     "keptProofs": 10
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "standalone",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 3768.5775109995157,
+   "p95Ms": 4348.444706000388,
+   "samples": [
+    {
+     "ms": 3661.4793469998986,
+     "cpuMs": 218.3280000000023,
+     "freshProofs": 1,
+     "keptProofs": 9
+    },
+    {
+     "ms": 4348.444706000388,
+     "cpuMs": 245.36399999999858,
+     "freshProofs": 1,
+     "keptProofs": 9
+    },
+    {
+     "ms": 3878.966284001246,
+     "cpuMs": 239.15399999999744,
+     "freshProofs": 1,
+     "keptProofs": 9
+    },
+    {
+     "ms": 3702.9791259989142,
+     "cpuMs": 227.18300000000013,
+     "freshProofs": 1,
+     "keptProofs": 9
+    },
+    {
+     "ms": 4122.018059000373,
+     "cpuMs": 252.40099999999723,
+     "freshProofs": 1,
+     "keptProofs": 9
+    },
+    {
+     "ms": 3768.5775109995157,
+     "cpuMs": 224.70100000000403,
+     "freshProofs": 1,
+     "keptProofs": 9
+    },
+    {
+     "ms": 3745.422744002193,
+     "cpuMs": 227.6929999999977,
+     "freshProofs": 1,
+     "keptProofs": 9
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, service not started",
+   "mode": "live",
+   "methods": 10,
+   "count": 3,
+   "medianMs": 2784.649793000892,
+   "p95Ms": 2795.336705001071,
+   "samples": [
+    {
+     "ms": 2717.8794159982353,
+     "preparedMs": 2721.501127999276,
+     "phasesMs": {
+      "compile": 818,
+      "tools": 634,
+      "rules": 50,
+      "jobs": 412,
+      "decision": 57
+     },
+     "serviceMemoryBytes": 198574080,
+     "servicePeakBytes": 198582272
+    },
+    {
+     "ms": 2784.649793000892,
+     "preparedMs": 2784.7059230003506,
+     "phasesMs": {
+      "compile": 836,
+      "tools": 649,
+      "rules": 50,
+      "jobs": 441,
+      "decision": 63
+     },
+     "serviceMemoryBytes": 199004160,
+     "servicePeakBytes": 199032832
+    },
+    {
+     "ms": 2795.336705001071,
+     "preparedMs": 2797.1205700021237,
+     "phasesMs": {
+      "compile": 836,
+      "tools": 645,
+      "rules": 49,
+      "jobs": 429,
+      "decision": 59
+     },
+     "serviceMemoryBytes": 199172096,
+     "servicePeakBytes": 199233536
+    }
+   ]
+  },
+  {
+   "scenario": "nothing changed",
+   "mode": "live",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 132.00673499889672,
+   "p95Ms": 195.54329100064933,
+   "samples": [
+    {
+     "ms": 176.9956570006907,
+     "preparedMs": 185.47930900007486,
+     "phasesMs": {
+      "compile": 110,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 33,
+      "decision": 20
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 254611456,
+     "servicePeakBytes": 254738432
+    },
+    {
+     "ms": 170.18365200050175,
+     "preparedMs": 176.06341799907386,
+     "phasesMs": {
+      "compile": 102,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 31,
+      "decision": 22
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 278114304,
+     "servicePeakBytes": 278114304
+    },
+    {
+     "ms": 195.54329100064933,
+     "preparedMs": 199.72893700003624,
+     "phasesMs": {
+      "compile": 85,
+      "tools": 2,
+      "rules": 64,
+      "jobs": 26,
+      "decision": 15
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 294793216,
+     "servicePeakBytes": 294805504
+    },
+    {
+     "ms": 132.00673499889672,
+     "preparedMs": 135.28600599989295,
+     "phasesMs": {
+      "compile": 78,
+      "tools": 3,
+      "rules": 4,
+      "jobs": 27,
+      "decision": 15
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 297160704,
+     "servicePeakBytes": 297226240
+    },
+    {
+     "ms": 116.12630899995565,
+     "preparedMs": 122.68706700019538,
+     "phasesMs": {
+      "compile": 65,
+      "tools": 3,
+      "rules": 4,
+      "jobs": 26,
+      "decision": 15
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 299016192,
+     "servicePeakBytes": 299048960
+    },
+    {
+     "ms": 125.96693800017238,
+     "preparedMs": 129.87624800018966,
+     "phasesMs": {
+      "compile": 73,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 27,
+      "decision": 16
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 301121536,
+     "servicePeakBytes": 301162496
+    },
+    {
+     "ms": 121.77939200028777,
+     "preparedMs": 128.67250799946487,
+     "phasesMs": {
+      "compile": 67,
+      "tools": 3,
+      "rules": 4,
+      "jobs": 27,
+      "decision": 17
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 303509504,
+     "servicePeakBytes": 303538176
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "live",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 876.1369240004569,
+   "p95Ms": 1922.0914400015026,
+   "samples": [
+    {
+     "ms": 1922.0914400015026,
+     "preparedMs": 2508.492930000648,
+     "phasesMs": {
+      "compile": 68,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 1427,
+      "decision": 13
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 1,
+     "leanStarts": 3,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 332165120,
+     "servicePeakBytes": 347000832
+    },
+    {
+     "ms": 925.2023610007018,
+     "preparedMs": 1446.911115001887,
+     "phasesMs": {
+      "compile": 51,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 452,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 358289408,
+     "servicePeakBytes": 358297600
+    },
+    {
+     "ms": 867.0662389993668,
+     "preparedMs": 1404.2232510000467,
+     "phasesMs": {
+      "compile": 47,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 397,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 382676992,
+     "servicePeakBytes": 382676992
+    },
+    {
+     "ms": 881.0223409999162,
+     "preparedMs": 1410.2279219981283,
+     "phasesMs": {
+      "compile": 53,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 405,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 406323200,
+     "servicePeakBytes": 406323200
+    },
+    {
+     "ms": 876.1369240004569,
+     "preparedMs": 1423.247660998255,
+     "phasesMs": {
+      "compile": 48,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 406,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 429821952,
+     "servicePeakBytes": 429821952
+    },
+    {
+     "ms": 853.5566530004144,
+     "preparedMs": 1384.5132769998163,
+     "phasesMs": {
+      "compile": 49,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 382,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 453312512,
+     "servicePeakBytes": 453312512
+    },
+    {
+     "ms": 858.4288780000061,
+     "preparedMs": 1402.992599999532,
+     "phasesMs": {
+      "compile": 47,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 386,
+      "decision": 13
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 485855232,
+     "servicePeakBytes": 485900288
+    }
+   ]
+  },
+  {
+   "scenario": "break one method",
+   "mode": "live",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 566.3949270006269,
+   "p95Ms": 573.4335650000721,
+   "samples": [
+    {
+     "ms": 573.4335650000721,
+     "preparedMs": 573.4911549985409,
+     "phasesMs": {
+      "compile": 46,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 90,
+      "decision": 20
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 525205504,
+     "servicePeakBytes": 525205504
+    },
+    {
+     "ms": 566.3949270006269,
+     "preparedMs": 571.437788002193,
+     "phasesMs": {
+      "compile": 48,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 95,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 521736192,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 569.9166279993951,
+     "preparedMs": 574.8050929997116,
+     "phasesMs": {
+      "compile": 48,
+      "tools": 3,
+      "rules": 3,
+      "jobs": 100,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 524910592,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 552.6990479994565,
+     "preparedMs": 557.1946229990572,
+     "phasesMs": {
+      "compile": 46,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 86,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 492109824,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 557.6323549989611,
+     "preparedMs": 561.5175629984587,
+     "phasesMs": {
+      "compile": 43,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 92,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 514056192,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 568.6520859990269,
+     "preparedMs": 572.5380259994417,
+     "phasesMs": {
+      "compile": 46,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 100,
+      "decision": 13
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 475426816,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 554.7476240023971,
+     "preparedMs": 561.029371002689,
+     "phasesMs": {
+      "compile": 47,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 86,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 9,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 497336320,
+     "servicePeakBytes": 549302272
+    }
+   ]
+  },
+  {
+   "scenario": "undo it",
+   "mode": "live",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 487.89753899909556,
+   "p95Ms": 495.7246039994061,
+   "samples": [
+    {
+     "ms": 487.89753899909556,
+     "preparedMs": 491.8244390003383,
+     "phasesMs": {
+      "compile": 45,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 20,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 526426112,
+     "servicePeakBytes": 526426112
+    },
+    {
+     "ms": 481.97300700098276,
+     "preparedMs": 486.59302000142634,
+     "phasesMs": {
+      "compile": 42,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 18,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 521789440,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 495.7246039994061,
+     "preparedMs": 499.4087659996003,
+     "phasesMs": {
+      "compile": 49,
+      "tools": 2,
+      "rules": 3,
+      "jobs": 26,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 524943360,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 483.4746349994093,
+     "preparedMs": 487.36765999905765,
+     "phasesMs": {
+      "compile": 45,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 18,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 492118016,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 483.7136390004307,
+     "preparedMs": 486.6511740013957,
+     "phasesMs": {
+      "compile": 44,
+      "tools": 2,
+      "rules": 3,
+      "jobs": 19,
+      "decision": 12
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 514064384,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 488.910726999864,
+     "preparedMs": 492.59004299901426,
+     "phasesMs": {
+      "compile": 45,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 23,
+      "decision": 11
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 475430912,
+     "servicePeakBytes": 549302272
+    },
+    {
+     "ms": 489.31011900119483,
+     "preparedMs": 498.16125500015914,
+     "phasesMs": {
+      "compile": 50,
+      "tools": 3,
+      "rules": 3,
+      "jobs": 19,
+      "decision": 10
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 10,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 498466816,
+     "servicePeakBytes": 549302272
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, proven in the editor before",
+   "mode": "standalone",
+   "methods": 10,
+   "count": 7,
+   "medianMs": 2675.365527998656,
+   "p95Ms": 2749.230532998219,
+   "samples": [
+    {
+     "ms": 2736.4941569995135,
+     "cpuMs": 230.9929999999989,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2613.6875699982047,
+     "cpuMs": 219.57800000000293,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2627.273755000904,
+     "cpuMs": 228.57299999999813,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2681.8112659994513,
+     "cpuMs": 227.20199999999747,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2627.3541210014373,
+     "cpuMs": 221.1220000000029,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2749.230532998219,
+     "cpuMs": 234.39900000000424,
+     "freshProofs": 0,
+     "keptProofs": 10
+    },
+    {
+     "ms": 2675.365527998656,
+     "cpuMs": 230.4649999999997,
+     "freshProofs": 0,
+     "keptProofs": 10
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "plain",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 297.58374099992216,
+   "p95Ms": 316.88086299970746,
+   "samples": [
+    {
+     "ms": 282.5580589994788,
+     "cpuMs": 218.765000000003
+    },
+    {
+     "ms": 274.4378180000931,
+     "cpuMs": 217.55800000000036
+    },
+    {
+     "ms": 309.96036300063133,
+     "cpuMs": 227.80300000000153
+    },
+    {
+     "ms": 297.58374099992216,
+     "cpuMs": 217.1489999999974
+    },
+    {
+     "ms": 303.17173800058663,
+     "cpuMs": 227.02699999999788
+    },
+    {
+     "ms": 274.89975900016725,
+     "cpuMs": 215.3899999999993
+    },
+    {
+     "ms": 316.88086299970746,
+     "cpuMs": 240.6810000000039
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "plain",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 338.56168400123715,
+   "p95Ms": 412.1582849994302,
+   "samples": [
+    {
+     "ms": 412.1582849994302,
+     "cpuMs": 257.52300000000264
+    },
+    {
+     "ms": 338.5857289992273,
+     "cpuMs": 225.87500000000205
+    },
+    {
+     "ms": 338.56168400123715,
+     "cpuMs": 215.35600000000164
+    },
+    {
+     "ms": 318.2024059984833,
+     "cpuMs": 213.34900000000266
+    },
+    {
+     "ms": 330.4255280010402,
+     "cpuMs": 224.74399999999582
+    },
+    {
+     "ms": 338.44929100200534,
+     "cpuMs": 219.71799999999854
+    },
+    {
+     "ms": 345.2635050006211,
+     "cpuMs": 224.12499999999903
+    }
+   ]
+  },
+  {
+   "scenario": "first build",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 1,
+   "medianMs": 24898.984000001103,
+   "p95Ms": 24898.984000001103,
+   "samples": [
+    {
+     "ms": 24898.984000001103,
+     "cpuMs": 230.88800000000197,
+     "freshProofs": 40,
+     "keptProofs": 0
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 3003.3440380003303,
+   "p95Ms": 3175.697406999767,
+   "samples": [
+    {
+     "ms": 2954.881270000711,
+     "cpuMs": 219.67999999999677,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2942.874123001471,
+     "cpuMs": 225.8699999999987,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3003.3440380003303,
+     "cpuMs": 260.8820000000005,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3163.679797999561,
+     "cpuMs": 230.18699999999905,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3087.347951998934,
+     "cpuMs": 241.2110000000016,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2937.0918239988387,
+     "cpuMs": 222.58399999999943,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3175.697406999767,
+     "cpuMs": 261.67099999999976,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 4495.234600000083,
+   "p95Ms": 4670.167216999456,
+   "samples": [
+    {
+     "ms": 4495.234600000083,
+     "cpuMs": 242.26699999999647,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4670.167216999456,
+     "cpuMs": 250.3390000000003,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4521.81183699891,
+     "cpuMs": 230.0799999999992,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4370.556485000998,
+     "cpuMs": 229.86599999999413,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4295.136534001678,
+     "cpuMs": 220.11800000000292,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4541.850379997864,
+     "cpuMs": 226.8889999999999,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4437.737880000845,
+     "cpuMs": 231.8479999999994,
+     "freshProofs": 1,
+     "keptProofs": 39
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, no selvage.config",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 3070.4588760007173,
+   "p95Ms": 3183.315419001505,
+   "samples": [
+    {
+     "ms": 2931.6132419984788,
+     "cpuMs": 222.9270000000074,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2879.763149999082,
+     "cpuMs": 246.150999999994,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3070.4588760007173,
+     "cpuMs": 235.0059999999985,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3183.315419001505,
+     "cpuMs": 239.0340000000091,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3139.883710999042,
+     "cpuMs": 241.5350000000025,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3035.7462130021304,
+     "cpuMs": 243.89800000000506,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3179.8010029997677,
+     "cpuMs": 229.40299999999425,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, without the key",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 2873.887043999508,
+   "p95Ms": 3041.3627959992737,
+   "samples": [
+    {
+     "ms": 2985.8034909982234,
+     "cpuMs": 220.37500000000244,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3041.3627959992737,
+     "cpuMs": 269.68199999999774,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2917.0812609996647,
+     "cpuMs": 223.84099999999842,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2860.467429999262,
+     "cpuMs": 238.92900000000594,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2759.6456330008805,
+     "cpuMs": 220.6629999999965,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2873.887043999508,
+     "cpuMs": 212.41400000000078,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2787.8345139995217,
+     "cpuMs": 227.05200000000048,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, liveVerification true",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 2841.603077000007,
+   "p95Ms": 3134.880369000137,
+   "samples": [
+    {
+     "ms": 2791.2446090001613,
+     "cpuMs": 215.0949999999998,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2868.484998997301,
+     "cpuMs": 224.99800000000113,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2767.456419000402,
+     "cpuMs": 208.94300000000143,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2841.603077000007,
+     "cpuMs": 220.9030000000034,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3134.880369000137,
+     "cpuMs": 226.7779999999977,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2939.186761999503,
+     "cpuMs": 222.7220000000063,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2831.6372789982706,
+     "cpuMs": 233.87499999999227,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, liveVerification false",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 2831.1706510018557,
+   "p95Ms": 2989.8081129994243,
+   "samples": [
+    {
+     "ms": 2916.3749260008335,
+     "cpuMs": 216.65700000000143,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2727.1283739991486,
+     "cpuMs": 213.27099999999888,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2989.8081129994243,
+     "cpuMs": 225.94999999999567,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2789.811114002019,
+     "cpuMs": 212.80700000001042,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2831.1706510018557,
+     "cpuMs": 211.4520000000013,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2771.7205759994686,
+     "cpuMs": 208.99899999999684,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2835.7316540014,
+     "cpuMs": 218.27599999999768,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, service not started",
+   "mode": "live",
+   "methods": 40,
+   "count": 3,
+   "medianMs": 3306.984548000619,
+   "p95Ms": 3462.3410830013454,
+   "samples": [
+    {
+     "ms": 3306.984548000619,
+     "preparedMs": 3316.741452001035,
+     "phasesMs": {
+      "compile": 1150,
+      "tools": 662,
+      "rules": 51,
+      "jobs": 587,
+      "decision": 129
+     },
+     "serviceMemoryBytes": 252264448,
+     "servicePeakBytes": 252280832
+    },
+    {
+     "ms": 3279.610781000927,
+     "preparedMs": 3289.959367001429,
+     "phasesMs": {
+      "compile": 1124,
+      "tools": 638,
+      "rules": 53,
+      "jobs": 581,
+      "decision": 118
+     },
+     "serviceMemoryBytes": 251760640,
+     "servicePeakBytes": 251785216
+    },
+    {
+     "ms": 3462.3410830013454,
+     "preparedMs": 3470.792969001457,
+     "phasesMs": {
+      "compile": 1168,
+      "tools": 728,
+      "rules": 69,
+      "jobs": 603,
+      "decision": 122
+     },
+     "serviceMemoryBytes": 250691584,
+     "servicePeakBytes": 250720256
+    }
+   ]
+  },
+  {
+   "scenario": "nothing changed",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 371.02050299942493,
+   "p95Ms": 592.4760039988905,
+   "samples": [
+    {
+     "ms": 546.1506889984012,
+     "preparedMs": 562.4798799995333,
+     "phasesMs": {
+      "compile": 342,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 122,
+      "decision": 66
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 290824192,
+     "servicePeakBytes": 290873344
+    },
+    {
+     "ms": 592.4760039988905,
+     "preparedMs": 607.230772998184,
+     "phasesMs": {
+      "compile": 336,
+      "tools": 2,
+      "rules": 81,
+      "jobs": 112,
+      "decision": 55
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 308207616,
+     "servicePeakBytes": 310358016
+    },
+    {
+     "ms": 411.82167400047183,
+     "preparedMs": 425.64729399979115,
+     "phasesMs": {
+      "compile": 227,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 121,
+      "decision": 54
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 309276672,
+     "servicePeakBytes": 310358016
+    },
+    {
+     "ms": 371.02050299942493,
+     "preparedMs": 387.6423829998821,
+     "phasesMs": {
+      "compile": 203,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 103,
+      "decision": 54
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 311410688,
+     "servicePeakBytes": 311443456
+    },
+    {
+     "ms": 304.02367700077593,
+     "preparedMs": 318.7113770004362,
+     "phasesMs": {
+      "compile": 144,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 95,
+      "decision": 56
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 314560512,
+     "servicePeakBytes": 314736640
+    },
+    {
+     "ms": 355.98158699832857,
+     "preparedMs": 371.2041609995067,
+     "phasesMs": {
+      "compile": 173,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 122,
+      "decision": 51
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 321335296,
+     "servicePeakBytes": 321335296
+    },
+    {
+     "ms": 352.3690649997443,
+     "preparedMs": 367.8944600019604,
+     "phasesMs": {
+      "compile": 153,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 111,
+      "decision": 75
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 322179072,
+     "servicePeakBytes": 322195456
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 1107.9717950019985,
+   "p95Ms": 1973.8446600008756,
+   "samples": [
+    {
+     "ms": 1973.8446600008756,
+     "preparedMs": 2587.88581199944,
+     "phasesMs": {
+      "compile": 157,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 1356,
+      "decision": 47
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 3,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 371888128,
+     "servicePeakBytes": 371888128
+    },
+    {
+     "ms": 1226.4566060006618,
+     "preparedMs": 1859.9567229989916,
+     "phasesMs": {
+      "compile": 157,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 548,
+      "decision": 109
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 395669504,
+     "servicePeakBytes": 395669504
+    },
+    {
+     "ms": 1064.0785349979997,
+     "preparedMs": 1598.046949999407,
+     "phasesMs": {
+      "compile": 155,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 438,
+      "decision": 60
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 417325056,
+     "servicePeakBytes": 417325056
+    },
+    {
+     "ms": 1107.9717950019985,
+     "preparedMs": 1645.250872001052,
+     "phasesMs": {
+      "compile": 143,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 513,
+      "decision": 40
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 439181312,
+     "servicePeakBytes": 439181312
+    },
+    {
+     "ms": 999.5523899998516,
+     "preparedMs": 1572.8762739989907,
+     "phasesMs": {
+      "compile": 142,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 411,
+      "decision": 34
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 460881920,
+     "servicePeakBytes": 460881920
+    },
+    {
+     "ms": 1117.8773169983178,
+     "preparedMs": 1672.175155999139,
+     "phasesMs": {
+      "compile": 149,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 517,
+      "decision": 39
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 482611200,
+     "servicePeakBytes": 482611200
+    },
+    {
+     "ms": 1030.1552569996566,
+     "preparedMs": 1613.0283690001816,
+     "phasesMs": {
+      "compile": 139,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 445,
+      "decision": 36
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 504610816,
+     "servicePeakBytes": 504631296
+    }
+   ]
+  },
+  {
+   "scenario": "break one method",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 763.4391000010073,
+   "p95Ms": 813.9807159975171,
+   "samples": [
+    {
+     "ms": 769.4479970019311,
+     "preparedMs": 773.1541080009192,
+     "phasesMs": {
+      "compile": 149,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 150,
+      "decision": 49
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 535207936,
+     "servicePeakBytes": 535207936
+    },
+    {
+     "ms": 763.4391000010073,
+     "preparedMs": 778.5928060002625,
+     "phasesMs": {
+      "compile": 153,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 159,
+      "decision": 40
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 551899136,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 749.9694340005517,
+     "preparedMs": 765.9704100005329,
+     "phasesMs": {
+      "compile": 135,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 157,
+      "decision": 48
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552407040,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 760.5116809997708,
+     "preparedMs": 776.6922740004957,
+     "phasesMs": {
+      "compile": 150,
+      "tools": 3,
+      "rules": 4,
+      "jobs": 150,
+      "decision": 49
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552570880,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 774.0996129997075,
+     "preparedMs": 784.482711000368,
+     "phasesMs": {
+      "compile": 148,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 177,
+      "decision": 38
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552677376,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 813.9807159975171,
+     "preparedMs": 853.310841999948,
+     "phasesMs": {
+      "compile": 151,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 195,
+      "decision": 57
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552808448,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 745.1754090003669,
+     "preparedMs": 773.554007999599,
+     "phasesMs": {
+      "compile": 143,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 155,
+      "decision": 36
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552882176,
+     "servicePeakBytes": 559599616
+    }
+   ]
+  },
+  {
+   "scenario": "undo it",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 704.8105780016631,
+   "p95Ms": 720.0509399995208,
+   "samples": [
+    {
+     "ms": 720.0509399995208,
+     "preparedMs": 740.4195919986814,
+     "phasesMs": {
+      "compile": 139,
+      "tools": 2,
+      "rules": 57,
+      "jobs": 79,
+      "decision": 39
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 536465408,
+     "servicePeakBytes": 536465408
+    },
+    {
+     "ms": 715.0517400018871,
+     "preparedMs": 735.4273140020669,
+     "phasesMs": {
+      "compile": 195,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 73,
+      "decision": 36
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552075264,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 681.2317490000278,
+     "preparedMs": 693.5940860006958,
+     "phasesMs": {
+      "compile": 161,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 71,
+      "decision": 39
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552411136,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 715.012969000265,
+     "preparedMs": 738.4485709983855,
+     "phasesMs": {
+      "compile": 169,
+      "tools": 3,
+      "rules": 6,
+      "jobs": 73,
+      "decision": 59
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552587264,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 698.2413189988583,
+     "preparedMs": 719.070265000686,
+     "phasesMs": {
+      "compile": 155,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 79,
+      "decision": 54
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552681472,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 692.3242190014571,
+     "preparedMs": 717.377720002085,
+     "phasesMs": {
+      "compile": 172,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 70,
+      "decision": 38
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 552828928,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 704.8105780016631,
+     "preparedMs": 729.9472610019147,
+     "phasesMs": {
+      "compile": 174,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 81,
+      "decision": 38
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 554131456,
+     "servicePeakBytes": 559599616
+    }
+   ]
+  },
+  {
+   "scenario": "change one contract only",
+   "mode": "live",
+   "methods": 40,
+   "count": 1,
+   "medianMs": 1083.2032429985702,
+   "p95Ms": 1083.2032429985702,
+   "samples": [
+    {
+     "ms": 1083.2032429985702,
+     "preparedMs": 1627.1525829993188,
+     "phasesMs": {
+      "compile": 139,
+      "tools": 2,
+      "rules": 51,
+      "jobs": 447,
+      "decision": 39
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 381857792,
+     "servicePeakBytes": 559599616
+    }
+   ]
+  },
+  {
+   "scenario": "add a method before all others",
+   "mode": "live",
+   "methods": 40,
+   "count": 1,
+   "medianMs": 15139.14950899966,
+   "p95Ms": 15139.14950899966,
+   "samples": [
+    {
+     "ms": 15139.14950899966,
+     "preparedMs": 39068.47801399976,
+     "phasesMs": {
+      "compile": 146,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 14535,
+      "decision": 46
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 40,
+     "keptProofs": 0,
+     "storedProofs": 40,
+     "leanStarts": 80,
+     "probeStarts": 80,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 328036352,
+     "servicePeakBytes": 559599616
+    }
+   ],
+   "note": "every metadata token of the project moves"
+  },
+  {
+   "scenario": "invalid C#",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 436.20913400128484,
+   "p95Ms": 474.44746099971235,
+   "samples": [
+    {
+     "ms": 474.44746099971235
+    },
+    {
+     "ms": 433.98502299934626
+    },
+    {
+     "ms": 448.4450320005417
+    },
+    {
+     "ms": 436.20913400128484
+    },
+    {
+     "ms": 438.28527799993753
+    },
+    {
+     "ms": 424.12480000033975
+    },
+    {
+     "ms": 425.670109000057
+    }
+   ]
+  },
+  {
+   "scenario": "twenty changes without a pause",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 1085.7064610011876,
+   "p95Ms": 1175.4368319995701,
+   "samples": [
+    {
+     "ms": 1059.230053000152,
+     "preparedMs": 1767.6058160010725,
+     "phasesMs": {
+      "compile": 148,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 461,
+      "decision": 36
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 425009152,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 1085.7064610011876,
+     "preparedMs": 1698.96197200194,
+     "phasesMs": {
+      "compile": 167,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 461,
+      "decision": 37
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 425070592,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 1087.5153090003878,
+     "preparedMs": 1665.647867999971,
+     "phasesMs": {
+      "compile": 145,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 488,
+      "decision": 43
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 425099264,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 1115.675699999556,
+     "preparedMs": 1670.9462620001286,
+     "phasesMs": {
+      "compile": 167,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 500,
+      "decision": 38
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 425218048,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 1175.4368319995701,
+     "preparedMs": 1736.724590998143,
+     "phasesMs": {
+      "compile": 152,
+      "tools": 2,
+      "rules": 14,
+      "jobs": 562,
+      "decision": 40
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 403664896,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 1065.6615309994668,
+     "preparedMs": 1681.9068500008434,
+     "phasesMs": {
+      "compile": 153,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 458,
+      "decision": 39
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 403705856,
+     "servicePeakBytes": 559599616
+    },
+    {
+     "ms": 1085.1040950007737,
+     "preparedMs": 1808.5036180000752,
+     "phasesMs": {
+      "compile": 169,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 458,
+      "decision": 44
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 403828736,
+     "servicePeakBytes": 559599616
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, build while the editor verifies another",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 4437.278433999047,
+   "p95Ms": 4803.163336999714,
+   "samples": [
+    {
+     "ms": 4409.8903210014105,
+     "cpuMs": 250.4009999999912,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4517.9633170012385,
+     "cpuMs": 241.16200000000632,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4803.163336999714,
+     "cpuMs": 237.4659999999924,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4437.278433999047,
+     "cpuMs": 248.24599999999288,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4358.91178499721,
+     "cpuMs": 234.1139999999946,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4367.126922002062,
+     "cpuMs": 241.31800000001215,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4588.143578000367,
+     "cpuMs": 253.43700000001058,
+     "freshProofs": 1,
+     "keptProofs": 39
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, proven in the editor before",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 3652.558333000168,
+   "p95Ms": 3898.9497079998255,
+   "samples": [
+    {
+     "ms": 3223.409155000001,
+     "cpuMs": 228.90499999999747,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3623.4018120002,
+     "cpuMs": 249.66400000001164,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3343.907642999664,
+     "cpuMs": 248.3269999999962,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3669.7691719997674,
+     "cpuMs": 267.2189999999972,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3656.996302999556,
+     "cpuMs": 245.13800000000074,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3652.558333000168,
+     "cpuMs": 240.127999999995,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3898.9497079998255,
+     "cpuMs": 285.88999999998777,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  },
+  {
+   "scenario": "back from another branch",
+   "mode": "live",
+   "methods": 40,
+   "count": 1,
+   "medianMs": 758.3277819994837,
+   "p95Ms": 758.3277819994837,
+   "samples": [
+    {
+     "ms": 758.3277819994837,
+     "preparedMs": 797.7833110000938,
+     "phasesMs": {
+      "compile": 176,
+      "tools": 3,
+      "rules": 7,
+      "jobs": 98,
+      "decision": 70
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 375902208,
+     "servicePeakBytes": 559599616
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, liveVerification false",
+   "mode": "live",
+   "methods": 40,
+   "count": 1,
+   "medianMs": 512.5905360002071,
+   "p95Ms": 512.5905360002071,
+   "samples": [
+    {
+     "ms": 512.5905360002071
+    }
+   ],
+   "note": "no service, no Lean and no process of the project is started"
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "plain",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 328.09772200137377,
+   "p95Ms": 414.64173000119627,
+   "samples": [
+    {
+     "ms": 319.5837239995599,
+     "cpuMs": 252.0299999999924
+    },
+    {
+     "ms": 414.64173000119627,
+     "cpuMs": 263.1559999999897
+    },
+    {
+     "ms": 354.2864349987358,
+     "cpuMs": 261.6039999999984
+    },
+    {
+     "ms": 343.68156399950385,
+     "cpuMs": 276.291999999998
+    },
+    {
+     "ms": 306.0377470012754,
+     "cpuMs": 244.08599999999404
+    },
+    {
+     "ms": 328.09772200137377,
+     "cpuMs": 246.91700000000515
+    },
+    {
+     "ms": 324.72413400001824,
+     "cpuMs": 255.2220000000034
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "plain",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 434.8974619973451,
+   "p95Ms": 514.6358350012451,
+   "samples": [
+    {
+     "ms": 418.3856929987669,
+     "cpuMs": 268.94699999998295
+    },
+    {
+     "ms": 447.6291060000658,
+     "cpuMs": 280.60300000000814
+    },
+    {
+     "ms": 496.4159750007093,
+     "cpuMs": 329.30500000000507
+    },
+    {
+     "ms": 387.50385500118136,
+     "cpuMs": 251.73699999999855
+    },
+    {
+     "ms": 514.6358350012451,
+     "cpuMs": 270.3220000000073
+    },
+    {
+     "ms": 405.9170190002769,
+     "cpuMs": 260.90699999998714
+    },
+    {
+     "ms": 434.8974619973451,
+     "cpuMs": 273.176000000003
+    }
+   ]
+  },
+  {
+   "scenario": "first build",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 1,
+   "medianMs": 74549.33913500048,
+   "p95Ms": 74549.33913500048,
+   "samples": [
+    {
+     "ms": 74549.33913500048,
+     "cpuMs": 297.83200000000676,
+     "freshProofs": 100,
+     "keptProofs": 0
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 4903.258534999564,
+   "p95Ms": 5080.261677999049,
+   "samples": [
+    {
+     "ms": 5067.237098000944,
+     "cpuMs": 254.63799999998395,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 5019.974368000403,
+     "cpuMs": 297.88000000001347,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4903.258534999564,
+     "cpuMs": 296.1829999999885,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4799.831361001357,
+     "cpuMs": 281.1320000000137,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 5080.261677999049,
+     "cpuMs": 308.89300000000475,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4750.776918999851,
+     "cpuMs": 269.8469999999986,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4778.622108001262,
+     "cpuMs": 260.7110000000006,
+     "freshProofs": 0,
+     "keptProofs": 100
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 6720.841739000753,
+   "p95Ms": 7353.362025000155,
+   "samples": [
+    {
+     "ms": 6143.0008980017155,
+     "cpuMs": 268.1599999999946,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 6822.231948999688,
+     "cpuMs": 309.99299999999863,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 6720.841739000753,
+     "cpuMs": 256.19099999998696,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 7353.362025000155,
+     "cpuMs": 265.9090000000042,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 6907.220224000514,
+     "cpuMs": 293.7390000000022,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 6471.809553999454,
+     "cpuMs": 308.28299999999587,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 6113.683576999232,
+     "cpuMs": 281.74299999999874,
+     "freshProofs": 1,
+     "keptProofs": 99
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, no selvage.config",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 4817.651633000001,
+   "p95Ms": 5069.235691998154,
+   "samples": [
+    {
+     "ms": 5069.235691998154,
+     "cpuMs": 228.07299999999486,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4531.470023998991,
+     "cpuMs": 246.420999999998,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4942.685321001336,
+     "cpuMs": 248.93599999999694,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4733.03405299969,
+     "cpuMs": 298.5210000000045,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4876.195022,
+     "cpuMs": 267.0279999999998,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4499.175036000088,
+     "cpuMs": 258.15400000001176,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4817.651633000001,
+     "cpuMs": 245.72099999999253,
+     "freshProofs": 0,
+     "keptProofs": 100
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, without the key",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 4847.5226840004325,
+   "p95Ms": 5010.716791000217,
+   "samples": [
+    {
+     "ms": 4711.9510550014675,
+     "cpuMs": 277.2030000000072,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4823.342081999406,
+     "cpuMs": 271.6539999999874,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4857.991127001122,
+     "cpuMs": 254.32699999999642,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 5010.716791000217,
+     "cpuMs": 262.5139999999959,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4905.629785997793,
+     "cpuMs": 254.2619999999971,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4847.5226840004325,
+     "cpuMs": 297.81400000001315,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4615.175458000973,
+     "cpuMs": 256.74400000000117,
+     "freshProofs": 0,
+     "keptProofs": 100
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, liveVerification true",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 4568.574316998944,
+   "p95Ms": 4908.914966000244,
+   "samples": [
+    {
+     "ms": 4765.9592680018395,
+     "cpuMs": 300.3529999999977,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4568.574316998944,
+     "cpuMs": 254.21500000000563,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4908.914966000244,
+     "cpuMs": 240.23199999999179,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4412.101672999561,
+     "cpuMs": 287.09000000000276,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4143.57550300099,
+     "cpuMs": 249.44899999999848,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4498.057538999245,
+     "cpuMs": 249.99999999999645,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4648.752656999975,
+     "cpuMs": 247.31499999999684,
+     "freshProofs": 0,
+     "keptProofs": 100
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, liveVerification false",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 4777.6254350002855,
+   "p95Ms": 4981.091750001535,
+   "samples": [
+    {
+     "ms": 4392.130787001923,
+     "cpuMs": 301.8639999999948,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4530.714558001608,
+     "cpuMs": 236.65099999999484,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4785.423093998805,
+     "cpuMs": 311.10900000001254,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4581.527181999758,
+     "cpuMs": 234.71699999999274,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4777.6254350002855,
+     "cpuMs": 249.67900000000398,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4981.091750001535,
+     "cpuMs": 292.85599999999334,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4806.913620999083,
+     "cpuMs": 247.24799999999902,
+     "freshProofs": 0,
+     "keptProofs": 100
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, service not started",
+   "mode": "live",
+   "methods": 100,
+   "count": 3,
+   "medianMs": 5186.096908997744,
+   "p95Ms": 5213.017764002085,
+   "samples": [
+    {
+     "ms": 4999.418260000646,
+     "preparedMs": 5058.120059000328,
+     "phasesMs": {
+      "compile": 2121,
+      "tools": 802,
+      "rules": 49,
+      "jobs": 931,
+      "decision": 229
+     },
+     "serviceMemoryBytes": 282370048,
+     "servicePeakBytes": 282378240
+    },
+    {
+     "ms": 5213.017764002085,
+     "preparedMs": 5256.267484001815,
+     "phasesMs": {
+      "compile": 2217,
+      "tools": 824,
+      "rules": 69,
+      "jobs": 1043,
+      "decision": 236
+     },
+     "serviceMemoryBytes": 282238976,
+     "servicePeakBytes": 282247168
+    },
+    {
+     "ms": 5186.096908997744,
+     "preparedMs": 5238.174813998863,
+     "phasesMs": {
+      "compile": 2158,
+      "tools": 785,
+      "rules": 74,
+      "jobs": 1085,
+      "decision": 226
+     },
+     "serviceMemoryBytes": 281767936,
+     "servicePeakBytes": 281772032
+    }
+   ]
+  },
+  {
+   "scenario": "nothing changed",
+   "mode": "live",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 988.5750130005181,
+   "p95Ms": 1117.051033001393,
+   "samples": [
+    {
+     "ms": 1105.5641920007765,
+     "preparedMs": 1161.8658319991082,
+     "phasesMs": {
+      "compile": 383,
+      "tools": 3,
+      "rules": 7,
+      "jobs": 405,
+      "decision": 300
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 317501440,
+     "servicePeakBytes": 317526016
+    },
+    {
+     "ms": 1117.051033001393,
+     "preparedMs": 1155.9529040008783,
+     "phasesMs": {
+      "compile": 375,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 493,
+      "decision": 233
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 321843200,
+     "servicePeakBytes": 321843200
+    },
+    {
+     "ms": 988.5750130005181,
+     "preparedMs": 1039.1169860009104,
+     "phasesMs": {
+      "compile": 397,
+      "tools": 2,
+      "rules": 64,
+      "jobs": 357,
+      "decision": 163
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 323002368,
+     "servicePeakBytes": 323002368
+    },
+    {
+     "ms": 1023.6494699995965,
+     "preparedMs": 1063.7336449995637,
+     "phasesMs": {
+      "compile": 459,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 328,
+      "decision": 215
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 329633792,
+     "servicePeakBytes": 329654272
+    },
+    {
+     "ms": 885.3396729975939,
+     "preparedMs": 921.1072909999639,
+     "phasesMs": {
+      "compile": 398,
+      "tools": 3,
+      "rules": 6,
+      "jobs": 356,
+      "decision": 118
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 331767808,
+     "servicePeakBytes": 331816960
+    },
+    {
+     "ms": 813.2062299996614,
+     "preparedMs": 850.363476999104,
+     "phasesMs": {
+      "compile": 340,
+      "tools": 2,
+      "rules": 76,
+      "jobs": 249,
+      "decision": 142
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 339173376,
+     "servicePeakBytes": 339173376
+    },
+    {
+     "ms": 874.615790002048,
+     "preparedMs": 925.8953590001911,
+     "phasesMs": {
+      "compile": 400,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 256,
+      "decision": 203
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 343363584,
+     "servicePeakBytes": 343363584
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "live",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 1870.6631019990891,
+   "p95Ms": 2873.2297319993377,
+   "samples": [
+    {
+     "ms": 2873.2297319993377,
+     "preparedMs": 3612.389450998977,
+     "phasesMs": {
+      "compile": 487,
+      "tools": 5,
+      "rules": 19,
+      "jobs": 1847,
+      "decision": 113
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 3,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 385175552,
+     "servicePeakBytes": 385179648
+    },
+    {
+     "ms": 1889.7310790009797,
+     "preparedMs": 2699.7273079995066,
+     "phasesMs": {
+      "compile": 607,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 693,
+      "decision": 169
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 408256512,
+     "servicePeakBytes": 408428544
+    },
+    {
+     "ms": 1822.53095700033,
+     "preparedMs": 2564.397991999984,
+     "phasesMs": {
+      "compile": 448,
+      "tools": 3,
+      "rules": 8,
+      "jobs": 815,
+      "decision": 142
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 429916160,
+     "servicePeakBytes": 429916160
+    },
+    {
+     "ms": 1894.8639099989086,
+     "preparedMs": 2673.3625039979815,
+     "phasesMs": {
+      "compile": 486,
+      "tools": 3,
+      "rules": 8,
+      "jobs": 876,
+      "decision": 116
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 451747840,
+     "servicePeakBytes": 451747840
+    },
+    {
+     "ms": 1630.5028629992157,
+     "preparedMs": 2340.687653001398,
+     "phasesMs": {
+      "compile": 412,
+      "tools": 3,
+      "rules": 6,
+      "jobs": 648,
+      "decision": 156
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 473473024,
+     "servicePeakBytes": 473473024
+    },
+    {
+     "ms": 1870.6631019990891,
+     "preparedMs": 2555.4159689992666,
+     "phasesMs": {
+      "compile": 570,
+      "tools": 2,
+      "rules": 8,
+      "jobs": 781,
+      "decision": 104
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 496558080,
+     "servicePeakBytes": 496558080
+    },
+    {
+     "ms": 1684.215815000236,
+     "preparedMs": 2333.544169999659,
+     "phasesMs": {
+      "compile": 351,
+      "tools": 3,
+      "rules": 68,
+      "jobs": 672,
+      "decision": 185
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 522788864,
+     "servicePeakBytes": 522805248
+    }
+   ]
+  },
+  {
+   "scenario": "break one method",
+   "mode": "live",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 1321.4775670003146,
+   "p95Ms": 1455.525753999129,
+   "samples": [
+    {
+     "ms": 1455.525753999129,
+     "preparedMs": 1477.5534690003842,
+     "phasesMs": {
+      "compile": 476,
+      "tools": 3,
+      "rules": 8,
+      "jobs": 404,
+      "decision": 147
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 549371904,
+     "servicePeakBytes": 549371904
+    },
+    {
+     "ms": 1206.222486000508,
+     "preparedMs": 1247.9020060002804,
+     "phasesMs": {
+      "compile": 370,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 322,
+      "decision": 99
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 573534208,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1297.9617840014398,
+     "preparedMs": 1376.580045999959,
+     "phasesMs": {
+      "compile": 393,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 347,
+      "decision": 144
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 562708480,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1321.4775670003146,
+     "preparedMs": 1364.7778169997036,
+     "phasesMs": {
+      "compile": 451,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 320,
+      "decision": 137
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 562806784,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1388.0396199990064,
+     "preparedMs": 1426.494876999408,
+     "phasesMs": {
+      "compile": 424,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 399,
+      "decision": 151
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 564981760,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1357.5372739993036,
+     "preparedMs": 1401.4784299992025,
+     "phasesMs": {
+      "compile": 413,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 401,
+      "decision": 130
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 565006336,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1211.7610739991069,
+     "preparedMs": 1260.459414999932,
+     "phasesMs": {
+      "compile": 369,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 300,
+      "decision": 130
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 521875456,
+     "servicePeakBytes": 577331200
+    }
+   ]
+  },
+  {
+   "scenario": "undo it",
+   "mode": "live",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 1253.661630999297,
+   "p95Ms": 1375.7176019996405,
+   "samples": [
+    {
+     "ms": 1375.7176019996405,
+     "preparedMs": 1432.0585589986295,
+     "phasesMs": {
+      "compile": 529,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 249,
+      "decision": 182
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 553451520,
+     "servicePeakBytes": 554512384
+    },
+    {
+     "ms": 1166.787196001038,
+     "preparedMs": 1223.2873459998518,
+     "phasesMs": {
+      "compile": 337,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 314,
+      "decision": 103
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 573534208,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1157.3889189995825,
+     "preparedMs": 1201.4454389996827,
+     "phasesMs": {
+      "compile": 383,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 262,
+      "decision": 100
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 562741248,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1197.90102000162,
+     "preparedMs": 1239.1758520007133,
+     "phasesMs": {
+      "compile": 370,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 278,
+      "decision": 137
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 562810880,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1253.661630999297,
+     "preparedMs": 1290.3205939996988,
+     "phasesMs": {
+      "compile": 409,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 238,
+      "decision": 193
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 564953088,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1272.4344150014222,
+     "preparedMs": 1321.4460950009525,
+     "phasesMs": {
+      "compile": 412,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 302,
+      "decision": 146
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 565010432,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1318.0808869991452,
+     "preparedMs": 1363.29688099958,
+     "phasesMs": {
+      "compile": 412,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 343,
+      "decision": 149
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 393961472,
+     "servicePeakBytes": 577331200
+    }
+   ]
+  },
+  {
+   "scenario": "change one contract only",
+   "mode": "live",
+   "methods": 100,
+   "count": 1,
+   "medianMs": 1789.5440379995853,
+   "p95Ms": 1789.5440379995853,
+   "samples": [
+    {
+     "ms": 1789.5440379995853,
+     "preparedMs": 2524.321774000302,
+     "phasesMs": {
+      "compile": 566,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 695,
+      "decision": 114
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 394117120,
+     "servicePeakBytes": 577331200
+    }
+   ]
+  },
+  {
+   "scenario": "add a method before all others",
+   "mode": "live",
+   "methods": 100,
+   "count": 1,
+   "medianMs": 43487.79564799927,
+   "p95Ms": 43487.79564799927,
+   "samples": [
+    {
+     "ms": 43487.79564799927,
+     "preparedMs": 108871.847471999,
+     "phasesMs": {
+      "compile": 459,
+      "tools": 4,
+      "rules": 8,
+      "jobs": 42487,
+      "decision": 124
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 100,
+     "keptProofs": 0,
+     "storedProofs": 100,
+     "leanStarts": 200,
+     "probeStarts": 200,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 383758336,
+     "servicePeakBytes": 577331200
+    }
+   ],
+   "note": "every metadata token of the project moves"
+  },
+  {
+   "scenario": "invalid C#",
+   "mode": "live",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 474.27583000063896,
+   "p95Ms": 505.57153199985623,
+   "samples": [
+    {
+     "ms": 491.5869089998305
+    },
+    {
+     "ms": 461.188248001039
+    },
+    {
+     "ms": 474.27583000063896
+    },
+    {
+     "ms": 505.57153199985623
+    },
+    {
+     "ms": 457.65489700064063
+    },
+    {
+     "ms": 469.06404199823737
+    },
+    {
+     "ms": 474.3338339999318
+    }
+   ]
+  },
+  {
+   "scenario": "twenty changes without a pause",
+   "mode": "live",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 1746.9144979994744,
+   "p95Ms": 1861.0292600020766,
+   "samples": [
+    {
+     "ms": 1756.7091729994863,
+     "preparedMs": 2489.5345630012453,
+     "phasesMs": {
+      "compile": 423,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 756,
+      "decision": 149
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 417955840,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1746.9144979994744,
+     "preparedMs": 2456.750549999997,
+     "phasesMs": {
+      "compile": 418,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 765,
+      "decision": 139
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 417992704,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1665.4674490001053,
+     "preparedMs": 2319.7746839988977,
+     "phasesMs": {
+      "compile": 361,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 776,
+      "decision": 104
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 418029568,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1766.9966179989278,
+     "preparedMs": 2435.992618000135,
+     "phasesMs": {
+      "compile": 494,
+      "tools": 2,
+      "rules": 8,
+      "jobs": 678,
+      "decision": 169
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 445968384,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1861.0292600020766,
+     "preparedMs": 2540.5510640013963,
+     "phasesMs": {
+      "compile": 449,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 846,
+      "decision": 142
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 468516864,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1703.2651320006698,
+     "preparedMs": 2419.4549690000713,
+     "phasesMs": {
+      "compile": 380,
+      "tools": 3,
+      "rules": 67,
+      "jobs": 644,
+      "decision": 196
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 488689664,
+     "servicePeakBytes": 577331200
+    },
+    {
+     "ms": 1701.5100090000778,
+     "preparedMs": 2282.7620230000466,
+     "phasesMs": {
+      "compile": 382,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 761,
+      "decision": 138
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 99,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 488931328,
+     "servicePeakBytes": 577331200
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, build while the editor verifies another",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 5858.0717470012605,
+   "p95Ms": 6186.643254000694,
+   "samples": [
+    {
+     "ms": 6020.8414070010185,
+     "cpuMs": 236.0129999999856,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 5987.54890299961,
+     "cpuMs": 239.30400000000418,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 6186.643254000694,
+     "cpuMs": 245.17299999999054,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 5845.369055001065,
+     "cpuMs": 243.66599999998684,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 5858.0717470012605,
+     "cpuMs": 277.13399999998956,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 5486.538189001381,
+     "cpuMs": 236.92699999998723,
+     "freshProofs": 1,
+     "keptProofs": 99
+    },
+    {
+     "ms": 5507.250564001501,
+     "cpuMs": 222.9509999999948,
+     "freshProofs": 1,
+     "keptProofs": 99
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, proven in the editor before",
+   "mode": "standalone",
+   "methods": 100,
+   "count": 7,
+   "medianMs": 4727.7786570023745,
+   "p95Ms": 4953.430145001039,
+   "samples": [
+    {
+     "ms": 4281.133345998824,
+     "cpuMs": 221.09199999999163,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4727.7786570023745,
+     "cpuMs": 247.98699999998775,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4730.303332000971,
+     "cpuMs": 245.8910000000074,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4787.732723001391,
+     "cpuMs": 236.39000000001076,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4953.430145001039,
+     "cpuMs": 293.9570000000025,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4619.644936000928,
+     "cpuMs": 238.36000000001434,
+     "freshProofs": 0,
+     "keptProofs": 100
+    },
+    {
+     "ms": 4514.704788001254,
+     "cpuMs": 230.0360000000019,
+     "freshProofs": 0,
+     "keptProofs": 100
+    }
+   ]
+  },
+  {
+   "scenario": "back from another branch",
+   "mode": "live",
+   "methods": 100,
+   "count": 1,
+   "medianMs": 1237.1864169985056,
+   "p95Ms": 1237.1864169985056,
+   "samples": [
+    {
+     "ms": 1237.1864169985056,
+     "preparedMs": 1287.5330940000713,
+     "phasesMs": {
+      "compile": 380,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 340,
+      "decision": 101
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 100,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 503537664,
+     "servicePeakBytes": 577331200
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, liveVerification false",
+   "mode": "live",
+   "methods": 100,
+   "count": 1,
+   "medianMs": 502.11031500063837,
+   "p95Ms": 502.11031500063837,
+   "samples": [
+    {
+     "ms": 502.11031500063837
+    }
+   ],
+   "note": "no service, no Lean and no process of the project is started"
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "plain",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 336.58621899969876,
+   "p95Ms": 376.5045819990337,
+   "samples": [
+    {
+     "ms": 336.58621899969876,
+     "cpuMs": 235.672000000001
+    },
+    {
+     "ms": 346.4243419971317,
+     "cpuMs": 278.21499999999946
+    },
+    {
+     "ms": 324.8898109998554,
+     "cpuMs": 254.1140000000084
+    },
+    {
+     "ms": 296.1893750000745,
+     "cpuMs": 222.28700000000146
+    },
+    {
+     "ms": 338.2656500004232,
+     "cpuMs": 261.7099999999972
+    },
+    {
+     "ms": 376.5045819990337,
+     "cpuMs": 234.99200000001252
+    },
+    {
+     "ms": 335.0434050001204,
+     "cpuMs": 265.01199999999517
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "plain",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 621.9064319990575,
+   "p95Ms": 813.3356069978327,
+   "samples": [
+    {
+     "ms": 813.3356069978327,
+     "cpuMs": 252.14100000001238
+    },
+    {
+     "ms": 621.9064319990575,
+     "cpuMs": 265.5639999999906
+    },
+    {
+     "ms": 788.1557080000639,
+     "cpuMs": 250.0510000000027
+    },
+    {
+     "ms": 602.9094859994948,
+     "cpuMs": 281.5870000000125
+    },
+    {
+     "ms": 618.9793250001967,
+     "cpuMs": 235.70999999999387
+    },
+    {
+     "ms": 604.1157039999962,
+     "cpuMs": 257.85999999998666
+    },
+    {
+     "ms": 657.1333900019526,
+     "cpuMs": 247.4529999999966
+    }
+   ]
+  },
+  {
+   "scenario": "first build",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 1,
+   "medianMs": 313226.4631640017,
+   "p95Ms": 313226.4631640017,
+   "samples": [
+    {
+     "ms": 313226.4631640017,
+     "cpuMs": 494.892999999994,
+     "freshProofs": 500,
+     "keptProofs": 0
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 10676.726381000131,
+   "p95Ms": 11298.393980000168,
+   "samples": [
+    {
+     "ms": 10951.535708999261,
+     "cpuMs": 241.15800000000576,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10676.726381000131,
+     "cpuMs": 283.4350000000079,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10250.622645998374,
+     "cpuMs": 224.32700000002725,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10103.713117999956,
+     "cpuMs": 224.45499999999186,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10946.198923001066,
+     "cpuMs": 249.1530000000104,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 11298.393980000168,
+     "cpuMs": 246.14900000000972,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10617.558938000351,
+     "cpuMs": 223.7709999999744,
+     "freshProofs": 0,
+     "keptProofs": 500
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 12184.515691000968,
+   "p95Ms": 12650.935584001243,
+   "samples": [
+    {
+     "ms": 12329.791322000325,
+     "cpuMs": 240.96500000000276,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 12103.407944999635,
+     "cpuMs": 235.50399999998461,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 11611.818129001185,
+     "cpuMs": 243.66800000000666,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 11584.426465000957,
+     "cpuMs": 268.2360000000017,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 12325.833388000727,
+     "cpuMs": 238.0169999999815,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 12184.515691000968,
+     "cpuMs": 262.6540000000226,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 12650.935584001243,
+     "cpuMs": 285.34399999999494,
+     "freshProofs": 1,
+     "keptProofs": 499
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, no selvage.config",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 10814.139023998752,
+   "p95Ms": 11604.292873999104,
+   "samples": [
+    {
+     "ms": 11445.55458300002,
+     "cpuMs": 271.47099999999114,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10614.26900099963,
+     "cpuMs": 240.7369999999922,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 11095.14272800088,
+     "cpuMs": 224.96900000000863,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 11604.292873999104,
+     "cpuMs": 246.44499999999425,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10814.139023998752,
+     "cpuMs": 251.02099999999794,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10213.341854000464,
+     "cpuMs": 218.1819999999881,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10712.685205999762,
+     "cpuMs": 218.76600000000934,
+     "freshProofs": 0,
+     "keptProofs": 500
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, without the key",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 10715.86353399977,
+   "p95Ms": 12548.871851999313,
+   "samples": [
+    {
+     "ms": 10308.472249999642,
+     "cpuMs": 247.31699999998114,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10715.86353399977,
+     "cpuMs": 239.20699999998618,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10827.152615001425,
+     "cpuMs": 220.61100000000522,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10532.54436600022,
+     "cpuMs": 233.4879999999906,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10511.138551000506,
+     "cpuMs": 230.56999999999306,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 12548.871851999313,
+     "cpuMs": 224.53700000001575,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10850.174636000767,
+     "cpuMs": 227.55499999997397,
+     "freshProofs": 0,
+     "keptProofs": 500
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, liveVerification true",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 10032.480965999886,
+   "p95Ms": 10566.484050998464,
+   "samples": [
+    {
+     "ms": 10566.484050998464,
+     "cpuMs": 227.4220000000149,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10032.480965999886,
+     "cpuMs": 221.0940000000008,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10062.906231999397,
+     "cpuMs": 214.56299999998762,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 9722.094664001837,
+     "cpuMs": 207.28100000001604,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 9881.39555200003,
+     "cpuMs": 207.5569999999658,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10449.531897000968,
+     "cpuMs": 214.56700000003082,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 9859.946246998385,
+     "cpuMs": 239.2149999999873,
+     "freshProofs": 0,
+     "keptProofs": 500
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build, liveVerification false",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 9953.354228001088,
+   "p95Ms": 10435.294993998483,
+   "samples": [
+    {
+     "ms": 9650.657970000058,
+     "cpuMs": 208.68100000000211,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10212.818589000031,
+     "cpuMs": 208.57099999998496,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10435.294993998483,
+     "cpuMs": 215.0230000000235,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 9953.354228001088,
+     "cpuMs": 223.8899999999937,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 9543.975724000484,
+     "cpuMs": 210.40100000002582,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10422.225680999458,
+     "cpuMs": 225.20799999998076,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 9765.543909002095,
+     "cpuMs": 205.6600000000124,
+     "freshProofs": 0,
+     "keptProofs": 500
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, service not started",
+   "mode": "live",
+   "methods": 500,
+   "count": 3,
+   "medianMs": 9656.176881998777,
+   "p95Ms": 9813.651023998857,
+   "samples": [
+    {
+     "ms": 9623.093439999968,
+     "preparedMs": 9810.420464999974,
+     "phasesMs": {
+      "compile": 4155,
+      "tools": 656,
+      "rules": 81,
+      "jobs": 2883,
+      "decision": 1099
+     },
+     "serviceMemoryBytes": 329682944,
+     "servicePeakBytes": 329695232
+    },
+    {
+     "ms": 9656.176881998777,
+     "preparedMs": 9833.57803799957,
+     "phasesMs": {
+      "compile": 4265,
+      "tools": 634,
+      "rules": 81,
+      "jobs": 2815,
+      "decision": 1089
+     },
+     "serviceMemoryBytes": 328859648,
+     "servicePeakBytes": 328876032
+    },
+    {
+     "ms": 9813.651023998857,
+     "preparedMs": 9996.955984998494,
+     "phasesMs": {
+      "compile": 4322,
+      "tools": 692,
+      "rules": 85,
+      "jobs": 2850,
+      "decision": 1114
+     },
+     "serviceMemoryBytes": 329981952,
+     "servicePeakBytes": 329990144
+    }
+   ]
+  },
+  {
+   "scenario": "nothing changed",
+   "mode": "live",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 3721.401390001178,
+   "p95Ms": 3805.5776530001312,
+   "samples": [
+    {
+     "ms": 3676.5408920012414,
+     "preparedMs": 3812.411072000861,
+     "phasesMs": {
+      "compile": 1569,
+      "tools": 2,
+      "rules": 14,
+      "jobs": 1449,
+      "decision": 632
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 390553600,
+     "servicePeakBytes": 390561792
+    },
+    {
+     "ms": 3643.1764960009605,
+     "preparedMs": 3763.7536390013993,
+     "phasesMs": {
+      "compile": 1559,
+      "tools": 3,
+      "rules": 12,
+      "jobs": 1412,
+      "decision": 649
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 392884224,
+     "servicePeakBytes": 411189248
+    },
+    {
+     "ms": 3721.401390001178,
+     "preparedMs": 3883.917397001758,
+     "phasesMs": {
+      "compile": 1509,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1532,
+      "decision": 660
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 391045120,
+     "servicePeakBytes": 411189248
+    },
+    {
+     "ms": 3739.3307879995555,
+     "preparedMs": 3896.644825000316,
+     "phasesMs": {
+      "compile": 1630,
+      "tools": 3,
+      "rules": 11,
+      "jobs": 1354,
+      "decision": 732
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 393457664,
+     "servicePeakBytes": 411189248
+    },
+    {
+     "ms": 3704.847193000838,
+     "preparedMs": 3872.96961800009,
+     "phasesMs": {
+      "compile": 1558,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1485,
+      "decision": 644
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 391593984,
+     "servicePeakBytes": 411189248
+    },
+    {
+     "ms": 3780.781447002664,
+     "preparedMs": 3957.2959190011024,
+     "phasesMs": {
+      "compile": 1612,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1525,
+      "decision": 624
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 391720960,
+     "servicePeakBytes": 411189248
+    },
+    {
+     "ms": 3805.5776530001312,
+     "preparedMs": 3976.207975000143,
+     "phasesMs": {
+      "compile": 1522,
+      "tools": 3,
+      "rules": 14,
+      "jobs": 1605,
+      "decision": 657
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 394076160,
+     "servicePeakBytes": 411189248
+    }
+   ]
+  },
+  {
+   "scenario": "one edit",
+   "mode": "live",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 4773.909943999723,
+   "p95Ms": 5656.056804001331,
+   "samples": [
+    {
+     "ms": 5656.056804001331,
+     "preparedMs": 6313.141642998904,
+     "phasesMs": {
+      "compile": 1873,
+      "tools": 2,
+      "rules": 27,
+      "jobs": 2703,
+      "decision": 635
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 3,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 435703808,
+     "servicePeakBytes": 437231616
+    },
+    {
+     "ms": 4652.543513000011,
+     "preparedMs": 5311.925296999514,
+     "phasesMs": {
+      "compile": 1765,
+      "tools": 2,
+      "rules": 153,
+      "jobs": 1642,
+      "decision": 681
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 403046400,
+     "servicePeakBytes": 437231616
+    },
+    {
+     "ms": 4773.909943999723,
+     "preparedMs": 5451.06335000135,
+     "phasesMs": {
+      "compile": 1767,
+      "tools": 2,
+      "rules": 14,
+      "jobs": 1919,
+      "decision": 662
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 422023168,
+     "servicePeakBytes": 437231616
+    },
+    {
+     "ms": 4637.795008001849,
+     "preparedMs": 5285.0415090005845,
+     "phasesMs": {
+      "compile": 1824,
+      "tools": 3,
+      "rules": 12,
+      "jobs": 1766,
+      "decision": 624
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 434339840,
+     "servicePeakBytes": 437231616
+    },
+    {
+     "ms": 4815.809301998466,
+     "preparedMs": 5457.062300998718,
+     "phasesMs": {
+      "compile": 1956,
+      "tools": 2,
+      "rules": 25,
+      "jobs": 1774,
+      "decision": 652
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 435769344,
+     "servicePeakBytes": 442429440
+    },
+    {
+     "ms": 4677.622088000178,
+     "preparedMs": 5394.606603998691,
+     "phasesMs": {
+      "compile": 1736,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1867,
+      "decision": 649
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 439218176,
+     "servicePeakBytes": 443719680
+    },
+    {
+     "ms": 4970.4606670010835,
+     "preparedMs": 5642.0162019990385,
+     "phasesMs": {
+      "compile": 2035,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1772,
+      "decision": 741
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 442355712,
+     "servicePeakBytes": 449609728
+    }
+   ]
+  },
+  {
+   "scenario": "break one method",
+   "mode": "live",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 4493.965706000105,
+   "p95Ms": 4652.80450299941,
+   "samples": [
+    {
+     "ms": 4634.0992319993675,
+     "preparedMs": 4806.54860400036,
+     "phasesMs": {
+      "compile": 1891,
+      "tools": 2,
+      "rules": 25,
+      "jobs": 1553,
+      "decision": 746
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 446492672,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4486.36516099982,
+     "preparedMs": 4729.2842190004885,
+     "phasesMs": {
+      "compile": 1685,
+      "tools": 2,
+      "rules": 13,
+      "jobs": 1736,
+      "decision": 639
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 444260352,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4325.128621000797,
+     "preparedMs": 4477.02035100013,
+     "phasesMs": {
+      "compile": 1729,
+      "tools": 3,
+      "rules": 11,
+      "jobs": 1528,
+      "decision": 641
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 422944768,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4652.80450299941,
+     "preparedMs": 4816.171207001433,
+     "phasesMs": {
+      "compile": 2001,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1572,
+      "decision": 654
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 424243200,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4440.292927999049,
+     "preparedMs": 4624.236454999074,
+     "phasesMs": {
+      "compile": 1733,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1637,
+      "decision": 648
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 425828352,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4493.965706000105,
+     "preparedMs": 4635.757578998804,
+     "phasesMs": {
+      "compile": 1812,
+      "tools": 3,
+      "rules": 12,
+      "jobs": 1604,
+      "decision": 650
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 428064768,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4515.752534000203,
+     "preparedMs": 4698.857954001054,
+     "phasesMs": {
+      "compile": 1800,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1591,
+      "decision": 700
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 428785664,
+     "servicePeakBytes": 457027584
+    }
+   ]
+  },
+  {
+   "scenario": "undo it",
+   "mode": "live",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 4343.174517998472,
+   "p95Ms": 4722.311604999006,
+   "samples": [
+    {
+     "ms": 4307.4965020008385,
+     "preparedMs": 4460.109503000975,
+     "phasesMs": {
+      "compile": 1777,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1479,
+      "decision": 628
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 446562304,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4238.106432002038,
+     "preparedMs": 4372.43920500204,
+     "phasesMs": {
+      "compile": 1746,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1428,
+      "decision": 642
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 420630528,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4343.174517998472,
+     "preparedMs": 4471.059358000755,
+     "phasesMs": {
+      "compile": 1806,
+      "tools": 2,
+      "rules": 14,
+      "jobs": 1474,
+      "decision": 638
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 423194624,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4375.173275997862,
+     "preparedMs": 4522.781700998545,
+     "phasesMs": {
+      "compile": 1854,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1374,
+      "decision": 725
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 426119168,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4722.311604999006,
+     "preparedMs": 4952.785939997062,
+     "phasesMs": {
+      "compile": 1967,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1554,
+      "decision": 777
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 426323968,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4338.724298000336,
+     "preparedMs": 4516.633949000388,
+     "phasesMs": {
+      "compile": 1740,
+      "tools": 3,
+      "rules": 16,
+      "jobs": 1554,
+      "decision": 616
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 435019776,
+     "servicePeakBytes": 457027584
+    },
+    {
+     "ms": 4530.474844999611,
+     "preparedMs": 4727.11218899861,
+     "phasesMs": {
+      "compile": 1760,
+      "tools": 2,
+      "rules": 13,
+      "jobs": 1695,
+      "decision": 650
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 432910336,
+     "servicePeakBytes": 457027584
+    }
+   ]
+  },
+  {
+   "scenario": "change one contract only",
+   "mode": "live",
+   "methods": 500,
+   "count": 1,
+   "medianMs": 4946.685223000124,
+   "p95Ms": 4946.685223000124,
+   "samples": [
+    {
+     "ms": 4946.685223000124,
+     "preparedMs": 5668.532476000488,
+     "phasesMs": {
+      "compile": 1865,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1929,
+      "decision": 727
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 431157248,
+     "servicePeakBytes": 457027584
+    }
+   ]
+  },
+  {
+   "scenario": "add a method before all others",
+   "mode": "live",
+   "methods": 500,
+   "count": 1,
+   "medianMs": 177617.76634999923,
+   "p95Ms": 177617.76634999923,
+   "samples": [
+    {
+     "ms": 177617.76634999923,
+     "preparedMs": 458399.0605579987,
+     "phasesMs": {
+      "compile": 1918,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 174533,
+      "decision": 743
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 500,
+     "keptProofs": 0,
+     "storedProofs": 500,
+     "leanStarts": 1000,
+     "probeStarts": 1000,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 472113152,
+     "servicePeakBytes": 566169600
+    }
+   ],
+   "note": "every metadata token of the project moves"
+  },
+  {
+   "scenario": "invalid C#",
+   "mode": "live",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 587.9786859992892,
+   "p95Ms": 666.0934110004455,
+   "samples": [
+    {
+     "ms": 614.9181239996105
+    },
+    {
+     "ms": 593.5992140006274
+    },
+    {
+     "ms": 587.9786859992892
+    },
+    {
+     "ms": 666.0934110004455
+    },
+    {
+     "ms": 578.1678289994597
+    },
+    {
+     "ms": 584.35660799779
+    },
+    {
+     "ms": 577.2821219991893
+    }
+   ]
+  },
+  {
+   "scenario": "twenty changes without a pause",
+   "mode": "live",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 4722.916990999132,
+   "p95Ms": 4905.198175000027,
+   "samples": [
+    {
+     "ms": 4677.338024999946,
+     "preparedMs": 5364.737594000995,
+     "phasesMs": {
+      "compile": 1763,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1809,
+      "decision": 636
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 419393536,
+     "servicePeakBytes": 566169600
+    },
+    {
+     "ms": 4722.916990999132,
+     "preparedMs": 5348.973036998883,
+     "phasesMs": {
+      "compile": 1731,
+      "tools": 2,
+      "rules": 134,
+      "jobs": 1696,
+      "decision": 702
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 447307776,
+     "servicePeakBytes": 566169600
+    },
+    {
+     "ms": 4712.050387999043,
+     "preparedMs": 5368.799264000729,
+     "phasesMs": {
+      "compile": 1755,
+      "tools": 2,
+      "rules": 13,
+      "jobs": 1858,
+      "decision": 631
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 490119168,
+     "servicePeakBytes": 566169600
+    },
+    {
+     "ms": 4753.645194999874,
+     "preparedMs": 5392.863523999229,
+     "phasesMs": {
+      "compile": 1720,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1918,
+      "decision": 644
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 487858176,
+     "servicePeakBytes": 566169600
+    },
+    {
+     "ms": 4905.198175000027,
+     "preparedMs": 5569.108285998926,
+     "phasesMs": {
+      "compile": 1918,
+      "tools": 2,
+      "rules": 12,
+      "jobs": 1886,
+      "decision": 635
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 487469056,
+     "servicePeakBytes": 566169600
+    },
+    {
+     "ms": 4700.06192000024,
+     "preparedMs": 5432.4695229996,
+     "phasesMs": {
+      "compile": 1717,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1855,
+      "decision": 661
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 487526400,
+     "servicePeakBytes": 566169600
+    },
+    {
+     "ms": 4739.587792001665,
+     "preparedMs": 5392.4176030009985,
+     "phasesMs": {
+      "compile": 1885,
+      "tools": 2,
+      "rules": 11,
+      "jobs": 1753,
+      "decision": 637
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 499,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 459657216,
+     "servicePeakBytes": 566169600
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, build while the editor verifies another",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 11013.759700998664,
+   "p95Ms": 13702.946826998144,
+   "samples": [
+    {
+     "ms": 13702.946826998144,
+     "cpuMs": 209.20300000001646,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 11632.66233799979,
+     "cpuMs": 213.74699999999436,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 11191.40008400008,
+     "cpuMs": 223.9409999999964,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 10683.208271998912,
+     "cpuMs": 221.68399999999622,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 11013.759700998664,
+     "cpuMs": 221.59299999998794,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 10962.591367999092,
+     "cpuMs": 217.5890000000109,
+     "freshProofs": 1,
+     "keptProofs": 499
+    },
+    {
+     "ms": 10786.709968999028,
+     "cpuMs": 215.99900000001426,
+     "freshProofs": 1,
+     "keptProofs": 499
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, proven in the editor before",
+   "mode": "standalone",
+   "methods": 500,
+   "count": 7,
+   "medianMs": 10543.36217899993,
+   "p95Ms": 10641.850577998906,
+   "samples": [
+    {
+     "ms": 10423.517303999513,
+     "cpuMs": 211.73699999998874,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10608.889406999573,
+     "cpuMs": 221.8599999999924,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10543.36217899993,
+     "cpuMs": 226.8599999999985,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10641.850577998906,
+     "cpuMs": 218.23099999997453,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10474.278607999906,
+     "cpuMs": 221.52700000001246,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10477.763061998412,
+     "cpuMs": 224.72799999999182,
+     "freshProofs": 0,
+     "keptProofs": 500
+    },
+    {
+     "ms": 10580.055542999879,
+     "cpuMs": 229.98299999999716,
+     "freshProofs": 0,
+     "keptProofs": 500
+    }
+   ]
+  },
+  {
+   "scenario": "back from another branch",
+   "mode": "live",
+   "methods": 500,
+   "count": 1,
+   "medianMs": 4408.367820000276,
+   "p95Ms": 4408.367820000276,
+   "samples": [
+    {
+     "ms": 4408.367820000276,
+     "preparedMs": 4577.056290999055,
+     "phasesMs": {
+      "compile": 1751,
+      "tools": 3,
+      "rules": 26,
+      "jobs": 1537,
+      "decision": 685
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 500,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 472567808,
+     "servicePeakBytes": 566169600
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, liveVerification false",
+   "mode": "live",
+   "methods": 500,
+   "count": 1,
+   "medianMs": 508.52452700026333,
+   "p95Ms": 508.52452700026333,
+   "samples": [
+    {
+     "ms": 508.52452700026333
+    }
+   ],
+   "note": "no service, no Lean and no process of the project is started"
+  },
+  {
+   "scenario": "unchanged build (mixed)",
+   "mode": "plain",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 294.68347400054336,
+   "p95Ms": 313.7980090007186,
+   "samples": [
+    {
+     "ms": 300.23782200179994,
+     "cpuMs": 229.84399999999638
+    },
+    {
+     "ms": 281.46326300129294,
+     "cpuMs": 217.83300000001304
+    },
+    {
+     "ms": 294.68347400054336,
+     "cpuMs": 230.44299999997975
+    },
+    {
+     "ms": 285.19497599825263,
+     "cpuMs": 218.11800000000048
+    },
+    {
+     "ms": 280.2245569974184,
+     "cpuMs": 219.31400000000068
+    },
+    {
+     "ms": 313.7980090007186,
+     "cpuMs": 230.0040000000294
+    },
+    {
+     "ms": 312.56876900047064,
+     "cpuMs": 231.06799999997563
+    }
+   ]
+  },
+  {
+   "scenario": "one edit (mixed)",
+   "mode": "plain",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 345.9511139988899,
+   "p95Ms": 430.11128699965775,
+   "samples": [
+    {
+     "ms": 430.11128699965775,
+     "cpuMs": 229.3329999999827
+    },
+    {
+     "ms": 410.77015700004995,
+     "cpuMs": 238.04199999999653
+    },
+    {
+     "ms": 345.9511139988899,
+     "cpuMs": 219.86900000001697
+    },
+    {
+     "ms": 336.92582499980927,
+     "cpuMs": 220.44099999999744
+    },
+    {
+     "ms": 367.6249979995191,
+     "cpuMs": 215.03099999998554
+    },
+    {
+     "ms": 305.1211070008576,
+     "cpuMs": 199.72000000001344
+    },
+    {
+     "ms": 335.54055400006473,
+     "cpuMs": 209.41100000001356
+    }
+   ]
+  },
+  {
+   "scenario": "first build (mixed)",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 1,
+   "medianMs": 41366.06427199952,
+   "p95Ms": 41366.06427199952,
+   "samples": [
+    {
+     "ms": 41366.06427199952,
+     "cpuMs": 232.086000000006,
+     "freshProofs": 40,
+     "keptProofs": 0
+    }
+   ]
+  },
+  {
+   "scenario": "unchanged build (mixed)",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 3018.411058999598,
+   "p95Ms": 3262.17930299975,
+   "samples": [
+    {
+     "ms": 3050.9166679996997,
+     "cpuMs": 205.18500000000017,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 2963.464312998578,
+     "cpuMs": 203.39600000000502,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3013.208383001387,
+     "cpuMs": 205.9660000000001,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3003.017188999802,
+     "cpuMs": 201.71200000001122,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3018.411058999598,
+     "cpuMs": 209.98399999998085,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3090.5729639995843,
+     "cpuMs": 208.94300000000854,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3262.17930299975,
+     "cpuMs": 216.87700000000376,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  },
+  {
+   "scenario": "one edit (mixed)",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 4469.567363999784,
+   "p95Ms": 4795.0859580002725,
+   "samples": [
+    {
+     "ms": 4713.625791000202,
+     "cpuMs": 264.9020000000206,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4434.6484229993075,
+     "cpuMs": 210.9739999999931,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4597.570558000356,
+     "cpuMs": 219.84499999999585,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4795.0859580002725,
+     "cpuMs": 248.60200000001598,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4348.623894000426,
+     "cpuMs": 219.8889999999949,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4411.091409999877,
+     "cpuMs": 217.67699999998058,
+     "freshProofs": 1,
+     "keptProofs": 39
+    },
+    {
+     "ms": 4469.567363999784,
+     "cpuMs": 220.96600000002553,
+     "freshProofs": 1,
+     "keptProofs": 39
+    }
+   ]
+  },
+  {
+   "scenario": "open the project, service not started (mixed)",
+   "mode": "live",
+   "methods": 40,
+   "count": 3,
+   "medianMs": 3415.747293001041,
+   "p95Ms": 3608.898321000859,
+   "samples": [
+    {
+     "ms": 3409.1530920006335,
+     "preparedMs": 3415.8553030025214,
+     "phasesMs": {
+      "compile": 1247,
+      "tools": 612,
+      "rules": 49,
+      "jobs": 573,
+      "decision": 186
+     },
+     "serviceMemoryBytes": 280440832,
+     "servicePeakBytes": 280449024
+    },
+    {
+     "ms": 3415.747293001041,
+     "preparedMs": 3424.8585050012916,
+     "phasesMs": {
+      "compile": 1265,
+      "tools": 614,
+      "rules": 45,
+      "jobs": 567,
+      "decision": 191
+     },
+     "serviceMemoryBytes": 279900160,
+     "servicePeakBytes": 279920640
+    },
+    {
+     "ms": 3608.898321000859,
+     "preparedMs": 3634.9696639999747,
+     "phasesMs": {
+      "compile": 1294,
+      "tools": 703,
+      "rules": 49,
+      "jobs": 611,
+      "decision": 208
+     },
+     "serviceMemoryBytes": 277430272,
+     "servicePeakBytes": 277463040
+    }
+   ]
+  },
+  {
+   "scenario": "nothing changed (mixed)",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 492.3946510013193,
+   "p95Ms": 712.8664300013334,
+   "samples": [
+    {
+     "ms": 712.8664300013334,
+     "preparedMs": 794.8223429992795,
+     "phasesMs": {
+      "compile": 381,
+      "tools": 2,
+      "rules": 7,
+      "jobs": 217,
+      "decision": 100
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 312979456,
+     "servicePeakBytes": 315027456
+    },
+    {
+     "ms": 577.1018449980766,
+     "preparedMs": 608.2222729995847,
+     "phasesMs": {
+      "compile": 303,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 154,
+      "decision": 106
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 314961920,
+     "servicePeakBytes": 315035648
+    },
+    {
+     "ms": 492.3946510013193,
+     "preparedMs": 520.9713350012898,
+     "phasesMs": {
+      "compile": 243,
+      "tools": 2,
+      "rules": 6,
+      "jobs": 147,
+      "decision": 85
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 320466944,
+     "servicePeakBytes": 320565248
+    },
+    {
+     "ms": 395.7813540007919,
+     "preparedMs": 410.25343500077724,
+     "phasesMs": {
+      "compile": 191,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 123,
+      "decision": 71
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 321404928,
+     "servicePeakBytes": 322617344
+    },
+    {
+     "ms": 468.5231240000576,
+     "preparedMs": 484.23639000207186,
+     "phasesMs": {
+      "compile": 194,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 187,
+      "decision": 75
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 327802880,
+     "servicePeakBytes": 327843840
+    },
+    {
+     "ms": 416.01778800040483,
+     "preparedMs": 430.29689900018275,
+     "phasesMs": {
+      "compile": 182,
+      "tools": 3,
+      "rules": 4,
+      "jobs": 151,
+      "decision": 72
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 328626176,
+     "servicePeakBytes": 328646656
+    },
+    {
+     "ms": 528.0371279977262,
+     "preparedMs": 557.5458269994706,
+     "phasesMs": {
+      "compile": 209,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 148,
+      "decision": 161
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 0,
+     "serviceMemoryBytes": 330514432,
+     "servicePeakBytes": 330534912
+    }
+   ]
+  },
+  {
+   "scenario": "one edit (mixed)",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 1156.7079480011016,
+   "p95Ms": 2333.8696990013123,
+   "samples": [
+    {
+     "ms": 2333.8696990013123,
+     "preparedMs": 2947.4644800014794,
+     "phasesMs": {
+      "compile": 204,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 1646,
+      "decision": 71
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 3,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 380403712,
+     "servicePeakBytes": 380403712
+    },
+    {
+     "ms": 1203.9697660002857,
+     "preparedMs": 1745.9459930006415,
+     "phasesMs": {
+      "compile": 216,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 506,
+      "decision": 69
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 403132416,
+     "servicePeakBytes": 403132416
+    },
+    {
+     "ms": 1163.9527880009264,
+     "preparedMs": 1705.201132999733,
+     "phasesMs": {
+      "compile": 190,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 507,
+      "decision": 55
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 424763392,
+     "servicePeakBytes": 424763392
+    },
+    {
+     "ms": 1156.7079480011016,
+     "preparedMs": 1792.3868770003319,
+     "phasesMs": {
+      "compile": 186,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 435,
+      "decision": 124
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 446648320,
+     "servicePeakBytes": 446648320
+    },
+    {
+     "ms": 1103.6683189980686,
+     "preparedMs": 1641.8596709985286,
+     "phasesMs": {
+      "compile": 190,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 450,
+      "decision": 53
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 468320256,
+     "servicePeakBytes": 468320256
+    },
+    {
+     "ms": 1139.8152610007674,
+     "preparedMs": 1673.8090720009059,
+     "phasesMs": {
+      "compile": 245,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 427,
+      "decision": 57
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 490115072,
+     "servicePeakBytes": 490115072
+    },
+    {
+     "ms": 1153.9301280006766,
+     "preparedMs": 1690.7155210003257,
+     "phasesMs": {
+      "compile": 191,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 503,
+      "decision": 50
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 1,
+     "leanStarts": 2,
+     "probeStarts": 2,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 512094208,
+     "servicePeakBytes": 512110592
+    }
+   ]
+  },
+  {
+   "scenario": "break one method (mixed)",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 851.1411669999361,
+   "p95Ms": 888.1790590006858,
+   "samples": [
+    {
+     "ms": 831.7373259998858,
+     "preparedMs": 837.5668480005115,
+     "phasesMs": {
+      "compile": 182,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 170,
+      "decision": 59
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 535928832,
+     "servicePeakBytes": 535928832
+    },
+    {
+     "ms": 877.0178770013154,
+     "preparedMs": 891.8715940006077,
+     "phasesMs": {
+      "compile": 196,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 218,
+      "decision": 51
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 557993984,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 824.9098680019379,
+     "preparedMs": 838.8237410001457,
+     "phasesMs": {
+      "compile": 182,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 155,
+      "decision": 77
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558370816,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 888.1790590006858,
+     "preparedMs": 902.2810870017856,
+     "phasesMs": {
+      "compile": 210,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 217,
+      "decision": 50
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558415872,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 851.1411669999361,
+     "preparedMs": 868.64593699947,
+     "phasesMs": {
+      "compile": 189,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 174,
+      "decision": 76
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558538752,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 861.1968189999461,
+     "preparedMs": 873.5232519991696,
+     "phasesMs": {
+      "compile": 244,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 158,
+      "decision": 48
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558641152,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 840.9714129976928,
+     "preparedMs": 856.5312999989837,
+     "phasesMs": {
+      "compile": 192,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 171,
+      "decision": 66
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 1,
+     "keptProofs": 39,
+     "storedProofs": 0,
+     "leanStarts": 1,
+     "probeStarts": 1,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558768128,
+     "servicePeakBytes": 562978816
+    }
+   ]
+  },
+  {
+   "scenario": "undo it (mixed)",
+   "mode": "live",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 759.6271579992026,
+   "p95Ms": 800.8738659992814,
+   "samples": [
+    {
+     "ms": 800.8738659992814,
+     "preparedMs": 816.4681329987943,
+     "phasesMs": {
+      "compile": 248,
+      "tools": 3,
+      "rules": 5,
+      "jobs": 91,
+      "decision": 49
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 539758592,
+     "servicePeakBytes": 539762688
+    },
+    {
+     "ms": 778.0127779990435,
+     "preparedMs": 792.6407919991761,
+     "phasesMs": {
+      "compile": 183,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 130,
+      "decision": 54
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558170112,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 722.91964700073,
+     "preparedMs": 733.5344210006297,
+     "phasesMs": {
+      "compile": 180,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 83,
+      "decision": 50
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558370816,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 778.2361800000072,
+     "preparedMs": 792.8315260000527,
+     "phasesMs": {
+      "compile": 189,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 127,
+      "decision": 52
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558436352,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 726.703227000311,
+     "preparedMs": 741.8820760007948,
+     "phasesMs": {
+      "compile": 188,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 81,
+      "decision": 48
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558551040,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 759.6271579992026,
+     "preparedMs": 772.0649719983339,
+     "phasesMs": {
+      "compile": 178,
+      "tools": 2,
+      "rules": 4,
+      "jobs": 124,
+      "decision": 48
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 558649344,
+     "servicePeakBytes": 562978816
+    },
+    {
+     "ms": 728.1224199980497,
+     "preparedMs": 739.1888279989362,
+     "phasesMs": {
+      "compile": 182,
+      "tools": 2,
+      "rules": 5,
+      "jobs": 81,
+      "decision": 53
+     },
+     "started": 1,
+     "judged": 1,
+     "cancelled": 0,
+     "superseded": 0,
+     "freshProofs": 0,
+     "keptProofs": 40,
+     "storedProofs": 0,
+     "leanStarts": 0,
+     "probeStarts": 0,
+     "parsedFiles": 1,
+     "serviceMemoryBytes": 560107520,
+     "servicePeakBytes": 562978816
+    }
+   ]
+  },
+  {
+   "scenario": "one edit, proven in the editor before (mixed)",
+   "mode": "standalone",
+   "methods": 40,
+   "count": 7,
+   "medianMs": 3468.5299800001085,
+   "p95Ms": 3826.7861489988863,
+   "samples": [
+    {
+     "ms": 3301.315594000742,
+     "cpuMs": 213.79800000002191,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3118.0354090016335,
+     "cpuMs": 204.35200000001075,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3327.560325000435,
+     "cpuMs": 209.7169999999835,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3502.716592999175,
+     "cpuMs": 226.84900000001562,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3826.7861489988863,
+     "cpuMs": 261.131000000006,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3468.5299800001085,
+     "cpuMs": 224.45099999998774,
+     "freshProofs": 0,
+     "keptProofs": 40
+    },
+    {
+     "ms": 3527.189806001261,
+     "cpuMs": 232.14799999998803,
+     "freshProofs": 0,
+     "keptProofs": 40
+    }
+   ]
+  }
+ ]
+}

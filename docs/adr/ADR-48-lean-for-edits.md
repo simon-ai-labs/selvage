@@ -6,7 +6,14 @@ A proof of an ordinary method costs more time for starting Lean and importing th
 
 ## Measured
 
-@@LEAN@@
+40 proofs of independent methods, one after the other, on the machine of [live-performance.md](../live-performance.md) ([raw samples](../benchmarks/2026-12-30/lean.json)):
+
+| Way | Median | 95th percentile | Once |
+|---|---:|---:|---|
+| `lake env lean` | 746 ms | 855 ms | |
+| Lean without Lake | 632 ms | 795 ms | Lake once, for the search path |
+| Lean with the state of the imports | 487 ms | 556 ms | 2.4 s and 21.6 MB for the state |
+| a process that keeps the imports | 343 ms | 426 ms | 15.3 s until the first answer |
 
 `eng/benchmark/lean.py` repeats this. It gives every file to every way, each time right after a file with a wrong proof and a leftover declaration, and ends without a result if an answer differs from the one of the ordinary call in a single byte. All were the same.
 
