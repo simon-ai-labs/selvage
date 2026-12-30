@@ -1,0 +1,395 @@
+using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
+using Selvage.Cli.Answers;
+using Selvage.Cli.Commands;
+
+namespace Selvage.Tests;
+
+/// <summary>The answers about a project, its rules and its last result (issue 411).</summary>
+[TestClass]
+[DoNotParallelize]
+public sealed class AnswerTests
+{
+    private const string Run = "00000000000000000000000000000001";
+    private const string Code = "public static class T { public static int M(int a) { return a; } }";
+
+    private string root = "";
+
+    [TestInitialize]
+    public void Create() => root = Directory.CreateTempSubdirectory("selvage-answer-").FullName;
+
+    [TestCleanup]
+    public void Delete() => Directory.Delete(root, recursive: true);
+
+    private string Project => Path.Combine(root, "Shop.csproj");
+
+    private string Source => Path.Combine(root, "Code.cs");
+
+    private string Profile => Path.Combine(root, "obj", "selvage", "net11-release");
+
+    /// <summary>What a build leaves behind: the DLL with its PDB, the compiler inputs, the result and, if everything is proven, the receipt.</summary>
+    private ResultDocument Verified(ResultStatus status = ResultStatus.Proven, bool receipt = true, params ResultStatus[] others)
+    {
+        File.WriteAllText(Project, "<Project />");
+        File.WriteAllText(Source, Code);
+        var bin = Path.Combine(root, "obj", "Release");
+        Directory.CreateDirectory(bin);
+        Directory.CreateDirectory(Profile);
+        var dll = Path.Combine(bin, "Shop.dll");
+        using (var stream = File.OpenRead(Source))
+        {
+            var text = Microsoft.CodeAnalysis.Text.SourceText.From(stream, System.Text.Encoding.UTF8, Microsoft.CodeAnalysis.Text.SourceHashAlgorithm.Sha256);
+            var compilation = CSharpCompilation.Create("Shop", [CSharpSyntaxTree.ParseText(text, path: Source)], TestAssemblies.Runtime, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            using var image = File.Create(dll);
+            using var pdb = File.Create(Path.ChangeExtension(dll, ".pdb"));
+            var emitted = compilation.Emit(image, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: Path.ChangeExtension(dll, ".pdb")));
+            Assert.IsTrue(emitted.Success, string.Join('\n', emitted.Diagnostics));
+        }
+
+        var generated = Path.Combine(root, "obj", "generated");
+        File.WriteAllLines(Path.Combine(root, "obj", "selvage", "Shop.compilation.txt"),
+        [
+            $"project={Project}", "configuration=Release", "assemblyName=Shop", $"targetPath={dll}", "sdk=11.0.100", "compilerPath=csc.dll", $"output={dll}", $"generatedDirectory={generated}", "form=build", $"beside={bin}",
+            $"argument=/generatedfilesout:{generated}", "argument=/debug:portable", "argument=/optimize+", $"argument=/out:{dll}", "argument=/target:library", "argument=Code.cs", "argument=/warnaserror+:CS8784,CS8785",
+        ]);
+        var hash = Hashing.Sha256File(dll);
+        var results = others.Prepend(status).Select((s, i) => new RuleResult
+        {
+            Rule = "R" + i, Profile = "net11-release", Status = s, Level = EvidenceLevel.Cil, RequiredLevel = EvidenceLevel.Cil, Code = s == ResultStatus.Proven ? "SEL0000" : "SEL3001",
+            Reason = $"Open in {Source}(1,2).", Title = "M" + i, Run = Run, Subject = Subject(hash),
+        }).ToList();
+        var document = new ResultDocument { Schema = ResultDocument.SchemaId, Run = Run, CatalogVersion = "1", Profile = "net11-release", ExitCode = 0, Released = results.TrueForAll(r => r.Status == ResultStatus.Proven), Results = results };
+        File.WriteAllText(Path.Combine(Profile, "result.json"), EvidenceJson.Write(document));
+        if (receipt)
+        {
+            File.WriteAllLines(Path.Combine(Profile, "verified.txt"), [$"{Run} net11-release Shop {hash}"]);
+        }
+
+        return document;
+    }
+
+    private static SubjectIdentity Subject(string hash)
+        => new() { AssemblyName = "Shop", AssemblySha256 = hash, Mvid = "m", Signature = "System.Int32 T::M(System.Int32)", MethodToken = "0x06000001", TargetFramework = "net11.0", Configuration = "Release", References = [] };
+
+    private ResultAnswer Ask()
+    {
+        var (last, problem) = LastResult.Find(root);
+        Assert.IsNull(problem);
+        return ResultAnswer.Of(last!, root);
+    }
+
+    [TestMethod]
+    [DataRow(ResultStatus.Proven, 0)]
+    [DataRow(ResultStatus.Refuted, 2)]
+    [DataRow(ResultStatus.Unknown, 3)]
+    [DataRow(ResultStatus.Unsupported, 3)]
+    [DataRow(ResultStatus.Error, 4)]
+    public void TheVerdictIsThatOfTheRules(ResultStatus status, int exit)
+    {
+        // The exit code in the document is 0, as after a build that selvage.config lets pass.
+        Verified(status);
+        var answer = Ask();
+        Assert.IsNull(answer.OutdatedReason, answer.OutdatedReason);
+        Assert.AreEqual((status, exit, false), (answer.Status, answer.ExitCode, answer.Outdated));
+        Assert.AreEqual("notDecided", answer.Release);
+    }
+
+    [TestMethod]
+    [DataRow(ResultStatus.Unknown, ResultStatus.Refuted, ResultStatus.Refuted)]
+    [DataRow(ResultStatus.Refuted, ResultStatus.Error, ResultStatus.Error)]
+    [DataRow(ResultStatus.Proven, ResultStatus.Unknown, ResultStatus.Unknown)]
+    [DataRow(ResultStatus.Unsupported, ResultStatus.Unknown, ResultStatus.Unknown)]
+    public void TheWorstRuleDecides(ResultStatus one, ResultStatus other, ResultStatus expected)
+    {
+        Verified(one, receipt: true, other);
+        Assert.AreEqual(expected, Ask().Status);
+    }
+
+    [TestMethod]
+    public void WithoutTheReceiptNothingIsProven()
+    {
+        Verified(receipt: false);
+        Assert.AreEqual(ResultStatus.Error, Ask().Status);
+        var document = Verified();
+        File.WriteAllLines(Path.Combine(Profile, "verified.txt"), [$"{Run} !open! net11-release Shop {document.Results[0].Subject!.AssemblySha256}"]);
+        Assert.AreEqual(ResultStatus.Error, Ask().Status);
+        Assert.AreEqual(ResultStatus.Error, LastResult.Verdict(document with { Problems = ["SEL4010: x"] }, [$"{Run} net11-release Shop {document.Results[0].Subject!.AssemblySha256}"]));
+        Assert.AreEqual(ResultStatus.Error, LastResult.Verdict(document with { Results = [] }, []));
+    }
+
+    /// <summary>Each case is one thing that no longer fits, or that cannot be found out. None of them has a verdict.</summary>
+    [TestMethod]
+    [DataRow("source", "Code.cs was changed")]
+    [DataRow("source with its old time", "Code.cs was changed")]
+    [DataRow("new source", "New.cs is younger")]
+    [DataRow("project", "Shop.csproj is younger")]
+    [DataRow("approved", "selvage.required.json is younger")]
+    [DataRow("source gone", "Code.cs")]
+    [DataRow("dll", "another one")]
+    [DataRow("dll gone", "gone")]
+    [DataRow("pdb gone", "no PDB")]
+    [DataRow("inputs gone", "not known which files")]
+    public void AChangeMakesTheResultOutdated(string change, string reason)
+    {
+        Verified();
+        Assert.IsNull(Ask().OutdatedReason, Ask().OutdatedReason);
+        var before = File.GetLastWriteTimeUtc(Source);
+        var after = DateTime.UtcNow.AddHours(1);
+        void Touch(string file, string text)
+        {
+            File.WriteAllText(file, text);
+            File.SetLastWriteTimeUtc(file, after);
+        }
+
+        var dll = Path.Combine(root, "obj", "Release", "Shop.dll");
+        switch (change)
+        {
+            case "source": Touch(Source, Code + " "); break;
+            case "source with its old time": File.WriteAllText(Source, Code + " "); File.SetLastWriteTimeUtc(Source, before); break;
+            case "new source": Touch(Path.Combine(root, "New.cs"), ""); break;
+            case "project": Touch(Project, "<Project> </Project>"); break;
+            case "approved": Touch(Path.Combine(root, "selvage.required.json"), "{}"); break;
+            case "source gone": File.Delete(Source); break;
+            case "dll": File.AppendAllText(dll, "x"); break;
+            case "dll gone": File.Delete(dll); break;
+            case "pdb gone": File.Delete(Path.ChangeExtension(dll, ".pdb")); break;
+            default: File.Delete(Path.Combine(root, "obj", "selvage", "Shop.compilation.txt")); break;
+        }
+
+        var answer = Ask();
+        Assert.IsTrue(answer.Outdated);
+        StringAssert.Contains(answer.OutdatedReason, reason);
+        Assert.IsNull(answer.Status);
+        Assert.AreEqual(ExitCodes.Open, answer.ExitCode);
+        Assert.AreEqual(NextKind.RunBuild, answer.Next!.Kind);
+        Assert.IsFalse(EvidenceJson.Write(answer).Contains(root, StringComparison.Ordinal), "No answer names the directory of the user.");
+    }
+
+    [TestMethod]
+    public void OutputBesideTheProjectChangesNothing()
+    {
+        Verified();
+        foreach (var directory in new[] { "obj", "bin", Path.Combine("sub", "obj") })
+        {
+            Directory.CreateDirectory(Path.Combine(root, directory));
+            var file = Path.Combine(root, directory, "Made.cs");
+            File.WriteAllText(file, "");
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(1));
+        }
+
+        Assert.IsFalse(Ask().Outdated);
+    }
+
+    [TestMethod]
+    public void TheNewestResultCounts()
+    {
+        Verified();
+        var older = Directory.CreateDirectory(Path.Combine(root, "obj", "selvage-Debug", "net11-release")).FullName;
+        File.WriteAllText(Path.Combine(older, "result.json"), "no JSON");
+        File.SetLastWriteTimeUtc(Path.Combine(older, "result.json"), DateTime.UtcNow.AddHours(-1));
+        Assert.AreEqual(ResultStatus.Proven, Ask().Status);
+        File.SetLastWriteTimeUtc(Path.Combine(older, "result.json"), DateTime.UtcNow.AddHours(1));
+        StringAssert.Contains(LastResult.Find(root).Problem, "cannot be read");
+        Assert.IsNotNull(LastResult.Find(root, Path.Combine(root, "obj", "selvage")).Result, "A named directory is the only one.");
+    }
+
+    [TestMethod]
+    public void AnotherSchemaIsNotRead()
+    {
+        var document = Verified();
+        File.WriteAllText(Path.Combine(Profile, "result.json"), EvidenceJson.Write(document with { Schema = "selvage.result/1" }));
+        StringAssert.Contains(LastResult.Find(root).Problem, "selvage.result/1");
+    }
+
+    [TestMethod]
+    public void AnExplanationBelongsToItsRun()
+    {
+        Verified(ResultStatus.Refuted);
+        var explained = new ExplainedRun
+        {
+            Run = Run,
+            Rules = [new RuleExplanation { Rule = "R0", Title = "M", Place = new(Source, 1, 5), Input = [new("total", "0"), new("paid", "1")], Actual = "returns -1", Violated = new("(long r) => r >= 0", Source, 1, 3, false) }],
+        };
+        var file = Path.Combine(Profile, "explained.json");
+        File.WriteAllText(file, EvidenceJson.Write(explained));
+        var rule = Ask().Rules.Single();
+        Assert.AreEqual(new ForecastPlace("Code.cs", 1, 5), rule.Place);
+        Assert.AreEqual(("Code.cs", "returns -1", "total"), (rule.Violated!.File, rule.Actual, rule.Input![0].Name));
+
+        File.WriteAllText(file, EvidenceJson.Write(explained with { Run = "another" }));
+        Assert.IsNull(Ask().Rules.Single().Input);
+    }
+
+    [TestMethod]
+    public void RulesAreFilteredAndPaged()
+    {
+        Verified(ResultStatus.Proven, receipt: true, ResultStatus.Unknown, ResultStatus.Refuted);
+        var last = LastResult.Find(root).Result!;
+        CollectionAssert.AreEqual(new[] { "R2", "R1", "R0" }, ResultAnswer.Of(last, root).Rules.Select(r => r.Rule).ToArray());
+        Assert.AreEqual("R1", ResultAnswer.Of(last, root, status: ResultStatus.Unknown).Rules.Single().Rule);
+        Assert.AreEqual("R2", ResultAnswer.Of(last, root, rule: "M2").Rules.Single().Rule);
+        var first = ResultAnswer.Of(last, root, limit: 2);
+        Assert.AreEqual((3, 2), (first.Matching, first.Rules.Count));
+        Assert.AreEqual("R0", ResultAnswer.Of(last, root, limit: 2, cursor: first.Cursor).Rules.Single().Rule);
+        Assert.IsNull(first.Rules[0].Reason!.Contains(root, StringComparison.Ordinal) ? "" : null);
+    }
+
+    [TestMethod]
+    public void TheCommandSaysWhatIsMissing()
+    {
+        var none = ProcessState.Run("result", "--project", Project, "--format", "json");
+        StringAssert.Contains(none.Out, Codes.CatalogInvalid);
+        File.WriteAllText(Project, "<Project />");
+        var missing = ProcessState.Run("result", "--project", Project);
+        Assert.AreEqual(ExitCodes.TechnicalError, missing.Exit);
+        StringAssert.Contains(missing.Error, Codes.MissingResult);
+        Directory.CreateDirectory(Profile);
+        File.WriteAllText(Path.Combine(Profile, "result.json"), "{}");
+        StringAssert.Contains(ProcessState.Run("result", "--project", Project).Error, Codes.ReportInvalid);
+        StringAssert.Contains(ProcessState.Run("result", "--project", Project, "--status", "Good").Error, "--status expects one of Proven, Refuted, Unknown, Unsupported, Error: 'Good'.");
+        Verified(ResultStatus.Unknown);
+        var text = ProcessState.Run("result", "--project", Project, "--limit", "1");
+        Assert.AreEqual(ExitCodes.Open, text.Exit);
+        StringAssert.Contains(text.Out, "Open in Code.cs(1,2).");
+    }
+
+    /// <summary>Every step has its place in the order, and only one is named.</summary>
+    [TestMethod]
+    [DataRow(null, "net8.0", null, null, false, NextKind.ChangeProject, false, 4)]
+    [DataRow("11.0.100", "net8.0", null, null, false, NextKind.AskUser, false, 3)]
+    [DataRow("11.0.100", "net8.0;net11.0", null, null, false, NextKind.AddPackage, true, 2)]
+    [DataRow("11.0.100", "net11.0", "Selvage.Build", "1.0.0", false, NextKind.ChangeProject, true, 2)]
+    [DataRow("11.0.100", "net11.0", "Selvage.Build", "1.4.0", false, NextKind.InstallLean, true, 1)]
+    [DataRow("11.0.100", "net11.0", "Selvage.Sdk", null, true, NextKind.WriteRule, true, 0)]
+    public void TheStatusNamesOneNextStep(string? sdk, string frameworks, string? package, string? version, bool lean, NextKind next, bool usable, int problems)
+    {
+        var answer = StatusAnswer.Of(new ProjectFacts { Sdk = sdk, Frameworks = frameworks.Split(';'), Package = package, PackageVersion = version, LeanInstalled = lean }, "1.4.0");
+        Assert.AreEqual((next, usable, problems), (answer.Next!.Kind, answer.Usable, answer.Problems.Count));
+    }
+
+    [TestMethod]
+    public void TheStatusFollowsTheLastResult()
+    {
+        var facts = new ProjectFacts { Sdk = "11.0.100", Frameworks = ["net11.0"], Package = "Selvage.Sdk", LeanInstalled = true };
+        StatusAnswer Ask(int? approved = null) => StatusAnswer.Of(facts with { Last = LastResult.Find(root).Result, ApprovedRules = approved }, "1.4.0");
+        Verified();
+        Assert.AreEqual(NextKind.PersonApproves, Ask().Next!.Kind);
+        Assert.AreEqual(NextKind.WriteRule, Ask(approved: 1).Next!.Kind);
+        Verified(ResultStatus.Refuted);
+        Assert.AreEqual(NextKind.CorrectCode, Ask().Next!.Kind);
+        File.Delete(Source);
+        Assert.AreEqual((NextKind.RunBuild, null), (Ask().Next!.Kind, Ask().LastResult!.Status));
+        Assert.AreEqual(1, StatusAnswer.Of(facts with { Unreadable = ["x"] }, "1.4.0").Problems.Count);
+        Assert.AreEqual("refused", StatusAnswer.Of(facts with { SdkProblem = "refused" }, "1.4.0").Problems.Single());
+    }
+
+    [TestMethod]
+    [DataRow("""{"Properties":{"TargetFramework":"net11.0","TargetFrameworks":"","SelvageHints":"false"},"Items":{"PackageReference":[{"Identity":"selvage.build","Version":"1.2.0"}],"PackageVersion":[]}}""", "net11.0", "Selvage.Build", "1.2.0")]
+    [DataRow("""{"Properties":{"TargetFrameworks":"net8.0; net11.0"},"Items":{"PackageReference":[{"Identity":"Selvage.Build"}],"PackageVersion":[{"Identity":"Selvage.Build","Version":"1.3.0"}]}}""", "net8.0,net11.0", "Selvage.Build", "1.3.0")]
+    [DataRow("""{"Properties":{"TargetFramework":"net11.0","UsingSelvageSdk":"true"},"Items":{"PackageReference":[],"PackageVersion":[]}}""", "net11.0", "Selvage.Sdk", null)]
+    [DataRow("""{"Properties":{},"Items":{"PackageReference":[{"Identity":"Other","Version":"1"}],"PackageVersion":[{"Identity":"Selvage.Build","Version":"1.3.0"}]}}""", "", null, null)]
+    public void TheProjectIsReadFromMsBuild(string output, string frameworks, string? package, string? version)
+    {
+        var (facts, problem) = StatusCommand.Read(output);
+        Assert.IsNull(problem);
+        Assert.AreEqual((frameworks, package, version), (string.Join(',', facts!.Frameworks), facts.Package, facts.PackageVersion));
+        Assert.AreEqual(output.Contains("SelvageHints", StringComparison.Ordinal), facts.Settings.ContainsKey("SelvageHints"));
+    }
+
+    [TestMethod]
+    [DataRow("no JSON")]
+    [DataRow("{}")]
+    [DataRow("""{"Properties":[],"Items":{}}""")]
+    public void AnUnexpectedAnswerOfMsBuildIsAProblem(string output) => Assert.IsNotNull(StatusCommand.Read(output).Problem);
+
+    [TestMethod]
+    public void EveryTopicComesFromADocument()
+    {
+        foreach (var (topic, section) in Guide.Topics)
+        {
+            var text = Guide.Read(section);
+            Assert.IsNotNull(text, topic);
+            Assert.IsGreaterThan(80, text.Length, topic);
+            var document = File.ReadAllText(Path.Combine(Repo.Root, section.Document == "skill" ? "pack/skills/selvage/SKILL.md" : "docs/quickstart.md")).ReplaceLineEndings("\n");
+            StringAssert.Contains(document, text, topic);
+            Assert.AreEqual(1, text.Split('\n').Count(l => l == section.Heading), topic);
+        }
+
+        Assert.IsNull(Guide.Read(new Guide.Section("skill", "## Not there", "")));
+    }
+
+    [TestMethod]
+    public void TheGuideAnswersWithOneTopicOrTheList()
+    {
+        foreach (var topic in Guide.Topics.Keys)
+        {
+            StringAssert.Contains(ProcessState.Run("guide").Out, topic);
+        }
+
+        Assert.AreEqual(Guide.Read(Guide.Topics["signing"]) + "\n", ProcessState.Run("guide", "signing").Out);
+        StringAssert.Contains(ProcessState.Run("guide", "signing", "--format", "json").Out, "\"topic\": \"signing\"");
+        var unknown = ProcessState.Run("guide", "cooking");
+        Assert.AreEqual(ExitCodes.TechnicalError, unknown.Exit);
+        StringAssert.Contains(unknown.Error, "guide has no topic 'cooking'. The topics are adopt-existing-code");
+    }
+
+    /// <summary>docs/answers.md names every field an answer can have, in the section of its tool or in the one about every answer.</summary>
+    [TestMethod]
+    [DataRow(typeof(StatusAnswer), "selvage_status")]
+    [DataRow(typeof(GuideAnswer), "selvage_guide")]
+    [DataRow(typeof(CandidatesAnswer), "selvage_candidates")]
+    [DataRow(typeof(MethodAnswer), "selvage_method")]
+    [DataRow(typeof(CheckAnswer), "selvage_check")]
+    [DataRow(typeof(ResultAnswer), "selvage_result")]
+    [DataRow(typeof(ProblemAnswer), null)]
+    [DataRow(typeof(RuleAnswer), "selvage_result")]
+    [DataRow(typeof(CheckFinding), "selvage_check")]
+    [DataRow(typeof(LastSummary), "selvage_status")]
+    public void EveryFieldIsDocumented(Type answer, string? tool)
+    {
+        var sections = File.ReadAllText(Path.Combine(Repo.Root, "docs", "answers.md")).Split("\n## ");
+        var text = string.Join('\n', sections.Where(s => s.StartsWith("Every answer", StringComparison.Ordinal) || (tool is not null && s.StartsWith($"`{tool}`", StringComparison.Ordinal))));
+        foreach (var property in answer.GetProperties())
+        {
+            StringAssert.Contains(text, $"`{JsonNamingPolicy.CamelCase.ConvertName(property.Name)}`", answer.Name);
+        }
+    }
+
+    [TestMethod]
+    public void TheCheckNamesCodeAndPlace()
+    {
+        var contracts = new BoundContracts(new Dictionary<string, Selvage.Frontend.Ir.IrRule>(), new Dictionary<string, string>(), [$"{Source}(3,7): error SEL1001: not allowed", "SEL4019: no project", "something else"], "");
+        var answer = CheckAnswer.Of(contracts, root);
+        CollectionAssert.AreEqual(new CheckFinding[] { new("SEL1001", new("Code.cs", 3, 7), "not allowed"), new("SEL4019", null, "no project"), new(null, null, "something else") }, answer.Findings.ToArray());
+        Assert.AreEqual((ExitCodes.TechnicalError, NextKind.CorrectContract), (answer.ExitCode, answer.Next!.Kind));
+        Assert.AreEqual(NextKind.WriteRule, CheckAnswer.Of(contracts with { Errors = [] }, root).Next!.Kind);
+
+        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static int M(int a) { Spec.Ensures((int r) => r == a); return a; } }"));
+        var good = CheckAnswer.Of(bound, root);
+        Assert.AreEqual((ExitCodes.Fulfilled, NextKind.RunBuild, 1), (good.ExitCode, good.Next!.Kind, good.Rules.Count));
+        Assert.IsFalse(EvidenceJson.Write(good).Contains("\"status\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>The message of the build and the answer come from the same explanation.</summary>
+    [TestMethod]
+    public void AnExplanationSpeaksAboutParametersByName()
+    {
+        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static long M(long total, long paid) { Spec.Ensures((long r) => r >= 0L); return total - paid; } }"));
+        var source = bound.CodeRules.Single();
+        var refuted = new RuleResult { Rule = source.Id, Status = ResultStatus.Refuted, Code = "SEL2001", Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1" } };
+        var explained = RuleExplanation.Of(refuted, source, isAboutObjects: false);
+        CollectionAssert.AreEqual(new NamedInput[] { new("total", "0"), new("paid", "1") }, explained.Input!.ToArray());
+        StringAssert.Matches(explained.Message("the DLL"), new System.Text.RegularExpressions.Regex(@"^Input \(total = 0, paid = 1\): the DLL returns -1\. Violated: \(long r\) => r >= 0L in .*Code\.cs\(1,\d+\)\.$"));
+
+        Assert.IsNull(RuleExplanation.Of(refuted with { Status = ResultStatus.Unknown }, source, false).Message("the DLL"));
+        Assert.IsNull(RuleExplanation.Of(refuted, null, false).Message("the DLL"));
+        var about = RuleExplanation.Of(refuted with
+        {
+            Counterexample = new Counterexample { Args = ["a._n = 1", "text \" = \""], Actual = "throw System.X", Expected = "2", Leaves = new SourcePlace("L.cs", 4, 5, ""), Violated = new SourcePlace("V.cs", 2, 3, "c"), ClauseOverflows = true },
+        }, source, isAboutObjects: true);
+        Assert.AreEqual("Input (a._n = 1, text \" = \"): the DLL throws System.X, expected 2. The clause c in V.cs(2,3) overflows for this input and therefore does not hold.", about.Message("the DLL"));
+        Assert.AreEqual((new ForecastPlace("L.cs", 4, 5), "a._n", null), (about.Place, about.Input![0].Name, about.Input[1].Name));
+    }
+}

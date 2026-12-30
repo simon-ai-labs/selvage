@@ -1,0 +1,716 @@
+[
+  {
+    "name": "selvage_status",
+    "description": "Whether Selvage can be used in a project, what is set up, and one next step. Builds nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The .csproj, relative to the root of the server. May be left out if there is only one."
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "selvage.answer/1"
+        },
+        "tool": {
+          "const": "selvage_status"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "none",
+            "method",
+            "project"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "release": {
+          "const": "notDecided"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "next": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "addPackage",
+                "askUser",
+                "changeProject",
+                "correctCode",
+                "correctContract",
+                "installLean",
+                "personApproves",
+                "runBuild",
+                "splitMethod",
+                "writeRule"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        "askUser": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "tool",
+        "scope",
+        "exitCode",
+        "release",
+        "summary",
+        "askUser"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "selvage_guide",
+    "description": "One topic of the instructions for Selvage. Without a topic the list of topics.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "The topic.",
+          "enum": [
+            "adopt-existing-code",
+            "building",
+            "first-run",
+            "getting-started",
+            "never-weaken-a-rule",
+            "proof-reuse",
+            "release",
+            "reporting",
+            "settings",
+            "signing",
+            "what-can-be-proven",
+            "when-to-use",
+            "writing-rules"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "selvage.answer/1"
+        },
+        "tool": {
+          "const": "selvage_guide"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "none",
+            "method",
+            "project"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "release": {
+          "const": "notDecided"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "next": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "addPackage",
+                "askUser",
+                "changeProject",
+                "correctCode",
+                "correctContract",
+                "installLean",
+                "personApproves",
+                "runBuild",
+                "splitMethod",
+                "writeRule"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        "askUser": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "tool",
+        "scope",
+        "exitCode",
+        "release",
+        "summary",
+        "askUser"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "selvage_candidates",
+    "description": "Which methods of a project can carry a rule, and what prevents it for the others. A forecast: readable does not mean provable. Builds the project, which runs its MSBuild code.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The .csproj, relative to the root of the server. May be left out if there is only one."
+        },
+        "path": {
+          "type": "string",
+          "description": "Only methods in this file or directory."
+        },
+        "type": {
+          "type": "string",
+          "description": "Only methods of this type, with its namespace."
+        },
+        "verdict": {
+          "type": "string",
+          "description": "Only methods with this verdict.",
+          "enum": [
+            "readable",
+            "smallChange",
+            "hasRule",
+            "outside",
+            "notUseful"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Entries in one answer, 1 to 500. Without it 20."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The cursor of the answer before, with the same filters."
+        },
+        "framework": {
+          "type": "string",
+          "description": "Target framework, for a project with several."
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "selvage.answer/1"
+        },
+        "tool": {
+          "const": "selvage_candidates"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "none",
+            "method",
+            "project"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "release": {
+          "const": "notDecided"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "next": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "addPackage",
+                "askUser",
+                "changeProject",
+                "correctCode",
+                "correctContract",
+                "installLean",
+                "personApproves",
+                "runBuild",
+                "splitMethod",
+                "writeRule"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        "askUser": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "tool",
+        "scope",
+        "exitCode",
+        "release",
+        "summary",
+        "askUser"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "selvage_method",
+    "description": "What somebody has to know who writes the first rule of a method: a frame with holes, the names a clause may use, and questions for the requirement or the user. Builds the project, which runs its MSBuild code.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The .csproj, relative to the root of the server. May be left out if there is only one."
+        },
+        "method": {
+          "type": "string",
+          "description": "The method, as Type.Method or with its namespace."
+        },
+        "framework": {
+          "type": "string",
+          "description": "Target framework, for a project with several."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "selvage.answer/1"
+        },
+        "tool": {
+          "const": "selvage_method"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "none",
+            "method",
+            "project"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "release": {
+          "const": "notDecided"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "next": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "addPackage",
+                "askUser",
+                "changeProject",
+                "correctCode",
+                "correctContract",
+                "installLean",
+                "personApproves",
+                "runBuild",
+                "splitMethod",
+                "writeRule"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        "askUser": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "tool",
+        "scope",
+        "exitCode",
+        "release",
+        "summary",
+        "askUser"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "selvage_check",
+    "description": "Whether the rules of a project are written correctly, with file, line and column. Says nothing about whether they hold. Builds the project, which runs its MSBuild code.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The .csproj, relative to the root of the server. May be left out if there is only one."
+        },
+        "framework": {
+          "type": "string",
+          "description": "Target framework, for a project with several."
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "selvage.answer/1"
+        },
+        "tool": {
+          "const": "selvage_check"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "none",
+            "method",
+            "project"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "release": {
+          "const": "notDecided"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "next": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "addPackage",
+                "askUser",
+                "changeProject",
+                "correctCode",
+                "correctContract",
+                "installLean",
+                "personApproves",
+                "runBuild",
+                "splitMethod",
+                "writeRule"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        "askUser": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "tool",
+        "scope",
+        "exitCode",
+        "release",
+        "summary",
+        "askUser"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "selvage_result",
+    "description": "What the last dotnet build said about the rules, with inputs that refute them, and whether it is still about the current files. Builds and proves nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The .csproj, relative to the root of the server. May be left out if there is only one."
+        },
+        "rule": {
+          "type": "string",
+          "description": "Only this rule or method."
+        },
+        "status": {
+          "type": "string",
+          "description": "Only rules with this status.",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Entries in one answer, 1 to 500. Without it 20."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The cursor of the answer before, with the same filters."
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "selvage.answer/1"
+        },
+        "tool": {
+          "const": "selvage_result"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "none",
+            "method",
+            "project"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "release": {
+          "const": "notDecided"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "next": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "addPackage",
+                "askUser",
+                "changeProject",
+                "correctCode",
+                "correctContract",
+                "installLean",
+                "personApproves",
+                "runBuild",
+                "splitMethod",
+                "writeRule"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        "askUser": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "tool",
+        "scope",
+        "exitCode",
+        "release",
+        "summary",
+        "askUser"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  }
+]

@@ -67,6 +67,11 @@ dotnet tool install selvage
 dotnet new install selvage
 ```
 
+Fragen zu einem Projekt beantwortet dasselbe Tool, ohne etwas zu beweisen: `selvage status` (nutzbar, naechster Schritt), `candidates` (welche Methoden eine Regel tragen koennen),
+`method` (was eine Regel an dieser Methode braucht), `bind` (Regeln richtig geschrieben), `result` (letztes Ergebnis und ob es noch zu den Dateien passt) und `guide` (Anleitung). Mit `--format json` kommt die
+Antwort als JSON ([docs/answers.md](docs/answers.md)). `selvage mcp` bietet dieselben sechs einem KI-Assistenten als lokalen MCP-Server an, `selvage mcp --configure` traegt ihn in `.mcp.json` ein. Freigeben kann
+der Server nichts ([ADR-46](docs/adr/ADR-46-server-for-assistants.md)).
+
 `dotnet add package selvage` geht nicht: NuGet lehnt ein Tool als Paketverweis ab (`NU1212`). Ein Projekt verweist auf
 `Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
 
@@ -173,7 +178,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Enums](samples/Enums) (sechs Methoden), [samples/Programs](samples/Programs) (57 Methoden mit lokalen Variablen, `switch`, Objekten, zusammengesetzten Strings, `Spec.Old`, Aufrufen, `new` und Lambdas),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Enums](samples/Enums) (sechs Methoden), [samples/Programs](samples/Programs) (64 Methoden mit lokalen Variablen, Schleifen mit Invariante, vorzeichenlosen und schmalen Ganzzahlen, `switch`, Objekten, zusammengesetzten Strings, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),
@@ -253,7 +258,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `src/Selvage.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
 | `src/Selvage.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
 | `src/Selvage.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
-| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / mcp / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
 | `pack/Selvage.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Selvage.Sdk" />`); die Beispiele nutzen es |
 | `src/Selvage.Cli` als Paket | `Selvage`: .NET-Tool und Projektvorlage |
@@ -263,7 +268,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
 | `tests/` | Komponenten- und End-to-End-Tests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
-Einstieg: [docs/quickstart.md](docs/quickstart.md).
+Einstieg: [docs/quickstart.md](docs/quickstart.md). Was mit welcher Version kam und warum: [Change Log (PDF, englisch)](docs/datasheet/Selvage-Changelog-EN.pdf).
 
 ## Lizenz
 

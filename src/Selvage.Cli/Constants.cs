@@ -13,6 +13,7 @@ public static class Constants
         public const string AnyRule = "any-rule";
         public const string Approve = "approve";
         public const string Bind = "bind";
+        public const string Candidates = "candidates";
         public const string Catalog = "catalog";
         public const string Check = "check";
         public const string Doctor = "doctor";
@@ -21,6 +22,11 @@ public static class Constants
         public const string Inspect = "inspect";
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
+        public const string Guide = "guide";
+        public const string Mcp = "mcp";
+        public const string Method = "method";
+        public const string Result = "result";
+        public const string Status = "status";
         public const string Setup = "setup";
         public const string Verify = "verify";
         public const string Help = "help";
@@ -36,17 +42,21 @@ public static class Constants
         public const string Check = "check";
         public const string Compilation = "compilation";
         public const string Configuration = "configuration";
+        public const string Configure = "configure";
         public const string Contracts = "contracts";
+        public const string Cursor = "cursor";
         public const string Delivered = "delivered";
         public const string Format = "format";
         public const string Framework = "framework";
         public const string Lake = "lake";
         public const string Library = "library";
+        public const string Limit = "limit";
         public const string Lock = "lock";
         public const string Method = "method";
         public const string Name = "name";
         public const string NoProbe = "no-probe";
         public const string Out = "out";
+        public const string Path = "path";
         public const string Profile = "profile";
         public const string Project = "project";
         public const string Proofs = "proofs";
@@ -55,10 +65,14 @@ public static class Constants
         public const string Reuse = "reuse";
         public const string Sdk = "sdk";
         public const string SecondKernel = "second-kernel";
+        public const string Status = "status";
         public const string NoHints = "no-hints";
+        public const string Root = "root";
         public const string Rule = "rule";
         public const string Run = "run";
         public const string Timeout = "timeout";
+        public const string Type = "type";
+        public const string Verdict = "verdict";
     }
 
     /// <summary>Values of <c>--format</c>.</summary>
@@ -66,6 +80,7 @@ public static class Constants
     {
         public const string Text = "text";
         public const string MsBuild = "msbuild";
+        public const string Json = "json";
     }
 
     public static class EnvironmentVariables

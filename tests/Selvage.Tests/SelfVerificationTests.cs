@@ -46,6 +46,10 @@ public sealed class SelfVerificationTests
         ["SourcePath.Or/2"] = MakesAnArray,
         ["ObjectTranslator.Not/1"] = MakesAnArray,
         ["ObjectTranslator.Either/3"] = MakesAnArray,
+        ["MethodBriefing.Summary/1"] = "chooses a sentence, so a rule would repeat the body",
+        ["MethodBriefing.Next/1"] = "chooses a sentence, so a rule would repeat the body",
+        ["ResultAnswer.NextFor/1"] = "chooses a sentence, so a rule would repeat the body",
+        ["StatusAnswer.NextOf/2"] = "chooses a sentence, so a rule would repeat the body",
         ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
         ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
         ["IrValue.Of/1"] = OfAStruct,
@@ -102,7 +106,6 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
-        ["VerifyPipeline.Violated/3"] = JoinsStrings,
         ["LeanRunner.Asking/2"] = JoinsStrings,
         ["ProofWorkspace.OwnLibrary/2"] = JoinsStrings,
         ["ProofWorkspace.Lakefile/3"] = JoinsStrings,
@@ -191,7 +194,7 @@ public sealed class SelfVerificationTests
 
         Assert.IsGreaterThan(40, rules, "The search found the rules.");
         Assert.IsEmpty(missing, "Accepted, but without [Verify]: " + string.Join(", ", missing));
-        CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed.");
+        CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed: " + string.Join(", ", WithoutRule.Keys.Except(excused)));
     }
 
     /// <summary>

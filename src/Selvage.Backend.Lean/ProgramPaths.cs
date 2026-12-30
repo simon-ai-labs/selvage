@@ -5,7 +5,11 @@ namespace Selvage.Backend.Lean;
 /// model, <see cref="Uncovered"/> one why the automation finds no proof although the model describes it.
 /// Without either, <see cref="Fuel"/> bounds the instructions of a path through all methods.
 /// </summary>
-public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fuel);
+public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fuel)
+{
+    /// <summary>The token of the method that the reason is about.</summary>
+    public int Method { get; init; }
+}
 
 /// <summary>
 /// Follows every path through every method of a program. The check of the stack is that of
@@ -156,9 +160,9 @@ public static class ProgramPaths
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
 
-    private sealed class Stop(string? invalid, string? uncovered) : Exception
+    private sealed class Stop(ProgramMethod method, string? invalid, string? uncovered) : Exception
     {
-        public ProgramAnalysis Analysis { get; } = new(invalid, uncovered, 0);
+        public ProgramAnalysis Analysis { get; } = new(invalid, uncovered, 0) { Method = method.Token };
     }
 
     /// <param name="loops">Whether the method itself may jump back.</param>
@@ -213,7 +217,7 @@ public static class ProgramPaths
 
             var paths = new Dictionary<int, long>();
             return Count(image, flows, image.Entry, paths, [], loops, counts) > MaxPaths
-                ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0)
+                ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0) { Method = image.Entry }
                 : new ProgramAnalysis(null, null, image.Methods.Sum(m => m.Code.Instructions.Count));
         }
         catch (Stop stop)
@@ -272,13 +276,13 @@ public static class ProgramPaths
             .. method.Code.Regions.Where(r => r.Filter is not null).Select(r => (r.Body, Caught(r))), (0, [])]);
         if (method.Code.MaxStack < 2 && method.Code.Regions.Any(r => r.Filter is { } filter && filter != r.Body))
         {
-            throw new Stop($"The method {method.Name} has an invalid path: the test of the type at the start of a filter needs two places on the stack.", null);
+            throw new Stop(method, $"The method {method.Name} has an invalid path: the test of the type at the start of a filter needs two places on the stack.", null);
         }
 
         var empty = method.Code.Regions.Select(r => r.Start).ToHashSet();
         while (work.TryPop(out var at))
         {
-            Stop Invalid(string what) => new(detail == Detail.Types ? $"The method {method.Name} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}); that is outside the profile."
+            Stop Invalid(string what) => new(method, detail == Detail.Types ? $"The method {method.Name} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}); that is outside the profile."
                 : detail > Detail.Shapes ? $"The method {method.Name} uses a Nullable or a struct as one of another type (IL offset {Text(at.Offset)}); that is outside the profile."
                 : $"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
             if (shapes.TryGetValue(at.Offset, out var known))
@@ -643,7 +647,7 @@ public static class ProgramPaths
             };
             if (i.Op is ProgramOp.Ldloc or ProgramOp.Core && structs.Contains(variable) && !at.Set.Contains(variable))
             {
-                throw new Stop($"The method {flow.Method.Name} reads a struct in {(i.Op == ProgramOp.Ldloc ? "a local variable that it has not set on every path" : "a parameter that a constructor may have left half written")} (IL offset {Text(at.Offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} reads a struct in {(i.Op == ProgramOp.Ldloc ? "a local variable that it has not set on every path" : "a parameter that a constructor may have left half written")} (IL offset {Text(at.Offset)}).", null);
             }
 
             HashSet<long> after = [.. at.Set];
@@ -697,7 +701,7 @@ public static class ProgramPaths
                 : null;
             if (external is not null || i.Op == ProgramOp.Ldstr)
             {
-                throw new Stop($"The method {flow.Method.Name} uses {(external is null ? "a string" : external.Name + ", which is not part of the assembly")} (IL offset {Text(offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} uses {(external is null ? "a string" : external.Name + ", which is not part of the assembly")} (IL offset {Text(offset)}).", null);
             }
         }
     }
@@ -710,7 +714,7 @@ public static class ProgramPaths
             var i = flow.Code[offset];
             if (i.Op == ProgramOp.Callvirt && image.Methods.FirstOrDefault(m => m.Token == i.Operand) is { IsVirtual: true } called && !image.Overrides.Any(o => o.Method == called.Token))
             {
-                throw new Stop($"The method {flow.Method.Name} calls {called.Name}, which a derived class can override (IL offset {Text(offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls {called.Name}, which a derived class can override (IL offset {Text(offset)}).", null);
             }
         }
     }
@@ -729,7 +733,7 @@ public static class ProgramPaths
             if (op is ProgramOp.Callvirt or ProgramOp.Call && image.Externals.FirstOrDefault(e => e.Token == token) is { } call && Given(call) is { } given
                 && image.Methods.FirstOrDefault(m => made.Contains(m.Token) && Mistakes(image, given, call.Returns, m)) is { } other && !told.Value)
             {
-                throw new Stop($"The method {flow.Method.Name} calls a delegate, and the program makes one of {other.Name}, which takes another Nullable or struct (IL offset {Text(offset)}); the model does not tell the two apart.", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls a delegate, and the program makes one of {other.Name}, which takes another Nullable or struct (IL offset {Text(offset)}); the model does not tell the two apart.", null);
             }
         }
     }
@@ -795,7 +799,7 @@ public static class ProgramPaths
             var called = Called(image, i).Select(c =>
                 !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, counts, counts)
                     : c.Open ? 1
-                    : throw new Stop(null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum();
+                    : throw new Stop(flow.Method, null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum();
             if (i.Op is ProgramOp.Call or ProgramOp.Callvirt && Joined(image, (int)i.Operand))
             {
                 // One path goes on after a joined call. The others end inside it, or in the exception it ends in, which each of them can take to a handler.
@@ -902,7 +906,7 @@ public static class ProgramPaths
             {
                 if (!finished && !loops)
                 {
-                    throw new Stop(null, $"{flow.Method.Name} contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them");
+                    throw new Stop(flow.Method, null, $"{flow.Method.Name} contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them");
                 }
 
                 continue;

@@ -56,7 +56,7 @@ public sealed partial class DocumentationLinkTests
         return anchors;
     }
 
-    /// <summary>What a reader opens: the pages at the root and below these directories, and the source of the data sheet.</summary>
+    /// <summary>What a reader opens: the pages at the root and below these directories, and the sources of the data sheet and the change log.</summary>
     private static List<string> Pages()
     {
         var root = DiagnosticInventoryTests.Root;
@@ -66,6 +66,7 @@ public sealed partial class DocumentationLinkTests
             .. Directory.EnumerateFiles(root, "*.md"),
             .. directories.SelectMany(d => Directory.EnumerateFiles(Path.GetFullPath(d, root), "*.md", SearchOption.AllDirectories)),
             Path.Combine(root, "docs", "datasheet", "Selvage-EN.tex"),
+            Path.Combine(root, "docs", "datasheet", "Selvage-Changelog-EN.tex"),
         ];
     }
 
