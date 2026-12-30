@@ -55,6 +55,12 @@ kernel, and the sample Starter. Not run on a Mac: the unit and end-to-end tests,
 With the changed lock, on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 (2026-12-30): the acceptance runs of Invoice and Filing, nine samples proven and all 124 broken variants refuted in Release and Debug, and
 `eng/release/try.ps1` in PowerShell 7.7.1. Left to the CI: the end-to-end tests except the one about the content of the packages, the coverage, Windows and the Mac.
 
+**Proofs of rules with many paths take less time ([issues 360](https://github.com/simon-ai-labs/selvage/issues/360), [170](https://github.com/simon-ai-labs/selvage/issues/170), [362](https://github.com/simon-ai-labs/selvage/issues/362), [171](https://github.com/simon-ai-labs/selvage/issues/171), 2026-12-30).**
+A path that the conditions before it rule out by the bounds of a number is no longer followed, the kernel finds an instruction with less work, and a sum of many choices is compared by its bounds. A clause with 16 independent `cond ? k : 0`, for which Lean ran out of memory, is
+proven now. After a proof the model also runs inputs with objects, so that Lean is asked about fewer branches for `SEL5001` ([166](https://github.com/simon-ai-labs/selvage/issues/166), [169](https://github.com/simon-ai-labs/selvage/issues/169)); the hints of all samples but `Refuted` are the same as before.
+**The proof library changes:** the executor and its soundness proof, and the tactics. The model, the statements of the rules, the axioms and the lock do not. Its digest is a new one, so every kept proof is made again once. The self-tests of the library are no longer part of what a project
+compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbers are in [ADR-15](adr/ADR-15-build-time.md).
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
