@@ -8,6 +8,9 @@ public sealed record JobEvidence
 {
     public const string SchemaId = "selvage.evidence/7";
 
+    /// <summary><see cref="ProvenIn"/> of a proof that Lean accepted in an earlier run of this user, whose report lies beside this evidence (ADR-47).</summary>
+    public const string LocalStore = "local proof store";
+
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";
@@ -72,14 +75,14 @@ public sealed record JobEvidence
     public int? ApplicationProofFiles { get; init; }
 
     /// <summary>
-    /// True when Lean checked the proof in this run, false for a matching line in the project file.
+    /// True when Lean checked the proof in this run, false for a matching line in the project file and for one of the local proof store.
     /// </summary>
     public bool? FreshProof { get; init; }
 
-    /// <summary>The file that supplied the digest of a kept proof.</summary>
+    /// <summary>The file that supplied the digest of a kept proof, or <see cref="JobEvidence.LocalStore"/>.</summary>
     public string? ProvenIn { get; init; }
 
-    /// <summary>Legacy origin field. A portable line names no DLL and this field must be absent.</summary>
+    /// <summary>For a proof of the local store the DLL of the run that proved it. A portable line names none, and this field must be absent then.</summary>
     public string? ProvenFor { get; init; }
 
     /// <summary>Identifier of the run.</summary>
@@ -294,10 +297,10 @@ public sealed record RuleResult
     public bool? GoalMatched { get; init; }
     public bool? FreshProof { get; init; }
 
-    /// <summary>The file that supplied the digest of a kept proof.</summary>
+    /// <summary>The file that supplied the digest of a kept proof, or <see cref="JobEvidence.LocalStore"/>.</summary>
     public string? ProvenIn { get; init; }
 
-    /// <summary>Legacy origin field. A portable line names no DLL and this field must be absent.</summary>
+    /// <summary>For a proof of the local store the DLL of the run that proved it. A portable line names none, and this field must be absent then.</summary>
     public string? ProvenFor { get; init; }
 
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>

@@ -1,8 +1,17 @@
 namespace Selvage.Cli.Pipeline;
 
-/// <summary>Only the build and delivery commands consult the nearest file. Each setting defaults to error.</summary>
+/// <summary>
+/// The nearest <c>selvage.config</c>. Only the build and delivery commands consult the severities, and each of them defaults to error. Only the editor asks for
+/// <see cref="Live"/>: no build, delivery or command changes with it (ADR-46).
+/// </summary>
 public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, bool Publish)
 {
+    /// <summary>The setting that switches the verification of unsaved edits off.</summary>
+    public const string LiveSetting = "liveVerification";
+
+    /// <summary>Whether edits are verified in the background. True unless the file says <c>false</c>.</summary>
+    public bool Live { get; init; } = true;
+
     public static BuildPolicy Read(string directory)
     {
         for (var parent = new DirectoryInfo(directory); parent is not null; parent = parent.Parent)
@@ -17,8 +26,20 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
                 }
 
                 var warnings = new HashSet<string>(StringComparer.Ordinal);
+                var live = true;
                 foreach (var item in document.RootElement.EnumerateObject())
                 {
+                    if (item.Name == LiveSetting)
+                    {
+                        live = item.Value.ValueKind switch
+                        {
+                            JsonValueKind.True => true,
+                            JsonValueKind.False => false,
+                            _ => throw new JsonException($"Expected true or false for '{item.Name}'."),
+                        };
+                        continue;
+                    }
+
                     if (item.Name is not ("debug" or "release" or "publish"))
                     {
                         throw new JsonException($"Unknown setting '{item.Name}'.");
@@ -35,7 +56,7 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
                     }
                 }
 
-                return new(path, warnings.Contains("debug"), warnings.Contains("release"), warnings.Contains("publish"));
+                return new(path, warnings.Contains("debug"), warnings.Contains("release"), warnings.Contains("publish")) { Live = live };
             }
             catch (FileNotFoundException)
             {

@@ -80,6 +80,11 @@ public static class Codes
     public const string SourceMismatch = "SEL4027";
     public const string SecondKernel = "SEL4028";
     public const string LibraryMismatch = "SEL4029";
+    /// <summary>Only the editor and builds without Optimize ask the store.</summary>
+    public const string StoreUnusable = "SEL1105";
+
+    /// <summary>The service for the verification of edits cannot be used.</summary>
+    public const string LiveUnavailable = "SEL4032";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";
     public const string Timeout = "SEL3001";

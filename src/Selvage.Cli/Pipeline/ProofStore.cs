@@ -1,0 +1,271 @@
+namespace Selvage.Cli.Pipeline;
+
+/// <summary>A proof that Lean accepted in an earlier run, with everything a later one needs to judge it again (ADR-47).</summary>
+public sealed record StoredProof
+{
+    public const string SchemaId = "selvage.proof-store/1";
+
+    [JsonRequired] public string Schema { get; init; } = "";
+    [JsonRequired] public string Theorem { get; init; } = "";
+    [JsonRequired] public string HullSha256 { get; init; } = "";
+    [JsonRequired] public string ProofSha256 { get; init; } = "";
+
+    /// <summary>The digest over Selvage, Lean, the proof library and the lock (<see cref="ProofContext"/>), and so over the allowed axioms.</summary>
+    [JsonRequired] public string Context { get; init; } = "";
+
+    /// <summary>The original report of the ordinary call of Lean.</summary>
+    [JsonRequired] public string RawReport { get; init; } = "";
+
+    /// <summary>The run that proved it, and the assembly it looked at. Provenance only: no build relies on them.</summary>
+    [JsonRequired] public string Run { get; init; } = "";
+    [JsonRequired] public string AssemblySha256 { get; init; } = "";
+    [JsonRequired] public long DurationMs { get; init; }
+
+    /// <summary>What that run saw on its own assembly. The editor shows a result with it, a build runs its own DLL instead.</summary>
+    public Observations? Observations { get; init; }
+
+    /// <summary>Made with the key of this user. An entry from another machine or user, or one that was changed, has another.</summary>
+    [JsonRequired] public string Seal { get; init; } = "";
+}
+
+public enum StoreOutcome
+{
+    /// <summary>A complete entry of this user for exactly this proof file and these tools, whose report was read again.</summary>
+    Hit,
+
+    /// <summary>Nothing is known about this proof file.</summary>
+    Miss,
+
+    /// <summary>Another version of Selvage wrote it.</summary>
+    Incompatible,
+
+    /// <summary>It is incomplete, changed, from somebody else, or does not say what it has to.</summary>
+    Rejected,
+
+    /// <summary>The place cannot be read.</summary>
+    Unavailable,
+}
+
+/// <summary>
+/// Proofs of this user on this machine, by the digest of the proof file. Losing them costs time and nothing else. A build regenerates the proof file from its own DLL
+/// first, and only then asks whether Lean has accepted exactly this file already. The report is decoded and judged again on every use, here and in the release decision.
+/// </summary>
+public sealed class ProofStore
+{
+    /// <summary>What the evidence says about the place such a proof comes from.</summary>
+    public const string Origin = JobEvidence.LocalStore;
+
+    /// <summary>Megabytes that stay. The oldest entries go first.</summary>
+    public const int Kept = 64;
+
+    private const string Extension = ".json";
+    private readonly string _directory;
+    private readonly byte[] _key;
+    private readonly string _context;
+    private readonly IReadOnlyList<string> _axioms;
+
+    private ProofStore(string directory, byte[] key, string context, IReadOnlyList<string> axioms)
+    {
+        _directory = directory;
+        _key = key;
+        _context = context;
+        _axioms = axioms;
+    }
+
+    /// <summary>The directory of the entries below the home of Selvage.</summary>
+    public static string DirectoryIn(string home) => Path.Combine(home, "proof-store", "v1");
+
+    private static string KeyIn(string home) => Path.Combine(home, "proof-store.key");
+
+    /// <summary>Opens the store of this user and makes its key if there is none. The key lies outside of the directory, so a copy of that one is worth nothing elsewhere.</summary>
+    public static (ProofStore? Store, string? Problem) Open(string home, ProofContext context, IReadOnlyList<string> allowedAxioms)
+    {
+        try
+        {
+            Private(home);
+            var path = KeyIn(home);
+            if (!File.Exists(path))
+            {
+                // Two processes can get here together. Only one name wins, and both read that one afterwards.
+                var own = path + "." + Guid.NewGuid().ToString("N");
+                File.WriteAllBytes(own, []);
+                Restrict(own, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.WriteAllBytes(own, RandomNumberGenerator.GetBytes(32));
+                try
+                {
+                    File.Move(own, path, overwrite: false);
+                }
+                catch (IOException) when (File.Exists(path))
+                {
+                    File.Delete(own);
+                }
+            }
+
+            var key = File.ReadAllBytes(path);
+            return key.Length == 32
+                ? (new ProofStore(DirectoryIn(home), key, context.Line(""), allowedAxioms), null)
+                : (null, $"'{path}' is not a key of Selvage. Delete it together with '{DirectoryIn(home)}'.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (null, e.Message);
+        }
+    }
+
+    private static void Private(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            Directory.CreateDirectory(directory);
+            Restrict(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    private static void Restrict(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+    }
+
+    private string PathOf(string proofSha256)
+        => Path.Combine(_directory, Hashing.CacheKey(new Dictionary<string, string> { ["context"] = _context, ["proof"] = proofSha256 }) + Extension);
+
+    private string SealOf(StoredProof entry)
+        => Convert.ToHexStringLower(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(EvidenceJson.Write(entry with { Seal = "" }))));
+
+    /// <summary>The proof of exactly this file, or why there is none.</summary>
+    /// <param name="expected">The proof file that was generated anew from the assembly at hand.</param>
+    public (StoreOutcome Outcome, StoredProof? Entry, string? Problem) Find(ExpectedProof expected)
+    {
+        string text;
+        try
+        {
+            text = File.ReadAllText(PathOf(expected.ProofSha256));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (StoreOutcome.Miss, null, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (StoreOutcome.Unavailable, null, e.Message);
+        }
+
+        StoredProof entry;
+        try
+        {
+            entry = EvidenceJson.Read<StoredProof>(text);
+        }
+        catch (JsonException e)
+        {
+            return (StoreOutcome.Rejected, null, "it is no complete entry: " + e.Message);
+        }
+
+        if (entry.Schema != StoredProof.SchemaId)
+        {
+            return (StoreOutcome.Incompatible, null, $"it has the schema '{entry.Schema}'");
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(SealOf(entry)), Encoding.UTF8.GetBytes(entry.Seal)))
+        {
+            return (StoreOutcome.Rejected, null, "it was changed, or another user or machine wrote it");
+        }
+
+        return entry.Context != _context || entry.ProofSha256 != expected.ProofSha256 || entry.HullSha256 != expected.HullSha256 ? (StoreOutcome.Rejected, null, "it belongs to another proof file or to other tools")
+            : Problem(entry.RawReport, expected) is { } problem ? (StoreOutcome.Rejected, null, problem)
+            : (StoreOutcome.Hit, entry, null);
+    }
+
+    /// <summary>What keeps a report from showing the expected proof, null if nothing does. The release decision asks the same again.</summary>
+    private string? Problem(string raw, ExpectedProof expected)
+    {
+        VerifyReport report;
+        try
+        {
+            report = LeanRunner.Decode(raw);
+        }
+        catch (FormatException e)
+        {
+            return e.Message;
+        }
+
+        return !report.Verified ? "its report does not say that Lean accepted the proof"
+            : report.Theorem != expected.Theorem || report.ProofSha256 != expected.ProofSha256 || !report.Satisfiable
+                || string.Join(' ', report.Statement!.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expected.Statement ? "its report is about another theorem or proof file"
+            : report.Axioms.FirstOrDefault(a => !_axioms.Contains(a, StringComparer.Ordinal)) is { } axiom ? $"its proof rests on the axiom {axiom}, which is not allowed"
+            : null;
+    }
+
+    /// <summary>
+    /// Keeps a proof whose report says that Lean accepted it. A reader sees all of the entry or nothing of it, because the file gets its name at the end, and of two writers the
+    /// last one wins with the same content. Null if it was written, otherwise the reason.
+    /// </summary>
+    public string? Put(ExpectedProof expected, string raw, string run, string assemblySha256, long durationMs, Observations? observations)
+    {
+        if (Problem(raw, expected) is { } problem)
+        {
+            return problem;
+        }
+
+        var entry = new StoredProof
+        {
+            Schema = StoredProof.SchemaId, Theorem = expected.Theorem, HullSha256 = expected.HullSha256, ProofSha256 = expected.ProofSha256, Context = _context,
+            RawReport = raw, Run = run, AssemblySha256 = assemblySha256, DurationMs = durationMs, Observations = observations,
+        };
+        var path = PathOf(expected.ProofSha256);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Private(Path.GetDirectoryName(_directory)!);
+            Private(_directory);
+            File.WriteAllText(temporary, EvidenceJson.Write(entry with { Seal = SealOf(entry) }));
+            File.Move(temporary, path, overwrite: true);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return e.Message;
+        }
+    }
+
+    /// <summary>
+    /// Deletes the oldest entries until no more than this many bytes are left, and what an interrupted writer left behind. A reader that has opened one reads it to its end; one that comes
+    /// later proves again.
+    /// </summary>
+    /// <returns>The entries and bytes that are left.</returns>
+    public static (int Entries, long Bytes) Trim(string home, long bytes)
+    {
+        var directory = new DirectoryInfo(DirectoryIn(home));
+        if (!directory.Exists)
+        {
+            return (0, 0);
+        }
+
+        var (entries, total) = (0, 0L);
+        foreach (var file in directory.EnumerateFiles().OrderByDescending(f => f.LastWriteTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal).ToList())
+        {
+            if (file.Extension == Extension && total + file.Length <= bytes)
+            {
+                (entries, total) = (entries + 1, total + file.Length);
+                continue;
+            }
+
+            // The unfinished file of a writer that is at work is younger than this.
+            if (file.Extension == Extension || file.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1) || bytes == 0)
+            {
+                try
+                {
+                    file.Delete();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Somebody reads it. The next clean-up tries again.
+                }
+            }
+        }
+
+        return (entries, total);
+    }
+}

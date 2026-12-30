@@ -85,6 +85,12 @@ public sealed record CodeRule
 public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, string> Supplied, IReadOnlyList<string> Compilations)
 {
     public static ProjectAccess Build { get; } = new(true, new Dictionary<string, string>(), []);
+
+    /// <summary>
+    /// The one project as an editor has it now (ADR-46), bound already and compiled by this process from the same sources. Nothing is asked of MSBuild and nothing compared then:
+    /// the DLL at its <see cref="BoundContracts.TargetPath"/> was written from exactly this compilation.
+    /// </summary>
+    public BoundContracts? Snapshot { get; init; }
 }
 
 /// <summary>
@@ -379,7 +385,8 @@ public static class ContractProject
             return Failed($"{Codes.CatalogInvalid}: {unknown}");
         }
 
-        if (Compile(inputs, sources, ct) is not { } compilation)
+        var system = SourceFile.SystemCodePage();
+        if (Compile(inputs, sources.Select(s => Parse(inputs, s, system, ct)), inputs.References.Select(r => MetadataReference.CreateFromFile(r.Path, r.Properties))) is not { } compilation)
         {
             return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' hands the compiler '{inputs.Compiler.AppConfigPath}', which is no readable application configuration.");
         }
@@ -406,7 +413,7 @@ public static class ContractProject
             && File.Exists(dll) && File.Exists(inputs.Output) && Hashing.Sha256File(dll) == Hashing.Sha256File(inputs.Output);
 
     /// <summary>The compilation of the build, made from the same command line as by the compiler (CSharpCompiler.CreateCompilation). Null if its application configuration is not readable.</summary>
-    private static CSharpCompilation? Compile(CompilationInputs inputs, IReadOnlyList<SourceFile> sources, CancellationToken ct)
+    internal static CSharpCompilation? Compile(CompilationInputs inputs, IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references)
     {
         var compiler = inputs.Compiler;
         var comparer = DesktopAssemblyIdentityComparer.Default;
@@ -423,9 +430,6 @@ public static class ContractProject
             }
         }
 
-        var system = SourceFile.SystemCodePage();
-        var trees = sources.Select(s => CSharpSyntaxTree.ParseText(s.Text(compiler.Encoding, system, compiler.ChecksumAlgorithm), compiler.ParseOptions, s.Path, ct));
-
         // What the build made of a warning says nothing about the contract, but an error it switched off (for example [Experimental]) is none here either.
         var options = compiler.CompilationOptions
             .WithGeneralDiagnosticOption(ReportDiagnostic.Default)
@@ -434,8 +438,11 @@ public static class ContractProject
             .WithAssemblyIdentityComparer(comparer)
             .WithSourceReferenceResolver(new SourceFileResolver([], compiler.BaseDirectory, compiler.PathMap))
             .WithStrongNameProvider(new DesktopStrongNameProvider(compiler.KeyFileSearchPaths));
-        return CSharpCompilation.Create(compiler.CompilationName, trees, inputs.References.Select(r => MetadataReference.CreateFromFile(r.Path, r.Properties)), options);
+        return CSharpCompilation.Create(compiler.CompilationName, trees, references, options);
     }
+
+    internal static SyntaxTree Parse(CompilationInputs inputs, SourceFile source, Encoding system, CancellationToken ct)
+        => CSharpSyntaxTree.ParseText(source.Text(inputs.Compiler.Encoding, system, inputs.Compiler.ChecksumAlgorithm), inputs.Compiler.ParseOptions, source.Path, ct);
 
     /// <summary>
     /// The error if the DLL contains a static method that the bound sources do not declare: then a rule on

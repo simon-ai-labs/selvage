@@ -38,6 +38,7 @@ public static class PipelineOptions
             Probe = !a.Flag(OptionNames.NoProbe),
             Reuse = reuse is not null,
             ProofFile = file,
+            LocalProofs = a.Flag(OptionNames.LocalProofs),
             SecondKernel = a.Flag(OptionNames.SecondKernel),
             Hints = !a.Flag(OptionNames.NoHints),
             OnlyRules = a.Many(OptionNames.Rule).Count == 0 ? null : a.Many(OptionNames.Rule).ToHashSet(StringComparer.Ordinal),

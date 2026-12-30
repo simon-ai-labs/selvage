@@ -19,6 +19,8 @@ public static class Constants
         public const string EmitLean = "emit-lean";
         public const string Init = "init";
         public const string Inspect = "inspect";
+        public const string Live = "live";
+        public const string Lsp = "lsp";
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
         public const string Setup = "setup";
@@ -42,6 +44,7 @@ public static class Constants
         public const string Framework = "framework";
         public const string Lake = "lake";
         public const string Library = "library";
+        public const string LocalProofs = "local-proofs";
         public const string Lock = "lock";
         public const string Method = "method";
         public const string Name = "name";
@@ -59,6 +62,7 @@ public static class Constants
         public const string Rule = "rule";
         public const string Run = "run";
         public const string Timeout = "timeout";
+        public const string Trust = "trust";
     }
 
     /// <summary>Values of <c>--format</c>.</summary>
