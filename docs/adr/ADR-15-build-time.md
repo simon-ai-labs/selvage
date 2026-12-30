@@ -82,3 +82,7 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
 
 - **`translate_sound` names its cases** (issue 177). The case "the left operand has an error" tried four proofs for every pair of type and operator, and Lean unfolds the terms on both sides before a wrong
   one fails. `Observe.lean` alone took 56.1 s, 59.7 s and 58.2 s before and 7.8 s, 10.8 s and 8.6 s after. It lies on the critical path of the library build.
+- **The self-tests are not part of the library** (issue 176). `Cil/Examples.lean`, `Program/Examples.lean` and `Program/FloatExamples.lean` are called `ConformanceExamples.lean` and
+  `ConformanceFloatExamples.lean` now, so the rule that keeps `Conformance*.lean` out of the packages covers them. `Program/ConformanceExamples.lean` took 61 s, at a point where nothing else was left to compile.
+  The self-tests run with `lake build Selvage.Cil.Conformance Selvage.Program.Conformance`, which the job `acceptance` does. A wrong `example` added to `Program/ConformanceExamples.lean` made this command end with exit code 1.
+  `lake build Selvage` alone no longer notices such a mistake.

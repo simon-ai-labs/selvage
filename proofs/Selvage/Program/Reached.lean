@@ -29,7 +29,7 @@ theorem neverReached_byCases {c : Contract} {body : Image} {p : Program} {method
     (h : allCases c.returning (p.without method offset) fuel = true) : NeverReached c body method offset := ⟨p, hload, byCases fuel h⟩
 
 /-- `sel_reach n` leaves the conditions; `sel_reach n cases` runs every case instead. -/
-elab "sel_reach " fuel:num cases:(" cases")? : tactic => withMainContext do
+elab "sel_reach " fuel:num cases:(&" cases")? : tactic => withMainContext do
   let goal ← getMainGoal
   let some (c, body, method, offset) := (← whnfR (← instantiateMVars (← goal.getType))).app4? ``NeverReached | throwError "unexpected statement"
   let some p := load (← readValue body) | throwError "the body does not decode"
@@ -82,7 +82,7 @@ private def argument (k : Kind) (text : String) : Option Value := do
 
 /-- `sel_never method fuel "inputs" offsets` states and proves `unreached<offset>` for the offsets that no run with these inputs gets to. The
     inputs are separated by `;`, their arguments by a space. -/
-elab "sel_never " method:num ppSpace fuel:num ppSpace inputs:str each:(" cases")? " [" offsets:num,* "]" : command => do
+elab "sel_never " method:num ppSpace fuel:num ppSpace inputs:str each:(&" cases")? " [" offsets:num,* "]" : command => do
   let some p := load (← Command.liftTermElabM do readValue (← Term.elabTerm (mkIdent `Extracted.body) none)) | throwError "the body does not decode"
   let kinds := ((p.image.method p.image.entry).map (·.params)).getD []
   let mut left := offsets.getElems.toList

@@ -556,7 +556,7 @@ public sealed class ProgramModelTests
     {
         var lean = new StringBuilder("""
             import Selvage.Program.Floats
-            import Selvage.Program.FloatExamples
+            import Selvage.Program.ConformanceFloatExamples
             open Selvage.Program
 
             def check (name : String) (bytes tail : List Nat) (values : List Float.Model.UnpackedFloat)
@@ -583,7 +583,7 @@ public sealed class ProgramModelTests
         Compare("Float", new double[] { double.NaN, BitConverter.UInt64BitsToDouble(0x7ff0000000000001), double.NegativeInfinity,
             double.MinValue, -1, -double.Epsilon, -0d, 0d, double.Epsilon, 1, double.MaxValue, double.PositiveInfinity },
             BitConverter.DoubleToUInt64Bits);
-        await AgreeAsync(lean.ToString(), expected);
+        await AgreeAsync(lean.ToString(), expected, selfTests: "Selvage.Program.ConformanceFloatExamples");
 
         void Compare<T>(string format, T[] values, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
         {
@@ -783,7 +783,8 @@ public sealed class ProgramModelTests
         }
     }
 
-    private static async Task AgreeAsync(string lean, List<string> expected)
+    /// <param name="selfTests">A module of self-tests that the text imports. It is no part of the library, so it is built here (issue 176).</param>
+    private static async Task AgreeAsync(string lean, List<string> expected, string? selfTests = null)
     {
         var file = Path.Combine(E2E.NewDirectory("model"), "Programs.lean");
         await File.WriteAllTextAsync(file, lean);
@@ -791,6 +792,12 @@ public sealed class ProgramModelTests
         {
             var library = await new LeanRunner("lake", TimeSpan.FromMinutes(10)).BuildLibraryAsync(E2E.ProofRoot);
             Assert.AreEqual(ToolOutcome.Ok, library.Outcome, library.Diagnostic);
+            if (selfTests is not null)
+            {
+                var built = await ProcessRunner.RunAsync("lake", ["build", selfTests], E2E.ProofRoot, TimeSpan.FromMinutes(10));
+                Assert.AreEqual(0, built.ExitCode, built.StandardOutput + built.StandardError);
+            }
+
             return await ProcessRunner.RunAsync("lake", ["env", "lean", file], E2E.ProofRoot, TimeSpan.FromMinutes(10));
         });
         var actual = run.StandardOutput.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);

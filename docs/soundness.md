@@ -60,7 +60,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   person (LS-52). This is open.
 - **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong
   without Lean noticing. Countermeasures: the model is small; its opcode table is compared with
-  `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/Examples.lean` cover
+  `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/ConformanceExamples.lean` (`lake build Selvage.Cil.Conformance`) cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
   .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `Program/Conformance.lean` does the same for the instructions only the model of programs knows: 975 cases from the IL tests and 203 own ones about unsigned numbers, division, shifts and conversions. `ConformanceRuns.lean` runs 160 valid whole programs
@@ -72,7 +72,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
   References, fields, arrays, lists, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
-  `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
+  `Program/ConformanceExamples.lean` holds self-tests and refused programs (`lake build Selvage.Program.Conformance`; the library alone does not run them). The IL tests of ILVerify (513 methods in 40 files of
   `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 290 are refused, and
   `IlVerificationTests` gives a reason for each of the other 20. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check calls an invalid path,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for

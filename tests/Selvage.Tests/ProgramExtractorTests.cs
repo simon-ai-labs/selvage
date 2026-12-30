@@ -976,7 +976,7 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(extraction.Image, extraction.Unsupported);
     }
 
-    /// <summary>The same for code no compiler writes; Lean says the same (<c>Examples.lean</c>).</summary>
+    /// <summary>The same for code no compiler writes; Lean says the same (<c>ConformanceExamples.lean</c>).</summary>
     [TestMethod]
     [DataRow(null, new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x02, 0x28, 31, 0, 0, 0, 0x28, 32, 0, 0, 0, 0x2A }, DisplayName = "compared")]
     [DataRow(null, new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x25, 0x28, 32, 0, 0, 0, 0x2A }, DisplayName = "dup")]
@@ -1335,7 +1335,7 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL", StringComparison.Ordinal));
     }
 
-    /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (Examples.lean).</summary>
+    /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (ConformanceExamples.lean).</summary>
     [TestMethod]
     [DataRow(new byte[] { 0x02, 0x2D, 0x00, 0x16, 0x2A }, DisplayName = "brtrue")]
     [DataRow(new byte[] { 0x02, 0x02, 0xFE, 0x01, 0x2A }, DisplayName = "ceq")]

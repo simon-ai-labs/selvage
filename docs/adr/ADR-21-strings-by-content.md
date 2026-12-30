@@ -40,4 +40,4 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 ## How it is checked
 
 The soundness proof of the execution covers the new instructions like all others. That the described methods do what .NET does is an assumption (A22). `ProgramModelTests` runs methods with strings in the model and on the .NET runtime, compiled with and without optimization, and
-compares every result and every exception. `Examples.lean` shows images that Lean refuses. `samples/Programs/Tickets.cs` has two methods, proven, and with one defect each refuted.
+compares every result and every exception. `ConformanceExamples.lean` shows images that Lean refuses. `samples/Programs/Tickets.cs` has two methods, proven, and with one defect each refuted.

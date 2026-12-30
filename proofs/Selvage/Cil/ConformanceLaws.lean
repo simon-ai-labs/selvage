@@ -1,6 +1,6 @@
 import Selvage.Cil.Decode
 import Selvage.Cil.Check
-import Selvage.Cil.Examples
+import Selvage.Cil.ConformanceExamples
 
 /-!
 # Laws of the CIL model

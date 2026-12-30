@@ -33,6 +33,6 @@ one was `SEL1101` ([issue 79](https://github.com/simon-ai-labs/selvage/issues/79
 
 ## How it is checked
 
-`ProgramModelTests` runs methods with such fields in the model and on the .NET runtime, compiled with and without optimization. `Examples.lean` shows that Lean refuses the load
+`ProgramModelTests` runs methods with such fields in the model and on the .NET runtime, compiled with and without optimization. `ConformanceExamples.lean` shows that Lean refuses the load
 of a field without a described constant. `ProgramExtractorTests` has every instruction and every kind of reference with which another method of the assembly can write such a field, and an end-to-end test one
 that C# compiles. `samples/Programs/Quota.cs` has a method, proven, and with one defect refuted.
