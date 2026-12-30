@@ -297,60 +297,15 @@ namespace Selvage.Frontend.Binding
 
         private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
-            string? problem = null;
-            if (!objects && !method.IsStatic)
-            {
-                problem = "'" + method.Name + "' is not a static method";
-            }
-            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
-            {
-                problem = "generic methods and types are not allowed in the first profile";
-            }
-            else if (!AttributeContracts.CanCarryARule(method))
-            {
-                problem = "'" + method.Name + "' is not an ordinary method";
-            }
-            else if (method.IsExtern || method.IsAsync)
-            {
-                problem = "extern and async are not allowed";
-            }
-            else if (method.Parameters.Any(p => p.RefKind != RefKind.None) || method.ReturnsByRef || method.ReturnsByRefReadonly)
-            {
-                problem = "ref, out and in parameters are not allowed";
-            }
-            else
-            {
-                problem = NoHome(method);
-            }
-
-            var parameters = new List<IrSlot>();
-            foreach (var p in problem is null ? method.Parameters : ImmutableArray<IParameterSymbol>.Empty)
-            {
-                if (floatingPoint && FloatingType(p.Type) is { } parameter)
-                {
-                    parameters.Add(IrSlot.Of(parameter));
-                    continue;
-                }
-
-                problem = objects && (IsComparedArray(p.Type, method) || IsArray(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
-                if (problem != null)
-                {
-                    break;
-                }
-
-                parameters.Add(Slot(p.Type));
-            }
-
-            var result = floatingPoint ? FloatingType(method.ReturnType) : null;
-            problem ??= result != null || objects && (method.ReturnsVoid || IsArray(method.ReturnType, method)) ? null : Outside("return type ", method.ReturnType, method, objects);
-            if (problem != null)
+            if (SignatureProfile.Types(method, objects, floatingPoint) is { } problem)
             {
                 report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, id, problem));
                 return null;
             }
 
-            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, !method.IsStatic, parameters,
-                result is { } scalar ? IrSlot.Of(scalar) : method.ReturnsVoid ? IrSlot.Void : Slot(method.ReturnType));
+            IrSlot Read(ITypeSymbol type) => floatingPoint && FloatingType(type) is { } scalar ? IrSlot.Of(scalar) : Slot(type);
+            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, !method.IsStatic, method.Parameters.Select(p => Read(p.Type)).ToList(),
+                method.ReturnsVoid ? IrSlot.Void : Read(method.ReturnType));
         }
 
         /// <summary>The type of the entries of an array or of a <c>List</c>; null for any other type.</summary>

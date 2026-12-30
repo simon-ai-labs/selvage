@@ -424,37 +424,8 @@ namespace Selvage.Frontend.Binding
             List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report, bool floatingPoint)
         {
             var id = VerifyId(method);
-            string? problem = null;
-            // An accessor has no name in C# that a delegate could take, so its rule is always bound directly.
-            var floats = floatingPoint && (ContractBinder.FloatingType(method.ReturnType) != null ||
-                method.Parameters.Any(p => ContractBinder.FloatingType(p.Type) != null));
-            var objects = floats || method.MethodKind != MethodKind.Ordinary || ContractBinder.IsAboutObjects(method);
-            if (!CanCarryARule(method))
-            {
-                problem = "only an ordinary method or an accessor of a property can carry a rule";
-            }
-            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
-            {
-                problem = "only non-generic methods of non-generic types";
-            }
-            else if (ContractBinder.NoHome(method) is { } noHome)
-            {
-                problem = noHome;
-            }
-            else if (method.Parameters.Length > MaxParameters)
-            {
-                problem = "it has " + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + " parameters; a rule supports at most five";
-            }
-            else if (method.Parameters.Length == 0 && method.IsStatic && method.MethodKind != MethodKind.PropertyGet)
-            {
-                // A static getter has none either, but it stands for one value, and a rule can say which.
-                problem = "it is static and has no parameters; there is no input a rule could speak about";
-            }
-            else if (!objects && (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType)))
-            {
-                problem = "a static method on values must be visible within the assembly (at least internal), and so must its class";
-            }
-
+            var objects = SignatureProfile.SpeaksOfObjects(method, floatingPoint);
+            var problem = SignatureProfile.Declaration(compilation, method, objects);
             var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
             if (problem != null || syntax is null)
             {
@@ -856,7 +827,7 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>True if the contract, which stands outside the class and in another file, can name the type.</summary>
-        private static bool Visible(Compilation compilation, ITypeSymbol type)
+        internal static bool Visible(Compilation compilation, ITypeSymbol type)
         {
             for (var outer = type as INamedTypeSymbol; outer != null; outer = outer.ContainingType)
             {
