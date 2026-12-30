@@ -53,6 +53,8 @@ A change is complete only when the release build passes without warnings, all un
 ## 12. Official Sources
 Facts about the prover, the bytecode extraction and the runtime semantics are checked against the pinned versions and the official specifications themselves, never against memory or secondary sources. The toolchain's guarantees never exceed what those sources support; where they are silent, the gap is recorded as an assumption.
 
+For Lean questions, check Selvage's code and docs first. If more context is needed, open the [Lean research index](docs/lean-research.md) and search one or two relevant repositories by symbol or diagnostic. Read only the matching passages. Expand to any repository in the leanprover organization if needed. Verify claims against the pinned toolchain and cite the source revision for technical decisions.
+
 ## 13. Pull Requests
 Every pull request is opened with auto-merge turned on (as a merge commit), and whoever opens it looks after it until it is merged: red checks, merge conflicts and review comments are repaired without being asked. This is the default for every pull request and needs no separate request.
 
