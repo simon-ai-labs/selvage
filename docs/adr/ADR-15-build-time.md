@@ -135,3 +135,10 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
   go by `match`, `Nat.beq` and `Nat.ble` and not by `if`. As long as the terms on the path were compared with `=` and looked up word for word as well, the conditions of `CanRaise` alone took the kernel 3.7 to 4.3 s; as built they take 1.7 s,
   against 1.3 to 2.2 s before. `Range.along` starts at the oldest statement: what the older ones say is then the same term as at the condition before, and the kernel remembers it.
   Not decided are relations between two numbers of the path (`a <= b`); they stay with `omega`.
+
+### The hints
+
+- **The program is loaded once for all questions about a rule** (issue 169). Every question of `sel_never` decoded the method again, wrote the result as an expression again and had the kernel check `load Extracted.body = some ...` again.
+  It states the program and this equation once now (`loadedProgram`, `loadedEq`), if a question is left at all. `Variable` of `Selvage.Frontend` has twelve questions: the kernel checked the equation twelve times and checks it once, and the
+  time the profiler names for type checking went from 9.6 s to 4.6 s. Processor time of the hint file in three alternating runs: 10.7, 9.8 and 10.3 s before, 6.3, 6.0 and 6.7 s after; for `CanRaise` (eight questions) 19.8, 20.2 and 20.0 s,
+  after it 15.9, 18.8 and 17.0 s. Writing the program out in each question instead of naming the constant made no difference (four runs each).

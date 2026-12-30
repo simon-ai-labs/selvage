@@ -141,4 +141,65 @@ example : Term.under (path [.eq x (.lit 2)]) (.iff (.eq x (.lit 3)) (.le y (.lit
 example : Term.under (path [.eq x (.lit 4)]) (.le x (.lit 3)) = .ff := by decide +kernel
 end
 
+/-! ## Instructions no input reaches -/
+
+/-- `static int F(int x) { if (x > 3) return 1; if (x > 5) return 2; return 0; }`. The returns are at 4, 10 and 12. -/
+private def twoTests : Image where
+  entry := 1
+  methods := [⟨1, 1, true, false, [.int32], some .int32, 0, [],
+    [0x3A, 0x02, 0x19, 0x31, 0x02, 0x17, 0x2A, 0x02, 0x1B, 0x31, 0x02, 0x18, 0x2A, 0x16, 0x2A]⟩]
+  externals := []
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+private def upTo (n : Int) : Contract where
+  params := [.int32]
+  returns := some .int32
+  observe := [.value ⟨.arg 0, [], true⟩ .int32]
+  requires := .binary .le false (.param 0 .int32) (.const (.int32 n))
+  ensures := .const (.bool true)
+
+-- issue 169. Both are never reached, and the kernel loads the program once for both.
+namespace Both
+def Extracted.body : Image := twoTests
+def contract : Contract := upTo 3
+sel_never 1 10 "" [4, 10]
+example : NeverReached contract Extracted.body 1 4 := unreached4
+example : NeverReached contract Extracted.body 1 10 := unreached10
+example : load Extracted.body = some loadedProgram := loadedEq
+end Both
+
+-- The first one is reached, for 4. The second is still proven.
+namespace Second
+def Extracted.body : Image := twoTests
+def contract : Contract := upTo 5
+#guard_msgs(drop error) in
+sel_never 1 10 "" [4, 10]
+example : NeverReached contract Extracted.body 1 10 := unreached10
+/-- info: 'Selvage.Program.Executor.Second.unreached10' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms unreached10
+end Second
+
+-- An input that gets there takes the first question away, and without a question nothing is loaded.
+namespace Tried
+def Extracted.body : Image := twoTests
+def contract : Contract := upTo 5
+sel_never 1 10 "0;4" [4, 10]
+example : NeverReached contract Extracted.body 1 10 := unreached10
+/-- error: Unknown identifier `unreached4` -/
+#guard_msgs in example : NeverReached contract Extracted.body 1 4 := unreached4
+end Tried
+namespace Neither
+def Extracted.body : Image := twoTests
+def contract : Contract := upTo 9
+sel_never 1 10 "0;4" [4, 12]
+/-- error: Unknown identifier `loadedEq` -/
+#guard_msgs in example : load Extracted.body = none := loadedEq
+end Neither
+
+-- Without the command around it the tactic loads the program itself.
+example : NeverReached (upTo 3) twoTests 1 4 := by sel_unreached 10
+
 end Selvage.Program.Executor

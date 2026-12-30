@@ -28,13 +28,30 @@ theorem neverReached {c : Contract} {body : Image} {p : Program} {method offset 
 theorem neverReached_byCases {c : Contract} {body : Image} {p : Program} {method offset fuel : Nat} (hload : load body = some p)
     (h : allCases c.returning (p.without method offset) fuel = true) : NeverReached c body method offset := ⟨p, hload, byCases fuel h⟩
 
+/-- That decoding `body` gives a program, checked by the kernel. Many questions about one method stand in one file; `sel_never` states the answer once,
+    as `loadedEq`, and then it is used. The program is a constant in it, so that no question copies it. -/
+private def loaded (body : Lean.Expr) : TacticM (Program × Lean.Expr × Lean.Expr) := do
+  let some p := load (← readValue body) | throwError "the body does not decode"
+  let space ← getCurrNamespace
+  if let some known := (← getEnv).find? (space ++ `loadedEq) then
+    let program := mkConst (space ++ `loadedProgram)
+    if known.type == (← mkEq (← mkAppM ``load #[body]) (← mkAppM ``Option.some #[program])) then return (p, program, mkConst (space ++ `loadedEq))
+  let program := toExpr p
+  let value ← mkAppM ``Option.some #[program]
+  return (p, program, ← byKernel (← mkEq (← mkAppM ``load #[body]) value) value)
+
+/-- States `loadedProgram` and `loadedEq` in the current namespace. -/
+private def loadOnce (body : Lean.Expr) (p : Program) : TermElabM Unit := do
+  let space ← getCurrNamespace
+  addDecl (.defnDecl { name := space ++ `loadedProgram, levelParams := [], type := mkConst ``Program, value := toExpr p, hints := .abbrev, safety := .safe })
+  let value ← mkAppM ``Option.some #[mkConst (space ++ `loadedProgram)]
+  addDecl (.thmDecl { name := space ++ `loadedEq, levelParams := [], type := ← mkEq (← mkAppM ``load #[body]) value, value := ← mkEqRefl value })
+
 /-- `sel_reach n` leaves the conditions; `sel_reach n cases` runs every case instead. -/
 elab "sel_reach " fuel:num cases:(&" cases")? : tactic => withMainContext do
   let goal ← getMainGoal
   let some (c, body, method, offset) := (← whnfR (← instantiateMVars (← goal.getType))).app4? ``NeverReached | throwError "unexpected statement"
-  let some p := load (← readValue body) | throwError "the body does not decode"
-  let program := toExpr p
-  let hload ← byKernel (← mkEq (← mkAppM ``load #[body]) (← mkAppM ``Option.some #[program])) (← mkAppM ``Option.some #[program])
+  let (p, program, hload) ← loaded body
   let n := mkRawNatLit fuel.getNat
   if cases.isSome then
     replaceMainGoal (← goal.apply (← mkAppOptM ``neverReached_byCases #[c, body, program, method, offset, n, hload]))
@@ -93,6 +110,7 @@ elab "sel_never " method:num ppSpace fuel:num ppSpace inputs:str each:(&" cases"
     let some frame := enter p p.image.entry args | break
     let (_, seen) := (visit p method.getNat fuel.getNat frame ⟨[], fun _ => .ref none, .base⟩).run []
     left := left.filter fun o => !seen.contains o.getNat
+  unless left.isEmpty do Command.liftTermElabM do loadOnce (mkConst ((← getCurrNamespace) ++ `Extracted.body)) p
   for offset in left do
     let name := mkIdent (.mkSimple s!"unreached{offset.getNat}")
     let proof ← if each.isSome then `(tactic| sel_unreached_cases $fuel) else `(tactic| sel_unreached $fuel)
