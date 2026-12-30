@@ -76,7 +76,9 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
   `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 290 are refused, and
   `IlVerificationTests` gives a reason for each of the other 20. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check calls an invalid path,
-  and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
+  and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. `GeneratedIlEndsInTheModelAsOnTheRuntime` writes legal IL that
+  Roslyn does not write (`IlPrograms`): class chains with `newslot`, `final` and rows of `MethodImpl`, static fields used like fields of an object, readonly fields that another method writes to, constructors in place that throw halfway,
+  and nested regions. 100 programs from a fixed seed and the errors of 1.1.0 in this area as fixed programs are refused, or end in the model as on the runtime. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.

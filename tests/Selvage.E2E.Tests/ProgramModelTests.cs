@@ -769,6 +769,77 @@ public sealed class ProgramModelTests
         Assert.IsEmpty(expected.Where(l => l.EndsWith(": not loadable", StringComparison.Ordinal)));
     }
 
+    private const int IlSeed = 20261230;
+
+    /// <summary>Enough that each of the errors of issues 138 to 141 shows without the fixed programs.</summary>
+    private const int IlCount = 100;
+
+    /// <summary>Accepted programs that get stuck in the model, with the reason. Nothing is proven about such a run.</summary>
+    private static readonly Dictionary<string, string> StuckIl = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Generated IL about dispatch, fields, constants, structs and protected regions that is legal and that Roslyn does not write: refused, or the same end in the model as on the runtime.
+    /// Every call gets a freshly loaded assembly whose static fields another method has written to; otherwise a static field holds 0, as a new object does.
+    /// </summary>
+    // issue 150
+    [TestMethod]
+    public async Task GeneratedIlEndsInTheModelAsOnTheRuntime()
+    {
+        (int A, int B)[] inputs = [(0, 0), (1, 2), (4, -1), (5, int.MaxValue), (int.MaxValue, 1), (int.MinValue, -1), (-7, 3)];
+        var lean = new StringBuilder(Prelude);
+        var runtime = new List<(IlPrograms.IlProgram Program, (int A, int B) Input, string End)>();
+        foreach (var program in IlPrograms.Fixed().Concat(Enumerable.Range(0, IlCount).Select(n => IlPrograms.Generated(IlSeed, n))))
+        {
+            var extraction = ProgramExtractor.Extract(program.Image, program.Token, [], throws: true);
+            if (extraction.Image is null)
+            {
+                continue;
+            }
+
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {program.Name}\n{ProgramText.Section(extraction, program.Name)}\n#eval report \"{program.Name}\" Extracted.body [{string.Join(", ", inputs.Select(i => $"[{Lean(i.A)}, {Lean(i.B)}]"))}]\nend {program.Name}\n\n");
+            runtime.AddRange(inputs.Select(i => (program, i, EndAfterPoke(program, i.A, i.B))));
+        }
+
+        var model = await OutputAsync(lean.ToString());
+        // A program that Lean refuses has another line in front of its results, and there is none: the check of all paths in C# has seen it before.
+        Assert.IsEmpty(model.Where(l => l.EndsWith("invalid", StringComparison.Ordinal) || l.EndsWith("decode", StringComparison.Ordinal)));
+        Assert.HasCount(runtime.Count, model);
+
+        var wrong = new List<string>();
+        var stuck = new HashSet<string>(StringComparer.Ordinal);
+        var (agreed, thrown) = (new HashSet<IlPrograms.Shape>(), new HashSet<IlPrograms.Shape>());
+        foreach (var ((program, input, end), line) in runtime.Zip(model))
+        {
+            var said = line[(program.Name.Length + 2)..];
+            if (said == "stuck")
+            {
+                stuck.Add(program.Name);
+            }
+            else if (said != end)
+            {
+                wrong.Add($"seed {IlSeed}, {program.Name} (a = {input.A}, b = {input.B}): runtime {end}, model {said}; {program.Text}");
+            }
+            else
+            {
+                (end.StartsWith("threw", StringComparison.Ordinal) ? thrown : agreed).UnionWith(program.Shapes);
+            }
+        }
+
+        Assert.IsEmpty(wrong, string.Join("\n", wrong.Take(20)));
+        CollectionAssert.AreEquivalent(StuckIl.Keys.ToArray(), stuck.ToArray(), string.Join(", ", stuck));
+        // An extractor that refuses everything would pass so far. A static field that is not readonly is always refused: the model has no place that all calls share.
+        CollectionAssert.AreEquivalent(Enum.GetValues<IlPrograms.Shape>().Except([IlPrograms.Shape.StaticField]).ToArray(), agreed.ToArray(), string.Join(", ", agreed));
+        // To read a constant throws nothing.
+        CollectionAssert.IsSubsetOf(Enum.GetValues<IlPrograms.Shape>().Except([IlPrograms.Shape.StaticField, IlPrograms.Shape.Constant]).ToArray(), thrown.ToArray(), string.Join(", ", thrown));
+    }
+
+    private static string EndAfterPoke(IlPrograms.IlProgram program, int a, int b)
+    {
+        var type = E2E.NewLoadContext("Generated IL").LoadFromStream(new MemoryStream(program.Image)).GetType("T")!;
+        type.GetMethod("Poke")!.Invoke(null, null);
+        return Run(type.GetMethod("M")!, [a, b]);
+    }
+
     private static string EndOnTheRuntime(IlCase subject)
     {
         var context = E2E.NewLoadContext("IL tests");
@@ -796,6 +867,13 @@ public sealed class ProgramModelTests
 
     private static async Task AgreeAsync(string lean, List<string> expected)
     {
+        var actual = await OutputAsync(lean);
+        CollectionAssert.AreEqual(expected, actual, string.Join("\n", expected.Zip(actual).Where(p => p.First != p.Second).Take(20).Select(p => $"runtime {p.First}, model {p.Second}")));
+    }
+
+    /// <summary>The lines that Lean prints for this file.</summary>
+    private static async Task<string[]> OutputAsync(string lean)
+    {
         var file = Path.Combine(E2E.NewDirectory("model"), "Programs.lean");
         await File.WriteAllTextAsync(file, lean);
         var run = await Cli.InToolEnvironmentAsync(async () =>
@@ -804,10 +882,8 @@ public sealed class ProgramModelTests
             Assert.AreEqual(ToolOutcome.Ok, library.Outcome, library.Diagnostic);
             return await ProcessRunner.RunAsync("lake", ["env", "lean", file], E2E.ProofRoot, TimeSpan.FromMinutes(10));
         });
-        var actual = run.StandardOutput.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
         Assert.AreEqual(0, run.ExitCode, run.StandardOutput + run.StandardError);
-        CollectionAssert.AreEqual(expected, actual, string.Join("\n", expected.Zip(actual).Where(p => p.First != p.Second).Take(20).Select(p => $"runtime {p.First}, model {p.Second}")));
+        return run.StandardOutput.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 
     // Wrapping a ReverseIterator makes the calls visible and forces the enumerator path even for two empty arrays.

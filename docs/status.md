@@ -44,6 +44,9 @@ are a more general definition; statements, axioms and lock are unchanged. The ev
 **Each clause is translated once, where it is written (issue 145, [ADR-01](adr/ADR-01-contract-language.md)).** The copy of a clause about values in a generated file is gone. A `private` static method on values, one of a private or `file` class and a cast to a private enum can carry a rule now.
 Compared before and after: the contracts of 269 rules of `samples/` and `src/` and 5738 different ones of the test sources; none changed. `ClauseMeaningTests` compares about 7,000 generated conditions with compiled C# (issue 146).
 
+**Generated IL runs in the model and on the runtime (issue 150).** `GeneratedIlEndsInTheModelAsOnTheRuntime` builds 100 programs from a fixed seed, and 29 fixed ones, out of shapes of which Roslyn does not write all. 60 of the 129 are accepted, each of these runs with seven inputs, and all ends agree; the other 69 are refused.
+With the corrections of issue 138, 139, 140 or 141 taken back, the random programs alone find each of the four errors. For 138 and 141 two checks had to be taken back: a second one refuses the code as well. A sample, no proof.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
