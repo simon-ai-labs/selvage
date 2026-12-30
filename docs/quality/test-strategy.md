@@ -73,9 +73,9 @@ In `Selvage.E2E.Tests`, `SkillTests.EveryEntryOfTheTableHasACase` matches both c
 checks source diagnostics for rejected clauses and requires an open or unsupported result for every other negative example.
 The examples printed in the skill also run in `EveryRuleTheSkillShowsIsProven`.
 
-**Jobs.** `acceptance`, the five parts of `e2e` and `packages` start after `tests` and run at the same time; `windows` uses the packages of `packages`. `proofs` runs last, also when a job before it failed,
+**Jobs.** `tests`, `acceptance`, the five parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; `windows` uses the packages of `packages`. `proofs` runs last, also when a job before it failed,
 passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first four
-parts; the fifth runs every other class, so a new test class cannot be left out.
+parts; the fifth runs every other class, so a new test class cannot be left out. `run.sh` stops if a class it names does not exist or is named for two parts, and `eng/ci/test_parts.py` tests that in the job `tests`.
 
 **Stand-ins.** The prover is never replaced where a result is claimed. `FakeTool` stands in for Lean only
 in tests of process handling and output decoding. What such a test leaves open: whether real Lean prints

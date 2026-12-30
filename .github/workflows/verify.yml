@@ -1,6 +1,6 @@
-# Fast tests without the verifier, then the full evidence in the verifier image: the acceptance runs and five
-# parts of the end-to-end tests side by side, and the packages of this commit used on Windows as a user does. The job proofs
-# passes only if every one of them did.
+# Side by side: the tests without the verifier, the acceptance runs and five parts of the end-to-end tests in the verifier
+# image, and the packages of this commit, which are then used on Windows as a user does. The job proofs passes only if every
+# one of them did.
 name: verify
 
 on:
@@ -23,6 +23,7 @@ jobs:
       - run: python3 reference/check_workflow.py --check
       - run: python3 eng/acceptance/test_check.py
       - run: python3 eng/ci/test_check_tests.py
+      - run: python3 eng/ci/test_parts.py
       - run: python3 eng/docker/test_install_lean.py
       - run: python3 eng/docker/test_dockerfiles.py
       # Debug, because a Release build of Selvage proves its own rules (ADR-16) and these tests run without the prover. The job acceptance builds Release.
@@ -30,12 +31,11 @@ jobs:
       - run: dotnet test tests/Selvage.Frontend.Tests -c Debug --logger trx --results-directory artifacts/tests
       - run: dotnet test tests/Filing/Selvage.Filing.Tests -c Debug --logger trx --results-directory artifacts/tests
       - run: dotnet test tests/Payments/Payments.Tests -c Debug --logger trx --results-directory artifacts/tests
-      # dotnet test ends with 0 also when it finds no test. The end-to-end tests run in the job proofs.
+      # dotnet test ends with 0 also when it finds no test. The end-to-end tests run in the job e2e.
       - name: Every test project ran and nothing was skipped
         run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests
 
   acceptance:
-    needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -76,7 +76,6 @@ jobs:
           if-no-files-found: error
 
   e2e:
-    needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -105,7 +104,6 @@ jobs:
 
   # The packages are built where those of a release are built, and tried where most of their users are.
   packages:
-    needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
