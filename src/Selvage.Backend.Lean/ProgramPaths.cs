@@ -693,6 +693,8 @@ public static class ProgramPaths
         {
             var i = flow.Code[offset];
             var external = i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj
+                // The constructor of an exception can be known as the call from a derived class and still not as the maker of an object.
+                && (i.Op == ProgramOp.Newobj || image.Methods.All(m => m.Token != i.Operand))
                 ? image.Externals.FirstOrDefault(e => e.Token == i.Operand && e.OnlyBeforeThrow)
                 : null;
             if (external is not null || i.Op == ProgramOp.Ldstr)

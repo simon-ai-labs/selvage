@@ -24,6 +24,17 @@ Not covered: what remainders a square leaves, and squares with other coefficient
 **`a ?? b` with a parameter or a local variable `b` (issue 233).** C# writes `a.GetValueOrDefault(b)` for it, and the load of `b` between the address and the call was `SEL1101`. Now one load may stand there if the called
 method takes one argument ([ADR-20](adr/ADR-20-nullable-values.md)). **This changes the trusted part of the proof library:** `Decode.lean` says what an address means. The axioms and the lock are unchanged, and there is no new assumption.
 
+**Exception classes of the project can be thrown (issue 234).** A method with `throw new OutOfStockException("...")` was `SEL1101` as a whole. Now the constructor of `Exception` and of the twelve exceptions the model tells apart is described
+for objects of derived classes ([ADR-26](adr/ADR-26-protected-regions.md), decision 4), with one new assumption, [A40](assumptions.md). The proof library is unchanged by it. Naming such a class in `Spec.Throws` stays `SEL1016`, and naming it in a `catch`
+leaves the rule open.
+
+**An open rule says what to do next (issue 214).** The build message of `SEL3001`, `SEL3002` and `SEL1101` ends with a next step, chosen by what is open: a loop, the return, a clause, the time, the size, or a method that is not covered. The command line, `report.md`
+and `report.sarif` show the same sentence, which was one and the same for all of them and began with "Narrow Spec.Requires". `result.json` is unchanged.
+
+**`selvage explain SEL3001` says what a diagnostic means (issue 212).** `docs/diagnostics.md` has a section for each code instead of a table row: meaning, what to do, and for 17 codes an example that fails and its correction. The file is part of the tool. The examples of the
+binder are bound by the unit tests, those of the proof run with the real prover. `report.sarif` describes its rules, the errors of the build targets carry a link, and a run that is not released ends with the command, in a build with the links. Without an example are
+`SEL1007`, `SEL1008`, `SEL1017` and the codes about the setup.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

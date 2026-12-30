@@ -52,6 +52,7 @@ public sealed class ProgramModelTests
         public class Res : IDisposable { public Cell Log; public int Id; public Res(Cell log, int id) { if (id < 0) throw new ArgumentException("id"); Log = log; Id = id; } public virtual void Dispose() { Log.A = unchecked(Log.A * 10 + Id); if (Id == 100) throw new InvalidOperationException(); } }
         public sealed class Quiet : Res { public Quiet(Cell log) : base(log, 1) { } public override void Dispose() { Log.B = 5; } }
         public class Oops : OverflowException { }
+        public sealed class Fault(string text) : Exception(text); public class Wrong(string text, Exception inner) : InvalidOperationException(text, inner); public sealed class Counted : Wrong { public int Code; public Counted(int a) : base("counted", null) { Code = checked(a + 1); } }
         public sealed class Pole : Shape { public static readonly Pole North = new Pole(); public static readonly Shape South = new Pole(); public override long Area(int n) => checked(n * 3L); }
         public static class Table
         {
@@ -132,8 +133,8 @@ public sealed class ProgramModelTests
             public static long MaybeOrWide(long a, bool b) { long? x = b ? a : null; return x ?? 7L; }
             public static int MaybeOther(int a, bool b) { var c = a > 3 ? 3 : a; return unchecked((Maybe(a, b) ?? c) + 2 * (Maybe(a, !b) ?? a)); }
             public static int MaybeDefault(int a, bool b) { var x = Maybe(a, b); var y = unchecked(a + 1); return x.GetValueOrDefault(y); }
-            private sealed class Kept { public int? N; }
-            public static int MaybeField(int a, bool b) { var k = new Kept(); k.N = Maybe(a, b); return k.N ?? a; }
+            private sealed class Holder { public int? N; }
+            public static int MaybeField(int a, bool b) { var k = new Holder(); k.N = Maybe(a, b); return k.N ?? a; }
             public static int MaybeZero(int a, bool b) => Maybe(a, b).GetValueOrDefault();
             public static int MaybeValue(int a, bool b) => Maybe(a, b).Value;
             public static bool MaybeAsked(int a, bool b) { var x = Maybe(a, b); if (x.HasValue) x = null; else x = 3; return x.HasValue; }
@@ -237,6 +238,10 @@ public sealed class ProgramModelTests
             public static bool NullOrText(bool b) => Known(b ? null : "two");
             public static int LabelOrNull(int a, bool b) { var l = new Label(b ? "x" : null, a).Up(); return l.Is(null) ? 1 : l.Rank; }
             public static int Throws(int a) { if (a < 0) throw new ArgumentException("negative"); return a; }
+            public static int ThrowsOwn(int a) { if (a > 3) throw new Fault("own"); if (a < 0) throw new InvalidOperationException("less", null); return a; }
+            public static int CatchOwnAsAny(int a) { try { if (a > 3) throw new Fault("own"); if (a < 0) throw new Wrong("less", null); return a; } catch (Exception) { return 60; } }
+            public static int OwnOverflows(int a) { if (a > 3) throw new Counted(a); return a; }
+            public static int OwnOverflowsCaught(int a) { try { if (a > 3) throw new Counted(a); return a; } catch (Exception) when (a > 1001) { return -1; } }
         """;
 
     /// <summary>Methods from a small grammar; the same ones in every run.</summary>
@@ -344,6 +349,8 @@ public sealed class ProgramModelTests
     /// <summary>The name the model has for the exception. One of the runtime that speaks against the code itself keeps its own name, which the model never says.</summary>
     private static string Threw(Exception exception) => "threw " + exception switch
     {
+        // The model does not say which class of the assembly it is (ADR-26).
+        _ when exception.GetType().Name is "Fault" or "Wrong" or "Counted" => "other",
         OverflowException => "overflow",
         NullReferenceException => "nullReference",
         DivideByZeroException => "divideByZero",

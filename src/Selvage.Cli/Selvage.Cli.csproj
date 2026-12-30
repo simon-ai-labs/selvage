@@ -29,6 +29,10 @@
     <ToolContent>tools/$(TargetFramework)</ToolContent>
   </PropertyGroup>
   <ItemGroup>
+    <!-- What 'selvage explain' prints. -->
+    <EmbeddedResource Include="$(RepoRoot)docs\diagnostics.md" LogicalName="diagnostics.md" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Selvage.Frontend\Selvage.Frontend.csproj" />
     <ProjectReference Include="..\Selvage.Evidence\Selvage.Evidence.csproj" />
     <ProjectReference Include="..\Selvage.Backend.Lean\Selvage.Backend.Lean.csproj" />
@@ -36,6 +40,7 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <!-- The CLI records generated sources with the same targets as the build. -->
     <Content Include="..\..\pack\Selvage.Build\build\Selvage.Capture.targets" Link="Selvage.Capture.targets" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+    <Content Include="..\..\pack\Selvage.Build\build\Selvage.Help.props" Link="Selvage.Help.props" CopyToOutputDirectory="PreserveNewest" Pack="false" />
   </ItemGroup>
   <!-- What Selvage.Build puts next to its CLI, at the same relative places: the lock beside selvage.dll, the library in ../lean. -->
   <ItemGroup>

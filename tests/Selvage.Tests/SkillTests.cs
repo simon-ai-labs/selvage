@@ -11,7 +11,7 @@ public sealed partial class SkillTests
 {
     // The two values that belong to the text of pack/skills/selvage/SKILL.md. After a change or a merge the test below says what to enter.
     private const int Revision = 3;
-    private const string Digest = "0ac492658f2484aecc99f9841a722a3b46beebd4aab81bf34c0356e1c458a622";
+    private const string Digest = "8b595db95a3648b02a4e0274b9d0506b98ce9b6eb83327b384970ecefacd6dd5";
 
     private const string Updated = "Selvage: updated the skill for AI assistants in ";
     private const string Wrote = "Selvage: wrote the skill for AI assistants to ";
@@ -54,6 +54,7 @@ public sealed partial class SkillTests
             Write("package/skills/selvage/SKILL.md", skill);
             Directory.CreateDirectory(At("package/targets"));
             File.Copy(Path.GetFullPath("pack/Selvage.Build/build/Selvage.Package.targets", DiagnosticInventoryTests.Root), At("package/targets/Selvage.Package.targets"));
+            File.Copy(Path.GetFullPath("pack/Selvage.Build/build/Selvage.Help.props", DiagnosticInventoryTests.Root), At("package/targets/Selvage.Help.props"));
             Write("repository/.git/HEAD", "ref: refs/heads/main\n");
             Write("repository/src/P.proj", $"""<Project><Import Project="{At("package/targets/Selvage.Package.targets")}" /></Project>""");
         }

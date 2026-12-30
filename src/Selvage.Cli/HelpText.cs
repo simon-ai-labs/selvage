@@ -14,6 +14,8 @@ public static class HelpText
           selvage init      --proofs <directory> [--name <Assembly>] [--lock <file>] [--library <directory>]
                               Creates the Lean package of a project and builds the Selvage library. No proof depends on the name.
           selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]
+          selvage explain   [<code>...]
+                              Says what a diagnostic such as SEL3001 means and what to do, with an example; without a code it lists all of them.
           selvage inspect   <assembly.dll> [--method <signature>]
           selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>]
           selvage emit-lean --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] --rule <ID>

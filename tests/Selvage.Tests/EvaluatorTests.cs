@@ -468,6 +468,33 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(status, code, message!) })), ResultStatus.Error, Codes.ReportInvalid, 4);
     }
 
+    // issue 214
+    [TestMethod]
+    public void CauseOfAnOpenRuleFollowsFromItsEvidence()
+    {
+        static OpenCause? Cause(EvidenceBundle bundle) => Evaluate(bundle).Results.Single(r => r.Rule == "I01").Cause;
+        static OpenCause? Parts(OpenParts? open) => Cause(Bundle(raw: Raw(failureKind: "unsolved-goal"), change: e => e with { Open = open }));
+        static OpenCause? Failed(ResultStatus status, bool generated, string kind = "contract") => Cause(Bundle(change: e => e with
+        {
+            Verifier = null, RawReport = null, RawReportSha256 = null, HullSha256 = generated ? e.HullSha256 : null, StatementKind = kind,
+            Failure = new PipelineFailure(status, status == ResultStatus.Unknown ? Codes.ProofOpen : Codes.ToolFailure, "why"),
+        }) with { RawReportText = null });
+        var clause = new OpenClause(new SourcePlace("A.cs", 1, 2, "r > 0"), null);
+
+        Assert.AreEqual(OpenCause.Loop, Parts(new OpenParts(true, [clause]) { Loops = true }));
+        Assert.AreEqual(OpenCause.Return, Parts(new OpenParts(true, [clause])));
+        Assert.AreEqual(OpenCause.Clause, Parts(new OpenParts(false, [clause]) { Loops = true }), "The loops are shown, the clause is not.");
+        Assert.IsNull(Parts(new OpenParts(false, [])));
+        Assert.IsNull(Parts(null));
+        Assert.AreEqual(OpenCause.Size, Cause(Bundle(raw: Raw(failureKind: "resource-limit"))));
+        Assert.AreEqual(OpenCause.Size, Cause(Bundle(raw: Raw(failureKind: "memory-limit"))));
+        Assert.AreEqual(OpenCause.Budget, Failed(ResultStatus.Unknown, true));
+        Assert.AreEqual(OpenCause.Uncovered, Failed(ResultStatus.Unknown, false));
+        Assert.IsNull(Failed(ResultStatus.Unknown, false, "named"), "A rule that names a statement has nothing to take out of the method.");
+        Assert.IsNull(Failed(ResultStatus.Error, true));
+        Assert.IsNull(Cause(Bundle()));
+    }
+
     [TestMethod]
     public void OpenFailureNextToASuccessfulReportIsAContradiction()
     {

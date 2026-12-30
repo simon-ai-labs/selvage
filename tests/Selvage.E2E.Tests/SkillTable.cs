@@ -173,7 +173,9 @@ internal static class SkillTable
             "int M(C a) { Spec.Ensures((int r) => r >= 0); return a switch { D => 1, _ => 0 }; } public sealed class D : C {}");
         Works("lambdas made in the method", "int M(int a) { Spec.Ensures((int r) => r == a); Func<int,int> f = x => x; return f(a); }");
         Works("calls to methods of the same assembly", "int M(int a) { Spec.Ensures((int r) => r == a); return Id(a); } static int Id(int a) => a;");
-        Works("`throw new` of a common exception of .NET",
+        Works("`throw new` of a common exception of .NET or of an exception class of your own that derives from `Exception` or a common one",
+            "int M(int a) { Spec.Requires(a >= 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new Oops(\"x\"); return a; } class Oops(string m) : Exception(m);",
+            "int M(int a) { Spec.Ensures((int r) => r == (a < 0 ? 0 : a)); try { if(a < 0) throw new Oops(\"x\"); return a; } catch(Exception) { return 0; } } class Oops(string m) : InvalidOperationException(m);",
             "int M(int a) { Spec.Throws<ArgumentException>(a < 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new ArgumentException(); return a; }");
         foreach (var type in new[] { "ArgumentException", "Exception" })
         {
@@ -209,7 +211,12 @@ internal static class SkillTable
         Open("a field or a call in `when` (copy it into a local variable before the `try`)",
             "int M(C a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception) when(a.X) { return 1; } catch(Exception) { return 0; } } public bool X;",
             "int M(int a) { Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception) when(Test(a)) { return 1; } catch(Exception) { return 0; } } static bool Test(int a) => a>0;");
-        Open("throwing an exception class of your own", "int M(int a) { Spec.Ensures((int r) => r == a); try { throw new Oops(); } catch(Exception) { return a; } } class Oops : Exception {}");
+        Open("`Spec.Throws` or `catch` with an exception class of your own (`catch (Exception)` works)",
+            "int M(int a) { Spec.Ensures((int r) => r == a); try { throw new Oops(); } catch(Oops) { return a; } } class Oops : Exception {}");
+        Rejected("`Spec.Throws` or `catch` with an exception class of your own (`catch (Exception)` works)",
+            "int M(int a) { Spec.Throws<Oops>(a < 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new Oops(); return a; } class Oops : Exception {}");
+        Open("an exception class of your own that derives from another one of .NET such as `ApplicationException`",
+            "int M(int a) { Spec.Requires(a >= 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new Oops(); return a; } class Oops : ApplicationException {}");
         Open("`using` with a type of .NET", "int M(int a) { Spec.Ensures((int r) => r == a); using var stream = new System.IO.MemoryStream(); return a; }");
         Open("`System.Threading.Lock`", "int M(int a) { Spec.Ensures((int r) => r == a); lock(new System.Threading.Lock()) { return a; } }");
         Works("integer `Math.Min`, `Math.Max` and `Math.Clamp` (also in clauses)",

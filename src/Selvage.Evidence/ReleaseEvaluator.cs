@@ -290,7 +290,11 @@ public static class ReleaseEvaluator
             if (e.Verifier is not { } normalized || bundle.RawReportText is null || e.RawReportSha256 is null)
             {
                 return e.Failure is { } open
-                    ? Fail(rule, profile, open.Status, open.Code, open.Message, e, bundle.Location)
+                    ? Fail(rule, profile, open.Status, open.Code, open.Message, e, bundle.Location) with
+                    {
+                        // With a proof file its time was used up, without one the method is not covered. A rule that names a statement has no proof file either, and nothing about the method helps there.
+                        Cause = open.Status != ResultStatus.Unknown ? null : e.HullSha256 is not null ? OpenCause.Budget : e.StatementKind == "contract" ? OpenCause.Uncovered : null,
+                    }
                     : Error(Codes.MissingResult, "The verifier's original report is missing.");
             }
 
@@ -323,14 +327,15 @@ public static class ReleaseEvaluator
             {
                 return decoded.FailureKind switch
                 {
-                    "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e)),
-                    "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
-                    "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
+                    "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e), e.Open is { } open && (open.Return || open.Clauses.Count > 0) ? Shown(!open.Return, open.Loops) : null),
+                    "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
+                    "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
                     _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
                 };
 
-                RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
+                RuleResult Open(string code, string reason, OpenCause? cause) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
                 {
+                    Cause = cause,
                     SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
                     SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
                 };
@@ -458,6 +463,15 @@ public static class ReleaseEvaluator
             SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
             Hints = e.Hints,
         };
+    }
+
+    /// <summary>What a proof that was not found leaves open. That the method returns comes first, as in the message.</summary>
+    [Verify]
+    internal static OpenCause Shown(bool returns, bool loops)
+    {
+        Spec.Ensures((OpenCause r) => (r == OpenCause.Clause) == returns && (r == OpenCause.Loop) == (!returns && loops) && (r == OpenCause.Return) == (!returns && !loops));
+
+        return returns ? OpenCause.Clause : loops ? OpenCause.Loop : OpenCause.Return;
     }
 
     /// <summary>What is not shown, in terms of the source. The output of the prover stays in the evidence.</summary>

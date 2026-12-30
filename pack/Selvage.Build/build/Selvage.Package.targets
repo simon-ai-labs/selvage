@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="$(MSBuildThisFileDirectory)Selvage.Help.props" Condition="'$(_SelvageHelp)' == ''" />
   <!--
     For the packages that bring their own CLI (Selvage.Build, Selvage.Sdk): the conditions of a verified build,
     Lean at the pinned version, the Lean package of the project, and the skill for AI assistants.
@@ -16,13 +17,13 @@
        there in time: the restore does not import the targets of a package reference such as Selvage.Build. -->
   <Target Name="_SelvageRequiresSdk" BeforeTargets="_CheckForUnsupportedNETCoreVersion;_CheckForUnsupportedTargetFramework;BeforeBuild"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(NETCoreSdkVersion)' != ''">
-    <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.100'))" Code="SEL4001"
+    <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.100'))" Code="SEL4001" HelpLink="$(_SelvageHelp)#sel4001"
            Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
   </Target>
 
   <!-- 'dotnet run app.cs' with '#:package Selvage.Build' builds a project that is only in memory. The verifier reads the project from its file. -->
   <Target Name="_SelvageRequiresProject" BeforeTargets="BeforeBuild" Condition="'$(FileBasedProgram)' == 'true'">
-    <Error Code="SEL4019" Text="Selvage: this is an app of a single file without a project, and only the rules of a project can be verified. Make one of it with 'dotnet project convert &quot;$(EntryPointFilePath)&quot;', or take Selvage out of the file." />
+    <Error Code="SEL4019" HelpLink="$(_SelvageHelp)#sel4019" Text="Selvage: this is an app of a single file without a project, and only the rules of a project can be verified. Make one of it with 'dotnet project convert &quot;$(EntryPointFilePath)&quot;', or take Selvage out of the file." />
   </Target>
 
   <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
@@ -118,13 +119,13 @@
   <!-- Rules in a project that builds no net11.0 would never be proven; its build says so and stops. -->
   <Target Name="_SelvageRequiresFramework" BeforeTargets="BeforeBuild"
           Condition="'$(TargetFramework)' != 'net11.0' and '$(_SelvageNet11Beside)' != 'true'">
-    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or move the methods with rules into a project that builds net11.0 and remove Selvage from this one." />
+    <Error Code="SEL4021" HelpLink="$(_SelvageHelp)#sel4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or move the methods with rules into a project that builds net11.0 and remove Selvage from this one." />
   </Target>
 
   <!-- Every build is a verified build, whatever its configuration is called. No property may turn that off without a word. -->
   <Target Name="_SelvageNotVerified" AfterTargets="Build"
           Condition="'$(TargetFramework)' == 'net11.0' and ('$(SelvageVerifyOnBuild)' != 'true' or '$(SelvageTargetFramework)' != 'net11.0')">
-    <Error Code="SEL4020" Text="Selvage: the verification of this $(Configuration) build was switched off (SelvageVerifyOnBuild, SelvageTargetFramework). Its rules are not proven. Remove these properties; Selvage verifies every build." />
+    <Error Code="SEL4020" HelpLink="$(_SelvageHelp)#sel4020" Text="Selvage: the verification of this $(Configuration) build was switched off (SelvageVerifyOnBuild, SelvageTargetFramework). Its rules are not proven. Remove these properties; Selvage verifies every build." />
   </Target>
 
   <!--
@@ -151,12 +152,12 @@
   <!-- Without a build there is no _SelvageNoEvidence. Report the other frameworks at the point of delivery. -->
   <Target Name="_SelvagePackNoEvidence"
           Condition="'$(NoBuild)' == 'true' and '$(_SelvageDeliveryChecked)' != 'true' and '$(TargetFramework)' != ''">
-    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework) in this package. Only net11.0 is verified." />
+    <Warning Code="SEL1102" HelpLink="$(_SelvageHelp)#sel1102" Text="Selvage: there is no evidence for $(TargetFramework) in this package. Only net11.0 is verified." />
   </Target>
 
   <Target Name="_SelvagePublishNoEvidence" BeforeTargets="PrepareForPublish"
           Condition="'$(NoBuild)' == 'true' and '$(_SelvageDeliveryChecked)' != 'true' and '$(TargetFramework)' != ''">
-    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework) in this publication. Only net11.0 is verified." />
+    <Warning Code="SEL1102" HelpLink="$(_SelvageHelp)#sel1102" Text="Selvage: there is no evidence for $(TargetFramework) in this publication. Only net11.0 is verified." />
   </Target>
 
   <!-- A build starts without the receipt of an earlier one, so none survives a build that stops before the verifier
@@ -186,8 +187,8 @@
     <Exec Condition="'@(_SelvageOpen)' != ''" Command="$(SelvageCommand) publish-open" WorkingDirectory="$(MSBuildProjectDirectory)" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_SelvagePublishExit" />
     </Exec>
-    <Error Condition="'@(_SelvageOpen)' != '' and ('$(_SelvagePublishExit)' != '0' or '@(_SelvageOpenRule)' == '')" Code="SEL4024" Text="Selvage: delivery refused. Open rules: @(_SelvageOpenRule, ', ')." />
-    <Warning Condition="'@(_SelvageOpen)' != ''" Code="SEL4024" Text="Selvage: selvage.config permits delivery with open rules: @(_SelvageOpenRule, ', ')." />
+    <Error Condition="'@(_SelvageOpen)' != '' and ('$(_SelvagePublishExit)' != '0' or '@(_SelvageOpenRule)' == '')" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: delivery refused. Open rules: @(_SelvageOpenRule, ', ')." />
+    <Warning Condition="'@(_SelvageOpen)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: selvage.config permits delivery with open rules: @(_SelvageOpenRule, ', ')." />
     <ItemGroup>
       <_SelvageProven Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageCurrent.Identity)', '^!open! ', ''))" />
       <!-- A run also says which files with approved rules it compared. Those of this project have to be among them; without one, any run will do. -->
@@ -207,7 +208,7 @@
       <_SelvageNamedAdvice>$(_SelvageByteAdvice) A project in SelvageProject is verified in the configuration of this build, but without any other property of the command line: set such a property in that project or in a Directory.Build.props.</_SelvageNamedAdvice>
       <_SelvagePackAdvice Condition="'$(_SelvageUnoptimised)' == 'true' and '$(GeneratePackageOnBuild)' == 'true'"> GeneratePackageOnBuild packs in every build; limit it to the optimised ones with &lt;GeneratePackageOnBuild Condition="'%24(Optimize)' == 'true'"&gt;true&lt;/GeneratePackageOnBuild&gt;. This line belongs in the project file, below any line there that sets Optimize; in Directory.Build.props Optimize is still empty, and then no build packs.</_SelvagePackAdvice>
     </PropertyGroup>
-    <Error Condition="'$(_SelvageRead)' == 'true' and '@(_SelvageNotCompared)' != ''" Code="SEL4024" Text="Selvage: $(MSBuildProjectName) is neither published nor packed: the last verification did not compare the approved rules in @(_SelvageNotCompared->'%(Approved)', ', ') as they are now (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice) A run by hand takes the file next to each of its projects, or the one in --required." />
+    <Error Condition="'$(_SelvageRead)' == 'true' and '@(_SelvageNotCompared)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: $(MSBuildProjectName) is neither published nor packed: the last verification did not compare the approved rules in @(_SelvageNotCompared->'%(Approved)', ', ') as they are now (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice) A run by hand takes the file next to each of its projects, or the one in --required." />
   </Target>
 
   <!-- Before anything is prepared, if this is a delivery for certain. -->
@@ -246,7 +247,7 @@
     <ItemGroup>
       <_SelvagePublishedUnproven Include="@(_SelvagePublishedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
     </ItemGroup>
-    <Error Condition="'@(_SelvagePublishedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePublished) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)" />
+    <Error Condition="'@(_SelvagePublishedUnproven)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: @(_SelvagePublished) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)" />
     <!-- A file or package in the output directory that is newer, for example from a Debug build, would be kept
          instead of the DLL just checked. Newer than every output, the DLL is really delivered. -->
     <Touch Files="@(_SelvagePublished)" />
@@ -288,7 +289,7 @@
     <ItemGroup>
       <_SelvagePublishNamedUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
     </ItemGroup>
-    <Error Condition="'@(_SelvagePublishNamedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePublishNamedUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Error Condition="'@(_SelvagePublishNamedUnproven)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: @(_SelvagePublishNamedUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
     <Touch Files="@(_SelvagePublishNamed)" />
   </Target>
 
@@ -306,7 +307,7 @@
     <ItemGroup>
       <_SelvageReferencedUnproven Include="@(_SelvageReferencedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
     </ItemGroup>
-    <Error Condition="'@(_SelvageReferencedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageReferenced) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)" />
+    <Error Condition="'@(_SelvageReferencedUnproven)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: @(_SelvageReferenced) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)" />
     <Touch Files="@(_SelvageReferenced)" />
     <PropertyGroup>
       <_SelvageNamesReferences Condition="'@(_SelvageProvenFile)' != '$(AssemblyName).dll'">true</_SelvageNamesReferences>
@@ -337,7 +338,7 @@
     <ItemGroup>
       <_SelvageReferenceUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
     </ItemGroup>
-    <Error Condition="'@(_SelvageReferenceUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageReferenceUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Error Condition="'@(_SelvageReferenceUnproven)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: @(_SelvageReferenceUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
     <Touch Files="@(_SelvageReferenceNamed)" />
   </Target>
 
@@ -361,7 +362,7 @@
     <ItemGroup>
       <_SelvageHandedOnUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
     </ItemGroup>
-    <Error Condition="'@(_SelvageHandedOnUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageHandedOnUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Error Condition="'@(_SelvageHandedOnUnproven)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: @(_SelvageHandedOnUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
     <Touch Files="@(_SelvageHandedOnNamed)" />
   </Target>
 
@@ -376,7 +377,7 @@
     <ItemGroup>
       <_SelvagePackedUnproven Include="@(_SelvagePackedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
     </ItemGroup>
-    <Error Condition="'@(_SelvagePackedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePacked) is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)$(_SelvagePackAdvice)" />
+    <Error Condition="'@(_SelvagePackedUnproven)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: @(_SelvagePacked) is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageByteAdvice)$(_SelvagePackAdvice)" />
     <Touch Files="@(_SelvagePacked)" />
   </Target>
 
@@ -404,7 +405,7 @@
     <ItemGroup>
       <_SelvagePackUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
     </ItemGroup>
-    <Error Condition="'@(_SelvagePackUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePackUnproven->'%(FullPath)'->Distinct(), ', ') is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Error Condition="'@(_SelvagePackUnproven)' != ''" Code="SEL4024" HelpLink="$(_SelvageHelp)#sel4024" Text="Selvage: @(_SelvagePackUnproven->'%(FullPath)'->Distinct(), ', ') is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
     <Touch Files="@(_SelvagePackLoaded)" />
   </Target>
 
@@ -419,7 +420,7 @@
     <Exec Command="$(SelvageCommand) setup --check --lock &quot;$(SelvageLock)&quot; --sdk &quot;$(NETCoreSdkVersion)&quot;" StandardOutputImportance="low" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_SelvageLeanExitCode" />
     </Exec>
-    <Error Condition="'$(_SelvageLeanExitCode)' != '0' and '$(_SelvageLeanExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+    <Error Condition="'$(_SelvageLeanExitCode)' != '0' and '$(_SelvageLeanExitCode)' != '3'" Code="SEL4000" HelpLink="$(_SelvageHelp)#sel4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
   <!-- A project without a rule ends with SEL4019. It is asked before one of the steps that take minutes, not after it. The compiler leaves [Verify] out of the DLL, so the tool
@@ -429,7 +430,7 @@
     <Exec Command="$(SelvageCommand) any-rule @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)" IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="_SelvageRulesExitCode" />
     </Exec>
-    <Error Condition="'$(_SelvageRulesExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+    <Error Condition="'$(_SelvageRulesExitCode)' != '0'" Code="SEL4000" HelpLink="$(_SelvageHelp)#sel4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
   <!-- Installs Lean on the first verification on this machine.
@@ -441,7 +442,7 @@
     <Exec Command="$(SelvageCommand) setup --lock &quot;$(SelvageLock)&quot; --sdk &quot;$(NETCoreSdkVersion)&quot;$(_SelvageArchive)" StandardOutputImportance="high" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_SelvageSetupExitCode" />
     </Exec>
-    <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+    <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" HelpLink="$(_SelvageHelp)#sel4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
   <!-- After this target Lean is there. -->

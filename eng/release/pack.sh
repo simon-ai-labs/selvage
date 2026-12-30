@@ -29,7 +29,7 @@ for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
 done
 # What is in the archive counts, not what the project file says it packs. All packages but the template carry the CLI and the library.
 required() { # <directory of the CLI> <directory of the library>
-  for file in selvage.dll selvage.runtimeconfig.json selvage.deps.json Selvage.Capture.targets toolchain.lock.json \
+  for file in selvage.dll selvage.runtimeconfig.json selvage.deps.json Selvage.Capture.targets Selvage.Help.props toolchain.lock.json \
     Selvage.Frontend.dll Selvage.Evidence.dll Selvage.Backend.Lean.dll Selvage.Reporting.dll \
     {,runtimes/{win,linux}-x64/lib/net10.0/}Microsoft.CodeAnalysis{,.CSharp}.dll; do echo "$1/$file"; done
   printf '%s\n' "$2/Selvage.lean" "$2/lean-toolchain" "$2/lake-manifest.json"
@@ -40,6 +40,7 @@ required_for_builds() {
   required tools lean
   printf '%s\n' analyzers/dotnet/cs/Selvage.Analyzers.dll contracts/Selvage.Contracts.dll skills/selvage/SKILL.md
   (cd pack/Selvage.Build/build && ls -- * | sed 's:^:targets/:')
+  echo targets/Selvage.Version.props
 }
 missing=0
 for id in Selvage.Build Selvage.Sdk Selvage; do

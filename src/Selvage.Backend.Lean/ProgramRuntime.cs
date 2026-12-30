@@ -4,6 +4,35 @@ public static partial class ProgramExtractor
 {
     private sealed partial class Reader
     {
+        /// <summary>
+        /// The constructor of <c>System.Exception</c> or of an exception the model tells apart, called for an object of a class that derives from it (issue 234). It writes only its own fields and
+        /// <c>HResult</c>, which no verified code can read. C# calls it only for the object that is being made; other IL can call it for any object. For null it throws, and for an object of another class it would
+        /// write over the fields of that object: there the cast has no result, so nothing is proven about such a call.
+        /// </summary>
+        private bool BaseOfException(int token, MemberReference member, string type, string name, MethodSignature<ProgramKind> signature)
+        {
+            if (name != ".ctor" || !signature.Header.IsInstance || !IsException(member.Parent) || Returned(signature) is not null || signature.ParameterTypes.Any(p => p.Shape != ProgramShape.Reference))
+            {
+                return false;
+            }
+
+            const int isNull = SyntheticTokens.Exceptions + 5;
+            var parent = MetadataTokens.GetToken(member.Parent);
+            // ldarg.0, brtrue.s over (newobj NullReferenceException, throw), ldarg.0, castclass, pop, ret
+            byte[] il = [0x02, 0x2D, 6, 0x73, .. BitConverter.GetBytes(isNull), 0x7A, 0x02, 0x74, .. BitConverter.GetBytes(parent), 0x26, 0x2A];
+            byte[] body = [(byte)(il.Length << 2 | 2), .. il];
+            externals[isNull] = new ProgramExternal(isNull, ExternalKind.Exception, [], null, "System.NullReferenceException::.ctor") { Exception = Exceptions["System.NullReferenceException"] };
+            classes[parent] = new ProgramClass(parent, [parent], false, type);
+            methods[token] = new ProgramMethod(token, parent, false, false, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }, .. signature.ParameterTypes], null, 0, [], body,
+                ProgramDecoder.Decode(body, false).Code!, $"{type}::{name}");
+            AsksForTexts |= texts is null;
+            return true;
+        }
+
+        /// <summary>Whether the reference names <c>System.Exception</c> or one of the exceptions the model tells apart, those of .NET itself.</summary>
+        private bool IsException(EntityHandle type)
+            => type.Kind == HandleKind.TypeReference && kinds.IsCollections(type) && kinds.Parent(type).Name is var name && (name == "System.Exception" || Exceptions.ContainsKey(name));
+
         // ADR-44. Match the complete static signature (ECMA-335 II.23.2.2), including the result.
         // Lean decodes these small bodies just like the ones for Nullable and string.
         private bool RuntimeCall(int token, MemberReference member, string type, string name, MethodSignature<ProgramKind> signature)

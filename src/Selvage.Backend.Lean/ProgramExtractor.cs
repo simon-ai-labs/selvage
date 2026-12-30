@@ -784,6 +784,11 @@ public static partial class ProgramExtractor
                 return;
             }
 
+            if (i.Op == ProgramOp.Call && BaseOfException(token, member, type, name, signature))
+            {
+                return;
+            }
+
             if (IsActionOrFunc(type) && kinds.IsCore(member.Parent) && name is ".ctor" or "Invoke")
             {
                 Delegate(token, name, signature, Invoked(member.Parent));
@@ -1287,6 +1292,12 @@ public static partial class ProgramExtractor
                 bases.Add(MetadataTokens.GetToken(at));
                 if (type.BaseType.Kind != HandleKind.TypeDefinition)
                 {
+                    // The constructor of such a class asks whether the object is of it.
+                    if (IsException(type.BaseType))
+                    {
+                        bases.Add(MetadataTokens.GetToken(type.BaseType));
+                    }
+
                     break;
                 }
 
@@ -1348,7 +1359,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private int? Disposed(ProgramClass type)
         {
-            var names = type.Bases.Select(b => (Token: b, Type: md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(b)))).ToList();
+            var names = type.Bases.Where(b => b >> 24 == (int)HandleKind.TypeDefinition).Select(b => (Token: b, Type: md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(b)))).ToList();
             var at = names.FindIndex(b => b.Type.GetInterfaceImplementations().Select(md.GetInterfaceImplementation).Any(i => i.Interface.Kind == HandleKind.TypeReference && kinds.IsCore(i.Interface) && kinds.Parent(i.Interface).Name == "System.IDisposable"));
             if (at < 0)
             {

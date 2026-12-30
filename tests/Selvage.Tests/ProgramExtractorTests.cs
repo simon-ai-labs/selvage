@@ -2891,6 +2891,68 @@ public sealed class ProgramExtractorTests
         Assert.IsFalse(Extract("public static int M(int a) => a;").Image!.HasCatch);
     }
 
+    /* Exception classes of the assembly (issue 234) */
+
+    private const string OwnFaults = Types + """
+        public sealed class Fault(string message) : Exception(message);
+        public sealed class Bare : Exception { public int Code; public Bare(int code) { Code = code; } }
+        public class Wrong(string message, Exception inner) : InvalidOperationException(message, inner);
+        public sealed class Deeper() : Wrong("deep", null);
+        """;
+
+    // issue 234
+    [TestMethod]
+    [DataRow("throw new Fault(\"x\")", 1, DisplayName = "derived from Exception")]
+    [DataRow("throw new Bare(a)", 1, DisplayName = "with a field of its own")]
+    [DataRow("throw new Wrong(\"x\", null)", 1, DisplayName = "derived from one the model tells apart")]
+    [DataRow("throw new Deeper()", 1, DisplayName = "with another class of the assembly between")]
+    [DataRow("throw a > 5 ? new Fault(\"x\") : new Wrong(\"x\", null)", 2, DisplayName = "two base classes")]
+    [DataRow("{ if (a > 5) throw new InvalidOperationException(\"x\", null); throw new Wrong(\"y\", null); }", 1, DisplayName = "the same constructor also makes an object")]
+    public void ExceptionClassOfTheAssemblyIsAPartOfTheProgram(string thrown, int described)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile($"public static int M(int a) {{ if (a > 3) {thrown}; return a; }}", OwnFaults, optimization);
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            var calls = extraction.Image!.Methods.Where(m => m.Token >> 24 == 0x0A).ToList();
+            Assert.HasCount(described, calls);
+            foreach (var call in calls)
+            {
+                // The object has to be of the class whose constructor is called.
+                var cast = call.Code.Instructions.Single(i => i.Op == ProgramOp.Castclass);
+                Assert.AreEqual(call.Owner, cast.Operand);
+                Assert.IsTrue(extraction.Image.Classes.Any(c => c.Token != call.Owner && c.Bases.Contains(call.Owner)), "A class of the assembly derives from it.");
+            }
+        }
+    }
+
+    // issue 234
+    [TestMethod]
+    [DataRow("public sealed class Odd(string m) : ApplicationException(m);", "System.ApplicationException::.ctor", DisplayName = "a class of .NET nobody has read")]
+    [DataRow("public sealed class Odd(string m) : LibraryFault { public string M = m; }", "LibraryFault::.ctor", DisplayName = "a class of another library")]
+    [DataRow("public sealed class Odd : Exception { public Odd(string m) : base(m) { Source = m; } }", "System.Exception::set_Source", DisplayName = "a constructor that calls something else of .NET")]
+    public void ExceptionClassWhoseConstructorIsNotKnownIsRefused(string own, string called)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile("public static int M(int a) { if (a > 3) throw new Odd(\"x\"); return a; }", Types + own, optimization, Library);
+            StringAssert.StartsWith(Reason(image, Library), $"The method Odd::.ctor uses {called}, which is not part of the assembly (IL offset ");
+        }
+    }
+
+    // issue 234
+    [TestMethod]
+    public void DescribedCallsOfOneImageHaveDifferentTokens()
+    {
+        var image = Compile("public static int M(string s, int? n) { if (n.Value > 3) throw new Fault(\"x\"); return s[0]; }", OwnFaults);
+        var program = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Image!;
+        var made = program.Externals.Where(e => e.Kind == ExternalKind.Exception && e.Token >> 24 == 0x7C).ToList();
+        CollectionAssert.AreEquivalent(new[] { "invalidOperation", "indexOutOfRange", "nullReference" }, made.Select(e => e.Exception).ToArray());
+        var tokens = program.Methods.Select(m => m.Token).Concat(program.Externals.Select(e => e.Token)).ToList();
+        CollectionAssert.AllItemsAreUnique(tokens);
+    }
+
     /* Exception filters (ADR-37) */
 
     private const string Failures = Types + """

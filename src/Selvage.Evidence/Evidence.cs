@@ -248,6 +248,28 @@ public sealed record OpenStep([property: JsonRequired] SourcePlace Place, [prope
 /// <summary>A place in the source text.</summary>
 public sealed record SourcePlace(string File, int Line, int Column, string Text);
 
+/// <summary>What kind of thing keeps a rule open. The next step a user reads depends on it.</summary>
+public enum OpenCause
+{
+    /// <summary>That a loop keeps its clauses.</summary>
+    Loop,
+
+    /// <summary>That the method returns, without an overflow or another exception.</summary>
+    Return,
+
+    /// <summary>A clause of the rule.</summary>
+    Clause,
+
+    /// <summary>The time for the proof is used up.</summary>
+    Budget,
+
+    /// <summary>A fixed limit of the prover.</summary>
+    Size,
+
+    /// <summary>No proof is generated for such a method.</summary>
+    Uncovered,
+}
+
 /// <summary>Result of a required rule in a profile.</summary>
 public sealed record RuleResult
 {
@@ -277,6 +299,9 @@ public sealed record RuleResult
 
     /// <summary>The DLL is the optimised form of a build without Optimize (ADR-41) and not the one in the output directory. Only for the messages: which DLL it is, its hash says.</summary>
     [JsonIgnore] public bool OptimisedForm { get; init; }
+
+    /// <summary>Why the rule is open, if that is known. Computed from the evidence each time and only for the messages (issue 214).</summary>
+    [JsonIgnore] public OpenCause? Cause { get; init; }
 
     // Evidence that the proof was produced automatically.
 

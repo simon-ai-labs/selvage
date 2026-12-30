@@ -174,6 +174,10 @@ public sealed class LoopRuleTests
         }
 
         StringAssert.Contains(run.Out, "and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases");
+        // issue 214
+        var lines = run.Out.Split('\n').Select(l => l.TrimEnd()).ToList();
+        StringAssert.EndsWith(lines.Single(l => l.Contains("Method False ", StringComparison.Ordinal)), " Both only help the proof; they do not change the rule.");
+        Assert.DoesNotContain("Next step", lines.Single(l => l.Contains("Method Far ", StringComparison.Ordinal)), "The input is the next step.");
         Assert.AreEqual(ResultStatus.Proven, results["Weak"].Status, "That n - i is never negative says the rest." + run);
     }
 

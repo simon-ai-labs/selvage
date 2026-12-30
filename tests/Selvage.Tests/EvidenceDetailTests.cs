@@ -830,8 +830,8 @@ public sealed class ReportFormatTests
     [TestMethod]
     [DataRow(ResultStatus.Proven, "SEL0000", "")]
     [DataRow(ResultStatus.Refuted, Codes.Refuted, "Correct the implementation or the contract; the counterexample is reproducible on the DLL.")]
-    [DataRow(ResultStatus.Unknown, Codes.ProofOpen, "Narrow Spec.Requires, split or simplify the clauses, or simplify the method; no release without a proof.")]
-    [DataRow(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Bring the core method into the approved profile or split off a pure core method.")]
+    [DataRow(ResultStatus.Unknown, Codes.ProofOpen, "", DisplayName = "open for a reason nothing is known about")]
+    [DataRow(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Take what the message names out of the method and pass its result in.")]
     [DataRow(ResultStatus.Error, Codes.MissingResult, "Run the check for this rule; a missing result is an error.")]
     [DataRow(ResultStatus.Error, Codes.SubjectMismatch, "Check the same DLL that is delivered and regenerate the evidence.")]
     [DataRow(ResultStatus.Error, Codes.NativeCode, "Check and deliver the DLL as the compiler wrote it, without ReadyToRun; the runtime then compiles the IL that was proven.")]
@@ -843,6 +843,68 @@ public sealed class ReportFormatTests
     [DataRow(ResultStatus.Error, Codes.ToolFailure, "Fix the cause and repeat the check.")]
     public void NextStepFollowsStatusAndCode(ResultStatus status, string code, string expected)
         => Assert.AreEqual(expected, Reports.NextStep(Result("I01", status, code)));
+
+    // issue 214
+    [TestMethod]
+    [DataRow(OpenCause.Loop, "Say in Spec.Invariant what is true each time the loop decides whether to go on, and name in Spec.Decreases a number that falls. Both only help the proof; they do not change the rule.")]
+    [DataRow(OpenCause.Return, "Follow the path named: can the code overflow or throw there? If so, correct the code, or name an intended exception in Spec.Throws. Add a condition to Spec.Requires only if the callers guarantee it; the rule then says nothing about the other inputs.")]
+    [DataRow(OpenCause.Clause, "Check this clause for the path named by hand. If it is wrong, correct the code or the clause. If it holds, take the calculation out of the method and prove the decision that remains. Products, quotients and remainders of two values that are not constant are covered only in part. Add a condition to Spec.Requires only if the callers guarantee it; the rule then says nothing about the other inputs.")]
+    [DataRow(OpenCause.Budget, "Split the method or the rule: fewer branches and fewer clauses in one method. A larger SelvageTimeoutSeconds helps only if the proof was nearly finished.")]
+    [DataRow(OpenCause.Size, "Split the method or the rule: fewer branches and fewer clauses in one method.")]
+    [DataRow(OpenCause.Uncovered, "Take what the message names out of the method and pass its result in.")]
+    public void NextStepOfAnOpenRuleFollowsItsCause(OpenCause cause, string expected)
+        => Assert.AreEqual(expected, Reports.NextStep(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Cause = cause }));
+
+    // issue 214
+    [TestMethod]
+    public void EveryCauseHasANextStepAndNoneStartsWithSpecRequires()
+    {
+        foreach (var cause in Enum.GetValues<OpenCause>())
+        {
+            var next = Reports.NextStep(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Cause = cause });
+            Assert.AreNotEqual("", next, cause.ToString());
+            Assert.IsFalse(next.Split('.')[0].Contains("Requires", StringComparison.Ordinal), next);
+        }
+    }
+
+    // issue 214
+    [TestMethod]
+    public void SarifOfAnOpenRuleEndsWithTheNextStepAndTheResultFileDoesNotNameTheCause()
+    {
+        var document = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Cause = OpenCause.Size }, Result("I02", ResultStatus.Refuted, Codes.Refuted), Result("I03", ResultStatus.Error, Codes.ToolFailure));
+        var texts = System.Text.Json.Nodes.JsonNode.Parse(Reports.Sarif(document, "0"))!["runs"]![0]!["results"]!.AsArray().Select(r => r!["message"]!["text"]!.GetValue<string>()).ToList();
+        CollectionAssert.AreEqual(new[]
+        {
+            "I01: Unknown. Reason I01 Next step: Split the method or the rule: fewer branches and fewer clauses in one method.",
+            "I02: Refuted. Reason I02",
+            "I03: Error. Reason I03",
+        }, texts);
+        Assert.IsFalse(EvidenceJson.Write(document).Contains("cause", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // issue 212
+    [TestMethod]
+    public void SarifDescribesEveryRuleInItAndLinksToItsSection()
+    {
+        var document = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen), Result("I02", ResultStatus.Refuted, Codes.Refuted), Result("I03", ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil));
+        static System.Text.Json.Nodes.JsonArray Rules(string sarif) => System.Text.Json.Nodes.JsonNode.Parse(sarif)!["runs"]![0]!["tool"]!["driver"]!["rules"]!.AsArray();
+        var rules = Rules(Reports.Sarif(document, "0", Selvage.Cli.Explanations.Help));
+
+        CollectionAssert.AreEqual(new[] { Codes.Refuted, Codes.ProofOpen }, rules.Select(r => r!["id"]!.GetValue<string>()).ToArray());
+        foreach (var rule in rules)
+        {
+            var code = rule!["id"]!.GetValue<string>();
+            Assert.AreEqual(Selvage.Frontend.Binding.SelDiagnostics.HelpLink(code), rule["helpUri"]!.GetValue<string>());
+            var summary = rule["shortDescription"]!["text"]!.GetValue<string>();
+            Assert.IsGreaterThan(20, summary.Length);
+            StringAssert.StartsWith(rule["fullDescription"]!["text"]!.GetValue<string>(), summary);
+            Assert.DoesNotContain("What to do", rule["fullDescription"]!["text"]!.GetValue<string>());
+        }
+
+        Assert.IsEmpty(Rules(Reports.Sarif(Document(Result("I03", ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil)), "0", Selvage.Cli.Explanations.Help)));
+        Assert.AreEqual(Reports.Sarif(document, "0"), Reports.Sarif(document, "0", _ => null), "Nothing is said about a code nobody knows.");
+        Assert.IsNull(Selvage.Cli.Explanations.Help("SEL0000"));
+    }
 
     [TestMethod]
     public void ConsoleOfAReleasedDocumentNamesLevelAndCount()
@@ -902,7 +964,7 @@ public sealed class ReportFormatTests
             "                Next step: Correct the implementation or the contract; the counterexample is reproducible on the DLL.\n" +
             "  I02           Proven       CIL  Reason I02\n" +
             "  I03           Unsupported  SEL1101  Reason I03\n" +
-            "                Next step: Bring the core method into the approved profile or split off a pure core method.\n" +
+            "                Next step: Take what the message names out of the method and pass its result in.\n" +
             "Release: NO (code 2). 1 of 3 required rules proven.\n",
             Reports.Console(Document(refuted, Result("I02", ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil), Result("I03", ResultStatus.Unsupported, Codes.UnsupportedExtraction))));
     }

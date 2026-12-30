@@ -914,6 +914,47 @@ public sealed class CommandLineTests
         StringAssert.Matches(VerifyPipeline.ToolVersion, new System.Text.RegularExpressions.Regex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$"));
     }
 
+    // issue 212
+    [TestMethod]
+    public void ExplainPrintsTheSectionOfEveryCodeAndListsThem()
+    {
+        var page = DiagnosticInventoryTests.Read("docs", "diagnostics.md").ReplaceLineEndings("\n");
+        var codes = DiagnosticInventoryTests.InSource().ToList();
+        foreach (var code in codes)
+        {
+            var one = ProcessState.Run("explain", code);
+            Assert.AreEqual(0, one.Exit, code + one.Error);
+            var text = one.Out.ReplaceLineEndings("\n");
+            StringAssert.StartsWith(text, $"### {code}\n\n");
+            StringAssert.Contains(text, "\n**What to do.** ");
+            StringAssert.Contains(page, text.TrimEnd(), "It stands so in the file.");
+            Assert.AreEqual(1, Regex.Count(text, "^##", RegexOptions.Multiline), "It ends before the next section.");
+        }
+
+        var all = ProcessState.Run("explain");
+        Assert.AreEqual(0, all.Exit);
+        var lines = all.Out.ReplaceLineEndings("\n").TrimEnd().Split('\n');
+        CollectionAssert.AreEqual(codes, lines.Select(l => l.Split(' ')[0]).ToList());
+        CollectionAssert.Contains(lines, "SEL1013  A `Spec` call stands in a member without `[Verify]`.");
+    }
+
+    // issue 212
+    [TestMethod]
+    public void ExplainTakesSeveralCodesInAnyCaseAndRefusesAnUnknownOne()
+    {
+        var two = ProcessState.Run("explain", "sel3001", "SEL1013");
+        Assert.AreEqual(0, two.Exit, two.Error);
+        StringAssert.Matches(two.Out, new Regex(@"\A### SEL3001\r?\n(?s:.*)\r?\n\r?\n### SEL1013\r?\n"));
+
+        foreach (var wrong in new[] { "SEL9999", "SEL0000", "1013", "--code", "" })
+        {
+            var run = ProcessState.Run("explain", "SEL1013", wrong);
+            Assert.AreEqual(ExitCodes.TechnicalError, run.Exit, wrong);
+            Assert.AreEqual($"Error: {Codes.InvalidArguments}: Unknown diagnostic '{wrong}'. 'selvage explain' lists all codes.\n", run.Error.ReplaceLineEndings("\n"));
+            Assert.AreEqual("", run.Out, "The known code is not explained as if nothing were wrong.");
+        }
+    }
+
     [TestMethod]
     [DataRow("frobnicate")]
     [DataRow("Verify")]

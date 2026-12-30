@@ -413,7 +413,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts, or needs more than 25000 new linear constraints in one step;
-  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, the constructors of \code{Exception} and of the twelve exceptions that \code{Spec.Throws} can name, also as the base of an exception class of the project, \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
   \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
   \item for static methods on \code{float} and \code{double}, operations beyond constants, loads, stores, same-width comparisons, branches, unary minus and \code{IsNaN}. A clamp that passes NaN through violates the bounds unless its contract excludes NaN (\repodoc{adr/ADR-45-floating-comparisons.md});
   \item an exception that an array instruction raises, for example one for an index behind the end, a store into an array of the caller, and \code{SequenceEqual} on a new array;
@@ -513,7 +513,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4030} & A build without \code{Optimize}: its optimised form does not compile, usually because the code needs the symbol \code{DEBUG}.\\
 \end{labstable}
 
-The complete list of codes is in \repodoc{diagnostics.md}. A code is never reused for a
+The complete list of codes is in \repodoc{diagnostics.md}, with what each means and what to do. \code{selvage explain SEL3001} prints the section of a code without a network. A code is never reused for a
 different meaning.
 
 % =============================================================================

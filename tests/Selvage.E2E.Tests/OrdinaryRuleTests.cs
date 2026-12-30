@@ -556,7 +556,8 @@ public sealed class OrdinaryRuleTests
         var line = run.Out.Split('\n').Single(l => l.Contains("SEL3001", StringComparison.Ordinal));
         StringAssert.Contains(line, "not shown is (long r) => r % 4L != 2L in ");
         Assert.DoesNotContain("(long r) => r == (long)(a - b) * (a - b)", line, "The clause that was shown is not named.");
-        StringAssert.Contains(line, "inputs tried violates the rule, which proves nothing.");
+        // issue 214
+        StringAssert.Contains(line, "inputs tried violates the rule, which proves nothing. Next step: Check this clause for the path named by hand.");
         foreach (var inner in new[] { "omega", "hull", "Lean", "simp" })
         {
             Assert.DoesNotContain(inner, line);

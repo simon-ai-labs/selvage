@@ -207,6 +207,131 @@ public sealed class ExceptionRuleTests
         }
     }
 
+    /// <summary>An exception class of the assembly can be made and thrown (issue 234). The model does not know which one it is: a rule cannot name it, and only a <c>catch</c> of every exception catches it.</summary>
+    [TestMethod]
+    public async Task AnExceptionClassOfTheAssemblyIsThrownAndOnlyItsNameStaysOpen()
+    {
+        const string Rule = "Spec.Requires(a <= 9 || b); Spec.Ensures((int r) => r == a);";
+        const string Asks = "Spec.Ensures((int r) => r == (a > 3 ? 1 : 2));";
+        var (run, results, fixture, _) = await VerifyAsync($$"""
+                public sealed class SoldOut(string message) : Exception(message);
+                public sealed class Bare : Exception { public int Code; public Bare(int code) { Code = code; } }
+                public class Wrong(string message, Exception? inner) : InvalidOperationException(message, inner) { public override string Message => "wrong"; }
+                public sealed class Deeper() : Wrong("deep", null);
+
+                [Verify] public static int Excluded(int a, bool b) { {{Rule}} if (a > 9 && !b) throw new SoldOut("none"); return a; }
+                [Verify] public static int WithField(int a, bool b) { {{Rule}} if (a > 9 && !b) throw new Bare(a); return a; }
+                [Verify] public static int Derived(int a, bool b) { {{Rule}} if (a > 9 && !b) throw new Wrong("w", null); return a; }
+                [Verify] public static int Twice(int a, bool b) { {{Rule}} if (a > 9 && !b) throw new Deeper(); return a; }
+                [Verify] public static bool Character(string s, int a) { Spec.Requires(s != null && s.Length > 0 && a < 9); Spec.Ensures((bool r) => !r || s.Length > 0); if (a > 9) throw new SoldOut("none"); return s[0] == 'P'; }
+                [Verify] public static int Caught(int a) { {{Asks}} try { if (a > 3) throw new SoldOut("x"); return 2; } catch (Exception) { return 1; } }
+                [Verify] public static int CaughtDeeper(int a) { {{Asks}} try { if (a > 3) throw new Deeper(); return 2; } catch (Exception) { return 1; } }
+                [Verify] public static int Together(int a) { Spec.Requires(a < 100); {{Asks}} try { if (a > 100) throw new Exception("x"); if (a > 7) throw new InvalidOperationException("x", null); if (a > 5) throw new SoldOut("y"); if (a > 3) throw new Wrong("y", null); return 2; } catch (Exception) { return 1; } }
+                [Verify] public static int Around(int a) { Spec.Requires(a < 3); Spec.Ensures((int r) => r == a); try { return checked(a + 5) - 5; } catch (OverflowException e) { throw new Wrong("w", e); } }
+
+                [Verify] public static int Reached(int a) { Spec.Ensures((int r) => r == a); if (a > 3) throw new SoldOut("x"); return a; }
+                [Verify] public static int Named(int a) { Spec.Throws<InvalidOperationException>(a > 3); Spec.Ensures((int r) => r == a); if (a > 3) throw new Deeper(); return a; }
+
+                [Verify] public static int CatchOwn(int a) { {{Asks}} try { if (a > 3) throw new SoldOut("x"); return 2; } catch (SoldOut) { return 1; } }
+                [Verify] public static int CatchBase(int a) { {{Asks}} try { if (a > 3) throw new Wrong("x", null); return 2; } catch (InvalidOperationException) { return 1; } }
+                [Verify] public static int CatchOther(int a) { {{Asks}} try { if (a > 3) throw new SoldOut("x"); return 2; } catch (FormatException) { return 3; } catch (Exception) { return 1; } }
+                [Verify] public static int PassesOn(int a) { Spec.Requires(a > -9); Spec.Ensures((int r) => r == (a > int.MaxValue - 5 ? 1 : a)); try { try { return checked(a + 5) - 5; } catch (OverflowException e) { throw new Wrong("w", e); } } catch (Exception) { return 1; } }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var name in new[] { "Excluded", "WithField", "Derived", "Twice", "Character", "Caught", "CaughtDeeper", "Together", "Around" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        foreach (var (name, thrown) in new[] { ("Reached", "SoldOut"), ("Named", "Deeper") })
+        {
+            Assert.AreEqual(Codes.Refuted, results[name].Code, name + run);
+            var line = Array.FindIndex(File.ReadAllLines(fixture.SourcePath), l => l.Contains($"public static int {name}(", StringComparison.Ordinal)) + 1;
+            var said = run.Out.Split('\n').Single(l => l.Contains($"Code.cs({line},", StringComparison.Ordinal));
+            StringAssert.Contains(said, $"Method {name} is refuted. Input (a = ");
+            StringAssert.Contains(said, "the DLL throws Guards.Rules+" + thrown);
+        }
+
+        foreach (var name in new[] { "CatchOwn", "CatchBase", "CatchOther", "PassesOn" })
+        {
+            Assert.AreEqual(Codes.ProofOpen, results[name].Code, name + run);
+        }
+    }
+
+    /// <summary>
+    /// C# calls the constructor of an exception only for the object it makes. Here the operand of a call is replaced, so that it is called for an object of another class, over whose fields .NET writes
+    /// those of an exception. Only the argument 123456789 comes there, which the search does not try. Without the cast in the body the model has for such a constructor, both rules were proven (issue 234).
+    /// </summary>
+    [TestMethod]
+    public async Task AConstructorOfAnExceptionCalledForAnotherObjectProvesNothing()
+    {
+        var fixture = Fixture.Create("Spoiled", """
+            using System;
+            using Selvage;
+
+            public class Fault(string message) : Exception(message);
+            public class Wrong(string message) : InvalidOperationException(message);
+            public sealed class Kept : Exception { public int Value = 7; public static void Set(Kept kept, string text) { } }
+            public sealed class Big { public int Value = 7; public static void Set(Big big, string text) { } }
+
+            public static class Shop
+            {
+                public static int Uses(int a) { if (a == 1) throw new Fault("x"); if (a == 2) throw new Wrong("x"); return 0; }
+
+                [Verify]
+                public static int Other(int a)
+                {
+                    Spec.Ensures((int r) => r == 7);
+                    var big = new Big();
+                    if (a * 7 == 864197523) Big.Set(big, "x");
+                    return big.Value;
+                }
+
+                [Verify]
+                public static int Sibling(int a)
+                {
+                    Spec.Ensures((int r) => r == 7);
+                    var kept = new Kept();
+                    if (a * 7 == 864197523) Kept.Set(kept, "x");
+                    return kept.Value;
+                }
+            }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Other Proven", "Sibling Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var module = System.Reflection.Assembly.Load(image).ManifestModule;
+        int Called(string type, string method, bool constructor)
+        {
+            var from = module.GetType(type)!;
+            System.Reflection.MethodBase body = constructor ? from.GetConstructors().Single() : from.GetMethod(method)!;
+            var il = body.GetMethodBody()!.GetILAsByteArray()!;
+            // The last call of the method.
+            return BitConverter.ToInt32(il, Enumerable.Range(0, il.Length - 4).Last(i => il[i] == 0x28 && il[i + 4] is 0x06 or 0x0A) + 1);
+        }
+
+        foreach (var (method, thrown) in new[] { ("Other", "Fault"), ("Sibling", "Wrong") })
+        {
+            var (from, to) = (Called("Shop", method, false), Called(thrown, "", true));
+            byte[] call = [0x28, .. BitConverter.GetBytes(from)];
+            var at = image.AsSpan().IndexOf(call);
+            Assert.IsGreaterThan(0, at);
+            Assert.AreEqual(-1, image.AsSpan(at + 1).IndexOf(call), "There is one such call.");
+            BitConverter.GetBytes(to).CopyTo(image, at + 1);
+        }
+
+        var changed = fixture.WithImage(image);
+        var run = await fixture.RunAsync("verify", changedOut, "--assembly", "Spoiled=" + changed);
+
+        Assert.HasCount(2, Statuses(changedOut));
+        Assert.IsFalse(Statuses(changedOut).Any(s => s.EndsWith(" Proven", StringComparison.Ordinal)), string.Join(", ", Statuses(changedOut)) + run);
+        Console.WriteLine(run);
+    }
+
     [TestMethod]
     public async Task AnExceptionBehindANumberTheSearchDoesNotTryStaysOpen()
     {

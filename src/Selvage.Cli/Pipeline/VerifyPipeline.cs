@@ -1442,7 +1442,7 @@ public static class VerifyPipeline
 
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion, Explanations.Help), ct).ConfigureAwait(false);
         // The build may accept open rules. Mark every DLL separately so even a partial write can never
         // supply a proof receipt. Only the bytes compared with the sources of this run are eligible.
         var warn = ownRun && o.WarningFile is not null && o.OwnReceipt is not null && o.Format == Formats.MsBuild
@@ -1476,6 +1476,12 @@ public static class VerifyPipeline
         else
         {
             o.Out.Write(Reports.Console(result));
+        }
+
+        // A project with the package alone has no command 'selvage'.
+        if (!result.Released && Reports.CodesOf(result).Where(c => Explanations.Of(c) is not null).ToList() is { Count: > 0 } codes)
+        {
+            o.Out.WriteLine(o.Format == Formats.MsBuild ? "Selvage: Explanations: " + string.Join(' ', codes.Select(SelDiagnostics.HelpLink)) : "Explanations: selvage explain " + string.Join(' ', codes));
         }
 
         return result.ExitCode;
@@ -1648,7 +1654,7 @@ public static class VerifyPipeline
 
             // With [Verify] the identifier is internal; the developer knows the method.
             var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Method {source.Title}" : $"Rule {r.Rule}";
-            o.Out.WriteLine($"{origin}: {severity} {r.Code}: {subject} {Label(r.Status)}. {reason}");
+            o.Out.WriteLine($"{origin}: {severity} {r.Code}: {subject} {Label(r.Status)}. {reason}{Reports.Behind(r)}");
         }
 
         WriteLoadErrors(o, result.Problems);

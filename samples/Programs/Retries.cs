@@ -4,6 +4,9 @@ using Selvage;
 
 namespace Programs;
 
+/// <summary>The hall has fewer seats than asked for.</summary>
+public sealed class SoldOutException(string message) : Exception(message);
+
 /// <summary>Bookings that fail now and then. Some failures become a result, the others stay with the caller.</summary>
 public static class Retries
 {
@@ -73,5 +76,25 @@ public static class Retries
         {
             return -used - 1;
         }
+    }
+
+    // 59 · An exception class of the project: the callers named in Spec.Requires never meet it.
+    [Verify]
+    public static int Left(int seats, int free)
+    {
+        Spec.Requires(seats >= 0 && seats <= free);
+        Spec.Ensures((int left) => left == free - seats);
+
+#if REFUTED
+        // Broken variant: the last seat is refused.
+        if (seats >= free)
+#else
+        if (seats > free)
+#endif
+        {
+            throw new SoldOutException("The hall is full.");
+        }
+
+        return free - seats;
     }
 }

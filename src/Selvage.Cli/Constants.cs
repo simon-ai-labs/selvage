@@ -17,6 +17,7 @@ public static class Constants
         public const string Check = "check";
         public const string Doctor = "doctor";
         public const string EmitLean = "emit-lean";
+        public const string Explain = "explain";
         public const string Init = "init";
         public const string Inspect = "inspect";
         public const string OptimisedForm = "optimised-form";
