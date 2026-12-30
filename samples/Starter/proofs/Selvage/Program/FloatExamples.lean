@@ -195,4 +195,23 @@ example : throughLocal .double .double (.single 0) = none := by decide +kernel
 example : throughLocal .single .single (.num (.i32 0)) = none := by decide +kernel
 example : Kind.single.zero = .single 0 ∧ Kind.double.zero = .double 0 := by decide +kernel
 
+-- issue 351. The minimum of two variable operands needs no literal bounds.
+private def minimumBody : Image :=
+  let m : Method := ⟨1, 1, true, false, [.single, .single], some .single, 0, [],
+    [0x22, 0x02, 0x03, 0x34, 2, 0x02, 0x2a, 0x03, 0x2a]⟩
+  { entry := 1, methods := [m], externals := [], fields := [], classes := [], overrides := [], statics := [] }
+
+private def minimumRule : Contract where
+  params := [.single, .single]
+  returns := some .single
+  observe := [.value ⟨.arg 0, [], true⟩ .single, .value ⟨.arg 1, [], true⟩ .single]
+  requires := .binary .and false
+    (.unary .not false (.unary .isNaN false (.param 0 .single)))
+    (.unary .not false (.unary .isNaN false (.param 1 .single)))
+  ensures := .binary .and false
+    (.binary .le false (.result .single) (.param 0 .single))
+    (.binary .le false (.result .single) (.param 1 .single))
+
+example : minimumRule.Obligation minimumBody := by sel_float_program minimumRule
+
 end Selvage.Program.FloatExamples

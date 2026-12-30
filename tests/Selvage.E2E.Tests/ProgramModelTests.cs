@@ -446,12 +446,20 @@ public sealed class ProgramModelTests
                 | _ => throw (IO.userError "result type")
 
             """);
+        var clamps = new List<(IrRule Rule, ProgramExtraction Extraction)>();
         var expected = new List<string>();
         Compare("Single", new float[] { float.NaN, float.NegativeInfinity, -1, -float.Epsilon, -0f, 0, float.Epsilon, 0.5f, 1, 2, float.PositiveInfinity },
             x => BitConverter.SingleToUInt32Bits(x));
         Compare("Double", new double[] { double.NaN, double.NegativeInfinity, -1, -double.Epsilon, -0d, 0, double.Epsilon, 0.5, 1, 2, double.PositiveInfinity },
             BitConverter.DoubleToUInt64Bits);
         await AgreeAsync(lean.ToString(), expected);
+
+        foreach (var (rule, extraction) in clamps)
+        {
+            await CheckClampAsync(rule, extraction, true);
+            var unguarded = new IrRule(rule.Id, rule.Target, null, rule.Ensures, rule.Observations);
+            await CheckClampAsync(unguarded, extraction, false);
+        }
 
         void Compare<T>(string name, T[] inputs, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
         {
@@ -478,7 +486,8 @@ public sealed class ProgramModelTests
                 lean.AppendLine($"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval checkSlots Extracted.body [{string.Join(", ", args)}]");
                 if (prefix == "Clamp")
                 {
-                    lean.AppendLine(ClampProof(name, bound.Rules.Single(b => b.TargetSymbol.Name == method.Name).Rule));
+                    clamps.Add((bound.Rules.Single(b => b.TargetSymbol.Name == method.Name).Rule, extraction));
+                    lean.AppendLine(ClampProof(name));
                 }
                 lean.AppendLine($"end {method.Name}");
                 expected.AddRange(inputs.Select(run.Invoke).Select(x => T.IsNaN(x) ? "NaN" : bits(x).ToString(CultureInfo.InvariantCulture)));
@@ -487,7 +496,22 @@ public sealed class ProgramModelTests
     }
 
     // issue 351
-    private static string ClampProof(string name, IrRule rule)
+    private static async Task CheckClampAsync(IrRule rule, ProgramExtraction extraction, bool expected)
+    {
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        var contract = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
+        var section = ProgramText.Section(extraction, rule.Target.Signature);
+        var hull = LeanEmitter.ProgramHull(rule, section, contract, extraction.Fuel);
+        var check = await ToolTests.CheckAsync(rule.Id, hull);
+        Assert.AreEqual(expected, check.Report.Verified, check.Raw);
+        if (expected)
+        {
+            Assert.IsTrue(check.Report.Axioms.All(a => a is "propext" or "Classical.choice" or "Quot.sound"), check.Raw);
+        }
+    }
+
+    // issue 351
+    private static string ClampProof(string name)
     {
         var single = name == "Single";
         var slot = name.ToLowerInvariant();
@@ -497,8 +521,6 @@ public sealed class ProgramModelTests
         var nan = single ? "0x7fc00000" : "0x7ff8000000000000";
         var zeroBytes = single ? "0, 0, 0, 0" : "0, 0, 0, 0, 0, 0, 0, 0";
         var oneBytes = single ? "0, 0, 128, 63" : "0, 0, 0, 0, 0, 0, 240, 63";
-        Assert.IsEmpty(IrTypeChecker.Check(rule));
-        var contract = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
         return $$"""
             theorem bounds (x : {{word}}) (w : World) (hx : ({{model}}.ofBits x).isNaN = false) :
                 ∃ p f, load Extracted.body = some p ∧ p.valid ∧
@@ -514,33 +536,6 @@ public sealed class ProgramModelTests
                 show (Selvage.Cil.uLE [{{zeroBytes}}]).to{{word}} = 0 from rfl,
                 show (Selvage.Cil.uLE [{{oneBytes}}]).to{{word}} = {{one}} from rfl] at *
               all_goals sel_float
-
-            {{contract}}
-            theorem verified : contract.Obligation Extracted.body := by
-              obtain ⟨p, _, loadOk, valid, _⟩ := bounds 0 ⟨[], fun _ => .ref none, .base⟩ rfl
-              refine ⟨p, loadOk, valid, by decide +kernel, ?_⟩
-              intro args w _ types _ pre
-              change ArgsOk _ _ [.{{slot}}] args at types
-              cases types with
-              | cons h tail =>
-                cases tail
-                obtain ⟨x, rfl⟩ := h
-                change Except.ok (ε := Selvage.Err) (Selvage.Val.bool (!({{model}}.ofBits x).isNaN)) = .ok (.bool true) at pre
-                simp at pre
-                obtain ⟨p', f, hl, _, he, n, v, u, hr, same, post⟩ := bounds x w pre
-                subst u
-                rw [loadOk] at hl
-                cases hl
-                refine ⟨f, n, v, w, he, hr, ?_⟩
-                cases v with
-                | none => contradiction
-                | some val =>
-                  cases val <;> try contradiction
-                  rename_i y
-                  obtain ⟨lo, hi⟩ := post
-                  change Selvage.eval _ (some (.{{slot}} y)) _ = _
-                  simp only [{{model}}.le] at lo hi
-                  simp only [contract, Selvage.eval, Selvage.Val.ty, ite_true, Selvage.binop, Selvage.floatOp, lo, hi]
 
             theorem leaks (w : World) :
                 ∃ p f, load Extracted.body = some p ∧ p.valid ∧
