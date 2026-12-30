@@ -648,7 +648,7 @@ The full list with its consequences is in \repodoc{assumptions.md}.
 The rule is read from the source text and bound to a contract representation (IR v1). From it
 Selvage generates the statement the proof must have, and the proof. It reads the bytes of the
 method from the built DLL, Lean checks the proof, and the comparison of required and actual decides
-the status. Examples and the counterexample search run the DLL in a separate child process.
+the status. Examples and the counterexample search run the DLL in a separate child process. Several rules share one; a finding counts only if a process of its own confirms it, and \code{accept} shares none.
 Its managed heap limit is 256 MiB. This limit excludes native memory. A call that throws
 \code{OutOfMemoryException}, even explicitly, is inconclusive. The search continues with the next input.
 A DLL built for arm64 is searched on x64 with its own architecture in the header, in memory only, and

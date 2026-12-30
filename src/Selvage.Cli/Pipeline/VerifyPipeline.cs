@@ -109,6 +109,7 @@ public static class VerifyPipeline
             RunName = o.RunName + "-" + i,
             Reuse = false,
             SecondKernel = true,
+            SharesProbes = false,
             Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
         }).ToList();
         File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));

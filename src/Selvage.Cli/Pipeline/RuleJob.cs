@@ -195,7 +195,14 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             HullSha256 = Hashing.Sha256Hex(hull),
         };
         _listed = _inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
-        return _listed ? null : WithLean();
+        if (!_listed)
+        {
+            return WithLean();
+        }
+
+        // No file of the project takes part: the proof directory was not read.
+        _evidence = _evidence with { ApplicationProofFiles = 0 };
+        return null;
     }
 
     /// <summary>A rule whose proof is run names the Lean that answered and the directory it reads.</summary>
@@ -238,7 +245,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return null;
         }
 
-        var (observations, divergence, end) = _bound!.Target.IsScalar ? await ObserveValuesAsync(ct).ConfigureAwait(false) : await ObserveObjectsAsync(ct).ConfigureAwait(false);
+        Task<Search> Observe(ProbeChildren? children) => _bound!.Target.IsScalar ? ObserveValuesAsync(children, ct) : ObserveObjectsAsync(children, ct);
+        var (observations, divergence, end) = await (run.Probes is { } shared
+            ? shared.ObserveAsync(Observe, s => s is { End: null, Divergence: null, Observations: { Counterexample: null, ExampleConflict: null } }) : Observe(null)).ConfigureAwait(false);
         if (observations is null)
         {
             return end;
@@ -274,13 +283,13 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private List<string> TypeNames()
         => Prober.TypeNames(rule.Target.Signature).Select(n => _facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
 
-    private Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> ExecuteAsync(IReadOnlyList<IReadOnlyList<string>> candidates, IReadOnlyDictionary<string, string?>? settings, CancellationToken ct)
+    private Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> ExecuteAsync(IReadOnlyList<IReadOnlyList<string>> candidates, IReadOnlyDictionary<string, string?>? settings, ProbeChildren? children, CancellationToken ct)
     {
         var (_, _, declaringType, method) = MethodSignature.Parse(rule.Target.Signature, _facts.Enums);
-        return Prober.ExecuteAsync(_assemblyPath, declaringType, method, TypeNames(), candidates, directory, _o.ProbeTimeout, ct, settings, _beside);
+        return Prober.ExecuteAsync(_assemblyPath, declaringType, method, TypeNames(), candidates, directory, _o.ProbeTimeout, ct, settings, _beside, children);
     }
 
-    private async Task<Search> ObserveValuesAsync(CancellationToken ct)
+    private async Task<Search> ObserveValuesAsync(ProbeChildren? children, CancellationToken ct)
     {
         if (Prober.UnreadableExample(_bound!.Target, rule.Examples) is { } unreadableExample)
         {
@@ -291,7 +300,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         // The rule says nothing about other inputs, and a loop may never end for them.
         var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token)).Where(c => Prober.InDomain(_bound, c)).ToList();
         _admitted = candidates;
-        var (outcomes, probeError) = await times.InAsync(PhaseName.Probe, () => ExecuteAsync(candidates, null, ct)).ConfigureAwait(false);
+        var (outcomes, probeError) = await times.InAsync(PhaseName.Probe, () => ExecuteAsync(candidates, null, children, ct)).ConfigureAwait(false);
         if (outcomes is null)
         {
             return Broken(probeError!);
@@ -303,12 +312,12 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return new(observations, null, null);
         }
 
-        var (optimised, optimisedError) = await times.InAsync(PhaseName.ProbeOptimised, () => ExecuteAsync(candidates, Prober.Optimised, ct)).ConfigureAwait(false);
+        var (optimised, optimisedError) = await times.InAsync(PhaseName.ProbeOptimised, () => ExecuteAsync(candidates, Prober.Optimised, children, ct)).ConfigureAwait(false);
         return optimised is null ? Broken(optimisedError!)
             : new(observations, Prober.Divergence(candidates.Select(c => string.Join(", ", c)), outcomes.Select(r => r.Text), optimised.Select(r => r.Text), Called), null);
     }
 
-    private async Task<Search> ObserveObjectsAsync(CancellationToken ct)
+    private async Task<Search> ObserveObjectsAsync(ProbeChildren? children, CancellationToken ct)
     {
         if (rule.Examples.Count > 0)
         {
@@ -324,7 +333,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var names = (_bound!.Target.IsInstance ? new[] { "this" } : []).Concat(_source!.Trace?.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token));
         _admitted = candidates.Select(c => c.Input.Arguments).ToList();
-        var (outputs, probeError) = await times.InAsync(PhaseName.Probe, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside)).ConfigureAwait(false);
+        var (outputs, probeError) = await times.InAsync(PhaseName.Probe, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside, children: children)).ConfigureAwait(false);
         if (outputs is null)
         {
             return Broken(probeError!);
@@ -336,7 +345,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return new(observations, null, null);
         }
 
-        var (optimised, optimisedError) = await times.InAsync(PhaseName.ProbeOptimised, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, Prober.Optimised, _beside)).ConfigureAwait(false);
+        var (optimised, optimisedError) = await times.InAsync(PhaseName.ProbeOptimised, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, Prober.Optimised, _beside, children)).ConfigureAwait(false);
         return optimised is null ? Broken(optimisedError!)
             : new(observations, Prober.Divergence(candidates.Select(ObjectProber.Shown), outputs.Select(ObjectProber.Shown), optimised.Select(ObjectProber.Shown), Called), null);
     }
@@ -445,7 +454,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
                 return null;
             }
 
-            var (outcomes, _) = await ExecuteAsync([answer], null, ct).ConfigureAwait(false);
+            var (outcomes, _) = await ExecuteAsync([answer], null, null, ct).ConfigureAwait(false);
             return outcomes is not null && Prober.Judge(_bound, _bound.Target.Parameters, _bound.Target.Returns, [], [answer], outcomes).Counterexample is { } found
                 ? _evidence with { Observations = _evidence.Observations! with { CandidatesTried = _evidence.Observations.CandidatesTried + 1, InDomain = _evidence.Observations.InDomain + 1, Counterexample = found with { Source = "sat-solver" } } }
                 : null;

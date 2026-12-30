@@ -20,6 +20,9 @@ internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, ToolIden
     private readonly ConcurrentDictionary<string, Lazy<AssemblyImage>> _images = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<AssemblyFacts>> _inspected = new(StringComparer.Ordinal);
 
+    /// <summary>The children that search for counterexamples in several rules. Null where each rule has processes of its own, as in a release run.</summary>
+    public SharedProbes? Probes { get; } = Options.SharesProbes ? new SharedProbes() : null;
+
     /// <summary>What the run says about each DLL whose image was adapted for the search.</summary>
     public ConcurrentDictionary<string, string> Adapted { get; } = new(StringComparer.Ordinal);
 
@@ -53,6 +56,7 @@ internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, ToolIden
 
     public void Dispose()
     {
+        Probes?.Dispose();
         foreach (var image in _images.Values.Where(i => i.IsValueCreated))
         {
             image.Value.Dispose();

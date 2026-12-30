@@ -12,13 +12,51 @@ public static class Prober
     // A user-thrown OutOfMemoryException cannot be distinguished from allocation failure.
     private const string Exhausted = Counterexample.Throw + "System.OutOfMemoryException";
     private const string BesideOption = "--beside";
+    private const string ServeOption = "--serve";
 
     /// <summary>
     /// Entry point of the child process: <c>probe dll type method types inputfile</c>, or <c>probe dll token inputfile</c> for a method
     /// that works on objects (<see cref="ObjectProber"/>). Before them can stand <c>--beside directory</c>: where the DLLs lie that this one refers to, if not next to it.
     /// </summary>
+    /// <remarks>With <c>--serve</c> alone it reads one job after the other from its input until that ends (<see cref="ProbeChildren"/>).</remarks>
     public static int RunChild(string[] args)
     {
+        ArgumentNullException.ThrowIfNull(args);
+        // Only results go to the output: what the method itself writes must not be read as one.
+        var results = Console.Out;
+        try
+        {
+            return args is [ServeOption] ? Serve(Console.In, results) : RunJob(args, results);
+        }
+        finally
+        {
+            Console.SetOut(results);
+        }
+    }
+
+    /// <summary>Every job has a load context of its own, so the static fields of the DLL start from their first values.</summary>
+    public static int Serve(TextReader jobs, TextWriter results)
+    {
+        while (jobs.ReadLine() is { } line)
+        {
+            var (mark, arguments) = JsonSerializer.Deserialize<ProbeChildren.Job>(line)!;
+            using var answer = new StringWriter { NewLine = "\n" };
+            var exit = RunJob([.. arguments], answer);
+            foreach (var result in answer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                results.WriteLine(mark + result);
+            }
+
+            results.WriteLine(mark + ProbeChildren.End + exit.ToString(CultureInfo.InvariantCulture));
+            results.Flush();
+        }
+
+        return 0;
+    }
+
+    private static int RunJob(string[] args, TextWriter results)
+    {
+        Console.SetOut(TextWriter.Null);
         string? elsewhere = null;
         if (args is [BesideOption, var directoryOfOthers, ..])
         {
@@ -31,9 +69,6 @@ public static class Prober
             return 4;
         }
 
-        // Only results go to the output: what the method itself writes must not be read as one.
-        var results = Console.Out;
-        Console.SetOut(TextWriter.Null);
         string? missing = null, missingNative = null;
         // What only this machine lacks says nothing about the method.
         bool Lacks(Exception? thrown)
@@ -138,10 +173,6 @@ public static class Prober
 
             return 4;
         }
-        finally
-        {
-            Console.SetOut(results);
-        }
     }
 
     private static Type ClrType(string name, Assembly assembly, Func<AssemblyName, string> beside) => name switch
@@ -229,13 +260,14 @@ public static class Prober
 
     /// <summary>Executes the target method for all inputs in a child process.</summary>
     /// <param name="beside">The directory of the DLLs that this one refers to; null if they are next to it.</param>
+    /// <param name="children">Children that run other rules as well, or null for a process of its own.</param>
     public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
         string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct,
-        IReadOnlyDictionary<string, string?>? environment = null, string? beside = null)
+        IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
         var (lines, error) = await RunAsync([.. Beside(beside), Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
-            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment).ConfigureAwait(false);
+            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)
         {
             return (null, error);
@@ -257,19 +289,34 @@ public static class Prober
     /// <summary>The <c>dotnet</c> that runs this process, if one does.</summary>
     internal static string Host => Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? p : Tools.Dotnet;
 
+    private static IReadOnlyList<string> Again => ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe];
+
+    /// <summary>Starts a child that waits for jobs. It ends with its input, so also if this process is stopped.</summary>
+    internal static Process? StartServer(string workDirectory, IReadOnlyDictionary<string, string?> settings)
+        => ProcessRunner.StartOpen(Host, [.. Again, ServeOption], workDirectory, settings);
+
     /// <summary>Starts the child process with an input file; every input gives one line.</summary>
     internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
-        string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
+        string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, ProbeChildren? children = null)
     {
         var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
         await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
-        List<string> arguments = ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe, .. target, inputFile];
         // Both JIT modes and both kinds of input use the same child-only 256 MiB managed heap limit.
         var settings = new Dictionary<string, string?>(environment ?? Standard)
         {
             ["DOTNET_GCHeapHardLimit"] = "0x10000000",
         };
+        if (children is not null)
+        {
+            var (answer, problem) = await children.RunAsync([.. target, inputFile], Path.GetDirectoryName(workDirectory)!, timeout, ReferenceEquals(environment, Optimised), settings, ct).ConfigureAwait(false);
+            // How much memory there is depends on the jobs before.
+            return answer is null ? (null, problem)
+                : answer.Length != expected || answer.Any(l => l.Contains("System.OutOfMemoryException", StringComparison.Ordinal)) ? (null, "The answer is not complete.")
+                : (answer, null);
+        }
+
+        List<string> arguments = [.. Again, .. target, inputFile];
         var run = await ProcessRunner.RunAsync(Host, arguments, workDirectory, timeout, settings, ct).ConfigureAwait(false);
         if (!run.Started)
         {

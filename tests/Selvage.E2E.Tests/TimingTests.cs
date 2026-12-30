@@ -99,4 +99,39 @@ public sealed class TimingTests
         Assert.AreEqual(0, silent.ExitCode, silent.ToString());
         CollectionAssert.DoesNotContain(Phases(Read(outDir)["rules"]!.AsArray().Single()!), "hints");
     }
+
+    // issue 185
+    [TestMethod]
+    public async Task SearchProcessesAreSharedExceptInAReleaseRunAndNeverByAMethodThatEndsThem()
+    {
+        static string Rule(string name, string body = "") => $"    [Verify] public static int {name}(int a) {{ Spec.Ensures((int r) => r == a); {body}return a; }}\n";
+        static string Project(params string[] rules) => "using Selvage;\npublic static class Many\n{\n" + string.Concat(rules) + "}\n";
+        var names = Enumerable.Range(0, 24).Select(i => "Same" + i).ToArray();
+        var fixture = Fixture.Create("Many", Project([.. names.Select(n => Rule(n))]));
+        async Task<List<int>> Processes(string command, string outDir, string written, int code)
+        {
+            var run = await fixture.RunAsync(command, outDir);
+            Assert.AreEqual(code, run.ExitCode, run.ToString());
+            return E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(written), Timings.FileName))["rules"]!.AsArray()
+                .SelectMany(r => r!["phases"]!.AsArray()).Where(p => ((string)p!["name"]!).StartsWith("probe", StringComparison.Ordinal)).Select(p => (int?)p!["processes"] ?? 0).ToList();
+        }
+
+        var outDir = fixture.NewOut();
+        var shared = await Processes("verify", outDir, outDir, 0);
+        Assert.HasCount(2 * names.Length, shared);
+        Assert.IsLessThanOrEqualTo(2 * Environment.ProcessorCount, shared.Sum(), "At most one for each mode and rule at work.");
+        if (names.Length > Environment.ProcessorCount)
+        {
+            Assert.IsLessThan(2 * names.Length, shared.Sum());
+        }
+
+        var release = fixture.NewOut("accept");
+        Assert.IsTrue((await Processes("accept", release, Path.Combine(release, "run-1"), 0)).TrueForAll(p => p == 1), "Each rule alone.");
+
+        fixture.WriteSource(Project([.. names.Take(3).Select(n => Rule(n)), Rule("Ends", "System.Environment.Exit(0); "), .. names.Skip(3).Take(3).Select(n => Rule(n))]));
+        await fixture.RunAsync("verify", outDir);
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.AreEqual(6, results.Count(r => r.Status == ResultStatus.Proven));
+        StringAssert.Contains(results.Single(r => r.Status != ResultStatus.Proven).Reason, "The probe process returned 0 instead of");
+    }
 }
