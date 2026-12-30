@@ -1062,8 +1062,15 @@ public static class VerifyPipeline
             }
         }
 
+        string OpenCalls() => "Preconditions at calls remain open for " + string.Join(", ", plan.Calls.Select(c => DescribeCall(c.Rule, inputs.Sources))) + ".";
+
         if (hull is null)
         {
+            if (plan.Unsupported is null && plan.Calls.Count > 0)
+            {
+                return Fail(ResultStatus.Unknown, Codes.CallOpen, OpenCalls() + " " + uncovered);
+            }
+
             return plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
         }
 
@@ -1134,6 +1141,11 @@ public static class VerifyPipeline
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
+            if (plan.Calls.Count > 0 && verified.Value.Report.FailureMessage?.Contains("CallsHold", StringComparison.Ordinal) == true)
+            {
+                evidence = evidence with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, OpenCalls()) };
+            }
+
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
         }
 

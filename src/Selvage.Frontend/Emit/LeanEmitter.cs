@@ -220,7 +220,9 @@ namespace Selvage.Frontend.Emit
                 if (calls)
                 {
                     imports += "import Selvage.Program.Calls\n";
-                    proof = "  constructor\n  · " + proof.TrimStart() + "  · sel_call_cases " + limit + "\n";
+                    // Only the finite strategy bounds the number of inputs. Leave other call goals open.
+                    var checkCalls = cases ? "sel_call_cases " + limit : "skip";
+                    proof = "  constructor\n  · " + proof.TrimStart() + "  · " + checkCalls + "\n";
                 }
 
                 return Hull(rule, imports + "\n", extracted, contract + "\n", proof, satisfiable, "contract.Satisfiable Extracted.body", calls);

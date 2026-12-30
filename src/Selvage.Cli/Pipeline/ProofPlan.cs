@@ -145,7 +145,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         var small = bound.Throws.Count == 0 && source.Loops.Count == 0 && SmallRanges.Apply(bound, read, program.Uncovered is null);
         if (!small && program.Uncovered is { } uncovered)
         {
-            return new ProofPlan(null, "", null, uncovered, read);
+            return new ProofPlan(null, "", null, uncovered, read) { Calls = calls };
         }
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);

@@ -332,6 +332,7 @@ public static class ReleaseEvaluator
             {
                 return decoded.FailureKind switch
                 {
+                    "unsolved-goal" or "elaboration-error" when e.Failure is { Code: Codes.CallOpen } call => Open(Codes.CallOpen, call.Message),
                     "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e)),
                     "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
                     "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
