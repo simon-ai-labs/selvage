@@ -474,6 +474,41 @@ public sealed class LeanReportDecoderTests
         Assert.IsTrue(Proven(112, printed), "The error belongs to the other question.");
     }
 
+    // issue 202
+    [TestMethod]
+    public async Task PartWithoutAnAnswerIsAskedOnceMoreOnItsOwn()
+    {
+        static string Said(string name, bool held = true) => string.Join('\n', new[]
+        {
+            EvaluatorTests.Message("information", 1, $"{name} : S {name}"), EvaluatorTests.Message("information", 2, $"'{name}' does not depend on any axioms"),
+            held ? EvaluatorTests.Message("information", 3, $"The kernel holds {name}") : EvaluatorTests.Message("error", 1, "(deterministic) timeout at `whnf`"),
+        }) + "\n";
+
+        async Task<(string Answers, string Asked)> Run(string output, int count, Func<int, string>? alone = null)
+        {
+            using var tool = new FakeTool().Prints(output);
+            var asked = new List<string>();
+            var file = Path.Combine(tool.Home, "part.lean");
+            var answers = await tool.Runner().EachProvenAsync(tool.Home, file, count, which =>
+            {
+                asked.Add(string.Join(',', which));
+                if (which.Count == 1 && count > 1)
+                {
+                    tool.Prints(alone!(which[0]));
+                }
+
+                return ("-- " + asked[^1], [.. which.Select(i => ($"T{i}", $"S T{i}"))]);
+            }, []);
+            Assert.AreEqual("-- " + asked[^1], File.ReadAllText(file));
+            return (string.Join(',', answers), string.Join(' ', asked));
+        }
+
+        Assert.AreEqual(("True,False,True", "0,1,2"), await Run(Said("T0") + Said("T1", held: false) + Said("T2"), 3), "A refusal is an answer, also one of used-up heartbeats.");
+        Assert.AreEqual(("True,True,False", "0,1,2 1 2"), await Run(Said("T0") + "{\"severity\": \"infor", 3, i => i == 1 ? Said("T1") : ""), "Neither attempt has an answer for the last part.");
+        Assert.AreEqual(("False", "0"), await Run("", 1), "Alone it was asked already.");
+        Assert.AreEqual(("False,False", "0,1 0 1"), await Run("no JSON\n", 2, _ => "no JSON\n"));
+    }
+
     [TestMethod]
     public void EveryQuestionEndsWithTheThreeCommandsWhoseOutputIsRead()
         => Assert.AreEqual("#check (N.t : 1 = 1)\n#print axioms N.t\nrun_cmd if let some (.thmInfo _) := (← Lean.getEnv).checked.get.find? `N.t then Lean.logInfo \"The kernel holds N.t\"\n",

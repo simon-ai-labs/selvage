@@ -58,15 +58,18 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
     }
 
     /// <summary>
-    /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition; and for
-    /// each open part, decision after decision, on which path. The answers only name what is open; the rule stays unproven whatever they are.
+    /// Asks the prover about the parts of an open rule: whether the method returns at all, and every postcondition; and for each open part, decision after decision, on which path.
+    /// The questions of a step share one file. The answers only name what is open; the rule stays unproven whatever they are.
     /// </summary>
     public async Task<OpenParts> OpenPartsAsync(CancellationToken ct)
     {
-        var source = planned.Source;
+        var clauses = planned.Source.Postconditions;
+        // The only postcondition of a method that returns is what is open.
+        var asked = clauses.Count == 1 ? [] : clauses.Select(c => c.Condition).ToList();
         try
         {
-            if (!await ShownAsync(Only(IrExpr.Bool(true)), ct).ConfigureAwait(false))
+            var shown = await ShownAsync([.. asked.Prepend(IrExpr.Bool(true)).Select(Only)], ct).ConfigureAwait(false);
+            if (!shown[0])
             {
                 // Without a return no postcondition could be shown either.
                 return new OpenParts(true, [])
@@ -74,20 +77,13 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
                     Exceptions = _bound.Throws.Count > 0,
                     Loops = planned.Plan.Loops is not null,
                     Undescribed = _bound.Throws.Count > 0 && planned.Plan.Program is { Undescribed: { Count: > 0 } calls } ? [.. calls] : null,
-                    Path = await PathOfAsync(IrExpr.Bool(true), ct).ConfigureAwait(false),
+                    Path = (await PathsOfAsync([IrExpr.Bool(true)], ct).ConfigureAwait(false))[0],
                 };
             }
 
-            var open = new List<OpenClause>();
-            foreach (var (condition, place) in source.Postconditions)
-            {
-                if (source.Postconditions.Count == 1 || !await ShownAsync(Only(condition), ct).ConfigureAwait(false))
-                {
-                    open.Add(new OpenClause(new SourcePlace(place.File, place.Line, place.Column, place.Text), await PathOfAsync(condition, ct).ConfigureAwait(false)));
-                }
-            }
-
-            return new OpenParts(false, open);
+            var open = clauses.Where((_, i) => asked.Count == 0 || !shown[i + 1]).ToList();
+            var paths = await PathsOfAsync(open.ConvertAll(c => c.Condition), ct).ConfigureAwait(false);
+            return new OpenParts(false, [.. open.Zip(paths, (c, path) => new OpenClause(new SourcePlace(c.Place.File, c.Place.Line, c.Place.Column, c.Place.Text), path))]);
         }
         finally
         {
@@ -97,42 +93,55 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
 
     private IrRule Only(IrExpr ensures) => new(_bound.Id, _bound.Target, _bound.Requires, ensures, _bound.Observations, _bound.Throws);
 
-    private async Task<bool> ShownAsync(IrRule part, CancellationToken ct)
+    /// <summary>Which of these parts the prover shows, asked in one process. A part without a proof file is not shown.</summary>
+    private async Task<List<bool>> ShownAsync(IReadOnlyList<IrRule> parts, CancellationToken ct)
     {
         var loops = planned.Plan.Loops;
-        if (ProofPlan.For(part, planned.Source, planned.Image, planned.Token, planned.Enums, planned.Beside, places: _ => (loops, null)).Hull is not { } hull)
+        var hulls = parts.Select(p => ProofPlan.For(p, planned.Source, planned.Image, planned.Token, planned.Enums, planned.Beside, places: _ => (loops, null)).Hull).ToList();
+        var asked = hulls.OfType<string>().ToList();
+        if (asked.Count == 0)
         {
-            return false;
+            return hulls.ConvertAll(_ => false);
         }
 
-        await File.WriteAllTextAsync(_path, hull, ct).ConfigureAwait(false);
-        return (await run.Runner.CheckAsync(run.Options.ProofRoot, _path, LeanEmitter.HullTheorem(_bound.Id), ct).ConfigureAwait(false)).Value is { Report.Verified: true };
+        var answers = await run.Runner.EachProvenAsync(run.Options.ProofRoot, _path, asked.Count, which => Questions([.. which.Select(i => asked[i])]), run.Inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+        var next = 0;
+        return hulls.ConvertAll(h => h is not null && answers[next++]);
     }
 
-    /// <summary>Every path named was asked about as it is named, so the message never claims more than the prover refused.</summary>
-    private async Task<OpenPath?> PathOfAsync(IrExpr ensures, CancellationToken ct)
+    private (string Text, IReadOnlyList<(string Theorem, string Statement)> Theorems) Questions(List<string> hulls)
     {
-        var at = planned.Source.Trace?.Paths(_bound);
-        for (var next = at; next is not null;)
+        var theorems = new List<(string, string)>();
+        var text = LeanEmitter.Parts(_bound.Id, hulls, (theorem, statement) =>
         {
-            at = next;
-            next = null;
-            foreach (var branch in at.Branches())
-            {
-                if (_questions-- <= 0)
-                {
-                    break;
-                }
+            theorems.Add((theorem, statement));
+            return LeanRunner.Asking(theorem, statement);
+        });
+        return (text, theorems);
+    }
 
-                if (!await ShownAsync(branch.Restrict(_bound, ensures), ct).ConfigureAwait(false))
-                {
-                    next = branch;
-                    break;
-                }
+    /// <summary>
+    /// The path on which each of these postconditions is open. All of them are followed one decision further in every process. Of the ways a decision can go, the first that is not shown is
+    /// followed. Every path named was asked about as it is named, so the message never claims more than the prover refused.
+    /// </summary>
+    private async Task<List<OpenPath?>> PathsOfAsync(IReadOnlyList<IrExpr> open, CancellationToken ct)
+    {
+        var at = open.Select(_ => planned.Source.Trace?.Paths(_bound)).ToArray();
+        var going = Enumerable.Range(0, open.Count).Where(i => at[i] is not null).ToList();
+        while (going.Count > 0)
+        {
+            var branches = going.SelectMany(i => at[i]!.Branches().Select(b => (Of: i, Branch: b))).Take(_questions).ToList();
+            _questions -= branches.Count;
+            var shown = branches.Count == 0 ? [] : await ShownAsync([.. branches.Select(b => b.Branch.Restrict(_bound, open[b.Of]))], ct).ConfigureAwait(false);
+            going.Clear();
+            foreach (var (of, branch) in branches.Where((_, i) => !shown[i]).DistinctBy(b => b.Of))
+            {
+                at[of] = branch;
+                going.Add(of);
             }
         }
 
-        return at is not { Steps.Count: > 0 } ? null
-            : new OpenPath(at.Steps.Select(s => new OpenStep(new SourcePlace(s.Place.File, s.Place.Line, s.Place.Column, s.Place.Text), s.Outcome)).ToList(), at.End?.Line);
+        return [.. at.Select(p => p is not { Steps.Count: > 0 } ? null
+            : new OpenPath(p.Steps.Select(s => new OpenStep(new SourcePlace(s.Place.File, s.Place.Line, s.Place.Column, s.Place.Text), s.Outcome)).ToList(), p.End?.Line))];
     }
 }

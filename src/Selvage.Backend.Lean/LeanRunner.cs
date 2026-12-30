@@ -244,6 +244,48 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
     }
 
+    /// <summary>
+    /// The same for a file that <paramref name="write"/> writes for the theorems it is given, by position. A run that ended before it came to some of them said nothing about these, and the
+    /// one it ended at may be the reason. Each of them is asked once more in a file of its own; what gets no answer there either is not proven.
+    /// </summary>
+    /// <param name="write">The text of the file with these theorems, in this order.</param>
+    public async Task<IReadOnlyList<bool>> EachProvenAsync(string proofRoot, string file, int count, Func<IReadOnlyList<int>, (string Text, IReadOnlyList<(string Theorem, string Statement)> Theorems)> write,
+        IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        async Task<List<bool?>> Ask(List<int> which)
+        {
+            var (text, theorems) = write(which);
+            await File.WriteAllTextAsync(file, text, ct).ConfigureAwait(false);
+            var p = (await RunLarge([Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
+            var output = p?.StandardOutput ?? "";
+            // The last line of a process that was stopped may be cut off.
+            var whole = output[..(output.LastIndexOf('\n') + 1)];
+            return theorems.Select(t => Answered(whole, t.Theorem) ? Proves(whole, t.Theorem, t.Statement, allowedAxioms) : (bool?)null).ToList();
+        }
+
+        var answers = await Ask([.. Enumerable.Range(0, count)]).ConfigureAwait(false);
+        for (var i = 0; count > 1 && i < count; i++)
+        {
+            answers[i] ??= (await Ask([i]).ConfigureAwait(false))[0];
+        }
+
+        return answers.ConvertAll(a => a == true);
+    }
+
+    /// <summary>Whether Lean came to the report about the theorem, whatever it says.</summary>
+    private static bool Answered(string output, string theorem)
+    {
+        try
+        {
+            return Messages(output).Select(m => AxiomsMessage().Match(Text(m, "data") ?? "")).Any(m => m.Success && m.Groups[1].Value == theorem);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The same question about the output of Lean.</summary>
     public static bool Proves(string output, string theorem, string statement, IReadOnlyCollection<string> allowedAxioms)
     {

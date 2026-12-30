@@ -15,6 +15,10 @@ NaN through needs a guard to satisfy both bounds. Binary floating-point arithmet
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
+**Fewer processes for the questions about an open rule ([issue 202](https://github.com/simon-ai-labs/selvage/issues/202)):** Whether the method returns and whether each postcondition holds are asked in one Lean process, and
+each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
+without an answer to some of its questions, each of these is asked once more on its own.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
@@ -559,7 +563,7 @@ acceptance scripts and the coverage were left to the job `proofs` in CI, which h
 rebuilt, with its code in Liberation Mono.
 
 **Path of an open rule (issue 28, 2026-12-23), published in `1.0.1`:** `SEL3001` names for each open part a path on which it is open. For
-this Lean is asked again: once whether the method returns, once for each postcondition if there are several, and at most 32 times more to find the paths; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
+this Lean was asked again in that version, in a process for each question: once whether the method returns, once for each postcondition if there are several, and at most 32 times more to find the paths; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
 tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tests, coverage of these runs 97.1 % lines (5949/6129) and 93.6 % branches
 (5977/6389), and the acceptance scripts of Invoice, Filing and Refuted. One further end-to-end test, about the path of a rule about objects, was added after
