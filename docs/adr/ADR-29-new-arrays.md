@@ -72,5 +72,5 @@ Until now nothing changed an array, so it did not matter when .NET reads it. Now
 ## How it is checked
 
 `ProgramModelTests` runs methods that create, fill and read arrays in the model and on the .NET runtime, compiled with and without optimization: every width with its limits, values the compiler does not store, stores before, in and behind the array, null, two names for one array,
-`Array.Empty`, and arrays that change after `Reverse` or within a comparer. A test of its own asks the runtime which arrays it takes for one another. `Examples.lean` shows programs that Lean refuses. `ArrayContractTests` has the clauses and what they refuse. `NewArrayTests` proves and refutes with
+`Array.Empty`, and arrays that change after `Reverse` or within a comparer. A test of its own asks the runtime which arrays it takes for one another. `ConformanceExamples.lean` shows programs that Lean refuses. `ArrayContractTests` has the clauses and what they refuse. `NewArrayTests` proves and refutes with
 the real prover, and shows what stays open. `ProgramArraysTests` has what the extractor refuses, among it a type without access, which the runtime refuses as well. `samples/Programs/Routes.cs` has six methods, proven, and with one defect each refuted.

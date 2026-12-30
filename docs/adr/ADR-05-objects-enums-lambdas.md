@@ -88,6 +88,11 @@ with every method, constructor, override and lambda it can reach in the same ass
   `sel_linear` (`Program/Bounded.lean`), which is `omega` with a limit of 25000 new constraints per step: a path that needs more is left open, and the
   rule is reported with its clause. The limit counts constraints and not time, so the answer is the same on every machine. It is this high because ordinary
   rules need some thousands: `(a - b) * c + d * d <= 1110000` for bounded numbers is proven with a step of 2006.
+- **Many independent choices** (2026-12-30, issue 362). `omega` splits every `cond ? k : 0` in a sum, so its work doubles with each. From six choices in one goal on, `sel_bounds` (`Program/Facts.lean`) first replaces each choice between
+  constants by an unknown of which only the bounds are known (`choice_bounds`), and asks `omega` then. A condition that several choices ask stays, so that they are answered alike. If the bounds are not enough, the goal
+  goes on as it was. A choice of something that is no constant, such as `a > b ? a : b`, has no bounds here and is left to `omega`.
+- **Impossible paths** (2026-12-30, issue 171). `branch` follows both sides of a condition only if the path does not decide it. `verdict` (`Program/Symbolic.lean`) decides comparisons with a constant from the bounds that the path and the parts
+  of the number give, everything else only if it stands on the path word for word. This is part of the executor, so it is proven (`verdict_sound`, used by `conditions_sound`) and not trusted. The numbers are in [ADR-15](ADR-15-build-time.md).
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without

@@ -234,7 +234,7 @@ checks are unchanged. [Sound.lean](../proofs/Selvage/Program/Sound.lean) applies
 congruence lemma to the selected history for both numeric and reference fields. Even a missing
 assumption would leave a stronger proof obligation. No new equality is assumed.
 
-[Kernel self-tests](../proofs/Selvage/Program/Examples.lean) distinguish a repeated read from a
+[Kernel self-tests](../proofs/Selvage/Program/ConformanceExamples.lean) distinguish a repeated read from a
 different field on the same object. The digest of the library changes, so evidence has to be generated
 again. The Release build renews the library of a project when it differs from the one in the package.
 

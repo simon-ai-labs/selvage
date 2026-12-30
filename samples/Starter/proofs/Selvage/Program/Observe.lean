@@ -448,20 +448,32 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
         · obtain ⟨e, hx⟩ := ha.2 hda
           have strict (hd : E.prop d → E.prop da) : Means E (eval vs r (.binary op c a b)) ty d v :=
             ⟨fun h => (hda (hd h)).elim, fun _ => ⟨e, by cases op <;> simp only [eval, hx]⟩⟩
-          cases tb <;> cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
-          all_goals first
-            | (split at h
-               · rename_i hq1
-                 obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-                 obtain ⟨_, h3, _⟩ := fit_sound (E := E) hq1
-                 exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h3 (h1 h))).1).1
-               · cases h)
-            | (obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-               exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h1 h)).1).1)
-            | (obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-               exact strict fun h => ((prop_mkAnd E _ _).mp (h1 h)).1)
-            | (obtain ⟨rfl, rfl, rfl⟩ := h
-               exact strict fun h => ((prop_mkAnd E _ _).mp h).1)
+          -- Each case by its name: a wrong proof tried first unfolds the terms on both sides before it fails (issue 177).
+          cases tb
+          case bool =>
+            cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h <;>
+              exact strict fun h => ((prop_mkAnd E _ _).mp h).1
+          case big =>
+            cases op <;> simp only [translate.arith, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h <;>
+              exact strict fun h => ((prop_mkAnd E _ _).mp h).1
+          all_goals
+            cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+            case rem =>
+              split at h
+              case h_2 => cases h
+              rename_i hq1
+              obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+              obtain ⟨_, h3, _⟩ := fit_sound (E := E) hq1
+              exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h3 (h1 h))).1).1
+            case div =>
+              obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+              exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h1 h)).1).1
+            case add | sub | mul | bitAnd | bitOr | bitXor =>
+              obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+              exact strict fun h => ((prop_mkAnd E _ _).mp (h1 h)).1
+            all_goals
+              obtain ⟨rfl, rfl, rfl⟩ := h
+              exact strict fun h => ((prop_mkAnd E _ _).mp h).1
       · cases h
     · cases h
 

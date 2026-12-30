@@ -30,7 +30,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private bool _listed;
 
     // The admitted inputs the method was run with.
-    private IReadOnlyList<IReadOnlyList<string>> _admitted = [];
+    private IReadOnlyList<ObjectProber.Input> _admitted = [];
 
     private int Token => MethodSignature.Token(_subject);
     private string Called => Counterexample.Subject(_inputs.OptimisedForms.Contains(rule.Target.Assembly));
@@ -299,7 +299,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         // A rule without a contract ended above, so the types are known here.
         // The rule says nothing about other inputs, and a loop may never end for them.
         var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token)).Where(c => Prober.InDomain(_bound, c)).ToList();
-        _admitted = candidates;
+        _admitted = candidates.Select(c => new ObjectProber.Input([], [.. c])).ToList();
         var (outcomes, probeError) = await times.InAsync(PhaseName.Probe, () => ExecuteAsync(candidates, null, children, ct)).ConfigureAwait(false);
         if (outcomes is null)
         {
@@ -332,7 +332,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         var names = (_bound!.Target.IsInstance ? new[] { "this" } : []).Concat(_source!.Trace?.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token));
-        _admitted = candidates.Select(c => c.Input.Arguments).ToList();
+        _admitted = candidates.Select(c => c.Input).ToList();
         var (outputs, probeError) = await times.InAsync(PhaseName.Probe, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside, children: children)).ConfigureAwait(false);
         if (outputs is null)
         {
@@ -507,7 +507,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     public async Task<JobEvidence> SearchAsync(JobEvidence evidence, LeanBudget budget, RuleTimings search, CancellationToken ct)
     {
         var own = new LeanBudget(budget.Left / 2, budget);
-        var unreached = await search.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_admitted, own, ct)).ConfigureAwait(false);
+        var unreached = await search.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_bound!, _admitted, own, ct)).ConfigureAwait(false);
         return own.Left == 0 ? evidence : evidence with
         {
             Searched = true, Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(_plan.Program!, unreached, _image, _assemblyPath, _bound!),

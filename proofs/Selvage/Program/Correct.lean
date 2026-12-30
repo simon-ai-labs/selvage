@@ -284,7 +284,7 @@ theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.
       simp only [Env.prop, h1, h2] at hlt; omega
     obtain ⟨u, w2, h1, h2, h3, h4, h5⟩ := readEntry_sound hE ha hl hvs (by cases hx : E.image.field (entryStep n.toNat) <;> simp_all)
       (entryOf_entryStep (by omega)) hlt' (h hlt)
-    exact found (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) h3 (hs.trans h1) ((hr.same hs hp).same h1 (h2 ▸ hp)) (h4 _) h5
+    exact found (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) h3 (hs.trans h1) ((hr.same hs hp).same h1 (h2 hp)) (h4 _) h5
   · exact h.elim
 
 theorem elementVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {b' : Bool} {k : Kind} {stack : List SVal} {w : SWorld}
@@ -1299,7 +1299,7 @@ theorem exec_sound (instr : Instr)
         have hloc : E.loc (.static t) = some a := by simp [Env.loc, h1, Value.address]
         have hnn : ¬ E.prop (isNull (.static t)) := by rw [isNull_iff, hloc]; simp
         have hw' : w.Same { w with path := (isNull (.static t), false) :: w.path } := ⟨rfl, rfl, rfl, rfl⟩
-        have := same hw' (hr.same hw' (learn_sound.entry hr.path (by simp [hnn])))
+        have := same hw' (hr.same hw' (PathOk.entry hr.path (by simp [hnn])))
           (AllOk.cons (v := .loc (.static t)) (by simp only [SVal.Ok, Env.Knows, locClass, locItems, hst', hloc]; exact ⟨h2, by intro b k h; cases h⟩) hs) (h hnn)
         simpa only [SFrame.den, List.map_cons, SVal.den, hloc, h1] using this
       · rename_i elem hv
@@ -1309,7 +1309,7 @@ theorem exec_sound (instr : Instr)
         have hnn : ¬ E.prop (isNull (.static t)) := by rw [isNull_iff, hloc]; simp
         have hlen : E.prop (.eq (.len (.static t)) (.lit 0)) := by simp only [Env.prop, Env.int, items_eq hloc h2]; rfl
         have hw' : w.Same { w with path := (isNull (.static t), false) :: w.path } := ⟨rfl, rfl, rfl, rfl⟩
-        have := same hw' (hr.same hw' (learn_sound.entry hr.path (by simp [hnn])))
+        have := same hw' (hr.same hw' (PathOk.entry hr.path (by simp [hnn])))
           (AllOk.cons (v := .loc (.static t)) (by
             simp only [SVal.Ok, Env.Knows, locClass, locItems, hst', hloc]
             refine ⟨fun b hb => by cases hb; exact ⟨_, h2, trivial⟩, ?_⟩
@@ -1801,7 +1801,7 @@ theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image 
   | zero => intro E _ _ _ f w W k _ _ h; exact h.elim
   | succ fuel ih =>
     intro E hi hE hR f w W k hr hf h
-    simp only [runVC] at h
+    simp only [runVC, seek_eq] at h
     split at h
     · exact h.elim
     rename_i instr next hfetch

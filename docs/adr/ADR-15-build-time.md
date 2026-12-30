@@ -42,12 +42,11 @@ above paid off. A heavy rule gains only from a smaller proof.
 2. **A branch that is reached is not asked about.** `sel_never` runs the model with up to 256 of the inputs of the counterexample search and leaves
    out every branch one of them gets to. For the others the statement and its proof are as before: a mistake in this step can hide a hint, never
    cause one.
-   The method may return anything, but it has to take only numbers and truth values: `sel_never` reads no objects. For a method with `this`, an
-   object, a string, an array or a `Nullable` among its arguments no input is run, and every branch is asked about.
-   The same holds if the method, or one it calls, reads a `static readonly` field with an object or `Array.Empty`, whatever it returns: `sel_never`
-   starts with null in every static field, so it would take the branch behind `if (Default is null)`, which no input takes, and the hint would
-   be lost. The field in which the compiler keeps a delegate can be null and does not matter. A lambda without captured variables also reads the
-   one object of its class, so a method with one runs no input either.
+   For a method that takes only numbers and truth values these inputs are written as text, and a run starts with null in every static field. A method
+   with `this`, an object, a string, an array or a `Nullable` among its arguments gets up to 64 whole starts instead (`Start`, as in the proof that
+   the precondition can be met). So does a method that reads, itself or through a call, a `static readonly` field with an object or
+   `Array.Empty`: with null there it would take the branch behind `if (Default is null)`, which no input takes, and the hint would be lost.
+   The field in which the compiler keeps a delegate can be null and does not matter.
 3. **A question ends at the first open path.** One such path is the answer; the others were tried as well before. It also ends at the limit of Lean,
    200,000 heartbeats, and not at the 1,000,000 of the proof of a rule. A question given up is no answer: there is no hint.
 4. **The library imports only what it uses of Lean**, not `import Lean`.
@@ -106,3 +105,99 @@ project that MSBuild built beside another counted for itself ([issue 194](https:
    wait. Results are still decided and reported in the order of the catalog.
 
 **Rejected.** The memory that is free at the moment: it changes during the build. A named semaphore: .NET has it only on Windows, and nobody releases it if its owner is killed. `RequestCores` of MSBuild: it does not see a build in a second terminal.
+
+## Addendum: the library and the tactics (2026-12-30)
+
+Each part below changes the search for a proof, a proof of the library or how the kernel computes. None changes the model, the statement of a rule or the axioms. All of them change the digest of the
+proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while other work ran on the machine, before and after in turns, so only the comparison counts.
+
+### The library itself
+
+- **`translate_sound` names its cases** (issue 177). The case "the left operand has an error" tried four proofs for every pair of type and operator, and Lean unfolds the terms on both sides before a wrong
+  one fails. `Observe.lean` alone took 56.1 s, 59.7 s and 58.2 s before and 7.8 s, 10.8 s and 8.6 s after. It lies on the critical path of the library build.
+- **The self-tests are not part of the library** (issue 176). `Cil/Examples.lean`, `Program/Examples.lean` and `Program/FloatExamples.lean` are called `ConformanceExamples.lean` and
+  `ConformanceFloatExamples.lean` now, so the rule that keeps `Conformance*.lean` out of the packages covers them. `Program/ConformanceExamples.lean` took 61 s, at a point where nothing else was left to compile.
+  The self-tests run with `lake build Selvage.Cil.Conformance Selvage.Program.Conformance`, which the job `acceptance` does. A wrong `example` added to `Program/ConformanceExamples.lean` made this command end with exit code 1.
+  `lake build Selvage` alone no longer notices such a mistake.
+
+### Proofs of the user
+
+- **The kernel looks up each instruction once** (issue 360). The executor asked `fetch` for the next instruction in every step of every path, and `fetch` goes through the body from its beginning. It asks `seek` now, which is
+  proven equal (`seek_eq`); the model keeps `fetch`. `seek` compares with `Nat.beq`, which the kernel computes in one step, and it matches on the code and on the position first. The kernel remembers the value of a term
+  that comes again as it is written, and after the match both are literals, so it goes through the body once for each position. A method with seven independent `if` (128 paths), proven from its Release build:
+
+  | Processor time of the proof file | Runs |
+  |---|---|
+  | `fetch` | 7.0, 6.2, 6.2, 6.5 s |
+  | `Nat.beq` alone, still through the list for every step (other runs than the row above) | 4.8, 5.2, 4.9, 5.5 s |
+  | as built | 2.8, 2.7, 3.2, 3.5 s |
+  | a decision tree (`Lean.RArray`), tried with a tree written for this method by hand | 2.6, 2.5, 2.9, 3.2 s |
+
+  The tree is not taken: it gains nothing that can be told from the noise, and it would have to be proven equal and built for each body. A short rule (`Abs`) takes as long as before (0.42 to 0.50 s and 0.43 to 0.47 s).
+  `ComputesIn`, where `omega` takes most of the time, went from 43 to 48 s to 39 to 46 s.
+- **One question closes a path that cannot be taken** (issue 170). `sel_decided` decides the comparisons of a goal one by one if there are at least six. On a path whose conditions contradict each other it decided all of them,
+  with a proof for each. It asks first whether the path can be taken at all now, but only behind the test for six comparisons: on a possible path that question fails, and `omega` fails late. `ComputesIn` (144 paths, 132 of them impossible)
+  went from 45.8, 39.4 and 41.0 s of processor time to 24.0, 25.4 and 21.5 s. That a refuted comparison leaves the question, the second half of the issue, was already so since `decided?` states it as `p = False`; a self-test holds it now.
+- **`omega` gets the bounds of a choice instead of the choice** (issue 362, [ADR-05](ADR-05-objects-enums-lambdas.md)). A method that returns a constant, with the clause `r >= (o.A > 0 ? 1 : 0) + (o.B > 0 ? 2 : 0) + ...` over the fields of an
+  object, from its Release build, two runs each:
+
+  | Choices | Processor time before | After |
+  |---:|---|---|
+  | 5 | 0.48, 0.47 s | 0.47, 0.48 s |
+  | 6 | 0.60, 0.60 s | 0.43, 0.45 s |
+  | 8 | 1.26, 1.37 s | 0.52, 0.48 s |
+  | 10 | 6.1, 6.1 s | 0.56, 0.57 s |
+  | 12 | 38.9, 38.0 s | 0.82, 0.66 s |
+  | 16 | Lean ran out of memory (`SEL4010`) | proven |
+
+  The limit of six comes from this table. A bound that is too small by one stays refuted with its input (`ManyPathsTests`).
+- **Paths that the conditions before them rule out are not followed** (issue 171, [ADR-05](ADR-05-objects-enums-lambdas.md)). The executor decided a condition only if the same term was already on the path, or an equation with
+  another constant. `verdict` decides a comparison with a constant by the bounds of the number now: from the statements about it on the path, a disequality at an end moves the end by one, and from the bounds of its parts. An equation is also entered
+  for the number behind it (`(uint)(x - 5) == 2` as `x == 7`), the types of the parameters and of the fields that were read are on the path, and what the path decides is left out of the postcondition (`Term.under`). `conditions_sound` keeps its
+  statement and its axioms. Processor time of four alternating runs, before and after, and the goals after `sel_split`:
+
+  | Rule | Before | After | Goals before | After |
+  |---|---|---|---:|---:|
+  | `BindingDecisions.ComputesIn` | 22.8, 22.3, 23.5, 25.6 s | 1.5, 1.6, 1.5, 1.5 s | 144 | 12 |
+  | `CanRaise` in `Selvage.Backend.Lean` | 24.3, 23.6, 23.2, 24.2 s | 4.2, 4.0, 4.1, 4.6 s | 94 | 1 |
+  | `BindingDecisions.OperatorOf` | 15.5, 15.3, 16.3, 16.5 s | 4.2, 4.3, 4.4, 4.2 s | 559 | 0 |
+  | `Width` of the issue (`8 << (number / 250)`) | | | 31 | 2 |
+
+  Over the 138 rules of the self-verification, one run each, the sum went from 227 s to 157 s. No rule failed. The four rules that had become slowest in that run were measured again in four alternating runs and do not differ from before by more than
+  their own spread. The kernel has more to compute for a condition, so the functions
+  go by `match`, `Nat.beq` and `Nat.ble` and not by `if`. As long as the terms on the path were compared with `=` and looked up word for word as well, the conditions of `CanRaise` alone took the kernel 3.7 to 4.3 s; as built they take 1.7 s,
+  against 1.3 to 2.2 s before. `Range.along` starts at the oldest statement: what the older ones say is then the same term as at the condition before, and the kernel remembers it.
+  Not decided are relations between two numbers of the path (`a <= b`); they stay with `omega`.
+
+### The hints
+
+- **The program is loaded once for all questions about a rule** (issue 169). Every question of `sel_never` decoded the method again, wrote the result as an expression again and had the kernel check `load Extracted.body = some ...` again.
+  It states the program and this equation once now (`loadedProgram`, `loadedEq`), if a question is left at all. `Variable` of `Selvage.Frontend` has twelve questions: the kernel checked the equation twelve times and checks it once, and the
+  time the profiler names for type checking went from 9.6 s to 4.6 s. Processor time of the hint file in three alternating runs: 10.7, 9.8 and 10.3 s before, 6.3, 6.0 and 6.7 s after; for `CanRaise` (eight questions) 19.8, 20.2 and 20.0 s,
+  after it 15.9, 18.8 and 17.0 s. Writing the program out in each question instead of naming the constant made no difference (four runs each).
+- **The model also runs inputs with objects** (issue 166). Before, no input was run for them and every branch was asked about. In `Selvage.Backend.Lean` and `Selvage.Frontend` 69 proven rules have branches, 271 in all. The table counts
+  the questions that the prover was asked and could not answer, and adds up the time of the 69 hint processes, three side by side; one run each on a shared machine, with #169
+  only in the rows with starts:
+
+  | Starts | Questions without an answer | Hint processes | `CanRaise` | `Variable` |
+  |---|---:|---:|---:|---:|
+  | none | 59 | 79.7 s | 21.9 s | 10.2 s |
+  | up to 16 | 16 | 49.2 s | 2.1 s | 4.2 s |
+  | up to 64 | 9 | 52.9 s | 3.6 s | 1.9 s |
+  | up to 256 | 7 | 49.8 s | 2.7 s | 1.4 s |
+
+  As built it is up to 64, and first one of every shape: most inputs of the search differ only in a number, and in a method with an `int?` 15 of 375 inputs had null there and none of the 64 taken evenly. That again left nine questions, with
+  59.2 s for the processes (2.4 s and 2.1 s for the two rules) while another build was running. What is left is mostly the start of 69 processes. The hints are the same. A weaker search for the remaining questions, which the issue offers as a second step, is not built: with nine of them there is little to gain and a hint to lose.
+
+### The paths of one rule stay in one thread
+
+Issue 173 asks for the paths of one rule to be proven side by side, but only if a rule still bounds the build of its project after #170 and #171. None does. The self-verification with the library before and after the steps above (three rules side
+by side, one run each, on a machine that other work was using; the time of a rule includes its hints). After is the state with #166, while another build ran beside it:
+
+| Project | All rules before | After | Slowest rule before | After | Whole run after |
+|---|---:|---:|---|---|---:|
+| `Selvage.Frontend` (37 rules) | 344 s | 114 s | `ComputesIn`, 115 s | `OperatorOf`, 9.0 s | 68 s |
+| `Selvage.Backend.Lean` (71 rules) | 611 s | 194 s | `CanRaise`, 136 s | `UnknownOfImplementation`, 14.8 s | 110 s |
+
+In `Selvage.Evidence`, `Selvage.Reporting` and `Selvage.Cli`, measured after #171, the slowest rule takes 2.2 of 12 s, 2.9 of 14 s and 4.8 of 66 s. So no rule needs a quarter of the wall time of its project, the limit the issue names, and neither parallel goals in
+the tactic nor several theorems in the file are built. If a rule bounds a build again, the issue describes both ways and what is to be solved for each: the auxiliary theorems of `omega`, `lean -j`, and the memory limit of one process.

@@ -521,14 +521,28 @@ theorem bigVC_sound {n : Nat} {op : BigOp} {stack : List SVal} {k : SVal → Lis
 
 def PathOk (E : Env) (path : List (Term × Bool)) : Prop := ∀ e ∈ path, (e.2 = true ↔ E.prop e.1)
 
-theorem excludes_sound {p q : Term} (h : p.excludes q = true) (hp : E.prop p) : ¬ E.prop q := by
-  unfold Term.excludes at h
-  split at h
-  · simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at h
-    obtain ⟨hne, rfl⟩ := h
-    simp only [Env.prop, Env.int] at hp ⊢
-    omega
-  · cases h
+theorem PathOk.entry {path : List (Term × Bool)} {q : Term} {b : Bool} (hp : PathOk E path) (h : b = true ↔ E.prop q) : PathOk E ((q, b) :: path) := by
+  intro e he
+  rcases List.mem_cons.mp he with rfl | he
+  · exact h
+  · exact hp e he
+
+theorem leInt_iff {a b : Int} : leInt a b = true ↔ a ≤ b := by
+  cases a <;> cases b <;> simp only [leInt, Nat.ble_eq, Bool.false_eq_true, false_iff, true_iff, Int.ofNat_eq_natCast, Int.negSucc_eq] <;> omega
+theorem leInt_false {a b : Int} : leInt a b = false ↔ b < a := by
+  rw [← Bool.not_eq_true, leInt_iff]; omega
+theorem eqInt_iff {a b : Int} : eqInt a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp only [eqInt, Nat.beq_eq, Bool.false_eq_true, false_iff, Int.ofNat_eq_natCast, Int.negSucc_eq] <;> omega
+theorem eqInt_false {a b : Int} : eqInt a b = false ↔ a ≠ b := by
+  rw [← Bool.not_eq_true, eqInt_iff]
+
+theorem bif_false {a b : Bool} : (bif a then b else false) = true ↔ a = true ∧ b = true := by cases a <;> simp
+
+theorem loc_alike {a b : Loc} (h : a.alike b = true) : a = b := by
+  fun_induction Loc.alike a b <;> simp_all
+
+theorem alike_sound {a b : Term} (h : a.alike b = true) : a = b := by
+  fun_induction Term.alike a b <;> grind [loc_alike, eqInt_iff, Nat.eq_of_beq_eq_true]
 
 theorem lookup_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : lookup path q = some b) :
     b = true ↔ E.prop q := by
@@ -537,15 +551,350 @@ theorem lookup_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term
   | cons e rest ih =>
     obtain ⟨p, c⟩ := e
     simp only [lookup] at h
-    split at h
-    · cases h; subst_vars; exact hp _ (List.mem_cons_self ..)
-    · split at h
-      · rename_i hx
-        cases h
-        simp only [Bool.and_eq_true] at hx
-        have := (hp _ (List.mem_cons_self ..)).mp hx.1
-        simp [excludes_sound hx.2 this]
-      · exact ih (fun e he => hp e (List.mem_cons_of_mem _ he)) h
+    cases hx : p.alike q <;> simp only [hx, Bool.cond_true, Bool.cond_false] at h
+    · exact ih (fun e he => hp e (List.mem_cons_of_mem _ he)) h
+    · cases h; rw [← alike_sound hx]; exact hp _ (List.mem_cons_self ..)
+
+/-! ## The bounds of a number on a path -/
+
+/-- The number is in the range. -/
+def Range.Has (r : Range) (x : Int) : Prop := (∀ l, r.lo = some l → l ≤ x) ∧ (∀ h, r.hi = some h → x ≤ h) ∧ ∀ n ∈ r.others, x ≠ n
+
+theorem has_any (x : Int) : Range.any.Has x := by simp [Range.Has, Range.any]
+theorem has_one (x : Int) : (⟨some x, some x, []⟩ : Range).Has x := by simp [Range.Has]
+theorem has_two {l h x : Int} (h1 : l ≤ x) (h2 : x ≤ h) : (⟨some l, some h, []⟩ : Range).Has x := by simp [Range.Has, h1, h2]
+
+theorem listed_sound {n : Int} {no : List Int} (h : listed n no = true) : n ∈ no := by
+  induction no with
+  | nil => simp [listed] at h
+  | cons m rest ih =>
+    simp only [listed] at h
+    cases hx : eqInt m n <;> simp only [hx, Bool.cond_true, Bool.cond_false] at h
+    · exact List.mem_cons_of_mem _ (ih h)
+    · rw [eqInt_iff.mp hx]; exact List.mem_cons_self ..
+
+theorem has_above {r : Range} {n x : Int} (h : r.Has x) (hn : n ≤ x) : (r.above n).Has x := by
+  obtain ⟨lo, hi, no⟩ := r
+  unfold Range.above
+  split
+  · rename_i e; cases e; simp_all [Range.Has]
+  · rename_i e; cases e
+    cases leInt n _ <;> simp_all [Range.Has]
+
+theorem has_below {r : Range} {n x : Int} (h : r.Has x) (hn : x ≤ n) : (r.below n).Has x := by
+  obtain ⟨lo, hi, no⟩ := r
+  unfold Range.below
+  split
+  · rename_i e; cases e; simp_all [Range.Has]
+  · rename_i e; cases e
+    cases leInt _ n <;> simp_all [Range.Has]
+
+theorem has_except {r : Range} {n x : Int} (h : r.Has x) (hn : x ≠ n) : (r.except n).Has x := by
+  obtain ⟨lo, hi, no⟩ := r
+  obtain ⟨h1, h2, h3⟩ := h
+  have h3' : ∀ m ∈ n :: no, x ≠ m := fun m hm => (List.mem_cons.mp hm).elim (fun e => e ▸ hn) (h3 m)
+  unfold Range.except
+  split
+  · rename_i l hi no e; cases e
+    have hl := h1 l rfl
+    cases hx : eqInt l n <;> simp only [Bool.cond_true, Bool.cond_false]
+    · split
+      · rename_i h
+        have hh := h2 h rfl
+        cases hy : eqInt h n <;> simp only [Bool.cond_true, Bool.cond_false]
+        · exact ⟨h1, h2, h3'⟩
+        · rw [eqInt_iff] at hy; exact ⟨h1, by intro m hm; cases hm; omega, h3⟩
+      · exact ⟨h1, h2, h3'⟩
+    · rw [eqInt_iff] at hx; exact ⟨by intro m hm; cases hm; omega, h2, h3⟩
+  · rename_i h no e; cases e
+    have hh := h2 h rfl
+    cases hy : eqInt h n <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact ⟨h1, h2, h3'⟩
+    · rw [eqInt_iff] at hy; exact ⟨h1, by intro m hm; cases hm; omega, h3⟩
+  · rename_i e; cases e; exact ⟨h1, h2, h3'⟩
+
+theorem has_after {t p : Term} {r : Range} {b : Bool} (h : r.Has (E.int t)) (hp : b = true ↔ E.prop p) : (Range.after t r p b).Has (E.int t) := by
+  unfold Range.after
+  split
+  case h_13 => exact h
+  all_goals
+    rename_i a n
+    cases hx : t.alike a <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact h
+    · cases alike_sound hx
+      simp only [Env.prop, Env.int, true_iff, Bool.false_eq_true, false_iff] at hp
+      first
+        | (rw [hp]; exact has_one _)
+        | (rw [← hp]; exact has_one _)
+        | exact has_except h (by omega)
+        | exact has_below h (by omega)
+        | exact has_above h (by omega)
+
+theorem has_along {path : List (Term × Bool)} (hp : PathOk E path) {t : Term} {r : Range} (h : r.Has (E.int t)) : (Range.along t r path).Has (E.int t) := by
+  induction path with
+  | nil => exact h
+  | cons e rest ih =>
+    have := ih (fun e he => hp e (List.mem_cons_of_mem _ he))
+    unfold Range.along
+    exact has_after this (hp e (List.mem_cons_self ..))
+
+theorem both_some {f : Int → Int → Int} {a b : Option Int} {n : Int} (h : both f a b = some n) : ∃ x y, a = some x ∧ b = some y ∧ f x y = n := by
+  cases a <;> cases b <;> simp_all [both]
+
+theorem has_hull {r s : Range} {x : Int} (h : r.Has x ∨ s.Has x) : (r.hull s).Has x := by
+  obtain ⟨l, u, no⟩ := r; obtain ⟨l', u', no'⟩ := s
+  refine ⟨fun n hn => ?_, fun n hn => ?_, by intro n hn; cases hn⟩
+  all_goals
+    obtain ⟨a, b, rfl, rfl, rfl⟩ := both_some hn
+    cases hx : leInt a b <;> simp only [Bool.cond_true, Bool.cond_false] <;> first | rw [leInt_iff] at hx | rw [leInt_false] at hx
+    all_goals
+      rcases h with h | h
+      all_goals
+        first
+          | (have := h.1 _ rfl; omega)
+          | (have := h.2.1 _ rfl; omega)
+
+theorem has_kept {r : Range} {lo hi x y : Int} (h : r.Has x) (h1 : lo ≤ y) (h2 : y ≤ hi) (he : lo ≤ x → x ≤ hi → y = x) : (r.kept lo hi).Has y := by
+  unfold Range.kept
+  split
+  · rename_i l u no
+    cases hx : (leInt lo l && leInt u hi) <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact has_two h1 h2
+    · rw [Bool.and_eq_true, leInt_iff, leInt_iff] at hx
+      have hl := h.1 _ rfl; have hu := h.2.1 _ rfl
+      rw [he (by omega) (by omega)]; exact has_two hl hu
+  · exact has_two h1 h2
+
+theorem beyond_up {no : List Int} {x : Int} (hx : ∀ n ∈ no, x ≠ n) {count : List Int} {n : Int} (h : n ≤ x) : beyond 1 n no count ≤ x := by
+  induction count generalizing n with
+  | nil => exact h
+  | cons _ rest ih =>
+    unfold beyond
+    cases hh : listed n no <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact h
+    · have := hx n (listed_sound hh); exact ih (by omega)
+
+theorem beyond_down {no : List Int} {x : Int} (hx : ∀ n ∈ no, x ≠ n) {count : List Int} {n : Int} (h : x ≤ n) : x ≤ beyond (-1) n no count := by
+  induction count generalizing n with
+  | nil => exact h
+  | cons _ rest ih =>
+    unfold beyond
+    cases hh : listed n no <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact h
+    · have := hx n (listed_sound hh); exact ih (by omega)
+
+theorem has_meet {r s : Range} {x : Int} (h : r.Has x) (h' : s.Has x) : (r.meet s).Has x := by
+  obtain ⟨l, u, no⟩ := r; obtain ⟨l', u', no'⟩ := s
+  obtain ⟨h1, h2, h3⟩ := h; obtain ⟨g1, g2, -⟩ := h'
+  refine ⟨fun n hn => ?_, fun n hn => ?_, h3⟩
+  · simp only [Range.meet] at hn
+    split at hn
+    · rename_i a b
+      cases hx : leInt b a <;> simp only [hx, Bool.cond_true, Bool.cond_false] at hn <;> cases hn
+      · exact beyond_up h3 (g1 _ rfl)
+      · exact h1 _ rfl
+    · cases hn; exact beyond_up h3 (g1 _ rfl)
+    · exact h1 _ hn
+  · simp only [Range.meet] at hn
+    split at hn
+    · rename_i a b
+      cases hx : leInt a b <;> simp only [hx, Bool.cond_true, Bool.cond_false] at hn <;> cases hn
+      · exact beyond_down h3 (g2 _ rfl)
+      · exact h2 _ rfl
+    · cases hn; exact beyond_down h3 (g2 _ rfl)
+    · exact h2 _ hn
+
+theorem atMost_sound {r : Range} {n x : Int} (h : r.Has x) {b : Bool} (hb : r.atMost n = some b) : b = true ↔ x ≤ n := by
+  obtain ⟨h1, h2, -⟩ := h
+  unfold Range.atMost at hb
+  split at hb
+  · rename_i lo u no
+    have hu := h2 _ rfl
+    cases hx : leInt u n <;> simp only [hx, Bool.cond_true, Bool.cond_false] at hb
+    · split at hb
+      · rename_i l
+        have hl := h1 _ rfl
+        cases hy : leInt l n <;> simp only [hy, Bool.cond_true, Bool.cond_false] at hb <;> cases hb
+        rw [leInt_false] at hy; simp; omega
+      · cases hb
+    · cases hb; rw [leInt_iff] at hx; simp; omega
+  · rename_i l no
+    have hl := h1 _ rfl
+    cases hy : leInt l n <;> simp only [hy, Bool.cond_true, Bool.cond_false] at hb <;> cases hb
+    rw [leInt_false] at hy; simp; omega
+  · cases hb
+
+theorem is_sound {r : Range} {n x : Int} (h : r.Has x) {b : Bool} (hb : r.is n = some b) : b = true ↔ x = n := by
+  obtain ⟨h1, h2, h3⟩ := h
+  have hno {no : List Int} (h3 : ∀ m ∈ no, x ≠ m) (hb : (bif listed n no then some false else none) = some b) : b = true ↔ x = n := by
+    cases hh : listed n no <;> simp only [hh, Bool.cond_true, Bool.cond_false] at hb <;> cases hb
+    simpa using h3 n (listed_sound hh)
+  unfold Range.is at hb
+  split at hb
+  · rename_i l u no
+    have hl := h1 _ rfl; have hu := h2 _ rfl
+    cases hx : (leInt l n && leInt n u) <;> simp only [hx, Bool.cond_true, Bool.cond_false] at hb
+    · cases hb; rw [Bool.and_eq_false_iff, leInt_false, leInt_false] at hx; simp only [Bool.false_eq_true, false_iff]; omega
+    · cases hy : eqInt l u <;> simp only [hy, Bool.cond_true, Bool.cond_false] at hb
+      · exact hno h3 hb
+      · cases hb; rw [Bool.and_eq_true, leInt_iff, leInt_iff] at hx; rw [eqInt_iff] at hy; simp only [true_iff]; omega
+  · rename_i l no
+    have hl := h1 _ rfl
+    cases hx : leInt l n <;> simp only [hx, Bool.cond_true, Bool.cond_false] at hb
+    · cases hb; rw [leInt_false] at hx; simp only [Bool.false_eq_true, false_iff]; omega
+    · exact hno h3 hb
+  · rename_i u no
+    have hu := h2 _ rfl
+    cases hx : leInt n u <;> simp only [hx, Bool.cond_true, Bool.cond_false] at hb
+    · cases hb; rw [leInt_false] at hx; simp only [Bool.false_eq_true, false_iff]; omega
+    · exact hno h3 hb
+  · exact hno h3 hb
+
+theorem has_sum {r s : Range} {x y : Int} (h : r.Has x) (h' : s.Has y) : (⟨both (· + ·) r.lo s.lo, both (· + ·) r.hi s.hi, []⟩ : Range).Has (x + y) := by
+  refine ⟨fun n hn => ?_, fun n hn => ?_, by intro n hn; cases hn⟩
+  · obtain ⟨a, b, ha, hb, rfl⟩ := both_some hn; have := h.1 a ha; have := h'.1 b hb; omega
+  · obtain ⟨a, b, ha, hb, rfl⟩ := both_some hn; have := h.2.1 a ha; have := h'.2.1 b hb; omega
+theorem has_difference {r s : Range} {x y : Int} (h : r.Has x) (h' : s.Has y) : (⟨both (· - ·) r.lo s.hi, both (· - ·) r.hi s.lo, []⟩ : Range).Has (x - y) := by
+  refine ⟨fun n hn => ?_, fun n hn => ?_, by intro n hn; cases hn⟩
+  · obtain ⟨a, b, ha, hb, rfl⟩ := both_some hn; have := h.1 a ha; have := h'.2.1 b hb; omega
+  · obtain ⟨a, b, ha, hb, rfl⟩ := both_some hn; have := h.2.1 a ha; have := h'.1 b hb; omega
+/-- What keeps the order takes bounds to bounds. -/
+theorem has_map {r : Range} {x : Int} (h : r.Has x) {f : Int → Int} (hf : ∀ a b, a ≤ b → f a ≤ f b) : (⟨r.lo.map f, r.hi.map f, []⟩ : Range).Has (f x) := by
+  refine ⟨fun n hn => ?_, fun n hn => ?_, by intro n hn; cases hn⟩
+  · obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp hn; exact hf _ _ (h.1 a ha)
+  · obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp hn; exact hf _ _ (h.2.1 a ha)
+
+mutual
+theorem range_sound {path : List (Term × Bool)} (hp : PathOk E path) (t : Term) : (t.range path).Has (E.int t) := by
+  unfold Term.range
+  split
+  · simp only [Env.int]; exact has_one _
+  · rename_i a b
+    exact has_meet (has_along hp (has_any _)) (by rw [Env.int]; exact has_sum (range_sound hp a) (range_sound hp b))
+  · rename_i a b
+    exact has_meet (has_along hp (has_any _)) (by rw [Env.int]; exact has_difference (range_sound hp a) (range_sound hp b))
+  · rename_i a k
+    refine has_meet (has_along hp (has_any _)) ?_
+    cases hk : leInt 0 k <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact has_any _
+    · rw [leInt_iff] at hk
+      simp only [Env.int]
+      exact has_map (range_sound hp a) (f := (· * k)) fun _ _ h => Int.mul_le_mul_of_nonneg_right h hk
+  · rename_i a k
+    refine has_meet (has_along hp (has_any _)) ?_
+    cases hk : leInt 1 k <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact has_any _
+    · rw [leInt_iff] at hk
+      simp only [Env.int]
+      exact has_map (range_sound hp a) (f := (· / k)) fun _ _ h => Int.ediv_le_ediv (by omega) h
+  · rename_i a k
+    cases hk : leInt 1 k <;> simp only [Bool.cond_true, Bool.cond_false]
+    · exact has_along hp (has_any _)
+    · rw [leInt_iff] at hk
+      have h0 : 0 ≤ E.int (.mod a k) := by rw [Env.int]; exact Int.emod_nonneg _ (by omega)
+      have h1 : E.int (.mod a k) ≤ k - 1 := by rw [Env.int]; have := Int.emod_lt_of_pos (E.int a) (show 0 < k by omega); omega
+      exact has_meet (has_along hp (has_two h0 h1)) (has_kept (range_sound hp a) h0 h1 fun h h' => by rw [Env.int]; exact Int.emod_eq_of_lt h (by omega))
+  · rename_i a
+    have h0 : 0 ≤ E.int (.uns32 a) ∧ E.int (.uns32 a) ≤ 4294967295 := by simp only [Env.int]; omega
+    exact has_meet (has_along hp (has_two h0.1 h0.2)) (has_kept (range_sound hp a) h0.1 h0.2 fun h h' => by simp only [Env.int]; omega)
+  · rename_i a
+    have h0 : 0 ≤ E.int (.uns64 a) ∧ E.int (.uns64 a) ≤ 18446744073709551615 := by simp only [Env.int]; omega
+    exact has_meet (has_along hp (has_two h0.1 h0.2)) (has_kept (range_sound hp a) h0.1 h0.2 fun h h' => by simp only [Env.int]; omega)
+  · rename_i a
+    have h0 : -2147483648 ≤ E.int (.wrap32 a) ∧ E.int (.wrap32 a) ≤ 2147483647 := by simp only [Env.int]; omega
+    exact has_meet (has_along hp (has_two h0.1 h0.2)) (has_kept (range_sound hp a) h0.1 h0.2 fun h h' => by simp only [Env.int]; omega)
+  · rename_i a
+    have h0 : -9223372036854775808 ≤ E.int (.wrap64 a) ∧ E.int (.wrap64 a) ≤ 9223372036854775807 := by simp only [Env.int]; omega
+    exact has_meet (has_along hp (has_two h0.1 h0.2)) (has_kept (range_sound hp a) h0.1 h0.2 fun h h' => by simp only [Env.int]; omega)
+  · rename_i p a b
+    split
+    · rename_i hs
+      have := (settled_sound hp p hs).mp rfl
+      simp only [Env.int, this, ite_true]; exact range_sound hp a
+    · rename_i hs
+      have : ¬ E.prop p := fun h => Bool.false_ne_true ((settled_sound hp p hs).mpr h)
+      simp only [Env.int, this, ite_false]; exact range_sound hp b
+    · refine has_hull ?_
+      simp only [Env.int]
+      split
+      · exact .inl (range_sound hp a)
+      · exact .inr (range_sound hp b)
+  · refine has_along hp ?_
+    split
+    · rename_i hb; have := bounds_sound E hb; exact has_two this.1 this.2
+    · exact has_any _
+termination_by sizeOf t
+
+theorem settled_sound {path : List (Term × Bool)} (hp : PathOk E path) (q : Term) {b : Bool} (h : q.settled path = some b) : b = true ↔ E.prop q := by
+  unfold Term.settled at h
+  split at h
+  · cases h; simp [Env.prop]
+  · cases h; simp [Env.prop]
+  · rename_i a n; rw [is_sound (range_sound hp a) h]; simp only [Env.prop, Env.int]
+  · rename_i n a _; rw [is_sound (range_sound hp a) h]; simp only [Env.prop, Env.int]; exact eq_comm
+  · rename_i a n; rw [atMost_sound (range_sound hp a) h]; simp only [Env.prop, Env.int]
+  · rename_i n a _
+    obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp h
+    have := atMost_sound (range_sound hp a) hc
+    simp only [Env.prop, Env.int]
+    cases c <;> simp at this ⊢ <;> omega
+  · rename_i a n; rw [atMost_sound (range_sound hp a) h]; simp only [Env.prop, Env.int]; omega
+  · rename_i n a _
+    obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp h
+    have := atMost_sound (range_sound hp a) hc
+    simp only [Env.prop, Env.int]
+    cases c <;> simp at this ⊢ <;> omega
+  · cases h
+termination_by sizeOf q
+end
+
+theorem verdict_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : verdict path q = some b) : b = true ↔ E.prop q := by
+  unfold verdict at h
+  split at h
+  case h_7 => exact lookup_sound hp h
+  all_goals exact settled_sound hp _ h
+
+theorem near_sound {r : Range} {n m x : Int} (h : r.Has x) (hn : r.near n m = true) : n - m < x ∧ x < n + m := by
+  unfold Range.near at hn
+  split at hn
+  · rw [Bool.and_eq_true, leInt_iff, leInt_iff] at hn
+    have := h.1 _ rfl; have := h.2.1 _ rfl
+    omega
+  · cases hn
+
+theorem solve_sound {path : List (Term × Bool)} (hp : PathOk E path) (t : Term) {x : Term} {n m : Int} (h : t.solve path n = some (x, m)) :
+    E.int t = n ↔ E.int x = m := by
+  have cut {a : Term} {n k lo hi : Int} {o : Option (Term × Int)} (h : (bif leInt lo n && leInt n hi && (a.range path).near n k then o else none) = some (x, m)) :
+      o = some (x, m) ∧ lo ≤ n ∧ n ≤ hi ∧ n - k < E.int a ∧ E.int a < n + k := by
+    cases hc : (leInt lo n && leInt n hi && (a.range path).near n k) <;> simp only [hc, Bool.cond_true, Bool.cond_false] at h
+    · cases h
+    · rw [Bool.and_eq_true, Bool.and_eq_true, leInt_iff, leInt_iff] at hc
+      have := near_sound (range_sound hp a) hc.2
+      exact ⟨h, hc.1.1, hc.1.2, this.1, this.2⟩
+  unfold Term.solve at h
+  split at h
+  · rename_i a k
+    have : E.int a = n - k ↔ E.int x = m := by
+      split at h
+      · rename_i hr; exact solve_sound hp a (hr.trans h)
+      · cases h; rfl
+    rw [← this]; simp only [Env.int]; omega
+  · rename_i a k
+    have : E.int a = n + k ↔ E.int x = m := by
+      split at h
+      · rename_i hr; exact solve_sound hp a (hr.trans h)
+      · cases h; rfl
+    rw [← this]; simp only [Env.int]; omega
+  case h_7 => cases h
+  all_goals
+    rename_i a
+    obtain ⟨h, h1, h2, h3, h4⟩ := cut h
+    have : E.int a = n ↔ E.int x = m := by
+      split at h
+      · rename_i hr; exact solve_sound hp a (hr.trans h)
+      · cases h; rfl
+    rw [← this]; simp only [Env.int]; omega
+termination_by sizeOf t
 
 theorem learn_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : b = true ↔ E.prop q) :
     PathOk E (learn path q b) := by
@@ -556,22 +905,41 @@ theorem learn_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term}
     cases b <;> simp_all
   | and p q ih1 ih2 =>
     cases b
-    · exact entry hp h
+    · exact hp.entry h
     · simp only [Env.prop, true_iff] at h
       exact ih2 (ih1 hp (by simp [h.1])) (by simp [h.2])
   | or p q ih1 ih2 =>
     cases b
     · simp only [Env.prop, Bool.false_eq_true, false_iff, not_or] at h
       exact ih2 (ih1 hp (by simp [h.1])) (by simp [h.2])
-    · exact entry hp h
-  | _ => exact entry hp h
-where
-  entry {path : List (Term × Bool)} {q : Term} {b : Bool} (hp : PathOk E path) (h : b = true ↔ E.prop q) :
-      PathOk E ((q, b) :: path) := by
-    intro e he
-    rcases List.mem_cons.mp he with rfl | he
-    · exact h
-    · exact hp e he
+    · exact hp.entry h
+  | eq a c =>
+    unfold learn
+    split
+    case h_4 a n b hq =>
+      cases hq
+      split
+      · rename_i x m hs
+        refine (hp.entry h).entry (h.trans ?_)
+        simp only [Env.prop, Env.int]; exact solve_sound hp _ hs
+      · exact hp.entry h
+    all_goals first | contradiction | exact hp.entry h
+  | _ => exact hp.entry h
+
+@[simp] theorem prop_mkIff (p q : Term) : E.prop (p.mkIff q) ↔ (E.prop p ↔ E.prop q) := by
+  unfold Term.mkIff; split <;> simp [Env.prop]
+
+theorem under_sound {path : List (Term × Bool)} (hp : PathOk E path) (q : Term) : E.prop (q.under path) ↔ E.prop q := by
+  induction q with
+  | tt | ff => rfl
+  | not p ih => simp only [Term.under, prop_mkNot, Env.prop, ih]
+  | and p q ih1 ih2 | or p q ih1 ih2 | iff p q ih1 ih2 => simp only [Term.under, prop_mkAnd, prop_mkOr, prop_mkIff, Env.prop, ih1, ih2]
+  | _ =>
+    unfold Term.under
+    split
+    · rename_i h; exact ⟨fun _ => (verdict_sound hp h).mp rfl, fun _ => by simp only [Env.prop]⟩
+    · rename_i h; exact ⟨fun hf => by simp only [Env.prop] at hf, fun hq => (Bool.false_ne_true ((verdict_sound hp h).mpr hq)).elim⟩
+    · rfl
 
 theorem decided_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : q.decided path = some b) : b = true ↔ E.prop q := by
   induction q generalizing b with
@@ -584,7 +952,7 @@ theorem decided_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Ter
   | and p q ih1 ih2 | or p q ih1 ih2 =>
     simp only [Term.decided] at h
     rcases hx : p.decided path with _ | _ | _ <;> rcases hy : q.decided path with _ | _ | _ <;> simp_all [Env.prop]
-  | _ => exact lookup_sound hp h
+  | _ => exact verdict_sound hp h
 
 theorem given_sound {w : SWorld} (hw : PathOk E w.path) {p : Term} {rest : Unit → VC} (h : (given w p rest).holds E) (hp : E.prop p) : (rest ()).holds E := by
   unfold given at h

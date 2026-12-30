@@ -57,7 +57,7 @@ variable (params : List Kind) (p : Program)
 /-- Runs until the frame returns or arrives at `head` again. -/
 def runToVC (head : Nat) : Nat → SFrame → SWorld → (SFrame → SWorld → VC) → (Option SVal → SWorld → VC) → VC
   | 0, _, _, _, _ => .fail
-  | fuel + 1, f, w, arrive, k => match fetch f.code.instrs f.pc with
+  | fuel + 1, f, w, arrive, k => match seek f.code f.pc with
     | none => .fail
     | some (instr, next) => execVC params p f w next instr
         (fun f w => if f.pc = head then arrive f w else runToVC head fuel f w arrive k)
@@ -277,7 +277,7 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
   induction fuel generalizing f w W with
   | zero => exact h.elim
   | succ fuel ih =>
-    simp only [runToVC] at h
+    simp only [runToVC, seek_eq] at h
     split at h
     · exact h.elim
     rename_i instr next hfetch
