@@ -89,6 +89,7 @@ A proven `[Verify]` method satisfies the preconditions of the methods it calls i
 including calls through unmarked helpers. The check uses the arguments and field values at each call.
 A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
 and callers in other assemblies remain responsible for meeting the preconditions.
+In a method with a loop, a call to a method with a precondition stays open unless the inputs are few enough to try each one.
 
 ```csharp
 using Selvage;
@@ -231,7 +232,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 |---|---|---|
 | `SEL2001` | Refuted. The message names an input, what the DLL returns (in Debug: its optimised form) and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
 | `SEL2003` | An input violates a precondition at a call | Check the arguments and field values at the call. Guard it or fix the arguments. |
-| `SEL3003` | A call precondition remains open | Check every path to the invocation, including unmarked helpers. |
+| `SEL3003` | A call precondition remains open. **Not a success** | Check every path to the invocation, including unmarked helpers. If the caller has a loop, call the method before and hand its result to the loop as a parameter. |
 | `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. For a loop, say more in `Spec.Invariant`. For `Spec.Throws`, a text from a call of .NET that is not covered, such as `name.Trim()`, and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
 | `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
 | `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |

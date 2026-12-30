@@ -10,6 +10,12 @@ Previously green builds can fail even with unchanged DLLs. A proven `[Verify]` m
 including calls through unmarked helpers. The check uses the arguments and field values at each call.
 A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
 and callers in other assemblies remain responsible for meeting the preconditions.
+Fix a build that turns red by adding the missing `Spec.Requires` to the caller or by guarding the call with an `if`.
+The check follows normal returns, exceptions and handlers. In a method with a loop, a call to a method with a precondition
+stays open (`SEL3003`) unless Selvage can run all admitted inputs one by one ([ADR-46](adr/ADR-46-call-preconditions.md)).
+See the [draft of the release notes](release-notes-1.1.2.md).
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `CallPreconditionTests`, the unit tests of `Selvage.Tests` and `Selvage.Frontend.Tests`, both conformance libraries, and the acceptance of all samples
+(`samples/Programs` with 58 of 58 proven, `samples/Refuted` with 124 of 124 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
 
 Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use
 `ArgumentNullException.ThrowIfNull(object, string)`. Clauses can use the three Math calls.

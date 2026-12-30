@@ -1034,7 +1034,7 @@ public static class VerifyPipeline
             if (starts.Count > 0 && hull is not null && observations.ExampleConflict is null)
             {
                 var candidates = starts.Take(SmallRanges.MaxCases).Select(s => Witness.Start(bound!, plan.Program!, s.Input)).ToList();
-                var bad = await runner.FindCallAsync(o.ProofRoot, Path.Combine(jobDirectory, "call.lean"), LeanEmitter.BeforeTheorem(hull),
+                var bad = await runner.FindCallAsync(o.ProofRoot, Path.Combine(jobDirectory, JobFile.Call), LeanEmitter.BeforeTheorem(hull),
                     bound!.Id, plan.Fuel, candidates, ct).ConfigureAwait(false);
                 if (bad is not null && plan.Calls.FirstOrDefault(c => c.Token == bad.Target).Rule is { } called)
                 {

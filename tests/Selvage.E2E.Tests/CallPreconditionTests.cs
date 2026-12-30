@@ -274,6 +274,199 @@ public sealed class CallPreconditionTests
         StringAssert.Contains(broken.Reason, "Balance >= 0");
     }
 
+    // issue 293
+    [TestMethod]
+    public async Task ACallerThatEndsInAnExceptionIsCheckedOnEveryPath()
+    {
+        var fixture = Fixture.Create("Guards", """
+            using System;
+            using Selvage;
+            public static class Account
+            {
+                [Verify] public static long Remaining(long limit, long used)
+                {
+                    Spec.Requires(used >= 0L && used <= limit);
+                    Spec.Ensures((long r) => r <= limit);
+                    return limit - used;
+                }
+
+                [Verify] public static long Inverse(long x)
+                {
+                    Spec.Requires(x >= 0L);
+                    Spec.Throws<DivideByZeroException>(x == 0L);
+                    Spec.Ensures((long r) => x == 0L || r == 100L / x);
+                    return 100L / x;
+                }
+
+                [Verify] public static long Guarded(long limit, long used)
+                {
+                    Spec.Requires(used >= 0L);
+                    Spec.Throws<ArgumentException>(used > limit);
+                    Spec.Ensures((long r) => r <= limit);
+                    if (used > limit) throw new ArgumentException("used");
+                    return Remaining(limit, used);
+                }
+
+                [Verify] public static long Recovered(long x)
+                {
+                    Spec.Requires(x >= 0L && x <= 1000000L);
+                    Spec.Ensures((long r) => r >= 0L);
+                    try { return Inverse(x); }
+                    catch (DivideByZeroException) { return Remaining(1L, x); }
+                }
+
+                [Verify] public static long Unguarded(long limit, long used)
+                {
+                    Spec.Requires(limit >= 0L && limit <= 1000L && used >= 0L && used <= 1000L);
+                    Spec.Throws<ArgumentException>(used > limit + 1L);
+                    Spec.Ensures((long r) => r <= limit);
+                    if (used > limit + 1L) throw new ArgumentException("used");
+                    return Remaining(limit, used);
+                }
+
+                [Verify] public static long Misdirected(long x)
+                {
+                    Spec.Requires(x >= 0L && x <= 1000000L);
+                    Spec.Ensures((long r) => r >= 0L || r == -1L);
+                    try { return Inverse(x); }
+                    catch (DivideByZeroException) { return Remaining(x, 1L); }
+                }
+            }
+            """);
+        var output = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", output);
+        var results = E2E.ReadResult(output).Results;
+        Assert.HasCount(6, results, run.All);
+        foreach (var name in new[] { "REMAININ", "INVERSE", "GUARDED", "RECOVERE" })
+        {
+            var rule = results.Single(r => r.Rule.StartsWith(name, StringComparison.Ordinal));
+            Assert.AreEqual(ResultStatus.Proven, rule.Status, run.All);
+            Assert.AreEqual("program", rule.Strategy);
+        }
+
+        foreach (var name in new[] { "UNGUARDE", "MISDIREC" })
+        {
+            var rule = results.Single(r => r.Rule.StartsWith(name, StringComparison.Ordinal));
+            Assert.AreEqual(ResultStatus.Refuted, rule.Status, run.All);
+            Assert.AreEqual("SEL2003", rule.Code);
+            StringAssert.Contains(rule.Reason, "Remaining");
+        }
+    }
+
+    // issue 293
+    [TestMethod]
+    public async Task ACallThatNoAdmittedInputReachesDoesNotBlock()
+    {
+        var fixture = Fixture.Create("Unreached", """
+            using Selvage;
+            public static class Rates
+            {
+                [Verify] public static long Percent(long x)
+                {
+                    Spec.Requires(x >= 0L && x <= 100L);
+                    Spec.Ensures((long r) => r == x);
+                    return x;
+                }
+
+                [Verify] public static long Apply(long x)
+                {
+                    Spec.Requires(x >= 0L);
+                    Spec.Ensures((long r) => r == 0L);
+                    if (x < 0L) return Percent(x);
+                    return 0L;
+                }
+            }
+            """);
+        var output = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", output);
+        Assert.AreEqual(0, run.ExitCode, run.All);
+        var results = E2E.ReadResult(output).Results;
+        Assert.HasCount(2, results, run.All);
+        Assert.IsTrue(results.All(r => r.Status == ResultStatus.Proven), run.All);
+    }
+
+    // issue 293
+    [TestMethod]
+    [DataRow(100_000L, true)]
+    [DataRow(1_000_001L, false)]
+    public async Task ACallOnANewObjectIsCheckedAfterItsConstructorRan(long most, bool valid)
+    {
+        // The constructor calls the one of object, which has no body in the program: that call enters nothing and has no precondition to show.
+        var fixture = Fixture.Create("NewObject", $$"""
+            using Selvage;
+            public sealed class Sum
+            {
+                public Sum(long cents) { Cents = cents; }
+                public long Cents { get; }
+
+                [Verify] public Sum Twice()
+                {
+                    Spec.Requires(Cents >= 0L && Cents <= 1_000_000L);
+                    Spec.Ensures((Sum r) => r != null && r.Cents == checked(Cents + Cents));
+                    return new Sum(checked(Cents + Cents));
+                }
+
+                [Verify] public static long Double(long cents)
+                {
+                    Spec.Requires(cents >= 0L && cents <= {{most}}L);
+                    Spec.Ensures((long r) => r == checked(cents + cents));
+                    return new Sum(cents).Twice().Cents;
+                }
+            }
+            """);
+        var output = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", output);
+        Assert.AreEqual(valid ? 0 : 2, run.ExitCode, run.All);
+        var rule = E2E.ReadResult(output).Results.Single(r => r.Rule.StartsWith("DOUBLE", StringComparison.Ordinal));
+        Assert.AreEqual(valid ? ResultStatus.Proven : ResultStatus.Refuted, rule.Status, run.All);
+        Assert.AreEqual(valid ? null : "SEL2003", valid ? null : rule.Code, run.All);
+    }
+
+    // issue 293
+    [TestMethod]
+    [DataRow("Spec.Requires(x <= 100L);", "", true)]
+    [DataRow("", "Spec.Requires(x <= 100L);", false)]
+    public async Task ThePreconditionOfTheOverrideThatRunsApplies(string onBase, string onOverride, bool valid)
+    {
+        var fixture = Fixture.Create("Overrides", $$"""
+            using Selvage;
+            public class Fee
+            {
+                [Verify] public virtual long Of(long x)
+                {
+                    {{onBase}}
+                    Spec.Ensures((long r) => r == 0L);
+                    return 0L;
+                }
+            }
+
+            public sealed class Flat : Fee
+            {
+                [Verify] public override long Of(long x)
+                {
+                    {{onOverride}}
+                    Spec.Ensures((long r) => r == x);
+                    return x;
+                }
+
+                [Verify] public long Twice(long x)
+                {
+                    Spec.Requires(x >= 0L && x <= 101L);
+                    Spec.Ensures((long r) => r == x);
+                    return Of(x);
+                }
+            }
+            """);
+        var output = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", output);
+        var results = E2E.ReadResult(output).Results;
+        Assert.HasCount(3, results, run.All);
+        var caller = results.Single(r => r.Rule.StartsWith("TWICE", StringComparison.Ordinal));
+        Assert.AreEqual(valid ? ResultStatus.Proven : ResultStatus.Refuted, caller.Status, run.All);
+        Assert.AreEqual(valid ? null : "SEL2003", caller.Status == ResultStatus.Proven ? null : caller.Code);
+        Assert.IsTrue(results.Where(r => r != caller).All(r => r.Status == ResultStatus.Proven), run.All);
+    }
+
     private static string Indirect(int max) => $$"""
         using Selvage;
         public static class Rates

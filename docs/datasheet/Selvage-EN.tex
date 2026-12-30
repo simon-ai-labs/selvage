@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{30\,Dec\,2026, revision 64}
+\docdate{30\,Dec\,2026, revision 65}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -478,7 +478,7 @@ The exit code of each run is in \code{acceptance.json}.
   Not proven that any input satisfies the precondition & \code{SEL1003}.\\
   Unverified target framework & \code{SEL1102} names each target other than \code{net11.0} in a multi-target build. Pack and publish also warn for unverified targets with \code{--no-build}.\\
   Method outside the automation & \code{SEL3001} with the clauses that could not be shown and, where the method branches, a path on which each is open. No counterexample is invented.\\
-  Precondition at a call & \code{SEL2003} for a confirmed violation, \code{SEL3003} for an open proof. Check the arguments and fields at entry.\\
+  Precondition at a call & \code{SEL2003} for a confirmed violation, \code{SEL3003} for an open proof. Check the arguments and fields at entry. In a method with a loop such a call stays open unless all admitted inputs can be run one by one.\\
   Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
 \end{labstable}

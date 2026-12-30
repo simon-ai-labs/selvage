@@ -719,6 +719,12 @@ end
 
 /-! ## Instructions -/
 
+/-- Whether a call of this token can be answered without following what it enters: by counting, or entry by entry of two arrays. Then its paths say nothing about
+    a precondition there (ADR-46). -/
+def Program.shortcut (p : Program) (t : Nat) : Bool := (p.image.method t).isSome || match assoc p.image.externals t with
+  | some .sequenceEqual => true
+  | _ => false
+
 /-- What one instruction does, and what is then left to show. -/
 inductive Outcome (p : Program) (E : Env) (n : Nat) (goOn : SFrame → SWorld → VC) (call : SFrame → SWorld → SFrame → Option SVal → VC)
     (ret : Option SVal → SWorld → VC) (instr : Instr) : Step → Prop where
@@ -729,10 +735,10 @@ inductive Outcome (p : Program) (E : Env) (n : Nat) (goOn : SFrame → SWorld �
       Outcome p E n goOn call ret instr (.call (c.den E) W (r.den E) (made.map (SVal.den E)))
   | counted (c : Frame) (r : SFrame) (v : SVal) (w : SWorld) (W : World) : Rep E w W → (r.push (some v)).Ok E w.news.length →
       n ≤ w.news.length → (∃ m, run p m c W = .returned (some (v.den E)) W) → (goOn (r.push (some v)) w).holds E →
-      (∃ t, instr = .call t) → Outcome p E n goOn call ret instr (.call c W (r.den E) none)
+      (∃ t, instr = .call t ∧ p.shortcut t = true) → Outcome p E n goOn call ret instr (.call c W (r.den E) none)
   | all (calls : List Frame) (r : SFrame) (v : SVal) (w : SWorld) (W W' : World) : Rep E w W' → (r.push (some v)).Ok E w.news.length →
       n ≤ w.news.length → (∃ m, runAll (run p m) calls W = .returned (some (v.den E)) W') → (goOn (r.push (some v)) w).holds E →
-      (∃ t, instr = .call t) → Outcome p E n goOn call ret instr (.all calls W (r.den E))
+      (∃ t, instr = .call t ∧ p.shortcut t = true) → Outcome p E n goOn call ret instr (.all calls W (r.den E))
   | done (v : Option SVal) (w : SWorld) (W : World) : Rep E w W → OptOk E w.news.length v → n ≤ w.news.length →
       (ret v w).holds E → Outcome p E n goOn call ret instr (.done (.returned (v.map (SVal.den E)) W))
 
@@ -1403,7 +1409,7 @@ theorem exec_sound (instr : Instr)
         obtain ⟨as, rest, v, callee, w', h1, h2, h3, hsame, hr', hok, h⟩ := countVC_sound hi hE hR hr hs hm hc h
         have hn := hsame.news
         simp only [exec, SFrame.den, hm, h1, h2]
-        exact .counted callee ⟨m, code, args, locals, rest, next⟩ v w' W hr' (by rw [hn]; exact ⟨ha, hl, hok⟩) (by rw [hn]; exact Nat.le_refl _) h3 h ⟨t, rfl⟩
+        exact .counted callee ⟨m, code, args, locals, rest, next⟩ v w' W hr' (by rw [hn]; exact ⟨ha, hl, hok⟩) (by rw [hn]; exact Nat.le_refl _) h3 h ⟨t, rfl, by simp [Program.shortcut, hm]⟩
       split at h
       · rename_i as rest hpop
         obtain ⟨h1, h2, h3⟩ := spop_sound hs hpop
@@ -1461,7 +1467,7 @@ theorem exec_sound (instr : Instr)
         · obtain ⟨calls, n, W', h1, h2, h3⟩ := heq hlen
           simp only [hlen, h1, ite_true]
           exact .all calls ⟨m, code, args, locals, rest, next⟩ (.i32 (.flag sameTrue)) w' W W' h3 (by rw [hn]; exact ⟨ha, hl, hok⟩)
-            (by rw [hn]; exact Nat.le_refl _) ⟨n, h2⟩ h ⟨t, rfl⟩
+            (by rw [hn]; exact Nat.le_refl _) ⟨n, h2⟩ h ⟨t, rfl, by simp [Program.shortcut, hm, hx]⟩
         · simp only [hlen, ite_false]
           have := same (s := .i32 (.flag sameTrue) :: rest) hsame hr' hok h
           simp only [SFrame.den, List.map_cons, hne hlen] at this; exact this

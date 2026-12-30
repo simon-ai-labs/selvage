@@ -191,6 +191,24 @@ namespace Selvage.Frontend.Ir
         /// <summary>The same number as a BigInteger, from Int32 or Int64.</summary>
         public static IrExpr WidenBig(IrExpr operand) => new IrExpr(IrKind.WidenBig, IrType.BigInteger, IrOp.None, false, null, -1, new[] { operand });
 
+        /// <summary>The parameters it reads, in the order in which they first occur.</summary>
+        internal void Inputs(List<int> found)
+        {
+            if (Kind == IrKind.Param && !found.Contains(Index))
+            {
+                found.Add(Index);
+            }
+
+            foreach (var child in Children)
+            {
+                child.Inputs(found);
+            }
+        }
+
+        /// <summary>The same expression where a parameter stands at the position it has in the list.</summary>
+        internal IrExpr Renumbered(List<int> inputs)
+            => new IrExpr(Kind, Type, Op, Checked, Value, Kind == IrKind.Param ? inputs.IndexOf(Index) : Index, Children.Select(c => c.Renumbered(inputs)).ToList()) { Text = Text };
+
         /// <summary>Whether a value without a width takes part in it. The model of a single method (ADR-04) has none.</summary>
         public bool HasBigInteger => Type == IrType.BigInteger || Children.Any(c => c.HasBigInteger);
     }
@@ -285,6 +303,20 @@ namespace Selvage.Frontend.Ir
         /// <summary>Precondition, or null for true.</summary>
         public IrExpr? Requires { get; }
         public IrExpr Ensures { get; }
+
+        /// <summary>The precondition alone, with nothing but what it reads: what a call of the method has to satisfy (ADR-46). At the entry there is no result yet.</summary>
+        public IrRule Entry()
+        {
+            var condition = Requires ?? IrExpr.Bool(true);
+            if (Observations is not { } all)
+            {
+                return new IrRule(Id, Target, condition, IrExpr.Bool(true), storage: Storage);
+            }
+
+            var read = new List<int>();
+            condition.Inputs(read);
+            return new IrRule(Id, Target, condition.Renumbered(read), IrExpr.Bool(true), read.Select(i => all[i]).ToList(), storage: Storage);
+        }
 
         /// <summary>The exceptions the rule asks for. Where none of the conditions holds, the method returns.</summary>
         public IReadOnlyList<IrThrow> Throws { get; }

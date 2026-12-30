@@ -1,6 +1,6 @@
 # ADR-46. Preconditions at calls
 
-Proposed for 1.1.2 in [#293](https://github.com/simon-ai-labs/selvage/issues/293).
+Accepted for 1.1.2 in [#293](https://github.com/simon-ai-labs/selvage/issues/293).
 Extends [ADR-05](ADR-05-objects-enums-lambdas.md). This decision changes the
 meaning of a proven caller. The release notes must flag that previously
 successful builds can fail even when the program bytes stay the same.
@@ -56,7 +56,11 @@ that the callee predicate has a value and that its value is true. Both old and
 current field reads in that predicate use the current heap of the caller.
 The ordinary execution proof still checks the caller’s postcondition.
 
-The symbolic call proof currently covers normal returns. Shortcuts that
+The symbolic call proof covers normal returns, exceptions that leave the
+method and handlers of the program that go on after one. Whether an exception
+is allowed is decided by the other half of the statement. A call that only the
+model of .NET answers, such as the constructor of `object` or a text that is
+joined, enters no method and has nothing to show. Shortcuts that
 summarize several calls, such as a counted loop or an array comparison, lack
 evidence for the individual entries. They leave the call goal open. The
 concrete check can still identify a violation on a prefix of such a run,

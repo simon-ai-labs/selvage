@@ -224,7 +224,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             {
                 foreach (var rule in preconditions[(method.Signature, !method.IsStatic)].OrderBy(r => r.Id, StringComparer.Ordinal))
                 {
-                    result.Add((token, new IrRule(rule.Id, rule.Target, rule.Requires, IrExpr.Bool(true), rule.Observations, storage: rule.Storage)));
+                    result.Add((token, rule.Entry()));
                 }
             }
         }

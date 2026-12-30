@@ -220,7 +220,7 @@ namespace Selvage.Frontend.Emit
                 if (calls)
                 {
                     imports += cases ? "import Selvage.Program.Calls\n" : "import Selvage.Program.CallPaths\n";
-                    var checkCalls = (cases ? "sel_call_cases " : "sel_call_paths ") + limit;
+                    var checkCalls = (cases ? "sel_call_cases " : "sel_call_paths ") + limit + (outcomes ? " throws" : "");
                     proof = "  constructor\n  · " + proof.TrimStart() + "  · " + checkCalls + "\n";
                 }
 

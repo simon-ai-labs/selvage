@@ -122,6 +122,40 @@ public sealed class CallPreconditionTests
         }
     }
 
+    // issue 293
+    [TestMethod]
+    public void TheEntryReadsOnlyWhatThePreconditionNames()
+    {
+        var bound = ContractProject.FromCompilation(Compilation("""
+            using Selvage;
+            public sealed class Money
+            {
+                public long Cents;
+
+                [Verify] public Money Plus(Money other, long fee)
+                {
+                    Spec.Requires(other != null && fee >= 0L && other.Cents <= fee);
+                    Spec.Ensures((Money sum) => ReferenceEquals(sum, this) && Cents == Spec.Old(Cents));
+                    return this;
+                }
+            }
+            """));
+        Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
+        var rule = bound.Rules.Values.Single();
+        var entry = rule.Entry();
+
+        Assert.IsTrue(rule.Observed.SelectMany(o => o.Places).Any(p => p.Root == IrPlace.ResultRoot), "The rule reads the result.");
+        Assert.IsFalse(entry.Observed.SelectMany(o => o.Places).Any(p => p.Root == IrPlace.ResultRoot), "At the entry there is none.");
+        Assert.HasCount(3, entry.Observed);
+        Assert.AreEqual("true", entry.Ensures.Value);
+        // Each parameter node reads the same place as before.
+        static IEnumerable<int> Inputs(IrExpr e) => e.Kind == IrKind.Param ? [e.Index] : e.Children.SelectMany(Inputs);
+        var before = Inputs(rule.Requires!).Distinct().ToList();
+        var after = Inputs(entry.Requires!).Distinct().ToList();
+        CollectionAssert.AreEqual(new[] { 0, 1, 2 }, after);
+        CollectionAssert.AreEqual(before.Select(i => rule.Observed[i]).ToList(), after.Select(i => entry.Observed[i]).ToList());
+    }
+
     private static CSharpCompilation Compilation(string source)
         => CSharpCompilation.Create("Rates", [CSharpSyntaxTree.ParseText(source, path: "Rates.cs")],
             [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(typeof(VerifyAttribute).Assembly.Location),
