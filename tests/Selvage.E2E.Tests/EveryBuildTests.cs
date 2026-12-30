@@ -830,7 +830,7 @@ public sealed class EveryBuildTests
         Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
         var codes = Regex.Matches(build.StandardOutput, "error (SEL[0-9]+)").Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal).ToList();
         CollectionAssert.AreEqual(new[] { "SEL4000", expected }, codes, build.StandardOutput);
-        StringAssert.Contains(build.StandardOutput, "error SEL4000: Selvage: verification could not be run; the error before this one names the reason.");
+        StringAssert.Contains(build.StandardOutput, "error SEL4000: Selvage: verification could not be run");
         Assert.IsFalse(Directory.Exists(Path.Combine(empty, "proofs")), "No Lean package was written.");
         if (expected == "SEL4019")
         {

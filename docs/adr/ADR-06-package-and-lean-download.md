@@ -9,10 +9,10 @@ are outside it:
 - **The .NET SDK 11 is a precondition.** It runs the build, so no package can bring it. A build with an older
   SDK stops with `SEL4001`, or, when a `net11.0` project uses `Selvage.Build`, with the SDK's own `NETSDK1045`: that comes
   from the restore, which loads no targets of a package. A later one that the toolchain lock does not admit, such as another feature band, stops a
-  build with `SEL4009`: the build names its SDK to `selvage setup --check` (`--sdk`), which refuses it before Lean is fetched. The rule is only in
+  build with `SEL4009`: the build names its SDK to the tool (`--sdk`), which refuses it before Lean is fetched. The rule is only in
   the tool (`LockedSdk.Accepts`); the targets do not read the lock. `selvage doctor` does not start Lean with such an SDK either, because elan would fetch it.
 - **Lean is fetched by the first build on a machine**, in whichever configuration (since [ADR-41](ADR-41-every-build.md); before, by the first optimised one). Its archive (about 1 GB) is too large for a
-  package. Before every verification the build asks `selvage setup --check` whether the pinned Lean is there. Only if it is not (exit code 3), it calls
+  package. The verification itself says whether the pinned Lean is there (see the addition of 30 December 2026). Only if it is not, the build calls
   `selvage setup`, which takes the address and the SHA-256 from `toolchain.lock.json` and unpacks nothing with another digest.
 
 The setup script `eng/setup/install.ps1` is removed. `Selvage.Sdk` has the same content as an MSBuild SDK; both
@@ -105,3 +105,19 @@ result nor the download of Lean was visible ([issue 204](https://github.com/simo
 - `selvage setup --check` ends with `3` and not with `4` if Lean is missing, because `4` is a lock or an SDK that is refused. With the same code the build would go on to the download after an error.
 - The form `project -> path` is not a documented interface. If a later SDK drops it, the text is missing and nothing else changes; `BuildTests.TerminalShowsThatAllRulesAreProven` notices it.
 - A warning with the result was rejected: `TreatWarningsAsErrors` makes it an error, and a proven build would never be free of warnings.
+
+## Addition of 30 December 2026: one start of the tool
+
+**Context.** Every build started the tool twice, first with `setup --check` and then for the verification, and MSBuild compared the proof library in between with two hash tasks. The answer
+to "is the library in `proofs/` the one of this package?" was in the targets and in the tool ([issue 180](https://github.com/simon-ai-labs/selvage/issues/180)).
+
+**Decision.** The build starts the verification at once and passes `--if-prepared` and the version of its SDK. The tool then checks the lock and the SDK, whether Lean is there, and whether the
+package of the project holds the library of this version, by content (`ProofWorkspace.HasLibrary`). If all of it is there, the same process verifies. Otherwise it changes nothing and ends with
+`6` (no Lean) or `7` (no package, or another library), after it has said `SEL4019` for a project without a rule. The build then runs the steps `SelvageSetup` and `SelvageInit` and starts the tool once more.
+
+**Consequences.**
+- With Lean and the library in place a build starts the tool once. When one of them is missing, it still starts up to four times. The issue wanted one start there as well. That would take away the names
+  `SelvageDownloadsLean` and `SelvagePreparesLeanLibrary`, the only thing a terminal shows during these minutes (addition of 25 December 2026), and the names to hook into.
+- A target of the project hooked to `SelvageSetup` or `SelvageInit` still runs in every build, on its side of the step. It now runs after the first start of the tool. A target that has to come before the
+  verification belongs before `SelvageVerify`.
+- `6` and `7` are known to these targets alone. `selvage verify` never ends with them and never changes `proofs/`. `selvage setup --check` stays for scripts.

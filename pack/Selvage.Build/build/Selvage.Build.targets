@@ -31,14 +31,32 @@
   <Import Project="$(MSBuildThisFileDirectory)Selvage.Capture.targets" Condition="'$(_SelvageCaptureImported)' != 'true'" />
 
   <Target Name="SelvageVerify" DependsOnTargets="_SelvageArguments;_SelvageCaptureCompilation;_SelvageApprovedSets">
+    <!-- One start of the tool in the normal case. With the package it ends at once if Lean or the library is missing, the targets of Selvage.Package.targets
+         provide them, and it starts once more. They are called, so that a target of the project hooked to one of them sees what was set before. -->
+    <CallTarget Targets="_SelvageRunsTool;$(_SelvagePreparation)_SelvageRunsToolAgain;_SelvageConfirms" />
+  </Target>
+
+  <Target Name="_SelvageRunsTool">
     <PropertyGroup>
       <_SelvageMode>debug</_SelvageMode>
       <_SelvageMode Condition="'$(Optimize)' == 'true'">release</_SelvageMode>
+      <_SelvageIfPrepared Condition="'$(_SelvagePreparation)' != ''"> --if-prepared --sdk "$(NETCoreSdkVersion)"</_SelvageIfPrepared>
     </PropertyGroup>
+    <Exec Command="$(SelvageCommand) build-verify $(_SelvageMode) @(_SelvageArgument, ' ')$(_SelvageIfPrepared)" WorkingDirectory="$(MSBuildProjectDirectory)"
+          IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
+      <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
+    </Exec>
+  </Target>
+
+  <!-- Without the question: what is still missing after the two steps is an error of the verification. -->
+  <Target Name="_SelvageRunsToolAgain" Condition="'$(_SelvagePreparation)' != '' and ('$(SelvageExitCode)' == '6' or '$(SelvageExitCode)' == '7')">
     <Exec Command="$(SelvageCommand) build-verify $(_SelvageMode) @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)"
           IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
     </Exec>
+  </Target>
+
+  <Target Name="_SelvageConfirms">
     <!-- A run that stops early, for example without any [Verify], writes no report, and the reader would look for a file that is not there. -->
     <PropertyGroup>
       <_SelvageReportFile>$(SelvageOutput)/$(SelvageProfile)/report.md</_SelvageReportFile>

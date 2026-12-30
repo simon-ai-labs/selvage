@@ -1,10 +1,10 @@
 namespace Selvage.Cli.Commands;
 
 /// <summary>
-/// Installs the pinned Lean unless it is there. The build calls this before every verification, so
+/// Installs the pinned Lean unless it is there. The build calls this when a verification finds no Lean, so
 /// failures are written as build errors, and a lock or an SDK that would be refused in the end is refused here,
 /// before Lean is fetched. With SELVAGE_LAKE the caller brings Lean; nothing is installed.
-/// With --check it only answers whether Lean still has to be installed, so that the build can give the download a step of its own.
+/// With --check it only answers whether Lean still has to be installed, for a script that wants to know it beforehand.
 /// </summary>
 public static class SetupCommand
 {
@@ -22,19 +22,13 @@ public static class SetupCommand
             return ExitCodes.TechnicalError;
         }
 
-        var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);
-        if (read.Lock is not { } toolLock)
-        {
-            return Fail(Codes.ToolchainMismatch, read.Message);
-        }
-
-        // The build with such a lock or SDK would be refused in the end, also with a Lean of the caller.
-        if ((InputLoader.LockProblem(toolLock) ?? (sdk is null ? null : InputLoader.SdkProblem(toolLock, sdk))) is { } refused)
+        var (toolLock, refused) = await Preparation.LockAsync(lockPath, sdk).ConfigureAwait(false);
+        if (toolLock is null)
         {
             return Fail(Codes.ToolchainMismatch, refused);
         }
 
-        if (Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null)
+        if (Preparation.HasLean(toolLock))
         {
             return 0;
         }

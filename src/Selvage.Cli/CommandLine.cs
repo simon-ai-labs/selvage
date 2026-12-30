@@ -33,7 +33,6 @@ public static class CommandLine
     {
         CommandNames.Probe => Prober.RunChild(rest),
         CommandNames.OptimisedForm => await OptimisedFormCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
-        CommandNames.AnyRule => await VerifyPipeline.AnyRuleAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Doctor => await DoctorCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Inspect => InspectCommand.Run(Arguments.Parse(rest)),
         CommandNames.Bind => await BindCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),

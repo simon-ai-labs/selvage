@@ -425,10 +425,12 @@ public sealed class ApprovalAndInputsTests
         var (inputs, problem) = build.Read([.. Handover.References, .. build.Lines("generated=" + file)]);
         Assert.IsNotNull(inputs, problem);
 
-        var (exit, output, error) = ProcessState.Run("any-rule", "--project", project, "--lock", "toolchain.lock.json", "--compilation", Path.Combine(build.Root, "compilation.txt"), "--proofs", Path.Combine(build.Root, "proofs"),
+        using var state = new ProcessState();
+        Environment.SetEnvironmentVariable("SELVAGE_LAKE", Path.Combine(build.Root, "own-lake"));
+        var (exit, output, error) = ProcessState.Run("build-verify", "debug", "--if-prepared", "--project", project, "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--compilation", Path.Combine(build.Root, "compilation.txt"), "--proofs", Path.Combine(build.Root, "proofs"),
             "--out", Path.Combine(build.Root, "out"), "--format", "msbuild");
 
-        Assert.AreEqual(stops ? ExitCodes.TechnicalError : 0, exit, output + error);
+        Assert.AreEqual(stops ? ExitCodes.TechnicalError : Preparation.LibraryMissing, exit, output + error);
         Assert.AreEqual(stops ? "Selvage: error SEL4019: No method in the given projects carries a [Verify] attribute, so there is nothing to prove. Write a rule at a method, or take Selvage out of a project that has none.\n" : "", output);
         Assert.IsFalse(Directory.Exists(Path.Combine(build.Root, "proofs")) || Directory.Exists(Path.Combine(build.Root, "out")), "It only looks.");
     }

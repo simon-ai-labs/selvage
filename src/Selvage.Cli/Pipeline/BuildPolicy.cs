@@ -74,7 +74,14 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
             return ExitCodes.TechnicalError;
         }
 
-        var options = PipelineOptions.Read(Arguments.Parse(arguments));
+        var a = Arguments.Parse(arguments);
+        var (ask, sdk) = (a.Flag(OptionNames.IfPrepared), a.Single(OptionNames.Sdk));
+        var options = PipelineOptions.Read(a);
+        if (ask && await Preparation.MissingAsync(options, sdk).ConfigureAwait(false) is { } missing)
+        {
+            return missing;
+        }
+
         return await VerifyPipeline.RunAsync(options with
         {
             WarningFile = (mode == "release" ? policy.Release : policy.Debug) ? policy.FileName : null,

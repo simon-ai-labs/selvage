@@ -140,6 +140,9 @@ public sealed class BuildTests
         var console = await BuildAsync(fixture, "-c", "Release", "-v:d");
         Assert.AreEqual(0, console.ExitCode, console.StandardOutput);
         StringAssert.Contains(console.StandardOutput, "Selvage: all rules of Delivery are proven for " + fixture.AssemblyPath);
+        // issue 180
+        var starts = Regex.Matches(console.StandardOutput, @"(?m)^.*\s(build-verify|setup|init|any-rule)\s.*--lock ").Select(m => m.Groups[1].Value).ToList();
+        CollectionAssert.AreEqual(new[] { "build-verify" }, starts, "Nothing is missing, so the tool starts once: " + console.StandardOutput);
         Assert.IsTrue(Ran(console, "SelvageSetup"));
         Assert.IsFalse(Ran(console, "SelvageDownloadsLean"), "Lean is there.");
     }
