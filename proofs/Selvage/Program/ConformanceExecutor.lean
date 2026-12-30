@@ -73,4 +73,72 @@ example (h : a = b) : (if a > 0 then 1 else 0) + (if b > 0 then 0 else 1) + (if 
   sel_omega
 end
 
+/-! ## Conditions that the path decides (issue 171) -/
+
+/-- What `branch` goes on with on this path: the truth value, or nothing if it follows both. -/
+private def taken (path : List (Term × Bool)) (p : Term) : Option Bool :=
+  match branch p ⟨[], [], [], path, [], none⟩ fun b _ => .done (if b then .tt else .ff) with
+  | .done .tt => some true
+  | .done .ff => some false
+  | _ => none
+
+section
+private def x : Term := .arg 0
+private def y : Term := .arg 1
+private def path (l : List Term) : List (Term × Bool) := l.foldl (fun path p => learn path p true) []
+
+-- By a bound, by none, and at the borders.
+example : taken (path [.eq x (.lit 2)]) (.le x (.lit 3)) = some true := by decide +kernel
+example : taken (path [.le x (.lit 5)]) (.le x (.lit 3)) = none := by decide +kernel
+example : taken (path [.le x (.lit 2)]) (.lt x (.lit 3)) = some true := by decide +kernel
+example : taken (path [.le x (.lit 3)]) (.lt x (.lit 3)) = none := by decide +kernel
+example : taken (path [.le x (.lit 3), .not (.eq x (.lit 3))]) (.eq x (.lit 3)) = some false := by decide +kernel
+example : taken (path [.le x (.lit 3), .not (.eq x (.lit 3))]) (.le x (.lit 2)) = some true := by decide +kernel
+example : taken (path [.le x (.lit 3), .not (.eq x (.lit 3))]) (.eq x (.lit 2)) = none := by decide +kernel
+example : taken (path [.eq x (.lit 3)]) (.eq x (.lit 4)) = some false := by decide +kernel
+-- The constant on the other side, and both truth values of a condition on the path.
+example : taken (path [.lt (.lit 2) x]) (.le (.lit 3) x) = some true := by decide +kernel
+example : taken (path [.lt (.lit 2) x]) (.le (.lit 4) x) = none := by decide +kernel
+example : taken (path [.not (.lt (.lit 2) x)]) (.le (.lit 3) x) = some false := by decide +kernel
+example : taken (path [.not (.le x (.lit 2))]) (.lt x (.lit 3)) = some false := by decide +kernel
+example : taken (path [.not (.le x (.lit 2))]) (.lt x (.lit 4)) = none := by decide +kernel
+-- A number without a neighbour among the ones that are left, and one of the ones in the middle.
+example : taken (path [.le (.lit 0) x, .le x (.lit 3), .not (.eq x (.lit 0)), .not (.eq x (.lit 1)), .not (.eq x (.lit 2))]) (.eq x (.lit 3)) = some true := by decide +kernel
+example : taken (path [.le (.lit 0) x, .le x (.lit 3), .not (.eq x (.lit 0)), .not (.eq x (.lit 1))]) (.eq x (.lit 3)) = none := by decide +kernel
+example : taken (path [.not (.eq x (.lit 1))]) (.eq x (.lit 1)) = some false := by decide +kernel
+example : taken (path [.not (.eq x (.lit 1))]) (.eq x (.lit 2)) = none := by decide +kernel
+-- What is known about another number says nothing.
+example : taken (path [.eq y (.lit 2)]) (.le x (.lit 3)) = none := by decide +kernel
+example : taken (path [.le x y]) (.le x (.lit 3)) = none := by decide +kernel
+-- The bounds of the parts. A quotient and a remainder round down, also below zero.
+example : taken (path [.le (.lit 0) x, .le x (.lit 999)]) (.le (.mod (.div x 250) 32) (.lit 3)) = some true := by decide +kernel
+example : taken (path [.le (.lit 0) x, .le x (.lit 1000)]) (.le (.mod (.div x 250) 32) (.lit 3)) = none := by decide +kernel
+example : taken (path [.le (.lit (-1)) x, .le x (.lit 0)]) (.le (.lit 0) (.div x 2)) = none := by decide +kernel
+example : taken (path [.le (.lit (-1)) x, .le x (.lit 0)]) (.le (.lit (-1)) (.div x 2)) = some true := by decide +kernel
+example : taken (path [.le (.lit (-1)) x, .le x (.lit 0)]) (.le (.mod x 32) (.lit 0)) = none := by decide +kernel
+example : taken (path [.le (.lit 1) x, .le y (.lit 4)]) (.lt (.sub y x) (.lit 4)) = some true := by decide +kernel
+example : taken (path [.le (.lit 1) x, .le y (.lit 4)]) (.lt (.sub y x) (.lit 3)) = none := by decide +kernel
+example : taken (path [.le (.lit 1) x]) (.le (.mul x (.lit (-2))) (.lit (-2))) = none := by decide +kernel
+example : taken (path [.le (.lit 1) x]) (.le (.lit 2) (.mul x (.lit 2))) = some true := by decide +kernel
+-- A word that has room for the number keeps its bounds, one that has not does not.
+example : taken (path [.le (.lit 0) x, .le x (.lit 2147483647)]) (.le (.lit 0) (.wrap32 x)) = some true := by decide +kernel
+example : taken (path [.le (.lit 0) x, .le x (.lit 2147483648)]) (.le (.lit 0) (.wrap32 x)) = none := by decide +kernel
+example : taken (path [.le (.lit (-1)) x, .le x (.lit 5)]) (.le (.uns32 x) (.lit 5)) = none := by decide +kernel
+example : taken (path [.le (.lit 0) x, .le x (.lit 5)]) (.le (.uns32 x) (.lit 5)) = some true := by decide +kernel
+-- The number behind an equation: `(uint)(x - 5) == 2` is `x == 7` for a word, but not for every number.
+example : taken (path [.fits32 x, .eq (.uns32 (.wrap32 (.sub x (.lit 5)))) (.lit 2)]) (.eq x (.lit 7)) = some true := by decide +kernel
+example : taken (path [.fits32 x, .not (.eq (.uns32 (.wrap32 (.sub x (.lit 5)))) (.lit 2))]) (.eq x (.lit 7)) = some false := by decide +kernel
+example : taken (path [.eq (.uns32 (.wrap32 (.sub x (.lit 5)))) (.lit 2)]) (.eq x (.lit 7)) = none := by decide +kernel
+example : taken (path [.eq (.uns32 x) (.lit (-1))]) (.eq x (.lit (-1))) = none := by decide +kernel
+example : taken (path [.eq (.add x (.lit 5)) (.lit 2)]) (.eq x (.lit (-3))) = some true := by decide +kernel
+-- A choice whose condition the path decides has the bounds of one side, otherwise of both.
+example : taken (path [.le x (.lit 3)]) (.le (.ite (.lt x (.lit 4)) (.lit 1) (.lit 9)) (.lit 1)) = some true := by decide +kernel
+example : taken (path [.le x (.lit 4)]) (.le (.ite (.lt x (.lit 4)) (.lit 1) (.lit 9)) (.lit 1)) = none := by decide +kernel
+example : taken (path [.le x (.lit 4)]) (.le (.ite (.lt x (.lit 4)) (.lit 1) (.lit 9)) (.lit 9)) = some true := by decide +kernel
+-- What is left of a statement: only the part the path does not decide.
+example : Term.under (path [.eq x (.lit 2)]) (.and (.le x (.lit 3)) (.or (.eq x (.lit 5)) (.le y (.lit 1)))) = .le y (.lit 1) := by decide +kernel
+example : Term.under (path [.eq x (.lit 2)]) (.iff (.eq x (.lit 3)) (.le y (.lit 1))) = .not (.le y (.lit 1)) := by decide +kernel
+example : Term.under (path [.eq x (.lit 4)]) (.le x (.lit 3)) = .ff := by decide +kernel
+end
+
 end Selvage.Program.Executor

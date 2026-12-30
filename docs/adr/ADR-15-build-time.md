@@ -118,3 +118,20 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
   | 16 | Lean ran out of memory (`SEL4010`) | proven |
 
   The limit of six comes from this table. A bound that is too small by one stays refuted with its input (`ManyPathsTests`).
+- **Paths that the conditions before them rule out are not followed** (issue 171, [ADR-05](ADR-05-objects-enums-lambdas.md)). The executor decided a condition only if the same term was already on the path, or an equation with
+  another constant. `verdict` decides a comparison with a constant by the bounds of the number now: from the statements about it on the path, a disequality at an end moves the end by one, and from the bounds of its parts. An equation is also entered
+  for the number behind it (`(uint)(x - 5) == 2` as `x == 7`), the types of the parameters and of the fields that were read are on the path, and what the path decides is left out of the postcondition (`Term.under`). `conditions_sound` keeps its
+  statement and its axioms. Processor time of four alternating runs, before and after, and the goals after `sel_split`:
+
+  | Rule | Before | After | Goals before | After |
+  |---|---|---|---:|---:|
+  | `BindingDecisions.ComputesIn` | 22.8, 22.3, 23.5, 25.6 s | 1.5, 1.6, 1.5, 1.5 s | 144 | 12 |
+  | `CanRaise` in `Selvage.Backend.Lean` | 24.3, 23.6, 23.2, 24.2 s | 4.2, 4.0, 4.1, 4.6 s | 94 | 1 |
+  | `BindingDecisions.OperatorOf` | 15.5, 15.3, 16.3, 16.5 s | 4.2, 4.3, 4.4, 4.2 s | 559 | 0 |
+  | `Width` of the issue (`8 << (number / 250)`) | | | 31 | 2 |
+
+  Over the 138 rules of the self-verification, one run each, the sum went from 227 s to 157 s. No rule failed. The four rules that had become slowest in that run were measured again in four alternating runs and do not differ from before by more than
+  their own spread. The kernel has more to compute for a condition, so the functions
+  go by `match`, `Nat.beq` and `Nat.ble` and not by `if`. As long as the terms on the path were compared with `=` and looked up word for word as well, the conditions of `CanRaise` alone took the kernel 3.7 to 4.3 s; as built they take 1.7 s,
+  against 1.3 to 2.2 s before. `Range.along` starts at the oldest statement: what the older ones say is then the same term as at the condition before, and the kernel remembers it.
+  Not decided are relations between two numbers of the path (`a <= b`); they stay with `omega`.

@@ -70,4 +70,80 @@ public sealed class ManyPathsTests
         StringAssert.Contains(run.Out, "o.L = 1)");
         StringAssert.Contains(run.Out, "Code.cs(25,22)", "At the clause that is too strong by one.");
     }
+
+    /// <summary>Each postcondition is missed by one input only, and on a path that the conditions before it nearly rule out.</summary>
+    private const string Borders = """
+        using Selvage;
+
+        public static class Borders
+        {
+            // issue 171
+            [Verify]
+            public static int Width(int number)
+            {
+                Spec.Requires(number >= 0 && number <= 999);
+                Spec.Ensures((int r) => r >= 8 && r <= 64);
+                return 8 << (number / 250);
+            }
+
+            [Verify]
+            public static int WidthOfOneMore(int number)
+            {
+                Spec.Requires(number >= 0 && number <= 1000);
+                Spec.Ensures((int r) => r >= 8 && r <= 64);
+                return 8 << (number / 250);
+            }
+
+            [Verify]
+            public static int LastOfFour(int number)
+            {
+                Spec.Requires(number >= 0 && number <= 3);
+                Spec.Ensures((int r) => r <= 2);
+                if (number == 0) return 0;
+                if (number == 1) return 1;
+                if (number == 2) return 2;
+                if (number == 3) return 3;
+                return 0;
+            }
+
+            [Verify]
+            public static int Behind(int number)
+            {
+                Spec.Ensures((int r) => r == 0);
+                if (number <= 7) return 0;
+                if (number > 8) return 0;
+                return number == 8 ? 1 : 0;
+            }
+
+            [Verify]
+            public static int Smallest(int number)
+            {
+                Spec.Ensures((int r) => r == 0);
+                unchecked
+                {
+                    if (number - 1 < 0) return 0;
+                    return number < 0 ? 1 : 0;
+                }
+            }
+        }
+        """;
+
+    // issue 171
+    [TestMethod]
+    public async Task APathIsLeftOutOnlyIfNoInputTakesIt()
+    {
+        var fixture = Fixture.Create("Borders", Borders);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, Result(outDir, "Width").Status);
+        foreach (var (title, input) in new[] { ("WidthOfOneMore", "number = 1000"), ("LastOfFour", "number = 3"), ("Behind", "number = 8"), ("Smallest", "number = -2147483648") })
+        {
+            var refuted = Result(outDir, title);
+            Assert.AreEqual(ResultStatus.Refuted, refuted.Status, title + ": " + refuted.Reason);
+            StringAssert.Contains(run.Out, input, title);
+        }
+    }
 }
