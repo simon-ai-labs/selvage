@@ -837,13 +837,19 @@ private def manyComparisons := 6
 
 /-- Decides the comparisons of a goal one by one, by what the path says, and removes the choices they stand in. `omega` alone would go
     through the combinations of them. A question that is denied is not touched: `omega` assumes it and looks for one contradiction, which is
-    faster than an answer for each comparison. Fails if there are only a few or none can be decided. -/
+    faster than an answer for each comparison. A path that cannot be taken is closed. Fails if there are only a few or none can be decided. -/
 elab "sel_decided" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
   if target.isAppOfArity ``Not 1 then throwError "a denied question"
   let comparisons ← comparisonsOf target
   if comparisons.size < manyComparisons then throwError "only a few comparisons"
+  -- On a path that cannot be taken every comparison can be decided, one way as well as the other. One question closes it. It is asked only here: on a
+  -- possible path `omega` fails only after it has tried everything, which costs more than it saves where there are few comparisons (issue 170).
+  if let some no ← byOmega (mkConst ``False) then
+    goal.assign (← mkFalseElim target no)
+    replaceMainGoal []
+    return
   let mut facts ← connectives
   let mut decided := 0
   for c in comparisons do

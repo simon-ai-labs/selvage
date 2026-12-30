@@ -102,3 +102,6 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
 
   The tree is not taken: it gains nothing that can be told from the noise, and it would have to be proven equal and built for each body. A short rule (`Abs`) takes as long as before (0.42 to 0.50 s and 0.43 to 0.47 s).
   `ComputesIn`, where `omega` takes most of the time, went from 43 to 48 s to 39 to 46 s.
+- **One question closes a path that cannot be taken** (issue 170). `sel_decided` decides the comparisons of a goal one by one if there are at least six. On a path whose conditions contradict each other it decided all of them,
+  with a proof for each. It asks first whether the path can be taken at all now, but only behind the test for six comparisons: on a possible path that question fails, and `omega` fails late. `ComputesIn` (144 paths, 132 of them impossible)
+  went from 45.8, 39.4 and 41.0 s of processor time to 24.0, 25.4 and 21.5 s. That a refuted comparison leaves the question, the second half of the issue, was already so since `decided?` states it as `p = False`; a self-test holds it now.

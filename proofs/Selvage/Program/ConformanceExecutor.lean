@@ -24,4 +24,20 @@ example : seek code 7 = none := by decide +kernel
 example : seek { maxStack := 8, instrs := [] } 0 = none := by decide +kernel
 example : (List.range 9).all (fun pc => seek code pc = fetch code.instrs pc) := by decide +kernel
 
+/-! ## Many comparisons on one path (issue 170) -/
+
+-- The path cannot be taken. One question closes it, although each comparison could be decided either way.
+example (x y : Int) (h : x = 3) (h' : x = 4) : y = 1 ∨ y = 2 ∨ y = 3 ∨ y = 4 ∨ y = 5 ∨ y = 6 := by sel_decided
+-- The same with a comparison less is left to `omega`.
+example (x y : Int) (h : x = 3) (h' : x = 4) : y = 1 ∨ y = 2 ∨ y = 3 ∨ y = 4 ∨ y = 5 := by
+  fail_if_success sel_decided
+  omega
+-- What the path refutes is gone from the question, and what it leaves open stays.
+example (x y : Int) (h : x = 3) (h' : y = 6) : x = 4 ∨ y = 1 ∨ y = 2 ∨ y = 3 ∨ y = 4 ∨ y ≤ x + 3 := by
+  sel_decided
+example (x y : Int) (h : x = 3) (h' : 5 ≤ y ∧ y ≤ 6) : x = 4 ∨ y = 1 ∨ y = 2 ∨ y = 3 ∨ y = 4 ∨ y = 5 ∨ y = 6 := by
+  sel_decided
+  guard_target = y = 5 ∨ y = 6
+  omega
+
 end Selvage.Program.Executor
