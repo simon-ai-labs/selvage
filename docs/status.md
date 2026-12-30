@@ -15,7 +15,7 @@ The check follows normal returns, exceptions and handlers. In a method with a lo
 stays open (`SEL3003`) unless Selvage can run all admitted inputs one by one ([ADR-46](adr/ADR-46-call-preconditions.md)).
 See the [draft of the release notes](release-notes-1.1.2.md).
 Checked on 2026-12-30 with the real prover: the end-to-end tests of `CallPreconditionTests`, the unit tests of `Selvage.Tests` and `Selvage.Frontend.Tests`, both conformance libraries, and the acceptance of all samples
-(`samples/Programs` with 58 of 58 proven, `samples/Refuted` with 124 of 124 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+(`samples/Programs` with 65 of 65 proven, `samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
 
 Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use
 `ArgumentNullException.ThrowIfNull(object, string)`. Clauses can use the three Math calls.
@@ -26,6 +26,12 @@ using comparisons, constants, branches, unary minus and `IsNaN`. A clamp that le
 NaN through needs a guard to satisfy both bounds. Binary floating-point arithmetic
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
+
+`samples/Programs` has seven more methods: two loops with `Spec.Invariant` and `Spec.Decreases` (`Loops.cs`), and unsigned and narrow
+integers, bits and a division that rounds up (`Numbers.cs`). Nothing in the product changes. Run on Linux x64 with the SDK 11.0.100 and
+Lean 4.37.1 (2026-12-30): all acceptance scripts, among them `samples/Programs` (64 of 64 proven) and `samples/Refuted` (130 of 130
+refuted, in Release and in Debug), and the unit tests (3366 of 3366 in `Selvage.Tests`, 1189 of 1189 in `Selvage.Frontend.Tests`).
+The end-to-end tests and the coverage were left to the CI.
 
 ## False proofs of published versions
 
@@ -724,7 +730,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 57 of 57 methods proven |
+| `samples/Programs` | 64 of 64 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
