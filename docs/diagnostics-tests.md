@@ -34,6 +34,7 @@ structured result, where the build places the message at the method.
 | SEL1102 | `BuildTests.FrameworkWithoutEvidenceIsStated` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
 | SEL1103 | `ProofIndexTests.InvalidIndexWarnsAndIsReplaced` | `ProofIndexTests.RowsBindEveryHeaderFieldAndSurviveIndependentWrites` | run |
 | SEL1104 | `ProofIndexTests.FailedWriteWarnsAndCancellationPropagates` | `ProofIndexTests.InvalidIndexWarnsAndIsReplaced` | run |
+| SEL1105 | `LiveTests.AChangedEntryCostsAProofAndNothingElse` | `LiveTests.AChangedEntryCostsAProofAndNothingElse` | run |
 | SEL2000 | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
 | SEL2001 | `VerifyTests.BrokenVariantIsRefutedWithNamedInputsAtTheReturnStatement` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | line |
 | SEL2002 | `ReleaseDecisionTests.CatalogExampleCounterexampleNamesTheExpectedValue` | `EvaluatorTests.ValidEvidenceIsProven` | result |
@@ -72,6 +73,7 @@ structured result, where the build places the message at the method.
 | SEL4029 | `ProofLibraryTests.AnotherLibraryStopsEveryCommandThatRestsOnIt` | `ProofLibraryTests.LineEndingsAndFurtherFilesMakeNoOtherLibrary` | run |
 | SEL4030 | `EveryBuildTests.CodeThatNeedsDebugStopsTheBuildAndIsNotProvenLater` | `EveryBuildTests.SymbolsAreThoseOfARelease` | run |
 | SEL4031 | `EveryBuildTests.WarningBuildKeepsTheRefutationAndDeliveryChecksTheBytes` | `BuildPolicyTests.NearestFileReplacesAllSettings` | run |
+| SEL4032 | `LiveTests.TheServiceIsStartedAskedAndStoppedByHand` | `LiveTests.TheServiceIsStartedAskedAndStoppedByHand` | run |
 | SEL5001 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | line |
 | SEL5002 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintsTests.MessageNamesThePlaceAndTheReason` | line |
 

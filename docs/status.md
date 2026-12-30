@@ -3,6 +3,20 @@
 As of 2026-12-28, the published version is [1.1.1](release-notes-1.1.1.md). The previous release was `1.1.0`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.1.3
+
+**Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-46](adr/ADR-46-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-47](adr/ADR-47-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-48](adr/ADR-48-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
+
+| What | State |
+|---|---|
+| Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux |
+| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux on 2026-12-30: mistake, input, repair, pause and resume in unsaved text with the real prover |
+| Rider | built against the SDK of Rider 2025.2 on Linux with the structure of the plugin checked by Gradle; **never started in Rider** |
+| Visual Studio | the client compiles on Linux. **The VSIX was not built and the client never started**, because both need Windows |
+| Windows | **not run.** The unit and end-to-end tests contain nothing that is limited to Linux except the permissions of files, but no run on Windows is recorded for this change |
+
+Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
+
 ## In development for 1.1.2
 
 Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use

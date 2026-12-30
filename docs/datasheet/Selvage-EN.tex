@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{29 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{30 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -278,6 +278,20 @@ refresh the file. A second kernel requires fresh proofs. \code{selvage accept} n
 The search runs again after a checkout. A change of platform can change the digest of the base library and
 therefore the lines of rules that name it.
 
+\subsection{While typing (after 1.1.1)}
+
+A client for VS Code, Rider or Visual Studio, in \code{editors/} and not published in a marketplace, starts
+\code{selvage lsp}. A local service of the user then verifies the unsaved text with the rules and the
+decision of a build and marks a refuted rule with its input. The verdict holds for this text only. It writes no
+evidence, does not compare the approved rules, and only a build confirms it. It needs one build of the project
+and a trusted workspace; after a change that only MSBuild can evaluate it says \term{incomplete}.
+\code{selvage.config} with \code{"liveVerification":false} switches it off.
+
+A build without \code{Optimize}, such as Debug, takes the proofs that Lean accepted for this user before
+from the local proof store, after comparing them with the proof files it has generated itself. An optimised
+build, delivery, \code{accept}, \code{check}, a second kernel and \code{-p:SelvageReuseProofs=false} never use
+the store (\repodoc{adr/ADR-47-local-proof-store.md}). Measured times are in \repodoc{live-performance.md}.
+
 % =============================================================================
 \section{Contract language}\label{sec:language}
 
@@ -450,7 +464,7 @@ in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (t
 \section{Results and diagnostics}\label{sec:diagnostics}
 
 The boundary for every failure is the \term{diagnostic}: a stable code, a status and the
-matching exit code. By default every diagnostic blocks the build, except the warnings \code{SEL1102} to \code{SEL1104} and the information
+matching exit code. By default every diagnostic blocks the build, except the warnings \code{SEL1102} to \code{SEL1105} and the information
 \code{SEL5001} and \code{SEL5002}.
 
 \subsection{Status and exit codes}
@@ -507,6 +521,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build, or that it compared the approved rules.\\
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
+  \code{SEL4032} & No verdict about unsaved text; only from \code{selvage live} or an editor, never from a build.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
   \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Move custom lakefiles aside and run \code{selvage init}.\\
@@ -546,14 +561,14 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{goalMatched}           & Whether the checked statement is the required one.\\
   \code{freshProof}            & Whether the proof was produced in this run.\\
   \code{run}                   & The run that produced this rule's evidence.\\
-  \code{provenIn}              & For a kept proof, \code{selvage.proofs.json}.\\
-  \code{provenFor}             & Legacy digest of an earlier DLL. A portable proof omits it.\\
+  \code{provenIn}              & For a kept proof, \code{selvage.proofs.json} or \code{local proof store}.\\
+  \code{provenFor}             & Digest of the DLL that a proof of the local store was made for. A portable proof omits it.\\
   \code{secondKernel}          & Name and version of the independent kernel, if used.\\
   \code{hints}                 & Optional observations that do not affect the decision.\\
 \end{labstable}
 
 Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{bind}, \code{emit-lean},
-\code{doctor}, \code{inspect}.
+\code{doctor}, \code{inspect}, \code{live}, \code{lsp}.
 
 % =============================================================================
 \section{What a proof claims}\label{sec:claims}
@@ -668,6 +683,7 @@ Each project has exactly one job. The command-line tool is the only composition 
   \code{pack/Selvage.Build}         & The package: attributes, analyzer, CLI, build targets and Lean library.\\
   \code{pack/Selvage.Sdk}           & The same content as an MSBuild project SDK.\\
   \code{pack/Selvage.Templates}     & Project template for \code{dotnet new selvage}.\\
+  \code{editors/}                   & Clients of \code{selvage lsp} for VS Code, Rider and Visual Studio.\\
   \code{proofs/}                   & Lean library \code{Selvage} with contract semantics, CIL model and tactics; no proofs of individual methods.\\
   \code{samples/}, \code{tests/}   & Sample projects, unit and end-to-end tests; acceptance scripts are under \code{samples/*/Acceptance}.\\
 \end{labstable}
@@ -762,6 +778,7 @@ after unsigned numbers, exceptions as a result and loops with an invariant were 
 
 \begin{itemize}
   \item \code{Selvage.Sdk} and \code{Selvage.Templates} of \code{1.0.0} from nuget.org; before the publication they were used from the release files.
+  \item The client for Visual Studio is compiled, but was never packed or started. The service and the clients were run on Linux only.
   \item The time limit (\code{SEL3001}) is implemented but not covered by a test.
   \item A contract with a wrong type and the offline build are not checked.
   \item \code{selvage accept} was not run for the ten rules of Invoice and Filing as a pair.
