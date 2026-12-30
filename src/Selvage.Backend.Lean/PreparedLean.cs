@@ -43,9 +43,30 @@ public sealed class PreparedLean
             : null;
     }
 
-    /// <summary>The import lines at the beginning of a proof file, without the comments before them.</summary>
+    /// <summary>
+    /// The beginning of a proof file up to its first command, with every comment and line end; empty if it imports nothing. Lean compares the text to the letter, and for another one it
+    /// reads the state and then imports the modules all the same, which takes longer than without a state.
+    /// </summary>
     public static string Header(string proofFile)
-        => string.Join('\n', proofFile.Split('\n').Select(l => l.TrimEnd('\r')).SkipWhile(l => l.Length == 0 || l.StartsWith("--", StringComparison.Ordinal)).TakeWhile(l => l.StartsWith("import ", StringComparison.Ordinal)));
+    {
+        var end = 0;
+        var imports = false;
+        while (end < proofFile.Length)
+        {
+            var next = proofFile.IndexOf('\n', end) + 1;
+            var line = proofFile.AsSpan(end, (next == 0 ? proofFile.Length : next) - end);
+            var import = line.StartsWith("import ", StringComparison.Ordinal);
+            if (!import && !line.StartsWith("--", StringComparison.Ordinal) && !line.IsWhiteSpace())
+            {
+                break;
+            }
+
+            imports |= import;
+            end += line.Length;
+        }
+
+        return imports ? proofFile[..end] : "";
+    }
 
     /// <summary>
     /// The file with the state behind the imports of this proof file, or null if there is none or if it is no longer the one that this process had written. Then Lean imports
@@ -67,7 +88,7 @@ public sealed class PreparedLean
     private async Task<(string Path, string Digest)?> WriteAsync(string proofRoot, string header, TimeSpan timeout)
     {
         var name = Path.Combine(_directory, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(header)))[..16]);
-        await File.WriteAllTextAsync(name + ".lean", header + "\n").ConfigureAwait(false);
+        await File.WriteAllTextAsync(name + ".lean", header).ConfigureAwait(false);
         var run = await ProcessRunner.RunAsync(Lean, ["--incr-header-save=" + name + ".state", name + ".lean"], proofRoot, timeout, Environment).ConfigureAwait(false);
         return run.Outcome == ToolOutcome.Ok && await DigestAsync(name + ".state", CancellationToken.None).ConfigureAwait(false) is { } digest ? (name + ".state", digest) : null;
     }

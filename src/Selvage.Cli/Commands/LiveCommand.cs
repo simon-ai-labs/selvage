@@ -1,4 +1,5 @@
 using Selvage.Cli.Live;
+using Selvage.Cli.Lsp;
 
 namespace Selvage.Cli.Commands;
 
@@ -75,6 +76,23 @@ public static class LiveCommand
                 return Unavailable(e.Message);
             }
         }
+    }
+
+    /// <summary><c>selvage lsp</c>: the language server on the standard streams. It starts the service with the first change that it has to verify.</summary>
+    public static async Task<int> ServeEditorAsync(Arguments a, CancellationToken ct = default)
+    {
+        var trusted = a.Flag(OptionNames.Trust);
+        _ = a.Flag("stdio");
+        a.RejectUnused();
+        var output = Console.OpenStandardOutput();
+
+        // Whatever else writes to the console would break the protocol.
+        Console.SetOut(TextWriter.Null);
+        return await LspServer.RunAsync(Console.OpenStandardInput(), output, trusted, async stop =>
+        {
+            var (endpoint, problem) = LiveEndpoint.In(Toolchain.Home, VerifyPipeline.ToolVersion);
+            return endpoint is null ? (null, problem) : await LiveClient.ConnectAsync(endpoint, StartService, Patience, stop).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
     }
 
     private static int Unavailable(string? problem)

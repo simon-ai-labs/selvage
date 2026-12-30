@@ -83,6 +83,9 @@ public static class Codes
     /// <summary>Only the editor and builds without Optimize ask the store.</summary>
     public const string StoreUnusable = "SEL1105";
 
+    /// <summary>selvage.config cannot be read.</summary>
+    public const string BuildConfiguration = "SEL4031";
+
     /// <summary>The service for the verification of edits cannot be used.</summary>
     public const string LiveUnavailable = "SEL4032";
     public const string NeverReached = "SEL5001";

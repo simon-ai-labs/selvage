@@ -18,7 +18,7 @@ public sealed record LiveTools(ToolchainLock Lock, string LockDigest, string Pro
 /// <param name="Result">The decision of the release evaluator, or null if the snapshot could not be judged.</param>
 /// <param name="Rules">Every rule with its place and what is said about it.</param>
 /// <param name="Problems">Why nothing, or not everything, could be judged.</param>
-/// <param name="PrepareAsync">Has every proof of this run accepted by the ordinary call of Lean and stores it for the next build. Gives the number of proofs that are stored now.</param>
+/// <param name="PrepareAsync">Has every proof of this run accepted by the ordinary call of Lean and stores it for the next build. Those of selvage.proofs.json are proven here once, so that they are complete. Gives the number of proofs that are stored now.</param>
 public sealed record LiveVerdict(ResultDocument? Result, IReadOnlyList<LiveRule> Rules, IReadOnlyList<string> Problems, Func<CancellationToken, Task<int>> PrepareAsync);
 
 /// <summary>A rule of a snapshot.</summary>
@@ -60,13 +60,13 @@ public static partial class VerifyPipeline
     private static bool MayUseStore(VerifyOptions o, Inputs inputs)
         => o.LocalProofs && !o.SecondKernel && inputs.Catalog.Rules.All(r => inputs.OptimisedForms.Contains(r.Target.Assembly));
 
-    /// <summary>The stored proof of exactly this file. An entry that is refused is named, and Lean checks the proof as if there were none.</summary>
-    private static StoredProof? Stored(VerifyOptions o, ProofStore store, ExpectedProof expected)
+    /// <summary>The stored proof of exactly this file. An entry that is refused is deleted and named once, and Lean checks the proof as if there were none.</summary>
+    private static StoredProof? Stored(Inputs inputs, ProofStore store, ExpectedProof expected)
     {
         var (outcome, entry, problem) = store.Find(expected);
         if (outcome is StoreOutcome.Rejected or StoreOutcome.Unavailable)
         {
-            WriteStoreWarning(o, $"A proof of the local proof store is not used: {problem}. It is proven anew. 'selvage live purge' empties the store.");
+            inputs.Refused.Add(problem!);
         }
 
         return entry;
@@ -214,10 +214,10 @@ public static partial class VerifyPipeline
             var count = 0;
             await Parallel.ForEachAsync(result.Results.Where(r => r.Status == ResultStatus.Proven), new ParallelOptions { MaxDegreeOfParallelism = LiveWorkers(), CancellationToken = token }, async (rule, stop) =>
             {
-                if (rule.FreshProof == true && inputs.Store is { } store)
+                var evidence = bundles.Single(b => b.Evidence.Rule == rule.Rule).Evidence;
+                if (evidence.ProvenIn != ProofStore.Origin && inputs.Store is { } store)
                 {
                     // What the prepared Lean says is for the editor. A build takes only what the call it would make itself has said.
-                    var evidence = bundles.Single(b => b.Evidence.Rule == rule.Rule).Evidence;
                     var proof = Path.Combine(directory, rule.Rule, JobFile.Hull);
                     if ((await tools.Ordinary.CheckAsync(o.ProofRoot, proof, expected[rule.Rule].Theorem, stop).ConfigureAwait(false)).Value is not { } check
                         || store.Put(expected[rule.Rule], check.Raw, o.RunId, evidence.Subject!.AssemblySha256, evidence.DurationMs, evidence.Observations) is not null)

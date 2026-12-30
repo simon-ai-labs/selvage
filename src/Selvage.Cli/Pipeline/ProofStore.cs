@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>A proof that Lean accepted in an earlier run, with everything a later one needs to judge it again (ADR-47).</summary>
@@ -21,8 +23,11 @@ public sealed record StoredProof
     [JsonRequired] public string AssemblySha256 { get; init; } = "";
     [JsonRequired] public long DurationMs { get; init; }
 
-    /// <summary>What that run saw on its own assembly. The editor shows a result with it, a build runs its own DLL instead.</summary>
+    /// <summary>What the search saw when it ran these instructions with its inputs.</summary>
     public Observations? Observations { get; init; }
+
+    /// <summary>The runtime it ran them on. Another one could do something else, so the search runs again there.</summary>
+    [JsonRequired] public string Runtime { get; init; } = "";
 
     /// <summary>Made with the key of this user. An entry from another machine or user, or one that was changed, has another.</summary>
     [JsonRequired] public string Seal { get; init; } = "";
@@ -57,6 +62,9 @@ public sealed class ProofStore
 
     /// <summary>Megabytes that stay. The oldest entries go first.</summary>
     public const int Kept = 64;
+
+    /// <summary>What a search runs on at present.</summary>
+    public static string CurrentRuntime { get; } = $"{RuntimeInformation.FrameworkDescription} {RuntimeInformation.ProcessArchitecture}";
 
     private const string Extension = ".json";
     private readonly string _directory;
@@ -137,7 +145,31 @@ public sealed class ProofStore
 
     /// <summary>The proof of exactly this file, or why there is none.</summary>
     /// <param name="expected">The proof file that was generated anew from the assembly at hand.</param>
+    /// <returns>With a rejected entry the file is gone: nothing in it can become right again.</returns>
     public (StoreOutcome Outcome, StoredProof? Entry, string? Problem) Find(ExpectedProof expected)
+    {
+        var found = Look(expected);
+        if (found.Outcome == StoreOutcome.Rejected)
+        {
+            Delete(PathOf(expected.ProofSha256));
+        }
+
+        return found;
+    }
+
+    private static void Delete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Somebody reads it. The next one who meets it tries again.
+        }
+    }
+
+    private (StoreOutcome Outcome, StoredProof? Entry, string? Problem) Look(ExpectedProof expected)
     {
         string text;
         try
@@ -150,7 +182,7 @@ public sealed class ProofStore
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return (StoreOutcome.Unavailable, null, e.Message);
+            return (StoreOutcome.Unavailable, null, "cannot be read: " + e.Message);
         }
 
         StoredProof entry;
@@ -160,20 +192,20 @@ public sealed class ProofStore
         }
         catch (JsonException e)
         {
-            return (StoreOutcome.Rejected, null, "it is no complete entry: " + e.Message);
+            return (StoreOutcome.Rejected, null, "is incomplete: " + e.Message);
         }
 
         if (entry.Schema != StoredProof.SchemaId)
         {
-            return (StoreOutcome.Incompatible, null, $"it has the schema '{entry.Schema}'");
+            return (StoreOutcome.Incompatible, null, $"has the schema '{entry.Schema}'");
         }
 
         if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(SealOf(entry)), Encoding.UTF8.GetBytes(entry.Seal)))
         {
-            return (StoreOutcome.Rejected, null, "it was changed, or another user or machine wrote it");
+            return (StoreOutcome.Rejected, null, "was changed, or another user or machine wrote it");
         }
 
-        return entry.Context != _context || entry.ProofSha256 != expected.ProofSha256 || entry.HullSha256 != expected.HullSha256 ? (StoreOutcome.Rejected, null, "it belongs to another proof file or to other tools")
+        return entry.Context != _context || entry.ProofSha256 != expected.ProofSha256 || entry.HullSha256 != expected.HullSha256 ? (StoreOutcome.Rejected, null, "belongs to another proof file or to other tools")
             : Problem(entry.RawReport, expected) is { } problem ? (StoreOutcome.Rejected, null, problem)
             : (StoreOutcome.Hit, entry, null);
     }
@@ -191,10 +223,10 @@ public sealed class ProofStore
             return e.Message;
         }
 
-        return !report.Verified ? "its report does not say that Lean accepted the proof"
+        return !report.Verified ? "has a report that does not say that Lean accepted the proof"
             : report.Theorem != expected.Theorem || report.ProofSha256 != expected.ProofSha256 || !report.Satisfiable
-                || string.Join(' ', report.Statement!.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expected.Statement ? "its report is about another theorem or proof file"
-            : report.Axioms.FirstOrDefault(a => !_axioms.Contains(a, StringComparer.Ordinal)) is { } axiom ? $"its proof rests on the axiom {axiom}, which is not allowed"
+                || string.Join(' ', report.Statement!.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expected.Statement ? "has a report about another theorem or proof file"
+            : report.Axioms.FirstOrDefault(a => !_axioms.Contains(a, StringComparer.Ordinal)) is { } axiom ? $"rests on the axiom {axiom}, which is not allowed"
             : null;
     }
 
@@ -212,7 +244,7 @@ public sealed class ProofStore
         var entry = new StoredProof
         {
             Schema = StoredProof.SchemaId, Theorem = expected.Theorem, HullSha256 = expected.HullSha256, ProofSha256 = expected.ProofSha256, Context = _context,
-            RawReport = raw, Run = run, AssemblySha256 = assemblySha256, DurationMs = durationMs, Observations = observations,
+            RawReport = raw, Run = run, AssemblySha256 = assemblySha256, DurationMs = durationMs, Observations = observations, Runtime = CurrentRuntime,
         };
         var path = PathOf(expected.ProofSha256);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -255,14 +287,7 @@ public sealed class ProofStore
             // The unfinished file of a writer that is at work is younger than this.
             if (file.Extension == Extension || file.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1) || bytes == 0)
             {
-                try
-                {
-                    file.Delete();
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    // Somebody reads it. The next clean-up tries again.
-                }
+                Delete(file.FullName);
             }
         }
 

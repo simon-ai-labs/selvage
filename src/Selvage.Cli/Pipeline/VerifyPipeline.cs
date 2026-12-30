@@ -424,7 +424,10 @@ public static partial class VerifyPipeline
         /// <summary>The proofs of this user, or null if none of them may be used.</summary>
         public ProofStore? Store { get; init; }
 
-        /// <summary>The snapshot of an editor is judged: a stored proof stands with the observations of its own run, and Lean does not wait for the search.</summary>
+        /// <summary>Why entries of <see cref="Store"/> were not used.</summary>
+        public ConcurrentBag<string> Refused { get; } = [];
+
+        /// <summary>The snapshot of an editor is judged: Lean does not wait for the search, and what the search saw is kept for the next edit.</summary>
         public bool Live { get; init; }
 
         /// <summary>With <see cref="Live"/>: what the search saw for a proof file that selvage.proofs.json names, by its digest.</summary>
@@ -754,6 +757,11 @@ public static partial class VerifyPipeline
             }
         }).ConfigureAwait(false);
 
+        if (inputs.Refused.TryPeek(out var refused))
+        {
+            WriteStoreWarning(o, $"{inputs.Refused.Count} entries of the local proof store are not used, because one {refused.TrimEnd('.')}. Their proofs do not count. 'selvage live purge' empties the store.");
+        }
+
         // The rules of the run in the order of the catalog, each named when it is handed out. Only one worker at a time asks for the next.
         IEnumerable<(CatalogRule Rule, string Profile)> Announced()
         {
@@ -949,10 +957,14 @@ public static partial class VerifyPipeline
 
         // Examples and boundary values on the DLL.
         IReadOnlyList<IReadOnlyList<string>> admitted = [];
-        var stored = hull is null || inputs.Store is not { } store ? null : Stored(o, store, new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), evidence.HullSha256!, LeanEmitter.ProofDigest(hull)) { Throws = LeanEmitter.Asks(bound!) });
-        if (inputs.Live && stored is { Observations: { } seen })
+        var stored = hull is null || inputs.Store is not { } store ? null : Stored(inputs, store, new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), evidence.HullSha256!, LeanEmitter.ProofDigest(hull)) { Throws = LeanEmitter.Asks(bound!) });
+        if (o.Probe && stored is { Observations: { } seen } && stored.Runtime == ProofStore.CurrentRuntime && rule.Examples.Count == 0)
         {
-            return await KeepAsync(stored, evidence with { Observations = seen }).ConfigureAwait(false);
+            // The proof file holds the instructions of the method and of all it calls. The same ones ran with the same inputs on this runtime.
+            return await KeepAsync(stored, evidence with
+            {
+                Observations = seen, Hints = o.Hints && plan.Program is { } same2 && Explains(bound!) ? HintsOf(same2, [], assemblyPath, bound!) : null,
+            }).ConfigureAwait(false);
         }
 
         var listed = hull is not null && inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;

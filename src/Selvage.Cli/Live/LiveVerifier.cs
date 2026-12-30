@@ -50,7 +50,7 @@ public sealed class LiveVerifier(string home, string work)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new LiveEnd(LiveOutcome.Unavailable, $"SEL4031: Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}");
+            return new LiveEnd(LiveOutcome.Unavailable, $"{Codes.BuildConfiguration}: Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}");
         }
     }
 

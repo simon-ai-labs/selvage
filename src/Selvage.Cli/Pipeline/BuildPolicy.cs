@@ -12,6 +12,20 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
     /// <summary>Whether edits are verified in the background. True unless the file says <c>false</c>.</summary>
     public bool Live { get; init; } = true;
 
+    /// <summary>The file that decides for a directory, or null if there is none.</summary>
+    public static string? Nearest(string directory)
+    {
+        for (var parent = new DirectoryInfo(directory); parent is not null; parent = parent.Parent)
+        {
+            if (Path.Join(parent.FullName, "selvage.config") is var path && File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
+    }
+
     public static BuildPolicy Read(string directory)
     {
         for (var parent = new DirectoryInfo(directory); parent is not null; parent = parent.Parent)
@@ -80,7 +94,7 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
-            Console.Error.WriteLine($"Selvage: error SEL4031: Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}");
+            Console.Error.WriteLine($"Selvage: error {Codes.BuildConfiguration}: Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}");
             return ExitCodes.TechnicalError;
         }
 

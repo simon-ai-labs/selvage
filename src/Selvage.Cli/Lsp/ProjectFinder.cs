@@ -1,0 +1,80 @@
+using Selvage.Cli.Live;
+
+namespace Selvage.Cli.Lsp;
+
+/// <summary>
+/// Which projects compile a document. Only a project that was built with Selvage is known here, because only the build knows its files: a linked file belongs to each of its
+/// projects, wherever it lies.
+/// </summary>
+/// <param name="roots">The directories the editor has opened.</param>
+public sealed class ProjectFinder(IReadOnlyList<string> roots)
+{
+    private const string Pattern = "*.selvage.live.txt";
+    private static readonly string[] Skipped = ["bin", "node_modules"];
+    private readonly Dictionary<string, (DateTime Written, IReadOnlySet<string> Sources)> _sources = new(StringComparer.Ordinal);
+    private List<string>? _known;
+
+    /// <summary>Looks for built projects again the next time.</summary>
+    public void Forget() => _known = null;
+
+    /// <summary>The project files that compile this document, in the order of their paths.</summary>
+    public IReadOnlyList<string> Of(string document)
+    {
+        _known ??= [.. roots.SelectMany(Search).Distinct(StringComparer.Ordinal)];
+        var above = new List<string>();
+        for (var directory = Path.GetDirectoryName(document); directory is not null; directory = Path.GetDirectoryName(directory))
+        {
+            above.AddRange(Built(directory));
+        }
+
+        // A new file is compiled by the project of its directory, as long as nothing says otherwise. The service asks for a build then.
+        var candidates = _known.Union(above, StringComparer.Ordinal).ToList();
+        var naming = candidates.Where(p => SourcesOf(p).Contains(document)).Order(StringComparer.Ordinal).ToList();
+        return naming.Count > 0 ? naming : [.. above.Take(1)];
+    }
+
+    private static List<string> Built(string directory)
+    {
+        var obj = Path.Combine(directory, "obj");
+        try
+        {
+            return !Directory.Exists(obj) ? [] : [.. Directory.EnumerateFiles(obj, Pattern).Select(f => Path.Combine(directory, Path.GetFileName(f)[..^(Pattern.Length - 1)] + ".csproj")).Where(File.Exists)];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static IEnumerable<string> Search(string directory)
+    {
+        List<string> inside;
+        try
+        {
+            inside = [.. new DirectoryInfo(directory).EnumerateDirectories()
+                .Where(d => !d.Name.StartsWith('.') && !Skipped.Contains(d.Name, StringComparer.OrdinalIgnoreCase) && d.Name != "obj" && d.LinkTarget is null).Select(d => d.FullName)];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        return Built(directory).Concat(inside.SelectMany(Search));
+    }
+
+    private IReadOnlySet<string> SourcesOf(string project)
+    {
+        if (LiveProject.Read(project).Project is not { } live)
+        {
+            return new HashSet<string>();
+        }
+
+        var written = File.GetLastWriteTimeUtc(live.Compilation);
+        if (!_sources.TryGetValue(project, out var known) || known.Written != written)
+        {
+            _sources[project] = known = (written, CompilationInputs.Read(live.Compilation).Inputs?.Sources.ToHashSet(StringComparer.Ordinal) ?? []);
+        }
+
+        return known.Sources;
+    }
+}

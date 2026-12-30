@@ -1,0 +1,545 @@
+using System.Threading.Channels;
+using Selvage.Cli.Live;
+
+namespace Selvage.Cli.Lsp;
+
+/// <summary>What the editor shows about a project. Only <see cref="Judged"/> says anything about its rules.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LiveState>))]
+public enum LiveState
+{
+    /// <summary>The text was changed, and the pause after typing is not over.</summary>
+    Pending,
+    Checking,
+
+    /// <summary>Every rule has a verdict for exactly the text in the editor.</summary>
+    Judged,
+    Incomplete,
+    Unavailable,
+    Off,
+    Untrusted,
+    Paused,
+}
+
+/// <summary>
+/// The language server of Selvage. It holds the text of the open documents, asks the service for a verdict when the user pauses, and shows it. Everything that was said about
+/// an older text is taken back with the first change, so nothing on the screen is about another text than the one that is there.
+/// </summary>
+/// <param name="link">The way to the service.</param>
+/// <param name="send">Sends a message to the editor. It must not block.</param>
+/// <param name="pause">The pause after the last change (<see cref="Debounce"/>).</param>
+/// <param name="trusted">The command line says that this workspace may run code. Otherwise the editor does.</param>
+public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<TimeSpan, CancellationToken, Task> pause, bool trusted)
+{
+    /// <summary>How long nothing may be typed before a verification begins.</summary>
+    public static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(400);
+
+    public const string Recheck = "selvage.recheck";
+    public const string Pause = "selvage.pause";
+    public const string Resume = "selvage.resume";
+    public const string Status = "selvage.status";
+    private const string ConfigFile = "selvage.config";
+
+    private sealed record Document(string Uri, int? Version, string Text);
+
+    private sealed class View
+    {
+        public LiveState State { get; set; } = LiveState.Pending;
+        public string? Text { get; set; }
+        public string? Request { get; set; }
+        public int? Prepared { get; set; }
+        public IReadOnlyList<LiveRule> Rules { get; set; } = [];
+        public HashSet<string> Shown { get; } = new(StringComparer.Ordinal);
+        public CancellationTokenSource? Waiting { get; set; }
+    }
+
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, Document> _documents = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, View> _projects = new(StringComparer.Ordinal);
+    private ProjectFinder _finder = new([]);
+    private bool _trusted = trusted;
+    private bool _paused;
+    private bool _refreshes;
+    private bool _watches;
+    private bool _stopped;
+    private long _requests;
+    private long _questions;
+
+    /// <summary>What was scheduled and has not run yet. A test waits for it.</summary>
+    public Task Scheduled { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The editor has asked for the shutdown, so the end that follows is a regular one.</summary>
+    public bool Stopped => _stopped;
+
+    /// <summary>Handles one message.</summary>
+    /// <returns>False after <c>exit</c>.</returns>
+    public bool Handle(JsonObject message)
+    {
+        lock (_lock)
+        {
+            var id = message["id"]?.DeepClone();
+            if (message["method"] is not JsonValue named || !named.TryGetValue(out string? method))
+            {
+                // The answer to a question of this server.
+                return true;
+            }
+
+            try
+            {
+                if (method == "exit")
+                {
+                    foreach (var view in _projects.Values)
+                    {
+                        view.Waiting?.Cancel();
+                    }
+
+                    return false;
+                }
+
+                if (id is null)
+                {
+                    Told(method, message["params"] as JsonObject ?? []);
+                    return true;
+                }
+
+                var (known, result) = Asked(method, message["params"] as JsonObject ?? []);
+                send(known ? new JsonObject { ["id"] = id, ["result"] = result }
+                    : new JsonObject { ["id"] = id, ["error"] = new JsonObject { ["code"] = -32601, ["message"] = $"'{method}' is not supported." } });
+            }
+            catch (Exception e) when (e is InvalidOperationException or FormatException)
+            {
+                // A value of another kind than the protocol says. A notification has no answer.
+                if (id is not null)
+                {
+                    send(new JsonObject { ["id"] = id, ["error"] = new JsonObject { ["code"] = -32602, ["message"] = e.Message } });
+                }
+            }
+
+            return true;
+        }
+    }
+
+    private (bool Known, JsonNode? Result) Asked(string method, JsonObject about)
+    {
+        switch (method)
+        {
+            case "initialize":
+                return (true, Initialize(about));
+            case "shutdown":
+                _stopped = true;
+                foreach (var project in _projects.Keys.ToList())
+                {
+                    Drop(project);
+                }
+
+                return (true, null);
+            case "textDocument/codeLens":
+                return (true, Lenses(LspText.PathOf((string?)about["textDocument"]?["uri"] ?? "")));
+            case "workspace/executeCommand":
+                return (true, Command((string?)about["command"]));
+            default:
+                return (false, null);
+        }
+    }
+
+    private JsonObject Initialize(JsonObject about)
+    {
+        var folders = (about["workspaceFolders"] as JsonArray)?.Select(f => (string?)f?["uri"]) ?? [(string?)about["rootUri"]];
+        _finder = new ProjectFinder([.. folders.Select(u => LspText.PathOf(u ?? "")).OfType<string>()]);
+        _trusted |= about["initializationOptions"]?["trusted"] is JsonValue said && said.TryGetValue(out bool yes) && yes;
+        var workspace = about["capabilities"]?["workspace"];
+        _refreshes = (bool?)workspace?["codeLens"]?["refreshSupport"] == true;
+        _watches = (bool?)workspace?["didChangeWatchedFiles"]?["dynamicRegistration"] == true;
+        return new JsonObject
+        {
+            ["capabilities"] = new JsonObject
+            {
+                ["positionEncoding"] = "utf-16",
+                ["textDocumentSync"] = new JsonObject { ["openClose"] = true, ["change"] = 2 },
+                ["codeLensProvider"] = new JsonObject { ["resolveProvider"] = false },
+                ["executeCommandProvider"] = new JsonObject { ["commands"] = new JsonArray(Recheck, Pause, Resume, Status) },
+            },
+            ["serverInfo"] = new JsonObject { ["name"] = "Selvage", ["version"] = VerifyPipeline.ToolVersion },
+        };
+    }
+
+    private void Told(string method, JsonObject about)
+    {
+        var document = about["textDocument"];
+        var path = LspText.PathOf((string?)document?["uri"] ?? "");
+        switch (method)
+        {
+            case "initialized" when _watches:
+                Ask("client/registerCapability", new JsonObject
+                {
+                    ["registrations"] = new JsonArray(new JsonObject
+                    {
+                        ["id"] = "selvage-files", ["method"] = "workspace/didChangeWatchedFiles",
+                        ["registerOptions"] = new JsonObject
+                        {
+                            ["watchers"] = new JsonArray(new JsonObject { ["globPattern"] = "**/" + ConfigFile }, new JsonObject { ["globPattern"] = "**/obj/*.selvage.live.txt" }, new JsonObject { ["globPattern"] = "**/*.cs" }),
+                        },
+                    }),
+                });
+                break;
+            case "textDocument/didOpen" when path is not null:
+                _documents[path] = new Document((string?)document!["uri"] ?? "", (int?)document["version"], (string?)document["text"] ?? "");
+                Changed(path);
+                break;
+            case "textDocument/didChange" when path is not null && _documents.TryGetValue(path, out var open):
+                var text = (about["contentChanges"] as JsonArray ?? []).OfType<JsonObject>().Aggregate(open.Text, LspText.Apply);
+                _documents[path] = open with { Version = (int?)document!["version"], Text = text };
+                Changed(path);
+                break;
+            case "textDocument/didClose" when path is not null && _documents.Remove(path, out _):
+                // From now on the file on the disk counts, which can have another text.
+                Changed(path);
+                break;
+            case "workspace/didChangeWatchedFiles":
+                Watched([.. (about["changes"] as JsonArray ?? []).Select(c => LspText.PathOf((string?)c?["uri"] ?? "")).OfType<string>()]);
+                break;
+        }
+    }
+
+    private void Watched(IReadOnlyList<string> files)
+    {
+        // An open document counts with its text in the editor, whatever happens to its file.
+        var other = files.Where(f => !_documents.ContainsKey(f)).ToList();
+        if (other.Exists(f => Path.GetFileName(f) == ConfigFile || !f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
+        {
+            _finder.Forget();
+            foreach (var path in _documents.Keys)
+            {
+                Changed(path);
+            }
+
+            return;
+        }
+
+        foreach (var project in other.SelectMany(_finder.Of).Distinct(StringComparer.Ordinal).Where(_projects.ContainsKey).ToList())
+        {
+            Touch(project, Debounce);
+        }
+    }
+
+    private void Changed(string path)
+    {
+        if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        foreach (var project in _finder.Of(path))
+        {
+            if (_documents.Keys.Any(d => _finder.Of(d).Contains(project, StringComparer.Ordinal)))
+            {
+                Touch(project, Debounce);
+            }
+            else
+            {
+                Drop(project);
+            }
+        }
+    }
+
+    /// <summary>Takes back what was said about the project and asks again after the pause.</summary>
+    private void Touch(string project, TimeSpan after)
+    {
+        if (!_projects.TryGetValue(project, out var view))
+        {
+            _projects[project] = view = new View();
+        }
+
+        Withdraw(project, view);
+        if (_paused)
+        {
+            Say(project, view, LiveState.Paused, "The verification of edits is paused.");
+            return;
+        }
+
+        Say(project, view, LiveState.Pending, null);
+        var waiting = view.Waiting = new CancellationTokenSource();
+        Scheduled = SubmitLaterAsync(project, view, waiting, after);
+    }
+
+    private async Task SubmitLaterAsync(string project, View view, CancellationTokenSource waiting, TimeSpan after)
+    {
+        try
+        {
+            await pause(after, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (waiting.IsCancellationRequested)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            // The next change can have come while this one waited for the lock.
+            if (view.Waiting == waiting)
+            {
+                view.Waiting = null;
+                Submit(project, view);
+            }
+        }
+    }
+
+    private void Submit(string project, View view)
+    {
+        if (LiveVerifier.Admit(project, _trusted) is { } refused)
+        {
+            End(project, view, refused.Outcome, refused.Text);
+            return;
+        }
+
+        view.Request = (++_requests).ToString(CultureInfo.InvariantCulture);
+        Say(project, view, LiveState.Checking, null);
+        link.Send(new LiveRequest
+        {
+            Type = LiveRequest.Submit, Id = view.Request, Project = project, Trusted = _trusted,
+            Buffers = _documents.Where(d => _finder.Of(d.Key).Contains(project, StringComparer.Ordinal)).ToDictionary(d => d.Key, d => d.Value.Text),
+        });
+    }
+
+    /// <summary>What the service says. Everything about another request than the newest of its project is dropped.</summary>
+    public void Heard(LiveEvent said)
+    {
+        lock (_lock)
+        {
+            if (_projects.FirstOrDefault(p => p.Value.Request is { } newest && newest == said.Id) is not { Value: { } view, Key: var project })
+            {
+                return;
+            }
+
+            if (said.Rules is { } rules)
+            {
+                view.Rules = rules;
+                foreach (var file in rules.SelectMany(r => r.Messages.Select(m => (Rule: r, Message: m))).GroupBy(m => m.Message.Place?.File ?? m.Rule.Declared.File, StringComparer.Ordinal))
+                {
+                    Show(view, file.Key, [.. file.Select(m => Diagnostic(file.Key, m.Message, m.Message.Place ?? m.Rule.Declared))]);
+                }
+
+                Say(project, view, LiveState.Judged, null);
+                RefreshLenses();
+            }
+            else if (said.Type == LiveEvent.Error)
+            {
+                view.Request = null;
+                End(project, view, LiveOutcome.Unavailable, said.Text);
+            }
+            else if (said is { Type: LiveEvent.Done, Outcome: { } outcome })
+            {
+                view.Request = null;
+                if (outcome == LiveOutcome.Judged)
+                {
+                    view.Prepared = said.Prepared;
+                    Say(project, view, LiveState.Judged, null);
+                }
+                else
+                {
+                    End(project, view, outcome, said.Text);
+                }
+            }
+        }
+    }
+
+    /// <summary>The service has gone. What it had not said yet stays unknown.</summary>
+    public void Lost(string why)
+    {
+        lock (_lock)
+        {
+            foreach (var (project, view) in _projects.Where(p => p.Value.Request is not null).ToList())
+            {
+                view.Request = null;
+                if (view.State == LiveState.Checking)
+                {
+                    End(project, view, LiveOutcome.Unavailable, $"{Codes.LiveUnavailable}: {why}");
+                }
+            }
+        }
+    }
+
+    private void End(string project, View view, LiveOutcome outcome, string? text)
+    {
+        Say(project, view, outcome switch
+        {
+            LiveOutcome.Incomplete => LiveState.Incomplete,
+            LiveOutcome.Off => LiveState.Off,
+            LiveOutcome.Untrusted => LiveState.Untrusted,
+            _ => LiveState.Unavailable,
+        }, text);
+        if (outcome is LiveOutcome.Unavailable && text?.StartsWith(Codes.BuildConfiguration, StringComparison.Ordinal) == true && BuildPolicy.Nearest(Path.GetDirectoryName(project)!) is { } config)
+        {
+            Show(view, config, [Diagnostic(config, new RuleMessage(null, Codes.BuildConfiguration, text[(Codes.BuildConfiguration.Length + 2)..]), new SourcePlace(config, 1, 1, ""))]);
+        }
+    }
+
+    /// <summary>Nobody has a document of the project open any more.</summary>
+    private void Drop(string project)
+    {
+        if (_projects.Remove(project, out var view))
+        {
+            Withdraw(project, view);
+        }
+    }
+
+    private void Withdraw(string project, View view)
+    {
+        view.Waiting?.Cancel();
+        view.Waiting = null;
+        if (view.Request is not null)
+        {
+            view.Request = null;
+            link.Send(new LiveRequest { Type = LiveRequest.Cancel, Id = "", Project = project });
+        }
+
+        foreach (var file in view.Shown.ToList())
+        {
+            Show(view, file, []);
+        }
+
+        view.Prepared = null;
+        if (view.Rules.Count > 0)
+        {
+            view.Rules = [];
+            RefreshLenses();
+        }
+    }
+
+    private JsonNode? Command(string? command)
+    {
+        switch (command)
+        {
+            case Recheck:
+                _finder.Forget();
+                foreach (var project in _documents.Keys.SelectMany(_finder.Of).Distinct(StringComparer.Ordinal).ToList())
+                {
+                    Touch(project, TimeSpan.Zero);
+                }
+
+                break;
+            case Pause or Resume:
+                _paused = command == Pause;
+                foreach (var project in _projects.Keys.ToList())
+                {
+                    Touch(project, TimeSpan.Zero);
+                }
+
+                break;
+        }
+
+        return new JsonArray([.. _projects.Select(p => Described(p.Key, p.Value))]);
+    }
+
+    private static JsonObject Described(string project, View view) => new()
+    {
+        ["project"] = project, ["state"] = view.State.ToString(), ["text"] = view.Text, ["rules"] = view.Rules.Count,
+        ["proven"] = view.Rules.Count(r => r.Status == ResultStatus.Proven), ["prepared"] = view.Prepared,
+    };
+
+    private void Say(string project, View view, LiveState state, string? text)
+    {
+        (view.State, view.Text) = (state, text);
+        send(new JsonObject { ["method"] = "selvage/status", ["params"] = Described(project, view) });
+    }
+
+    /// <summary>Publishes the diagnostics of a file. Those of another project that compiles the same file stay beside them.</summary>
+    private void Show(View view, string file, JsonArray diagnostics)
+    {
+        if (diagnostics.Count > 0)
+        {
+            view.Shown.Add(file);
+        }
+        else
+        {
+            view.Shown.Remove(file);
+        }
+
+        foreach (var other in _projects.Values.Where(v => v != view && v.Shown.Contains(file)))
+        {
+            foreach (var (rule, message) in other.Rules.SelectMany(r => r.Messages.Select(m => (r, m))).Where(m => (m.m.Place?.File ?? m.r.Declared.File) == file))
+            {
+                diagnostics.Add(Diagnostic(file, message, message.Place ?? rule.Declared));
+            }
+        }
+
+        _documents.TryGetValue(file, out var open);
+        var about = new JsonObject { ["uri"] = open?.Uri ?? LspText.UriOf(file), ["diagnostics"] = diagnostics };
+        if (open?.Version is { } version)
+        {
+            about["version"] = version;
+        }
+
+        send(new JsonObject { ["method"] = "textDocument/publishDiagnostics", ["params"] = about });
+    }
+
+    private JsonObject Diagnostic(string file, RuleMessage message, SourcePlace place) => new()
+    {
+        ["range"] = LspText.Range(_documents.TryGetValue(file, out var open) ? open.Text : null, place.Line, place.Column),
+        ["severity"] = message.IsHint ? 3 : 1, ["code"] = message.Code, ["source"] = "Selvage", ["message"] = message.Text,
+    };
+
+    private JsonArray Lenses(string? path) => new([.. _projects.Values.SelectMany(v => v.Rules).Where(r => r.Declared.File == path)
+        .GroupBy(r => (r.Declared.Line, r.Declared.Column)).Select(rules => new JsonObject
+        {
+            ["range"] = LspText.Range(null, rules.Key.Line, rules.Key.Column),
+            ["command"] = new JsonObject { ["title"] = Title(rules.Select(r => r.Status)), ["command"] = Status },
+        })]);
+
+    /// <summary>Of a method that several projects compile the worst status is shown.</summary>
+    private static string Title(IEnumerable<ResultStatus> statuses) => "Selvage: " + (statuses.Distinct().ToList() switch
+    {
+        var s when s.Contains(ResultStatus.Refuted) => "refuted for this text",
+        var s when s.TrueForAll(one => one == ResultStatus.Proven) => "proven for this text, only a build confirms it",
+        var s when s.Contains(ResultStatus.Unsupported) => "not supported",
+        var s when s.Contains(ResultStatus.Unknown) => "open",
+        _ => "not judged",
+    });
+
+    private void RefreshLenses()
+    {
+        if (_refreshes)
+        {
+            Ask("workspace/codeLens/refresh", null);
+        }
+    }
+
+    private void Ask(string method, JsonObject? about)
+        => send(new JsonObject { ["id"] = "selvage-" + (++_questions).ToString(CultureInfo.InvariantCulture), ["method"] = method, ["params"] = about });
+
+    /// <summary>Serves one editor on two streams until it says goodbye or closes them.</summary>
+    public static async Task<int> RunAsync(Stream input, Stream output, bool trusted, Func<CancellationToken, Task<(LiveClient? Client, string? Problem)>> connect, CancellationToken ct)
+    {
+        using var connection = new LspConnection(input, output);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var outbox = Channel.CreateUnbounded<JsonObject>(new UnboundedChannelOptions { SingleReader = true });
+        LspServer? server = null;
+        var link = new LiveLink(connect, said => server!.Heard(said), why => server!.Lost(why));
+        server = new LspServer(link, message => outbox.Writer.TryWrite(message), Task.Delay, trusted);
+        var linking = link.RunAsync(stop.Token);
+        var writing = WriteAsync();
+        while (await connection.ReadAsync(ct).ConfigureAwait(false) is { } message && server.Handle(message))
+        {
+        }
+
+        await stop.CancelAsync().ConfigureAwait(false);
+        await linking.ConfigureAwait(false);
+        outbox.Writer.TryComplete();
+        await writing.ConfigureAwait(false);
+        return server.Stopped ? ExitCodes.Fulfilled : ExitCodes.TechnicalError;
+
+        async Task WriteAsync()
+        {
+            try
+            {
+                await foreach (var message in outbox.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
+                {
+                    await connection.WriteAsync(message, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            catch (IOException)
+            {
+                // The editor has gone. Reading ends as well then.
+            }
+        }
+    }
+}
