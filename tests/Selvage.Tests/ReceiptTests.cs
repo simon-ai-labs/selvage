@@ -49,7 +49,7 @@ public sealed class ReceiptTests
     [TestCleanup]
     public void Remove() => _directory.Dispose();
 
-    private string Receipt => Path.Combine(_directory.Path, "out", ProfileName, VerifyPipeline.ReceiptFile);
+    private string Receipt => Path.Combine(_directory.Path, "out", ProfileName, EvidenceStore.ReceiptFile);
 
     private string Decision => Path.Combine(_directory.Path, "out", ProfileName, "result.json");
 
@@ -162,7 +162,7 @@ public sealed class ReceiptTests
         Assert.HasCount(2, found);
         StringAssert.StartsWith(found[0], Gone("First").Line + "selvage.required.json is no longer marked in the project.");
         StringAssert.StartsWith(found[1], Gone("Second").Line + "selvage.required.json is no longer marked in the project.");
-        Assert.IsFalse(File.Exists(command == "check" ? Receipt : Path.Combine(_directory.Path, "out", "run-1", ProfileName, VerifyPipeline.ReceiptFile)));
+        Assert.IsFalse(File.Exists(command == "check" ? Receipt : Path.Combine(_directory.Path, "out", "run-1", ProfileName, EvidenceStore.ReceiptFile)));
 
         StringAssert.StartsWith((await RunAsync(named)).Single(), Gone("Named").Line + "named.json is no longer marked in the project.");
     }

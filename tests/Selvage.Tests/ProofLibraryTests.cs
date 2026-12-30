@@ -135,7 +135,7 @@ public sealed class ProofLibraryTests
         }
 
         // What an earlier run left: a decision and a receipt.
-        var decisions = (command == "accept" ? new[] { "run-1", "run-2" } : [""]).SelectMany(run => new[] { "result.json", VerifyPipeline.ReceiptFile }.Select(f => Path.Combine(Out, run, ProfileName, f))).ToList();
+        var decisions = (command == "accept" ? new[] { "run-1", "run-2" } : [""]).SelectMany(run => new[] { "result.json", EvidenceStore.ReceiptFile }.Select(f => Path.Combine(Out, run, ProfileName, f))).ToList();
         foreach (var file in decisions)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);

@@ -314,7 +314,7 @@ public sealed class ReleaseTests
         var release = await Tool(Args("accept", outDir));
         Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
         Assert.IsTrue(Acceptance(outDir)["accepted"]!.GetValue<bool>());
-        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), VerifyPipeline.ReceiptFile)));
+        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), EvidenceStore.ReceiptFile)));
         var check = await Tool(Args("check", firstRun));
         Assert.AreEqual(0, check.ExitCode, check.StandardOutput);
         Assert.DoesNotContain(ProofWorkspace.NotCompared, E2E.ReadResult(firstRun).Notes, "It was compared.");
@@ -328,7 +328,7 @@ public sealed class ReleaseTests
             Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.StandardOutput);
             StringAssert.Contains(refused.StandardOutput, $"Error: {Codes.LibraryMismatch}: ");
             Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), "result.json")), command);
-            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), VerifyPipeline.ReceiptFile)), command);
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), EvidenceStore.ReceiptFile)), command);
         }
 
         Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());

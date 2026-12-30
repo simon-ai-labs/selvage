@@ -13,17 +13,6 @@ public static class VerifyPipeline
     public static string ToolVersion { get; } =
         typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
-    /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it, and so does a delivery.</summary>
-    public const string ReceiptFile = "verified.txt";
-
-    /// <summary>Held open by the run that writes to the directory.</summary>
-    private const string LockFile = ".lock";
-
-    /// <summary>Stands in the receipt behind the run and before the digest of a file with approved rules that the run compared.</summary>
-    public const string ApprovedMark = "approved";
-
-    public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
-
     /// <summary>A name that is one directory entry on every system and cannot lead out of its directory.</summary>
     public static bool IsSimpleName(string name)
         => name.Length is > 0 and <= 100 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
@@ -148,8 +137,8 @@ public static class VerifyPipeline
         File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));
         foreach (var run in runs)
         {
-            DeleteDecision(run);
-            foreach (var job in JobFile.Directories(ProfileDirectory(run)))
+            EvidenceStore.DeleteDecision(run);
+            foreach (var job in JobFile.Directories(EvidenceStore.ProfileDirectory(run)))
             {
                 JobFile.Delete(job);
             }
@@ -162,7 +151,7 @@ public static class VerifyPipeline
             var run = runs[i - 1];
             o.Out.WriteLine($"Selvage: release run {i} of 2 ({run.RunId})");
             worst = Math.Max(worst, await RunAsync(run, ct).ConfigureAwait(false));
-            var file = Path.Combine(ProfileDirectory(run), "result.json");
+            var file = Path.Combine(EvidenceStore.ProfileDirectory(run), "result.json");
             documents.Add(File.Exists(file) ? EvidenceJson.Read<ResultDocument>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)) : null);
         }
 
@@ -258,9 +247,6 @@ public static class VerifyPipeline
 
     public static VerifierFacts? DecodeRaw(string raw) => ToFacts(LeanRunner.Decode(raw));
 
-    private static Task<FileStream> EnterAsync(VerifyOptions o, CancellationToken ct)
-        => DirectoryLock.EnterAsync(Path.Join(o.OutDir, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct);
-
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
         if (RejectProfile(o))
@@ -270,13 +256,13 @@ public static class VerifyPipeline
 
         // Two builds of one project can end up here at the same time. Each writes and reads the same files of evidence, so one waits for the other. Where there is no
         // directory yet, there is no decision to delete either, and none is made before the inputs are known to load.
-        using var earlier = Directory.Exists(o.OutDir) ? await EnterAsync(o, ct).ConfigureAwait(false) : null;
+        using var earlier = Directory.Exists(o.OutDir) ? await EvidenceStore.EnterAsync(o, ct).ConfigureAwait(false) : null;
         if (o.OwnReceipt is not null)
         {
             BuildDirectories.Clean(Path.GetDirectoryName(o.OwnReceipt)!);
         }
 
-        DeleteDecision(o);
+        EvidenceStore.DeleteDecision(o);
         var (inputs, errors) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: true, ct).ConfigureAwait(false);
         if (inputs is not null && o.OnlyRules is not null)
         {
@@ -291,12 +277,12 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        var directory = ProfileDirectory(o);
+        var directory = EvidenceStore.ProfileDirectory(o);
         Directory.CreateDirectory(directory);
-        using var first = earlier is null ? await EnterAsync(o, ct).ConfigureAwait(false) : null;
+        using var first = earlier is null ? await EvidenceStore.EnterAsync(o, ct).ConfigureAwait(false) : null;
         if (first is not null)
         {
-            DeleteDecision(o);
+            EvidenceStore.DeleteDecision(o);
         }
 
         await File.WriteAllTextAsync(Path.Combine(directory, "contract.ir.json"), inputs.Contracts.IrJson, ct).ConfigureAwait(false);
@@ -894,7 +880,7 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        DeleteOutput(o, Reported);
+        EvidenceStore.DeleteOutput(o, EvidenceStore.Reported);
         var decided = false;
         try
         {
@@ -920,24 +906,7 @@ public static class VerifyPipeline
         {
             if (!decided)
             {
-                DeleteOutput(o, ReceiptFile);
-            }
-        }
-    }
-
-    /// <summary>The files in which a decision is reported. The receipt is not one of them: it permits a delivery.</summary>
-    private static readonly string[] Reported = ["result.json", "report.md", "report.sarif"];
-
-    /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
-    private static void DeleteDecision(VerifyOptions o) => DeleteOutput(o, [.. Reported, ReceiptFile]);
-
-    private static void DeleteOutput(VerifyOptions o, params string[] names)
-    {
-        if (Directory.Exists(ProfileDirectory(o)))
-        {
-            foreach (var name in names)
-            {
-                File.Delete(Path.Join(ProfileDirectory(o), name));
+                EvidenceStore.DeleteOutput(o, EvidenceStore.ReceiptFile);
             }
         }
     }
@@ -1014,7 +983,7 @@ public static class VerifyPipeline
     /// <param name="searches">What this run says about its searches: that they ran an image whose architecture was adapted.</param>
     private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null)
     {
-        var directory = ProfileDirectory(o);
+        var directory = EvidenceStore.ProfileDirectory(o);
         var (result, _, expected) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
         if (ownRun && inputs.Index is { } index && o.OnlyRules is null)
         {
@@ -1057,11 +1026,11 @@ public static class VerifyPipeline
         // Only the receipt of the run whose evidence was just confirmed stays, and only if it says what that run proved. Any other one goes
         // before the decision is written, so that no refused release lies next to a receipt, wherever the tool is stopped. Which approved rules that run
         // compared stands in no evidence: it stays as the run wrote it, whatever this decision compared, and a delivery asks for the ones of its project.
-        var receiptFile = Path.Join(directory, ReceiptFile);
+        var receiptFile = Path.Join(directory, EvidenceStore.ReceiptFile);
         var run = ownRun ? o.RunId : result.Results.FirstOrDefault()?.Run;
         var receipt = Receipt(result, run);
         if (receipt is null || !File.Exists(receiptFile)
-            || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).Where(l => !l.StartsWith($"{run} {ApprovedMark} ", StringComparison.Ordinal)).SequenceEqual(receipt, StringComparer.Ordinal))
+            || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).Where(l => !l.StartsWith($"{run} {EvidenceStore.ApprovedMark} ", StringComparison.Ordinal)).SequenceEqual(receipt, StringComparer.Ordinal))
         {
             File.Delete(receiptFile);
         }
@@ -1082,7 +1051,7 @@ public static class VerifyPipeline
 
         if (ownRun && receipt is not null)
         {
-            string[] written = [.. inputs.ApprovedSha256.Select(s => $"{run} {ApprovedMark} {s}"), .. receipt];
+            string[] written = [.. inputs.ApprovedSha256.Select(s => $"{run} {EvidenceStore.ApprovedMark} {s}"), .. receipt];
             await File.WriteAllLinesAsync(receiptFile, written, ct).ConfigureAwait(false);
             if (o.OwnReceipt is not null)
             {
@@ -1110,7 +1079,7 @@ public static class VerifyPipeline
     /// <summary>Reads the evidence in the output directory and judges it against the current inputs. Writes nothing.</summary>
     private static async Task<(ResultDocument Result, List<EvidenceBundle> Bundles, IReadOnlyDictionary<string, ExpectedProof> Expected)> EvaluateAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
     {
-        var directory = ProfileDirectory(o);
+        var directory = EvidenceStore.ProfileDirectory(o);
         var bundles = new List<EvidenceBundle>();
         var problems = new List<string>(inputs.ForeignAssemblies);
         if (Directory.Exists(directory))
