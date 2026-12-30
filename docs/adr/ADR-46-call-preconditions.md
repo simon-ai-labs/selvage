@@ -1,0 +1,63 @@
+# ADR-46. Preconditions at calls
+
+Proposed for 1.1.2 in [#293](https://github.com/simon-ai-labs/selvage/issues/293).
+Extends [ADR-05](ADR-05-objects-enums-lambdas.md). This decision changes the
+meaning of a proven caller. The release notes must flag that previously
+successful builds can fail even when the program bytes stay the same.
+
+## Decision
+
+Keep the proof about the body of the caller, including every body it calls.
+Require a second property of the same loaded program. From every start admitted
+by the caller's contract, each method entry reached by a call must satisfy the
+precondition of the method that actually runs. This includes recursive calls,
+calls through unmarked methods, virtual dispatch and delegate calls. A dispatch
+that throws before entering a body creates no entry for that body. A method
+without a precondition adds no check. A transition includes its state predicate
+and state and action bounds.
+
+Use the resolved method token of the entered frame, its actual arguments
+including the receiver, and its world immediately before the first instruction.
+Use this heap for both reads of the pre-state and ordinary reads. A subsequent
+write, return, throw or handler cannot undo an earlier failed check. For a list
+of calls made by an instruction, check only the entries reached before short
+circuiting, using the world left by each preceding call.
+
+The obligation is universal over admitted inputs, including inputs unreachable
+from the declared initial state of a workflow. A guard may establish the
+precondition on just the path that calls the method. The callee's postcondition
+never replaces executing its body. The guarantee starts at a verified caller.
+Unverified entry points and callers in other assemblies have no such guarantee.
+
+## Evidence
+
+Bind preconditions to concrete same-assembly method tokens using the DLL's
+signature and instance information. Include the predicates and all observations
+they read in a deterministic table in the caller's proof file. Derive the table
+from the supplied contracts and the extracted program again on verification,
+reuse and check. An unresolved binding or an incomplete set of possible targets
+must block the proof. Only methods with no applicable checks can retain the
+previous statement. The single-method model has no internal call step. Methods
+that call another body must use the program semantics even for finite input
+enumeration. Preserve the strategy name for each finite enumeration.
+
+For rules with checks, the kernel checks a stronger statement that includes the
+table and the extracted body. This applies to normal and exceptional outcomes.
+A change to the predicate, even with identical method bytes, changes the proof
+source and invalidates reuse. A proof for the old statement must fail the
+regenerated statement check with SEL4012.
+
+## Confirmation
+
+A successful run of the DLL cannot witness failure of a clause erased at
+compilation. Use the probe to propose an input. Require a kernel-checked replay
+of a concrete admitted start in the extracted program that reaches the named
+call and fails its predicate. Record the caller input, calling method token,
+IL offset, dispatched token and clause. Use the call's sequence point and
+source expression to distinguish repeated calls. A nonterminating suffix or
+an exception after the call cannot invalidate a witnessed prefix.
+
+Report SEL2003 (Refuted) for a confirmed violation. Report SEL3003 (Unknown)
+for an unresolved call obligation without a confirmed violation. Include the
+callee and clause at the call site. Do not convert an unavailable proof into
+a counterexample. Infrastructure errors remain technical errors.
