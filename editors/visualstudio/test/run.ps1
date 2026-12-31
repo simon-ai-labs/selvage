@@ -16,11 +16,20 @@ $path = & $vswhere -latest -prerelease -property installationPath
 $major = (& $vswhere -latest -prerelease -property installationVersion).Split('.')[0]
 Write-Output "Visual Studio $(& $vswhere -latest -prerelease -property catalog_productDisplayVersion)"
 
-$installer = Start-Process "$path\Common7\IDE\VSIXInstaller.exe" -ArgumentList '/quiet', "`"$((Resolve-Path $Vsix).Path)`"" -Wait -PassThru
-if ($installer.ExitCode -notin 0, 1001) {
-  Get-ChildItem $env:TEMP -Filter 'dd_VSIXInstaller_*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 40
-  throw "VSIXInstaller ended with $($installer.ExitCode)."
+# The installer of extensions can hand over to the one of Visual Studio, which goes on after it has ended.
+function Find-Extension {
+  Get-ChildItem "$env:LOCALAPPDATA\Microsoft\VisualStudio\$major.*\Extensions", "$path\Common7\IDE\Extensions" -Recurse -Filter Selvage.VisualStudio.dll -ErrorAction SilentlyContinue | Select-Object -First 1
 }
+
+$installer = Start-Process "$path\Common7\IDE\VSIXInstaller.exe" -ArgumentList '/quiet', "`"$((Resolve-Path $Vsix).Path)`"" -Wait -PassThru
+Write-Output "VSIXInstaller: $($installer.ExitCode)"
+Start-Sleep -Seconds 5
+while ($running = Get-Process -Name setup, VSIXInstaller, vs_installer*, VSIXConfigurationUpdater -ErrorAction SilentlyContinue) { $running | Wait-Process -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
+if (-not (Find-Extension)) {
+  Get-ChildItem $env:TEMP -Filter 'dd_*.log' | Sort-Object LastWriteTime | Select-Object -Last 4 | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+  throw 'The extension was not installed.'
+}
+Write-Output "Installed: $((Find-Extension).FullName)"
 
 $env:SELVAGE_LSP_COMMAND = "dotnet $Tool"
 $env:SELVAGE_LSP_TRUST = '1'
