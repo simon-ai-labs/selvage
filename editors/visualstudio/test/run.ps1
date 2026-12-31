@@ -11,7 +11,6 @@ param([Parameter(Mandatory)][string]$Tool, [Parameter(Mandatory)][string]$Projec
 $ErrorActionPreference = 'Stop'
 $Project = (Resolve-Path $Project).Path
 $source = Join-Path (Split-Path $Project) 'Code.cs'
-# Opened by automation, a project without a solution makes Visual Studio ask for one.
 $solution = Join-Path (Split-Path $Project) 'Try.sln'
 dotnet new sln --name Try --output (Split-Path $Project) --format sln --force | Out-Null
 dotnet sln $solution add $Project | Out-Null
@@ -33,9 +32,34 @@ if (-not (Find-Extension)) {
 }
 Write-Output "Installed: $((Find-Extension).FullName)"
 
-# Started as an automation server, Visual Studio asks nobody to sign in. It gets the variables of the user and not those of this process.
-$variables = @{ SELVAGE_LSP_COMMAND = "node $PSScriptRoot\relay.js $Tool"; SELVAGE_LSP_TRUST = '1' }
-$variables.GetEnumerator() | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Key, $_.Value, 'User') }
+$env:SELVAGE_LSP_COMMAND = "node $PSScriptRoot\relay.js $Tool"
+$env:SELVAGE_LSP_TRUST = '1'
+$studio = Start-Process "$path\Common7\IDE\devenv.exe" -ArgumentList "`"$solution`"" -PassThru
+
+# The first start asks for an account and for a colour, and Visual Studio answers nobody before that.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Skip-Welcome {
+  $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $studio.Id
+  foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $mine)) {
+    foreach ($part in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+      $pattern = $null
+      if ($part.Current.Name -match '^(Skip and add accounts later|Skip this for now|Not now|Start Visual Studio)' -and $part.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        Write-Output "Pressed: $($part.Current.Name)"
+        $pattern.Invoke()
+        return
+      }
+    }
+  }
+}
+
+function Connect-Studio {
+  for ($i = 0; $i -lt 150; $i++) {
+    try { return [System.Runtime.InteropServices.Marshal]::GetActiveObject("VisualStudio.DTE.$major.0") }
+    catch [System.Runtime.InteropServices.COMException] { Start-Sleep -Seconds 2 }
+    try { Skip-Welcome | Write-Host } catch [System.Windows.Automation.ElementNotAvailableException] { Write-Host 'The window has changed meanwhile.' }
+  }
+  throw 'Visual Studio did not get ready.'
+}
 
 # Visual Studio refuses calls while it is busy. The same call is made again then.
 function Invoke-Studio([scriptblock]$call, [int]$attempts = 300) {
@@ -76,9 +100,8 @@ function Save-Screen {
 }
 
 try {
-  $dte = New-Object -ComObject "VisualStudio.DTE.$major.0"
-  Invoke-Studio { $dte.MainWindow.Visible = $true; $dte.MainWindow.WindowState = 2 }
-  Invoke-Studio { $dte.Solution.Open($solution) } 60
+  $dte = Connect-Studio
+  Invoke-Studio { if (-not $dte.Solution.IsOpen) { throw 'The solution is not open yet.' } }
   Invoke-Studio { $dte.ItemOperations.OpenFile($source) | Out-Null }
   $saved = Get-Content $source -Raw
   $document = Invoke-Studio { $dte.ActiveDocument.Object('TextDocument') }
@@ -110,7 +133,6 @@ catch {
   throw
 }
 finally {
-  if ($dte) { try { $dte.Quit() } catch [System.Runtime.InteropServices.COMException] { Write-Output "Visual Studio did not end by itself: $($_.Exception.Message)" } }
-  $variables.Keys | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null, 'User') }
+  if (-not $studio.HasExited) { Stop-Process -Id $studio.Id -Force }
   & dotnet $Tool live stop
 }
