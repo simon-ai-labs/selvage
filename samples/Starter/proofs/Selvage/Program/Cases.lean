@@ -17,12 +17,12 @@ open Selvage
 
 def Instr.isFree : Instr → Bool
   | .ldfld _ | .stfld _ | .ldsfld _ | .stsfld _ | .newobj _ | .callvirt _ | .ldftn _
-  | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef | .isinst _ | .castclass _ | .address _ | .noValue | .newarr _ | .ldelem _ | .stelem _ | .stelemRef | .target | .dropTarget | .unset _ | .place _ | .nothing => false
+  | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef | .isinst _ | .castclass _ | .address _ | .noValue | .newarr _ | .ldelem _ | .stelem _ | .stelemRef | .target | .dropTarget | .unset _ | .place _ | .nothing | .tryGet _ _ => false
   | _ => true
 
 /-- What a method outside the assembly does without the heap. The described methods of .NET read or make objects. -/
 def External.isFree : External → Bool
-  | .objectInit | .delegateNew | .delegateInvoke _ _ | .opaque _ _ | .big _ => true
+  | .objectInit | .delegateNew | .delegateInvoke _ _ | .opaque _ _ | .big _ | .exception _ _ => true
   | _ => false
 
 def Code.isFree (c : Code) : Bool := c.instrs.all fun i => i.2.1.isFree

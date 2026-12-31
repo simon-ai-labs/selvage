@@ -123,7 +123,7 @@ return true;
 `Occurrences` is an ordinary method with one loop that takes the list and the entry, in this order, and returns an `int`. It needs no contract. If the code only asks whether
 every line is there at all, it is refuted with lists that contain a line unequally often. The run time grows with the square of the length.
 
-A `foreach` over a list, LINQ with a condition, sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
+A `foreach` over a list, LINQ with a condition other than `Any` and `All` ([ADR-63](adr/ADR-63-any-and-all.md)), sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
 [ADR-14](adr/ADR-14-lists-comparers-any-order.md).
 
 ## Run the application
@@ -234,7 +234,7 @@ checks are unchanged. [Sound.lean](../proofs/Selvage/Program/Sound.lean) applies
 congruence lemma to the selected history for both numeric and reference fields. Even a missing
 assumption would leave a stronger proof obligation. No new equality is assumed.
 
-[Kernel self-tests](../proofs/Selvage/Program/Examples.lean) distinguish a repeated read from a
+[Kernel self-tests](../proofs/Selvage/Program/ConformanceExamples.lean) distinguish a repeated read from a
 different field on the same object. The digest of the library changes, so evidence has to be generated
 again. The Release build renews the library of a project when it differs from the one in the package.
 

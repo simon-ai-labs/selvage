@@ -19,7 +19,59 @@ public sealed class ArchitectureTests
     {
         var used = TypesUsedFrom(typeof(Reports).Assembly.Location, "Selvage.Evidence");
         Assert.Contains("ResultDocument", used, "The search finds the references.");
-        string[] allowed = ["ResultDocument", "RuleResult", "Counterexample", "SubjectIdentity", "ToolIdentity", "ResultStatus", "EvidenceLevel", "EvidenceJson", "ExitCodes", "Hint", "SourcePlace"];
+        string[] allowed = ["ResultDocument", "RuleResult", "Counterexample", "SubjectIdentity", "ToolIdentity", "ResultStatus", "EvidenceLevel", "EvidenceJson", "ExitCodes", "Hint", "SourcePlace", "OpenCause"];
         Assert.IsEmpty(used.Except(allowed), string.Join(", ", used.Except(allowed)));
+    }
+
+    /// <summary>The decision judges what lies on the disk. A run must not be able to hand it a result (issue 188).</summary>
+    [TestMethod]
+    public void TheDecisionKnowsNothingOfTheRunAndItsJobs()
+    {
+        using var pe = new PEReader(File.OpenRead(typeof(Decision).Assembly.Location));
+        var metadata = pe.GetMetadataReader();
+        var names = metadata.TypeDefinitions.ToDictionary(h => h, h => metadata.GetString(metadata.GetTypeDefinition(h).Name));
+        HashSet<string> run = ["RunContext", "RuleJob", "OpenQuestions", "PlannedRule"];
+        Assert.IsTrue(run.IsSubsetOf(names.Values), "The types have these names.");
+
+        // Every type the compiler made for an asynchronous method lies in the class of the method.
+        HashSet<string> Used(string type) => metadata.TypeDefinitions.Where(h => names[h] == type || Owner(h) == type)
+            .SelectMany(h => metadata.GetTypeDefinition(h).GetMethods()).SelectMany(m => Referenced(pe, metadata, m)).ToHashSet(StringComparer.Ordinal);
+        string? Owner(TypeDefinitionHandle h) => metadata.GetTypeDefinition(h).GetDeclaringType() is { IsNil: false } owner ? names[owner] : null;
+
+        Assert.IsTrue(Used("VerifyPipeline").Overlaps(run), "The search finds a use.");
+        Assert.IsFalse(Used("Decision").Overlaps(run), string.Join(", ", Used("Decision").Intersect(run)));
+    }
+
+    /// <summary>The types whose members the body of a method names, read as every four bytes that form a token. Too many are no harm: a foreign one would have to be one of the run.</summary>
+    private static IEnumerable<string> Referenced(PEReader pe, MetadataReader metadata, MethodDefinitionHandle handle)
+    {
+        var method = metadata.GetMethodDefinition(handle);
+        if (method.RelativeVirtualAddress == 0)
+        {
+            yield break;
+        }
+
+        var il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!;
+        for (var i = 0; i + 4 < il.Length; i++)
+        {
+            // call, callvirt, newobj, ldfld and stfld are followed by the token of the member.
+            if (il[i] is not (0x28 or 0x6F or 0x73 or 0x7B or 0x7D))
+            {
+                continue;
+            }
+
+            var token = BitConverter.ToInt32(il, i + 1);
+            var row = token & 0xFFFFFF;
+            TypeDefinitionHandle? owner = (token >> 24) switch
+            {
+                0x06 when row > 0 && row <= metadata.MethodDefinitions.Count => metadata.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(row)).GetDeclaringType(),
+                0x04 when row > 0 && row <= metadata.FieldDefinitions.Count => metadata.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(row)).GetDeclaringType(),
+                _ => null,
+            };
+            if (owner is { } type)
+            {
+                yield return metadata.GetString(metadata.GetTypeDefinition(type).Name);
+            }
+        }
     }
 }

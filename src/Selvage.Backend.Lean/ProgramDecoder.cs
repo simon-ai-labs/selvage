@@ -106,6 +106,7 @@ public static class ProgramDecoder
         (0xFE11, "endfilter", ProgramOp.Endfilter, 0, CilOperand.None),
         (0xFE1A, "rethrow", ProgramOp.Rethrow, 0, CilOperand.None),
         (0xFE15, "initobj", ProgramOp.Initobj, 0, CilOperand.Int32),
+        (0xFE16, "constrained.", ProgramOp.Constrained, 0, CilOperand.Int32),
     ];
 
     private sealed record Entry(string Name, ProgramOp Op, CilOp Core, long Fixed, CilOperand Operand);

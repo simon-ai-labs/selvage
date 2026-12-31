@@ -12,13 +12,51 @@ public static class Prober
     // A user-thrown OutOfMemoryException cannot be distinguished from allocation failure.
     private const string Exhausted = Counterexample.Throw + "System.OutOfMemoryException";
     private const string BesideOption = "--beside";
+    private const string ServeOption = "--serve";
 
     /// <summary>
     /// Entry point of the child process: <c>probe dll type method types inputfile</c>, or <c>probe dll token inputfile</c> for a method
     /// that works on objects (<see cref="ObjectProber"/>). Before them can stand <c>--beside directory</c>: where the DLLs lie that this one refers to, if not next to it.
     /// </summary>
+    /// <remarks>With <c>--serve</c> alone it reads one job after the other from its input until that ends (<see cref="ProbeChildren"/>).</remarks>
     public static int RunChild(string[] args)
     {
+        ArgumentNullException.ThrowIfNull(args);
+        // Only results go to the output: what the method itself writes must not be read as one.
+        var results = Console.Out;
+        try
+        {
+            return args is [ServeOption] ? Serve(Console.In, results) : RunJob(args, results);
+        }
+        finally
+        {
+            Console.SetOut(results);
+        }
+    }
+
+    /// <summary>Every job has a load context of its own, so the static fields of the DLL start from their first values.</summary>
+    public static int Serve(TextReader jobs, TextWriter results)
+    {
+        while (jobs.ReadLine() is { } line)
+        {
+            var (mark, arguments) = JsonSerializer.Deserialize<ProbeChildren.Job>(line)!;
+            using var answer = new StringWriter { NewLine = "\n" };
+            var exit = RunJob([.. arguments], answer);
+            foreach (var result in answer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                results.WriteLine(mark + result);
+            }
+
+            results.WriteLine(mark + ProbeChildren.End + exit.ToString(CultureInfo.InvariantCulture));
+            results.Flush();
+        }
+
+        return 0;
+    }
+
+    private static int RunJob(string[] args, TextWriter results)
+    {
+        Console.SetOut(TextWriter.Null);
         string? elsewhere = null;
         if (args is [BesideOption, var directoryOfOthers, ..])
         {
@@ -31,9 +69,6 @@ public static class Prober
             return 4;
         }
 
-        // Only results go to the output: what the method itself writes must not be read as one.
-        var results = Console.Out;
-        Console.SetOut(TextWriter.Null);
         string? missing = null, missingNative = null;
         // What only this machine lacks says nothing about the method.
         bool Lacks(Exception? thrown)
@@ -138,10 +173,6 @@ public static class Prober
 
             return 4;
         }
-        finally
-        {
-            Console.SetOut(results);
-        }
     }
 
     private static Type ClrType(string name, Assembly assembly, Func<AssemblyName, string> beside) => name switch
@@ -149,6 +180,7 @@ public static class Prober
         "Bool" => typeof(bool),
         "Single" => typeof(float),
         "Double" => typeof(double),
+        "Decimal" => typeof(decimal),
         "Numerics.BigInteger" => typeof(BigInteger),
         _ when IrNumbers.Parse("System." + name) is { } number => typeof(int).Assembly.GetType(number.ClrName())!,
         _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly, beside)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
@@ -183,6 +215,11 @@ public static class Prober
             return BigInteger.Parse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
         }
 
+        if (type == typeof(decimal))
+        {
+            return decimal.Parse(text.TrimEnd('m'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        }
+
         // For an integer type this reads the text and refuses a number out of range.
         return Convert.ChangeType(text, type, CultureInfo.InvariantCulture);
     }
@@ -191,6 +228,7 @@ public static class Prober
     {
         bool b => b ? "true" : "false",
         Enum e => e.ToString("D"),
+        decimal d => IrDecimal.Text(IrDecimal.Units(d)),
         char c => ((ushort)c).ToString(CultureInfo.InvariantCulture),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         null => "void",
@@ -229,13 +267,14 @@ public static class Prober
 
     /// <summary>Executes the target method for all inputs in a child process.</summary>
     /// <param name="beside">The directory of the DLLs that this one refers to; null if they are next to it.</param>
+    /// <param name="children">Children that run other rules as well, or null for a process of its own.</param>
     public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
         string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct,
-        IReadOnlyDictionary<string, string?>? environment = null, string? beside = null)
+        IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
         var (lines, error) = await RunAsync([.. Beside(beside), Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
-            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment).ConfigureAwait(false);
+            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)
         {
             return (null, error);
@@ -257,19 +296,34 @@ public static class Prober
     /// <summary>The <c>dotnet</c> that runs this process, if one does.</summary>
     internal static string Host => Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? p : Tools.Dotnet;
 
+    private static IReadOnlyList<string> Again => ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe];
+
+    /// <summary>Starts a child that waits for jobs. It ends with its input, so also if this process is stopped.</summary>
+    internal static Process? StartServer(string workDirectory, IReadOnlyDictionary<string, string?> settings)
+        => ProcessRunner.StartOpen(Host, [.. Again, ServeOption], workDirectory, settings);
+
     /// <summary>Starts the child process with an input file; every input gives one line.</summary>
     internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
-        string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
+        string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, ProbeChildren? children = null)
     {
         var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
         await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
-        List<string> arguments = ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe, .. target, inputFile];
         // Both JIT modes and both kinds of input use the same child-only 256 MiB managed heap limit.
         var settings = new Dictionary<string, string?>(environment ?? Standard)
         {
             ["DOTNET_GCHeapHardLimit"] = "0x10000000",
         };
+        if (children is not null)
+        {
+            var (answer, problem) = await children.RunAsync([.. target, inputFile], Path.GetDirectoryName(workDirectory)!, timeout, ReferenceEquals(environment, Optimised), settings, ct).ConfigureAwait(false);
+            // How much memory there is depends on the jobs before.
+            return answer is null ? (null, problem)
+                : answer.Length != expected || answer.Any(l => l.Contains("System.OutOfMemoryException", StringComparison.Ordinal)) ? (null, "The answer is not complete.")
+                : (answer, null);
+        }
+
+        List<string> arguments = [.. Again, .. target, inputFile];
         var run = await ProcessRunner.RunAsync(Host, arguments, workDirectory, timeout, settings, ct).ConfigureAwait(false);
         if (!run.Started)
         {
@@ -300,7 +354,20 @@ public static class Prober
     public static IReadOnlyList<string> TypeNames(string signature)
     {
         var inner = signature[(signature.IndexOf('(') + 1)..^1];
-        return inner.Length == 0 ? [] : inner.Split(',');
+        var names = new List<string>();
+        var (start, depth) = (0, 0);
+        for (var at = 0; at < inner.Length; at++)
+        {
+            // A dictionary names two types.
+            depth += inner[at] == '<' ? 1 : inner[at] == '>' ? -1 : 0;
+            if (inner[at] == ',' && depth == 0)
+            {
+                names.Add(inner[start..at]);
+                start = at + 1;
+            }
+        }
+
+        return inner.Length == 0 ? [] : [.. names, inner[start..]];
     }
 
     /// <summary>For every parameter the values its enum names; none for another type.</summary>
@@ -343,6 +410,12 @@ public static class Prober
             if (rule.Target.Declared[index].Scalar == IrType.BigInteger)
             {
                 perParameter.Add(Exact(constants).ToList());
+                continue;
+            }
+
+            if (rule.Target.Declared[index].Scalar == IrType.Decimal)
+            {
+                perParameter.Add(Decimals(rule, constants).ToList());
                 continue;
             }
 
@@ -439,6 +512,26 @@ public static class Prober
             .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(CultureInfo.InvariantCulture));
     }
 
+    /// <summary>
+    /// Values of a <c>decimal</c>: small amounts with and without digits behind the point, the limits with their neighbours, the whole numbers of the code
+    /// and the constants of the contract with the numbers one hundredth and one unit beside them, the smallest amount first.
+    /// </summary>
+    internal static IEnumerable<string> Decimals(IrRule rule, IEnumerable<BigInteger> constants)
+    {
+        var cent = IrDecimal.One / 100;
+        var most = IrDecimal.Units(decimal.MaxValue);
+        List<BigInteger> values = [0, IrDecimal.One, -IrDecimal.One, 2 * IrDecimal.One, 100 * IrDecimal.One, IrDecimal.One / 2, cent, -cent, 1, -1, most, -most, most - IrDecimal.One, IrDecimal.One - most];
+        values.AddRange(constants.Select(c => c * IrDecimal.One));
+        CollectConstants(rule, (kind, value) =>
+        {
+            if (kind == IrType.Decimal)
+            {
+                values.AddRange([value, -value, value - cent, value + cent, value - 1, value + 1]);
+            }
+        });
+        return values.Select(IrDecimal.Round).OfType<BigInteger>().Distinct().OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(IrDecimal.Text);
+    }
+
     private static List<string> Floating<T>(IrRule rule, IrType type, Func<BigInteger, T> decode) where T : IFloatingPointIeee754<T>
     {
         // Deduplicate the text, since numeric equality would lose the sign of zero.
@@ -473,7 +566,7 @@ public static class Prober
 
         CollectConstants(rule, (kind, value) =>
         {
-            if (kind is not (IrType.Single or IrType.Double))
+            if (kind is not (IrType.Single or IrType.Double or IrType.Decimal))
             {
                 Add(value);
             }
@@ -514,6 +607,7 @@ public static class Prober
         IrType.Bool => IrValue.Of(text == "true"),
         IrType.Single => IrValue.Of(type, BitConverter.SingleToUInt32Bits(float.Parse(text, CultureInfo.InvariantCulture))),
         IrType.Double => IrValue.Of(type, BitConverter.DoubleToUInt64Bits(double.Parse(text, CultureInfo.InvariantCulture))),
+        IrType.Decimal => IrValue.Of(type, IrDecimal.Parse(text) ?? throw new FormatException(text)),
         _ => IrValue.Of(type, BigInteger.Parse(text, CultureInfo.InvariantCulture)),
     };
 
@@ -523,6 +617,7 @@ public static class Prober
         static bool Readable(IrSlot slot, string text) => slot.Scalar == IrType.Bool ? text is "true" or "false"
             : slot.Scalar == IrType.Single ? float.TryParse(text, CultureInfo.InvariantCulture, out var f) && Format(f) == text
             : slot.Scalar == IrType.Double ? double.TryParse(text, CultureInfo.InvariantCulture, out var d) && Format(d) == text
+            : slot.Scalar == IrType.Decimal ? IrDecimal.Parse(text) is not null
             : BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text && slot.Number?.Contains(n) != false;
         return examples.Where(e => e.Args.Count == target.Parameters.Count)
             .FirstOrDefault(e => !e.Args.Zip(target.Declared).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Result, e.Expect))) is { } example
@@ -550,10 +645,10 @@ public static class Prober
         // The model holds a number of 32 or 64 bits with a sign; the unsigned types read the same bits without one.
         static BigInteger Read(IrNumber? number, long held)
             => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number!.Value.Bits()) : held;
-        // A BigInteger is no number of the solver; its place holds 0 then.
-        var values = parameters.Select((slot, i) => (slot.Number, IsBool: slot.Scalar == IrType.Bool, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
+        // A BigInteger or a decimal is no number of the solver; its place holds 0 then.
+        var values = parameters.Select((slot, i) => (slot.Number, IsBool: slot.Scalar == IrType.Bool, IsDecimal: slot.Scalar == IrType.Decimal, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
         return values.Exists(v => v.IsBool ? v.Value != 0 && v.Value != 1 : v.Number?.Contains(v.Value) == false) ? null
-            : values.Select(v => v.IsBool ? (v.Value.IsOne ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
+            : values.Select(v => v.IsBool ? (v.Value.IsOne ? "true" : "false") : v.IsDecimal ? "0m" : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
     }
 
     /// <summary>Whether an execution ends as the rule asks: in the named exception, or with a return that satisfies the postcondition.</summary>

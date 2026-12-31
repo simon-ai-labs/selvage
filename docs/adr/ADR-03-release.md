@@ -258,3 +258,7 @@ evidence, for example before delivery with `--delivered`.
 **Reason.** A green result must not depend on what happens to be in the output
 directory. An exit code can be zero without a check, for example when a wrong argument asks for help. The manipulation cases (different theorem, altered evidence, different DLL) are covered by
 `tests/Selvage.Tests/EvaluatorTests.cs`.
+
+**Addition (2026-12-30, [issue 164](https://github.com/simon-ai-labs/selvage/issues/164)).** `--require-approval`, in the build `SelvageRequireApproval=true`, refuses a proven rule whose contract is not in the approved set (`SEL4034`). It is the last step of the decision about a
+rule, so a refuted or open one keeps its own code. The option can only refuse a release and never allow one. It is off by default: demanded always, every new rule would break the local build until somebody approves it, and people would approve by reflex. Whether an approval is meant
+seriously is not checked (assumption A10).

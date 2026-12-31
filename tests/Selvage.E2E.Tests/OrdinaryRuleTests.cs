@@ -465,6 +465,35 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(refuted.All, "error SEL2001: Method Differs is refuted.");
     }
 
+    /// <summary>Each string may be null and may be one object with each other one. Neither may double what is left to prove (issue 245).</summary>
+    [TestMethod]
+    [DataRow(4)]
+    [DataRow(6)]
+    public async Task ObjectsWithManyStringsAreComparedAndAForgottenOneIsRefuted(int count) // issue 245
+    {
+        var names = new[] { "From", "To", "Line", "Car", "Seat", "Deck" }[..count];
+        static string Compared(IEnumerable<string> names) => string.Join(" && ", names.Select(n => $"a.{n} == b.{n}"));
+        string Code(int compared) => $$"""
+            public sealed class Trip { {{string.Join(' ', names.Select(n => $"public string? {n};"))}} }
+            public static class Trips
+            {
+                [Verify] public static bool Same(Trip a, Trip b)
+                {
+                    Spec.Requires(a != null && b != null);
+                    Spec.Ensures((bool r) => r == ({{Compared(names)}}));
+                    return {{Compared(names[..compared])}};
+                }
+            }
+            """;
+        var (proven, results) = await VerifyAsync(Code(count));
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["Same"].Status);
+
+        var (refuted, _) = await VerifyAsync(Code(count - 1));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Same is refuted.");
+    }
+
     [TestMethod]
     public async Task NegativeBoundsMixedConditionsAndLargeConstantsAreProven()
     {
@@ -539,6 +568,7 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(run.Out, "the DLL throws System.OverflowException");
     }
 
+    // The examples of an open rule are true: a square divided by 4 never leaves 2, and no fact says so.
     [TestMethod]
     public async Task OpenProofNamesTheClauseOfTheSourceAndNothingOfTheProver()
     {
@@ -547,16 +577,17 @@ public sealed class OrdinaryRuleTests
                 {
                     Spec.Requires(a >= 0 && b >= 0);
                     Spec.Ensures((long r) => r == (long)(a - b) * (a - b));
-                    Spec.Ensures((long r) => r >= 0L);
+                    Spec.Ensures((long r) => r % 4L != 2L);
                     return (long)(a - b) * (a - b);
                 }
             """);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         var line = run.Out.Split('\n').Single(l => l.Contains("SEL3001", StringComparison.Ordinal));
-        StringAssert.Contains(line, "not shown is (long r) => r >= 0L in ");
+        StringAssert.Contains(line, "not shown is (long r) => r % 4L != 2L in ");
         Assert.DoesNotContain("(long r) => r == (long)(a - b) * (a - b)", line, "The clause that was shown is not named.");
-        StringAssert.Contains(line, "inputs tried violates the rule, which proves nothing.");
+        // issue 214
+        StringAssert.Contains(line, "inputs tried violates the rule, which proves nothing. Next step: Check this clause for the path named by hand.");
         foreach (var inner in new[] { "omega", "hull", "Lean", "simp" })
         {
             Assert.DoesNotContain(inner, line);
@@ -568,7 +599,7 @@ public sealed class OrdinaryRuleTests
             {
                 Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
                 Spec.Ensures((int r) => r >= 0);
-                return x * x - 2 * x * y + y * y;
+                return x * x - 4 * x * y + 4 * y * y;
             }
 
             [Verify] public static int Bounded(int x, int y)
@@ -609,7 +640,7 @@ public sealed class OrdinaryRuleTests
     private const string OpenOnAPath = """
             [Verify] public static long Area(int a, int b)
             {
-                Spec.Ensures((long r) => r >= 0L);
+                Spec.Ensures((long r) => r % 4L != 2L);
                 Spec.Ensures((long r) => r == 0L || a > 0);
                 if (a <= 0)
                     return 0L;
@@ -625,7 +656,7 @@ public sealed class OrdinaryRuleTests
             [Verify] public static long Choice(int kind, int a, int b)
             {
                 Spec.Requires(a >= 0 && b >= 0);
-                Spec.Ensures((long r) => r >= 0L);
+                Spec.Ensures((long r) => kind != 2 || r % 4L != 2L);
                 switch (kind)
                 {
                     case 1: return a;
@@ -636,7 +667,7 @@ public sealed class OrdinaryRuleTests
 
             [Verify] public static int Returns(bool scale, int a, int b)
             {
-                Spec.Requires(a >= 0 && a <= 60000 && b >= 0 && b <= 60000 - a);
+                Spec.Requires(a >= 0 && a <= 90000 && b >= 0 && b <= 90000 - a);
                 Spec.Ensures((int r) => true);
                 return scale ? checked(a * b) : a;
             }
@@ -644,7 +675,7 @@ public sealed class OrdinaryRuleTests
             [Verify] public static long Straight(int a, int b)
             {
                 Spec.Requires(a >= 0 && b >= 0);
-                Spec.Ensures((long r) => r >= 0L);
+                Spec.Ensures((long r) => r % 4L != 2L);
                 return (long)(a - b) * (a - b);
             }
         """;
@@ -660,7 +691,7 @@ public sealed class OrdinaryRuleTests
         int Line(string text) => lines.FindIndex(l => l.Contains(text, StringComparison.Ordinal)) + 1;
 
         var area = results["Area"].Reason;
-        StringAssert.Contains(area, $"({Line("r >= 0L")},22) on the path where a <= 0 is false (line {Line("a <= 0")}) and b < least is false (line {Line("b < least")}), up to line {Line("return (long)(a - b) * (a - b);")}. None of the ");
+        StringAssert.Contains(area, $"({Line("r % 4L != 2L")},22) on the path where a <= 0 is false (line {Line("a <= 0")}) and b < least is false (line {Line("b < least")}), up to line {Line("return (long)(a - b) * (a - b);")}. None of the ");
         Assert.DoesNotContain("r == 0L || a > 0", area, "The clause that was shown is not named.");
         StringAssert.Contains(results["Choice"].Reason, $" on the path where case 2: is matched (line {Line("case 2:")}), up to line {Line("case 2:")}. ");
         StringAssert.Contains(results["Returns"].Reason, $"another exception on the path where scale is true (line {Line("scale ?")}), up to line {Line("scale ?")}. ");
@@ -669,6 +700,58 @@ public sealed class OrdinaryRuleTests
         {
             Assert.DoesNotContain(inner, run.Out);
         }
+    }
+
+    // issue 202
+    [TestMethod]
+    public async Task QuestionsOfOneStepShareAProcess()
+    {
+        // n * (n + 2) is one less than a square, so it is never below -1, but the library does not know it. It knows squares (issue 175) and products of neighbours (issue 428).
+        const string members = """
+            [Verify] public static long Both(int kind, int a, int b)
+            {
+                Spec.Requires(a >= 0 && b >= 0);
+                Spec.Ensures((long r) => kind == 1 || r >= -1L);
+                Spec.Ensures((long r) => kind != 1 || r == 9L || r != 9L);
+                Spec.Ensures((long r) => kind != 1 || r > -2L);
+                if (kind == 1) return (long)(a - b) * (a - b + 2L);
+                if (kind == 2) return (long)(a - b) * (a - b + 2L);
+                return 0;
+            }
+
+            [Verify] public static int Square(int x, int mode)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000);
+                Spec.Ensures((int r) => r >= -1);
+                Spec.Ensures((int r) => mode == 1 || r <= 9);
+                if (mode == 1) return x * (x + 2);
+                if (mode == 2) return 9;
+                return 0;
+            }
+        """;
+        var fixture = Fixture.Create("Ordinary", Class(members));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!.Split('.')[^1]);
+
+        var both = results["Both"].Reason;
+        StringAssert.Contains(both, "kind == 1 || r >= -1L in ");
+        StringAssert.Contains(both, "kind == 1 is false");
+        StringAssert.Contains(both, "kind == 2 is true");
+        StringAssert.Contains(both, "kind != 1 || r > -2L in ");
+        StringAssert.Contains(both, "kind == 1 is true");
+        Assert.DoesNotContain("r != 9L", both, "The clause that was shown is not named.");
+        Assert.DoesNotContain("r <= 9", results["Square"].Reason);
+
+        int Processes(string rule) => (int)E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().Single(r => (string?)r!["rule"] == results[rule].Rule)!
+            ["phases"]!.AsArray().Single(p => (string?)p!["name"] == PhaseName.OpenParts)!["processes"]!;
+        Assert.AreEqual(2, Processes("Square"), "All clauses, then both ways of the first decision.");
+        Assert.AreEqual(3, Processes("Both"), "All clauses, then a file for each decision.");
+
+        // issue 203
+        var early = run.Out.IndexOf("Selvage: Square is not proven; asking which part is open.", StringComparison.Ordinal);
+        Assert.IsTrue(early >= 0 && early < run.Out.IndexOf("SEL3001", StringComparison.Ordinal), run.ToString());
     }
 
     [TestMethod]
@@ -688,11 +771,11 @@ public sealed class OrdinaryRuleTests
                 [Verify] public void Add(int count, int price)
                 {
                     Spec.Requires(count >= 0 && price >= 0);
-                    Spec.Ensures(() => _total >= 0L || Spec.Old(_total) != 0L);
+                    Spec.Ensures(() => _total % 4L != 2L || Spec.Old(_total) != 0L);
                     if (_closed) return;
                     if (Previous != null) { _total = 1L; return; }
                     if (_total != 0L) return;
-                    _total = (long)(count - price) * (count - price);
+                    _total = (long)count * count - 2L * count * price + (long)price * price;
                 }
             }
             """;

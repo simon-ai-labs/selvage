@@ -57,7 +57,7 @@ variable (params : List Kind) (p : Program)
 /-- Runs until the frame returns or arrives at `head` again. -/
 def runToVC (head : Nat) : Nat → SFrame → SWorld → (SFrame → SWorld → VC) → (Option SVal → SWorld → VC) → VC
   | 0, _, _, _, _ => .fail
-  | fuel + 1, f, w, arrive, k => match fetch f.code.instrs f.pc with
+  | fuel + 1, f, w, arrive, k => match seek f.code f.pc with
     | none => .fail
     | some (instr, next) => execVC params p f w next instr
         (fun f w => if f.pc = head then arrive f w else runToVC head fuel f w arrive k)
@@ -85,7 +85,7 @@ def sameKnown (a b : Nat) : Term :=
       (.or (isNull2 a b) (.or (.eq (.len (.arg a)) (.len (.arg b))) sameFalse))))
 
 /-- The value the comparison has in the expressions of the contract. -/
-def sameEntry : Ty × Option Term := (.bool, some sameTrue)
+def sameEntry : Ty × Option (Term × Term) := (.bool, some (.tt, sameTrue))
 
 /-- After the return: no object from before changed, and the postcondition holds. -/
 def returnVC (c : Contract) (p : Program) (it : Items) (args : List SVal) (r : Option SVal) (w : SWorld) : VC :=
@@ -277,7 +277,7 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
   induction fuel generalizing f w W with
   | zero => exact h.elim
   | succ fuel ih =>
-    simp only [runToVC] at h
+    simp only [runToVC, seek_eq] at h
     split at h
     · exact h.elim
     rename_i instr next hfetch
@@ -319,7 +319,7 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
       · rcases ih h2 hok h5 with h | ⟨g, w3, W3, h1', h2', h3', h4'⟩
         · exact .inl (.of_reaches (reach .refl) h)
         · exact .inr ⟨g, w3, W3, reach h1', h2', h3', h4'⟩
-    | counted c r v w' W1 hr' hok hn hc hk =>
+    | counted c r v w' W1 hr' hok hn hc hk _ =>
       obtain ⟨n, hc⟩ := hc
       have reach {g W3} (h : Reaches p ((r.push (some v)).den E) W1 g W3) : Reaches p (f.den E) W g W3 := .call hstep hc (by rw [push_den] at h; exact h)
       split at hk
@@ -327,7 +327,7 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
       · rcases ih hr' hok hk with h | ⟨g, w3, W3, h1', h2', h3', h4'⟩
         · exact .inl (.of_reaches (reach .refl) h)
         · exact .inr ⟨g, w3, W3, reach h1', h2', h3', h4'⟩
-    | all cs r v w' W1 W' hr' hok hn hc hk =>
+    | all cs r v w' W1 W' hr' hok hn hc hk _ =>
       obtain ⟨n, hc⟩ := hc
       have reach {g W3} (h : Reaches p ((r.push (some v)).den E) W' g W3) : Reaches p (f.den E) W g W3 := .all hstep hc (by rw [push_den] at h; exact h)
       split at hk
@@ -492,14 +492,14 @@ theorem items_read (hE : E.world.Ok E.image) {w : SWorld} {W : World} (hr : Rep 
 section
 variable {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image)
 
-theorem EnvRep.append {xs ys : List (Ty × Option Term)} {vs us : List Val} (h : EnvRep E xs vs) (h' : EnvRep E ys us) :
+theorem EnvRep.append {xs ys : List (Ty × Option (Term × Term))} {vs us : List Val} (h : EnvRep E xs vs) (h' : EnvRep E ys us) :
     EnvRep E (xs ++ ys) (vs ++ us) := by
   induction h with
   | nil => exact h'
   | cons h _ ih => exact .cons h ih
 
 theorem entry_rep {it : Items} {a b : Nat} (h : E.same = E.compares it a b) : EnvRep E [sameEntry] [.bool (E.compares it a b)] :=
-  .cons ⟨_, rfl, by rw [prop_same.1, h]⟩ .nil
+  .cons (.sure ⟨_, rfl, by rw [prop_same.1, h]⟩) .nil
 
 include hi hE in
 /-- What the return has to show gives the postcondition. -/

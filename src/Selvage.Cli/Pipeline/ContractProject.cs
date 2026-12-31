@@ -35,9 +35,24 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     public bool OwnCompilation { get; init; }
 }
 
+/// <summary>The rule of a class (ADR-66).</summary>
+/// <param name="Fields">The fields it names.</param>
+/// <param name="Keepers">The rules of the constructors and methods that keep it, by their IDs.</param>
+public sealed record KeptClass(IReadOnlyList<string> Fields, IReadOnlyList<Keeper> Keepers);
+
+/// <param name="Throws">Whether the rule of the method names an exception.</param>
+public sealed record Keeper(string Rule, string Signature, bool Throws);
+
 /// <summary>A rule from the source code together with its location for build messages.</summary>
 public sealed record CodeRule
 {
+    /// <summary>Same-compilation entry conditions. The planner selects the methods reached in the DLL.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<IrRule> Preconditions { get; init; } = [];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<SourcePlace> Invocations { get; init; } = [];
+
     public required string Id { get; init; }
     public required bool IsContract { get; init; }
     public required string Assembly { get; init; }
@@ -72,6 +87,14 @@ public sealed record CodeRule
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<IrLoop> Loops { get; init; } = [];
 
+    /// <summary>The names of the parameters, also of a constructor without a text of its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> ParameterNames { get; init; } = [];
+
+    /// <summary>The rule of the class that the proof starts from or has to keep; null if the method has nothing to do with one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public KeptClass? Class { get; init; }
+
     public string File { get; init; } = "";
     public int Line { get; init; }
     public int Column { get; init; }
@@ -85,6 +108,12 @@ public sealed record CodeRule
 public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, string> Supplied, IReadOnlyList<string> Compilations)
 {
     public static ProjectAccess Build { get; } = new(true, new Dictionary<string, string>(), []);
+
+    /// <summary>
+    /// The one project as an editor has it now (ADR-49), bound already and compiled by this process from the same sources. Nothing is asked of MSBuild and nothing compared then:
+    /// the DLL at its <see cref="BoundContracts.TargetPath"/> was written from exactly this compilation.
+    /// </summary>
+    public BoundContracts? Snapshot { get; init; }
 }
 
 /// <summary>
@@ -379,7 +408,8 @@ public static class ContractProject
             return Failed($"{Codes.CatalogInvalid}: {unknown}");
         }
 
-        if (Compile(inputs, sources, ct) is not { } compilation)
+        var system = SourceFile.SystemCodePage();
+        if (Compile(inputs, sources.Select(s => Parse(inputs, s, system, ct)), inputs.References.Select(r => MetadataReference.CreateFromFile(r.Path, r.Properties))) is not { } compilation)
         {
             return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' hands the compiler '{inputs.Compiler.AppConfigPath}', which is no readable application configuration.");
         }
@@ -406,7 +436,7 @@ public static class ContractProject
             && File.Exists(dll) && File.Exists(inputs.Output) && Hashing.Sha256File(dll) == Hashing.Sha256File(inputs.Output);
 
     /// <summary>The compilation of the build, made from the same command line as by the compiler (CSharpCompiler.CreateCompilation). Null if its application configuration is not readable.</summary>
-    private static CSharpCompilation? Compile(CompilationInputs inputs, IReadOnlyList<SourceFile> sources, CancellationToken ct)
+    internal static CSharpCompilation? Compile(CompilationInputs inputs, IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references)
     {
         var compiler = inputs.Compiler;
         var comparer = DesktopAssemblyIdentityComparer.Default;
@@ -423,9 +453,6 @@ public static class ContractProject
             }
         }
 
-        var system = SourceFile.SystemCodePage();
-        var trees = sources.Select(s => CSharpSyntaxTree.ParseText(s.Text(compiler.Encoding, system, compiler.ChecksumAlgorithm), compiler.ParseOptions, s.Path, ct));
-
         // What the build made of a warning says nothing about the contract, but an error it switched off (for example [Experimental]) is none here either.
         var options = compiler.CompilationOptions
             .WithGeneralDiagnosticOption(ReportDiagnostic.Default)
@@ -434,8 +461,11 @@ public static class ContractProject
             .WithAssemblyIdentityComparer(comparer)
             .WithSourceReferenceResolver(new SourceFileResolver([], compiler.BaseDirectory, compiler.PathMap))
             .WithStrongNameProvider(new DesktopStrongNameProvider(compiler.KeyFileSearchPaths));
-        return CSharpCompilation.Create(compiler.CompilationName, trees, inputs.References.Select(r => MetadataReference.CreateFromFile(r.Path, r.Properties)), options);
+        return CSharpCompilation.Create(compiler.CompilationName, trees, references, options);
     }
+
+    internal static SyntaxTree Parse(CompilationInputs inputs, SourceFile source, Encoding system, CancellationToken ct)
+        => CSharpSyntaxTree.ParseText(source.Text(inputs.Compiler.Encoding, system, inputs.Compiler.ChecksumAlgorithm), inputs.Compiler.ParseOptions, source.Path, ct);
 
     /// <summary>
     /// The error if the DLL contains a static method that the bound sources do not declare: then a rule on
@@ -499,6 +529,7 @@ public static class ContractProject
         }
 
         var code = new List<CodeRule>();
+        var preconditions = rules.Values.Where(r => r.Requires is not null).ToList();
         foreach (var declared in result.Declared)
         {
             string? problem = null;
@@ -520,13 +551,22 @@ public static class ContractProject
             var auto = bound is { Rule.Target.IsScalar: true } ? Selvage.Frontend.Emit.AutoProof.For(declared.Method) : null;
             code.Add(new CodeRule
             {
+                Preconditions = preconditions,
+                Invocations = declared.Method.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    .Select(call =>
+                    {
+                        var span = call.GetLocation().GetLineSpan();
+                        return new SourcePlace(span.Path, span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1, call.Expression.ToString());
+                    }).ToList(),
                 Trace = declared.IsContract ? Selvage.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
-                Postconditions = bound is null ? [] : (bound.Postconditions.Count > 0 ? bound.Postconditions : Conjuncts(bound.Rule.Ensures, declared.Postconditions))
-                    .Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
+                Postconditions = bound is null ? [] : bound.Postconditions.Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
                 Throws = bound is null ? [] : bound.Throws.Select(Selvage.Frontend.Emit.SourceTrace.At).ToList(),
                 Loops = declared.Loops,
                 AutoProof = auto,
-                Clauses = declared.IsContract ? Clauses(declared.Method, compilation) : [],
+                ParameterNames = declared.Method.Parameters.Select(p => p.Name).ToList(),
+                Class = declared.Class is not { } standing ? null : new KeptClass(standing.Fields.Select(f => f.MetadataName).ToList(), standing.Keepers.Select(k => AttributeContracts.VerifyId(k))
+                    .Select(id => rules.TryGetValue(id, out var kept) ? new Keeper(id, kept.Target.Signature, kept.Throws.Count > 0) : new Keeper(id, "", false)).ToList()),
+                Clauses = declared.IsContract ? [.. (declared.Class?.Clauses ?? []).Select(c => c.Syntax.NormalizeWhitespace(indentation: "", eol: " ").ToString()), .. Clauses(declared.Method, compilation)] : [],
                 Id = declared.Id,
                 IsContract = declared.IsContract,
                 Assembly = target.Assembly,
@@ -548,13 +588,13 @@ public static class ContractProject
     }
 
     /// <summary>A path as the value of a property on the command line of MSBuild, which would end it at a semicolon or a comma.</summary>
-    private static string Escaped(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal);
+    internal static string Escaped(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal);
 
     /// <summary>
     /// The worker processes of MSBuild end with the build. Otherwise they wait 15 minutes for the next one, and below <c>dotnet test</c>, which sets
     /// MSBUILDENSURESTDOUTFORTASKPROCESSES, they keep the output of the build open, so that the tool waits as long.
     /// </summary>
-    private static readonly Dictionary<string, string?> WithoutWorkers = new(StringComparer.Ordinal) { ["MSBUILDDISABLENODEREUSE"] = "1" };
+    internal static readonly Dictionary<string, string?> WithoutWorkers = new(StringComparer.Ordinal) { ["MSBUILDDISABLENODEREUSE"] = "1" };
 
     /// <summary>
     /// Asks MSBuild for the compiler inputs of the project. With <paramref name="build"/> the project is
@@ -616,25 +656,11 @@ public static class ContractProject
         return (inputs, inputs is null ? $"{Codes.CatalogInvalid}: {problem}" : null);
     }
 
-    /// <summary>The postconditions of a rule on values. They were joined with &amp;&amp; in the order of their places.</summary>
-    private static List<(IrExpr Condition, Location Location)> Conjuncts(IrExpr whole, IReadOnlyList<Location> places)
-    {
-        var parts = new List<(IrExpr, Location)>();
-        foreach (var place in places.Skip(1).Reverse())
-        {
-            parts.Add((whole.Children[1], place));
-            whole = whole.Children[0];
-        }
-
-        parts.AddRange(places.Take(1).Select(p => (whole, p)));
-        parts.Reverse();
-        return parts;
-    }
-
     /// <summary>The clauses of a method as text, for [Transition] with the bounds that belong to the contract.</summary>
     private static List<string> Clauses(IMethodSymbol method, Compilation compilation)
     {
-        if (method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not { } syntax)
+        // A constructor without a text of its own is declared by the class.
+        if (method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not { } syntax || syntax is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax)
         {
             return [];
         }

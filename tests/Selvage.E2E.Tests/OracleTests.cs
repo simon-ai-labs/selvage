@@ -34,7 +34,7 @@ public sealed class OracleTests
         Assert.IsTrue(a - b == 4_321L && b >= 100_000L, run.ToString());
     }
 
-    /// <summary>In place of Lake: Lean ends without a message for the proof file of a rule; everything else goes to the real one.</summary>
+    /// <summary>In place of Lake: it names a Lean that ends without a message for the proof file of a rule; everything else goes to the real ones.</summary>
     private static string LakeWhoseLeanCrashes(string says)
     {
         var directory = E2E.NewDirectory("crash");
@@ -42,13 +42,21 @@ public sealed class OracleTests
         if (OperatingSystem.IsWindows())
         {
             var command = Path.Combine(directory, "crash.cmd");
-            File.WriteAllText(command, "@echo off\r\necho %*| findstr /e hull.lean >nul || goto lake\r\ntype \"%~dp0says.txt\" 1>&2\r\nexit 134\r\n:lake\r\nlake %*\r\n");
+            var crashing = Path.Combine(directory, "lean.cmd");
+            File.WriteAllText(command, "@echo off\r\nif not \"%*\"==\"env\" goto lake\r\nlake env | findstr /v /b LEAN=\r\necho LEAN=" + crashing + "\r\nexit 0\r\n:lake\r\nlake %*\r\n");
+            File.WriteAllText(crashing, "@echo off\r\necho %*| findstr /e hull.lean >nul || goto lean\r\ntype \"%~dp0says.txt\" 1>&2\r\nexit 134\r\n:lean\r\n\"%LEAN_SYSROOT%\\bin\\lean\" %*\r\n");
             return command;
         }
 
         var script = Path.Combine(directory, "crash");
-        File.WriteAllText(script, "#!/bin/sh\ncase \"$*\" in\n*hull.lean) cat \"$(dirname \"$0\")/says.txt\" >&2; exit 134 ;;\nesac\nexec lake \"$@\"\n");
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var lean = Path.Combine(directory, "lean");
+        File.WriteAllText(script, $"#!/bin/sh\n[ \"$*\" = env ] || exec lake \"$@\"\nlake env | sed 's|^LEAN=.*|LEAN={lean}|'\n");
+        File.WriteAllText(lean, "#!/bin/sh\ncase \"$*\" in\n*hull.lean) cat \"$(dirname \"$0\")/says.txt\" >&2; exit 134 ;;\nesac\nexec \"$LEAN_SYSROOT/bin/lean\" \"$@\"\n");
+        foreach (var file in new[] { script, lean })
+        {
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
         return script;
     }
 
@@ -93,8 +101,8 @@ public sealed class OracleTests
     [TestMethod]
     public async Task NoAnswerOfTheSolverLeavesTheRuleOpen()
     {
-        // True, but a square is not known to be positive; that the solver finds nothing is not said and proves nothing.
-        var fixture = Fixture.Create("Rare", Source("a >= 0L && a <= 1000L && b >= 0L && b <= 1000L", "checked((a - b) * (a - b)) >= 0L"));
+        // True, but that a square divided by 4 never leaves 2 is not known; that the solver finds nothing is not said and proves nothing.
+        var fixture = Fixture.Create("Rare", Source("a >= 0L && a <= 1000L && b >= 0L && b <= 1000L", "checked((a - b) * (a - b)) % 4L != 2L"));
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir);
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());

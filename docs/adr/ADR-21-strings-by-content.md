@@ -12,7 +12,7 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 
 1. **A string is a reference to an object that holds a number.** Two strings are equal if they hold the same number. The class of that object is not in the assembly, and nothing
    changes the object. A proof covers every number, and so every text, also those the program does not name.
-2. **The number of a literal is its first character and six bytes of the SHA-256 of its UTF-16 code units** (until [ADR-28](ADR-28-length-and-characters.md) eight bytes of the hash). The command-line tool compares the numbers of all texts of the rule and the
+2. **The number of a literal is its first character and six bytes of the SHA-256 of its UTF-16 code units** (until [ADR-28](ADR-28-length-and-characters.md) eight bytes of the hash; the decimal text of an `int` has the number of [ADR-64](ADR-64-numbers-and-enums-as-text.md)). The command-line tool compares the numbers of all texts of the rule and the
    code, and refuses the method (`SEL1101`) if two different ones have the same number; since [ADR-31](ADR-31-joined-texts.md) Lean checks it again. Nothing has to be assumed about the texts of the input: a proof holds for
    all numbers, so for every single run each text the program does not name can be given a number no other text of that run has.
    A literal is a method of the program under the token of its `ldstr`. So the extractor accepts only a token that names an entry of the heap of strings, with the odd length every entry has
@@ -40,4 +40,4 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 ## How it is checked
 
 The soundness proof of the execution covers the new instructions like all others. That the described methods do what .NET does is an assumption (A22). `ProgramModelTests` runs methods with strings in the model and on the .NET runtime, compiled with and without optimization, and
-compares every result and every exception. `Examples.lean` shows images that Lean refuses. `samples/Programs/Tickets.cs` has two methods, proven, and with one defect each refuted.
+compares every result and every exception. `ConformanceExamples.lean` shows images that Lean refuses. `samples/Programs/Tickets.cs` has two methods, proven, and with one defect each refuted.

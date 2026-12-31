@@ -53,8 +53,13 @@ public static class Codes
     public const string UnsupportedExtraction = "SEL1101";
     public const string Refuted = "SEL2001";
     public const string ExampleViolated = "SEL2002";
+    public const string CallRefuted = "SEL2003";
+    public const string CallOpen = "SEL3003";
     public const string ProofOpen = "SEL3001";
     public const string ProofResourceLimit = "SEL3002";
+
+    /// <summary>The proof of the rule starts from the rule of its class, and a constructor or a method that writes its fields is not proven to keep that.</summary>
+    public const string ClassRuleOpen = "SEL3004";
     public const string MissingComponent = "SEL4001";
     public const string MissingResult = "SEL4018";
     public const string SubjectMismatch = "SEL4002";
@@ -79,9 +84,20 @@ public static class Codes
     public const string RuntimeDiverges = "SEL4026";
     public const string SourceMismatch = "SEL4027";
     public const string SecondKernel = "SEL4028";
+    public const string DefinitionsDiffer = "SEL4033";
+    public const string NotApproved = "SEL4034";
     public const string LibraryMismatch = "SEL4029";
+    /// <summary>Only the editor and builds without Optimize ask the store.</summary>
+    public const string StoreUnusable = "SEL1105";
+
+    /// <summary>selvage.config cannot be read.</summary>
+    public const string BuildConfiguration = "SEL4031";
+
+    /// <summary>The service for the verification of edits cannot be used.</summary>
+    public const string LiveUnavailable = "SEL4032";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";
+    public const string ReadTwice = "SEL5003";
     public const string Timeout = "SEL3001";
     public const string EmptyDomain = "SEL1003";
 }

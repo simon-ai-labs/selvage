@@ -57,9 +57,14 @@ namespace Selvage.Frontend.Ir
                 var observation = rule.Observations[i];
                 if (observation.Kind == IrObservationKind.Joined)
                 {
-                    // Every place in it holds a string: an argument of that type or a field, which the DLL confirms by its type.
-                    Require(observation.Places.All(p => p.Fields.Count > 0 || (p.Root == IrPlace.ResultRoot ? rule.Target.Result : p.Root >= 0 && p.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[p.Root] : null)?.Name == IrText.Field.DeclaringType),
+                    // Every other place in it holds a string: an argument of that type or a field, which the DLL confirms by its type.
+                    Require(observation.Places.All(p => IsWritten(observation, p) || p.Fields.Count > 0 || (p.Root == IrPlace.ResultRoot ? rule.Target.Result : p.Root >= 0 && p.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[p.Root] : null)?.Name == IrText.Field.DeclaringType),
                         "observe/" + i, "only strings are joined.", errors);
+                }
+
+                if (observation.Kind == IrObservationKind.Asked)
+                {
+                    Asked(rule, observation, "observe/" + i, errors);
                 }
 
                 if (observation.Kind == IrObservationKind.Items)
@@ -72,7 +77,7 @@ namespace Selvage.Frontend.Ir
                     var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
                         : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
                     var path = "observe/" + i;
-                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : root.IsReference && (place.Fields.Count == 0 || (root.Element != null && !root.IsList) == IrArray.IsStep(place.Fields[0]))),
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && IsWritten(observation, place) ? root.Scalar == IrType.Int32 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
                         path, "the place does not fit the signature.", errors);
                     Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
                     Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
@@ -82,6 +87,18 @@ namespace Selvage.Frontend.Ir
             // The proof follows one loop, and that compares one pair of arrays or lists (ADR-10).
             Require(rule.Observations.Count(o => o.Kind == IrObservationKind.Items) <= 1, "observe", "a rule compares at most one pair of arrays or lists.", errors);
             return errors.Count == before;
+        }
+
+        private static bool IsWritten(IrObservation observation, IrPlace place) => observation.Text != null && observation.Text.All.Any(t => t.IsNumber && ReferenceEquals(t.Place, place));
+
+        /// <summary>Only a set, a list or a dictionary is asked, and only for a number, a truth value or a string.</summary>
+        private static void Asked(IrRule rule, IrObservation observation, string path, List<string> errors)
+        {
+            IrSlot? Root(IrPlace place) => place.Fields.Count > 0 ? null : place.Root == IrPlace.ResultRoot ? rule.Target.Result
+                : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
+            Require(Root(observation.Place) is not { } asked || asked.IsKeyed || asked.IsList, path, "only a set, a list or a dictionary is asked for a key.", errors);
+            Require(observation.Type is IrType.Bool or IrType.Int32 or IrType.Int64, path, "the answer is Bool, Int32 or Int64.", errors);
+            Require(observation.Key!.Place is not { } place || Root(place) is not { } key || (observation.Key.IsText ? key.Name == IrText.Field.DeclaringType : key.Number != null || key.Scalar == IrType.Bool), path, "the key is a number, a truth value or a string.", errors);
         }
 
         /// <summary>The comparison of two entries is a rule of its own about two arguments, which are the entries.</summary>
@@ -191,7 +208,7 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Add:
                         case IrOp.Sub:
                         case IrOp.Mul:
-                            Require(IrTyping.Arithmetic(e.Type, l, r) || Exact(e, e.Type), path, e.Op + " expects two integers of the result type.", errors);
+                            Require(IrTyping.Arithmetic(e.Type, l, r) || (Exact(e, e.Type) && !(e.Op == IrOp.Mul && e.Type == IrType.Decimal)), path, e.Op + " expects two integers of the result type.", errors);
                             break;
                         case IrOp.Div:
                         case IrOp.Rem:
@@ -204,7 +221,7 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Le:
                         case IrOp.Gt:
                         case IrOp.Ge:
-                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked) || (e.Type == IrType.Bool && (Exact(e, IrType.BigInteger) || Floating(e, l))), path,
+                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked) || (e.Type == IrType.Bool && (Exact(e, l) || Floating(e, l))), path,
                                 e.Op + (l is IrType.Single or IrType.Double ? " expects two operands of the same floating-point type without overflow mode." : " expects two integers of the same type."), errors);
                             break;
                         case IrOp.Eq:
@@ -241,6 +258,9 @@ namespace Selvage.Frontend.Ir
                 case IrKind.WidenBig:
                     Require(e.Type == IrType.BigInteger && e.Children.Count == 1 && e.Children[0].Type is IrType.Int32 or IrType.Int64, path, "widenbig widens exactly Int32 or Int64 to BigInteger.", errors);
                     break;
+                case IrKind.WidenDec:
+                    Require(e.Type == IrType.Decimal && e.Children.Count == 1 && e.Children[0].Type is IrType.Int32 or IrType.Int64, path, "widendec widens exactly Int32 or Int64 to Decimal.", errors);
+                    break;
                 default:
                     errors.Add(path + ": unknown node.");
                     break;
@@ -250,8 +270,8 @@ namespace Selvage.Frontend.Ir
         private static bool Floating(IrExpr e, IrType operands)
             => operands is IrType.Single or IrType.Double && !e.Checked && e.Children.All(c => c.Type == operands);
 
-        /// <summary>An operator over BigInteger, whose operands all have this type. Nothing overflows there, so it has no overflow mode.</summary>
-        private static bool Exact(IrExpr e, IrType operands) => operands == IrType.BigInteger && !e.Checked && e.Children.All(c => c.Type == operands);
+        /// <summary>An operator over BigInteger or decimal, whose operands all have this type. It has no overflow mode: nothing overflows there, or it always throws.</summary>
+        private static bool Exact(IrExpr e, IrType operands) => operands is IrType.BigInteger or IrType.Decimal && !e.Checked && e.Children.All(c => c.Type == operands);
 
         private static void Require(bool ok, string path, string message, List<string> errors)
         {
@@ -314,7 +334,8 @@ namespace Selvage.Frontend.Ir
                 return n.Sign >= 0 && n <= (type == IrType.Single ? uint.MaxValue : ulong.MaxValue);
             }
 
-            return type == IrType.BigInteger || IrNumbers.Of(type)!.Value.Contains(n);
+            // The nearest decimal to a decimal is itself.
+            return type == IrType.Decimal ? IrDecimal.Round(n) == n : type == IrType.BigInteger || IrNumbers.Of(type)!.Value.Contains(n);
         }
     }
 }

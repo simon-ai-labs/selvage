@@ -30,7 +30,7 @@ public static partial class ProgramExtractor
                 }
             }
 
-            if (md.TypeDefinitions.GroupBy(kinds.NameOf, StringComparer.Ordinal).FirstOrDefault(g => g.Skip(1).Any()) is { } alike)
+            if (image.Types.FirstOrDefault(g => g.Skip(1).Any()) is { } alike)
             {
                 throw new Refused($"The assembly has two types whose namespace and name read {alike.Key}. No compiler writes that, and one could be taken for the other; that is outside the profile.");
             }

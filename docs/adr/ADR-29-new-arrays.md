@@ -33,6 +33,8 @@ Small arrays are everywhere: `new[] { a, b }` as an argument or a result, `[]` f
 | First byte | For |
 |---|---|
 | `0x70` | literals of the assembly (this is their real table) |
+| `0x77` | what asks a condition for every entry ([ADR-63](ADR-63-any-and-all.md)) |
+| `0x78` | questions for a key ([ADR-62](ADR-62-questions-for-a-key.md)) |
 | `0x79` | steps into an array: `0x79000000` the length, `0x79010000` + k the entry k |
 | `0x7A` | `initobj` of a struct ([ADR-23](ADR-23-structs.md)) |
 | `0x7B` | `string`, its fields and its constructor ([ADR-21](ADR-21-strings-by-content.md)), and its characters from index 1 on ([ADR-28](ADR-28-length-and-characters.md)) |
@@ -61,8 +63,8 @@ Until now nothing changed an array, so it did not matter when .NET reads it. Now
 - As a parameter, a result or a field that a clause names an array has entries of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly. `sbyte`, `short`, `char` and open classes stay outside there (`SEL1009`).
 - A comparison of a length with 0 by `==`, `!=` or `>` in the code of a method stays `SEL1101`: the compiler compares the length without converting it to `int`, and the model lets only a conversion read it (ADR-10). `xs.Length < 1` and `xs.Length >= 1` are within, and the
   message says so. In a clause all of them work.
-- **An exception of an instruction that reads or writes an entry is never proven.** The model says when an index lies outside or an array is null, but the automation goes on only where it can show that this does not happen. `Spec.Throws<IndexOutOfRangeException>(...)` and
-  `Spec.Throws<NullReferenceException>(...)` about such an instruction stay open (`SEL3001`), also if they are true. That `x.Length` of a null array throws is proven. A rule that such an exception breaks is refuted.
+- **An exception of an instruction that writes an entry is never proven.** The model says when an index lies outside or an array is null, but the automation goes on only where it can show that this does not happen. For reading an entry this limit is gone ([ADR-61](ADR-61-lists-in-fields-and-interfaces.md)). `Spec.Throws<IndexOutOfRangeException>(...)` and
+  `Spec.Throws<NullReferenceException>(...)` about a store stay open (`SEL3001`), also if they are true. That `x.Length` of a null array throws is proven. A rule that such an exception breaks is refuted.
 - `Enumerable.SequenceEqual` with a comparer is proven only for two parameters that a rule compares with `Spec.SameValues` (ADR-14). With a new array, or with an array of strings, it stays open (`SEL3001`).
 - A store into an array of the caller stays open (`SEL3001`).
 - A clause takes no variable as an index. `Spec.Old` stands around the whole access: `Spec.Old(a.Items[0])`, not `Spec.Old(a.Items)[0]`. `Spec.SameValues` compares two parameters with the entries of ADR-10, as before.
@@ -72,5 +74,5 @@ Until now nothing changed an array, so it did not matter when .NET reads it. Now
 ## How it is checked
 
 `ProgramModelTests` runs methods that create, fill and read arrays in the model and on the .NET runtime, compiled with and without optimization: every width with its limits, values the compiler does not store, stores before, in and behind the array, null, two names for one array,
-`Array.Empty`, and arrays that change after `Reverse` or within a comparer. A test of its own asks the runtime which arrays it takes for one another. `Examples.lean` shows programs that Lean refuses. `ArrayContractTests` has the clauses and what they refuse. `NewArrayTests` proves and refutes with
+`Array.Empty`, and arrays that change after `Reverse` or within a comparer. A test of its own asks the runtime which arrays it takes for one another. `ConformanceExamples.lean` shows programs that Lean refuses. `ArrayContractTests` has the clauses and what they refuse. `NewArrayTests` proves and refutes with
 the real prover, and shows what stays open. `ProgramArraysTests` has what the extractor refuses, among it a type without access, which the runtime refuses as well. `samples/Programs/Routes.cs` has six methods, proven, and with one defect each refuted.

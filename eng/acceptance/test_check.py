@@ -45,6 +45,14 @@ class RefutedBuild(unittest.TestCase):
         self.assertTrue(check.compare(EXPECTED, result(), LOG, 1, "P", "the optimised form"))
         self.assertTrue(self.deviations(log=optimised))
 
+    def test_call_diagnostic_must_match_result_and_site(self):
+        doc = result()
+        doc["results"][0]["code"] = "SEL2003"
+        call = LOG.replace("SEL2001", "SEL2003", 1).replace("returns 1, expected 2.", "violates the precondition of Fee.", 1)
+        self.assertEqual([], check.compare(EXPECTED, doc, call, 1, "P"))
+        self.assertTrue(check.compare(EXPECTED, doc, LOG, 1, "P"))
+        self.assertTrue(check.compare(EXPECTED, doc, call.replace("(8,9)", "(9,9)"), 1, "P"))
+
     def test_wrong_expected_line_is_rejected(self):
         problems = self.deviations(expected={**EXPECTED, FIRST: ("refuted", "T.cs:9", "a = -1, b = Red (0)")})
         self.assertTrue(any("does not report T.cs:9" in p for p in problems), problems)
@@ -68,6 +76,23 @@ class RefutedBuild(unittest.TestCase):
         log = LOG.replace("a = -1, b = Red (0)", shown)
         self.assertEqual([], self.deviations(expected=expected, outcome=result(args=args), log=log))
         other = (["this = new", "this._total = 6", "this._mode = Red (0)"], ["false"])
+        self.assertTrue(any("counterexample" in p for p in self.deviations(expected=expected, outcome=result(args=other), log=log)))
+
+    def test_a_constructor_is_named_by_its_class(self):  # issue 354
+        signature = "System.Void N.Wallet::.ctor(System.Int64)"
+        expected = {signature: ("refuted", "T.cs:8", "cents = -1")}
+        outcome = result(args=(["cents = -1"],))
+        outcome["results"][0]["subject"]["signature"] = signature
+        self.assertEqual([], self.deviations(expected=expected, outcome=outcome, log=error("Wallet (constructor)", 8, "cents = -1")))
+        self.assertTrue(self.deviations(expected=expected, outcome=outcome, log=error("Purse (constructor)", 8, "cents = -1")))
+
+    def test_a_comma_in_a_collection_or_a_text_separates_no_inputs(self):  # issue 117
+        shown = 'map = {["a, b"] = -2, ["}"] = 1}, set = {1, 2}, text = "x, \\", y = 2"'
+        expected = {**EXPECTED, FIRST: ("refuted", "T.cs:8", shown)}
+        args = (['map = {["a, b"] = -2, ["}"] = 1}', "set = {1, 2}", 'text = "x, \\", y = 2"'], ["false"])
+        log = LOG.replace("a = -1, b = Red (0)", shown)
+        self.assertEqual([], self.deviations(expected=expected, outcome=result(args=args), log=log))
+        other = ([args[0][0], "set = {1, 3}", args[0][2]], ["false"])
         self.assertTrue(any("counterexample" in p for p in self.deviations(expected=expected, outcome=result(args=other), log=log)))
 
     def test_other_inputs_are_rejected(self):

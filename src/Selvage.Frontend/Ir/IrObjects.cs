@@ -16,9 +16,9 @@ namespace Selvage.Frontend.Ir
         /// <summary>For an array or a list the type of its entries.</summary>
         public IrSlot? Element { get; }
 
-        /// <summary>True for a <c>System.Collections.Generic.List</c>.</summary>
+        /// <summary>True for a <c>System.Collections.Generic.List</c> and for the interfaces behind which the model takes one for granted (ADR-61).</summary>
         public bool IsList { get; }
-        /// <summary>The integer type, or null for a truth value, a floating-point value, a <c>BigInteger</c>, a reference and <c>void</c>.</summary>
+        /// <summary>The integer type, or null for a truth value, a floating-point value, a <c>decimal</c>, a <c>BigInteger</c>, a reference and <c>void</c>.</summary>
         public IrNumber? Number { get; }
 
         /// <summary>The type name as it stands in the signature.</summary>
@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>The kind of the slot in the contract representation.</summary>
         public string Kind => Number?.ToString() ?? Scalar?.ToString() ?? (IsVoid ? "Void" : Element is null ? "Ref" : IsList ? "List<" + Element.Kind + ">" : Element.Kind + "[]");
 
-        public static IrSlot Of(IrType type, string? name = null) => new IrSlot(type, name ?? IrTarget.ClrName(type), type is IrType.BigInteger or IrType.Single or IrType.Double ? null : IrNumbers.Of(type));
+        public static IrSlot Of(IrType type, string? name = null) => new IrSlot(type, name ?? IrTarget.ClrName(type), type is IrType.BigInteger or IrType.Single or IrType.Double or IrType.Decimal ? null : IrNumbers.Of(type));
         public static IrSlot Of(IrNumber number, string? name = null) => new IrSlot(number.Type(), name ?? number.ClrName(), number);
 
         [Verify]
@@ -61,8 +61,18 @@ namespace Selvage.Frontend.Ir
         }
 
         public static IrSlot Array(IrSlot element) => new IrSlot(null, element.Name + "[]", element: element);
-        public static IrSlot List(IrSlot element) => new IrSlot(null, "System.Collections.Generic.List`1<" + element.Name + ">", element: element, isList: true);
+        /// <summary>The types that are lists in the model, as they stand in a signature before the type of the entries.</summary>
+        public static readonly IReadOnlyList<string> Lists = new[] { "System.Collections.Generic.List`1<", "System.Collections.Generic.IReadOnlyList`1<", "System.Collections.Generic.IReadOnlyCollection`1<" };
+
+        /// <param name="type">One of <see cref="Lists"/>.</param>
+        public static IrSlot List(IrSlot element, string? type = null) => new IrSlot(null, (type ?? Lists[0]) + element.Name + ">", element: element, isList: true);
         public static readonly IrSlot Void = new IrSlot(null, VoidName);
+
+        /// <summary>The types a rule can only ask for a key, as they stand in a signature before the type of the key (ADR-62).</summary>
+        public static readonly IReadOnlyList<string> Keyed = new[] { "System.Collections.Generic.HashSet`1<", "System.Collections.Generic.IReadOnlySet`1<", "System.Collections.Generic.Dictionary`2<", "System.Collections.Generic.IReadOnlyDictionary`2<" };
+
+        /// <summary>True for a set and a dictionary.</summary>
+        public bool IsKeyed => Scalar is null && Keyed.Any(k => Name.StartsWith(k, StringComparison.Ordinal));
     }
 
     /// <summary>One structural type, even if it has no fields. Named field types include the assembly.</summary>
@@ -131,17 +141,53 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>The number of a joined text, or its length (ADR-31).</summary>
         Joined,
+
+        /// <summary>Whether a set, a list or a dictionary has a key, or the value a dictionary has for it (ADR-62).</summary>
+        Asked,
     }
 
-    /// <summary>A text in a rule: that at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
-    public sealed class IrJoined : IEquatable<IrJoined>
+    /// <summary>The key a rule asks for: the value at a place, or a constant.</summary>
+    public sealed class IrKey : IEquatable<IrKey>
     {
-        private IrJoined(IrPlace? place, string? text, IrJoined? left, IrJoined? right)
+        private IrKey(IrPlace? place, IrExpr? constant, bool isText)
         {
-            Place = place; Text = text; Left = left; Right = right;
+            Place = place; Constant = constant; IsText = isText;
         }
 
         public IrPlace? Place { get; }
+
+        /// <summary>The number of the key as an Int64. A text the rule names carries it.</summary>
+        public IrExpr? Constant { get; }
+
+        public bool IsText { get; }
+
+        [Verify]
+        public static IrKey At(IrPlace place, bool isText)
+        {
+            Spec.Ensures((IrKey r) => r != null && ReferenceEquals(r.Place, place) && r.Constant == null && r.IsText == isText);
+
+            return new IrKey(place, null, isText);
+        }
+
+        public static IrKey Of(string text) => new IrKey(null, IrExpr.Literal(text), true);
+        public static IrKey Of(long number) => new IrKey(null, IrExpr.Int64(number), false);
+        public bool Equals(IrKey? other) => other != null && Equals(Place, other.Place) && IsText == other.IsText && Constant?.Value == other.Constant?.Value && Constant?.Text == other.Constant?.Text;
+        public override bool Equals(object? obj) => Equals(obj as IrKey);
+        public override int GetHashCode() => Place?.GetHashCode() ?? StringComparer.Ordinal.GetHashCode(Constant!.Value!);
+    }
+
+    /// <summary>A text in a rule: that at a place, the decimal one of the <c>int</c> at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
+    public sealed class IrJoined : IEquatable<IrJoined>
+    {
+        private IrJoined(IrPlace? place, string? text, IrJoined? left, IrJoined? right, bool isNumber = false)
+        {
+            Place = place; Text = text; Left = left; Right = right; IsNumber = isNumber;
+        }
+
+        public IrPlace? Place { get; }
+
+        /// <summary>Whether an <c>int</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-64).</summary>
+        public bool IsNumber { get; }
 
         /// <summary>The text the rule names. Null is the null reference; see <see cref="IsLiteral"/>.</summary>
         public string? Text { get; }
@@ -169,6 +215,14 @@ namespace Selvage.Frontend.Ir
         }
 
         [Verify]
+        public static IrJoined Decimal(IrPlace place)
+        {
+            Spec.Ensures((IrJoined r) => r != null && ReferenceEquals(r.Place, place) && r.IsNumber && r.Text == null);
+
+            return new IrJoined(place, null, null, null, true);
+        }
+
+        [Verify]
         public static IrJoined Of(string? text)
         {
             Spec.Ensures((IrJoined r) => r != null && r.Text == text && r.Place == null && r.Left == null && r.Right == null);
@@ -192,7 +246,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>This text and every one it is joined from.</summary>
         public IEnumerable<IrJoined> All => Left != null ? Left.All.Concat(Right!.All).Concat(new[] { this }) : new[] { this };
 
-        public bool Equals(IrJoined? other) => other != null && Equals(Place, other.Place) && Text == other.Text && Equals(Left, other.Left) && Equals(Right, other.Right);
+        public bool Equals(IrJoined? other) => other != null && Equals(Place, other.Place) && IsNumber == other.IsNumber && Text == other.Text && Equals(Left, other.Left) && Equals(Right, other.Right);
         public override bool Equals(object? obj) => Equals(obj as IrJoined);
         public override int GetHashCode() => Place?.GetHashCode() ?? (Left != null ? Left.GetHashCode() * 31 + Right!.GetHashCode() : Text is null ? 0 : StringComparer.Ordinal.GetHashCode(Text));
     }
@@ -203,9 +257,9 @@ namespace Selvage.Frontend.Ir
     /// </summary>
     public sealed class IrObservation : IEquatable<IrObservation>
     {
-        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null)
+        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null)
         {
-            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder; Text = text;
+            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
         }
 
         public IrObservationKind Kind { get; }
@@ -227,7 +281,10 @@ namespace Selvage.Frontend.Ir
         /// <summary>For <see cref="IrObservationKind.Joined"/>: the text. <see cref="Places"/> are those in it; <see cref="Place"/> says nothing then.</summary>
         public IrJoined? Text { get; }
 
-        public IEnumerable<IrPlace> Places => Text != null ? Text.Places : Other is null ? new[] { Place } : new[] { Place, Other };
+        /// <summary>For <see cref="IrObservationKind.Asked"/>: the key. <see cref="Place"/> is then the set, the list or the dictionary.</summary>
+        public IrKey? Key { get; }
+
+        public IEnumerable<IrPlace> Places => Text != null ? Text.Places : new[] { Place, Other, Key?.Place }.OfType<IrPlace>();
 
         public static IrObservation Value(IrPlace place, IrType type) => new IrObservation(IrObservationKind.Value, type, place, null);
         public static IrObservation IsNull(IrPlace place) => new IrObservation(IrObservationKind.IsNull, IrType.Bool, place, null);
@@ -242,8 +299,13 @@ namespace Selvage.Frontend.Ir
         public static IrObservation Joined(IrJoined text, bool length)
             => new IrObservation(IrObservationKind.Joined, length ? IrType.Int32 : IrType.Int64, Nowhere, null, text: text);
 
-        // What two entries have to share follows from the types of the arrays, so the places say it all.
-        public bool Equals(IrObservation? other) => other != null && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text);
+        /// <summary>As a Bool whether <paramref name="place"/> has the key, otherwise the value it has for it; without the key there is none.</summary>
+        public static IrObservation Asked(IrPlace place, IrKey key, IrType type) => new IrObservation(IrObservationKind.Asked, type, place, null, key: key);
+
+        // The same two arrays can be compared in different ways: All and Any bring a condition of their own (ADR-63).
+        private bool ComparesAs(IrObservation other) => Equal is null || other.Equal is null ? Equal == other.Equal : Equal.IsSame(other.Equal) && Entries.SequenceEqual(other.Entries);
+
+        public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key);
         public override bool Equals(object? obj) => Equals(obj as IrObservation);
         public override int GetHashCode() => (Text?.GetHashCode() ?? Place.GetHashCode()) * 31 + (int)Kind;
     }

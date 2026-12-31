@@ -40,18 +40,20 @@ def ValRep (E : Env) : Ty → Term → Val → Prop
   | .single, _, _ | .double, _, _ => False
   | .big, t, v => ∃ b, v = .big b ∧ E.int t = b
 
-def ObsRep (E : Env) : Ty × Option Term → Val → Prop
+def ObsRep (E : Env) : Ty × Option (Term × Term) → Val → Prop
   | (ty, none), v => v.ty ≠ ty
-  | (ty, some t), v => ValRep E ty t v
+  | (ty, some (d, t)), v => (E.prop d → ValRep E ty t v) ∧ (¬ E.prop d → v.ty ≠ ty)
 
-inductive EnvRep (E : Env) : List (Ty × Option Term) → List Val → Prop where
+theorem ObsRep.sure {ty : Ty} {t : Term} {v : Val} (h : ValRep E ty t v) : ObsRep E (ty, some (.tt, t)) v := ⟨fun _ => h, fun h => (h trivial).elim⟩
+
+inductive EnvRep (E : Env) : List (Ty × Option (Term × Term)) → List Val → Prop where
   | nil : EnvRep E [] []
   | cons {o v os vs} : ObsRep E o v → EnvRep E os vs → EnvRep E (o :: os) (v :: vs)
 
 theorem ValRep.ty {ty : Ty} {t : Term} {v : Val} (h : ValRep E ty t v) : v.ty = ty := by
   cases ty <;> obtain ⟨b, rfl, _⟩ := h <;> rfl
 
-theorem EnvRep.get {env : List (Ty × Option Term)} {vs : List Val} (h : EnvRep E env vs) {n : Nat} {o : Ty × Option Term}
+theorem EnvRep.get {env : List (Ty × Option (Term × Term))} {vs : List Val} (h : EnvRep E env vs) {n : Nat} {o : Ty × Option (Term × Term)}
     (ho : env[n]? = some o) : ∃ v, vs[n]? = some v ∧ ObsRep E o v := by
   induction h generalizing n with
   | nil => simp at ho
@@ -146,7 +148,7 @@ theorem binop_numbers {ty : Ty} {op : Op2} {c : Bool} {x y : Val} {m n : Int} (h
 theorem Means.err {r : Except Err Val} {ty : Ty} {d v : Term} {e : Err} (h : Means E r ty d v) (hr : r = .error e) : ¬ E.prop d := by
   intro hd; obtain ⟨x, hx, _⟩ := h.1 hd; rw [hr] at hx; cases hx
 
-theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result : Option (Ty × Term)} {r : Option Val}
+theorem translate_sound {env : List (Ty × Option (Term × Term))} {vs : List Val} {result : Option (Ty × Term)} {r : Option Val}
     (he : EnvRep E env vs) (hres : ∀ ty t, result = some (ty, t) → ∃ v, r = some v ∧ ValRep E ty t v) (e : Expr) {ty : Ty}
     {d v : Term} (h : translate env result e = some (ty, d, v)) : Means E (eval vs r e) ty d v := by
   induction e generalizing ty d v with
@@ -162,12 +164,11 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
   | param n t =>
     simp only [translate] at h
     split at h
-    · rename_i ty' t' hn
+    · rename_i ty' d' t' hn
       split at h
       · cases h; subst_vars
         obtain ⟨x, hx, hr⟩ := he.get hn
-        have hr : ValRep E ty' _ x := hr
-        refine ⟨fun _ => ⟨x, by simp only [eval, hx, hr.ty, ite_true], hr⟩, fun h => (h (by simp [Env.prop])).elim⟩
+        refine ⟨fun hd => ⟨x, by simp only [eval, hx, (hr.1 hd).ty, ite_true], hr.1 hd⟩, fun hd => ⟨.illTyped, by simp only [eval, hx, hr.2 hd, ite_false]⟩⟩
       · cases h
     · rename_i ty' hn
       split at h
@@ -242,6 +243,26 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
   | unary op c a ih =>
     cases op with
     | isNaN => cases h
+    | round =>
+      simp only [translate] at h
+      split at h
+      · rename_i d' v' ha
+        cases h
+        have := ih ha
+        refine ⟨fun hd => ?_, fun hd => ?_⟩
+        · rw [prop_mkAnd] at hd
+          obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hd.1
+          have hr := round_fits E hd.2
+          rw [hb] at hr
+          exact ⟨.big (Dec.round b), by simp only [eval, hx, unop, hr], _, rfl, by rw [int_mkDec, hb]⟩
+        · rw [prop_mkAnd] at hd
+          by_cases hp : E.prop d'
+          · obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hp
+            have hn : ¬ E.prop v'.fitsDec := fun h => hd ⟨hp, h⟩
+            rw [prop_fitsDec, hb] at hn
+            exact ⟨.overflow, by simp only [eval, hx, unop, Dec.round?_none hn]⟩
+          · obtain ⟨e, hx⟩ := this.2 hp; exact ⟨e, by simp only [eval, hx]⟩
+      · cases h
     | not =>
       simp only [translate] at h
       split at h
@@ -448,20 +469,32 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
         · obtain ⟨e, hx⟩ := ha.2 hda
           have strict (hd : E.prop d → E.prop da) : Means E (eval vs r (.binary op c a b)) ty d v :=
             ⟨fun h => (hda (hd h)).elim, fun _ => ⟨e, by cases op <;> simp only [eval, hx]⟩⟩
-          cases tb <;> cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
-          all_goals first
-            | (split at h
-               · rename_i hq1
-                 obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-                 obtain ⟨_, h3, _⟩ := fit_sound (E := E) hq1
-                 exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h3 (h1 h))).1).1
-               · cases h)
-            | (obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-               exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h1 h)).1).1)
-            | (obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-               exact strict fun h => ((prop_mkAnd E _ _).mp (h1 h)).1)
-            | (obtain ⟨rfl, rfl, rfl⟩ := h
-               exact strict fun h => ((prop_mkAnd E _ _).mp h).1)
+          -- Each case by its name: a wrong proof tried first unfolds the terms on both sides before it fails (issue 177).
+          cases tb
+          case bool =>
+            cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h <;>
+              exact strict fun h => ((prop_mkAnd E _ _).mp h).1
+          case big =>
+            cases op <;> simp only [translate.arith, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h <;>
+              exact strict fun h => ((prop_mkAnd E _ _).mp h).1
+          all_goals
+            cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+            case rem =>
+              split at h
+              case h_2 => cases h
+              rename_i hq1
+              obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+              obtain ⟨_, h3, _⟩ := fit_sound (E := E) hq1
+              exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h3 (h1 h))).1).1
+            case div =>
+              obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+              exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h1 h)).1).1
+            case add | sub | mul | bitAnd | bitOr | bitXor =>
+              obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+              exact strict fun h => ((prop_mkAnd E _ _).mp (h1 h)).1
+            all_goals
+              obtain ⟨rfl, rfl, rfl⟩ := h
+              exact strict fun h => ((prop_mkAnd E _ _).mp h).1
       · cases h
     · cases h
 
@@ -557,6 +590,15 @@ theorem joined_sound {t : Joined} : ∀ {w : SWorld} {W : World} {k : Option (Te
       obtain ⟨t, w2, x, h1', h2', h, h6, h7⟩ := textVC_sound hE h2 (by rw [h1.news]; exact h3 v rfl) h
       exact ⟨some t, w2, h1.trans h1', h2', h, x, by simp only [Joined.read, h5, Option.map_some, Option.bind_some]; exact h6, h7⟩
   | literal n l => intro w W k hr _ _ h; exact ⟨_, w, .refl w, hr, h, _, rfl, literal_text n l⟩
+  | decimal q =>
+    intro w W k hr ha hres h
+    simp only [joinedVC] at h
+    obtain ⟨r, w1, h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
+    split at h
+    · exact ⟨none, w1, h1, h2, h, by simp only [Joined.read, h5, Option.map_none]⟩
+    · rename_i a
+      exact ⟨some (writtenTerm a), w1, h1, h2, h, _, by simp only [Joined.read, h5, Option.map_some, SVal.den], writtenTerm_sound a⟩
+    · exact h.elim
   | join a b iha ihb =>
     intro w W k hr ha hres h
     simp only [joinedVC] at h
@@ -573,14 +615,199 @@ theorem joined_sound {t : Joined} : ∀ {w : SWorld} {W : World} {k : Option (Te
         obtain ⟨y', hy, hy'⟩ := hy
         exact ⟨_, by simp only [Joined.read, hx, hy]; rfl, joinTerm_sound hx' hy'⟩
 
+theorem deref_append (i : Image) (heap : List Obj) (fs : List Nat) : ∀ (v : Value) (f : Nat), deref i heap v (fs ++ [f]) = (deref i heap v fs).bind fun v => deref i heap v [f] := by
+  induction fs with
+  | nil => intro v f; simp only [List.nil_append, deref, Option.bind_some]
+  | cons g fs ih =>
+    intro v f
+    cases v with
+    | ref r => cases r with
+      | none => simp only [List.cons_append, deref, Option.bind_none]
+      | some a =>
+        simp only [List.cons_append, deref]
+        split
+        · exact ih _ _
+        · rfl
+    | _ => simp only [List.cons_append, deref, Option.bind_none]
+
 include hi hE in
-theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Option Term → SWorld → VC} (hr : Rep E w W)
+/-- What is read of a string is what the place reads there, or nothing where the string is null. -/
+theorem ofText_sound {v : SVal} {f : Nat} {old : Bool} {ty : Ty} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC} (hr : Rep E w W)
+    (hv : v.Ok E w.news.length) (h : (ofTextVC E.params p v f old ty w k).holds E) :
+    ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ ObsRep E t (((deref E.image (if old then E.world.heap else W.heap) (v.den E) [f]).bind (toVal ty)).getD (missing ty)) := by
+  have plain (h : (ofTextVC.plain E.params p v f old ty w k).holds E) :
+      ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ ObsRep E t (((deref E.image (if old then E.world.heap else W.heap) (v.den E) [f]).bind (toVal ty)).getD (missing ty)) := by
+    simp only [ofTextVC.plain, hi] at h
+    obtain ⟨r, w', h1, h2, h, hu, h3⟩ := stepVC_sound hE hr hv h
+    have hd : deref E.image (if old then E.world.heap else W.heap) (v.den E) [f] = r.map (SVal.den E) := by
+      rcases h3 with ⟨ha, rfl⟩ | ⟨a, ha, hstep⟩
+      · simp only [ha, deref, Option.map_none]
+      · simp only [ha, deref, hstep]; cases r <;> rfl
+    rw [hd]
+    cases r with
+    | none => exact ⟨_, w', h1, h2, h, missing_ty ty⟩
+    | some v =>
+      simp only at h
+      split at h
+      · rename_i t ht
+        obtain ⟨x, hx, hxr⟩ := valueTerm_sound (hu v rfl) ht
+        exact ⟨_, w', h1, h2, h, .sure (by simpa [hx] using hxr)⟩
+      · exact h.elim
+  unfold ofTextVC at h
+  simp only [hi] at h
+  split at h
+  case h_2 => exact plain h
+  rename_i l number length htf
+  split at h
+  case h_2 => exact plain h
+  rename_i nf lf c hnf hlf hcls
+  split at h
+  case isFalse => exact plain h
+  rename_i hc
+  obtain ⟨hf, _, hc1, hc2, hk1, hk2, hwr⟩ := hc
+  obtain ⟨w', h1, h2, h, h3⟩ := textFields_sound hE hr hv hcls hnf hlf hc1 hc2 hk1 hk2 hwr h
+  refine ⟨_, w', h1, h2, h, ?_⟩
+  have hprop : E.prop (.not (isNull l)) ↔ E.loc l ≠ none := by simp only [Env.prop, isNull_iff]
+  refine ⟨fun hd => ?_, fun hd => ?_⟩
+  · rw [hprop] at hd
+    cases hl : E.loc l with
+    | none => exact (hd hl).elim
+    | some a =>
+      obtain ⟨n, m, hn, hm, en, em⟩ := h3 old a hl
+      rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · simp only [SVal.den, hl, deref, step_of_load hn, Option.bind_some, toVal, Option.getD_some]; exact ⟨n, rfl, en⟩
+      · simp only [SVal.den, hl, deref, step_of_load hm, Option.bind_some, toVal, Option.getD_some]; exact ⟨m, rfl, em⟩
+  · have hl : E.loc l = none := Classical.byContradiction fun h => hd (hprop.mpr h)
+    simp only [SVal.den, hl, deref, Option.bind_none, Option.getD_none]; exact missing_ty ty
+
+include hE in
+theorem keyValue_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Option Term → SWorld → VC} (hr : Rep E w W) (hv : v.Ok E w.news.length)
+    (h : (keyValueVC E.image E.params v old w k).holds E) :
+    ∃ r w', w.Same w' ∧ Rep E w' W ∧ (k r w').holds E ∧ match r with
+      | some t => ∃ b, E.image.keyOf (if old then E.world.heap else W.heap) (v.den E) = some b ∧ BitVec.ofInt 64 (E.int t) = b
+      | none => E.image.keyOf (if old then E.world.heap else W.heap) (v.den E) = none := by
+  unfold keyValueVC at h
+  split at h
+  · rename_i t
+    refine ⟨some t, w, .refl w, hr, h, _, rfl, ?_⟩
+    have : ((BitVec.ofInt 32 (E.int t)).signExtend 64).toInt = E.int t := by
+      rw [BitVec.toInt_signExtend_of_le (by decide)]; exact toInt_ofInt32 hv
+    rw [← BitVec.ofInt_toInt (x := (BitVec.ofInt 32 (E.int t)).signExtend 64), this]
+  · rename_i t; exact ⟨some t, w, .refl w, hr, h, _, rfl, rfl⟩
+  · exact ⟨none, w, .refl w, hr, h, rfl⟩
+  · rename_i n
+    obtain ⟨t, w', x, h1, h2, h, h3, h4⟩ := textVC_sound hE hr hv h
+    refine ⟨some t.1, w', h1, h2, h, x.1, ?_, by rw [h4.1, BitVec.ofInt_toInt]⟩
+    simp only [SVal.den] at h3 ⊢
+    simp only [Image.keyOf, h3, Option.map_some]
+  · rename_i l
+    obtain ⟨b, w1, h1, hp, hb, h⟩ := branch_sound hr.path h
+    rw [isNull_iff] at hb
+    have hr1 := hr.same h1 hp
+    split at h
+    · rename_i hb'
+      exact ⟨none, w1, h1, hr1, h, by simp only [SVal.den, hb.mp hb', Image.keyOf]⟩
+    · rename_i hb'
+      obtain ⟨t, w', x, h1', h2, h, h3, h4⟩ := textVC_sound hE hr1 (by rw [h1.news]; exact hv) h
+      refine ⟨some t.1, w', h1.trans h1', h2, h, x.1, ?_, by rw [h4.1, BitVec.ofInt_toInt]⟩
+      cases hl : E.loc l with
+      | none => exact (hb' (hb.mpr hl)).elim
+      | some a => simp only [SVal.den, hl] at h3 ⊢; simp only [Image.keyOf, h3, Option.map_some]
+  · exact h.elim
+
+include hi hE in
+theorem key_sound {key : Key} {w : SWorld} {W : World} {k : Option Term → SWorld → VC} (hr : Rep E w W) (ha : AllOk E w.news.length args) (hres : OptOk E w.news.length result)
+    (h : (keyVC E.params p args result key w k).holds E) :
+    ∃ r w', w.Same w' ∧ Rep E w' W ∧ (k r w').holds E ∧ match r with
+      | some t => ∃ b, key.read E.image (viewOf E args W result) = some b ∧ BitVec.ofInt 64 (E.int t) = b
+      | none => key.read E.image (viewOf E args W result) = none := by
+  cases key with
+  | place q =>
+    simp only [keyVC] at h
+    obtain ⟨r, w1, h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
+    cases r with
+    | none => exact ⟨none, w1, h1, h2, h, by simp only [Key.read, h5, Option.map_none, Option.bind_none]⟩
+    | some v =>
+      obtain ⟨r, w2, h1', h2', h, h6⟩ := keyValue_sound hE h2 (by rw [h1.news]; exact h3 v rfl) (hi ▸ h)
+      refine ⟨r, w2, h1.trans h1', h2', h, ?_⟩
+      cases r with
+      | none => simp only [Key.read, h5, Option.map_some, Option.bind_some]; exact h6
+      | some t => simp only [Key.read, h5, Option.map_some, Option.bind_some]; exact h6
+  | literal n => exact ⟨some (.lit n.toInt), w, .refl w, hr, h, n, rfl, by simp only [Env.int, BitVec.ofInt_toInt]⟩
+
+include hi hE in
+theorem asked_sound {q : Place} {key : Key} {ty : Ty} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC} (hr : Rep E w W)
+    (ha : AllOk E w.news.length args) (hres : OptOk E w.news.length result)
+    (h : (askedVC E.params p args result w k q key ty).holds E) :
+    ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ ObsRep E t ((Observation.asked q key ty).read E.image (viewOf E args W result)) := by
+  unfold askedVC at h
+  obtain ⟨r, w1, h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
+  split at h
+  · exact ⟨_, w1, h1, h2, h, by simp only [Observation.read, h5, Option.map_none]; exact missing_ty ty⟩
+  · exact ⟨_, w1, h1, h2, h, by simp only [Observation.read, h5, Option.map_some, SVal.den]; exact missing_ty ty⟩
+  · rename_i l
+    obtain ⟨b, w2, h1', hp, hb, h⟩ := branch_sound h2.path h
+    rw [isNull_iff] at hb
+    have hr2 := h2.same h1' hp
+    split at h
+    · rename_i hb'
+      exact ⟨_, w2, h1.trans h1', hr2, h, by simp only [Observation.read, h5, Option.map_some, SVal.den, hb.mp hb']; exact missing_ty ty⟩
+    · rename_i hb'
+      have hn : w2.news = w.news := h1'.news.trans h1.news
+      obtain ⟨r, w3, h1'', h2'', h, h6⟩ := key_sound hi hE hr2 (by rw [hn]; exact ha) (by rw [hn]; exact hres) h
+      cases hl : E.loc l with
+      | none => exact (hb' (hb.mpr hl)).elim
+      | some a =>
+        cases r with
+        | none => exact ⟨_, w3, (h1.trans h1').trans h1'', h2'', h, by simp only [Observation.read, h5, Option.map_some, SVal.den, hl, h6]; exact missing_ty ty⟩
+        | some t =>
+          obtain ⟨b, h6, h7⟩ := h6
+          simp only at h
+          split at h
+          case h_2 => exact h.elim
+          rename_i u hu
+          refine ⟨_, w3, (h1.trans h1').trans h1'', h2'', h, ?_⟩
+          have hint (x : Nat) : E.int (.ask x (.addr l) t) = (E.world.texts.ask x a b).toInt := by simp only [Env.int, hl, number, Int.toNat_natCast, h7]
+          have hzero : E.prop (.eq (.ask 0 (.addr l) t) (.lit 0)) ↔ E.world.texts.ask 0 a b = 0 := by
+            simp only [Env.prop, hint]
+            show _ = E.int (.lit 0) ↔ _
+            simp only [Env.int]
+            exact ⟨fun h => BitVec.eq_of_toInt_eq (by simpa using h), fun h => by rw [h]; rfl⟩
+          have htx : (viewOf E args W result).texts = E.world.texts := rfl
+          simp only [Observation.read, h5, Option.map_some, SVal.den, hl, h6, htx]
+          unfold askedTerm at hu
+          split at hu
+          · cases hu
+            exact .sure ⟨E.world.texts.ask 0 a b != 0, by simp only [ite_true], by rw [Env.prop, hzero]; simp only [bne_iff_ne, ne_eq]⟩
+          · cases hu
+            refine ⟨fun hd => ?_, fun hd => ?_⟩
+            · rw [Env.prop, hzero] at hd
+              simp only [reduceCtorEq, ite_false, hd, keptVal]
+              refine ⟨_, rfl, ?_⟩
+              have e : (E.world.texts.ask 1 a b).setWidth 32 = BitVec.ofInt 32 (E.world.texts.ask 1 a b).toInt := by
+                apply BitVec.eq_of_toNat_eq
+                rw [BitVec.toNat_setWidth, BitVec.toNat_ofInt, BitVec.toInt_eq_toNat_cond]; split <;> omega
+              rw [Env.int, hint, e, ← ofInt32_wrap, toInt_ofInt32 (by unfold In32; omega)]
+            · rw [Env.prop, hzero, Classical.not_not] at hd
+              simp only [reduceCtorEq, ite_false, hd, ite_true]; exact missing_ty .int32
+          · cases hu
+            refine ⟨fun hd => ?_, fun hd => ?_⟩
+            · rw [Env.prop, hzero] at hd
+              simp only [reduceCtorEq, ite_false, hd, keptVal]
+              exact ⟨_, rfl, hint 1⟩
+            · rw [Env.prop, hzero, Classical.not_not] at hd
+              simp only [reduceCtorEq, ite_false, hd, ite_true]; exact missing_ty .int64
+          · cases hu
+  · exact h.elim
+
+include hi hE in
+theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC} (hr : Rep E w W)
     (ha : AllOk E w.news.length args) (hres : OptOk E w.news.length result)
     (h : (observeVC E.params p args result w k o).holds E) :
     ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ ObsRep E t (o.read E.image (viewOf E args W result)) := by
-  cases o with
-  | value q ty =>
-    simp only [observeVC] at h
+  have whole {q : Place} {ty : Ty} (h : (observeVC.whole E.params p args result k q ty w).holds E) :
+      ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ ObsRep E t ((Observation.value q ty).read E.image (viewOf E args W result)) := by
+    simp only [observeVC.whole] at h
     obtain ⟨r, w', h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
     simp only [Observation.read, h5]
     cases r with
@@ -590,8 +817,33 @@ theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Opti
       split at h
       · rename_i t ht
         obtain ⟨x, hx, hxr⟩ := valueTerm_sound (h3 v rfl) ht
-        exact ⟨_, w', h1, h2, h, by simpa [hx, ObsRep] using hxr⟩
+        exact ⟨_, w', h1, h2, h, .sure (by simpa [hx] using hxr)⟩
       · exact h.elim
+  cases o with
+  | value q ty =>
+    simp only [observeVC] at h
+    split at h
+    · rename_i f hf
+      split at h
+      · obtain ⟨r, w1, h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
+        have hq : q.fields = q.fields.dropLast ++ [f] := by
+          obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp hf
+          rw [hys, List.dropLast_concat]
+        have hat : q.at E.image (viewOf E args W result) =
+            (Place.at E.image (viewOf E args W result) { q with fields := q.fields.dropLast }).bind fun v => deref E.image (if q.old then E.world.heap else W.heap) v [f] := by
+          simp only [Place.at, viewOf]
+          split
+          · conv => lhs; rw [hq]
+            exact deref_append _ _ _ _ _
+          · rfl
+        rw [h5] at hat
+        cases r with
+        | none => exact ⟨_, w1, h1, h2, h, by simp only [Observation.read, hat, Option.map_none, Option.bind_none]; exact missing_ty ty⟩
+        | some v =>
+          obtain ⟨t, w2, h1', h2', h, h6⟩ := ofText_sound hi hE h2 (by rw [h1.news]; exact h3 v rfl) h
+          exact ⟨t, w2, h1.trans h1', h2', h, by simp only [Observation.read, hat, Option.map_some, Option.bind_some]; exact h6⟩
+      · exact whole h
+    · exact whole h
   | isNull q =>
     simp only [observeVC] at h
     obtain ⟨r, w', h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
@@ -604,8 +856,9 @@ theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Opti
       · rename_i t ht
         obtain ⟨a, b, hv, hb, hab⟩ := same_sound (h3 v rfl) (n := w.news.length) (u := .null) trivial ht
         simp only [SVal.den, Value.ref.injEq] at hb; subst hb
-        exact ⟨_, w', h1, h2, h, by simp only [Option.map_some, hv]; exact ⟨_, rfl, by rw [← hab]; cases a <;> simp⟩⟩
+        exact ⟨_, w', h1, h2, h, by simp only [Option.map_some, hv]; exact .sure ⟨_, rfl, by rw [← hab]; cases a <;> simp⟩⟩
       · exact h.elim
+  | asked q key ty => simp only [observeVC] at h; exact asked_sound hi hE hr ha hres h
   | joined t length =>
     simp only [observeVC] at h
     obtain ⟨r, w', h1, h2, h, h5⟩ := joined_sound hi hE hr ha hres h
@@ -616,8 +869,8 @@ theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Opti
       obtain ⟨x, h5, h6, h7, _⟩ := h5
       simp only [Observation.read, h5, Option.map_some]
       cases length with
-      | true => exact ⟨_, rfl, h7⟩
-      | false => exact ⟨_, rfl, h6⟩
+      | true => exact .sure ⟨_, rfl, h7⟩
+      | false => exact .sure ⟨_, rfl, h6⟩
   | same q q' =>
     simp only [observeVC] at h
     obtain ⟨r, w', h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
@@ -629,7 +882,7 @@ theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Opti
       split at h
       · rename_i t ht
         obtain ⟨a, b, hv, hb, hab⟩ := same_sound (h3 v rfl) (h3' u rfl) ht
-        exact ⟨_, w2, h1.trans h1', h2', h, by simp only [Option.map_some, hv, hb]; exact ⟨_, rfl, by simp [hab]⟩⟩
+        exact ⟨_, w2, h1.trans h1', h2', h, by simp only [Option.map_some, hv, hb]; exact .sure ⟨_, rfl, by simp [hab]⟩⟩
       · exact h.elim
     · split at h
       · exact ⟨_, w2, h1.trans h1', h2', h, by simp only [Option.map_none]; exact missing_ty .bool⟩
@@ -641,7 +894,7 @@ theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Opti
       · exact missing_ty .bool
 
 include hi hE in
-theorem observeAll_sound {os : List Observation} {w : SWorld} {W : World} {k : List (Ty × Option Term) → SWorld → VC}
+theorem observeAll_sound {os : List Observation} {w : SWorld} {W : World} {k : List (Ty × Option (Term × Term)) → SWorld → VC}
     (hr : Rep E w W) (ha : AllOk E w.news.length args) (hres : OptOk E w.news.length result)
     (h : (observeAll E.params p args result os w k).holds E) :
     ∃ ts w', w.Same w' ∧ Rep E w' W ∧ (k ts w').holds E ∧
@@ -710,10 +963,13 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
     by_cases hp : E.prop a
     · simp [Env.int, hp, this.mpr hp]
     · simp [Env.int, hp, mt this.mp hp]
-  | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
+  | dec a ih | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
     have := ih h; constructor <;> simp [Env.int, Env.prop, this]
-  | cap a ih => have := (ih h).1; exact ⟨by simp only [Env.int, this], by simp [Env.prop]⟩
+  | cap a ih | written _ a ih => have := (ih h).1; exact ⟨by simp only [Env.int, this], by simp [Env.prop]⟩
   | char a i ih => have := (ih h).1; exact ⟨by simp only [Env.int, this]; rfl, by simp [Env.prop]⟩
+  | ask q a k iha ihk =>
+    simp only [Term.fixed, Bool.and_eq_true] at h
+    exact ⟨by simp only [Env.int, (iha h.1).1, (ihk h.2).1]; rfl, by simp [Env.prop]⟩
   | join a la b lb iha ihla ihb ihlb =>
     simp only [Term.fixed, Bool.and_eq_true] at h
     exact ⟨by simp only [Env.int, (iha h.1.1.1).1, (ihla h.1.1.2).1, (ihb h.1.2).1, (ihlb h.2).1]; rfl, by simp [Env.prop]⟩
@@ -750,7 +1006,8 @@ theorem sval_steady {v : SVal} (h : v.steady = true) (i : Nat) (junk : Nat → V
   | _ => exact sval_fixed E i junk (by simpa only [SVal.steady] using h) n n
 
 theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) (i : Nat) (junk : Nat → Value) :
-    Rep (E.at i junk) { w with path := [], reads := [] } W := by
+    Rep (E.at i junk) w.anywhere W := by
+  unfold SWorld.anywhere
   simp only [SWorld.steady, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at hs
   obtain ⟨⟨h1, h2⟩, h3⟩ := hs
   exact {
@@ -801,7 +1058,9 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
         exact ⟨hok.1, fun v hv => (sval_steady (hst v hv) i junk _).2 (hok.2 v hv)⟩
     writesOk := by simp only [h1]; intro e he; cases he
     staticsOk := fun e he => (sval_steady (h3 e he) i junk _).2 (hr.staticsOk e he)
-    path := by intro e he; cases he
+    path := fun e he => by
+      obtain ⟨he, hf⟩ := List.mem_filter.mp he
+      exact (hr.path e he).trans (term_fixed E i junk e.1 hf).2.symm
     rule := hr.rule
     texts := hr.texts }
 
@@ -819,7 +1078,7 @@ theorem known_of_kind {k : Kind} {v : Value} (h : HasKind E.image E.world.heap k
   | ref c => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho, _⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | items l e => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | other => exact (hk rfl).elim
-  | single | double | big | builder => obtain ⟨b, h⟩ := h; cases h
+  | single | double | big | dec | builder => obtain ⟨b, h⟩ := h; cases h
 
 section
 variable (hE : E.world.Ok E.image) {w : SWorld} {W : World} (hr : Rep E w W) (hw : w.writes = [])
@@ -938,6 +1197,7 @@ theorem entries_later {it : Items} (hp : it.plain E.image = true) {x y : Value} 
       simp only [Observation.plain, Bool.and_eq_true] at hp
       simp only [Observation.read, at_ q hp.1, at_ r hp.2]
     | joined t length => simp [Observation.plain] at hp
+    | asked q key ty => simp [Observation.plain] at hp
   simp only [Env.entries, Items.entries, hmap]
 end
 

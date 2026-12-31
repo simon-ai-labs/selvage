@@ -211,7 +211,8 @@ public sealed class SpecSurfaceTests
         foreach (var type in new[] { typeof(VerifyAttribute), typeof(TransitionAttribute) })
         {
             var usage = type.GetCustomAttribute<AttributeUsageAttribute>()!;
-            Assert.AreEqual(AttributeTargets.Method, usage.ValidOn);
+            // A constructor keeps the rule of its class and can have one of its own (issue 354).
+            Assert.AreEqual(type == typeof(VerifyAttribute) ? AttributeTargets.Method | AttributeTargets.Constructor : AttributeTargets.Method, usage.ValidOn);
             Assert.IsFalse(usage.AllowMultiple);
             Assert.IsFalse(usage.Inherited);
         }

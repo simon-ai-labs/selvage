@@ -28,6 +28,8 @@ inductive Shape where
   | this (slot : Nat)
   /-- A `BigInteger` (ADR-36): only its members compute with it. -/
   | big
+  /-- A `decimal` (ADR-48), the same. -/
+  | dec
   | single | double
   /-- An array of strings (ADR-29). An entry of it is a string and never a mere reference; the array itself is no object of an unknown type either. -/
   | texts
@@ -49,6 +51,7 @@ def Kind.shape : Kind → Option Shape
   | .single => some .single
   | .double => some .double
   | .big => some .big
+  | .dec => some .dec
 
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
 def Image.shapeOf (i : Image) (inside : Bool) : Kind → Option Shape
@@ -235,6 +238,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
   | .endfilter => if stack = [.i32] then some [] else none
   | .address _ => none
   | .place _ => some [(next, .builder :: stack)]
+  | .tryGet n k => match m.locals[n]?, stack with
+    | some k', v :: .ref :: s => if k = k' ∧ (k = .int32 ∨ k = .int64) ∧ (v = .i32 ∨ v = .i64 ∨ v = .text) then some [(next, .i32 :: s)] else none
+    | _, _ => none
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]
   | .dropTarget => match stack with
@@ -251,6 +257,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some (.opaque params none), s => afterCall fitsOutside shape params (some (.ref none)) next s
       | some (.exception _ params), s => afterCall fitsOutside shape (List.replicate params (.ref none)) (some (.ref none)) next s
       | some (.builder .start), .i32 :: .i32 :: s => if i.text.isSome then some [(next, .built :: s)] else none
+      | some (.big op), s => if op.makes then afterCall fits shape op.params (some .dec) next s else none
       | _, _ => none
   | .call t => match i.method t with
     | some c =>
@@ -273,7 +280,14 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some .joinAll => match i.text with
         | some c => afterCall fits shape [.items false (.ref (some c))] (some (.ref (some c))) next stack
         | none => none
+      | some .decimal => match i.text with
+        | some c => afterCall fits shape [.int32] (some (.ref (some c))) next stack
+        | none => none
       | some (.character _) => afterCall fits shape [.int64] (some (.num .u16)) next stack
+      -- A list of strings is an array of them for the check, and nothing here reads its entries.
+      | some (.ask _) => match stack with
+        | .i64 :: .ref :: s | .i64 :: .texts :: s => some [(next, .i64 :: s)]
+        | _ => none
       | some .iteratorEqual => match stack with
         | .reversed :: .reversed :: s => some [(next, .i32 :: s)]
         | _ => none
@@ -293,7 +307,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | none => match assoc i.externals t with
       | some (.delegateInvoke params returns) => if noText (params ++ returns.toList) then afterCall fits shape (.ref none :: params) returns next stack else none
       | some .listCount => afterCall fitsOutside shape [.ref none] (some .int32) next stack
-      | some (.listItem elem) => afterCall fitsOutside shape [.ref none, .int32] (some elem) next stack
+      | some (.listItem elem _) => afterCall fitsOutside shape [.ref none, .int32] (some elem) next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
 

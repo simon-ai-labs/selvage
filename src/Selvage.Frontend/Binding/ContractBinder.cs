@@ -64,22 +64,8 @@ namespace Selvage.Frontend.Binding
 
             var chains = Chains(compilation, cancellationToken).ToImmutableArray();
 
-            // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
-            var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken, floatingPoint);
-            compilation = lowering.Compilation;
-            rules.AddRange(lowering.Direct);
-            var broken = new HashSet<string?>();
-            if (lowering.Tree != null)
-            {
-                foreach (var error in compilation.GetSemanticModel(lowering.Tree).GetDiagnostics(null, cancellationToken)
-                             .Where(d => d.Severity == DiagnosticSeverity.Error))
-                {
-                    broken.Add(lowering.RuleAt(error.Location));
-                    diagnostics.Add(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, lowering.Map(error.Location),
-                        lowering.Declared.FirstOrDefault(r => r.Id == lowering.RuleAt(error.Location))?.Method.Name ?? "?", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
-                }
-            }
-
+            var marked = AttributeContracts.Read(compilation, diagnostics.Add, cancellationToken, floatingPoint);
+            rules.AddRange(marked.Bound);
             foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -87,17 +73,9 @@ namespace Selvage.Frontend.Binding
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>().Where(MayBeRuleCall))
                 {
                     if (model.GetOperation(node, cancellationToken) is IInvocationOperation invocation && IsRuleCall(invocation)
-                        && !(tree == lowering.Tree && broken.Contains(lowering.RuleAt(node.GetLocation()))))
+                        && BindRule(invocation, diagnostics.Add) is { } bound)
                     {
-                        var bound = BindRule(invocation, d => diagnostics.Add(lowering.Map(d)));
-                        if (bound != null)
-                        {
-                            rules.Add(new BoundRule(bound.Rule, lowering.Map(bound.Location), bound.TargetSymbol));
-                            if (tree == lowering.Tree && lowering.Declared.First(r => r.Id == bound.Rule.Id) is { Workflow: { } workflow } declared)
-                            {
-                                workflow.Check(bound.Rule, declared.Method.Name, diagnostics.Add);
-                            }
-                        }
+                        rules.Add(bound);
                     }
                 }
             }
@@ -112,7 +90,7 @@ namespace Selvage.Frontend.Binding
 
             var unique = rules.GroupBy(r => r.Rule.Id, System.StringComparer.Ordinal).Where(g => g.Count() == 1).Select(g => g.First())
                 .OrderBy(r => r.Rule.Id, System.StringComparer.Ordinal).ToImmutableArray();
-            foreach (var group in lowering.Declared.GroupBy(r => r.Id, System.StringComparer.Ordinal).Where(g => g.Count() > 1))
+            foreach (var group in marked.Declared.GroupBy(r => r.Id, System.StringComparer.Ordinal).Where(g => g.Count() > 1))
             {
                 foreach (var duplicate in group)
                 {
@@ -124,12 +102,12 @@ namespace Selvage.Frontend.Binding
             }
 
             // The required set is made of the marked methods, so next to one a chain would be bound and then dropped without a word.
-            if (lowering.Declared.Length > 0)
+            if (marked.Declared.Length > 0)
             {
                 diagnostics.AddRange(chains);
             }
 
-            return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), lowering.Declared) { Chains = chains };
+            return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), marked.Declared) { Chains = chains };
         }
 
         /// <summary>Every use of <c>Verify.For</c>, called or as a method group, whether a rule follows it or not.</summary>
@@ -276,117 +254,71 @@ namespace Selvage.Frontend.Binding
             return new BoundRule(rule, location, target!);
         }
 
-        /// <summary>
-        /// True if target and clauses of a method with <c>[Verify]</c> lie in the approved language. The
-        /// clauses are the Spec calls as bound in the user's own source; whatever is not allowed is reported there.
-        /// </summary>
-        internal static bool Accepts(IMethodSymbol method, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
-        {
-            if (BindTarget(method, method.Name, location, false, report) is not { } target)
-            {
-                return false;
-            }
-
-            var translator = new ExpressionTranslator(method.Name, target, report);
-            return clauses.Select(c => translator.Accepts(c, method)).ToList().TrueForAll(ok => ok);
-        }
-
         /// <summary>Target of a rule declared via attribute; <c>null</c> if the method lies outside the profile.</summary>
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)), floatingPoint: true);
 
         private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
-            string? problem = null;
-            if (!objects && !method.IsStatic)
-            {
-                problem = "'" + method.Name + "' is not a static method";
-            }
-            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
-            {
-                problem = "generic methods and types are not allowed in the first profile";
-            }
-            else if (!AttributeContracts.CanCarryARule(method))
-            {
-                problem = "'" + method.Name + "' is not an ordinary method";
-            }
-            else if (method.IsExtern || method.IsAsync)
-            {
-                problem = "extern and async are not allowed";
-            }
-            else if (method.Parameters.Any(p => p.RefKind != RefKind.None) || method.ReturnsByRef || method.ReturnsByRefReadonly)
-            {
-                problem = "ref, out and in parameters are not allowed";
-            }
-            else
-            {
-                problem = NoHome(method);
-            }
-
-            var parameters = new List<IrSlot>();
-            foreach (var p in problem is null ? method.Parameters : ImmutableArray<IParameterSymbol>.Empty)
-            {
-                if (floatingPoint && FloatingType(p.Type) is { } parameter)
-                {
-                    parameters.Add(IrSlot.Of(parameter));
-                    continue;
-                }
-
-                problem = objects && (IsComparedArray(p.Type, method) || IsArray(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
-                if (problem != null)
-                {
-                    break;
-                }
-
-                parameters.Add(Slot(p.Type));
-            }
-
-            var result = floatingPoint ? FloatingType(method.ReturnType) : null;
-            problem ??= result != null || objects && (method.ReturnsVoid || IsArray(method.ReturnType, method)) ? null : Outside("return type ", method.ReturnType, method, objects);
-            if (problem != null)
+            if (SignatureProfile.Types(method, objects, floatingPoint) is { } problem)
             {
                 report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, id, problem));
                 return null;
             }
 
-            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, !method.IsStatic, parameters,
-                result is { } scalar ? IrSlot.Of(scalar) : method.ReturnsVoid ? IrSlot.Void : Slot(method.ReturnType));
+            IrSlot Read(ITypeSymbol type) => floatingPoint && FloatingType(type) is { } scalar ? IrSlot.Of(scalar) : Slot(type);
+            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, !method.IsStatic, method.Parameters.Select(p => Read(p.Type)).ToList(),
+                method.ReturnsVoid ? IrSlot.Void : Read(method.ReturnType));
         }
 
         /// <summary>The type of the entries of an array or of a <c>List</c>; null for any other type.</summary>
         internal static ITypeSymbol? EntryType(ITypeSymbol? type)
             => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
 
-        /// <summary>True for the <c>List</c> of .NET. An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
+        /// <summary>True for the <c>List</c> of .NET and the two interfaces that read one (ADR-61). An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
         internal static bool IsList(ITypeSymbol? type)
-            => type is INamedTypeSymbol { MetadataName: "List`1", ContainingType: null, TypeKind: TypeKind.Class } list
+            => type is INamedTypeSymbol { MetadataName: "List`1" or "IReadOnlyList`1" or "IReadOnlyCollection`1", ContainingType: null } list
                 && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
+
+        /// <summary>
+        /// True for the <c>HashSet</c> and the <c>Dictionary</c> of .NET and the two interfaces that read them (ADR-62). A rule can only ask for a key.
+        /// </summary>
+        internal static bool IsKeyed(ITypeSymbol? type)
+            => type is INamedTypeSymbol { MetadataName: "HashSet`1" or "IReadOnlySet`1" or "Dictionary`2" or "IReadOnlyDictionary`2", ContainingType: null } keyed
+                && keyed.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && keyed.DeclaringSyntaxReferences.IsEmpty;
+
+        /// <summary>Whether such a type has keys the model has a number for, and values the signature can name.</summary>
+        internal static bool HasKeys(ITypeSymbol? type, IMethodSymbol method)
+            => IsKeyed(type) && ((INamedTypeSymbol)type!).TypeArguments is var arguments && IsKey(arguments[0], method)
+                && arguments.Skip(1).All(v => MapType(v) is not null ? Outside("", v, method) is null : Outside("", v, method, true) is null && OptionalValue(v) is null);
+
+        internal static bool IsKey(ITypeSymbol type, IMethodSymbol method)
+            => IsText(type) || type.SpecialType == SpecialType.System_Char || (MapType(type) is not null and not IrType.BigInteger && Outside("", type, method) is null);
 
         /// <summary>A string is a value about which a rule can only ask whether it is null or equal to another one (ADR-21).</summary>
         internal static bool IsText(ITypeSymbol? type) => type?.SpecialType == SpecialType.System_String;
 
         private const string OptionalPrefix = "System.Nullable`1<";
 
-        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20), also for one of <c>BigInteger</c>.</summary>
+        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20), also for one of <c>BigInteger</c> or <c>decimal</c>.</summary>
         internal static ITypeSymbol? OptionalValue(ITypeSymbol? type)
-            => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null and not IrType.BigInteger ? optional.TypeArguments[0] : null;
+            => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null and not IrType.BigInteger and not IrType.Decimal ? optional.TypeArguments[0] : null;
 
         /// <summary>The field that holds the value. Its class is named with the integer behind an enum, as the extractor does it.</summary>
         internal static IrField OptionalField(ITypeSymbol value) => new IrField(OptionalPrefix + (MapNumber(value)?.ClrName() ?? IrTarget.ClrName(IrType.Bool)) + ">", "value");
 
         private static IrSlot Slot(ITypeSymbol type)
         {
+            if (IsKeyed(type))
+            {
+                return IrSlot.Class("System.Collections.Generic." + type.MetadataName + "<"
+                    + string.Join(",", ((INamedTypeSymbol)type).TypeArguments.Select(a => a.SpecialType == SpecialType.System_Char ? "System.Char" : Slot(a).Name)) + ">");
+            }
+
             var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
-            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry)) : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
+            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
                 : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
         }
-
-        /// <summary>
-        /// True for a method whose rule can speak about objects: an instance method, or one that takes or returns an
-        /// object, an array or a list or returns nothing, or one with a <c>BigInteger</c>, which only that model has. All others keep the rule on values alone.
-        /// </summary>
-        internal static bool IsAboutObjects(IMethodSymbol method)
-            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsBigInteger(t) || IsObject(t, method.ContainingAssembly));
 
         /// <summary>
         /// Why a method cannot carry a rule in the type it stands in; <c>null</c> if it can. An instance method needs a class: in a struct C# lets
@@ -452,20 +384,26 @@ namespace Selvage.Frontend.Binding
             => EntryType(type) is { } element
                 && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
 
+        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-61). A list has entries of int, long, an enum over them, string or a sealed class of the assembly.</summary>
+        internal static bool HasEntries(ITypeSymbol? type, IMethodSymbol method)
+            => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method)));
+
         /// <summary>
         /// An array whose length and entries a clause can name (ADR-29): of bool, an integer type, an enum over one, string or a sealed class of the assembly. An array of
         /// <c>sbyte</c> or <c>short</c> is not described, because it can be one of <c>byte</c> or <c>ushort</c>.
         /// </summary>
         internal static bool IsArray(ITypeSymbol? type, IMethodSymbol method)
             => type is IArrayTypeSymbol { IsSZArray: true, ElementType: var element }
-                && !IsBigInteger(element) && (IsText(element) || (MapType(element) is not null ? MapNumber(element) is not (IrNumber.SByte or IrNumber.Int16) && Outside("", element, method) is null
+                && !IsBigInteger(element) && !IsDecimal(element) && (IsText(element) || (MapType(element) is not null ? MapNumber(element) is not (IrNumber.SByte or IrNumber.Int16) && Outside("", element, method) is null
                     : element.IsSealed && IsObjectClass(element, method.ContainingAssembly)));
 
         /// <summary>
-        /// Binds a rule about objects. Its clauses are read where they stand in the method, because only there the private fields
-        /// they may name are accessible.
+        /// Binds the rule of a method with <c>[Verify]</c>. Its clauses are read where they stand in the method, because only there the names
+        /// in them mean what the user meant and private fields are accessible.
         /// </summary>
-        internal static BoundRule? BindObjects(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report, bool floatingPoint = false)
+        /// <param name="workflow">For a method with <c>[Transition]</c>; its conditions are filled in.</param>
+        /// <param name="ofClass">What holds for every object of the class.</param>
+        internal static BoundRule? BindMethod(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
         {
             if (BindTarget(method, method.Name, location, true, report, floatingPoint) is not { } target)
             {
@@ -484,7 +422,46 @@ namespace Selvage.Frontend.Binding
             IrExpr? requires = translator.Structs(), ensures = null;
             var postconditions = new List<(IrExpr, Location)>();
             var complete = true;
-            foreach (var clause in clauses)
+            static IrExpr Both(IrExpr? all, IrExpr one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one);
+            var written = clauses.ToList();
+            if (method.MethodKind == MethodKind.Constructor && translator.Untouched() is { } untouched)
+            {
+                requires = requires is null ? untouched : Both(requires, untouched);
+            }
+
+            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            {
+                var condition = translator.TranslateStanding(standing, atEnd: false);
+                complete &= condition != null;
+                requires = condition is null ? requires : Both(requires, condition);
+            }
+
+            if (workflow != null)
+            {
+                // The bounds of the numbers and Spec.State come first, and what Spec.Step says is returned, wherever the two are written.
+                foreach (var clause in written.OfType<IInvocationOperation>().ToList())
+                {
+                    if (clause.TargetMethod.Name is not ("State" or "Step"))
+                    {
+                        continue;
+                    }
+
+                    written.Remove(clause);
+                    var part = translator.TranslateClause(clause);
+                    complete &= part != null;
+                    (workflow.Valid, workflow.Next) = clause.TargetMethod.Name == "State" ? (part, workflow.Next) : (workflow.Valid, part);
+                }
+
+                requires = workflow.Bounds();
+                requires = workflow.Valid is null ? requires : Both(requires, workflow.Valid);
+                if (workflow.Next != null)
+                {
+                    ensures = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), workflow.Next);
+                    postconditions.Add((ensures, workflow.Step));
+                }
+            }
+
+            foreach (var clause in written)
             {
                 if (translator.TranslateClause(clause) is not { } condition)
                 {
@@ -492,7 +469,7 @@ namespace Selvage.Frontend.Binding
                 }
                 else if (((IInvocationOperation)clause!).TargetMethod.Name == "Requires")
                 {
-                    requires = requires is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, requires, condition);
+                    requires = Both(requires, condition);
                 }
                 else if (((IInvocationOperation)clause).TargetMethod is { Name: "Throws" } named)
                 {
@@ -501,8 +478,20 @@ namespace Selvage.Frontend.Binding
                 else
                 {
                     postconditions.Add((condition, ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
-                    ensures = ensures is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, ensures, condition);
+                    ensures = Both(ensures, condition);
                 }
+            }
+
+            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            {
+                if (translator.TranslateStanding(standing, atEnd: true) is not { } condition)
+                {
+                    complete = false;
+                    continue;
+                }
+
+                postconditions.Add((condition, standing.Arguments[0].Syntax.GetLocation()));
+                ensures = Both(ensures, condition);
             }
 
             if (!complete)
@@ -534,7 +523,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
@@ -544,7 +533,7 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>A type whose entries a rule could be meant to compare; for those the message names what is possible.</summary>
         private static bool IsSequence(ITypeSymbol type)
-            => type.SpecialType != SpecialType.System_String && type.AllInterfaces.Add(type as INamedTypeSymbol ?? type.BaseType!).Any(t => t.SpecialType == SpecialType.System_Collections_IEnumerable || t.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+            => type.SpecialType != SpecialType.System_String && type.AllInterfaces.Concat(new[] { type as INamedTypeSymbol ?? type.BaseType }).OfType<INamedTypeSymbol>().Any(t => t.SpecialType == SpecialType.System_Collections_IEnumerable || t.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
 
         /// <summary>True for the assembly that declares <c>object</c> and those signed with the same key: they come with the runtime, not with the DLL.</summary>
         internal static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)
@@ -575,7 +564,10 @@ namespace Selvage.Frontend.Binding
             _ => null,
         };
 
-        internal static IrType? MapType(ITypeSymbol? type) => IsBigInteger(type) ? IrType.BigInteger : BindingDecisions.TypeOf(Underlying(type));
+        internal static IrType? MapType(ITypeSymbol? type) => IsBigInteger(type) ? IrType.BigInteger : IsDecimal(type) ? IrType.Decimal : BindingDecisions.TypeOf(Underlying(type));
+
+        /// <summary>True for <c>decimal</c> (ADR-48).</summary>
+        internal static bool IsDecimal(ITypeSymbol? type) => type?.SpecialType == SpecialType.System_Decimal;
 
         /// <summary>
         /// True for the <c>BigInteger</c> of .NET (ADR-36). An assembly can have a struct of the same name. The extractor never sees a type that only a
@@ -587,7 +579,7 @@ namespace Selvage.Frontend.Binding
                 && number.ContainingAssembly?.Identity is { Name: "System.Runtime.Numerics", Version: { Major: 10 or 11, Minor: 0, Build: 0, Revision: 0 }, CultureName: "", IsRetargetable: false } from
                 && string.Concat(from.PublicKeyToken.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture))) == "b03f5f7f11d50a3a";
 
-        /// <summary>The integer type, for an enum the one behind it; null for any other type, also for <c>BigInteger</c>.</summary>
+        /// <summary>The integer type, for an enum the one behind it; null for any other type, also for <c>BigInteger</c> and <c>decimal</c>.</summary>
         internal static IrNumber? MapNumber(ITypeSymbol? type) => BindingDecisions.NumberOf(Underlying(type));
 
         /// <summary>The names as the assembly has them. The default format writes '@' before a name that is a keyword of C#.</summary>
@@ -723,30 +715,6 @@ namespace Selvage.Frontend.Binding
             return body;
         }
 
-        /// <summary>
-        /// Whether the argument of a Spec call lies in the approved language. A lambda parameter stands for the
-        /// return value in Spec.Ensures and for the state, the first parameter, in Spec.State.
-        /// </summary>
-        public bool Accepts(IOperation? operation, IMethodSymbol method)
-        {
-            if (!(operation is IInvocationOperation clause))
-            {
-                // With a dynamic argument the call itself is bound only at run time.
-                _report(Diagnostic.Create(SelDiagnostics.Dynamic, ((InvocationExpressionSyntax)operation!.Syntax).ArgumentList.Arguments[0].GetLocation(), _rule));
-                return false;
-            }
-
-            Name(method, false);
-            var argument = ContractBinder.Unwrap(clause.Arguments[0].Value);
-            if (argument is IAnonymousFunctionOperation lambda)
-            {
-                _parameters[lambda.Symbol.Parameters[0]] = clause.TargetMethod.Name == "Ensures" ? IrExpr.Result(_target.Returns) : IrExpr.Param(0, _target.Parameters[0]);
-                argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
-            }
-
-            return Translate(argument) != null;
-        }
-
         /// <summary>The parameters a predicate may use: those of the target, and the return value as the last one if there is one.</summary>
         private void Name(IMethodSymbol owner, bool hasResult)
         {
@@ -765,7 +733,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (TryBigInteger(op, out var big))
+            if (TryBigInteger(op, out var big) || TryDecimal(op, out big))
             {
                 return big;
             }
@@ -881,6 +849,46 @@ namespace Selvage.Frontend.Binding
                     var (left, right) = (Translate(binary.LeftOperand), Translate(binary.RightOperand));
                     result = left is null || right is null ? null
                         : IrExpr.Binary(what, BindingDecisions.IsComparison(what) ? IrType.Bool : IrType.BigInteger, false, Exact(left), Exact(right));
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// The operations on <c>decimal</c> a clause can use (ADR-48): constants, the conversion of an int or a long, <c>+</c>, <c>-</c> and the comparisons.
+        /// False for any other operation; the result is null if an operand has been reported.
+        /// </summary>
+        private bool TryDecimal(IOperation op, out IrExpr? result)
+        {
+            result = null;
+            if (op.ConstantValue is { HasValue: true, Value: decimal number })
+            {
+                result = IrExpr.Const(IrType.Decimal, IrDecimal.Units(number).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return true;
+            }
+
+            switch (op)
+            {
+                case IConversionOperation conversion when ContractBinder.IsDecimal(op.Type) && conversion.Operand.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64:
+                    result = Translate(conversion.Operand) is { } whole ? IrExpr.WidenDec(whole) : null;
+                    return true;
+
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus } unary when ContractBinder.IsDecimal(op.Type):
+                    result = Translate(unary.Operand) is { } operand ? IrExpr.Unary(IrOp.Neg, IrType.Decimal, false, operand) : null;
+                    return true;
+
+                case IBinaryOperation { IsLifted: false } binary when ContractBinder.IsDecimal(binary.LeftOperand.Type) && ContractBinder.IsDecimal(binary.RightOperand.Type)
+                    && BindingDecisions.OperatorOf(binary.OperatorKind, false) is { } what:
+                    if (what is IrOp.Mul or IrOp.Div or IrOp.Rem)
+                    {
+                        Unsupported(op.Syntax, "arithmetic on decimal other than + and -");
+                        return true;
+                    }
+
+                    var (left, right) = (Translate(binary.LeftOperand), Translate(binary.RightOperand));
+                    result = left is null || right is null ? null : IrExpr.Binary(what, BindingDecisions.IsComparison(what) ? IrType.Bool : IrType.Decimal, false, left, right);
                     return true;
 
                 default:

@@ -36,7 +36,9 @@ The compiled form is simpler than the C# suggests. Measured on a Release build f
    about a parameter; what is needed is written as `Spec.Requires`.
 4. **Calls are executed, not assumed.** A call runs the body of the called method in the model. Only a
    target that is fixed is followed: static, non-virtual, sealed, or an object created in the
-   same run. Everything else is `SEL1101`.
+   same run. Everything else is `SEL1101`. [ADR-46](ADR-46-call-preconditions.md) adds an entry check
+   for each reached method with a precondition in the same assembly. The obligation starts at a
+   `[Verify]` method. An unmarked caller has no independent proof.
 5. **Lambdas.** `Invoke` is followed only for a delegate created in the same method. A `Func`
    parameter stays outside: nothing is known about it.
 6. **Case splits come from the IL.** The generator follows the branches of the decoded method
@@ -77,9 +79,13 @@ with every method, constructor, override and lambda it can reach in the same ass
   stored (I.12.1). In a contract a `sbyte`, `byte`, `short` or `ushort` is its `int`, as in C#. `/` and `%` are errors for the divisor 0 and for
   the smallest number by -1; the runtime throws in both cases, for `%` too.
 - **Facts beyond linear arithmetic.** `omega` knows no product of two variables. `sel_facts` (`Program/Facts.lean`) adds facts about each such
-  term, each of them a theorem: bounds of a product from the bounds of its factors, two products with a common factor in order,
+  term, each of them a theorem: bounds of a product from the bounds of its factors, `0 <= a * a`, `0 <= a * a - 2 * a * b + b * b` and the same with `+` where all three products occur
+  ([issue 175](https://github.com/simon-ai-labs/selvage/issues/175)), two products with a common factor in order,
   sums as factors, `q * b <= a < q * b + b` for a quotient with `a >= 0` and `b >= 1`, and for `&` that the result does not exceed an operand and
-  that disjoint bits add up. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
+  that disjoint bits add up. Since `1.3.0` also ([issue 427](https://github.com/simon-ai-labs/selvage/issues/427), [issue 428](https://github.com/simon-ai-labs/selvage/issues/428)): two products
+  without a common factor in the order of their factors, a product of two neighbours is not negative, an unknown takes its bounds from what it is compared with; `&`, `|` and `^` stay within
+  the width of their operands whatever the signs, the order of the operands does not matter, equal operands give equal results, and `(a | b) & a` is `a`. Two terms are compared by a truth value
+  and not by a decidable equality, whose proof the kernel evaluated without a limit for `r == (a | 4)`. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
   hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.
   A choice (`known ? price : 7`) inside such a term is hidden from `omega`, so `sel_choices` takes at most four of them apart per path and decides
   each case by itself. A quotient whose divisor becomes a constant only then stays open.
@@ -88,13 +94,18 @@ with every method, constructor, override and lambda it can reach in the same ass
   `sel_linear` (`Program/Bounded.lean`), which is `omega` with a limit of 25000 new constraints per step: a path that needs more is left open, and the
   rule is reported with its clause. The limit counts constraints and not time, so the answer is the same on every machine. It is this high because ordinary
   rules need some thousands: `(a - b) * c + d * d <= 1110000` for bounded numbers is proven with a step of 2006.
+- **Many independent choices** (2026-12-30, issue 362). `omega` splits every `cond ? k : 0` in a sum, so its work doubles with each. From six choices in one goal on, `sel_bounds` (`Program/Facts.lean`) first replaces each choice between
+  constants by an unknown of which only the bounds are known (`choice_bounds`), and asks `omega` then. A condition that several choices ask stays, so that they are answered alike. If the bounds are not enough, the goal
+  goes on as it was. A choice of something that is no constant, such as `a > b ? a : b`, has no bounds here and is left to `omega`.
+- **Impossible paths** (2026-12-30, issue 171). `branch` follows both sides of a condition only if the path does not decide it. `verdict` (`Program/Symbolic.lean`) decides comparisons with a constant from the bounds that the path and the parts
+  of the number give, everything else only if it stands on the path word for word. This is part of the executor, so it is proven (`verdict_sound`, used by `conditions_sound`) and not trusted. The numbers are in [ADR-15](ADR-15-build-time.md).
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without
   access to objects runs the same on every heap. Measured with Lean 4.37.1: 11 ms and 2 MB for a case of 15 instructions, hence
   the limit; where the paths could be followed as well, cases times instructions stay below 16384. Everything else gets the
   strategy `program`, chosen by signature and body. It follows at most 512 paths; since
-  [ADR-38](ADR-38-joined-calls.md) those of a called method that answers yes or no and only reads meet again after the call. The third strategy of ADR-04, `paths`, was
+  [ADR-38](ADR-38-joined-calls.md) those of a called method that answers yes or no and only reads meet again after the call, and since [ADR-59](ADR-59-branches-that-meet.md) a branch whose sides only move and compute numbers counts once. The third strategy of ADR-04, `paths`, was
   removed after 1.0.0: it left rules with negative constants open, reached the limit of Lean depending on the order of
   conditions, and its memory grew with the value of a constant. `program` proves these rules.
 - **Enums of other assemblies.** Added after 1.0.0. The metadata of the verified DLL names such an enum but not its
@@ -210,7 +221,7 @@ reproduced with Selvage.
 - **Changed diagnostics.** A static method that used to be open or outside the model because of a local variable, a call or an
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
-  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)), `BigInteger` ([ADR-36](ADR-36-biginteger-values.md)), the one behind an interpolated string ([ADR-40](ADR-40-built-texts.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
+  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)), `BigInteger` ([ADR-36](ADR-36-biginteger-values.md)), `decimal` ([ADR-48](ADR-48-decimal-values.md)), the one behind an interpolated string ([ADR-40](ADR-40-built-texts.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
   - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-14 and ADR-13 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception filters that use more than the type of the exception and local values ([ADR-37](ADR-37-exception-filters.md)) and `fault` blocks ([ADR-26](ADR-26-protected-regions.md)), exceptions other than the twelve of ADR-12 as a result;
   - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the methods of ADR-14, ADR-13 and ADR-36;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
@@ -220,6 +231,6 @@ reproduced with Selvage.
     `is`, `as`, casts and `using` also with such a class, where a value of a type of a library other than the core library of .NET was put into a place of another type:
     `e is Tick` for a parameter `EventArgs e` that gets the content of a field of type `PropertyChangedEventArgs` ([ADR-14](ADR-14-lists-comparers-any-order.md), decision 8);
   - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
-    dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
+    dividend can be negative or whose divisor can be below 1; floating point, `char`;
   - state: static fields other than those of [ADR-22](ADR-22-constants-in-static-fields.md) and [ADR-30](ADR-30-objects-in-static-fields.md), static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
 - **Overrides.** A rule at a virtual method is about its own body, not about an override in a subclass.

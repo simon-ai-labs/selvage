@@ -132,6 +132,7 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0xFE :: 0x06 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldftn (off + 6) b0 b1 b2 b3 r
   | 0xFE :: 0x11 :: r => some (.endfilter, off + 2, r)
   | 0xFE :: 0x1A :: r => some (.rethrow, off + 2, r)
+  | 0xFE :: 0x16 :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .typed) (off + 6) b0 b1 b2 b3 r
   | 0xFE :: 0x15 :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .init) (off + 6) b0 b1 b2 b3 r
   | bytes => (Cil.decodeOne off bytes).map fun (i, next, rest) => (.core i, next, rest)
 
@@ -224,13 +225,13 @@ def Address.value : Address → Option Instr
   | .arg n => some (.core (.ldarg n))
   | .loc n => some (.ldloc n)
   | .field t => some (.ldfld t)
-  | .init _ => none
+  | .init _ | .typed _ => none
 
 /-- A number for each variable of a method: even for the local ones, odd for the parameters. -/
 def Address.slot : Address → Nat
   | .arg n => 2 * n + 1
   | .loc n => 2 * n
-  | .field _ | .init _ => 0
+  | .field _ | .init _ | .typed _ => 0
 
 /-- The token of the constructor that stands for `initobj`: the same row in a table that metadata does not have. Its body does nothing. -/
 def zeroOf (type : Nat) : Nat := type + 0x78000000
@@ -265,6 +266,15 @@ def readsNext (readers jumped : List Nat) : List (Nat × Instr × Nat) → Bool
     | .call t => readers.contains t
     | .core (.ldcI4 _) | .core (.ldcI8 _) | .core .convI8 => readsNext readers jumped rest
     | _ => false
+
+/-- What `a ?? b` with a variable `b` compiles to: behind the address one load of a variable, and directly behind it the call of a described method that takes one argument
+    (`defaults`). For a method without an argument the loaded value would be its `this`, and the mark for the address would hide that. -/
+def readsLoaded (defaults jumped : List Nat) : List (Nat × Instr × Nat) → Bool
+  | (o, i, _) :: (o', .call t, _) :: _ =>
+    !jumped.contains o && !jumped.contains o' && defaults.contains t && match i with
+      | .core (.ldarg _) | .ldloc _ => true
+      | _ => false
+  | _ => false
 
 /-- `x = null` in place: `initobj` directly behind the address. For a field its object stays on the stack, and the six bytes of `initobj` are two
     instructions then. For a struct it makes a new one with zeros, for a type in `zeros` the member with its token does. -/
@@ -302,18 +312,19 @@ def markThis (i : Image) (m : Method) (readers : List Nat) (next : Bool) : List 
 
 /-- Resolves the addresses whose use directly follows. What is left is no valid code: an address nobody resolves, and a described method
     that is called on anything but an address. -/
-def markReads (readers constructors jumped : List Nat) : Bool → List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+def markReads (readers defaults constructors jumped : List Nat) : Bool → List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | _, [] => []
   | asked, (o, i, next) :: rest =>
     let (i, after) := match i, asked with
       | .address a, _ => match a.value with
-        | some v => if readsNext readers jumped rest then (v, true) else (i, false)
+        | some v => if readsNext readers jumped rest || readsLoaded defaults jumped rest then (v, true) else (i, false)
         | none => (i, false)
       | .call _, true => (i, false)
       | .call t, _ => (if readers.contains t || constructors.contains t then .address (.init 0) else i, false)
-      | .core (.ldcI4 _), true | .core (.ldcI8 _), true | .core .convI8, true => (i, true)
+      | .core (.ldcI4 _), true | .core (.ldcI8 _), true | .core .convI8, true
+      | .core (.ldarg _), true | .ldloc _, true => (i, true)
       | _, _ => (i, false)
-    (o, i, next) :: markReads readers constructors jumped after rest
+    (o, i, next) :: markReads readers defaults constructors jumped after rest
 
 /-- The instance methods of the given types, first the constructors, then the others. -/
 def Image.methodsOf (i : Image) (types : List Nat) : List Nat × List Nat :=
@@ -332,15 +343,45 @@ def markPlaces (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × I
     | (o, .address (.loc n), next) => (o, if m.locals[n]? == some .builder then .place n else .address (.loc n), next)
     | e => e
 
+/-- `TryGetValue` with the address of a local variable directly before it (ADR-62): what is left of the address is no instruction, and the call names the variable. Every other
+    use stays unresolved. -/
+def markTries (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: rest => match assoc i.externals t with
+    | some (.tryGet k) => if jumped.contains o1 then (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: markTries i jumped rest
+      else (o, .core .nop, o') :: (o1, .tryGet n k, next) :: markTries i jumped rest
+    | _ => (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: markTries i jumped rest
+  | e :: rest => e :: markTries i jumped rest
+  | [] => []
+
+/-- The text of an `int` or of an enum (ADR-64), without a jump into it. `n.ToString(CultureInfo.InvariantCulture)`: the address, the culture, the call. An enum: the address, its type, and
+    `Object.ToString`; the method that names the values has the token of the type, which no method of the assembly has. In both the value takes the place of the address. A call the
+    assembly makes in another way is no valid code. -/
+def markNames (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | (o, .address a, o1) :: (o1', .call c, o2) :: (o2', .call t, next) :: rest =>
+    match a.value, decide (assoc i.externals c = some .invariant ∧ assoc i.externals t = some .decimal ∧ !jumped.contains o1' ∧ !jumped.contains o2') with
+    | some v, true => (o, v, o1) :: (o1', .core .nop, o2) :: (o2', .call t, next) :: markNames i jumped rest
+    | _, _ => (o, .address a, o1) :: (o1', alone c, o2) :: (o2', alone t, next) :: markNames i jumped rest
+  | (o, .address a, o1) :: (o1', .address (.typed t), o2) :: (o2', .callvirt c, next) :: rest =>
+    match a.value, decide (assoc i.externals c = some .nameOf ∧ !jumped.contains o1' ∧ !jumped.contains o2') with
+    | some v, true => (o, v, o1) :: (o1', .core .nop, o2) :: (o2', .call t, next) :: markNames i jumped rest
+    | _, _ => (o, .address a, o1) :: (o1', .address (.typed t), o2) :: (o2', .callvirt c, next) :: markNames i jumped rest
+  | (o, .call t, next) :: rest => (o, alone t, next) :: markNames i jumped rest
+  | e :: rest => e :: markNames i jumped rest
+  | [] => []
+where
+  alone (t : Nat) : Instr := if assoc i.externals t = some .decimal ∧ t < 0x70000000 then .address (.typed 0) else .call t
+
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
-  let zeros := i.bigs (· == .const 0)
+  let zeros := i.bigs fun op => op == .const 0 || op == .decConst 0
+  let decimals := i.bigs (·.makes)
   let asked := i.bigs fun op => op matches .is _
-  if i.optionals.isEmpty && i.structs.isEmpty && zeros.isEmpty && asked.isEmpty then code else
+  if i.optionals.isEmpty && i.structs.isEmpty && zeros.isEmpty && asked.isEmpty && decimals.isEmpty then code else
   let (constructors, readers) := i.methodsOf i.optionals
   let (structConstructors, structReaders) := i.methodsOf i.structs
   let jumped := code.flatMap (·.2.1.targets)
-  let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs zeros jumped code))
-  markReads (readers ++ asked) constructors jumped false (markThis i m structReaders false stored)
+  let stored := markNew (constructors ++ structConstructors ++ decimals) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs zeros jumped code))
+  let defaults := readers.filter fun t => i.methods.any fun m => m.token == t && m.params.length == 2
+  markReads (readers ++ asked) defaults (constructors ++ decimals) jumped false (markThis i m structReaders false stored)
 
 /-! ## Strings (ADR-21)
 
@@ -363,10 +404,10 @@ where
     | e :: rest => e :: go rest
 
 /-- A `static readonly` field with a constant (ADR-22): the image has a method with the token of the field that returns what the initializer stores, and a load
-is the call of that method. No method of the assembly has the token of a field. -/
+is the call of that method. No method of the assembly has the token of a field. `decimal.Zero`, `One` and `MinusOne` are members of the table (ADR-48). -/
 def markConstants (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
   code.map fun
-    | (o, .ldsfld t, n) => (o, if (i.method t).isSome then .call t else .ldsfld t, n)
+    | (o, .ldsfld t, n) => (o, if (i.method t).isSome || (i.bigs (· matches .decConst _)).contains t then .call t else .ldsfld t, n)
     | e => e
 
 /-- A call that returns the same object every time (ADR-29): the image has a static with its token, and the call is the load of it. No static field has the
@@ -575,7 +616,7 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
     if tidy c.instrs c.regions && placed c.instrs c.regions then
       let c := { c with instrs := ← markFilters c.instrs c.regions }
       let cs ← loadAll i rest
-      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markPlaces m (markStatics i (markLocks i c))))) }) :: cs)
+      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markPlaces m (markNames i (c.instrs.flatMap (·.2.1.targets)) (markTries i (c.instrs.flatMap (·.2.1.targets)) (markStatics i (markLocks i c))))))) }) :: cs)
     else none
 
 /-- The exception of `throw new E(…)` if the code starts with it or with the last of its arguments: `n` literals have been pushed. The arguments before
@@ -609,9 +650,20 @@ def ordered : List (Nat × List Nat) → Bool
   | (n, units) :: rest => decide (n < 2 ^ 64) && n / 2 ^ 48 == units.headD 0 && decide (units.length < 2 ^ 31) && units.all (· < 65536) &&
       (match rest with | [] => true | (m, _) :: _ => decide (n < m)) && ordered rest
 
+/-- The number that these code units say in decimal. -/
+def saidBy (units : List Nat) : Int :=
+  let value (digits : List Nat) : Nat := digits.foldl (fun n d => 10 * n + (d - 48)) 0
+  if units.headD 0 = 45 then -(value units.tail : Int) else value units
+
+/-- A text that is the decimal one of an `int` has the number `decimal` gives it, and no other text has a number of this form (ADR-64). -/
+def marksDecimal (text : Nat × List Nat) : Bool :=
+  let n := saidBy text.2
+  if text.2.length ≤ 11 ∧ -2147483648 ≤ n ∧ n ≤ 2147483647 ∧ text.2 = decimalUnits n then text.1 == (decimal (.ofInt 32 n)).1.toNat
+  else text.1 / 2 ^ 32 % 2 ^ 16 != decimalMark.toNat
+
 /-- The method that stands for a literal begins with the number and the length of a text of the table: `ldc.i8` and `ldc.i4` behind a header of one byte. -/
 def namesTexts (i : Image) : Bool :=
-  ordered i.literals && i.methods.all fun m => !isText m.token || i.literals.any fun (n, units) =>
+  ordered i.literals && i.literals.all marksDecimal && i.methods.all fun m => !isText m.token || i.literals.any fun (n, units) =>
     m.body.tail.take 14 == 0x21 :: bytesOf 8 n ++ 0x20 :: bytesOf 4 units.length
 
 /-- The program of an image, if every body lies within the profile. -/

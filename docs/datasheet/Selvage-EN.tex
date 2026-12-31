@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{30\,Dec\,2026, revision 63}
+\docdate{31\,Dec\,2026, revision 76}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{29 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.3.0-dev}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the published version \code{1.1.1}. Changes since \code{1.1.0} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
+This document describes the development of \code{1.3.0}, ahead of the published version \code{1.1.2} and of \code{1.1.3} and \code{1.2.0}, which are not published. What \code{1.2.0} and \code{1.3.0} change is listed in the change log. New in \code{1.1.3} are the verification of edits in VS Code, Visual Studio and Rider (\repodoc{adr/ADR-49-verification-of-edits.md}), a store of proofs on the machine for Debug builds (\repodoc{adr/ADR-50-local-proof-store.md}) and the guided setup. New in \code{1.1.2} are the check of the precondition of a called method at the call (\repodoc{adr/ADR-46-call-preconditions.md}), which can turn a green build red without a change to the code, calls of \code{Math.Min}, \code{Math.Max}, \code{Math.Clamp} and \code{ArgumentNullException.ThrowIfNull}, comparisons of \code{float} and \code{double}, \code{decimal} with \code{+} and \code{-}, and for each proven rule whether it needs that no other thread writes (\repodoc{adr/ADR-47-other-threads.md}). Changes from \code{1.1.0} to \code{1.1.1} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -178,9 +178,9 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 
 \begin{labstable}{P{38mm}P{48mm}L}
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
-  Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched by the first build and compared with the pinned SHA-256.\\
+  Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched when the first rule is proven and compared with the pinned SHA-256.\\
   .NET SDK      & 11.0.1xx, from 11.0.100 on & Precondition, installed by the user. Another feature band is refused before Lean is fetched (\code{SEL4009}). Only \code{net11.0} is verified.\\
-  Platform      & Windows or Linux on x64; Linux also in a container & See the setups below.\\
+  Platform      & Windows or Linux on x64, Linux also in a container; after \code{1.1.1} a Mac with an Apple processor & See the setups below. Elsewhere Lean has to be installed with elan.\\
 \end{labstable}
 
 \subsection{Package}
@@ -190,9 +190,9 @@ dotnet add package Selvage.Build
 \end{codeblockt}
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the
-Lean library. It has about 29 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first build on a machine
-downloads the pinned archive (about 1\,GB: Windows 992 MB, Linux 1,018 MB), compares its SHA-256 with the toolchain lock and
-unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.8 GB on Windows, 3.7 GB on Linux). Another file than
+Lean library. It has about 30 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first build on a machine that proves a rule
+downloads the pinned archive (about 1\,GB: Windows 992 MB, Linux 1,018 MB, Mac 973 MB), compares its SHA-256 with the toolchain lock and
+unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.8 GB on Windows, 3.7 GB on Linux, 3.5 GB on a Mac). Another file than
 the pinned one is rejected (\code{SEL4009}). Without network access,
 \code{-p:SelvageLeanArchive=<file>} names an archive fetched elsewhere; the same digest is required.
 
@@ -224,6 +224,7 @@ dotnet tool install selvage
 dotnet selvage doctor
 \end{codeblockt}
 
+From \code{1.1.3} on, \code{dotnet tool exec selvage start} does the whole setup with questions: package, tool, Lean, the extension of the editor and one build if there is a rule.
 \code{selvage doctor} checks that SDK and Lean match the pinned state. The build does not need the
 tool. It must have the version of \code{Selvage.Build}: \code{verify}, \code{accept}, \code{check}
 and \code{approve} refuse a proof library that is not the one of the tool (\code{SEL4029}). Without \code{--lock} the toolchain lock that
@@ -232,8 +233,8 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 \code{SEL4001}.
 
 \begin{labsnote}[First run]
-The first build on a machine also fetches Lean; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first build compiles the Lean library as well; measured on
-4 cores with Lean 4.37.1, this took 1 minute 42 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
+The first build that has to prove a rule also fetches Lean, and one that keeps every proof needs none; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first build compiles the Lean library as well; measured on
+4 cores with Lean 4.37.1, this took 1 minute 35 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and all projects check their proofs against it there. Before each run that proves a rule its files are compared with the list in the package; a difference that a new compilation does not remove is \code{SEL4010}.
 \end{labsnote}
 
 % =============================================================================
@@ -264,19 +265,54 @@ dotnet build
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
 \code{obj/selvage/net11-release/} for Release and \code{obj/selvage-Debug/net11-release/} for Debug, with a runtime identifier or a platform one directory deeper for each
-(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in format \code{selvage.result/7}, \code{report.md} and the
-evidence per rule. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, such as Debug, is verified in its \term{optimised form}: the compiler compiles the same sources once more with the command line of the build, but with optimisation, without the symbol \code{DEBUG} and with \code{RELEASE} in its place, and the rules are proven for this second DLL. The DLL in the output directory stays, byte for byte, the one of the compiler. Code that does not compile without \code{DEBUG} stops the build (\code{SEL4030}). A source generator that fails stops every build, because the rules in its files would be missing. If nothing changed, neither compiler runs (\repodoc{adr/ADR-41-every-build.md}). As long as no required rules are recorded with
+(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in format \code{selvage.result/7}, \code{report.md}, \code{timings.json} with the time of every step and the
+evidence per rule. \code{-p:SelvageTimings=true} or \code{verify --timings} prints a summary with the slowest rules. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, such as Debug, is verified in its \term{optimised form}: the compiler compiles the same sources once more with the command line of the build, but with optimisation, without the symbol \code{DEBUG} and with \code{RELEASE} in its place, and the rules are proven for this second DLL. The DLL in the output directory stays, byte for byte, the one of the compiler. Code that does not compile without \code{DEBUG} stops the build (\code{SEL4030}). A source generator that fails stops every build, because the rules in its files would be missing. If nothing changed, neither compiler runs (\repodoc{adr/ADR-41-every-build.md}). As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or, optimised, writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default. An optimised build whose DLL a tool such as Fody rewrites after the compiler is refused in the same way; the optimised form of another build does not contain what such a tool adds.
 By default, \code{dotnet publish} and \code{dotnet pack} deliver only a DLL that the last verification
 proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} is therefore refused, also when the published project only references the one with the rules. The same holds for the DLLs of the projects in \code{SelvageProject}. A package that another project makes and puts the DLL into is not checked.
 
 Debug and Release compare each regenerated proof with \code{selvage.proofs.json} beside the project.
-A matching digest saves the call to Lean. Commit this file and never edit it. Anyone who can write it can
-invent a digest. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
+A matching digest saves the call to Lean. If a new member only moved the numbers by which the IL names others, the proof is kept too, and Lean checks that it holds for the bytes of the current DLL (\repodoc{adr/ADR-68-programs-without-tokens.md}). Commit this file and never edit it. Anyone who can write it can
+invent a digest. If no input changed since a run that proved every rule, compared by digest, the build does not start the verifier. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
 refresh the file. A second kernel requires fresh proofs. \code{selvage accept} neither reads nor writes the file.
 The search runs again after a checkout. A change of platform can change the digest of the base library and
 therefore the lines of rules that name it.
+
+\subsection{While typing (from 1.1.3)}
+
+A client for VS Code, Rider or Visual Studio, a file of each release on GitHub and not published in a marketplace, starts
+\code{selvage lsp}. A local service of the user then verifies the unsaved text with the rules and the
+decision of a build and marks a refuted rule with its input. The verdict holds for this text only. It writes no
+evidence, does not compare the approved rules, and only a build confirms it. It needs one build of the project
+and a trusted workspace; after a change that only MSBuild can evaluate it says \term{incomplete}.
+\code{selvage.config} with \code{"liveVerification":false} switches it off.
+
+A build without \code{Optimize}, such as Debug, takes the proofs that Lean accepted for this user before
+from the local proof store, after comparing them with the proof files it has generated itself. An optimised
+build, delivery, \code{accept}, \code{check}, a second kernel and \code{-p:SelvageReuseProofs=false} never use
+the store (\repodoc{adr/ADR-50-local-proof-store.md}). Measured times are in \repodoc{live-performance.md}.
+\subsection{Questions about a project}\label{sec:questions}
+
+The tool answers questions without proving anything. Each command takes \code{--format json}; the answer
+(\code{selvage.answer/1}) is described in \repodoc{answers.md}.
+
+\begin{labstable}{P{40mm}L}
+  \labsheadrow\thc{Command} & \thc{Answer}\\
+  \code{selvage status}     & Whether the project can use Selvage, what is set up, and one next step. Builds nothing.\\
+  \code{selvage candidates} & Which methods Selvage can read, and what prevents it for the others. That a rule can be shown to hold is not said.\\
+  \code{selvage method}     & What a rule at one method may name, a frame with holes, and questions for the requirement.\\
+  \code{selvage bind}       & Whether the rules are written correctly.\\
+  \code{selvage result}     & The last result, and whether it is still about the current files. If that is not certain, there is no status.\\
+  \code{selvage explain}    & What a diagnostic means in general, and what to do where the instructions say it.\\
+  \code{selvage guide}      & One topic of the instructions.\\
+\end{labstable}
+
+\code{selvage mcp} offers these seven to an AI assistant as tools of a local server (Model Context Protocol
+over standard input and output), and \code{selvage mcp --configure} enters it in \code{.mcp.json}. A build never writes
+that file. The server takes projects below its root, starts one process for each call, and cannot approve
+rules or release anything. A call that builds runs the MSBuild code of the project. In a trial of 18 runs an
+assistant did not do better with it than with the skill alone (\repodoc{research/assistant-server-trial.md}).
 
 % =============================================================================
 \section{Contract language}\label{sec:language}
@@ -317,6 +353,16 @@ public bool TryWithdraw(long amount)
 The proof covers every value of the fields, also those a constructor would refuse, \code{null} for
 every parameter, and two parameters that are the same object. A field that no clause mentions may
 change; \code{_count == Spec.Old(_count)} says that it does not.
+
+What holds for every object of a sealed class is said once:
+
+\begin{codeblockt}{csharp}{The rule of a class}
+private void Holds() => Spec.Always(_balance >= 0L);
+\end{codeblockt}
+
+Every constructor and every method that writes one of the named private fields is then proven to keep it, with or without \code{[Verify]},
+and the other methods with \code{[Verify]} that can be called from outside start from it. If one of them is not proven to keep it, all rules that start from it are open (\code{SEL3004}).
+Limits are in \repodoc{adr/ADR-66-rules-of-a-class.md}.
 
 \subsection{Exceptions and loops}
 
@@ -364,10 +410,10 @@ operators, comparisons, logical and, or and not, the conditional operator, liter
 that can change the number are not allowed; a clause that throws in C\#, for example by dividing by zero or reading a field of null, counts as violated. A limit that comes from the business belongs into the clause as a literal: a
 constant that rule and code share changes in both at once.
 
-A method has at most five parameters. A static method on values has at least one and is at least
-\code{internal}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
+A method has at most five parameters. A static method on values has at least one and
+can be \code{private}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
 \code{ref struct} cannot (\code{SEL1009}). Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
-another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, measured and joined, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.
+another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, measured and joined, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), \code{decimal} with constants, comparisons, \code{+}, \code{-} and conversions from \code{int} and \code{long} (\repodoc{adr/ADR-48-decimal-values.md}; added since \code{1.1.1}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.
 
 The analyzer reports what it cannot bind, at the position in the expression:
 
@@ -379,7 +425,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
   \code{SEL1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures} and \code{Spec.Throws}.\\
   \code{SEL1006} & Unsupported conversion in the contract.\\
   \code{SEL1009} & Target method outside the profile, with the reason.\\
-  \code{SEL1010} & Overloaded operator in the contract, except those of \code{BigInteger}.\\
+  \code{SEL1010} & Overloaded operator in the contract, except those of \code{BigInteger} and \code{decimal}.\\
   \code{SEL1011} & \code{dynamic} in the contract.\\
   \code{SEL1012} & A \code{Spec} call that is not a statement of its own at the start of the body.\\
   \code{SEL1013} & A \code{Spec} call in a member without \code{[Verify]}.\\
@@ -387,6 +433,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
   \code{SEL1015} & \code{Spec.Step} leads into a state that \code{Spec.State} excludes.\\
   \code{SEL1016} & \code{Spec.Throws} names an exception that the model does not tell apart.\\
   \code{SEL1017} & A rule written as \code{Verify.For} instead of in the method; it would not be checked.\\
+  \code{SEL1018} & \code{Spec.Always} at a wrong place, in a class that cannot have it, or about a field that is written where no rule can be proven.\\
 \end{labstable}
 
 % =============================================================================
@@ -394,14 +441,14 @@ The analyzer reports what it cannot bind, at the position in the expression:
 
 Selvage chooses a strategy by signature and body. The names are the identifiers that appear in
 \code{result.json}. For a method proven with one of the last two, information follows about branches no admitted input takes
-(\code{SEL5001}) and checked arithmetic that never overflows (\code{SEL5002}); \code{--no-hints} switches it off, and no result depends on it.
+(\code{SEL5001}), checked arithmetic that never overflows (\code{SEL5002}) and a field that is read twice (\code{SEL5003}); \code{--no-hints} switches it off, and no result depends on it. The search for branches follows the proofs if all rules are proven, and takes at most 20 seconds (\code{--hint-seconds}, \code{SelvageHintSeconds}).
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
   \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -412,17 +459,17 @@ shown, or \code{SEL1101} if the method is outside the model:
 
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
-        and a few further proven facts, or needs more than 25000 new linear constraints in one step;
-  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
-  \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
+        and a few further proven facts (such as \code{(a \& b) \& c} against \code{a \& (b \& c)}, or a sum of squares in a loop), or needs more than 25000 new linear constraints in one step;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, the constructors of \code{Exception} and of the twelve exceptions that \code{Spec.Throws} can name, also as the base of an exception class of the project, \code{Count} and the indexer of \code{List<T>}, \code{IReadOnlyList<T>} and \code{IReadOnlyCollection<T>} (\repodoc{adr/ADR-61-lists-in-fields-and-interfaces.md}), \code{Contains}, \code{ContainsKey}, \code{TryGetValue} and the indexer of sets, lists and dictionaries (\repodoc{adr/ADR-62-questions-for-a-key.md}), \code{Any} and \code{All} with a condition (\repodoc{adr/ADR-63-any-and-all.md}), \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 and of \code{decimal} that ADR-48 names) and into other assemblies;
+  \item structs other than \code{BigInteger}, \code{decimal}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
   \item for static methods on \code{float} and \code{double}, operations beyond constants, loads, stores, same-width comparisons, branches, unary minus and \code{IsNaN}. A clamp that passes NaN through violates the bounds unless its contract excludes NaN (\repodoc{adr/ADR-45-floating-comparisons.md});
-  \item an exception that an array instruction raises, for example one for an index behind the end, a store into an array of the caller, and \code{SequenceEqual} on a new array;
+  \item an exception that a store into an array raises or an index outside an \code{IReadOnlyList<T>}, a store into an array of the caller, and \code{SequenceEqual} on a new array;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
 
-Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>} and \code{BigInteger}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
-work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
+Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>}, \code{BigInteger} and \code{decimal}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
+work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
 anything but a class of the assembly, these and \code{using} also with such a class where a value of a library type outside the core library of .NET was put into a place of another type (\repodoc{adr/ADR-14-lists-comparers-any-order.md}), equality of two records,
 static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), calls of native methods (\code{DllImport}) of a library and into a library that has one with \code{SuppressGCTransition}, and results that are exceptions other than twelve of the namespace \code{System}. A library whose types or methods a method names has to lie next to the verified DLL and has to have them, and the types of the assembly have to load with it; for the packages of a class library \code{CopyLocalLockFileAssemblies} puts them there (\repodoc{adr/ADR-14-lists-comparers-any-order.md}). A rule about a method with \code{lock} says nothing about other threads. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
@@ -442,24 +489,24 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 \subsection{Samples}
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
-in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (57), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
+(six), \code{samples/Programs} (83), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
 \section{Results and diagnostics}\label{sec:diagnostics}
 
 The boundary for every failure is the \term{diagnostic}: a stable code, a status and the
-matching exit code. By default every diagnostic blocks the build, except the warnings \code{SEL1102} to \code{SEL1104} and the information
-\code{SEL5001} and \code{SEL5002}.
+matching exit code. By default every diagnostic blocks the build, except the warnings \code{SEL1102} to \code{SEL1105} and the information
+\code{SEL5001}, \code{SEL5002} and \code{SEL5003}.
 
 \subsection{Status and exit codes}
 
 \begin{labstable}{P{26mm}LP{18mm}}
   \labsheadrow\thc{Status} & \thc{Meaning} & \thc{Exit code}\\
   \code{Proven}      & Theorem checked, all bindings match. & 0\\
-  \code{Refuted}     & A concrete counterexample on the DLL exists (\code{SEL2001}, \code{SEL2002}). & 2\\
-  \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SEL3001}, \code{SEL3002}). & 3\\
+  \code{Refuted}     & A concrete counterexample on the DLL exists (\code{SEL2001}, \code{SEL2002}, \code{SEL2003}). & 2\\
+  \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SEL3001}, \code{SEL3002}, \code{SEL3003}), or \code{Spec.Always} is not kept everywhere (\code{SEL3004}). & 3\\
   \code{Unsupported} & The method, or one it calls, is outside the CIL model or has an invalid path (\code{SEL1101}). & 3\\
   \code{Error}       & Evidence is missing, does not match or was altered (\code{SEL40xx}). & 4\\
 \end{labstable}
@@ -478,6 +525,7 @@ The exit code of each run is in \code{acceptance.json}.
   Not proven that any input satisfies the precondition & \code{SEL1003}.\\
   Unverified target framework & \code{SEL1102} names each target other than \code{net11.0} in a multi-target build. Pack and publish also warn for unverified targets with \code{--no-build}.\\
   Method outside the automation & \code{SEL3001} with the clauses that could not be shown and, where the method branches, a path on which each is open. No counterexample is invented.\\
+  Precondition at a call & \code{SEL2003} for a confirmed violation, \code{SEL3003} for an open proof. Check the arguments and fields at entry. In a method with a loop such a call stays open unless all admitted inputs can be run one by one.\\
   Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
 \end{labstable}
@@ -500,20 +548,23 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
   \code{SEL4012} & A different theorem was checked than the one required.\\
   \code{SEL4017} & The evidence was altered.\\
-  \code{SEL4018} & The result for a required rule is missing.\\
+  \code{SEL4018} & The result for a required rule is missing, or \code{selvage result} finds no result yet.\\
   \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable. Or the build is an app of a single file (\code{dotnet run app.cs}), which has no project to verify.\\
   \code{SEL4020} & The verification of a build was switched off by a property, in whichever configuration.\\
   \code{SEL4021} & The build makes no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build, or that it compared the approved rules.\\
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
+  \code{SEL4032} & No verdict about unsaved text; only from \code{selvage live} or an editor, never from a build.\\
+  \code{SEL4034} & A proven rule is not approved, and \code{SelvageRequireApproval=true} or \code{--require-approval} demands that.\\
+  \code{SEL4033} & In a run with the second kernel: the definitions behind the proven statement are not those of this version of Selvage, or could not be compared.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
-  \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Move custom lakefiles aside and run \code{selvage init}.\\
+  \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Only a Lean package named with \code{--proofs} or \code{SelvageProofs} can cause it. Move custom lakefiles aside and run \code{selvage init --proofs}.\\
   \code{SEL4030} & A build without \code{Optimize}: its optimised form does not compile, usually because the code needs the symbol \code{DEBUG}.\\
 \end{labstable}
 
-The complete list of codes is in \repodoc{diagnostics.md}. A code is never reused for a
+The complete list of codes is in \repodoc{diagnostics.md}, with what each means and what to do. \code{selvage explain SEL3001} prints the section of a code without a network. A code is never reused for a
 different meaning.
 
 % =============================================================================
@@ -521,14 +572,15 @@ different meaning.
 
 \begin{labstable}{P{24mm}L}
   \labsheadrow\thc{Command} & \thc{Effect}\\
+  \code{selvage prove}   & Proves the one method it is given, by name, signature or rule ID, for whoever writes its contract. The exit code is about this method. It is no release: it writes no result and no receipt.\\
   \code{selvage approve} & Records the required rules and their contracts in \code{selvage.required.json}. With the file in the project, every build reports \code{SEL4003} as soon as one of these rules disappears and \code{SEL4004} as soon as its contract changes. \code{verify}, \code{accept} and \code{check} find the file next to the project as well.\\
-  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
+  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, has \code{con-leche} compare the definitions behind the statement with those of this version (\code{SEL4033}), and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
   \code{selvage check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SEL4002}). Evidence from an SDK the lock does not admit is rejected (\code{SEL4009}). Nothing is verified again.\\
 \end{labstable}
 
 \begin{codeblockt}{shell}{Commands}
-selvage approve --project <Project.csproj> --proofs proofs --out obj/selvage --required selvage.required.json
-selvage accept  --project <Project.csproj> --proofs proofs --out obj/selvage-accept --required selvage.required.json
+selvage approve --project <Project.csproj> --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --out obj/selvage-accept --required selvage.required.json
 selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 \end{codeblockt}
 
@@ -546,14 +598,15 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{goalMatched}           & Whether the checked statement is the required one.\\
   \code{freshProof}            & Whether the proof was produced in this run.\\
   \code{run}                   & The run that produced this rule's evidence.\\
-  \code{provenIn}              & For a kept proof, \code{selvage.proofs.json}.\\
-  \code{provenFor}             & Legacy digest of an earlier DLL. A portable proof omits it.\\
+  \code{provenIn}              & For a kept proof, \code{selvage.proofs.json} or \code{local proof store}.\\
+  \code{provenFor}             & Digest of the DLL that a proof of the local store was made for. A portable proof omits it.\\
   \code{secondKernel}          & Name and version of the independent kernel, if used.\\
+  \code{needsA14}              & For a proven rule whether it assumes that no other thread writes during the call.\\
   \code{hints}                 & Optional observations that do not affect the decision.\\
 \end{labstable}
 
-Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{bind}, \code{emit-lean},
-\code{doctor}, \code{inspect}.
+Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{emit-lean},
+\code{doctor}, \code{inspect}, \code{live}, \code{lsp}, and those of section~\ref{sec:questions}.
 
 % =============================================================================
 \section{What a proof claims}\label{sec:claims}
@@ -568,6 +621,7 @@ When a rule is reported as \code{Proven}, Lean has accepted a theorem that
         the evidence,
   \item has as its statement exactly the type generated from the \code{Spec.Requires},
         \code{Spec.Ensures} and \code{Spec.Throws} of the method,
+  \item checks preconditions of reached methods in the same assembly using the arguments and heap at each call,
   \item uses only the axioms \code{propext}, \code{Quot.sound} and \code{Classical.choice},
   \item was generated by Selvage itself.
 \end{steps}
@@ -610,12 +664,14 @@ input per rule confirmed on the DLL.
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
   The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
   The process runs with the .NET and the libraries whose files were looked at, their types load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & A type or member that is not there, a type of a library that no longer fits the assembly, and the known causes are refused with \code{SEL1101}; the rest is not proven.\\
-  Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
+  Nothing else changes the objects during the call: no other thread, no reflection. & Not checked. For each proven rule \code{needsA14} says whether it needs that no other thread writes; \code{false} is proven by Lean (\repodoc{adr/ADR-47-other-threads.md}).\\
+  The process is a 64-bit one, a number or a reference in a field is read in one step, and the runtime adds no reads (only for \code{needsA14: false}). & The memory model of .NET says so; not proven.\\
   The integer Math calls (also in clauses) and the null guard behave as in .NET 11.0.0. & Runtime comparisons for each overload (ADR-44).\\
+  The members of \code{decimal} compute, round and overflow as the source of .NET 11.0.0 says. & Runtime comparisons for each member, also at halves and limits (ADR-48).\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\
   Nobody replaces method bodies in the running process: no startup hook, no profiler, no Hot Reload. & Not checked.\\
-  Callers fulfil the preconditions. & Not checked; this is the caller's task.\\
+  Callers fulfil the preconditions. & Checked on paths from \code{[Verify]} in the same assembly. Other callers must ensure them independently.\\
   The rules at the methods say what the business means. & Approval by a person; open.\\
   Nobody weakens code and rule together. & Review of every change to a \code{Spec} call.\\
 \end{labstable}
@@ -646,7 +702,7 @@ The full list with its consequences is in \repodoc{assumptions.md}.
 The rule is read from the source text and bound to a contract representation (IR v1). From it
 Selvage generates the statement the proof must have, and the proof. It reads the bytes of the
 method from the built DLL, Lean checks the proof, and the comparison of required and actual decides
-the status. Examples and the counterexample search run the DLL in a separate child process.
+the status. Examples and the counterexample search run the DLL in a separate child process. Several rules share one; a finding counts only if a process of its own confirms it, and \code{accept} shares none.
 Its managed heap limit is 256 MiB. This limit excludes native memory. A call that throws
 \code{OutOfMemoryException}, even explicitly, is inconclusive. The search continues with the next input.
 A DLL built for arm64 is searched on x64 with its own architecture in the header, in memory only, and
@@ -661,13 +717,15 @@ Each project has exactly one job. The command-line tool is the only composition 
   \code{src/Selvage.Contracts}      & \code{[Verify]}, \code{[Transition]} and the \code{Spec} calls.\\
   \code{src/Selvage.Frontend}       & Binds contracts, generates the Lean statement types and the proofs.\\
   \code{src/Selvage.Analyzers}      & Reports invalid contracts while typing.\\
+  \code{src/Selvage.CodeFixes}      & Offers the correction in the editor where there is only one.\\
   \code{src/Selvage.Backend.Lean}   & Extracts the method body, runs Lean and decodes its output.\\
   \code{src/Selvage.Evidence}       & Evidence format, comparison of required and actual, release decision.\\
   \code{src/Selvage.Reporting}      & Reports from the results.\\
-  \code{src/Selvage.Cli}            & The command-line tool \code{selvage}; packed as \code{Selvage}, the .NET tool and project template.\\
+  \code{src/Selvage.Cli}            & The command-line tool \code{selvage}; packed as \code{Selvage}, the .NET tool, project template and local MCP server.\\
   \code{pack/Selvage.Build}         & The package: attributes, analyzer, CLI, build targets and Lean library.\\
   \code{pack/Selvage.Sdk}           & The same content as an MSBuild project SDK.\\
   \code{pack/Selvage.Templates}     & Project template for \code{dotnet new selvage}.\\
+  \code{editors/}                   & Clients of \code{selvage lsp} for VS Code, Rider and Visual Studio.\\
   \code{proofs/}                   & Lean library \code{Selvage} with contract semantics, CIL model and tactics; no proofs of individual methods.\\
   \code{samples/}, \code{tests/}   & Sample projects, unit and end-to-end tests; acceptance scripts are under \code{samples/*/Acceptance}.\\
 \end{labstable}
@@ -762,6 +820,7 @@ after unsigned numbers, exceptions as a result and loops with an invariant were 
 
 \begin{itemize}
   \item \code{Selvage.Sdk} and \code{Selvage.Templates} of \code{1.0.0} from nuget.org; before the publication they were used from the release files.
+  \item The plugin for Rider was run in the test framework of Rider 2026.3 on Linux only, not by hand in its window. The client for Visual Studio was run in Visual Studio 2026 only. The times were measured on Linux only.
   \item The time limit (\code{SEL3001}) is implemented but not covered by a test.
   \item A contract with a wrong type and the offline build are not checked.
   \item \code{selvage accept} was not run for the ten rules of Invoice and Filing as a pair.
@@ -804,8 +863,8 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or lists, or the precondition leaves only a small range. Every branch multiplies the paths of the proof, also in a called
-        method, unless that method returns \code{bool} and only reads: the paths of such a question meet again after the call (versions after 1.1.0).
+  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or lists, or the precondition leaves only a small range. A branch multiplies the paths of the proof, also in a called
+        method. Two kinds do not: those in a method that returns \code{bool} and only reads (versions after 1.1.0), and those whose two sides only move, add, subtract or multiply numbers without a check (versions after 1.1.1).
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
         then a case the proof has to exclude instead of a silent wrap-around.
@@ -824,7 +883,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} is verified, and only optimised code. The proof of a Debug build is about its optimised form and not about the DLL in \code{bin/Debug}; code below \code{\#if DEBUG} is not part of it.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
-  \item Loops over more than a small range, other than the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating-point operations beyond ADR-45 are not covered.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating-point operations beyond ADR-45 are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority
@@ -853,6 +912,9 @@ software is provided as it is, without warranty of any kind, as the licence stat
 
 Lean is a separate project under its own licence. It is not part of Selvage and is fetched at
 the pinned version by the build.
+
+The packages contain the C\# compiler Roslyn (MIT), the C\# SDK of the Model Context Protocol (Apache-2.0) and
+\code{Microsoft.Extensions.AI.Abstractions} (MIT); the licence texts are in \code{THIRD-PARTY-NOTICES.txt} in each of them.
 
 \subsection{Technical tool, no assurance of fitness}
 

@@ -18,7 +18,9 @@ addresses, so every method with an `int?` was `SEL1009` or `SEL1101` ([issue 78]
    `InvalidOperationException`, which `Spec.Throws` can name. Nothing else in the proof library had to learn what a `Nullable` is. The extractor accepts them only from the
    assembly of .NET that declares them.
 3. **An address counts only where its use follows at once.** `ldarga`, `ldloca` and `ldflda` directly before the call of a described method
-   that reads are the value itself, also with a constant argument between. `ldloca n; ...; call .ctor` and `address; initobj` store a new value. Lean
+   that reads are the value itself, also with a constant argument between, or with one load of a parameter or a local variable if the method takes one argument. C# writes the last form for
+   `a ?? b` with a variable `b` ([issue 233](https://github.com/simon-ai-labs/selvage/issues/233)); the value is then read one instruction earlier than .NET reads it, and the load between changes nothing and
+   cannot throw. The number of arguments matters: behind `ldarga a; ldarg b` a call of `HasValue` would be made on the value of `b`, which is no valid code, and the mark for the address of `a` would hide it. `ldloca n; ...; call .ctor` and `address; initobj` store a new value. Lean
    does this itself when it decodes (`markAddresses` in `Decode.lean`); a jump between address and use, or any other use, is `SEL1101`.
    The type `initobj` names has to be that of the variable or the field: it writes as many zeros as that type is long, whatever lies there.
 4. **Nobody sees the reference.** Two equal values can be two objects in the model. Valid code cannot tell: the check of all paths ([ADR-08](ADR-08-valid-paths.md))
@@ -44,8 +46,8 @@ the table of classes and counted as a reference. No C# compiler writes such code
 
 - `double?`, `decimal?`, `DateTime?`, `BigInteger?` and `Nullable` of any other struct stay outside, as do boxing (`object o = a`), `ToString`, `Equals`, `GetHashCode` and arrays or lists of `int?`.
 - `Spec.SameValues` does not compare a class with a `Nullable` field.
-- In the code `a ?? b` with a `b` of type `T` that is a single parameter or local variable is `SEL1101`: C# writes `a.GetValueOrDefault(b)` for it, and the load of `b` stands between the address and its use. The same holds for that call itself with
-  anything but a constant, and for a new value for a parameter (`a = 5`, `a ??= 5`). `a ?? 5`, `a ?? b + 1`, `a.HasValue ? a.Value : b` and a new value for a local variable are within, and so is `a ?? b` in a clause.
+- In the code `a.GetValueOrDefault(x)` is `SEL1101` if `x` is neither a constant nor a single parameter or local variable, and so is a new value for a parameter (`a = 5`, `a ??= 5`). `a ?? x` with any `x` of type `T` and a new value for a local
+  variable are within.
 - `a ?? b` with a `Nullable` on both sides, and `&` and `|` on `bool?`, are not in the contract language.
 - The model does not know the type of a delegate. Where the program also makes one of a method that has another `Nullable`, a struct or another object in the place of a `Nullable` or a struct, with as many
   parameters and the same result, `ProgramPaths.cs` follows the types: through local variables, parameters, results, fields and the static fields in which C# keeps delegates. If it finds that every delegate
@@ -59,4 +61,4 @@ and the largest value, 0 and no value: both give the same truth value, or C# thr
 
 The soundness proof of the execution covers the new instructions like all others. That the described methods do what .NET does is an assumption (A21).
 `ProgramModelTests` runs methods with `Nullable` in the model and on the .NET runtime, compiled with and without optimization, and compares every
-result and every exception. `ProgramExtractorTests` exchanges the types in compiled code and expects the refusal, and `VerifyTests` does it with the real prover. `Examples.lean` shows images that Lean refuses. `samples/Programs/Offers.cs` has two methods, proven, and with one defect each refuted.
+result and every exception. `ProgramExtractorTests` exchanges the types in compiled code and expects the refusal, and `VerifyTests` does it with the real prover. `ConformanceExamples.lean` shows images that Lean refuses. `samples/Programs/Offers.cs` has two methods, proven, and with one defect each refuted.

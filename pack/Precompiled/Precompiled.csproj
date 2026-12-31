@@ -1,6 +1,6 @@
 <Project>
   <!--
-    The compiler of the command-line tool with native code (ReadyToRun), once for each platform the toolchain lock has a Lean for. The package
+    The compiler of the command-line tool with native code (ReadyToRun), once for Windows and once for Linux on x64. The package
     Microsoft.CodeAnalysis.CSharp holds IL only, which the runtime would compile anew at every start (docs/adr/ADR-15-build-time.md).
     Restored and published only by src/Selvage.Cli when that is published for a package, and not part of the solution: no other build or restore
     needs its downloads.
@@ -37,8 +37,9 @@
   <!-- Before crossgen2 is started. As for packages.lock.json, the hash is the one NuGet computed when it unpacked the package. -->
   <Target Name="CheckPinnedPacks" DependsOnTargets="ResolveFrameworkReferences" BeforeTargets="ResolveReadyToRunCompilers">
     <ItemGroup>
-      <!-- The SDK also names the runtime packs of ASP.NET Core and Windows Desktop. They are not downloaded and have no directory. -->
-      <_UsedPack Include="@(ResolvedCrossgen2Pack->HasMetadata('PackageDirectory'));@(ResolvedRuntimePack->HasMetadata('PackageDirectory'))" />
+      <!-- The SDK also names the runtime packs of ASP.NET Core and Windows Desktop. Roslyn is not compiled against them, and they
+           have a directory only if another project has downloaded them to the same cache. -->
+      <_UsedPack Include="@(ResolvedCrossgen2Pack->HasMetadata('PackageDirectory'));@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->HasMetadata('PackageDirectory'))" />
       <_UsedPack>
         <ContentHash>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('%(PackageDirectory)/.nupkg.metadata')), 'contentHash\W+([\w+/=]+)').Groups[1].Value)</ContentHash>
       </_UsedPack>

@@ -761,7 +761,7 @@ public sealed class EveryBuildTests
     [TestMethod]
     [DataRow("SEL4019", "dotnet project convert \"app.cs\"", "-p:FileBasedProgram=true", "-p:EntryPointFilePath=app.cs")]
     [DataRow("SEL4021", "move the methods with rules into a project that builds net11.0", "-p:TargetFramework=net10.0")]
-    [DataRow("SEL4010", "SelvageOutput and SelvageProofs", "-p:SelvageOutput=Code.cs/evidence")]
+    [DataRow("SEL4010", "name a writable one in the property SelvageOutput", "-p:SelvageOutput=Code.cs/evidence")]
     public async Task BuildThatCannotBeVerifiedSaysWhatToDo(string code, string advice, params string[] options)
     {
         var fixture = Create(Right);
@@ -830,7 +830,7 @@ public sealed class EveryBuildTests
         Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
         var codes = Regex.Matches(build.StandardOutput, "error (SEL[0-9]+)").Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal).ToList();
         CollectionAssert.AreEqual(new[] { "SEL4000", expected }, codes, build.StandardOutput);
-        StringAssert.Contains(build.StandardOutput, "error SEL4000: Selvage: verification could not be run; the error before this one names the reason.");
+        StringAssert.Contains(build.StandardOutput, "error SEL4000: Selvage: verification could not be run");
         Assert.IsFalse(Directory.Exists(Path.Combine(empty, "proofs")), "No Lean package was written.");
         if (expected == "SEL4019")
         {

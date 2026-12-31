@@ -18,25 +18,32 @@ open Selvage
 def Observation.ty : Observation → Ty
   | .value _ ty => ty
   | .joined _ length => if length then .int32 else .int64
+  | .asked _ _ ty => ty
   | _ => .bool
 
 def Joined.isBefore : Joined → Bool
   | .place p => p.old && p.root != .result
   | .literal _ _ => true
   | .join a b => a.isBefore && b.isBefore
+  | .decimal p => p.old && p.root != .result
+
+def Key.isBefore : Key → Bool
+  | .place p => p.old && p.root != .result
+  | .literal _ => true
 
 /-- Reads only the state before the call. -/
 def Observation.isBefore : Observation → Bool
   | .value p _ | .isNull p => p.old && p.root != .result
   | .same p q => p.old && p.root != .result && q.old && q.root != .result
   | .joined t _ => t.isBefore
+  | .asked p k _ => p.old && p.root != .result && k.isBefore
 
 def scalarTy : Option Kind → Option Ty
   | some .bool => some .bool
   | some .int32 => some .int32
   | some .int64 => some .int64
   | some (.num t) => some t.ty
-  | some .big => some .big
+  | some .big | some .dec => some .big
   | some .single => some .single
   | some .double => some .double
   | _ => none
@@ -111,6 +118,17 @@ theorem joined_before {i : Image} {j : Joined} {a : List Value} {b x y : List Ob
   | join u v hu hv =>
     simp only [Joined.isBefore, Bool.and_eq_true] at h
     simp only [Joined.read, hu h.1, hv h.2]
+  | decimal p =>
+    simp only [Joined.isBefore, Bool.and_eq_true, bne_iff_ne] at h
+    simp only [Joined.read, at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
+
+theorem key_before {i : Image} {k : Key} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : k.isBefore = true) :
+    k.read i ⟨a, b, x, r, t⟩ = k.read i ⟨a, b, y, s, t⟩ := by
+  cases k with
+  | place p =>
+    simp only [Key.isBefore, Bool.and_eq_true, bne_iff_ne] at h
+    simp only [Key.read, at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2, h.1, ite_true]
+  | literal n => rfl
 
 theorem read_before {i : Image} {o : Observation} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : o.isBefore = true) :
     o.read i ⟨a, b, x, r, t⟩ = o.read i ⟨a, b, y, s, t⟩ := by
@@ -119,6 +137,7 @@ theorem read_before {i : Image} {o : Observation} {a : List Value} {b x y : List
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1.1.1 h.1.1.2, at_before (x := x) (y := y) (r := r) (s := s) h.1.2 h.2]
   · rw [joined_before (x := x) (y := y) (r := r) (s := s) h]
+  · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1.1 h.1.2, key_before (x := x) (y := y) (r := r) (s := s) h.2]
 
 theorem toVal_ty {ty : Ty} {v : Value} {x : Val} (h : toVal ty v = some x) : x.ty = ty := by
   unfold toVal at h
@@ -161,6 +180,7 @@ theorem sure_reads {i : Image} {v : View} {heap : List Obj} {params : List Kind}
       obtain ⟨b, rfl, hw, _⟩ := hv
       cases b <;> cases t <;> simp only [wide, NumTy.wide, reduceCtorEq] at hw <;> simp [NumTy.ty, toVal]
     · obtain ⟨b, rfl⟩ := hv; simp [toVal]
+    · obtain ⟨b, rfl⟩ := hv; simp [toVal]
 
 theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Kind} (ha : ArgsOk i heap params v.args) (o : Observation) :
     Observed (o.about params) (o.read i v) := by
@@ -180,6 +200,15 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
       exact .inl (toVal_ty hx)
   | isNull p => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
   | same p q => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
+  | asked p k ty =>
+    simp only [Observation.read, Observation.about, Observation.ty]
+    split
+    · split
+      · rename_i h; subst h; exact .inl rfl
+      · split
+        · exact .inr ⟨rfl, rfl⟩
+        · cases ty <;> first | exact .inl rfl | exact .inr ⟨rfl, rfl⟩
+    · exact .inr ⟨rfl, rfl⟩
   | joined t length =>
     simp only [Observation.read, Observation.about, Observation.ty]
     cases t.read i v <;> cases length
@@ -191,6 +220,7 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
 theorem resultVal_ty {k : Option Kind} {r : Option Value} {v : Val} (h : resultVal k r = some v) : scalarTy k = some v.ty := by
   unfold resultVal at h
   split at h
+  · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
@@ -276,21 +306,21 @@ def masks : List (Ty × Bool) → List (List (Ty × Bool))
   | [] => [[]]
   | (ty, sure) :: rest => (masks rest).flatMap fun m => if sure then [(ty, true) :: m] else [(ty, true) :: m, (ty, false) :: m]
 
-def symbols : List (Ty × Bool) → Nat → List (Ty × Option Term) × Term
+def symbols : List (Ty × Bool) → Nat → List (Ty × Option (Term × Term)) × Term
   | [], _ => ([], .tt)
   | (ty, there) :: rest, n =>
     let (env, known) := symbols rest (n + 1)
     if there then match ty with
-      | .bool => ((ty, some (.eq (.arg n) (.lit 1))) :: env, known)
-      | .int32 => ((ty, some (.arg n)) :: env, (Term.fits32 (.arg n)).mkAnd known)
-      | .int64 => ((ty, some (.arg n)) :: env, (Term.fits64 (.arg n)).mkAnd known)
-      | .uint32 => ((ty, some (.uns32 (.arg n))) :: env, known)
-      | .uint64 => ((ty, some (.uns64 (.arg n))) :: env, known)
+      | .bool => ((ty, some (.tt, .eq (.arg n) (.lit 1))) :: env, known)
+      | .int32 => ((ty, some (.tt, .arg n)) :: env, (Term.fits32 (.arg n)).mkAnd known)
+      | .int64 => ((ty, some (.tt, .arg n)) :: env, (Term.fits64 (.arg n)).mkAnd known)
+      | .uint32 => ((ty, some (.tt, .uns32 (.arg n))) :: env, known)
+      | .uint64 => ((ty, some (.tt, .uns64 (.arg n))) :: env, known)
       | .single | .double => ((ty, none) :: env, known)
-      | .big => ((ty, some (.arg n)) :: env, known)
+      | .big => ((ty, some (.tt, .arg n)) :: env, known)
     else ((ty, none) :: env, known)
 
-def holdsTerm (env : List (Ty × Option Term)) (e : Expr) : Option Term :=
+def holdsTerm (env : List (Ty × Option (Term × Term))) (e : Expr) : Option Term :=
   match translate env none e with
   | some (.bool, d, v) => some (d.mkAnd v)
   | _ => none
@@ -352,29 +382,29 @@ theorem symbols_sound {E : Env} : ∀ (tys : List (Ty × Bool)) (vals : List Val
     · refine ⟨(ty, true) :: mask, List.mem_flatMap.mpr ⟨mask, hm, by split <;> exact .head _⟩, ?_⟩
       cases v <;> simp only [Val.ty] at h <;> subst h <;> simp only [symbols, ↓reduceIte]
       · rename_i b
-        refine ⟨.cons ⟨b, rfl, ?_⟩ hrep, hk⟩
+        refine ⟨.cons (.sure ⟨b, rfl, ?_⟩) hrep, hk⟩
         simp only [Env.prop, hint]; cases b <;> simp [toValue, Value.int, Env.int]
       · rename_i b
-        exact ⟨.cons ⟨b, rfl, hint⟩ hrep, by rw [prop_mkAnd, prop_fits32, hint]; exact ⟨in32_toInt b, hk⟩⟩
+        exact ⟨.cons (.sure ⟨b, rfl, hint⟩) hrep, by rw [prop_mkAnd, prop_fits32, hint]; exact ⟨in32_toInt b, hk⟩⟩
       · rename_i b
-        exact ⟨.cons ⟨b, rfl, hint⟩ hrep, by rw [prop_mkAnd, prop_fits64, hint]; exact ⟨in64_toInt b, hk⟩⟩
+        exact ⟨.cons (.sure ⟨b, rfl, hint⟩) hrep, by rw [prop_mkAnd, prop_fits64, hint]; exact ⟨in64_toInt b, hk⟩⟩
       · rename_i b
-        refine ⟨.cons ⟨b, rfl, ?_⟩ hrep, hk⟩
+        refine ⟨.cons (.sure ⟨b, rfl, ?_⟩) hrep, hk⟩
         have := toNat_ofInt32 b.toInt; rw [BitVec.ofInt_toInt] at this
         rw [show E.int (.uns32 (.arg n)) = E.int (.arg n) % 4294967296 by simp only [Env.int], hint, this]; rfl
       · rename_i b
-        refine ⟨.cons ⟨b, rfl, ?_⟩ hrep, hk⟩
+        refine ⟨.cons (.sure ⟨b, rfl, ?_⟩) hrep, hk⟩
         have := toNat_ofInt64 b.toInt; rw [BitVec.ofInt_toInt] at this
         rw [show E.int (.uns64 (.arg n)) = E.int (.arg n) % 18446744073709551616 by simp only [Env.int], hint, this]; rfl
       · rename_i b
-        exact ⟨.cons ⟨b, rfl, hint⟩ hrep, hk⟩
+        exact ⟨.cons (.sure ⟨b, rfl, hint⟩) hrep, hk⟩
       · contradiction
       · contradiction
     · refine ⟨(ty, false) :: mask, List.mem_flatMap.mpr ⟨mask, hm, by simp only at hs; subst hs; exact .tail _ (.head _)⟩, ?_⟩
       simp only [symbols]
       exact ⟨.cons (by subst h; exact missing_ne ty) hrep, hk⟩
 
-theorem holdsTerm_sound {E : Env} {env : List (Ty × Option Term)} {vals : List Val} (h : EnvRep E env vals) {e : Expr} {t : Term}
+theorem holdsTerm_sound {E : Env} {env : List (Ty × Option (Term × Term))} {vals : List Val} (h : EnvRep E env vals) {e : Expr} {t : Term}
     (ht : holdsTerm env e = some t) : Selvage.Holds vals none e ↔ E.prop t := by
   unfold holdsTerm at ht
   split at ht

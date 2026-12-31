@@ -5,7 +5,11 @@ namespace Selvage.Backend.Lean;
 /// model, <see cref="Uncovered"/> one why the automation finds no proof although the model describes it.
 /// Without either, <see cref="Fuel"/> bounds the instructions of a path through all methods.
 /// </summary>
-public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fuel);
+public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fuel)
+{
+    /// <summary>The token of the method that the reason is about.</summary>
+    public int Method { get; init; }
+}
 
 /// <summary>
 /// Follows every path through every method of a program. The check of the stack is that of
@@ -73,6 +77,9 @@ public static class ProgramPaths
 
         /// <summary>A <c>BigInteger</c>: only its members compute with it.</summary>
         Big,
+
+        /// <summary>A <c>decimal</c>, the same.</summary>
+        Dec,
         Single,
         Double,
 
@@ -156,9 +163,9 @@ public static class ProgramPaths
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
 
-    private sealed class Stop(string? invalid, string? uncovered) : Exception
+    private sealed class Stop(ProgramMethod method, string? invalid, string? uncovered) : Exception
     {
-        public ProgramAnalysis Analysis { get; } = new(invalid, uncovered, 0);
+        public ProgramAnalysis Analysis { get; } = new(invalid, uncovered, 0) { Method = method.Token };
     }
 
     /// <param name="loops">Whether the method itself may jump back.</param>
@@ -213,7 +220,7 @@ public static class ProgramPaths
 
             var paths = new Dictionary<int, long>();
             return Count(image, flows, image.Entry, paths, [], loops, counts) > MaxPaths
-                ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0)
+                ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0) { Method = image.Entry }
                 : new ProgramAnalysis(null, null, image.Methods.Sum(m => m.Code.Instructions.Count));
         }
         catch (Stop stop)
@@ -258,7 +265,7 @@ public static class ProgramPaths
     private static int Exact(ProgramTypes types, Slot slot) => slot < Slot.Null ? Slot.Null - slot : slot switch { Slot.Text => types.Text, Slot.Texts => types.Texts, _ => 0 };
 
     /// <summary>What the first two passes have in the place of a value of the other two.</summary>
-    private static Slot Plain(Slot slot) => slot < 0 ? Slot.Ref : (int)slot >> 24 == (int)HandleKind.MethodDefinition ? Slot.Code : slot;
+    private static Slot Plain(Slot slot) => slot < 0 ? Slot.Ref : (int)slot >> 24 is (int)HandleKind.MethodDefinition or SyntheticTokens.Predicates >> 24 ? Slot.Code : slot;
 
     /// <summary>Visits every offset with the stack of the first path that reaches it, and again where another path makes it a wider one.</summary>
     /// <param name="open">For the fourth pass the places whose type does not count. It adds those it finds.</param>
@@ -272,13 +279,13 @@ public static class ProgramPaths
             .. method.Code.Regions.Where(r => r.Filter is not null).Select(r => (r.Body, Caught(r))), (0, [])]);
         if (method.Code.MaxStack < 2 && method.Code.Regions.Any(r => r.Filter is { } filter && filter != r.Body))
         {
-            throw new Stop($"The method {method.Name} has an invalid path: the test of the type at the start of a filter needs two places on the stack.", null);
+            throw new Stop(method, $"The method {method.Name} has an invalid path: the test of the type at the start of a filter needs two places on the stack.", null);
         }
 
         var empty = method.Code.Regions.Select(r => r.Start).ToHashSet();
         while (work.TryPop(out var at))
         {
-            Stop Invalid(string what) => new(detail == Detail.Types ? $"The method {method.Name} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}); that is outside the profile."
+            Stop Invalid(string what) => new(method, detail == Detail.Types ? $"The method {method.Name} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}); that is outside the profile."
                 : detail > Detail.Shapes ? $"The method {method.Name} uses a Nullable or a struct as one of another type (IL offset {Text(at.Offset)}); that is outside the profile."
                 : $"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
             if (shapes.TryGetValue(at.Offset, out var known))
@@ -344,6 +351,7 @@ public static class ProgramPaths
         ProgramShape.Single => Slot.Single,
         ProgramShape.Double => Slot.Double,
         ProgramShape.BigInteger => Slot.Big,
+        ProgramShape.Decimal => Slot.Dec,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
@@ -549,12 +557,15 @@ public static class ProgramPaths
                 return Next(0);
             case ProgramOp.Place:
                 return Next(0, Slot.Builder);
+            case ProgramOp.TryGet:
+                return Call(image.Externals.First(e => e.Token == i.Called).Parameters, ProgramKind.Int32);
             case ProgramOp.AsThis:
                 return stack.Length > 0 && stack[^1] is >= Slot.Value and < Slot.Optional ? Next(1, Slot.This + (int)i.Operand) : null;
             case ProgramOp.Newobj:
                 return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Of(called.Owner), false, called.Token, 1)
                     : opaque ? Call(external!.Parameters, ProgramKind.Object with { Type = external.Type }, callee: Place.Outside)
                     : external is { Kind: ExternalKind.Builder } ? image.HasTexts && external.Operation == ProgramBuilder.Start && Top(Slot.I32, Slot.I32) ? Next(2, Slot.Built) : null
+                    : external is { Kind: ExternalKind.Decimal } ? Call(external.Parameters, external.Returns, false)
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) && (!told || Runs(external, (int)stack[^1])) && (!typed || Binds((int)stack[^1], stack[^2])) ? Next(2, Shape(Made(external))!.Value) : null;
             default:
                 // Dispose runs the method of the class as well.
@@ -567,12 +578,14 @@ public static class ProgramPaths
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
                         ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && !(told && external.Delegate == 0) && !(typed && external.Type == 0) && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
                             => Call([Made(external), .. external.Parameters], external.Returns, false, Place.Delegates, -1),
-                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
-                        ExternalKind.ListCount or ExternalKind.ListItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
+                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.IntText when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        // A list of strings is an array of them for the check, and nothing here reads its entries.
+                        ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) ? Next(2, Slot.I64) : null,
+                        ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
                         ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => pair == Slot.Reversed ? Next(2, Slot.I32) : null,
-                        ExternalKind.BigInteger when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        ExternalKind.BigInteger or ExternalKind.Decimal when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         ExternalKind.Builder when i.Op == ProgramOp.Call && image.HasTexts && stack.Length >= external.Parameters.Count && stack[^external.Parameters.Count] == Slot.Builder
                             && Call([.. external.Parameters.Skip(1)], external.Returns, false) is [var (after, left)] => [(after, external.Returns is null ? left[..^1] : [.. left[..^2], left[^1]])],
                         _ => null,
@@ -597,6 +610,7 @@ public static class ProgramPaths
             ProgramOp.Callvirt when external is { Kind: ExternalKind.DelegateInvoke } => external.Parameters.Count + 1,
             ProgramOp.Call or ProgramOp.Callvirt => called?.Parameters.Count ?? external?.Parameters.Count ?? 0,
             ProgramOp.Stelem or ProgramOp.StelemRef => 3,
+            ProgramOp.TryGet => 2,
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.Shift or ProgramOp.CgtUn or ProgramOp.CltUn or ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn
                 or ProgramOp.Stfld or ProgramOp.Ldelem or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef => 2,
             ProgramOp.Core when i.Core is not (CilOp.Dup or CilOp.Pop or CilOp.ConvI8 or CilOp.Brfalse or CilOp.Brtrue or CilOp.Ret) => 2,
@@ -643,7 +657,7 @@ public static class ProgramPaths
             };
             if (i.Op is ProgramOp.Ldloc or ProgramOp.Core && structs.Contains(variable) && !at.Set.Contains(variable))
             {
-                throw new Stop($"The method {flow.Method.Name} reads a struct in {(i.Op == ProgramOp.Ldloc ? "a local variable that it has not set on every path" : "a parameter that a constructor may have left half written")} (IL offset {Text(at.Offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} reads a struct in {(i.Op == ProgramOp.Ldloc ? "a local variable that it has not set on every path" : "a parameter that a constructor may have left half written")} (IL offset {Text(at.Offset)}).", null);
             }
 
             HashSet<long> after = [.. at.Set];
@@ -693,11 +707,13 @@ public static class ProgramPaths
         {
             var i = flow.Code[offset];
             var external = i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj
+                // The constructor of an exception can be known as the call from a derived class and still not as the maker of an object.
+                && (i.Op == ProgramOp.Newobj || image.Methods.All(m => m.Token != i.Operand))
                 ? image.Externals.FirstOrDefault(e => e.Token == i.Operand && e.OnlyBeforeThrow)
                 : null;
             if (external is not null || i.Op == ProgramOp.Ldstr)
             {
-                throw new Stop($"The method {flow.Method.Name} uses {(external is null ? "a string" : external.Name + ", which is not part of the assembly")} (IL offset {Text(offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} uses {(external is null ? "a string" : external.Name + ", which is not part of the assembly")} (IL offset {Text(offset)}).", null);
             }
         }
     }
@@ -710,7 +726,7 @@ public static class ProgramPaths
             var i = flow.Code[offset];
             if (i.Op == ProgramOp.Callvirt && image.Methods.FirstOrDefault(m => m.Token == i.Operand) is { IsVirtual: true } called && !image.Overrides.Any(o => o.Method == called.Token))
             {
-                throw new Stop($"The method {flow.Method.Name} calls {called.Name}, which a derived class can override (IL offset {Text(offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls {called.Name}, which a derived class can override (IL offset {Text(offset)}).", null);
             }
         }
     }
@@ -729,7 +745,7 @@ public static class ProgramPaths
             if (op is ProgramOp.Callvirt or ProgramOp.Call && image.Externals.FirstOrDefault(e => e.Token == token) is { } call && Given(call) is { } given
                 && image.Methods.FirstOrDefault(m => made.Contains(m.Token) && Mistakes(image, given, call.Returns, m)) is { } other && !told.Value)
             {
-                throw new Stop($"The method {flow.Method.Name} calls a delegate, and the program makes one of {other.Name}, which takes another Nullable or struct (IL offset {Text(offset)}); the model does not tell the two apart.", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls a delegate, and the program makes one of {other.Name}, which takes another Nullable or struct (IL offset {Text(offset)}); the model does not tell the two apart.", null);
             }
         }
     }
@@ -785,17 +801,28 @@ public static class ProgramPaths
         }
 
         var flow = flows[method];
+        if (flow.Method.PathsOfACall is { } described)
+        {
+            return known[method] = described;
+        }
+
         running.Add(method);
         var paths = new Dictionary<int, long>();
         foreach (var offset in InOrder(flow, loops))
         {
             var i = flow.Code[offset];
+            if (!loops && Behind(flow, i) is { } meeting)
+            {
+                paths[offset] = paths[meeting];
+                continue;
+            }
+
             // After a jump back the next pass starts; the proof looks at one.
             var after = Math.Max(After(flow, i).Sum(o => paths.GetValueOrDefault(o, 1)), 1);
             var called = Called(image, i).Select(c =>
                 !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, counts, counts)
                     : c.Open ? 1
-                    : throw new Stop(null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum();
+                    : throw new Stop(flow.Method, null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum();
             if (i.Op is ProgramOp.Call or ProgramOp.Callvirt && Joined(image, (int)i.Operand))
             {
                 // One path goes on after a joined call. The others end inside it, or in the exception it ends in, which each of them can take to a handler.
@@ -811,14 +838,71 @@ public static class ProgramPaths
         return known[method] = paths[0];
     }
 
+    /// <summary>How many instructions a side of a branch may have, <c>sideLength</c> in <c>proofs/Selvage/Program/Symbolic.lean</c>.</summary>
+    private const int SideLength = 16;
+
+    /// <summary>
+    /// Where the proof goes on once behind this branch: its two sides only move and compute numbers and meet there again (ADR-59). <c>fuse</c> in <c>proofs/Selvage/Program/Symbolic.lean</c> joins them in each
+    /// such case, and in more: it also knows the values.
+    /// </summary>
+    private static int? Behind(Flow flow, ProgramInstruction i)
+    {
+        if (flow.Method.Code.Regions.Count > 0 || !IsQuestion(i))
+        {
+            return null;
+        }
+
+        var other = Side(flow, i.Next).ToHashSet();
+        return Side(flow, (int)i.Operand).Select(o => (int?)o).FirstOrDefault(o => other.Contains(o!.Value));
+    }
+
+    [Verify]
+    private static bool IsQuestion(ProgramInstruction i)
+    {
+        Spec.Requires(i != null);
+        // The enum lists together: Brfalse, Brtrue and the six comparisons up to Blt.
+        Spec.Ensures((bool r) => r == (i.Op == ProgramOp.BgeUn || i.Op == ProgramOp.BgtUn || i.Op == ProgramOp.BleUn || i.Op == ProgramOp.BltUn
+            || (i.Op == ProgramOp.Core && i.Core >= CilOp.Brfalse && i.Core <= CilOp.Blt)));
+
+        return i is { Op: ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn }
+            or { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue or CilOp.Beq or CilOp.Bne or CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt };
+    }
+
+    /// <summary>The offsets on this side, up to the first instruction that does something else than to move or compute numbers.</summary>
+    private static IEnumerable<int> Side(Flow flow, int offset)
+    {
+        for (var left = SideLength; ; left--)
+        {
+            yield return offset;
+            var i = flow.Code[offset];
+            if (left == 0 || !OnlyComputes(flow.Method, i))
+            {
+                yield break;
+            }
+
+            offset = i is { Op: ProgramOp.Core, Core: CilOp.Br } ? (int)i.Operand : i.Next;
+        }
+    }
+
+    private static bool OnlyComputes(ProgramMethod method, ProgramInstruction i)
+    {
+        bool IsNumber(IReadOnlyList<ProgramKind> kinds) => kinds[(int)i.Operand].Shape is ProgramShape.Int32 or ProgramShape.Int64 or ProgramShape.UInt32 or ProgramShape.UInt64;
+        return i.Op switch
+        {
+            ProgramOp.Core => i.Core is CilOp.Nop or CilOp.LdcI4 or CilOp.LdcI8 or CilOp.Dup or CilOp.Pop or CilOp.ConvI8 or CilOp.Add or CilOp.Sub or CilOp.Mul or CilOp.Br || (i.Core == CilOp.Ldarg && IsNumber(method.Parameters)),
+            ProgramOp.Ldloc or ProgramOp.Stloc => IsNumber(method.Locals),
+            ProgramOp.Starg => IsNumber(method.Parameters),
+            _ => false,
+        };
+    }
+
     /// <summary>
     /// Whether the proof goes on once after this call: the method answers yes or no and only reads (ADR-38). <c>SFrame.joins</c> in
     /// <c>proofs/Selvage/Program/Symbolic.lean</c> holds for each such call.
     /// </summary>
     private static bool Joined(ProgramImage image, int token)
         => image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false, Returns: { Shape: ProgramShape.Bool } } called
-            && called.Code.Instructions.Any(i => i is { Op: ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn or ProgramOp.Switch }
-                or { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue or CilOp.Beq or CilOp.Bne or CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt })
+            && called.Code.Instructions.Any(i => i.Op == ProgramOp.Switch || IsQuestion(i))
             && Quiet(image, token, 3);
 
     /// <summary>
@@ -828,6 +912,7 @@ public static class ProgramPaths
     private static bool Quiet(ProgramImage image, int token, int depth)
         => depth > 0 && image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false } method && method.Code.Regions.Count == 0 && method.Code.Instructions.All(i => i.Op switch
         {
+            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind is ExternalKind.Character or ExternalKind.Ask) => true,
             ProgramOp.Call or ProgramOp.Callvirt => Quiet(image, (int)i.Operand, depth - 1),
             ProgramOp.Core => i.Core is not (CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf),
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Stfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Castclass
@@ -902,7 +987,7 @@ public static class ProgramPaths
             {
                 if (!finished && !loops)
                 {
-                    throw new Stop(null, $"{flow.Method.Name} contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them");
+                    throw new Stop(flow.Method, null, $"{flow.Method.Name} contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them");
                 }
 
                 continue;

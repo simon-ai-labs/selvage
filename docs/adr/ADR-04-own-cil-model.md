@@ -50,7 +50,8 @@ between is Selvage's own code:
    decided by `checkAt`, an executable check whose soundness lemma `checkAt_sound` is proven in
    the library. The generated proofs stay free of `sorry`, `native_decide` and new axioms; the
    allowed axioms are unchanged (`propext`, `Quot.sound`, `Classical.choice`).
-6. **Prover run.** Selvage runs Lean itself (`lake env lean` on a generated check file) and
+6. **Prover run.** Selvage runs Lean itself on a generated check file (up to 1.1.1 through `lake env lean`; since then Lake is asked
+   once per run for `LEAN` and `LEAN_PATH`, and that Lean is started directly, never one from the search path) and
    reads the result from Lean's own output: errors, the axioms printed by `#print axioms`, and a
    type ascription that makes Lean confirm the exact statement. The original output is stored
    with its hash, as before (ADR-03). For a rule any error in this output is a failure. The questions that decide

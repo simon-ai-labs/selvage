@@ -128,12 +128,12 @@ public static partial class ProgramExtractor
     }
 
     /// <summary>Why the runtime may not load the type a method stands in; null if nothing speaks against it.</summary>
-    internal static string? MayNotLoad(PEReader pe, MetadataReader md, TypeDefinitionHandle type, string? beside)
+    internal static string? MayNotLoad(AssemblyImage image, TypeDefinitionHandle type, string? beside)
     {
         try
         {
-            var referenced = new ReferencedAssemblies(pe, beside);
-            var reader = new Reader(pe, md, new Dictionary<string, ProgramKind>(), null, referenced);
+            var referenced = new ReferencedAssemblies(image, beside);
+            var reader = new Reader(image, new Dictionary<string, ProgramKind>(), null, referenced);
             reader.RequireDistinctNames();
             return (reader.MayNotLoad(type) ?? referenced.Unloaded(type)) is { } missing ? $"The type of the method needs {missing}." : null;
         }
@@ -438,7 +438,7 @@ public static partial class ProgramExtractor
                 needed.AddRange(md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(Mentions, null));
             }
 
-            var tokens = code.Instructions.Where(i => i.Op is >= ProgramOp.Ldfld and <= ProgramOp.Ldftn or ProgramOp.Ldflda or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Initobj or ProgramOp.Newarr or ProgramOp.CaughtIs).Select(i => (int)i.Operand)
+            var tokens = code.Instructions.Where(i => i.Op is >= ProgramOp.Ldfld and <= ProgramOp.Ldftn or ProgramOp.Ldflda or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Initobj or ProgramOp.Newarr or ProgramOp.CaughtIs or ProgramOp.Constrained).Select(i => (int)i.Operand)
                 .Concat(code.Regions.Where(r => r.Catches is not null).Select(r => r.Catches!.Value)).Where(t => t != ProgramFilters.AnyType).Select(MetadataTokens.EntityHandle).ToList();
             needed.AddRange(tokens.SelectMany(Named));
 

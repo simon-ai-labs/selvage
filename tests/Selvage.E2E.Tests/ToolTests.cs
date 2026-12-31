@@ -4,7 +4,7 @@ namespace Selvage.E2E.Tests;
 [TestClass]
 public sealed class ToolTests
 {
-    internal static async Task<LeanCheck> CheckAsync(string name, string text)
+    internal static async Task<LeanCheck> CheckAsync(string name, string text, string theorem = "required")
     {
         var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
         await File.WriteAllTextAsync(file, text);
@@ -13,7 +13,7 @@ public sealed class ToolTests
             var runner = new LeanRunner("lake", TimeSpan.FromMinutes(5));
             var library = await Cli.InToolEnvironmentAsync(() => runner.BuildLibraryAsync(E2E.ProofRoot));
             Assert.IsTrue(library.Value, library.Diagnostic);
-            var call = await Cli.InToolEnvironmentAsync(() => runner.CheckAsync(E2E.ProofRoot, file, "SelvageGenerated." + name + ".required"));
+            var call = await Cli.InToolEnvironmentAsync(() => runner.CheckAsync(E2E.ProofRoot, file, "SelvageGenerated." + name + "." + theorem));
             Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
             return call.Value!;
         }
@@ -247,7 +247,7 @@ public sealed class ToolTests
             var module = Path.ChangeExtension(file, ".olean");
             var lean = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, file, theorem, default, module));
             Assert.IsTrue(lean.Value!.Report.Verified);
-            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), axioms));
+            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), axioms));
             Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
             Assert.IsFalse(File.Exists(module));
             return call.Value!;
@@ -260,12 +260,45 @@ public sealed class ToolTests
         Assert.AreNotEqual(0, (await AskAsync("propext", "Quot.sound")).ExitCode);
     }
 
+    /// <summary>A proof of another statement under the required name. The text of the statement is the same in both; only what stands behind its names differs.</summary>
+    // issue 363
+    [TestMethod]
+    public async Task ProofOfAnotherStatementIsFoundByItsDefinitions()
+    {
+        var hull = await HullAsync("COMPARE1", "", "");
+        const string theorem = "SelvageGenerated.COMPARE1.required";
+        var stated = Frontend.Emit.LeanEmitter.Challenge(hull);
+        Assert.DoesNotContain("sel_", stated);
+        async Task<DefinitionsCheck> CompareAsync(string challenge)
+        {
+            var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
+            await File.WriteAllTextAsync(file, hull);
+            var module = Path.ChangeExtension(file, ".olean");
+            return await Cli.InToolEnvironmentAsync(async () =>
+            {
+                var lean = new LeanRunner("lake", TimeSpan.FromMinutes(5));
+                Assert.IsTrue((await lean.CheckAsync(E2E.ProofRoot, file, theorem, default, module)).Value!.Report.Verified);
+                var call = await new SecondKernel(lean, TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), ["propext", "Classical.choice", "Quot.sound"], new Challenge(challenge, E2E.ProofRoot));
+                Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
+                Assert.AreEqual(0, call.Value!.ExitCode, "The kernel sees no difference.");
+                return new DefinitionsCheck { Name = call.Value.Definitions!.Name, ExitCode = call.Value.Definitions.ExitCode, Output = call.Value.Definitions.Output };
+            });
+        }
+
+        Assert.IsNull((await CompareAsync(stated)).Problem(theorem));
+        var other = stated.Replace("requires :=", "requires := Selvage.Expr.unary Selvage.Op1.not false <| Selvage.Expr.unary Selvage.Op1.not false <|", StringComparison.Ordinal);
+        Assert.AreNotEqual(stated, other);
+        var differs = await CompareAsync(other);
+        Assert.AreEqual(1, differs.ExitCode, differs.Output);
+        StringAssert.Contains(differs.Problem(theorem), "SelvageGenerated.COMPARE1.contract, which the solution does not declare alike");
+    }
+
     [TestMethod]
     public async Task SecondKernelThatCannotBeRunIsNoAcceptance()
     {
         // Lean is there, but the compiled file is not.
         var missing = Path.Combine(E2E.NewDirectory("hull"), "hull.olean");
-        var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, missing, ["A"], []));
+        var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, missing, ["A"], []));
         Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
         StringAssert.Contains(call.Diagnostic, "leanexport");
     }

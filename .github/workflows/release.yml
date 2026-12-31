@@ -66,14 +66,31 @@ jobs:
       - name: Install and use the packages like a user
         shell: powershell
         run: eng\release\try.ps1 -Files release-files
+  # The extensions for VS Code, Rider and Visual Studio. They are not signed and stand beside the packages, never in them.
+  editors:
+    uses: ./.github/workflows/editors.yml
+    permissions:
+      contents: read
   release:
-    needs: [semgrep, trivy, verify, package, try]
+    needs: [semgrep, trivy, verify, package, try, editors]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-files
           path: release-files
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: editors-*
+          merge-multiple: true
+          path: editor-files
+      - name: Add the extensions to the release files and their checksums
+        run: |
+          for file in "Selvage.VSCode.${GITHUB_REF_NAME#v}.vsix" "Selvage.Rider.${GITHUB_REF_NAME#v}.zip" "Selvage.VisualStudio.${GITHUB_REF_NAME#v}.vsix"; do
+            mv "editor-files/$file" release-files/
+            (cd release-files && sha256sum -- "$file" >> SHA256SUMS)
+          done
+          cd release-files && sha256sum --check --strict SHA256SUMS
       - name: Create the draft release
         env:
           GH_REPO: ${{ github.repository }}
@@ -85,4 +102,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release-files/* \
             --draft $prerelease --verify-tag \
             --title "Selvage ${GITHUB_REF_NAME#v}" \
-            --notes "Needs the .NET SDK 11. In a net11.0 project: dotnet add package Selvage.Build${prerelease:+ --prerelease}, then dotnet build. The author has not signed the packages."
+            --notes "Needs the .NET SDK 11. In a net11.0 project: dotnet add package Selvage.Build${prerelease:+ --prerelease}, then dotnet build. To see broken rules while you type, install the extension of the same version for VS Code, Rider or Visual Studio from the files below: https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/editors/README.md. The author has not signed the packages and extensions."

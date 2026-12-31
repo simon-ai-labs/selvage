@@ -16,9 +16,9 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 |---|---|
 | `rule` | Rule ID, for example `I01` |
 | `target.assembly` | Simple assembly name |
-| `target.type`, `target.method` | Declaring type and method name as the assembly has them, without the `@` that C# demands before a keyword |
+| `target.type`, `target.method` | Declaring type and method name as the assembly has them, without the `@` that C# demands before a keyword; a constructor is `.ctor` and returns `Void` |
 | `target.instance` | Only with `observe`: whether the method is an instance method |
-| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, and `BigInteger`; with `observe` also `Ref` for a class or struct of the assembly, a `string` or a supported `Nullable<T>`, an array as its type of entry and `[]`, for example `Int32[]`, `Bool[]` and `Ref[]`, `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, `BigInteger` and `Decimal`; with `observe` also `Ref` for a class or struct of the assembly, a `string` or a supported `Nullable<T>`, an array as its type of entry and `[]`, for example `Int32[]`, `Bool[]` and `Ref[]`, `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
 | `observe` | Only for a rule about objects: the places it reads, see below |
 | `requires` | Expression of type `Bool` over the parameters, or `null` without a precondition. For each struct parameter of the assembly the binder first requires that its place is non-null ([ADR-23](../docs/adr/ADR-23-structs.md)) |
@@ -36,19 +36,21 @@ includes these layouts. Before evidence is accepted the CLI independently enumer
 DLL types and requires the same field sets. Existing object comparisons without this information need fresh evidence.
 
 An instance method or a method returning `void` always carries `observe`. So does any method with an array,
-list, class or struct of the assembly, `string`, supported `Nullable<T>` or `BigInteger` among its parameters or as its result.
+list, class or struct of the assembly, `string`, supported `Nullable<T>`, `BigInteger` or `decimal` among its parameters or as its result.
 With `observe`, a `param` index selects an observation. Otherwise it selects a method parameter.
 
 | Field | Meaning |
 |---|---|
-| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position; `joined`: the number (`Int64`) or the length (`Int32`) of a joined text |
+| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position; `joined`: the number (`Int64`) or the length (`Int32`) of a joined text; `asked`: whether the set, list or dictionary at a place has a key (`Bool`), or the value it has for the key; without that key there is no value |
 | `t` | Type of the observation |
-| `p` | One place, two for `same` and `items`, and for `joined` those of the text from left to right |
-| `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, and a list of two the text that joining them gives |
+| `p` | One place, two for `same` and `items`, for `joined` those of the text from left to right, and for `asked` the collection and, unless `key` is given, the place of the key |
+| `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, `{"decimal": index}` the decimal text of the `int` or enum at that place ([ADR-64](../docs/adr/ADR-64-numbers-and-enums-as-text.md)), and a list of two the text that joining them gives |
+| `text` | Only for `asked`: whether the key is a string |
+| `key` | Only for `asked`: the constant the rule asks for, as an expression. For a string it is the number of the text ([ADR-21](../docs/adr/ADR-21-strings-by-content.md)) |
 | `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array or list and root 1 that of the second |
 | `anyOrder` | Only for `items`, and only if `true`: the position does not matter; every entry of the first occurs equally often in both |
 
-A rule has at most one observation `items`, about two parameters. An error in `equal` counts as not the same.
+A rule has at most one observation `items`, about two parameters. `Any` and `All` with a condition are written as `items` of one parameter with itself, where `equal` is the condition for the entry of the first one ([ADR-63](../docs/adr/ADR-63-any-and-all.md)). An error in `equal` counts as not the same.
 
 A place has a `root` (index of the argument as passed, `this` is 0 in an instance method; or `"result"`), `fields` (the way from there,
 each as `Type::field`; into an array `[]::Length` for its length and `[]::0` to `[]::255` for the entry at that index) and `old` (the fields as they were before the call). A place behind a null reference
@@ -66,6 +68,7 @@ masked with `2147483647`). If the lengths agree and are nonzero, the `Int64` num
 
 For a literal, the high 16 bits of the number hold the first UTF-16 code unit, or zero for empty text.
 The low 48 bits hold the first six bytes of SHA-256 of the UTF-16LE code units, with the first byte least significant.
+The decimal text of an `int` (`0`, `42`, `-7`) has `0xDEC1` and the 32 bits of the `int` there instead; for another text whose hash has `0xDEC1` in that place, the lowest of these 16 bits is turned around ([ADR-64](../docs/adr/ADR-64-numbers-and-enums-as-text.md)).
 The literal itself appears in `text`. Distinct texts in the proof with the same number cause `SEL1101`.
 See [ADR-21](../docs/adr/ADR-21-strings-by-content.md) and [ADR-28](../docs/adr/ADR-28-length-and-characters.md).
 
@@ -78,14 +81,18 @@ Every node carries `k` (kind) and `t` (type). The internal operator `none` means
 | `const` | `v` (text), also `text` for a string literal | `true`/`false` or a decimal number, including the number of a string literal |
 | `param` | `i` | Parameter with index from 0 |
 | `result` | | Return value, only in `ensures` |
-| `unary` | `op` = `not`, `neg`; `checked` only for `neg`; `a` (1) | Negation; `neg` only of `Int32`, `Int64` and `BigInteger` |
+| `unary` | `op` = `not`, `neg`; `checked` only for `neg`; `a` (1) | Negation; `neg` only of `Int32`, `Int64`, `BigInteger` and `Decimal` |
 | `binary` | `op` = `add`, `sub`, `mul`, `div`, `rem`, `bitand`, `bitor`, `bitxor`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked` only for `add`, `sub`, `mul`; `a` (2) | |
 | `cond` | `a` (3) | Condition, then branch, else branch |
 | `widen` | `a` (1) | Widening from Int32 or UInt32 to Int64 |
 | `widenun` | `a` (1) | Widening from UInt32 to UInt64 |
 | `widenbig` | `a` (1) | The `BigInteger` with the value of an Int32 or Int64 |
+| `widendec` | `a` (1) | The `Decimal` with the value of an Int32 or Int64 |
 
 Over `BigInteger` there are `neg`, `add`, `sub`, `mul`, the comparisons and `cond`. Nothing overflows, so `checked` is `false` there.
+
+A `Decimal` is the whole number of units of 10^-28 (ADR-48); a constant is written that way, `1.5m` as `15000000000000000000000000000`. There are `neg`, `add`, `sub`, the comparisons and `cond`. A sum is
+rounded as .NET rounds it, and one that no `decimal` holds is an error, whatever `checked` says; it is always `false`.
 
 ### Internal probe expressions for #351
 

@@ -32,6 +32,6 @@ speak about it.
 
 ## How it is checked
 
-`Examples.lean` runs a body with a `finally` with and without an exception and shows that Lean refuses a `catch`, a `try` entered with a value on the stack and a `finally` that can throw.
+`ConformanceExamples.lean` runs a body with a `finally` with and without an exception and shows that Lean refuses a `catch`, a `try` entered with a value on the stack and a `finally` that can throw.
 `ProgramModelTests` runs methods with a `finally` in the model and on the .NET runtime, compiled with and without optimization. The extractor has a test for each limit.
 `samples/Programs/Meter.cs` has a method, proven, and with one defect refuted.

@@ -20,6 +20,9 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>The entries, if the object is an array or a list.</summary>
         public List<object?>? Items { get; set; }
+
+        /// <summary>What a set or a dictionary has: every key with its value, which says nothing for a set.</summary>
+        public Dictionary<long, long>? Keys { get; set; }
     }
 
     /// <summary>What a rule about objects can see of one call.</summary>
@@ -60,10 +63,16 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
+            if (observation.Kind == IrObservationKind.Asked)
+            {
+                return !TryAsk(observation, out var asked, out var key) || !TryAnswer(asked, key, observation.Key!.IsText, out var has, out var value) ? IrValue.Overflow
+                    : observation.Type == IrType.Bool ? IrValue.Of(has) : has ? IrValue.Of(observation.Type, value) : IrValue.Overflow;
+            }
+
             switch (observation.Kind)
             {
                 case IrObservationKind.Value:
-                    return first is IrValue value ? value : IrValue.Overflow;
+                    return first is IrValue read ? read : IrValue.Overflow;
                 case IrObservationKind.IsNull:
                     return IrValue.Of(first is null);
                 case IrObservationKind.Items:
@@ -71,6 +80,28 @@ namespace Selvage.Frontend.Ir
                 default:
                     return TryFind(observation.Other!, out var second) ? IrValue.Of((first as IrObject)?.Id == (second as IrObject)?.Id) : IrValue.Overflow;
             }
+        }
+
+        /// <summary>The object that <see cref="IrObservationKind.Asked"/> asks, and the number of the key; false if one of them does not exist.</summary>
+        public bool TryAsk(IrObservation observation, out IrObject asked, out long key)
+        {
+            object? found = null;
+            var exists = TryFind(observation.Place, out var place) & (observation.Key!.Place is null || TryFind(observation.Key.Place, out found));
+            asked = (place as IrObject)!;
+            var number = observation.Key.Constant is { } constant ? long.Parse(constant.Value!, System.Globalization.CultureInfo.InvariantCulture) : NumberOf(found);
+            key = number ?? 0;
+            return exists && asked != null && number != null;
+        }
+
+        /// <summary>The number the model has for a key: of a string that of its text, of a truth value 1 or 0. Null for what is no key.</summary>
+        private static long? NumberOf(object? value) => value is IrObject { Text: { } text } ? IrText.Number(text)
+            : value is IrValue number ? number.Type == IrType.Bool ? number.IsTrue ? 1 : 0 : (long?)number.Number : null;
+
+        private static bool TryAnswer(IrObject asked, long key, bool isText, out bool has, out long value)
+        {
+            value = 0;
+            has = asked.Items != null ? asked.Items.Any(i => NumberOf(i) == key) : asked.Keys != null && asked.Keys.TryGetValue(key, out value);
+            return asked.Items != null || asked.Keys != null;
         }
 
         /// <summary>The text as .NET joins it; false if a place in it does not exist.</summary>
@@ -90,6 +121,12 @@ namespace Selvage.Frontend.Ir
             }
 
             var found = TryFind(text.Place, out var value);
+            if (text.IsNumber)
+            {
+                joined = value is IrValue number ? number.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+                return found && value is IrValue;
+            }
+
             joined = (value as IrObject)?.Text ?? "";
             return found && (value is null || value is IrObject { Text: { } });
         }

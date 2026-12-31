@@ -18,7 +18,7 @@ public static class PipelineOptions
             throw new UsageException($"The proof file must be named {ProofIndex.FileName}.");
         }
 
-        var options = new VerifyOptions
+        var options = WithLibrary(new VerifyOptions
         {
             CatalogPath = a.SinglePath(OptionNames.Catalog),
             Projects = a.Paths(OptionNames.Project).Select(Path.GetFullPath).ToList(),
@@ -26,7 +26,7 @@ public static class PipelineOptions
             Format = Format(a.Single(OptionNames.Format) ?? Formats.Text),
             LockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory),
             Profile = a.Single(OptionNames.Profile) ?? Defaults.Profile,
-            ProofRoot = Path.GetFullPath(a.RequiredPath(OptionNames.Proofs)),
+            ProofRoot = ProofRoot(a.SinglePath(OptionNames.Proofs)),
             OutDir = Path.GetFullPath(a.RequiredPath(OptionNames.Out)),
             ContractsProject = a.SinglePath(OptionNames.Contracts),
             ContractsFramework = a.Single(OptionNames.Framework),
@@ -38,13 +38,21 @@ public static class PipelineOptions
             Probe = !a.Flag(OptionNames.NoProbe),
             Reuse = reuse is not null,
             ProofFile = file,
+            LocalProofs = a.Flag(OptionNames.LocalProofs),
             SecondKernel = a.Flag(OptionNames.SecondKernel),
+            RequireApproval = a.Flag(OptionNames.RequireApproval),
             Hints = !a.Flag(OptionNames.NoHints),
+            Timings = a.Flag(OptionNames.Timings),
             OnlyRules = a.Many(OptionNames.Rule).Count == 0 ? null : a.Many(OptionNames.Rule).ToHashSet(StringComparer.Ordinal),
-        };
+        });
         if (a.Single(OptionNames.Timeout) is { } timeout)
         {
-            options = options with { Timeout = TimeSpan.FromSeconds(Seconds(timeout)) };
+            options = options with { Timeout = TimeSpan.FromSeconds(Seconds(OptionNames.Timeout, timeout)) };
+        }
+
+        if (a.Single(OptionNames.HintSeconds) is { } hints)
+        {
+            options = options with { HintTime = TimeSpan.FromSeconds(Seconds(OptionNames.HintSeconds, hints)) };
         }
 
         if (a.Single(OptionNames.Run) is { } run)
@@ -68,11 +76,21 @@ public static class PipelineOptions
         return options;
     }
 
+    /// <summary>The Lean package that is named; empty for the library of this machine. A tool from a checkout of Selvage brings no library, so there one has to be named.</summary>
+    internal static string ProofRoot(string? named)
+        => named is not null ? Path.GetFullPath(named)
+            : ProofWorkspace.Brings(ProofWorkspace.DefaultLibrary) ? ""
+            : throw new UsageException($"The option --{OptionNames.Proofs} is missing.");
+
+    /// <summary>Fills in the place of the library of this machine, which can depend on the output.</summary>
+    internal static VerifyOptions WithLibrary(VerifyOptions o)
+        => o.ProofRoot.Length > 0 ? o : o with { ProofRoot = ProofWorkspace.SharedRoot(o.Library, o.OutDir), Shares = true };
+
     private static string Format(string text)
         => text is Formats.Text or Formats.MsBuild ? text : throw new UsageException($"--format expects {Formats.Text} or {Formats.MsBuild}: '{text}'.");
 
-    private static int Seconds(string text)
+    internal static int Seconds(string option, string text)
         => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && RunDecisions.IsTimeout(seconds)
             ? seconds
-            : throw new UsageException($"--timeout expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
+            : throw new UsageException($"--{option} expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
 }

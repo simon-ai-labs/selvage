@@ -91,6 +91,8 @@ inductive Kind where
   | other
   /-- `System.Numerics.BigInteger` (ADR-36). -/
   | big
+  /-- `System.Decimal` (ADR-48). A value of it is the integer that counts units of `10^-28`; the kind keeps it apart from a `BigInteger`. -/
+  | dec
   /-- `System.Runtime.CompilerServices.DefaultInterpolatedStringHandler` (ADR-40). Only a local variable has this type; for any other slot the extractor says `other`. -/
   | builder
   deriving DecidableEq, Repr
@@ -102,6 +104,8 @@ inductive Address where
   | field (token : Nat)
   /-- `initobj` for a type: the address lies on the stack. -/
   | init (type : Nat)
+  /-- `constrained.` for a type in front of a virtual call: the address lies below the arguments. -/
+  | typed (type : Nat)
   deriving DecidableEq, Repr
 
 /-- Operations on two integers beyond those of ADR-04. -/
@@ -120,7 +124,7 @@ def Kind.size : Kind → Option Nat
   | .int64 => some 8
   | .num t => some t.bytes
   | .ref _ | .items _ _ => some 0
-  | .single | .double | .other | .big | .builder => none
+  | .single | .double | .other | .big | .dec | .builder => none
 
 @[match_pattern] abbrev Kind.array (elem : Kind) : Kind := .items false elem
 @[match_pattern] abbrev Kind.list (elem : Kind) : Kind := .items true elem
@@ -211,6 +215,8 @@ inductive Instr where
   | unset (place : Address)
   /-- The address of a local variable that builds a text; `markPlaces` puts it in place of `address` (ADR-40). -/
   | place (index : Nat)
+  /-- `TryGetValue` of a dictionary with the address of this local variable, of this kind; `markTries` puts it in place of the call (ADR-62). It takes the key and the dictionary. -/
+  | tryGet (index : Nat) (kind : Kind)
   /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
   | nothing
   /-- Makes a struct on the stack the address of its variable, on which its method is called (ADR-23). Apart from what counts as valid code it is
@@ -253,7 +259,7 @@ structure Method where
   body : List Nat
   deriving DecidableEq, Repr
 
-/-- A member of `System.Numerics.BigInteger` the model computes itself (ADR-36). -/
+/-- A member of `System.Numerics.BigInteger` (ADR-36) or, from `decConst` on, of `System.Decimal` (ADR-48) that the model computes itself. -/
 inductive BigOp where
   /-- `Zero`, `One`, and what `initobj` leaves. -/
   | const (n : Int)
@@ -266,6 +272,16 @@ inductive BigOp where
   | compare (cond : Cond) (left right : Bool)
   /-- `IsZero` and `IsOne`, on the value that `markAddresses` puts in place of its address. -/
   | is (n : Int)
+  /-- `Zero`, `One`, `MinusOne`, and what `initobj` leaves: this many units. -/
+  | decConst (n : Int)
+  /-- `op_Implicit` from `int`, or from `long` with `wide`. -/
+  | decOf (wide : Bool)
+  /-- The constructor for an `int` or a `long`, or with `unsigned` for a `uint` or a `ulong`. C# writes them for constants. -/
+  | decNew (wide unsigned : Bool)
+  /-- The constructor from the three words, the sign and the scale, which C# writes for a constant with digits behind the point. -/
+  | decParts
+  | decNeg | decAdd | decSub
+  | decCompare (cond : Cond)
   deriving DecidableEq, Repr
 
 /-- The members of `DefaultInterpolatedStringHandler` that C# calls for an interpolated text whose holes are strings (ADR-40). Each is called on the address of the
@@ -292,10 +308,11 @@ inductive External where
   | delegateInvoke (params : List Kind) (returns : Option Kind)
   /-- The constructor of an exception of .NET that takes this many references. -/
   | exception (exn : Exn) (params : Nat)
-  /-- `Count` of `List<T>`. -/
+  /-- `Count` of `List<T>`, and of `IReadOnlyCollection<T>` for a list behind it (ADR-61). -/
   | listCount
-  /-- The indexer of `List<T>`, reading. -/
-  | listItem (elem : Kind)
+  /-- The indexer of `List<T>`, reading, or that of `IReadOnlyList<T>`. An index outside ends in `outside`: `List<T>` throws `ArgumentOutOfRangeException`, and behind the interface
+  it is `other`, because the classes C# makes for `[a, b]` throw another exception (ADR-61). -/
+  | listItem (elem : Kind) (outside : Exn)
   /-- `EqualityComparer<T>.Create(equals, getHashCode)`. -/
   | comparerNew
   /-- `Enumerable.SequenceEqual(first, second, comparer)`, for arrays and lists and a comparer of `comparerNew`. -/
@@ -311,6 +328,17 @@ inductive External where
   | joinAll
   /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
   | character (index : Nat)
+  /-- What the object answers to the question about the key (`Texts.ask`, ADR-62). It is not in the assembly; what stands for `Contains`, `ContainsKey` and the indexer of a dictionary calls it. No instruction changes the
+  objects it is called with: that is up to the extractor. -/
+  | ask (question : Nat)
+  /-- `TryGetValue` of a dictionary with values of this kind (ADR-62). It has a meaning only as C# uses it for a local variable; see `markTries` in `Decode.lean`. -/
+  | tryGet (kind : Kind)
+  /-- `int.ToString(IFormatProvider)`, and `CultureInfo.InvariantCulture`, which has a meaning only directly before it (ADR-64); see `markNames` in `Decode.lean`. The first makes the
+  decimal text of the number. -/
+  | decimal
+  | invariant
+  /-- `Object.ToString`, which has a meaning only for an enum of the assembly; see `markNames`. -/
+  | nameOf
   | big (op : BigOp)
   | builder (op : BuilderOp)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
@@ -472,11 +500,13 @@ inductive Obj where
 structure Texts where
   /-- The lower 48 bits of the number of two joined texts. The upper 16 bits are the first character. -/
   join : BitVec 64 → BitVec 64 → BitVec 48
-  /-- The character at an index from 1 on. -/
+  /-- The character at an index from 1 on; the index `0x1000 + n` is the place `n` characters before the last one (ADR-60). -/
   char : BitVec 64 → Nat → BitVec 16
+  /-- What a set, a list or a dictionary answers (ADR-62): for question 0 not 0 if the object at the address has the key, for question 1 the value it has for the key. -/
+  ask : Nat → Nat → BitVec 64 → BitVec 64 := fun _ _ _ => 0
 
 /-- Two such functions, where nothing depends on them. -/
-def Texts.base : Texts := ⟨fun _ _ => 0, fun _ _ => 0⟩
+def Texts.base : Texts := ⟨fun _ _ => 0, fun _ _ => 0, fun _ _ _ => 0⟩
 
 structure World where
   heap : List Obj
@@ -515,7 +545,7 @@ def Kind.accepts : Kind → Value → Bool
   | .ref _, .ref _ => true
   | .items _ _, .ref _ => true
   | .single, .single _ | .double, .double _ => true
-  | .big, .big _ => true
+  | .big, .big _ | .dec, .big _ => true
   | .builder, .built _ => true
   | _, _ => false
 
@@ -533,7 +563,7 @@ def Kind.zero : Kind → Value
   | .other => .code 0
   | .single => .single 0
   | .double => .double 0
-  | .big => .big 0
+  | .big | .dec => .big 0
   | .builder => .built (0, 0)
 
 /-- Whether the kind is a struct of the assembly. -/
@@ -697,10 +727,16 @@ def BigOp.params : BigOp → List Kind
   | .toInt _ | .neg | .is _ => [.big]
   | .add | .sub | .mul => [.big, .big]
   | .compare _ left right => [long left, long right]
+  | .decConst _ => []
+  | .decOf wide | .decNew wide _ => [if wide then .int64 else .int32]
+  | .decParts => [.int32, .int32, .int32, .bool, .num .u8]
+  | .decNeg => [.dec]
+  | .decAdd | .decSub | .decCompare _ => [.dec, .dec]
 
 def BigOp.returns : BigOp → Kind
   | .toInt wide => if wide then .int64 else .int32
-  | .compare _ _ _ | .is _ => .bool
+  | .compare _ _ _ | .is _ | .decCompare _ => .bool
+  | .decConst _ | .decOf _ | .decNew _ _ | .decParts | .decNeg | .decAdd | .decSub => .dec
   | _ => .big
 
 /-- The integer an operand stands for. -/
@@ -708,6 +744,24 @@ def Value.number : Value → Int
   | .big n => n
   | .num v => signed v
   | _ => 0
+
+def orders : Cond → Int → Int → Bool
+  | .eq, a, b => decide (a = b)
+  | .ne, a, b => decide (a ≠ b)
+  | .lt, a, b => decide (a < b)
+  | .le, a, b => decide (a ≤ b)
+  | .gt, a, b => decide (a > b)
+  | .ge, a, b => decide (a ≥ b)
+
+/-- The constructors of `decimal`. -/
+def BigOp.makes : BigOp → Bool
+  | .decNew _ _ | .decParts => true
+  | _ => false
+
+/-- Whether the model says what the member does for these numbers: for a scale above 28 the constructor of `decimal` throws another exception. -/
+def BigOp.covers : BigOp → List Int → Bool
+  | .decParts, [_, _, _, _, scale] => decide (scale ≤ 28)
+  | _, _ => true
 
 /-- The result of the member on arguments of its types; `none` where it throws `OverflowException`. -/
 def BigOp.apply : BigOp → List Int → Option Value
@@ -721,12 +775,21 @@ def BigOp.apply : BigOp → List Int → Option Value
   | .compare c _ _, [a, b] => some (.num (Cil.flag (match c with
     | .eq => decide (a = b) | .ne => decide (a ≠ b) | .lt => decide (a < b) | .le => decide (a ≤ b) | .gt => decide (a > b) | .ge => decide (a ≥ b))))
   | .is n, [a] => some (.num (Cil.flag (decide (a = n))))
+  | .decConst n, _ => some (.big n)
+  | .decOf _, [a] => some (.big (a * Dec.one))
+  | .decNew _ false, [a] => some (.big (a * Dec.one))
+  | .decNew wide true, [a] => some (.big (a % (if wide then 18446744073709551616 else 4294967296) * Dec.one))
+  | .decParts, [lo, mid, hi, negative, scale] => some (.big (Dec.ofParts lo mid hi negative scale))
+  | .decNeg, [a] => some (.big (-a))
+  | .decAdd, [a, b] => (Dec.round? (a + b)).map .big
+  | .decSub, [a, b] => (Dec.round? (a - b)).map .big
+  | .decCompare c, [a, b] => some (.num (Cil.flag (orders c a b)))
   | _, _ => none
 
 /-- What the member leaves on the stack, below its result: no result where it throws, and nothing at all for operands of other types. -/
 def BigOp.run (op : BigOp) (stack : List Value) : Option (Option Value × List Value) :=
   match popArgs op.params.length stack with
-  | some (args, rest) => if acceptAll op.params args then some (op.apply (args.map Value.number), rest) else none
+  | some (args, rest) => if acceptAll op.params args && op.covers (args.map Value.number) then some (op.apply (args.map Value.number), rest) else none
   | none => none
 
 /-- The field of an object, if its class has it. -/
@@ -809,6 +872,22 @@ def Image.textOf (i : Image) (heap : List Obj) : Value → Option (BitVec 64 × 
 /-- The length of two joined texts. A sum no `int` can hold becomes the largest one: `string.Concat` makes no such text, it throws `OutOfMemoryException`. -/
 def joinedLength (a b : BitVec 32) : BitVec 32 := .ofNat 32 (min (a.toNat + b.toNat) 0x7FFFFFFF)
 
+/-- The digits of a number with at most `fuel + 1` of them, as UTF-16 code units. -/
+def digitUnits : Nat → Nat → List Nat
+  | 0, n => [48 + n % 10]
+  | fuel + 1, n => if n < 10 then [48 + n] else digitUnits fuel (n / 10) ++ [48 + n % 10]
+
+/-- What `int.ToString` makes of a number with the invariant culture: a minus sign for a negative one, then its digits (ADR-64). -/
+def decimalUnits (n : Int) : List Nat := (if n < 0 then [45] else []) ++ digitUnits 9 n.natAbs
+
+/-- The number of the text of an `int`: its first character, 16 bits no other text has below it, and the `int` itself. So two of them are the same text exactly if the numbers are the same.
+    `namesTexts` checks that the literals keep to it, and for the texts of an input a proof holds whatever numbers they have. -/
+def decimalMark : BitVec 16 := 0xDEC1
+
+def decimal (n : BitVec 32) : BitVec 64 × BitVec 32 :=
+  let units := decimalUnits n.toInt
+  (BitVec.ofNat 16 (units.headD 0) ++ (decimalMark ++ n), .ofNat 32 units.length)
+
 /-- Two joined texts. An empty one leaves the other as it is. Otherwise the first character is that of the first text, the lengths add up, and nothing else
     is said than that the number depends on the two numbers. -/
 def Texts.joined (t : Texts) (a b : BitVec 64 × BitVec 32) : BitVec 64 × BitVec 32 :=
@@ -881,6 +960,19 @@ def BuilderOp.run (i : Image) (heap : List Obj) (texts : Texts) (locals : List V
     | _, _ => none
   | _, _ => none
 
+/-- The number that stands for a key: the integer, or the number of a text. Null has none. -/
+def Image.keyOf (i : Image) (heap : List Obj) : Value → Option (BitVec 64)
+  | .num (.i32 b) => some (b.signExtend 64)
+  | .num (.i64 b) => some b
+  | .ref (some a) => (i.textOf heap (.ref (some a))).map (·.1)
+  | _ => none
+
+/-- The value a dictionary keeps, in the variable it is written to. -/
+def Kind.kept : Kind → BitVec 64 → Option Value
+  | .int32, b => some (.num (.i32 (b.setWidth 32)))
+  | .int64, b => some (.num (.i64 b))
+  | _, _ => none
+
 /-- Whether these are strings. The model does not say which strings are the same object, so none goes to a comparer, whose method can ask for it. -/
 def Image.areTexts (i : Image) : Kind → Bool
   | .ref (some c) => i.text == some c
@@ -889,11 +981,11 @@ def Image.areTexts (i : Image) : Kind → Bool
 def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : Step :=
   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
   let stuck : Step := .done .stuck
-  let load (list : Bool) (k : Kind) : Step := match f.stack with
+  let load (list : Bool) (outside : Exn) (k : Kind) : Step := match f.stack with
     | .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference w)
     | .num (.i32 n) :: .ref (some a) :: s => match element w.heap list k a n with
       | some (some v) => go next (v :: s)
-      | some none => .done (.threw (if list then .argumentOutOfRange else .indexOutOfRange) w)
+      | some none => .done (.threw outside w)
       | none => stuck
     | _ => stuck
   let enterWith (t : Nat) (args rest : List Value) (w : World) (made : Option Value) : Step :=
@@ -1023,10 +1115,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | some (.array _ items) => go next (.size items.length :: s)
       | _ => stuck
     | _ => stuck
-  | .ldelemI4 => load false .int32
-  | .ldelemI8 => load false .int64
-  | .ldelemRef => load false (.ref none)
-  | .ldelem t => load false (.num t)
+  | .ldelemI4 => load false .indexOutOfRange .int32
+  | .ldelemI8 => load false .indexOutOfRange .int64
+  | .ldelemRef => load false .indexOutOfRange (.ref none)
+  | .ldelem t => load false .indexOutOfRange (.num t)
   -- An array longer than `Array.MaxLength` ends in an `OutOfMemoryException`, which the model does not follow.
   | .newarr t => match assoc p.image.entries t, f.stack with
     | some elem, .num (.i32 n) :: s =>
@@ -1097,6 +1189,16 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .unset _ => stuck
   | .asThis _ => go next f.stack
   | .place n => go next (.place n :: f.stack)
+  -- Without the key the variable is 0 afterwards. Null is no key: `Dictionary` throws for it.
+  | .tryGet n k => match f.stack with
+    | _ :: .ref none :: _ => .done (.threw .nullReference w)
+    | .ref none :: .ref (some _) :: _ => .done (.threw .argumentNull w)
+    | key :: .ref (some a) :: s => match p.image.keyOf w.heap key with
+      | some b => match k.kept (if w.texts.ask 0 a b = 0 then 0 else w.texts.ask 1 a b) with
+        | some v => .next { f with pc := next, stack := .num (.i32 (if w.texts.ask 0 a b = 0 then 0 else 1)) :: s, locals := f.locals.set n v } w
+        | none => stuck
+      | none => stuck
+    | _ => stuck
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>
@@ -1110,6 +1212,11 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         else stuck
       -- In a `try` C# makes the builder of a text on the stack and stores it then (ADR-40).
       | some (.builder .start), .num (.i32 holes) :: .num (.i32 length) :: s => if BuilderOp.asks length holes then go next (.built (0, 0) :: s) else stuck
+      -- The constructors of `decimal`.
+      | some (.big op), s => if op.makes then match op.run s with
+          | some (some v, rest) => go next (v :: rest)
+          | _ => stuck
+        else stuck
       | _, _ => stuck
   | .call t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with
@@ -1134,6 +1241,12 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           else stuck
         | _, _ => stuck
       | some (.character index), .num (.i64 n) :: s => go next (.num (.i32 ((w.texts.char n index).setWidth 32)) :: s)
+      | some .decimal, .num (.i32 n) :: s => match p.image.textClass with
+        | some c => match p.image.textObj c (Program.decimal n) with
+          | some o => .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [o] }
+          | none => stuck
+        | none => stuck
+      | some (.ask question), .num (.i64 key) :: .ref (some a) :: s => go next (.num (.i64 (w.texts.ask question a key)) :: s)
       | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull w)
       | some .comparerNew, .ref _ :: .ref (some d) :: s => match w.heap[d]? with
         | some (.delegate target m) =>
@@ -1196,7 +1309,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           | some (.list _ items) => go next (.num (.i32 (.ofNat 32 items.length)) :: s)
           | _ => stuck
         | _ => stuck
-      | some (.listItem k) => load true k
+      | some (.listItem k outside) => load true outside k
       | _ => stuck
 
 def fetch : List (Nat × Instr × Nat) → Nat → Option (Instr × Nat)

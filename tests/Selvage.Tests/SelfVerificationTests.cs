@@ -1,6 +1,7 @@
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -20,22 +21,67 @@ public sealed class SelfVerificationTests
     private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
     private const string MakesAnArray = "makes an array (ADR-29), which the published verifier does not prove yet";
 
+    private const string MakesAnOwnException = "makes an exception of the assembly, which the published verifier refuses (issue 234)";
     private const string IntegerMath = "uses Math.Max, which the published 1.1.0 does not describe (ADR-44)";
     private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
+    private const string ReadsAList = "reads a list in a field or behind an interface; version 1.1.0, which checks this build, does not describe that (ADR-61, issue 117)";
+    private const string AsksASet = "asks a set or a dictionary for a key; version 1.1.0, which checks this build, does not describe that (ADR-62, issue 117)";
+    private const string AsksEveryEntry = "asks a condition for every entry of a list; version 1.1.0, which checks this build, does not describe that (ADR-63, issue 118)";
+    private const string WritesANumber = "makes a text of a number or an enum; version 1.1.0, which checks this build, does not describe that (ADR-64, issue 115)";
+    private const string SearchesStrings = "uses StartsWith or EndsWith; version 1.1.0, which checks this build, does not describe them (ADR-60, issue 116)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
+        ["SourceTrace.Outside/1"] = MakesAnOwnException,
+        ["PipelineOptions.Format/1"] = MakesAnOwnException,
         ["AttributeContracts.IsClauseName/1"] = "has too many paths for the published package that verifies this project; the next one joins them (ADR-38)",
+        ["Reader.IsActionOrFunc/1"] = SearchesStrings,
+        ["Reader.IsOutside/1"] = SearchesStrings,
+        ["ObjectProber.IsOptional/1"] = SearchesStrings,
+        ["ObjectProber.IsText/1"] = SearchesStrings,
+        ["ProofPolicy.IsReviewedLibrary/1"] = SearchesStrings,
+        ["ProofPolicy.IsProofSource/1"] = SearchesStrings,
+        ["LeanEmitter.Asks/1"] = ReadsAList,
+        ["ObjectTranslator.Throws/1"] = ReadsAList,
+        ["CatalogLoadResult.get_Ok/0"] = ReadsAList,
+        ["Arguments.Positional/1"] = ReadsAList,
+        ["ProgramAddresses.IsCall/2"] = AsksASet,
+        ["IrTarget.get_IsScalar/0"] = AsksEveryEntry,
+        ["IrTypeChecker.Floating/2"] = AsksEveryEntry,
+        ["IrTypeChecker.Exact/2"] = AsksEveryEntry,
+        ["IrArray.Entry/1"] = WritesANumber,
+        ["IrNumbers.ClrName/1"] = WritesANumber,
+        ["IrSlot.Of/2"] = WritesANumber,
+        ["ProgramDecoder.Text/1"] = WritesANumber,
+        ["ProgramFilters.Text/1"] = WritesANumber,
+        ["ProgramOptional.Name/1"] = WritesANumber,
+        ["ProgramPaths.Text/1"] = WritesANumber,
+        ["LeanEmitter.Part/2"] = WritesANumber,
+        ["LeanEmitter.PartName/1"] = WritesANumber,
+        ["LoopPlaces.Text/1"] = WritesANumber,
+        ["ObjectProber.Index/1"] = WritesANumber,
+        ["ObjectProber.Reference/1"] = WritesANumber,
+        ["ObjectProber.NewArray/1"] = WritesANumber,
+        ["NameProvider.GetGenericMethodParameter/2"] = WritesANumber,
+        ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
+        ["ProgramTypes.IsClass/1"] = AsksASet,
+        ["ProofIndex.Names/1"] = AsksASet,
+        ["ThreadReads.IsFree/2"] = AsksEveryEntry,
+        ["IrObservation.Asked/3"] = MakesAnArray,
         ["IrArray.IsStep/1"] = "a rule would repeat the body",
+        ["RunContext.get_Runner/0"] = "a rule would repeat the body",
+        ["SharedProbes.get_Started/0"] = "a rule would repeat the body",
+        ["Child.get_Process/0"] = "a rule would repeat the body",
         ["IrExpr.Unary/4"] = MakesAnArray,
         ["IrExpr.Binary/5"] = MakesAnArray,
         ["IrExpr.Cond/4"] = MakesAnArray,
         ["IrExpr.Widen/1"] = MakesAnArray,
         ["IrExpr.WidenUn/1"] = MakesAnArray,
         ["IrExpr.WidenBig/1"] = MakesAnArray,
+        ["IrExpr.WidenDec/1"] = MakesAnArray,
         ["IrObservation.Value/2"] = MakesAnArray,
         ["IrObservation.IsNull/1"] = MakesAnArray,
         ["IrObservation.Same/2"] = MakesAnArray,
@@ -46,6 +92,10 @@ public sealed class SelfVerificationTests
         ["SourcePath.Or/2"] = MakesAnArray,
         ["ObjectTranslator.Not/1"] = MakesAnArray,
         ["ObjectTranslator.Either/3"] = MakesAnArray,
+        ["MethodBriefing.Summary/1"] = "chooses a sentence, so a rule would repeat the body",
+        ["MethodBriefing.Next/1"] = "chooses a sentence, so a rule would repeat the body",
+        ["ResultAnswer.NextFor/1"] = "chooses a sentence, so a rule would repeat the body",
+        ["StatusAnswer.NextOf/2"] = "chooses a sentence, so a rule would repeat the body",
         ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
         ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
         ["IrValue.Of/1"] = OfAStruct,
@@ -53,8 +103,8 @@ public sealed class SelfVerificationTests
         ["IrValue.Equals/1"] = OfAStruct,
         ["IrValue.get_IsTrue/0"] = OfAStruct,
         ["IrValue.get_Overflow/0"] = OfAStruct,
+        ["JobSlots.Enter/1"] = "makes an object and counts",
         ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
-        ["Lowering.get_Tree/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
@@ -75,6 +125,8 @@ public sealed class SelfVerificationTests
         ["ProgramTypes.TokenOf/1"] = IntegerMath,
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
+        ["ProjectFinder.Forget/0"] = "sets a field to null, so a rule would repeat the body",
+        ["LiveScheduler.Ended/2"] = "copies four values into a new object, so a rule would repeat the body",
         ["ProgramKind.Of/1"] = StaticOfAStruct,
         ["ProgramKind.ArrayOf/1"] = StaticOfAStruct,
         ["ProgramKind.ListOf/1"] = StaticOfAStruct,
@@ -89,11 +141,14 @@ public sealed class SelfVerificationTests
         ["ProgramKind.get_Element/0"] = OfAStruct,
         ["Signed.IsSame/1"] = OfAStruct,
         ["IrSlot.Array/1"] = JoinsStrings,
-        ["IrSlot.List/1"] = JoinsStrings,
         ["IrField.ToString/0"] = JoinsStrings,
         ["LeanEmitter.HullTheorem/1"] = JoinsStrings,
+        ["LeanEmitter.CarriedTheorem/1"] = JoinsStrings,
+        ["LeanEmitter.PortableText/3"] = JoinsStrings,
+        ["ProofPlan.get_Asked/0"] = "returns the first of two fields that is there, so a rule would repeat the body",
         ["KindProvider.Qualified/2"] = JoinsStrings,
         ["Hints.Space/1"] = JoinsStrings,
+        ["LoopQuestions.Space/1"] = JoinsStrings,
         ["ToolchainLockFile.get_Message/0"] = JoinsStrings,
         ["NameProvider.GetSZArrayType/1"] = JoinsStrings,
         ["NameProvider.GetByReferenceType/1"] = JoinsStrings,
@@ -102,7 +157,6 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
-        ["VerifyPipeline.Violated/3"] = JoinsStrings,
         ["LeanRunner.Asking/2"] = JoinsStrings,
         ["ProofWorkspace.OwnLibrary/2"] = JoinsStrings,
         ["ProofWorkspace.Lakefile/3"] = JoinsStrings,
@@ -191,7 +245,57 @@ public sealed class SelfVerificationTests
 
         Assert.IsGreaterThan(40, rules, "The search found the rules.");
         Assert.IsEmpty(missing, "Accepted, but without [Verify]: " + string.Join(", ", missing));
-        CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed.");
+        CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed. No longer accepted: " + string.Join(", ", WithoutRule.Keys.Except(excused)));
+    }
+
+    /// <summary>A rule that nobody approved could be changed or dropped together with its method, and the build would stay green (<c>SEL4003</c>, <c>SEL4004</c>).</summary>
+    // issue 163
+    [TestMethod]
+    public void EveryRuleIsApproved()
+    {
+        var problems = new List<string>();
+        foreach (var assembly in Assemblies)
+        {
+            var written = Written(assembly).SelectMany(m => m.Where(verified => verified).Select(_ => m.Key)).ToList();
+            var file = Path.Combine(Repo.Root, "src", assembly, "selvage.required.json");
+            if (!File.Exists(file))
+            {
+                problems.Add($"{assembly}: selvage.required.json is missing");
+                continue;
+            }
+
+            using var required = JsonDocument.Parse(File.ReadAllText(file));
+            var approved = required.RootElement.GetProperty("rules").EnumerateArray().Select(r => KeyOf(r.GetProperty("signature").GetString()!)).ToList();
+            problems.AddRange(Beyond(written, approved).Select(m => $"{assembly}: {m} is not approved"));
+            problems.AddRange(Beyond(approved, written).Select(m => $"{assembly}: {m} is approved, but no such method carries [Verify]"));
+        }
+
+        Assert.IsEmpty(problems, "Run selvage approve as docs/adr/ADR-16-self-verification.md says: " + string.Join("; ", problems));
+    }
+
+    /// <summary>What the first list has more often than the second; overloads with as many parameters count one by one.</summary>
+    private static IEnumerable<string> Beyond(IEnumerable<string> these, IEnumerable<string> those)
+    {
+        var left = those.ToList();
+        return these.Where(m => !left.Remove(m)).ToList();
+    }
+
+    /// <summary>The key of a signature such as <c>System.Boolean A.B/C::M(System.Int32,A.D&lt;X,Y&gt;)</c>.</summary>
+    private static string KeyOf(string signature)
+    {
+        var separator = signature.IndexOf("::", StringComparison.Ordinal);
+        var open = signature.IndexOf('(', separator);
+        var parameters = signature[(open + 1)..^1];
+        var depth = 0;
+        var count = parameters.Length == 0 ? 0 : 1;
+        foreach (var c in parameters)
+        {
+            depth += c == '<' ? 1 : c == '>' ? -1 : 0;
+            count += c == ',' && depth == 0 ? 1 : 0;
+        }
+
+        var type = signature[..separator].Split('.', '/', ' ').Last();
+        return Key(type, signature[(separator + 2)..open], count);
     }
 
     /// <summary>
@@ -201,7 +305,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or MakesAnArray or GetterOfAStruct or StaticOfAStruct).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
             "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));

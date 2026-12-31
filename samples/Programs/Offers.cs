@@ -37,4 +37,18 @@ public sealed class Offer
         Floor = amount > 0L ? amount : null;
 #endif
     }
+
+    // 58 · A price of its own or that of the list: C# writes one call for ?? with a parameter behind it.
+    [Verify]
+    public static long Agreed(long? own, long list)
+    {
+        Spec.Ensures((long price) => price == (own ?? list));
+
+#if REFUTED
+        // Broken variant: the own price is forgotten.
+        return list;
+#else
+        return own ?? list;
+#endif
+    }
 }

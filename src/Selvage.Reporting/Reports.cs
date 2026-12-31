@@ -1,5 +1,8 @@
 namespace Selvage.Reporting;
 
+/// <summary>What a report says about a code in general: the page about it, one sentence, and the whole meaning.</summary>
+public sealed record RuleHelp(string Link, string Summary, string Meaning);
+
 /// <summary>
 /// Renderings of the release report (LS-46). All formats are produced from the same
 /// <see cref="ResultDocument"/>; none contains a decision of its own. Every line names
@@ -39,12 +42,46 @@ public static class Reports
         };
     }
 
+    private const string TakeOut = "Take what the message names out of the method and pass its result in.";
+    private const string Smaller = "Split the method or the rule: fewer branches and fewer clauses in one method.";
+
+    /// <summary>The one change that makes a rule say less. It never comes first (issue 214).</summary>
+    private const string LastResort = " Add a condition to Spec.Requires only if the callers guarantee it; the rule then says nothing about the other inputs.";
+
+    private const string OfALoop = "Say in Spec.Invariant what is true each time the loop decides whether to go on, and name in Spec.Decreases a number that falls. Both only help the proof; they do not change the rule.";
+    private const string OfTheReturn = "Follow the path named: can the code overflow or throw there? If so, correct the code, or name an intended exception in Spec.Throws." + LastResort;
+    private const string OfAClause = "Check this clause for the path named by hand. If it is wrong, correct the code or the clause. If it holds, take the calculation out of the method and prove the decision that remains. "
+        + "Products, quotients and remainders of two values that are not constant are covered only in part." + LastResort;
+    private const string OfTheTime = Smaller + " A larger SelvageTimeoutSeconds helps only if the proof was nearly finished.";
+
+    [Verify]
+    internal static string StepFor(OpenCause cause)
+    {
+        Spec.Ensures((string r) => (r == OfALoop) == (cause == OpenCause.Loop) && (r == OfTheReturn) == (cause == OpenCause.Return) && (r == OfAClause) == (cause == OpenCause.Clause));
+        Spec.Ensures((string r) => (r == OfTheTime) == (cause == OpenCause.Budget) && (r == Smaller) == (cause == OpenCause.Size) && (r == TakeOut) == (cause == OpenCause.Uncovered));
+
+        return cause switch
+        {
+            OpenCause.Loop => OfALoop,
+            OpenCause.Return => OfTheReturn,
+            OpenCause.Clause => OfAClause,
+            OpenCause.Budget => OfTheTime,
+            OpenCause.Size => Smaller,
+            OpenCause.Uncovered => TakeOut,
+            _ => "",
+        };
+    }
+
+    /// <summary>The next step of an open rule, to be put behind its message on the same line. Empty for every other result.</summary>
+    public static string Behind(RuleResult r)
+        => r.Status is ResultStatus.Unknown or ResultStatus.Unsupported && NextStep(r) is { Length: > 0 } next ? " Next step: " + next : "";
+
     public static string NextStep(RuleResult r) => r.Status switch
     {
         ResultStatus.Proven => "",
         ResultStatus.Refuted => $"Correct the implementation or the contract; the counterexample is reproducible on {Counterexample.Subject(r.OptimisedForm)}.",
-        ResultStatus.Unknown => "Narrow Spec.Requires, split or simplify the clauses, or simplify the method; no release without a proof.",
-        ResultStatus.Unsupported => "Bring the core method into the approved profile or split off a pure core method.",
+        ResultStatus.Unknown => r.Cause is { } cause ? StepFor(cause) : "",
+        ResultStatus.Unsupported => TakeOut,
         _ => r.Code switch
         {
             Codes.MissingResult => "Run the check for this rule; a missing result is an error.",
@@ -54,6 +91,8 @@ public static class Reports
             Codes.ContractMismatch or Codes.StatementMismatch => "Get business approval for the change to the statement and update the catalog, or revert the contract.",
             Codes.ToolchainMismatch => "Run 'selvage doctor' and restore the pinned toolchain state.",
             Codes.SecondKernel => "Repeat the check with --second-kernel. If the kernels still disagree, do not release and report the proof file to the authors of Selvage.",
+            Codes.DefinitionsDiffer => "Look for what replaces the proof library: a changed lakefile or compiled file in the directory named with --proofs or SelvageProofs. Without that setting the library of this version is used. If nothing was changed, report it to the authors of Selvage.",
+            Codes.NotApproved => "Let the person who answers for the rule read it and record it with 'selvage approve'.",
             Codes.AxiomNotAllowed => "Produce the proof without additional axioms.",
             Codes.WitnessMissing => "Add an admissible business case to the catalog or correct the precondition.",
             _ => "Fix the cause and repeat the check.",
@@ -72,32 +111,7 @@ public static class Reports
         {
             sb.Append("  ").Append(r.Rule.PadRight(ruleWidth)).Append(StatusLabel(r.Status).PadRight(statusWidth));
             sb.Append(r.Status == ResultStatus.Proven ? LevelLabel(r.Level) : r.Code).Append("  ").Append(r.Reason).Append('\n');
-            foreach (var hint in r.Hints ?? [])
-            {
-                sb.Append(indent).Append("Hint ").Append(hint.Code).Append(": ").Append(hint.Place.File).Append(':').Append(hint.Place.Line).Append(": ").Append(hint.Text).Append('\n');
-            }
-
-            if (r.Counterexample is { } c)
-            {
-                sb.Append(indent).Append("Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
-                if (c.Expected is not null)
-                {
-                    sb.Append(", expected ").Append(c.Expected);
-                }
-
-                sb.Append('\n');
-            }
-
-            if (r.SourceFile is not null)
-            {
-                sb.Append(indent).Append("Location: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
-            }
-
-            var next = NextStep(r);
-            if (next.Length > 0)
-            {
-                sb.Append(indent).Append("Next step: ").Append(next).Append('\n');
-            }
+            Details(sb, r, indent);
         }
 
         foreach (var problem in doc.Problems)
@@ -115,6 +129,51 @@ public static class Reports
             ? $"Release: yes. {proven} of {doc.Results.Count} required rules proven."
             : $"Release: NO (code {doc.ExitCode}). {proven} of {doc.Results.Count} required rules proven.").Append('\n');
         return sb.ToString();
+    }
+
+    /// <summary>One rule for whoever is writing it. It is no report about the project and says so.</summary>
+    public static string One(RuleResult r)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        var sb = new StringBuilder();
+        sb.Append(r.Title ?? r.Rule).Append("  ").Append(StatusLabel(r.Status)).Append('\n');
+        if (r.Status != ResultStatus.Proven)
+        {
+            sb.Append("  ").Append(r.Code).Append("  ").Append(r.Reason).Append('\n');
+        }
+
+        Details(sb, r, "  ");
+        return sb.Append("This holds for this method only. It is no release: run a Release build for the whole project.\n").ToString();
+    }
+
+    private static void Details(StringBuilder sb, RuleResult r, string indent)
+    {
+        foreach (var hint in r.Hints ?? [])
+        {
+            sb.Append(indent).Append("Hint ").Append(hint.Code).Append(": ").Append(hint.Place.File).Append(':').Append(hint.Place.Line).Append(": ").Append(hint.Text).Append('\n');
+        }
+
+        if (r.Counterexample is { } c)
+        {
+            sb.Append(indent).Append("Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
+            if (c.Expected is not null)
+            {
+                sb.Append(", expected ").Append(c.Expected);
+            }
+
+            sb.Append('\n');
+        }
+
+        if (r.SourceFile is not null)
+        {
+            sb.Append(indent).Append("Location: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
+        }
+
+        var next = NextStep(r);
+        if (next.Length > 0)
+        {
+            sb.Append(indent).Append("Next step: ").Append(next).Append('\n');
+        }
     }
 
     public static string Markdown(ResultDocument doc)
@@ -161,6 +220,12 @@ public static class Reports
                 sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
             }
 
+            if (r.NeedsA14 is { } needed)
+            {
+                sb.Append(needed ? "- Other threads: the rule holds only if none of them changes during the call what the method reads (assumption A14).\n"
+                    : "- Other threads: assumption A14 is not needed. The rule holds for the values that the method read, whatever other threads write during the call.\n");
+            }
+
             if (r.Counterexample is { } c)
             {
                 sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, ").Append(Counterexample.Subject(r.OptimisedForm)).Append(' ').Append(Counterexample.Does(c.Actual).Replace(c.Actual.Split(' ')[^1], "`" + c.Actual.Split(' ')[^1] + "`"));
@@ -188,13 +253,25 @@ public static class Reports
     }
 
     /// <summary>SARIF 2.1.0 for code scanning user interfaces. Rules that are not proven and errors outside a rule produce results.</summary>
-    public static string Sarif(ResultDocument doc, string toolVersion)
+    /// <summary>The codes of everything that is not proven, each once and in order.</summary>
+    public static IReadOnlyList<string> CodesOf(ResultDocument doc)
+        => [.. doc.Results.Where(r => r.Status != ResultStatus.Proven).Select(r => r.Code).Concat(doc.Problems.Select(CodeOf)).Distinct().Order(StringComparer.Ordinal)];
+
+    public static string Sarif(ResultDocument doc, string toolVersion, Func<string, RuleHelp?>? help = null)
     {
         var results = new JsonArray();
         var rules = new JsonArray();
-        foreach (var code in doc.Results.Where(r => r.Status != ResultStatus.Proven).Select(r => r.Code).Concat(doc.Problems.Select(CodeOf)).Distinct().Order(StringComparer.Ordinal))
+        foreach (var code in CodesOf(doc))
         {
-            rules.Add(new JsonObject { ["id"] = code });
+            var rule = new JsonObject { ["id"] = code };
+            if (help?.Invoke(code) is { } known)
+            {
+                rule["shortDescription"] = new JsonObject { ["text"] = known.Summary };
+                rule["fullDescription"] = new JsonObject { ["text"] = known.Meaning };
+                rule["helpUri"] = known.Link;
+            }
+
+            rules.Add(rule);
         }
 
         foreach (var r in doc.Results.Where(r => r.Status != ResultStatus.Proven))
@@ -203,7 +280,7 @@ public static class Reports
             {
                 ["ruleId"] = r.Code,
                 ["level"] = r.Status is ResultStatus.Unknown or ResultStatus.Unsupported ? "warning" : "error",
-                ["message"] = new JsonObject { ["text"] = $"{r.Rule}: {StatusLabel(r.Status)}. {r.Reason}" },
+                ["message"] = new JsonObject { ["text"] = $"{r.Rule}: {StatusLabel(r.Status)}. {r.Reason}{Behind(r)}" },
                 ["properties"] = new JsonObject { ["rule"] = r.Rule, ["profile"] = r.Profile, ["status"] = StatusLabel(r.Status) },
             };
             if (r.SourceFile is not null)

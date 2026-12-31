@@ -4,6 +4,7 @@
 #   eng/coverage/run.sh                  everything on one machine: all tests, then the thresholds
 #   eng/coverage/run.sh --unit-only      only the unit tests; coverage is printed, nothing is enforced
 #   eng/coverage/run.sh --part <part>    only the tests of one part: unit or e2e-1 to e2e-5
+#   eng/coverage/run.sh --check-parts    no tests: checks that the classes named for the parts exist
 #   eng/coverage/run.sh --evaluate       no tests: checks the results of all parts in artifacts/coverage
 #
 # The end-to-end tests need the real verifier (.NET SDK 11, Lean) and fail if it is missing. CI runs the
@@ -12,13 +13,14 @@
 # Run from the repository root. Exit code 0 only if all tests pass and, where they are checked, the
 # thresholds are met.
 set -u
-usage() { echo "Usage: eng/coverage/run.sh [--unit-only | --part unit|e2e-1|e2e-2|e2e-3|e2e-4|e2e-5 | --evaluate]" >&2; exit 2; }
+usage() { echo "Usage: eng/coverage/run.sh [--unit-only | --part unit|e2e-1|e2e-2|e2e-3|e2e-4|e2e-5 | --check-parts | --evaluate]" >&2; exit 2; }
 mode=all
 part=""
 case "${1:-}" in
   "") [ $# -eq 0 ] || usage ;;
   --unit-only) [ $# -eq 1 ] || usage; mode=unit-only ;;
   --part) [ $# -eq 2 ] || usage; mode=part; part=$2 ;;
+  --check-parts) [ $# -eq 1 ] || usage; mode=check-parts ;;
   --evaluate) [ $# -eq 1 ] || usage; mode=evaluate ;;
   *) usage ;;
 esac
@@ -33,12 +35,22 @@ for candidate in python3 python; do "$candidate" -c "" > /dev/null 2>&1 && pytho
 unit="tests/Selvage.Tests tests/Selvage.Frontend.Tests tests/Filing/Selvage.Filing.Tests"
 e2e="tests/Selvage.E2E.Tests"
 
-# The classes of the first four end-to-end parts, chosen so that no part comes near the limit of the job. The last
-# part is every class not named here, so a new class always runs.
+# The classes of the first four end-to-end parts. The last part is every class not named here, so a new class always
+# runs. The parts are cut so that they take about as long as each other; only BuildTests, one class, takes longer.
 e2e_1="BuildTests"
-e2e_2="VerifyTests OrdinaryRuleTests CheckTests CatalogModeTests"
-e2e_3="OriginTests CompilerSkipTests InitTests ReuseTests"
-e2e_4="ReferencedMemberTests ReleaseTests CompilerOptionTests AliasTests"
+e2e_2="CompilerSkipTests OriginTests OrdinaryRuleTests"
+e2e_3="ReferencedMemberTests VerifyTests AliasTests CatalogModeTests ProgramModelTests CallPreconditionTests"
+e2e_4="InitTests ReuseTests ReleaseTests CompilerOptionTests DerivationTests CheckTests TimingTests UnchangedTests"
+# A class that is named but was renamed would move to the last part, and one named twice would run twice, both unnoticed.
+wrong=0
+for class in $e2e_1 $e2e_2 $e2e_3 $e2e_4; do
+  grep -rqE --include='*.cs' "\bclass $class\b" "$e2e" || { echo "Error: run.sh names $class, which is no class in $e2e." >&2; wrong=1; }
+done
+for class in $(printf '%s\n' $e2e_1 $e2e_2 $e2e_3 $e2e_4 | sort | uniq -d); do
+  echo "Error: run.sh names $class for more than one part." >&2; wrong=1
+done
+[ $wrong -eq 0 ] || exit 1
+[ $mode != check-parts ] || exit 0
 filter=""
 # The filter of dotnet test for the given classes: joined with | for "one of them", with & for "none of them".
 select_classes() {

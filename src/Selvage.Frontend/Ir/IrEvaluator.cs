@@ -11,7 +11,7 @@ namespace Selvage.Frontend.Ir
         public bool IsOverflow { get; }
         public IrType Type { get; }
 
-        /// <summary>Integer value, 0 or 1 for Bool, unsigned IEEE bits for Single and Double.</summary>
+        /// <summary>Integer value, 0 or 1 for Bool, unsigned IEEE bits for Single and Double, units of 10^-28 for Decimal.</summary>
         public BigInteger Number { get; }
 
         public bool IsTrue => !IsOverflow && Type == IrType.Bool && Number.IsOne;
@@ -27,7 +27,7 @@ namespace Selvage.Frontend.Ir
         public override int GetHashCode() => IsOverflow ? -1 : Number.GetHashCode() ^ (int)Type;
 
         public override string ToString()
-            => IsOverflow ? "overflow" : Type == IrType.Bool ? (Number.IsOne ? "true" : "false") : Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            => IsOverflow ? "overflow" : Type == IrType.Bool ? (Number.IsOne ? "true" : "false") : Type == IrType.Decimal ? IrDecimal.Text(Number) : Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>How the method has to end for an input.</summary>
@@ -55,8 +55,8 @@ namespace Selvage.Frontend.Ir
     /// Independent evaluator of the contract representation (LS-15). Computes on mathematical
     /// integers and models width, sign and overflow mode explicitly, instead of using the
     /// C# operators of the host program. The Lean semantics in
-    /// proofs/Selvage/Expr.lean follow the same rules; tests/ContractSemantics compares
-    /// both with compiled C#.
+    /// proofs/Selvage/Expr.lean follow the same rules. ClauseMeaningTests compares this
+    /// evaluator with compiled C#, not the Lean side.
     /// </summary>
     public static class IrEvaluator
     {
@@ -78,6 +78,12 @@ namespace Selvage.Frontend.Ir
                 {
                     var v = Evaluate(e.Children[0], parameters, result);
                     return v.IsOverflow ? v : IrValue.Of(e.Type, v.Number);
+                }
+
+                case IrKind.WidenDec:
+                {
+                    var v = Evaluate(e.Children[0], parameters, result);
+                    return v.IsOverflow ? v : IrValue.Of(e.Type, v.Number * IrDecimal.One);
                 }
 
                 case IrKind.Unary:
@@ -220,12 +226,17 @@ namespace Selvage.Frontend.Ir
             return value.Number >= sign ? -magnitude : magnitude;
         }
 
-        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type. A BigInteger has no range.</summary>
+        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type. A BigInteger has no range; a decimal is rounded and throws in every context.</summary>
         private static IrValue Fit(IrType type, BigInteger exact, bool isChecked)
         {
             if (type == IrType.BigInteger)
             {
                 return IrValue.Of(type, exact);
+            }
+
+            if (type == IrType.Decimal)
+            {
+                return IrDecimal.Round(exact) is { } near ? IrValue.Of(type, near) : IrValue.Overflow;
             }
 
             var number = IrNumbers.Of(type)!.Value;

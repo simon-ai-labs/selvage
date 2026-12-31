@@ -21,6 +21,8 @@ grep -q "Include=\"Selvage.Build\" Version=\"$version\"" pack/Selvage.Templates/
 out=artifacts/release
 rm -rf "$out"
 mkdir -p "$out"
+# What this machine compiles is what every other one has to compile (ADR-55). The packages carry the list.
+eng/release/compiled.sh artifacts/compiled.sha256
 for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
   project="pack/$id"
   [ "$id" != Selvage ] || project=src/Selvage.Cli
@@ -29,22 +31,23 @@ for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
 done
 # What is in the archive counts, not what the project file says it packs. All packages but the template carry the CLI and the library.
 required() { # <directory of the CLI> <directory of the library>
-  for file in selvage.dll selvage.runtimeconfig.json selvage.deps.json Selvage.Capture.targets toolchain.lock.json \
-    Selvage.Frontend.dll Selvage.Evidence.dll Selvage.Backend.Lean.dll Selvage.Reporting.dll \
+  for file in selvage.dll selvage.runtimeconfig.json selvage.deps.json Selvage.Capture.targets Selvage.Help.props toolchain.lock.json \
+    ModelContextProtocol.Core.dll Microsoft.Extensions.AI.Abstractions.dll Selvage.Frontend.dll Selvage.Evidence.dll Selvage.Backend.Lean.dll Selvage.Reporting.dll \
     {,runtimes/{win,linux}-x64/lib/net10.0/}Microsoft.CodeAnalysis{,.CSharp}.dll; do echo "$1/$file"; done
-  printf '%s\n' "$2/Selvage.lean" "$2/lean-toolchain" "$2/lake-manifest.json"
+  printf '%s\n' THIRD-PARTY-NOTICES.txt "$2/Selvage.lean" "$2/lean-toolchain" "$2/lake-manifest.json" "$2/compiled.sha256"
   # The conformance cases are a self-test of this repository and stay out of the package.
   (cd proofs && find Selvage -name '*.lean' ! -path 'Selvage/*/Conformance*' | sed "s:^:$2/:")
 }
 required_for_builds() {
   required tools lean
-  printf '%s\n' analyzers/dotnet/cs/Selvage.Analyzers.dll contracts/Selvage.Contracts.dll skills/selvage/SKILL.md
+  printf '%s\n' analyzers/dotnet/cs/Selvage.Analyzers.dll analyzers/dotnet/cs/Selvage.CodeFixes.dll contracts/Selvage.Contracts.dll skills/selvage/SKILL.md
   (cd pack/Selvage.Build/build && ls -- * | sed 's:^:targets/:')
+  echo targets/Selvage.Version.props
 }
 missing=0
 for id in Selvage.Build Selvage.Sdk Selvage; do
   case $id in
-    Selvage) entry=tools/net11.0/any/DotnetToolSettings.xml ;;
+    Selvage) entry="tools/net11.0/any/DotnetToolSettings.xml .mcp/server.json" ;;
     Selvage.Build) entry="build/Selvage.Build.props build/Selvage.Build.targets" ;;
     Selvage.Sdk) entry="Sdk/Sdk.props Sdk/Sdk.targets" ;;
   esac

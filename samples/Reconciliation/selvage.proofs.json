@@ -1,17 +1,27 @@
 {
-  "schema": "selvage.proofs/1",
-  "selvageVersion": "1.1.2-dev",
+  "schema": "selvage.proofs/2",
+  "selvageVersion": "1.3.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "e1f6ecbcebaa02c88396de15621db533762ce187cf50727aba6a947f3062729d",
-  "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
+  "proofLibrarySha256": "16a3f1c82226cff0f906bca0dda5b494b42829cd0389bd2cc191a9708cd51ea0",
+  "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "Reconciliation.Shipment Reconciliation.Comparison::Snapshot(Reconciliation.Shipment)": "f7d44d28e6b47bbf0c3c8a970fb79d173c5bbfd173b7e1cc3ed81b5ed542058d",
-    "System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])": "03cb85be4dc93287683f2151f2bca91e78f2cc2d1cb7fb482649a0b8d450bc7c",
-    "System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)": "78b32b784b6abdfaf09127338ec2834744a66569dbdc6fac4fd65f48cd52da90",
-    "System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])": "bcd8097b3780077e4c4c51117f5a2c9fbc499b47a845fa8d3e7838124b1d9ad0",
-    "System.Boolean Reconciliation.Manifests::RecentFirst(System.Int32[],System.Int32[])": "8544406c77f50cfee5992cb117a8a5ebfeca1487e1e0fb507fb13355ed007df0",
-    "System.Boolean Reconciliation.Manifests::SameContents(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "aba8b767697e812af30bd932cbdd086e863d1c435ffa40fcb903cfddd9370d13",
-    "System.Boolean Reconciliation.Manifests::SamePositions(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "043a037cc341afd0fd5cdfe291e02cb36daec7df4add0efb9b649dae8ab602a2",
-    "System.Boolean Reconciliation.Manifests::SameSequence(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "5736c988b612ade7da10d3c78618fbefe57daacf9dcf05bdaab133ac276fdf02"
+    "Reconciliation.Shipment Reconciliation.Comparison::Snapshot(Reconciliation.Shipment)": "7c3e1615a7c359d5eb55be64757da3b6712dc96913429acc2918f3973f3f8741",
+    "System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])": "0dacd0f244f5b92248a30ca5e63d45f3f71b4061885c0da6b5b157b563d9d98a",
+    "System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)": "3389d4443a2508608f1fbfd52789861452cf3bb02dab17e5afbc3f351464f47a",
+    "System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])": "76acc0861792878f59b558f084858da9cb6c96e3fd085f5970e2922a60a1b5a3",
+    "System.Boolean Reconciliation.Manifests::RecentFirst(System.Int32[],System.Int32[])": "f88e2c09c97385f8d845f68dd5171c92efccfdfdefcc755feb99f22c199009ea",
+    "System.Boolean Reconciliation.Manifests::SameContents(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "6f3875bb74932cd19d05aafe07f8ac4514a62e359390523ec8c44bb3c972e9b4",
+    "System.Boolean Reconciliation.Manifests::SamePositions(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "4575bf36ca7074ebfc50b0d25a13591f1d083cd55a1fa2262e6cc3c403290775",
+    "System.Boolean Reconciliation.Manifests::SameSequence(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "9cfed9f65e4b6917e1a4f9b0ff5f62c1ff56ab557b1c529dfbc8530fea2d2c6e"
+  },
+  "portable": {
+    "Reconciliation.Shipment Reconciliation.Comparison::Snapshot(Reconciliation.Shipment)": "1ec438860d47a9aadd297d564a38f0e1dc6db695e526518488a016d5956cd9e2",
+    "System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])": "ee044f5024647a3638db2c15d5337d0c527a9a9ceb86b6a83a0b3ec19644538e",
+    "System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)": "ae55ff850ec1495b60a9a019de6fc484519db170420afad2f7d9fd21e6e1992f",
+    "System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])": "accfe9e2abaab45cf62b41937c878aca25e8e3545b9e59d302ee807a2e38872b",
+    "System.Boolean Reconciliation.Manifests::RecentFirst(System.Int32[],System.Int32[])": "0af21af394b6366d4036a1799fe5f54f43dd0b6db52948da359eff6485f271b0",
+    "System.Boolean Reconciliation.Manifests::SameContents(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "00e237f4694ae08b6390b5f21940bd3bff8c0215b7f480b054068ff5657bdfd4",
+    "System.Boolean Reconciliation.Manifests::SamePositions(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "6bd0e79a5c7efd21b0c37522ae51d5f433af3f38facdb336bed61e8489d61e8d",
+    "System.Boolean Reconciliation.Manifests::SameSequence(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)": "757353199c1a2baede42ad202d3f060fa9c8bf50364761f131d349427ba0d116"
   }
 }

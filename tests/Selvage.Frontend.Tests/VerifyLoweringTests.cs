@@ -2,17 +2,11 @@ extern alias analyzers;
 
 namespace Selvage.Frontend.Tests;
 
-/// <summary>[Verify] with Spec calls: what is lowered, what is rejected and where the diagnostics appear.</summary>
+/// <summary>[Verify] with Spec calls: what is bound, what is rejected and where the diagnostics appear.</summary>
 [TestClass]
 public sealed class VerifyLoweringTests
 {
     private static BindingResult Bind(string source, bool valid = true) => ContractBinder.Bind(TestSources.Compile(source, valid: valid));
-
-    private static Lowering Lower(string source, List<Diagnostic>? diagnostics = null)
-    {
-        diagnostics ??= [];
-        return AttributeContracts.Lower(TestSources.Compile(source), diagnostics.Add);
-    }
 
     /// <summary>A class with one method; the body and the attributes vary.</summary>
     private static string Method(string declaration, string attributes = "[Verify]", string members = "") => $$"""
@@ -150,7 +144,6 @@ public sealed class VerifyLoweringTests
             (Method("public static long None() { Spec.Ensures((long r) => r == 0L); return 0L; }"), "None", "no parameters"),
             (Method("public static long Six(long a, long b, long c, long d, long e, long f) { Spec.Ensures((long r) => r == a); return a; }"), "Six", "five"),
             (Method("public static long Generic<T>(long a) { Spec.Ensures((long r) => r == a); return a; }"), "Generic", "generic"),
-            (Method("private static long Hidden(long a) { Spec.Ensures((long r) => r == a); return a; }"), "Hidden", "internal"),
             (Method("public long Sum(long a, long b, long c, long d, long e, long f) { Spec.Ensures((long r) => r == a); return a; }").Replace("static class", "struct"), "Sum", "is not a class"),
             ("""
              using Selvage;
@@ -212,12 +205,12 @@ public sealed class VerifyLoweringTests
     [TestMethod]
     public void TypesOutsideTheProfileAreReportedAtTheMethodName()
     {
-        var result = Bind(Method("public static decimal Money(decimal a) { Spec.Ensures((decimal r) => r == a); return a; }"));
+        var result = Bind(Method("public static System.Half Money(System.Half a) { Spec.Ensures((System.Half r) => r == a); return a; }"));
         Assert.IsEmpty(result.Rules);
         Assert.IsTrue(result.Diagnostics.All(d => d.Location.IsInSource && d.Location.SourceTree!.FilePath == "Code.cs"), "Nothing points into generated text.");
         var target = TestSources.Single(result.Diagnostics, "SEL1009");
         TestSources.AssertAt(target, "Money");
-        StringAssert.Contains(target.GetMessage(), "decimal");
+        StringAssert.Contains(target.GetMessage(), "System.Half");
     }
 
     [TestMethod]
@@ -286,17 +279,45 @@ public sealed class VerifyLoweringTests
         """;
 
     [TestMethod]
-    public void TransitionIsLoweredToBoundsStateStepAndClausesInSourceOrder()
+    public void TransitionIsBoundsStateStepAndClausesInSourceOrder()
     {
-        var lowering = Lower(Workflow);
-        var id = lowering.Declared.Single().Id;
-        var text = lowering.Tree!.ToString().Replace("\r\n", "\n");
-        StringAssert.Contains(text, "#nullable disable\nnamespace SelvageGenerated\n{\n    static class C0\n    {\n");
-        StringAssert.Contains(text, "static readonly object R = global::Selvage.Contracts.Verify.For<int, int, int>(global::Workflow.@Decide).Rule(\"" + id + "\")\n");
-        StringAssert.Contains(text, "            .Requires((@state, @action) => (0 <= @state && @state < 12 && 0 <= @action && @action < 6 && (@state != 4 && @state != 5)) && (action != 5) && (action != 3))\n");
-        StringAssert.Contains(text, "            .Ensures((@state, @action, @r) => (@r == (action == 4 && state == 2 ? 22 : state)) && (r >= 0) && (state < 4 || r == state));\n    }\n}\n");
-        Assert.AreEqual("Selvage.Generated.Contracts.g.cs", lowering.Tree.FilePath);
-        Assert.HasCount(2, lowering.Compilation.SyntaxTrees, "The generated text joins the compilation.");
+        var rule = Bind(Workflow).Rules.Single();
+        // The contract as before issue 145, so that no approval changes.
+        Assert.AreEqual("And(And(And(And(And(And(Le(0, p0), Lt(p0, 12)), Le(0, p1)), Lt(p1, 6)), And(Ne(p0, 4), Ne(p0, 5))), Ne(p1, 5)), Ne(p1, 3))", Text(rule.Rule.Requires!));
+        Assert.AreEqual("And(And(Eq(r, Cond(And(Eq(p1, 4), Eq(p0, 2)), 22, p0)), Ge(r, 0)), Or(Lt(p0, 4), Eq(r, p0)))", Text(rule.Rule.Ensures));
+        CollectionAssert.AreEqual(new[] { "action == Send && state == 2 ? Emit : state", "r => r >= 0", "(int r) => state < 4 || r == state" },
+            rule.Postconditions.Select(p => p.Location.SourceTree!.GetText().ToString(p.Location.SourceSpan)).ToArray());
+    }
+
+    private static string Text(IrExpr e) => e.Kind switch
+    {
+        IrKind.Const => e.Value!, IrKind.Param => "p" + e.Index, IrKind.Result => "r",
+        _ => (e.Kind == IrKind.Cond ? "Cond" : e.Op.ToString()) + "(" + string.Join(", ", e.Children.Select(Text)) + ")",
+    };
+
+    // issue 145
+    [TestMethod]
+    [DataRow("public static class T { [Verify] private static int M(int x) { Spec.Ensures((int r) => r == x); return x; } }", DisplayName = "private method")]
+    [DataRow("public static class T { private static class Inner { [Verify] public static int M(int x) { Spec.Ensures((int r) => r == x); return x; } } }", DisplayName = "private class")]
+    [DataRow("public static class T { private enum E { A, B } [Verify] public static int M(int x) { Spec.Ensures((int r) => r == x && x != (int)E.B); return x; } }", DisplayName = "private enum")]
+    [DataRow("public static class T { private enum E { A, B } [Verify] public static int M(int x) { Spec.Ensures((int r) => r == x && (E)x != E.B); return x; } }", DisplayName = "cast to a private enum")]
+    [DataRow("file static class T { [Verify] public static int M(int x) { Spec.Ensures((int r) => r == x); return x; } }", DisplayName = "file class")]
+    public void ClauseIsBoundWhereNoOtherFileCouldNameItsTypes(string source)
+    {
+        var result = Bind("using Selvage; " + source);
+        Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+        var rule = result.Rules.Single().Rule;
+        Assert.IsTrue(IrEvaluator.Evaluate(rule.Ensures, [IrValue.Of(7)], IrValue.Of(7)).IsTrue);
+        Assert.IsFalse(IrEvaluator.Evaluate(rule.Ensures, [IrValue.Of(7)], IrValue.Of(8)).IsTrue);
+    }
+
+    // issue 145
+    [TestMethod]
+    public void UnknownNameIsReportedByTheCompilerAlone()
+    {
+        var error = Bind(Method("public static int M(int x) { Spec.Ensures((int r) => r == missing); return x; }"), valid: false).Diagnostics.Single();
+        Assert.AreEqual("CS0103", error.Id);
+        TestSources.AssertAt(error, "missing");
     }
 
     [TestMethod]
@@ -392,7 +413,7 @@ public sealed class VerifyLoweringTests
     }
 
     [TestMethod]
-    public void NamedConstantsAreInlinedBecauseTheContractIsBoundOutsideTheClass()
+    public void NamedConstantsAreTheirValues()
     {
         const string source = """
             using Selvage;
@@ -417,10 +438,6 @@ public sealed class VerifyLoweringTests
                 }
             }
             """;
-        var text = Lower(source).Tree!.ToString();
-        StringAssert.Contains(text, ".Requires((@a, @n) => (n > (-3) && n < 7 && true))");
-        StringAssert.Contains(text, ".Ensures((@a, @n, @r) => (r >= (-5L) && r <= 100L && r <= 9223372036854775807L - 2L && r == a));");
-
         var result = Bind(source);
         Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
         var rule = result.Rules.Single().Rule;
@@ -594,9 +611,7 @@ public sealed class VerifyLoweringTests
         {
             var foreign = TestSources.Compile("public static class Sample { [Selvage.Verify] public static int Id(int x) => x; }", contracts: false, references: references);
             var reported = new List<Diagnostic>();
-            var none = AttributeContracts.Lower(foreign, reported.Add);
-            Assert.IsNull(none.Tree);
-            Assert.AreSame(foreign, none.Compilation);
+            var none = AttributeContracts.Read(foreign, reported.Add);
             Assert.IsEmpty(none.Declared);
             Assert.IsEmpty(reported);
             Assert.IsEmpty(Analyze(foreign));
@@ -620,92 +635,38 @@ public sealed class VerifyLoweringTests
     }
 
     [TestMethod]
-    public void WithoutTheContractsAssemblyOrWithoutVerifyMethodsNothingIsLowered()
+    public void WithoutTheContractsAssemblyOrWithoutVerifyMethodsNothingIsRead()
     {
         var plain = TestSources.Compile("public static class Sample { public static long Half(long a) => a; }", contracts: false);
         var reported = new List<Diagnostic>();
-        var none = AttributeContracts.Lower(plain, reported.Add);
-        Assert.IsNull(none.Tree);
-        Assert.AreSame(plain, none.Compilation);
+        var none = AttributeContracts.Read(plain, reported.Add);
         Assert.IsEmpty(none.Declared);
 
         var unmarked = TestSources.Compile("public static class Sample { [System.Obsolete] public static long Half(long a) => a; }");
-        var still = AttributeContracts.Lower(unmarked, reported.Add);
-        Assert.IsNull(still.Tree);
-        Assert.AreSame(unmarked, still.Compilation);
+        var still = AttributeContracts.Read(unmarked, reported.Add);
+        Assert.IsEmpty(still.Declared);
+        Assert.IsEmpty(still.Bound);
         Assert.IsEmpty(reported);
-
-        var location = unmarked.SyntaxTrees.Single().GetRoot().GetLocation();
-        Assert.AreSame(location, still.Map(location), "Without generated text every location is its own image.");
-        Assert.IsNull(still.RuleAt(location));
-        var diagnostic = Diagnostic.Create(SelDiagnostics.IncompleteRule, location, "R", "x");
-        Assert.AreSame(diagnostic, still.Map(diagnostic));
     }
 
     [TestMethod]
-    public void LoweringMapsGeneratedPositionsBackToTheMethod()
-    {
-        var lowering = Lower(Method("public static long Half(long amount) { Spec.Ensures((long r) => r <= amount); return amount; }"));
-        var tree = lowering.Tree!;
-        var text = tree.ToString();
-        var id = lowering.Declared.Single().Id;
-        var start = text.IndexOf("r <= amount", StringComparison.Ordinal);
-
-        // Inside the clause: character by character.
-        var clause = Location.Create(tree, new TextSpan(start + 5, 6));
-        Assert.AreEqual(id, lowering.RuleAt(clause));
-        TestSources.AssertAt(lowering.Map(clause), "amount", occurrence: 1);
-
-        // A span that runs past the clause is cut at its end.
-        var overlong = Location.Create(tree, new TextSpan(start + 2, 40));
-        TestSources.AssertAt(lowering.Map(overlong), "<= amount");
-
-        // In the frame of the rule: the method name.
-        var frame = Location.Create(tree, new TextSpan(text.IndexOf(".Rule(", StringComparison.Ordinal), 5));
-        Assert.AreEqual(id, lowering.RuleAt(frame));
-        TestSources.AssertAt(lowering.Map(frame), "Half");
-
-        // Outside every rule: no location and no rule.
-        var header = Location.Create(tree, new TextSpan(0, 5));
-        Assert.IsNull(lowering.RuleAt(header));
-        Assert.AreSame(Location.None, lowering.Map(header));
-
-        // Locations of the user's own files are left alone.
-        var own = lowering.Declared.Single().Location;
-        Assert.AreSame(own, lowering.Map(own));
-        Assert.IsNull(lowering.RuleAt(own));
-        var ownDiagnostic = Diagnostic.Create(SelDiagnostics.IncompleteRule, own, id, "x");
-        Assert.AreSame(ownDiagnostic, lowering.Map(ownDiagnostic));
-
-        // A diagnostic in generated text keeps code, message and severity and moves to the source.
-        var generated = Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, clause, id, "amount");
-        var mapped = lowering.Map(generated);
-        Assert.AreEqual("SEL1001", mapped.Id);
-        Assert.AreEqual(generated.GetMessage(), mapped.GetMessage());
-        Assert.AreEqual(DiagnosticSeverity.Error, mapped.Severity);
-        Assert.AreEqual(SelDiagnostics.UnsupportedConstruct.Title.ToString(), mapped.Descriptor.Title.ToString());
-        TestSources.AssertAt(mapped, "amount", occurrence: 1);
-    }
-
-    [TestMethod]
-    public void GeneratedTextDoesNotDependOnTheOrderOfTheFiles()
+    public void RulesDoNotDependOnTheOrderOfTheFiles()
     {
         var a = CSharpSyntaxTree.ParseText("using Selvage; public static class A { [Verify] public static long First(long a) { Spec.Ensures((long r) => r == a); return a; } }", path: "A.cs");
         var b = CSharpSyntaxTree.ParseText("using Selvage; public static class B { [Verify] public static long Second(long a) { Spec.Ensures((long r) => r == a); return a; } }", path: "B.cs");
         var empty = TestSources.Compile("// empty").RemoveAllSyntaxTrees();
-        var forward = AttributeContracts.Lower(empty.AddSyntaxTrees(a, b), _ => { });
-        var backward = AttributeContracts.Lower(empty.AddSyntaxTrees(b, a), _ => { });
-        Assert.AreEqual(forward.Tree!.ToString(), backward.Tree!.ToString());
+        var forward = AttributeContracts.Read(empty.AddSyntaxTrees(a, b), _ => { });
+        var backward = AttributeContracts.Read(empty.AddSyntaxTrees(b, a), _ => { });
+        CollectionAssert.AreEqual(forward.Bound.Select(b => b.Rule.Id).ToArray(), backward.Bound.Select(b => b.Rule.Id).ToArray());
         CollectionAssert.AreEqual(new[] { "First", "Second" }, backward.Declared.Select(d => d.Title).ToArray());
-        Assert.IsLessThan(forward.Tree.ToString().IndexOf("@Second", StringComparison.Ordinal), forward.Tree.ToString().IndexOf("@First", StringComparison.Ordinal));
     }
 
     [TestMethod]
-    public void CancelledLoweringStops()
+    public void CancelledReadingStops()
     {
         var compilation = TestSources.Compile(Method("public static long Half(long a) { Spec.Ensures((long r) => r <= a); return a; }"));
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
-        Assert.Throws<OperationCanceledException>(() => AttributeContracts.Lower(compilation, _ => { }, cancelled.Token));
+        Assert.Throws<OperationCanceledException>(() => AttributeContracts.Read(compilation, _ => { }, cancelled.Token));
     }
 }

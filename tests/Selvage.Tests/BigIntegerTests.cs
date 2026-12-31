@@ -71,10 +71,10 @@ public sealed class BigIntegerTests
     [DataRow("public static BigInteger M(uint a) => a;", "uses System.Numerics.BigInteger::op_Implicit, which is not part of the assembly", DisplayName = "conversion from uint")]
     [DataRow("public static uint M(BigInteger a) => (uint)a;", "uses System.Numerics.BigInteger::op_Explicit, which is not part of the assembly", DisplayName = "conversion to uint")]
     [DataRow("public static short M(BigInteger a) => (short)a;", "uses System.Numerics.BigInteger::op_Explicit, which is not part of the assembly", DisplayName = "conversion to short")]
-    [DataRow("public static string M(BigInteger a) => a.ToString();", "The opcode 0xFE16", DisplayName = "ToString")]
-    [DataRow("public static int M(BigInteger a) => a.GetHashCode();", "The opcode 0xFE16", DisplayName = "GetHashCode")]
-    [DataRow("public static bool M(BigInteger a) => a.IsEven;", "for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL offset 0)", DisplayName = "another property")]
-    [DataRow("public static bool M(BigInteger a) => a.Equals(a);", "or asking a BigInteger for IsZero or IsOne (IL offset 0)", DisplayName = "Equals")]
+    [DataRow("public static string M(BigInteger a) => a.ToString();", "through its type (constrained.", DisplayName = "ToString")]
+    [DataRow("public static int M(BigInteger a) => a.GetHashCode();", "through its type (constrained.", DisplayName = "GetHashCode")]
+    [DataRow("public static bool M(BigInteger a) => a.IsEven;", "for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset 0)", DisplayName = "another property")]
+    [DataRow("public static bool M(BigInteger a) => a.Equals(a);", "asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset 0)", DisplayName = "Equals")]
     [DataRow("public static BigInteger M(BigInteger? a) => a ?? 0;", "outside the profile", DisplayName = "Nullable")]
     [DataRow("public static BigInteger M(BigInteger[] a) => a[0];", "opcode 0xA3", DisplayName = "array")]
     [DataRow("public static BigInteger M(List<BigInteger> a) => a[0];", "is not part of the assembly", DisplayName = "list")]
@@ -246,7 +246,7 @@ public sealed class BigIntegerTests
         var rule = new IrRule("R", new IrTarget("A", "T", "M", [IrType.BigInteger, IrType.Int64], IrType.BigInteger), null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.BigInteger), sum));
         var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
         Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
-        Assert.IsTrue(read.HasBigInteger);
+        Assert.IsTrue(read.HasExact);
         Assert.AreEqual(IrType.BigInteger, read.Target.Declared[0].Scalar);
 
         var less = new IrRule("R", rule.Target, null, IrExpr.Binary(IrOp.Ge, IrType.Bool, false, IrExpr.Result(IrType.BigInteger), sum));
@@ -257,9 +257,9 @@ public sealed class BigIntegerTests
     [TestMethod]
     public void SignatureOfTheDllNamesTheType()
     {
-        var (parameters, returns, _, method) = VerifyPipeline.ParseSignature("System.Boolean T::M(System.Numerics.BigInteger,System.Int32)");
+        var (parameters, returns, _, method) = MethodSignature.Parse("System.Boolean T::M(System.Numerics.BigInteger,System.Int32)");
         CollectionAssert.AreEqual(new[] { IrType.BigInteger, IrType.Int32 }, parameters!.ToArray());
         Assert.AreEqual((IrType.Bool, "M"), (returns, method));
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Boolean T::M(System.Numerics.Complex)").Parameters);
+        Assert.IsNull(MethodSignature.Parse("System.Boolean T::M(System.Numerics.Complex)").Parameters);
     }
 }

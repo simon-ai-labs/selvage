@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Acceptance of the small samples: each unmodified project must be proven completely, and in
 # samples/Refuted, which compiles the same files with one defect per method, every single method
-# must be refuted with a concrete counterexample (SEL2001) at its C# line.
+# must be refuted with a concrete counterexample (SEL2001 or SEL2003) at its C# line.
 # expected.tsv next to this script names every method with its verdict and, if it is refuted, the C# line
 # and the inputs; eng/acceptance/check.py compares them with result.json and the log.
 # The part RefutedDebug builds samples/Refuted once more without optimisation: the same methods must be refuted with the same inputs at the same lines, and the messages speak of the optimised form (ADR-41).
@@ -10,7 +10,7 @@
 #   dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages
 # Arguments: the parts to run, for example "Enums Refuted"; without arguments all.
 set -u
-samples="Starter Native Examples Objects Enums Payments Programs Reconciliation"
+samples="Starter Native Examples Discounts Objects Enums Payments Programs Reconciliation"
 expected=samples/Refuted/Acceptance/expected.tsv
 root=$(pwd -W 2>/dev/null || pwd)
 fail=0

@@ -19,6 +19,8 @@ A `lock` around a change of a field is common, and its rule says nothing about t
 - **A rule about a method with `lock` is not a statement about threads.** It does not say that the lock is the right one, that every access takes it, or that no two methods wait for each other. That the call gets the lock at all is an assumption (A26).
 - `System.Threading.Lock`, `Monitor.Wait`, `Pulse` and `TryEnter` stay outside.
 
+- A method with a `lock` is always said to need A14 ([ADR-47](ADR-47-other-threads.md)).
+
 ## How it is checked
 
 `ProgramModelTests` runs methods with `lock`, also nested, with null and with an exception inside, in the model and on the .NET runtime. Extractor tests show that `Monitor` in any other form is refused. `Hall.Release` in

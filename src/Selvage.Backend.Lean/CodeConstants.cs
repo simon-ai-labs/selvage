@@ -6,11 +6,10 @@ namespace Selvage.Backend.Lean;
 /// </summary>
 public static class CodeConstants
 {
-    public static IReadOnlySet<long> Of(byte[] image, int methodToken)
+    public static IReadOnlySet<long> Of(AssemblyImage image, int methodToken)
     {
         ArgumentNullException.ThrowIfNull(image);
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
+        var (pe, md) = (image.Pe, image.Metadata);
         var found = new SortedSet<long>();
         var seen = new HashSet<int>();
         var pending = new Queue<int>([methodToken]);

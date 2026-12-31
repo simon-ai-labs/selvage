@@ -1,10 +1,10 @@
 namespace Selvage.Cli.Commands;
 
 /// <summary>
-/// Installs the pinned Lean unless it is there. The build calls this before every verification, so
+/// Installs the pinned Lean unless it is there. The build calls this when a verification finds no Lean, so
 /// failures are written as build errors, and a lock or an SDK that would be refused in the end is refused here,
 /// before Lean is fetched. With SELVAGE_LAKE the caller brings Lean; nothing is installed.
-/// With --check it only answers whether Lean still has to be installed, so that the build can give the download a step of its own.
+/// With --check it only answers whether Lean still has to be installed, for a script that wants to know it beforehand.
 /// </summary>
 public static class SetupCommand
 {
@@ -16,25 +16,13 @@ public static class SetupCommand
         var sdk = a.Single(OptionNames.Sdk);
         a.RejectUnused();
 
-        static int Fail(string code, string message)
-        {
-            Console.Out.WriteLine($"Selvage: error {code}: {message.ReplaceLineEndings(" ")}");
-            return ExitCodes.TechnicalError;
-        }
-
-        var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);
-        if (read.Lock is not { } toolLock)
-        {
-            return Fail(Codes.ToolchainMismatch, read.Message);
-        }
-
-        // The build with such a lock or SDK would be refused in the end, also with a Lean of the caller.
-        if ((VerifyPipeline.LockProblem(toolLock) ?? (sdk is null ? null : VerifyPipeline.SdkProblem(toolLock, sdk))) is { } refused)
+        var (toolLock, refused) = await Preparation.LockAsync(lockPath, sdk).ConfigureAwait(false);
+        if (toolLock is null)
         {
             return Fail(Codes.ToolchainMismatch, refused);
         }
 
-        if (Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null)
+        if (Preparation.HasLean(toolLock))
         {
             return 0;
         }
@@ -45,6 +33,19 @@ public static class SetupCommand
             return ExitCodes.Open;
         }
 
+        return await InstallAsync(toolLock, archive).ConfigureAwait(false);
+    }
+
+    private static int Fail(string code, string message)
+    {
+        Console.Out.WriteLine($"Selvage: error {code}: {message.ReplaceLineEndings(" ")}");
+        return ExitCodes.TechnicalError;
+    }
+
+    /// <summary>Installs the Lean of the lock.</summary>
+    /// <param name="archive">A file to take it from, or null for the address in the lock.</param>
+    internal static async Task<int> InstallAsync(ToolchainLock toolLock, string? archive)
+    {
         if (Toolchain.LeanDirectory(toolLock.LeanToolchain) is not { } target)
         {
             return Fail(Codes.ToolchainMismatch, $"The toolchain lock names no release of Lean: '{toolLock.LeanToolchain}'.");

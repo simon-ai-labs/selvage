@@ -31,7 +31,8 @@ import sys
 PROFILE = "net11-release"
 ERROR = re.compile(r"^\s*(?:\d+>)?(?P<origin>.*?)\s*:\s*(?:[\w ]+ )?error (?P<code>[A-Z]+\d+)\s*:\s*(?P<text>.*?)\s*(?:\[[^\[\]]*proj(?:::[^\[\]]*)?\])?\s*$")
 PLACE = re.compile(r"^(?P<file>.*)\((?P<line>\d+),\d+\)$")
-REFUTED = re.compile(r"^Method (?P<title>\S+) is refuted\. Input \((?P<input>.*?)\): (?P<form>the DLL|the optimised form) ")
+REFUTED = re.compile(r"^Method (?P<title>\S+(?: \(constructor\))?) is refuted\. Input \((?P<input>.*?)\): (?P<form>the DLL|the optimised form) ")
+PART = re.compile(r'(?:"(?:[^"\\]|\\.)*"|\{(?:"(?:[^"\\]|\\.)*"|[^"}])*\}|(?!, ).)+')
 # The summary errors of the build target itself: SEL2000 follows from the refuted methods.
 SUMMARY = "SEL2000"
 
@@ -71,24 +72,25 @@ def errors_of(log):
 
 
 def title_of(signature):
-    return signature.split("::", 1)[-1].split("(", 1)[0]
+    owner, name = signature.split("(", 1)[0].split("::", 1)
+    return re.split(r"[ ./+]", owner)[-1] + " (constructor)" if name == ".ctor" else name
 
 
 def refutations_of(errors, form):
-    """Splits the errors into refuted methods (title, file:line, input) and everything else, also a refutation of another form."""
+    """Splits the errors into refuted methods (title, file:line, input, code) and everything else, also a refutation of another form."""
     refuted, other = [], []
     for origin, code, text in errors:
         place, message = PLACE.match(origin), REFUTED.match(text)
-        if code == "SEL2001" and place and message and message["form"] == form:
-            refuted.append((message["title"], f"{source_name(place['file'])}:{place['line']}", message["input"]))
+        if code in ("SEL2001", "SEL2003") and place and message and message["form"] == form:
+            refuted.append((message["title"], f"{source_name(place['file'])}:{place['line']}", message["input"], code))
         elif code != SUMMARY:
             other.append(f"{origin}: {code}: {text}")
     return refuted, other
 
 
 def values(text):
-    """The bare values of "a = 1, b = 2"; enum members carry their number as "Name (3)"."""
-    return [] if text == "" else [part.split(" = ", 1)[-1] for part in text.split(", ")]
+    """The bare values of "a = 1, b = 2"; enum members carry their number as "Name (3)". A comma in a text or in a collection separates nothing."""
+    return [] if text == "" else [part.split(" = ", 1)[-1] for part in PART.findall(text)]
 
 
 def same_value(shown, raw):
@@ -128,7 +130,7 @@ def compare(expected, result, log, exit_code, project, form="the DLL"):
         inputs = values(shown)
         if raw is None or len(raw) != len(inputs) or not all(same_value(a, b) for a, b in zip(inputs, raw)):
             problems.append(f"{signature}: counterexample {raw}, expected ({shown})")
-        message = (title_of(signature), source, shown)
+        message = (title_of(signature), source, shown, entry.get("code"))
         if message in open_messages:
             open_messages.remove(message)
         else:
@@ -156,7 +158,7 @@ def record(variant, result, log, form):
         raw = (entry.get("counterexample") or {}).get("args", [])
         for message in refuted:
             inputs = values(message[2])
-            if message[0] == title_of(signature) and len(inputs) == len(raw) and all(map(same_value, inputs, raw)):
+            if message[0] == title_of(signature) and message[3] == entry.get("code") and len(inputs) == len(raw) and all(map(same_value, inputs, raw)):
                 lines.append("\t".join([variant, signature, "refuted", message[1], message[2]]))
     return lines
 

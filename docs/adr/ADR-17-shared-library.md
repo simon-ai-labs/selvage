@@ -1,6 +1,6 @@
 # ADR-17 - One compiled Lean library for the projects of a machine
 
-**Status:** accepted and implemented (2026-12-24). The proof library, the lock and the axioms are unchanged.
+**Status:** accepted and implemented (2026-12-24); points 3, 4 and 6, the limits and the addition are replaced by [ADR-55](ADR-55-one-library-for-the-machine.md): projects have no copy any more. The proof library, the lock and the axioms are unchanged.
 
 ## Context
 
@@ -38,3 +38,9 @@ If the directory cannot be used, for example because it is read-only, the build 
 - The list of digests lies next to the files. It finds damage, not an attacker who can write to `~/.selvage`; that person can also replace
   Lean there ([soundness](../soundness.md)).
 - Entries of earlier versions stay until somebody deletes them.
+
+## Addition of 30 December 2026: the place of the package
+
+The reason in the context no longer holds: proofs are written into the output of the run, and only the library is written into the package. It is build output, so its default place is now `obj/selvage/proofs` and no longer `proofs/` next to the sources
+([issue 209](https://github.com/simon-ai-labs/selvage/issues/209)). A `proofs/lakefile.toml` that is there keeps the old place, so an update moves nothing and never makes a second copy. The copy for each project stays. Whoever deletes `obj` deletes the package too; the next
+proof creates it again from `~/.selvage/library`.

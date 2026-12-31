@@ -25,6 +25,9 @@ public sealed record VerifyReport
 
     /// <summary>The file also proves that the precondition can be met.</summary>
     public bool Satisfiable { get; init; }
+
+    /// <summary>The file also proves that the rule holds although other threads write (ADR-47).</summary>
+    public bool Independent { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
@@ -41,7 +44,12 @@ public sealed record LeanCheck(string Raw, VerifyReport Report);
 /// <c>#print</c> of the digest of the file and <c>#print axioms</c>. This class makes
 /// no business decision; it reports what Lean said.
 /// </summary>
-public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
+/// <param name="lake">The Lake executable.</param>
+/// <param name="timeout">The time budget of one call.</param>
+/// <param name="environment">Variables for the processes, or null.</param>
+/// <param name="gate">Where a process that needs the memory of a proof waits for its place. Null: it never does.</param>
+/// <param name="prepared">For the verification of an edit: the imports of an earlier process. Null for every build.</param>
+public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null, LeanGate? gate = null, PreparedLean? prepared = null)
 {
     public const string ReportSchema = "selvage.lean-run/1";
 
@@ -49,6 +57,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     private const string ToolError = "tool-error";
 
     public string Lake { get; } = lake;
+
+    public LeanGate? Gate { get; } = gate;
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
@@ -62,8 +72,67 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     [GeneratedRegex(@"^def (.+)\.proofSha256 : String :=\s*""([0-9a-f]{64})""$")]
     private static partial Regex DigestMessage();
 
-    private Task<ProcessResult> Run(IReadOnlyList<string> arguments, string workingDirectory, CancellationToken ct, TimeSpan? limit = null)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LeanEnvironment> _environments = new(StringComparer.Ordinal);
+
+    private Task<ProcessResult> RunLake(IReadOnlyList<string> arguments, string workingDirectory, CancellationToken ct, TimeSpan? limit = null)
         => ProcessRunner.RunAsync(Lake, arguments, workingDirectory, limit ?? timeout, environment, ct);
+
+    /// <summary>Starts Lean itself: Lake in between would work out the same variables for every call. Without them Lean is not started, and there is no other way to it.</summary>
+    /// <returns>The process of Lean, or the failed question for its environment.</returns>
+    private async Task<ToolCall<ProcessResult>> RunLean(IReadOnlyList<string> arguments, string proofRoot, CancellationToken ct, TimeSpan? limit = null)
+    {
+        var asked = await EnvironmentAsync(proofRoot, ct, limit).ConfigureAwait(false);
+        if (asked.Value is not { } lean)
+        {
+            return new ToolCall<ProcessResult>(asked.Outcome, null, asked.Diagnostic, asked.Process);
+        }
+
+        var p = await ProcessRunner.RunAsync(lean.Lean, arguments, proofRoot, limit ?? timeout, new Dictionary<string, string?>([.. environment ?? new Dictionary<string, string?>(), .. lean.Variables]), ct).ConfigureAwait(false);
+        return new ToolCall<ProcessResult>(ToolOutcome.Ok, p, "", p);
+    }
+
+    /// <summary>Has Lean check a file. It gets as much memory as a proof may use, so it waits for a place first.</summary>
+    /// <param name="budget">What it may take of the time and what it took is noted there. Null: the limit of the runner. If nothing is left, Lean is not started.</param>
+    private async Task<ToolCall<ProcessResult>> RunLarge(IReadOnlyList<string> options, string file, string proofRoot, CancellationToken ct, LeanBudget? budget = null)
+    {
+        using var place = Gate is null ? null : await Gate.EnterAsync(ct).ConfigureAwait(false);
+        var left = budget?.Left;
+        if (left == 0)
+        {
+            return new ToolCall<ProcessResult>(ToolOutcome.TimedOut, null, "The time for questions is used up.", null);
+        }
+
+        List<string> arguments = ["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. options];
+        if (prepared is not null && await prepared.ImportsAsync(proofRoot, await File.ReadAllTextAsync(file, ct).ConfigureAwait(false), timeout, ct).ConfigureAwait(false) is { } imports)
+        {
+            arguments.Add("--incr-load=" + imports);
+        }
+
+        var call = await RunLean([.. arguments, file], proofRoot, ct, left is { } ms ? TimeSpan.FromMilliseconds(ms) : null).ConfigureAwait(false);
+        budget?.Spend(call.Process?.Elapsed ?? TimeSpan.Zero);
+        return call;
+    }
+
+    /// <summary>Asks Lake for the Lean of the proof package, once for each package. The first call of a run is <see cref="ToolchainAsync"/>, so the later ones find the answer.</summary>
+    public async Task<ToolCall<LeanEnvironment>> EnvironmentAsync(string proofRoot, CancellationToken ct = default, TimeSpan? limit = null)
+    {
+        var package = Path.GetFullPath(proofRoot);
+        if (_environments.TryGetValue(package, out var known))
+        {
+            return new ToolCall<LeanEnvironment>(ToolOutcome.Ok, known, "", null);
+        }
+
+        var p = await RunLake(["env"], proofRoot, ct, limit ?? TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        if (p.Outcome != ToolOutcome.Ok)
+        {
+            return Classify<LeanEnvironment>(p, LeanEnvironment.Command);
+        }
+
+        var (read, problem) = LeanEnvironment.Read(p.StandardOutput);
+        return read is null
+            ? new ToolCall<LeanEnvironment>(ToolOutcome.InvalidReport, null, problem, p)
+            : new ToolCall<LeanEnvironment>(ToolOutcome.Ok, _environments.GetOrAdd(package, read), "", p);
+    }
 
     private static ToolCall<T> Classify<T>(ProcessResult p, string what)
     {
@@ -86,10 +155,15 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <param name="limit">Longer than a minute where elan may first have to fetch the toolchain.</param>
     public async Task<ToolCall<string>> ToolchainAsync(string proofRoot, CancellationToken ct = default, TimeSpan? limit = null)
     {
-        var p = await Run(["env", "lean", "--version"], proofRoot, ct, limit ?? TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        var call = await RunLean(["--version"], proofRoot, ct, limit ?? TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        if (call.Value is not { } p)
+        {
+            return new ToolCall<string>(call.Outcome, null, call.Diagnostic, call.Process);
+        }
+
         if (p.Outcome != ToolOutcome.Ok)
         {
-            return Classify<string>(p, "lake env lean --version");
+            return Classify<string>(p, "lean --version");
         }
 
         var version = VersionLine().Match(p.StandardOutput);
@@ -101,7 +175,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <summary>Builds the reviewed library of the proof package (a no-op when it is built).</summary>
     public async Task<ToolCall<bool>> BuildLibraryAsync(string proofRoot, CancellationToken ct = default)
     {
-        var p = await Run(["build", "Selvage"], proofRoot, ct).ConfigureAwait(false);
+        var p = await RunLake(["build", "Selvage"], proofRoot, ct).ConfigureAwait(false);
         return p.Outcome != ToolOutcome.Ok ? Classify<bool>(p, "lake build Selvage") : new ToolCall<bool>(ToolOutcome.Ok, true, "", p);
     }
 
@@ -133,7 +207,12 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var full = Path.GetFullPath(hullPath);
         // A compiled file needs a module name: its path below the root.
         string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(full), "-o", Path.GetFullPath(module)];
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, full], proofRoot, ct).ConfigureAwait(false);
+        var call = await RunLarge(compiled, full, proofRoot, ct).ConfigureAwait(false);
+        if (call.Value is not { } p)
+        {
+            return new ToolCall<LeanCheck>(call.Outcome, null, call.Diagnostic, call.Process);
+        }
+
         if (!p.Started || p.TimedOut)
         {
             return Classify<LeanCheck>(p, "lean");
@@ -180,11 +259,67 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// rule: every other outcome is a no. The file ends with <see cref="Asking"/> for each of them. An error in one theorem says nothing about the others; a failed one
     /// rests on <c>sorryAx</c> or on itself, or the kernel does not hold it.
     /// </summary>
-    public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
+    public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default, LeanBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(theorems);
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        var p = (await RunLarge([], Path.GetFullPath(file), proofRoot, ct, budget).ConfigureAwait(false)).Value;
         return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
+    }
+
+    /// <summary>
+    /// The same for a file that <paramref name="write"/> writes for the theorems it is given, by position. A run that ended before it came to some of them said nothing about these, and the
+    /// one it ended at may be the reason. Each of them is asked once more in a file of its own; what gets no answer there either is not proven.
+    /// </summary>
+    /// <param name="write">The text of the file with these theorems, in this order.</param>
+    public async Task<IReadOnlyList<bool>> EachProvenAsync(string proofRoot, string file, int count, Func<IReadOnlyList<int>, (string Text, IReadOnlyList<(string Theorem, string Statement)> Theorems)> write,
+        IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default, LeanBudget? budget = null)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        async Task<List<bool?>> Ask(List<int> which)
+        {
+            var (text, theorems) = write(which);
+            await File.WriteAllTextAsync(file, text, ct).ConfigureAwait(false);
+            var p = (await RunLarge([], Path.GetFullPath(file), proofRoot, ct, budget).ConfigureAwait(false)).Value;
+            var whole = Whole(p?.StandardOutput ?? "");
+            return theorems.Select(t => Answered(whole, t.Theorem) ? Proves(whole, t.Theorem, t.Statement, allowedAxioms) : (bool?)null).ToList();
+        }
+
+        var answers = await Ask([.. Enumerable.Range(0, count)]).ConfigureAwait(false);
+        for (var i = 0; count > 1 && i < count; i++)
+        {
+            answers[i] ??= (await Ask([i]).ConfigureAwait(false))[0];
+        }
+
+        return answers.ConvertAll(a => a == true);
+    }
+
+    /// <summary>The output without its last line if that is no message: a process that was stopped may have been writing it.</summary>
+    private static string Whole(string output)
+    {
+        var text = output.TrimEnd();
+        var last = text.LastIndexOf('\n') + 1;
+        try
+        {
+            _ = Messages(text[last..]);
+            return text;
+        }
+        catch (FormatException)
+        {
+            return text[..last];
+        }
+    }
+
+    /// <summary>Whether Lean came to the report about the theorem, whatever it says.</summary>
+    private static bool Answered(string output, string theorem)
+    {
+        try
+        {
+            return Messages(output).Select(m => AxiomsMessage().Match(Text(m, "data") ?? "")).Any(m => m.Success && m.Groups[1].Value == theorem);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The same question about the output of Lean.</summary>
@@ -211,10 +346,50 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// The assignment that the SAT solver of Lean names for the question in the file, by position of the input. Empty for every other outcome: no answer is not
     /// an answer.
     /// </summary>
-    public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default, LeanBudget? budget = null)
     {
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        var p = (await RunLarge([], Path.GetFullPath(file), proofRoot, ct, budget).ConfigureAwait(false)).Value;
         return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
+    }
+
+    public sealed record FailedCall(int Index, int Caller, int Offset, int Target);
+
+    /// <summary>Search on closed inputs, then check the selected input and prefix independently in the kernel.</summary>
+    public async Task<FailedCall?> FindCallAsync(string proofRoot, string file, string declarations, string id, int fuel,
+        IReadOnlyList<string> starts, CancellationToken ct)
+    {
+        if (starts.Count == 0)
+        {
+            return null;
+        }
+
+        var end = $"\nend SelvageGenerated.{id}\n";
+        async Task<ProcessResult?> Check(string text)
+        {
+            await File.WriteAllTextAsync(file, declarations + text + end, ct).ConfigureAwait(false);
+            return (await RunLarge([], Path.GetFullPath(file), proofRoot, ct).ConfigureAwait(false)).Value;
+        }
+
+        var bound = fuel.ToString(CultureInfo.InvariantCulture);
+        var search = await Check($"#eval IO.println (Selvage.Program.findViolation contract calls Extracted.body {bound} [{string.Join(",\n", starts)}])").ConfigureAwait(false);
+        if (search is not { Outcome: ToolOutcome.Ok })
+        {
+            return null;
+        }
+
+        var answer = Messages(search.StandardOutput).Select(m => Text(m, "data")?.Trim()).FirstOrDefault(t => t?.StartsWith("call ", StringComparison.Ordinal) == true);
+        if (answer?.Split(' ') is not ["call", var at, var from, var pc, var to]
+            || !int.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index < 0 || index >= starts.Count
+            || !int.TryParse(from, NumberStyles.None, CultureInfo.InvariantCulture, out var caller)
+            || !int.TryParse(pc, NumberStyles.None, CultureInfo.InvariantCulture, out var offset)
+            || !int.TryParse(to, NumberStyles.None, CultureInfo.InvariantCulture, out var target))
+        {
+            return null;
+        }
+
+        var proof = FormattableString.Invariant($"set_option maxHeartbeats 1000000 in\ntheorem failedCall : contract.ViolatesCall calls Extracted.body {starts[index]} ⟨{caller}, {offset}, {target}⟩ :=\n  Selvage.Program.confirms {fuel} (by decide +kernel)\n");
+        var confirmed = await Check(proof).ConfigureAwait(false);
+        return confirmed is { Outcome: ToolOutcome.Ok } ? new FailedCall(index, caller, offset, target) : null;
     }
 
     [GeneratedRegex(@"^input(\d{1,3}) = (\d{1,20})#64$", RegexOptions.Multiline)]
@@ -260,8 +435,13 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// obligation of the contract about the extracted body, both from the namespace of the theorem.
     /// </summary>
     /// <param name="throws">Whether the rule names exceptions.</param>
-    public static string RequiredStatement(string theorem, bool throws = false)
-        => $"{theorem} : {Space(theorem)}.contract.{(throws ? $"Throwing {Space(theorem)}.asked" : "Obligation")} {Space(theorem)}.Extracted.body";
+    public static string RequiredStatement(string theorem, bool throws = false, bool calls = false)
+    {
+        var space = Space(theorem);
+        string Rule(string of) => $"{of}.contract.{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")}{(throws ? $" {of}.asked" : "")}{(calls ? $" {of}.calls" : "")} {of}.Extracted.body";
+        // This one carries a kept proof about the program without tokens over to the bytes of the DLL (ADR-68).
+        return $"{theorem} : {(theorem.EndsWith(".carried", StringComparison.Ordinal) ? Rule(space + ".Portable") + " → " : "")}{Rule(space)}";
+    }
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
 
@@ -327,8 +507,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var statement = At(0, "statements");
-        // Which of the two the rule needs is decided where the rule is known.
-        if (Whitespace().Replace(statement, " ") is var stated && stated != RequiredStatement(theorem) && stated != RequiredStatement(theorem, throws: true))
+        // Which statement the rule needs is decided where the rule is known.
+        if (Whitespace().Replace(statement, " ") is var stated && stated != RequiredStatement(theorem) && stated != RequiredStatement(theorem, throws: true)
+            && stated != RequiredStatement(theorem, calls: true) && stated != RequiredStatement(theorem, throws: true, calls: true))
         {
             throw new FormatException("The statement checked is not the required one.");
         }
@@ -347,19 +528,34 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
                 : throw new FormatException("The axiom list has an unknown format or names a different theorem.");
         }
 
-        // Without these two messages the file does not claim that the precondition can be met.
+        // Two messages each say that the precondition can be met and that the rule holds although other threads write. Without them the file does not claim it.
         var axioms = Axioms(2, theorem);
-        var satisfiable = messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") > checkLine + 2);
-        if (satisfiable)
+        var next = 3;
+        bool Claims(string name, string what, params string[] statements)
         {
-            var witness = Space(theorem) + ".satisfiable";
-            var shown = Whitespace().Replace(At(3, "statements about the precondition"), " ");
-            if (shown != $"{witness} : {Space(theorem)}.contract.Satisfiable" && shown != $"{witness} : {Space(theorem)}.contract.Satisfiable {Space(theorem)}.Extracted.body")
+            var about = $"{Space(theorem)}.{name}";
+            if (!messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") == checkLine + next
+                && (Text(m, "data") ?? "").StartsWith(about + " :", StringComparison.Ordinal)))
             {
-                throw new FormatException("The statement about the precondition is not the required one.");
+                return false;
             }
 
-            axioms.AddRange(Axioms(4, witness));
+            if (!statements.Contains(Whitespace().Replace(At(next, "statements about " + what), " "), StringComparer.Ordinal))
+            {
+                throw new FormatException($"The statement about {what} is not the required one.");
+            }
+
+            axioms.AddRange(Axioms(next + 1, about));
+            next += 2;
+            return true;
+        }
+
+        var space = Space(theorem);
+        var satisfiable = Claims("satisfiable", "the precondition", $"{space}.satisfiable : {space}.contract.Satisfiable", $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body");
+        var independent = Claims("independent", "other threads", $"{space}.independent : Selvage.Program.Independent {space}.Extracted.body", $"{space}.independent : Program.Independent {space}.Extracted.body");
+        if (messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") >= checkLine + next))
+        {
+            throw new FormatException("Lean's output says something behind the statements that are required.");
         }
 
         return new VerifyReport
@@ -370,6 +566,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             Statement = statement,
             ProofSha256 = digest.Groups[2].Value,
             Satisfiable = satisfiable,
+            Independent = independent,
             Axioms = axioms.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(),
         };
     }

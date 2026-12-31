@@ -1,6 +1,6 @@
 namespace Selvage.E2E.Tests;
 
-internal sealed record SkillCase(string Row, bool Works, string Entry, string Member, bool Rejected = false)
+internal sealed record SkillCase(string Row, bool Works, string Entry, string Member, bool Rejected = false, bool Alone = false)
 {
     public override string ToString() => $"{Row} / {(Works ? "Works" : "Does not work")} / {Entry}";
 }
@@ -24,6 +24,9 @@ internal static class SkillTable
 
         void Works(string entry, params string[] methods) => Add(entry, true, false, methods);
         void Open(string entry, params string[] methods) => Add(entry, false, false, methods);
+        // The class of such a case would decide the others of its project as well.
+        void Alone(bool rejected, string entry, string method) => cases.Add(new SkillCase(row, false, entry, "[Verify] public static " + method, rejected, Alone: true));
+        static string Implements(string type, string members) => $"public sealed class Own : {type} {{ {members} System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null!; }}";
         void Rejected(string entry, params string[] methods) => Add(entry, false, true, methods);
 
         foreach (var type in new[] { "bool", "int", "long", "uint", "ulong", "byte", "sbyte", "short", "ushort", "string" })
@@ -33,6 +36,11 @@ internal static class SkillTable
 
         Works("enums over these", "E M(E a) { Spec.Ensures((E r) => r == a); return a; } public enum E : byte { A, B }");
         Works("`Nullable<T>` of these (`int?`)", "int? M(int? a) { Spec.Ensures((int? r) => r == a); return a; }");
+        Works("`decimal` with constants, comparisons, `+`, `-` and conversions from `int` and `long`",
+            "bool M(decimal total, decimal paid, decimal amount) { Spec.Requires(total >= 0m && total <= 1000m && paid >= 0m && paid <= total && amount <= 1000m); Spec.Ensures((bool r) => r == (amount > 0m && paid + amount <= total)); return amount > 0m && paid + amount <= total; }",
+            "decimal M(int a, long b) { Spec.Ensures((decimal r) => r == a - (decimal)b + 1.5m); return a - (decimal)b + 1.5m; }");
+        Rejected("`*`, `/`, `%` and rounding of `decimal`", [.. new[] { "a * a", "a / 3m", "a % 3m", "Math.Round(a)" }.Select(e => $"decimal M(decimal a) {{ Spec.Ensures((decimal r) => r == {e}); return {e}; }}")]);
+        Rejected("`decimal?`", Parameter("decimal?"));
         Works("`BigInteger` with `+`, `-`, `*`, comparisons and conversions from and to `int` and `long`",
             "BigInteger M(int a, long b) { Spec.Ensures((BigInteger r) => r == (BigInteger)a * b + a - b); return (BigInteger)a * b + a - b; }",
             "int M(BigInteger a) { Spec.Requires(a >= 0 && a <= 100); Spec.Ensures((int r) => r == a); return (int)a; }",
@@ -51,7 +59,7 @@ internal static class SkillTable
         }
 
         Rejected("floating-point addition", "double M(double a) { Spec.Ensures((double r) => r == a + a); return a; }");
-        foreach (var type in new[] { "decimal", "DateTime", "Guid", "object" })
+        foreach (var type in new[] { "DateTime", "Guid", "object" })
         {
             Rejected($"`{type}`", Parameter(type));
         }
@@ -69,7 +77,8 @@ internal static class SkillTable
             "bool M(string a, string b) { Spec.Ensures((bool r) => r == (a == b)); return string.Equals(a, b); }",
             "bool M(string a, string b) { Spec.Ensures((bool r) => r == (a == b)); return string.Equals(a, b, StringComparison.Ordinal); }");
         Works("`string.IsNullOrEmpty`", "bool M(string s) { Spec.Ensures((bool r) => r == (s == null || s.Length == 0)); return string.IsNullOrEmpty(s); }");
-        Works("`switch`", "int M(string s) { Spec.Ensures((int r) => r == (s == \"x\" ? 1 : 0)); return s switch { \"x\" => 1, _ => 0 }; }");
+        Works("`switch`", "int M(string s) { Spec.Ensures((int r) => r == (s == \"x\" ? 1 : 0)); return s switch { \"x\" => 1, _ => 0 }; }",
+            "int M(string s) { Spec.Ensures((int r) => r >= 0); return s switch { \"one\" => 1, \"two\" => 2, \"three\" => 3, \"four\" => 4, \"five\" => 5, \"six\" => 6, \"seven\" => 7, _ => 0 }; }");
         Works("`Length`", "int M(string s) { Spec.Requires(s != null); Spec.Ensures((int r) => r == s.Length); return s.Length; }");
         Works("a character at a constant index from 0 to 255 (`code[0] == 'P'`)",
             "bool M(string code) { Spec.Requires(code != null); Spec.Ensures((bool r) => !r || code.Length > 0); return code.Length > 0 && code[0] == 'P'; }");
@@ -81,17 +90,29 @@ internal static class SkillTable
             "string M(string a, string b) { Spec.Ensures((string r) => r == a + b + a + b); return string.Concat(a, b, a, b); }",
             "string M(string a, string b) { Spec.Ensures((string r) => r == $\"{a}:{b}:{a}\"); return $\"{a}:{b}:{a}\"; }");
 
+        Works("`StartsWith` and `EndsWith` with a literal and `StringComparison.Ordinal` or with a `char` (in the code, not in a clause)",
+            "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length > 1); return s.StartsWith(\"ab\", StringComparison.Ordinal); }",
+            "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length > 0); return s.EndsWith(\"b\", StringComparison.Ordinal); }",
+            "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length > 0); return s.StartsWith('a') || s.EndsWith('b'); }");
+        Works("an `int` as text with `n.ToString(CultureInfo.InvariantCulture)` and an enum of the project with `state.ToString()`, in the method and in clauses (`r == \"R-\" + n.ToString(CultureInfo.InvariantCulture)`)",
+            "string M(int n) { Spec.Ensures((string r) => r == \"R-\" + n.ToString(CultureInfo.InvariantCulture)); return \"R-\" + n.ToString(CultureInfo.InvariantCulture); }",
+            "string M(E state) { Spec.Ensures((string r) => r == state.ToString()); return state.ToString(); } public enum E { A, B }");
+
         static string LengthOf(string expression) => $"int M(string s) {{ Spec.Requires(s != null && s.Length > 0); Spec.Ensures((int r) => r >= 0); return ({expression}).Length; }}";
         static string TextTest(string expression) => $"bool M(string s) {{ Spec.Requires(s != null && s.Length > 0); Spec.Ensures((bool r) => !r || s.Length > 0); return {expression}; }}";
-        Open("a number, a `char`, an alignment or a format in `$\"…\"`",
-            LengthOf("$\"{s.Length}\""), LengthOf("$\"{s[0]}\""), LengthOf("$\"{s,5}\""), LengthOf("$\"{s:X}\""));
+        Open("a number, an enum, a `char`, an alignment or a format in `$\"…\"` (write `{n.ToString(CultureInfo.InvariantCulture)}`)",
+            LengthOf("$\"{s.Length}\""), LengthOf("$\"{StringComparison.Ordinal}\""), LengthOf("$\"{s[0]}\""), LengthOf("$\"{s,5}\""), LengthOf("$\"{s:X}\""));
         Open("`Substring`", LengthOf("s.Substring(1)"));
         Open("`Trim`", LengthOf("s.Trim()"));
         Open("`string.Join`", LengthOf("string.Join(\",\", s, s)"));
-        Open("`StartsWith`", TextTest("s.StartsWith(\"a\")"));
-        Open("`EndsWith`", TextTest("s.EndsWith(\"a\")"));
+        Open("`StartsWith(\"x\")` without `StringComparison.Ordinal`", TextTest("s.StartsWith(\"x\")"));
+        Open("`IndexOf`", TextTest("s.IndexOf('a') >= 0"));
         Open("`Contains`", TextTest("s.Contains(\"a\")"));
-        Open("`ToString`", LengthOf("s.Length.ToString()"));
+        Open("`ToString()` of a number without a culture, with a format or of `long`",
+            LengthOf("s.Length.ToString()"), LengthOf("s.Length.ToString(\"X\", CultureInfo.InvariantCulture)"), LengthOf("((long)s.Length).ToString(CultureInfo.InvariantCulture)"));
+        Open("`ToString()` of an enum with `[Flags]` or two names for one value",
+            "int M(E e) { Spec.Ensures((int r) => r >= 0); return e.ToString().Length; } [Flags] public enum E { A = 1, B = 2 }",
+            "int M(E e) { Spec.Ensures((int r) => r >= 0); return e.ToString().Length; } public enum E { A = 1, B = 1 }");
         Open("`string.IsNullOrWhiteSpace`", TextTest("string.IsNullOrWhiteSpace(s)"));
         Open("comparisons that ignore case", TextTest("string.Equals(s, \"a\", StringComparison.OrdinalIgnoreCase)"));
         Open("`char.IsDigit` (write `c >= '0' && c <= '9'`)", TextTest("char.IsDigit(s[0])"));
@@ -101,10 +122,8 @@ internal static class SkillTable
         Open("Open for too many paths: characters at four places in a row, or at three if each is compared twice, as for a digit, or the method decides more besides",
             "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length == 4); return s.Length == 4 && s[0] == 'a' && s[1] == 'b' && s[2] == 'c' && s[3] == 'd'; }",
             "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length == 3); return s.Length == 3 && D(s[0]) && D(s[1]) && D(s[2]); } static bool D(char c) => c >= '0' && c <= '9';");
-        Open("a `switch` over texts such as `\"one\"` to `\"seven\"` that C# tells apart by several characters (compare with `==` one after another, also twenty texts)",
-            "int M(string s) { Spec.Ensures((int r) => r >= 0); return s switch { \"one\" => 1, \"two\" => 2, \"three\" => 3, \"four\" => 4, \"five\" => 5, \"six\" => 6, \"seven\" => 7, _ => 0 }; }");
-        Open("Open for memory: two objects compared by four strings",
-            "bool M(Item a, Item b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == (a.W == b.W && a.X == b.X && a.Y == b.Y && a.Z == b.Z)); return a.W == b.W && a.X == b.X && a.Y == b.Y && a.Z == b.Z; } public sealed class Item { public string W, X, Y, Z; }");
+        Open("a `switch` over texts such as `\"one\"` to `\"ten\"` that C# tells apart by several characters (compare with `==` one after another, also twenty texts)",
+            "int M(string s) { Spec.Ensures((int r) => r >= 0); return s switch { \"one\" => 1, \"two\" => 2, \"three\" => 3, \"four\" => 4, \"five\" => 5, \"six\" => 6, \"seven\" => 7, \"eight\" => 8, \"nine\" => 9, \"ten\" => 10, _ => 0 }; }");
 
         row = "Collections";
         Works("new arrays of a constant length up to 256 with integers, `bool`, enums, strings or objects of the assembly",
@@ -122,7 +141,17 @@ internal static class SkillTable
             "int M(C a) { Spec.Requires(a != null && a.X != null); Spec.Ensures((int r) => r == a.X.Length); return a.X.Length; } public int[] X;");
         Works("`r.Length` and `r[0]` with constant indices, in the method and in clauses",
             "int M(int[] r) { Spec.Requires(r != null && r.Length > 0); Spec.Ensures((int x) => x == r[0]); return r.Length >= 1 ? r[0] : 0; }");
-        Works("`Count` of a `List<T>` parameter, only in the method", "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Count; }");
+        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings or sealed classes, as parameter or field, in the method and in clauses",
+            "int M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((int r) => r == a[0]); return a.Count > 0 ? a[0] : 0; }",
+            "long M(IReadOnlyList<long> a) { Spec.Requires(a != null && a.Count > 1); Spec.Ensures((long r) => r == a[1]); return a[1]; }",
+            "string M(IReadOnlyList<string> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((string r) => r == a[0]); return a[0]; }",
+            "E M(List<E> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((E r) => r == a[0]); return a[0]; } public enum E { A, B }",
+            "readonly List<Leaf> x = []; [Verify] public int M() { Spec.Requires(x != null && x.Count > 0 && x[0] != null); Spec.Ensures((int r) => r == x[0].N); return x[0].N; } public sealed class Leaf { public int N; }",
+            "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; }");
+        Works("`Spec.Throws` for a null array or list and for an index outside when an entry is read (`IndexOutOfRangeException` for an array, `ArgumentOutOfRangeException` for a `List<T>`)",
+            "int M(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; return x[1]; }",
+            "int M(int a) { Spec.Throws<NullReferenceException>(true); int[] x = null!; return x[0]; }",
+            "int M(List<int> a) { Spec.Throws<NullReferenceException>(a == null); Spec.Throws<ArgumentOutOfRangeException>(a != null && a.Count < 1); Spec.Ensures((int r) => r == a[0]); return a[0]; }");
         Works("two array or two `List<T>` parameters, only to compare them with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`: with an index, or with `Enumerable.SequenceEqual(a, b, comparer)` and a comparer made by `EqualityComparer<T>.Create`",
             "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == Spec.SameValues(a,b)); return Enumerable.SequenceEqual(a,b,EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a == b;",
             "bool M(List<int> a, List<int> b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == Spec.SameValuesInAnyOrder(a,b)); if(a.Count != b.Count) return false; for(int i=0;i<a.Count;i++) if(Count(a,a[i]) != Count(b,a[i])) return false; return true; } static int Count(List<int> xs,int x) { int n=0; for(int i=0;i<xs.Count;i++) if(xs[i]==x) n++; return n; }");
@@ -142,19 +171,81 @@ internal static class SkillTable
                 $"bool M(int[] xs) {{ Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.Length {op} 0)); return xs.Length {op} 0; }}");
         }
 
-        Open("`Spec.Throws` for an index outside an array or an entry of an array that is null",
-            "int M(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; return x[1]; }",
-            "int M(int a) { Spec.Throws<NullReferenceException>(true); int[] x = null!; return x[0]; }");
+        Open("`Spec.Throws` for a store outside an array or for an index outside an `IReadOnlyList<T>` (state the length in `Spec.Requires`)",
+            "int M(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; x[1] = a; return 1; }",
+            "int M(IReadOnlyList<int> a) { Spec.Requires(a != null); Spec.Throws<ArgumentOutOfRangeException>(a.Count < 1); Spec.Ensures((int r) => r == a[0]); return a[0]; }");
+        Alone(false, "`IReadOnlyList<T>` and `IReadOnlyCollection<T>` in an assembly with a class that implements one of them",
+            "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; } " + Implements("IReadOnlyCollection<int>", "public int Count => 1; public IEnumerator<int> GetEnumerator() => null!;"));
         Open("`a.SequenceEqual(b, …)` on two arrays (C# takes a method for spans; write `Enumerable.SequenceEqual`)",
             "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == Spec.SameValues(a,b)); return a.SequenceEqual(b, EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
         Open("`SequenceEqual` on a new array", "bool M(int a) { Spec.Ensures((bool r) => r); return Enumerable.SequenceEqual(new[]{a},new[]{a},EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
         Open("handing a `string[]` on as another type where the program also reads entries of an array of objects",
             "bool M(string[] a, Leaf[] b) { Spec.Requires(a != null && b != null && b.Length > 0); Spec.Ensures((bool r) => !r || a.Length > 0); return Any(a) && b[0] != null; } static bool Any(object[] x) => x.Length >= 1; public sealed class Leaf {}");
-        Open("everything else about arrays, `List<T>` and LINQ, also an entry of a list and `foreach`",
+        Open("everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list and `foreach`",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); Array.Reverse(a); return a.Length; }",
-            "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Count > 0 ? a[0] & 1 : 0; }",
+            "int M(List<int> a) { Spec.Requires(a != null && a.Count < 9); Spec.Ensures((int r) => r >= 0); a.Add(1); return a.Count; }",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Where(x => x > 0).Count(); }",
             "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; foreach(int x in a) n++; return n; }");
+
+        row = "`Any` and `All`";
+        const string Lines = "public enum E { A, B } public sealed class Line { public int Units; public string? Name; }";
+        static string Of(string type, string source, string condition, string code = "") => $"bool M({type} lines) {{ Spec.Requires(lines != null); Spec.Ensures((bool r) => r == lines.{source}({condition})); return lines.{source}({(code == "" ? condition : code)}); }} ";
+        Works("with a condition over an array or list of `int`, `long`, enums over them or a sealed class of the assembly, in the method and in clauses: `Spec.Ensures((bool r) => r == lines.All(l => l != null && l.Units > 0))`",
+            Of("Line[]", "All", "l => l != null && l.Units > 0") + Lines, Of("List<Line>", "Any", "l => l != null && l.Units > 0") + Lines,
+            Of("int[]", "Any", "x => x > 3"), Of("List<long>", "All", "x => x > 3"), Of("List<E>", "All", "x => x == E.B") + Lines);
+        const string Two = "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == (a.Any(x => x > 3) && a.All(x => x < 9))); return a.Any(x => x > 3) && a.All(x => x < 9); }";
+        Works("In a clause the source is a parameter, and the condition is a lambda with one expression about its entry that asks for null before it reads a field", Of("Line[]", "Any", "l => l != null && l.Units > 0") + Lines);
+        Works("Require that the source is not null", Of("int[]", "All", "x => x > 3"));
+        Rejected("a second, different condition in the same rule, also next to `Spec.SameValues`", Two,
+            "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == (a.Any(x => x > 3) && Spec.SameValues(a, b))); return false; }");
+        Rejected("a condition in a clause that names another parameter, a field of `this` or the result",
+            "bool M(int[] a, int b) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Any(x => x > b)); return a.Any(x => x > b); }",
+            "int f; [Verify] public bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Any(x => x > f)); return a.Any(x => x > f); }",
+            "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => a.All(x => r)); return true; }");
+        Open("`Spec.Throws` or `Spec.Invariant` next to it",
+            "bool M(int[] a, int b) { Spec.Requires(a != null); Spec.Throws<ArgumentException>(b < 0); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); if (b < 0) throw new ArgumentException(); return a.Any(x => x > 3); }",
+            "bool M(int[] a, int b) { Spec.Requires(a != null && b < 9); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); int i = 0; while (i < b) { Spec.Invariant(() => i <= 9); Spec.Decreases(() => 9 - i); i++; } return a.Any(x => x > 3); }");
+        Rejected("strings as entries", Of("string[]", "Any", "x => x == \"a\""));
+        Open("a string literal in the condition of the method (`l.Name == \"big\"`)", Of("Line[]", "Any", "l => l != null && l.Name == \"big\"") + Lines);
+        Open("`Any()` (write `xs.Count > 0`)", "bool M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Count > 0); return a.Any(); }".Replace("r == a.Count > 0", "r == (a.Count > 0)", StringComparison.Ordinal));
+        foreach (var (name, call) in new[] { ("Count", "a.Count(x => x > 3)"), ("First", "a.First(x => x > 3)"), ("FirstOrDefault", "a.FirstOrDefault(x => x > 3)"), ("Where", "a.Where(x => x > 3).ToArray().Length"), ("Select", "a.Select(x => x).ToArray().Length"), ("Sum", "a.Sum()") })
+        {
+            Open($"`{name}`", $"int M(int[] a) {{ Spec.Requires(a != null); Spec.Ensures((int r) => r >= int.MinValue); return {call}; }}");
+        }
+
+        row = "Sets and dictionaries";
+        static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";
+        Works("asking for a key, in the method and in clauses: `Contains` of a `HashSet<T>`, `IReadOnlySet<T>` or `List<T>`",
+            Asks("HashSet<int>", "int", "Contains"), Asks("IReadOnlySet<string>", "string", "Contains"), Asks("List<long>", "long", "Contains"));
+        Works("`ContainsKey` and `map[key]` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>`, and `TryGetValue` in the method only (in a clause write `map.ContainsKey(k) ? r == map[k] : r == -1`)",
+            "int M(Dictionary<int, int> map, int k) { Spec.Requires(map != null && map.ContainsKey(k)); Spec.Ensures((int r) => r == map[k]); return map[k]; }",
+            "int M(IReadOnlyDictionary<string, int> map, string k) { Spec.Requires(map != null && k != null); Spec.Ensures((int r) => map.ContainsKey(k) ? r == map[k] : r == -1); return map.TryGetValue(k, out var found) ? found : -1; }");
+        Works("As parameter or field", "readonly HashSet<int> set = []; [Verify] public bool M(int key) { Spec.Requires(set != null); Spec.Ensures((bool r) => r == set.Contains(key)); return set.Contains(key); }");
+        Works("Keys are integers, `bool`, `char`, enums or strings, values `int`, `long` or enums over them (with other values only `ContainsKey`)",
+            Asks("HashSet<bool>", "bool", "Contains"), Asks("HashSet<byte>", "byte", "Contains"), Asks("HashSet<E>", "E", "Contains") + " public enum E { A, B }", Asks("Dictionary<long, string>", "long", "ContainsKey"),
+            "bool M(HashSet<char> set, string s) { Spec.Requires(set != null && s != null && s.Length > 0); Spec.Ensures((bool r) => !r || s.Length > 0); return s.Length > 0 && set.Contains(s[0]); }",
+            "long M(Dictionary<int, long> map, int k) { Spec.Requires(map != null && map.ContainsKey(k)); Spec.Ensures((long r) => r == map[k]); return map[k]; }",
+            "E M(Dictionary<int, E> map, int k) { Spec.Requires(map != null && map.ContainsKey(k)); Spec.Ensures((E r) => r == map[k]); return map[k]; } public enum E { A, B }");
+        Works("Require that the collection, and a string key, is not null", Asks("HashSet<string>", "string", "Contains"));
+        static string Changes(string change) => $"int M(Dictionary<int, int> map, HashSet<int> set, int key) {{ Spec.Requires(map != null && set != null); Spec.Ensures((int r) => r >= 0); {change} return 1; }}";
+        Open("`Add`", Changes("set.Add(key);"), Changes("map.Add(key, 1);"));
+        Open("`Remove`", Changes("set.Remove(key);"));
+        Open("`map[key] = value`", Changes("map[key] = 2;"));
+        Open("`Count` of a set or dictionary", Changes("if (set.Count < 0) return -1;"), Changes("if (map.Count < 0) return -1;"));
+        Open("`foreach`", Changes("foreach (var x in set) key++;"));
+        Rejected("`ISet<T>`", "bool M(ISet<int> set, int key) { Spec.Requires(set != null); Spec.Ensures((bool r) => r || !r); return set.Contains(key); }");
+        Rejected("`IDictionary<K, V>`", "bool M(IDictionary<int, int> map, int key) { Spec.Requires(map != null); Spec.Ensures((bool r) => r || !r); return map.ContainsKey(key); }");
+        Rejected("sorted, frozen and immutable collections",
+            "bool M(SortedSet<int> set, int key) { Spec.Requires(set != null); Spec.Ensures((bool r) => r || !r); return set.Contains(key); }",
+            "bool M(System.Collections.Frozen.FrozenSet<int> set, int key) { Spec.Requires(set != null); Spec.Ensures((bool r) => r || !r); return set.Contains(key); }",
+            "bool M(System.Collections.Immutable.ImmutableHashSet<int> set, int key) { Spec.Requires(set != null); Spec.Ensures((bool r) => r || !r); return set.Contains(key); }");
+        Rejected("in a clause a computed key (`a + 1`) or one of the type `uint` or `ulong`",
+            "bool M(HashSet<int> set, int a) { Spec.Requires(set != null && a < 9); Spec.Ensures((bool r) => r == set.Contains(a + 1)); return set.Contains(a + 1); }",
+            Asks("HashSet<uint>", "uint", "Contains"), Asks("HashSet<ulong>", "ulong", "Contains"));
+        Alone(true, "the two interfaces in an assembly with a class that implements them",
+            Asks("IReadOnlySet<int>", "int", "Contains") + " " + Implements("IReadOnlySet<int>", "public int Count => 1; public IEnumerator<int> GetEnumerator() => null!; public bool Contains(int a) => a > 0; public bool IsProperSubsetOf(IEnumerable<int> o) => false; public bool IsProperSupersetOf(IEnumerable<int> o) => false; public bool IsSubsetOf(IEnumerable<int> o) => false; public bool IsSupersetOf(IEnumerable<int> o) => false; public bool Overlaps(IEnumerable<int> o) => false; public bool SetEquals(IEnumerable<int> o) => false;"));
+        Open("that a list contains its own `list[0]`", "bool M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((bool r) => r); return a.Contains(a[0]); }");
+        Rejected("`Spec.Throws<KeyNotFoundException>` (require `map.ContainsKey(key)`)", "int M(Dictionary<int, int> map, int k) { Spec.Requires(map != null); Spec.Throws<KeyNotFoundException>(!map.ContainsKey(k)); Spec.Ensures((int r) => r == map[k]); return map[k]; }");
 
         row = "Body";
         Works("`+ - * / %`", "int M(int a) { Spec.Requires(a >= 0 && a <= 100); Spec.Ensures((int r) => r == a % 5); return ((a + 1) * 2 / 2 - 1) % 5; }");
@@ -163,7 +254,9 @@ internal static class SkillTable
         Works("comparisons, `if`", "int M(int a) { Spec.Ensures((int r) => r >= 0); if (a < 0) return 0; return a; }");
         Works("`switch`", "int M(int a) { Spec.Ensures((int r) => r >= 0); switch(a) { case 1:return 1; case 2:return 2; default:return 0; } }");
         Works("`?:`", "int M(int a) { Spec.Ensures((int r) => r >= 0); return a < 0 ? 0 : a; }");
-        Works("`??`", "int M(int? a) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : 5)); return a ?? 5; }");
+        Works("`??`", "int M(int? a) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : 5)); return a ?? 5; }",
+            "int M(int? a, int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a ?? b; }",
+            "int M(int? a, int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a.GetValueOrDefault(b); }");
         Works("local variables, fields, `new`", "int M(int a) { Spec.Ensures((int r) => r == a); var x = new C { X = a }; return x.X; } public int X;");
         Works("`is`, `as`, `switch` and casts with a class of the same assembly",
             "int M(C a) { Spec.Ensures((int r) => r >= 0); return a is D ? ((D)a).X & 1 : 0; } public sealed class D : C { public int X; }",
@@ -171,7 +264,9 @@ internal static class SkillTable
             "int M(C a) { Spec.Ensures((int r) => r >= 0); return a switch { D => 1, _ => 0 }; } public sealed class D : C {}");
         Works("lambdas made in the method", "int M(int a) { Spec.Ensures((int r) => r == a); Func<int,int> f = x => x; return f(a); }");
         Works("calls to methods of the same assembly", "int M(int a) { Spec.Ensures((int r) => r == a); return Id(a); } static int Id(int a) => a;");
-        Works("`throw new` of a common exception of .NET",
+        Works("`throw new` of a common exception of .NET or of an exception class of your own that derives from `Exception` or a common one",
+            "int M(int a) { Spec.Requires(a >= 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new Oops(\"x\"); return a; } class Oops(string m) : Exception(m);",
+            "int M(int a) { Spec.Ensures((int r) => r == (a < 0 ? 0 : a)); try { if(a < 0) throw new Oops(\"x\"); return a; } catch(Exception) { return 0; } } class Oops(string m) : InvalidOperationException(m);",
             "int M(int a) { Spec.Throws<ArgumentException>(a < 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new ArgumentException(); return a; }");
         foreach (var type in new[] { "ArgumentException", "Exception" })
         {
@@ -207,7 +302,12 @@ internal static class SkillTable
         Open("a field or a call in `when` (copy it into a local variable before the `try`)",
             "int M(C a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception) when(a.X) { return 1; } catch(Exception) { return 0; } } public bool X;",
             "int M(int a) { Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception) when(Test(a)) { return 1; } catch(Exception) { return 0; } } static bool Test(int a) => a>0;");
-        Open("throwing an exception class of your own", "int M(int a) { Spec.Ensures((int r) => r == a); try { throw new Oops(); } catch(Exception) { return a; } } class Oops : Exception {}");
+        Open("`Spec.Throws` or `catch` with an exception class of your own (`catch (Exception)` works)",
+            "int M(int a) { Spec.Ensures((int r) => r == a); try { throw new Oops(); } catch(Oops) { return a; } } class Oops : Exception {}");
+        Rejected("`Spec.Throws` or `catch` with an exception class of your own (`catch (Exception)` works)",
+            "int M(int a) { Spec.Throws<Oops>(a < 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new Oops(); return a; } class Oops : Exception {}");
+        Open("an exception class of your own that derives from another one of .NET such as `ApplicationException`",
+            "int M(int a) { Spec.Requires(a >= 0); Spec.Ensures((int r) => r == a); if(a < 0) throw new Oops(); return a; } class Oops : ApplicationException {}");
         Open("`using` with a type of .NET", "int M(int a) { Spec.Ensures((int r) => r == a); using var stream = new System.IO.MemoryStream(); return a; }");
         Open("`System.Threading.Lock`", "int M(int a) { Spec.Ensures((int r) => r == a); lock(new System.Threading.Lock()) { return a; } }");
         Works("integer `Math.Min`, `Math.Max` and `Math.Clamp` (also in clauses)",
@@ -219,10 +319,8 @@ internal static class SkillTable
         Open("other calls into .NET (including `Math.Abs` and `ArgumentException.ThrowIfNullOrEmpty`)",
             "int M(int a) { Spec.Requires(a != int.MinValue); Spec.Ensures((int r) => r >= 0); return Math.Abs(a); }",
             "int M(string a) { Spec.Requires(a != null && a.Length > 0); Spec.Ensures((int r) => r == 1); ArgumentException.ThrowIfNullOrEmpty(a); return 1; }");
-        Open("for an `int? a`: `a ?? b` with a parameter or local variable `int b` (write `a.HasValue ? a.Value : b`; `a ?? 5` and `a ?? b + 1` work)",
-            "int M(int? a,int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a ?? b; }");
-        Open("`a.GetValueOrDefault(b)` and assigning to the parameter `a` (copy it first)",
-            "int M(int? a,int b) { Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b)); return a.GetValueOrDefault(b); }",
+        Open("for an `int? a`: `a.GetValueOrDefault(b + 1)` with a calculation in it (write `a ?? b + 1`) and assigning to the parameter `a` (copy it first)",
+            "int M(int? a,int b) { Spec.Requires(b < 9); Spec.Ensures((int r) => r == (a.HasValue ? a.Value : b + 1)); return a.GetValueOrDefault(b + 1); }",
             "int M(int? a) { Spec.Ensures((int r) => r == 1); a=1; return a.Value; }");
         Open("static fields other than `static readonly` ones with a constant or a new object, or in a type with a field initializer that calls a method or makes an array",
             "int M(int a) { Spec.Ensures((int r) => r >= 0); return X & 1; } public static int X;",
@@ -236,7 +334,9 @@ internal static class SkillTable
         Open("`==` of two record structs (compare the fields)", "bool M(S a,S b) { Spec.Ensures((bool r) => r == (a.X == b.X)); return a == b; } public record struct S(int X);");
 
         row = "Method";
-        Works("static or instance, at most 5 parameters",
+        Works("static or instance, or a constructor of a class, at most 5 parameters",
+            "int x; [Verify] public C(int a) { Spec.Ensures(() => x == a); x = a; }",
+            "[Verify] private static int M(int a) { Spec.Ensures((int r) => r == a); return a; }",
             "int M(int a,int b,int c,int d,int e) { Spec.Ensures((int r) => r == a+b+c+d+e); return a+b+c+d+e; }",
             "[Verify] public int M(int a) { Spec.Ensures((int r) => r == a); return a; }");
         Works("`get`, `set` and `init` of a property with a body (`[Verify]` before the accessor)",
@@ -257,7 +357,6 @@ internal static class SkillTable
         Rejected("instance method of a struct (use a static method that takes the struct)",
             "public struct S { [Verify] public int M(int a) { Spec.Ensures((int r) => r == a); return a; } }");
         Rejected("static method: without parameters (a static getter works)", "int M() { Spec.Ensures((int r) => r == 1); return 1; }");
-        Rejected("on values also `private`", "[Verify] private static int M(int a) { Spec.Ensures((int r) => r == a); return a; }");
 
         return cases;
     }

@@ -131,7 +131,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
     [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
     [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; outside the profile is every static field but a readonly one with a constant or a new object: it is not readonly.")]
-    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL offset 6)", DisplayName = "address of a local variable")]
+    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset 6)", DisplayName = "address of a local variable")]
     [DataRow("public static string M() => string.Empty;", "uses a static field of a generic type or of another assembly")]
     [DataRow("static int Id<X>(int a) => a; public static int M(int a) => Id<int>(a);", "uses a generic method")]
     [DataRow("public static int M(Generic<int> g) => g.V;", "uses a field of a generic type or of another assembly")]
@@ -208,8 +208,8 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int n) { var s = 0; for (var i = 0; i < n; i++) s += i; return s; }", "T::M contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them")]
     [DataRow("public static int M(int n) => n <= 0 ? 0 : M(n - 1);", "T::M calls T::M again before that ends; recursion is not covered")]
     [DataRow("static int A(int n) => M(n); public static int M(int n) => n <= 0 ? 0 : A(n - 1);", "T::A calls T::M again before that ends; recursion is not covered")]
-    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s++; if (n > 2) s++; if (n > 3) s++; if (n > 4) s++; if (n > 5) s++; if (n > 6) s++; if (n > 7) s++; if (n > 8) s++; if (n > 9) s++; return s; }", null, DisplayName = "512 paths")]
-    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s++; if (n > 2) s++; if (n > 3) s++; if (n > 4) s++; if (n > 5) s++; if (n > 6) s++; if (n > 7) s++; if (n > 8) s++; if (n > 9) s++; if (n > 10) s++; return s; }", "the method has more than 512 paths")]
+    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s = checked(s + 1); if (n > 2) s = checked(s + 1); if (n > 3) s = checked(s + 1); if (n > 4) s = checked(s + 1); if (n > 5) s = checked(s + 1); if (n > 6) s = checked(s + 1); if (n > 7) s = checked(s + 1); if (n > 8) s = checked(s + 1); if (n > 9) s = checked(s + 1); return s; }", null, DisplayName = "512 paths")]
+    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s = checked(s + 1); if (n > 2) s = checked(s + 1); if (n > 3) s = checked(s + 1); if (n > 4) s = checked(s + 1); if (n > 5) s = checked(s + 1); if (n > 6) s = checked(s + 1); if (n > 7) s = checked(s + 1); if (n > 8) s = checked(s + 1); if (n > 9) s = checked(s + 1); if (n > 10) s = checked(s + 1); return s; }", "the method has more than 512 paths")]
     public void WhatTheAutomationDoesNotCoverKeepsTheTables(string members, string? reason)
     {
         var extraction = Extract(members);
@@ -217,6 +217,49 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(extraction.Image, "The search for counterexamples needs them.");
         Assert.AreEqual(reason, extraction.Uncovered);
         Assert.AreEqual(reason is null, extraction.Fuel > 0);
+    }
+
+    /// <summary>
+    /// Ten branches one after the other. If both sides of each only move or compute numbers and meet again, the proof goes on once behind it (ADR-59), and the method has one path. Otherwise each doubles them.
+    /// </summary>
+    // issue 172
+    [TestMethod]
+    [DataRow("if (n > {0}) s += {0};", true, DisplayName = "no else")]
+    [DataRow("if (n > {0}) s += {0}; else s = n - 3;", true, DisplayName = "two sides")]
+    [DataRow("s += n > {0} ? n * 2 : 7;", true, DisplayName = "a choice on the stack")]
+    [DataRow("if ((uint)n > {0}u) {{ k = s; s = k + 1; }}", true, DisplayName = "an unsigned comparison and two local variables")]
+    [DataRow("if (n > {0}) l += {0}L;", true, DisplayName = "a long")]
+    [DataRow("if (n > {0}) n = s;", true, DisplayName = "a parameter")]
+    [DataRow("if (n > {0}) s = checked(s + 1);", false, DisplayName = "checked arithmetic")]
+    [DataRow("if (n > {0}) s = checked((byte)k);", false, DisplayName = "a checked conversion")]
+    [DataRow("if (n > {0}) b.A = s;", false, DisplayName = "a field that is stored")]
+    [DataRow("if (n > {0}) s = b.A;", false, DisplayName = "a field that is read")]
+    [DataRow("if (n > {0}) s = 5 / k;", false, DisplayName = "a division")]
+    [DataRow("if (n > {0}) s = Twice(s);", false, DisplayName = "a call")]
+    [DataRow("if (n > {0}) b = c;", false, DisplayName = "a reference")]
+    [DataRow("if (n > {0}) return s;", null, DisplayName = "a side that returns")]
+    [DataRow("if (n > {0}) s = s + 1 + k + 2 + k + 3 + k + 4 + k + 5 + k;", false, DisplayName = "a side that is too long")]
+    public void SidesThatOnlyComputeMeetAgain(string branch, bool? meet)
+    {
+        var steps = string.Concat(Enumerable.Range(1, 10).Select(k => string.Format(CultureInfo.InvariantCulture, branch, k) + "\n"));
+        var image = Compile($"static int Twice(int a) => a * 2; public static long M(int n, int k, Box b, Box c) {{ var s = 0; var l = 0L; {steps} return s + l + n + b.A; }}", "public class Box { public int A; }");
+
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        // Behind a side that returns only the other one goes on: eleven paths, none of them joined.
+        Assert.AreEqual(meet == false ? "the method has more than 512 paths" : null, extraction.Uncovered);
+    }
+
+    /// <summary>In a method that handles an exception the sides stay apart.</summary>
+    // issue 172
+    [TestMethod]
+    [DataRow("try {{ {0} }} catch (System.OverflowException) {{ s = 1; }} return s;", DisplayName = "in a try")]
+    public void SidesInATryStayApart(string body)
+    {
+        var steps = string.Concat(Enumerable.Range(1, 10).Select(k => $"if (n > {k}) s += {k}; "));
+
+        Assert.AreEqual("the method has more than 512 paths", Extract($"public static int M(int n) {{ var s = 0; {string.Format(CultureInfo.InvariantCulture, body, steps)} }}").Uncovered);
     }
 
     /// <summary>
@@ -260,12 +303,13 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(reason, extraction.Uncovered);
     }
 
-    /// <summary>A method that returns a number stays on its paths, and so does the caller that does something else on each of them.</summary>
+    /// <summary>A method that returns a number stays on its paths, and so does the caller whose sides do more than move and compute numbers.</summary>
     [TestMethod]
     [DataRow("static int Is(int n, int k) => n > k ? 2 : 0;", " == 2", " || ", "the method has more than 512 paths", DisplayName = "a number")]
     [DataRow("static bool Is(int n, int k) => n > k && n < 50;", "", " || ", null, DisplayName = "or")]
     [DataRow("static bool Is(int n, int k) => n > k && n < 50;", "", " && ", null, DisplayName = "and")]
-    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", " ? 2 : 0", " + ", "the method has more than 512 paths", DisplayName = "a sum of what each answer counts")]
+    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", " ? 2 : 0", " + ", null, DisplayName = "a sum of what each answer counts, whose sides meet again")]
+    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", " ? checked(n + 1) : 0", " + ", "the method has more than 512 paths", DisplayName = "a sum of what each answer computes with a check")]
     public void PathsOfTheCallerStayApart(string method, string use, string between, string? reason)
     {
         var questions = string.Join(between, Enumerable.Range(1, 10).Select(k => $"(Is(n, {k}){use})"));
@@ -278,7 +322,7 @@ public sealed class ProgramExtractorTests
     [DataRow(10, "the method has more than 512 paths", DisplayName = "1024 paths")]
     public void PathsInsideAJoinedCallCountAsWell(int conditions, string? reason)
     {
-        var steps = string.Concat(Enumerable.Range(1, conditions).Select(k => $"if (n > {k}) s++; "));
+        var steps = string.Concat(Enumerable.Range(1, conditions).Select(k => $"if (n > {k}) s = 3 - s / 2; "));
 
         Assert.AreEqual(reason, Extract($"static bool Is(int n) {{ var s = 0; {steps}return s == 3; }} public static bool M(int n) => Is(n);").Uncovered);
     }
@@ -295,7 +339,7 @@ public sealed class ProgramExtractorTests
     public void QuestionThatCanMeetNullIsJoinedAndItsHandlerCounts(string body, int count, string? reason)
     {
         var questions = string.Join(" || ", Enumerable.Range(1, count).Select(k => $"Is(o, {k})"));
-        var steps = string.Concat(Enumerable.Range(1, 6).Select(k => $"if (k > {k}) n++; "));
+        var steps = string.Concat(Enumerable.Range(1, 6).Select(k => $"if (k > {k}) n = checked(n + 1); "));
         var image = Compile($"static bool Is(Item o, int k) => o.Size > k && o.Size < k + 5; public static bool M(Item o, int k) {{ var n = 0; {string.Format(CultureInfo.InvariantCulture, body, questions, steps)} }}",
             "public sealed class Item { public int Size; }");
 
@@ -789,7 +833,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract("public static int M(Cell c) { if (c == null) return 0; Func<int> f = () => 3; return c.A + f(); }");
         var text = ProgramText.Section(extraction, "sig");
-        foreach (var part in new[] { "\"sig\"", $"entry := {ProgramText.Token(extraction.MethodToken)}", "-- T::M", "-- Cell::A", ".delegateNew", ".delegateInvoke [] (some (.int32))", ".cache", ".instance" })
+        foreach (var part in new[] { "\"sig\"", $"entry := {new TokenLabels(extraction.Image!).Text(extraction.MethodToken)}", "-- T::M", "-- Cell::A", ".delegateNew", ".delegateInvoke [] (some (.int32))", ".cache", ".instance" })
         {
             StringAssert.Contains(text, part);
         }
@@ -853,7 +897,7 @@ public sealed class ProgramExtractorTests
 
         Assert.AreEqual((ProgramShape.Array, shape), (kind.Shape, kind.Element.Shape));
         CollectionAssert.AreEqual(shape == ProgramShape.Reference ? new[] { "Loner" } : [], program.Classes.Where(c => c.Name != "T").Select(c => c.Name).ToArray(), "The class of the entries belongs to the program.");
-        StringAssert.Contains(ProgramText.Kind(kind), ".array (");
+        StringAssert.Contains(ProgramText.Kind(kind, ProgramText.Token), ".array (");
     }
 
     [TestMethod]
@@ -880,7 +924,7 @@ public sealed class ProgramExtractorTests
         }
 
         Assert.AreEqual((ProgramShape.List, shape), (kind.Shape, kind.Element.Shape));
-        StringAssert.Contains(ProgramText.Kind(kind), ".list (");
+        StringAssert.Contains(ProgramText.Kind(kind, ProgramText.Token), ".list (");
         Assert.AreNotEqual(ProgramKind.ArrayOf(kind.Element), kind, "A list is no array.");
     }
 
@@ -976,7 +1020,7 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(extraction.Image, extraction.Unsupported);
     }
 
-    /// <summary>The same for code no compiler writes; Lean says the same (<c>Examples.lean</c>).</summary>
+    /// <summary>The same for code no compiler writes; Lean says the same (<c>ConformanceExamples.lean</c>).</summary>
     [TestMethod]
     [DataRow(null, new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x02, 0x28, 31, 0, 0, 0, 0x28, 32, 0, 0, 0, 0x2A }, DisplayName = "compared")]
     [DataRow(null, new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x25, 0x28, 32, 0, 0, 0, 0x2A }, DisplayName = "dup")]
@@ -1031,6 +1075,176 @@ public sealed class ProgramExtractorTests
     [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b, System.Collections.Generic.EqualityComparer<Loner>.Create(Alike)) ? 1 : 0;", ExternalKind.ComparerNew)]
     public void MethodsOfDotNetWhoseMeaningTheModelStatesAreNamed(string body, ExternalKind kind)
         => Assert.Contains(e => e.Kind == kind, Program("static bool Alike(Loner a, Loner b) => a == b; " + Using + body).Externals);
+
+    /// <summary>A list in a field, and one behind the interfaces that read it (issue 117, ADR-61).</summary>
+    [TestMethod]
+    [DataRow("public static int M(IReadOnlyCollection<int> a) => a.Count;", ExternalKind.ListCount)]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a.Count;", ExternalKind.ListCount)]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a[0];", ExternalKind.ReadOnlyItem)]
+    [DataRow("public static string M(IReadOnlyList<string> a) => a[0];", ExternalKind.ReadOnlyItem)]
+    [DataRow("public static string M(List<string> a) => a[0];", ExternalKind.ListItem)]
+    [DataRow("public class C { public List<int> Lines; } public static int M(C a) => a.Lines[0];", ExternalKind.ListItem)]
+    [DataRow("public class C { public IReadOnlyList<int> Lines { get; } } public static int M(C a) => a.Lines.Count;", ExternalKind.ListCount)]
+    [DataRow("static IReadOnlyList<int> Two(int a) => [a, a]; public static int M(IReadOnlyList<int> a) => a[0];", ExternalKind.ReadOnlyItem, DisplayName = "next to a class C# makes for a collection")]
+    public void ListInAFieldOrBehindAnInterfaceIsRead(string members, ExternalKind kind)
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.Contains(e => e.Kind == kind, extraction.Image!.Externals);
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), kind == ExternalKind.ListCount ? ".listCount" : kind == ExternalKind.ListItem ? " .argumentOutOfRange)" : " .other)");
+    }
+
+    [TestMethod]
+    [DataRow("public static int M(IList<int> a) => a[0];", "IList`1::get_Item", DisplayName = "an interface that can change it")]
+    [DataRow("public static int M(ICollection<int> a) => a.Count;", "ICollection`1::get_Count")]
+    [DataRow("public static int M(IReadOnlyDictionary<int, int> a) => a.Count;", "::get_Count")]
+    [DataRow("public static bool M(IReadOnlyList<object> a) => a[0] == null;", "IReadOnlyList`1::get_Item", DisplayName = "entries that can be strings")]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a.Count; sealed class Own : IReadOnlyCollection<long> { public int Count => -1; public IEnumerator<long> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }", "IReadOnlyCollection`1::get_Count", DisplayName = "a class of the assembly behind it")]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a.Count; interface IOwn : IReadOnlyList<int> { }", "IReadOnlyCollection`1::get_Count", DisplayName = "an interface of the assembly behind it")]
+    public void OtherInterfacesAndClassesOfTheAssemblyBehindThemAreRefused(string members, string reason) // issue 117
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, reason + ", which is not part of the assembly");
+    }
+
+    private const string OwnSet = " sealed class Own : IReadOnlySet<int> { public int Count => 0; public bool Contains(int i) => false; public bool IsProperSubsetOf(IEnumerable<int> o) => false; public bool IsProperSupersetOf(IEnumerable<int> o) => false; public bool IsSubsetOf(IEnumerable<int> o) => false; public bool IsSupersetOf(IEnumerable<int> o) => false; public bool Overlaps(IEnumerable<int> o) => false; public bool SetEquals(IEnumerable<int> o) => false; public IEnumerator<int> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }";
+
+    /// <summary>Any and All with a condition (ADR-63).</summary>
+    [TestMethod]
+    [DataRow("public static bool M(int[] a) => a.All(x => x > 0);", 1)]
+    [DataRow("public static bool M(List<long> a) => a.Any(x => x > 0);", 1)]
+    [DataRow("public static bool M(IReadOnlyList<int> a) => a.Any(x => x > 0);", 1)]
+    [DataRow("public sealed class C { public int V; } public static bool M(List<C> a) => a.All(x => x.V > 0) && a.Any(x => x.V > 1);", 1)]
+    [DataRow("public static bool M(List<long> a, int[] b) => a.All(x => x > 0) && b.All(x => x > 0);", 2, DisplayName = "one comparer for each type of entry")]
+    public void ConditionForEntriesIsRead(string members, int types) // issue 118
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+        Assert.AreEqual(types, extraction.Image.Externals.Count(e => e.Kind == ExternalKind.SequenceEqual));
+        Assert.IsTrue(extraction.Image.Methods.Any(m => m.Name.StartsWith("System.Linq.Enumerable::A", StringComparison.Ordinal)));
+        CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
+    }
+
+    [TestMethod]
+    [DataRow("public static bool M(int[] a) => a.Any();")]
+    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);")]
+    [DataRow("public static int M(int[] a) => a.First(x => x > 0);")]
+    [DataRow("public static bool M(int?[] a) => a.Any(x => x > 0);")]
+    [DataRow("public static bool M(int[] a) => a.SkipWhile(x => x > 0) == null;", DisplayName = "another method with the same shape")]
+    public void OtherConditionsForEntriesStayUnknown(string members) // issue 118
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, "outside the profile");
+    }
+
+    private const string Shown = """
+        public enum Tone { Low, Mid = 5 } public enum Small : byte { No, Yes = 200 } public enum Unsigned : ushort { A = 65535 } public enum Signed : sbyte { A = -1 } public enum Short : short { A = -300 }
+        [System.Flags] public enum Rights { None, Read } public enum Twice { One = 1, Eins = 1 } public enum Wide : long { A } public enum Much : uint { A } public enum NoneOfThem : ulong { }
+        public class Holder { public Tone T; public int V; } public struct Point { public int X; public override string ToString() => null; }
+        """;
+
+    /// <summary>The text of an int and of an enum (ADR-64).</summary>
+    [TestMethod]
+    [DataRow("public static string M(int a) => a.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(Holder a) => a.V.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(Tone a) => a.ToString();", "Low,Mid", false)]
+    [DataRow("public static string M(Holder a) => a.T.ToString();", "Low,Mid", false)]
+    [DataRow("public static string M(Small a) => a.ToString();", "No,Yes", false)]
+    [DataRow("public static string M(Unsigned a) => a.ToString();", "A", false)]
+    [DataRow("public static string M(Signed a) => a.ToString();", "A", false)]
+    [DataRow("public static string M(Short a) => a.ToString();", "A", false)]
+    [DataRow("public static string M(Tone a, int b) => a.ToString() + b.ToString(CultureInfo.InvariantCulture);", "Low,Mid", true)]
+    [DataRow("public static string M(Tone a, Small b) => a.ToString() + b.ToString();", "Low,Mid,No,Yes", false)]
+    [DataRow("public static string M(Unsigned a, Signed b) => a.ToString() + b.ToString();", "A", false, DisplayName = "one name of two enums is one text")]
+    public void TextOfANumberOrANameIsRead(string members, string names, bool number) // issue 115
+    {
+        var image = Compile(members + Shown, "using System.Globalization; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Unsupported ?? extraction.Uncovered, extraction.Unsupported ?? extraction.Uncovered);
+        Assert.AreEqual(names, string.Join(",", extraction.Image!.Texts.Values.Order(StringComparer.Ordinal)));
+        Assert.AreEqual(number, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Invariant));
+        Assert.AreEqual(names.Length > 0, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.NameOf));
+        Assert.IsFalse(extraction.Image.Methods[0].Code.Instructions.Any(i => i.Op is ProgramOp.Constrained or ProgramOp.Ldarga or ProgramOp.Ldflda));
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), ".decimal");
+        CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
+    }
+
+    private const string OtherNumber = "Described is only ToString(CultureInfo.InvariantCulture) of an int";
+    private const string OtherUse = "Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field";
+
+    [TestMethod]
+    [DataRow("public static string M(int a) => a.ToString();", OtherNumber)]
+    [DataRow("public static string M(int a) => a.ToString(\"N2\");", OtherNumber)]
+    [DataRow("public static string M(int a) => a.ToString(\"N2\", CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(byte a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(double a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(int a) => a.ToString(CultureInfo.CurrentCulture);", OtherUse)]
+    [DataRow("public static string M(int a, System.IFormatProvider b) => a.ToString(b);", OtherUse)]
+    [DataRow("public static string M(int[] a) => a[0].ToString(CultureInfo.InvariantCulture);", "opcode 0x8F", DisplayName = "an entry of an array")]
+    [DataRow("public static string M(Rights a) => a.ToString();", "an enum with [Flags], whose text can join several names")]
+    [DataRow("public static string M(Twice a) => a.ToString();", "where One and Eins have the same value")]
+    [DataRow("public static string M(Wide a) => a.ToString();", "an enum of uint, long or ulong")]
+    [DataRow("public static string M(Much a) => a.ToString();", "an enum of uint, long or ulong")]
+    [DataRow("public static string M(NoneOfThem a) => a.ToString();", "an enum of uint, long or ulong")]
+    [DataRow("public static string M(int a) => ((System.DayOfWeek)a).ToString();", "calls a method of System.DayOfWeek through its type", DisplayName = "an enum of .NET")]
+    [DataRow("public static string M(Point a) => a.ToString();", "through its type", DisplayName = "a struct")]
+    [DataRow("public static bool M(Tone a) => a.Equals(null);", "outside the profile", DisplayName = "another member of an enum")]
+    [DataRow("public static string M(Tone a, object b) => b.ToString() + a.ToString();", "for the text of a value and for something else", DisplayName = "the object first")]
+    [DataRow("public static string M(Tone a, object b) => a.ToString() + b.ToString();", "for the text of a value and for something else", DisplayName = "the enum first")]
+    public void OtherTextsOfValuesStayOutside(string members, string reason) // issue 115
+    {
+        var image = Compile(members + Shown, "using System.Globalization; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+    }
+
+    /// <summary>The questions for a key (ADR-62).</summary>
+    [TestMethod]
+    [DataRow("public static bool M(HashSet<int> a) => a.Contains(1);", 1, false)]
+    [DataRow("public static bool M(List<char> a) => a.Contains('x');", 1, false)]
+    [DataRow("public static bool M(IReadOnlySet<string> a) => a.Contains(\"x\");", 1, false)]
+    [DataRow("public static bool M(Dictionary<int, object> a) => a.ContainsKey(1);", 1, false, DisplayName = "the value does not matter")]
+    [DataRow("public static int M(IReadOnlyDictionary<string, int> a) => a[\"x\"];", 2, false)]
+    [DataRow("public static long M(Dictionary<long, long> a) { a.TryGetValue(7, out var v); return v; }", 0, true)]
+    [DataRow("public static long M(Dictionary<string, long> a, string k) => a.TryGetValue(k, out var v) ? v : 0;", 0, true)]
+    [DataRow("public class C { public HashSet<byte> Seen; } public static bool M(C a) => a.Seen.Contains(3);", 1, false)]
+    [DataRow("public static bool M(HashSet<int> a) => a.Contains(1);" + OwnSet, 1, false, DisplayName = "a class of the assembly cannot stand behind a class")]
+    public void QuestionForAKeyIsRead(string members, int asks, bool tries) // issue 117
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Unsupported ?? extraction.Uncovered, extraction.Unsupported ?? extraction.Uncovered);
+        Assert.AreEqual(asks, extraction.Image!.Externals.Count(e => e.Kind == ExternalKind.Ask));
+        Assert.AreEqual(tries, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.TryGet));
+        Assert.AreEqual(tries, extraction.Image.Methods[0].Code.Instructions.Any(i => i.Op == ProgramOp.TryGet));
+        Assert.HasCount(members.Contains("class C ", StringComparison.Ordinal) ? 1 : 0, extraction.Image.Keyed);
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), tries ? ".tryGet .int64" : ".ask 0");
+    }
+
+    [TestMethod]
+    [DataRow("public static bool M(ISet<int> a) => a.Contains(1);", "ICollection`1::Contains, which is not part of the assembly", DisplayName = "an interface that can change it")]
+    [DataRow("public static bool M(SortedSet<int> a) => a.Contains(1);", "SortedSet`1::Contains, which is not part of the assembly")]
+    [DataRow("public static bool M(HashSet<int> a) => a.Add(1);", "HashSet`1::Add, which is not part of the assembly")]
+    [DataRow("public static bool M(Dictionary<int, int> a) => a.ContainsValue(1);", "Dictionary`2::ContainsValue, which is not part of the assembly")]
+    [DataRow("public static bool M(Dictionary<int, int> a) { a[1] = 2; return true; }", "Dictionary`2::set_Item, which is not part of the assembly")]
+    [DataRow("public static bool M(HashSet<double> a, double k) => a.Contains(k);", "", DisplayName = "keys without a number")]
+    [DataRow("public static bool M(HashSet<object> a) => a.Contains(null);", "HashSet`1::Contains, which is not part of the assembly", DisplayName = "keys that can be equal in their own way")]
+    [DataRow("public static bool M(HashSet<int?> a) => a.Contains(1);", "HashSet`1::Contains, which is not part of the assembly")]
+    [DataRow("public static bool M(Dictionary<int, string> a) => a[1] == null;", "Dictionary`2::get_Item, which is not part of the assembly")]
+    [DataRow("public static bool M(IReadOnlySet<int> a) => a.Contains(1);" + OwnSet, "IReadOnlySet`1::Contains, which is not part of the assembly", DisplayName = "a class of the assembly behind the interface")]
+    [DataRow("static int v; public static bool M(Dictionary<int, int> a) => a.TryGetValue(1, out v);", "", DisplayName = "the value goes into a field")]
+    [DataRow("public static bool M(Dictionary<int, int> a, int k) => a.TryGetValue(1, out k);", "", DisplayName = "the value goes into a parameter")]
+    public void OtherQuestionsForAKeyStayUnknown(string members, string reason) // issue 117
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNotNull(extraction.Unsupported ?? extraction.Uncovered);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+    }
 
     [TestMethod]
     [DataRow("{ var alias = a; alias.Add(null); return a.Count; }", "::Add, which is not part of the assembly")]
@@ -1163,7 +1377,7 @@ public sealed class ProgramExtractorTests
         Assert.IsTrue(Enum.TryParse<ProgramShape>(name, out var shape), name);
         var kind = new ProgramKind(shape);
         Assert.IsFalse(kind.IsInteger);
-        Assert.AreEqual(lean, ProgramText.Kind(kind));
+        Assert.AreEqual(lean, ProgramText.Kind(kind, ProgramText.Token));
         var other = new ProgramKind(Enum.Parse<ProgramShape>(name == "Single" ? "Double" : "Single"));
 
         string? Invalid(ProgramKind arg, ProgramKind local, ProgramKind field, ProgramKind result)
@@ -1286,6 +1500,11 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int? M(int a) => a;", ".ctor")]
     [DataRow("public static int M(int a) { int? x = a; if (a > 3) x = null; return x.Value; }", ".ctor", "get_Value", DisplayName = "local variable set in place and emptied")]
     [DataRow("public static byte? M(DayOfWeek a, byte? b) => b;", DisplayName = "only passed on")]
+    // issue 233
+    [DataRow("public static int M(int? a, int b) => a ?? b;", "GetValueOrDefault", DisplayName = "a parameter where there is no value")]
+    [DataRow("public static int M(int? a, int b) { var c = b * 2; if (c > 9) c = 9; return (a ?? c) + c; }", "GetValueOrDefault", DisplayName = "a local variable where there is no value")]
+    [DataRow("class Kept { public int? N; } static int M(Kept k, int b) => k.N ?? b;", "GetValueOrDefault", DisplayName = "a parameter where the field has no value")]
+    [DataRow("public static int M(int? a, int b) => a.GetValueOrDefault(b);", "GetValueOrDefault", DisplayName = "the call written out")]
     public void MethodsOfNullableAreDescribed(string members, params string[] expected)
     {
         var foreign = new Dictionary<string, ProgramKind> { ["System.DayOfWeek"] = ProgramKind.Int32 };
@@ -1323,19 +1542,20 @@ public sealed class ProgramExtractorTests
 
     [TestMethod]
     [DataRow("public static bool M(double? a) => a.HasValue;", "uses the address of a variable or a field", DisplayName = "value outside the profile")]
-    [DataRow("public static string M(int? a) => a.ToString();", "opcode 0xFE16", DisplayName = "another method")]
+    [DataRow("public static string M(int? a) => a.ToString();", "through its type (constrained.", DisplayName = "another method")]
     [DataRow("static int S(ref int a) => a; public static int M(int a) => S(ref a);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "reference to a parameter")]
     [DataRow("public static object M(int? a) => a;", "opcode 0x8C", DisplayName = "boxed")]
+    [DataRow("public static int M(int? a, int b) => a.GetValueOrDefault(b + 1);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "a calculation as the argument")]
     [DataRow("public static TimeSpan M() { TimeSpan t = default; return t; }", "invalid path", DisplayName = "initobj of another struct")]
     [DataRow("public static void M(ref int? a) { a = null; }", "uses the address of a variable or a field (IL offset 1)", DisplayName = "initobj behind something else than an address")]
     public void OtherUsesOfAddressesAreRefused(string members, string reason)
     {
         var extraction = Extract(members);
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL", StringComparison.Ordinal));
+        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL", StringComparison.Ordinal));
     }
 
-    /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (Examples.lean).</summary>
+    /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (ConformanceExamples.lean).</summary>
     [TestMethod]
     [DataRow(new byte[] { 0x02, 0x2D, 0x00, 0x16, 0x2A }, DisplayName = "brtrue")]
     [DataRow(new byte[] { 0x02, 0x02, 0xFE, 0x01, 0x2A }, DisplayName = "ceq")]
@@ -1393,7 +1613,7 @@ public sealed class ProgramExtractorTests
             CollectionAssert.AreEqual(new[] { type.Token }, program.Structs.ToArray());
             Assert.AreEqual(called, program.Methods.Count(m => m.Owner == type.Token));
             Assert.IsFalse(program.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
-            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"  structs := [{ProgramText.Token(type.Token)}]\n");
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"  structs := [{new TokenLabels(program).Text(type.Token)}]\n");
         }
 
         Assert.IsEmpty(Program("public static int M(Cell c) => c.A;").Structs, "Neighbouring case: a class.");
@@ -1510,9 +1730,9 @@ public sealed class ProgramExtractorTests
     [TestMethod]
     public void AddressIsReplacedOnlyWhereItsUseFollowsAtOnce()
     {
-        const int reader = 1, constructor = 2;
+        const int reader = 1, constructor = 2, orElse = 3;
         static byte[] Call(int token) => [0x28, (byte)token, 0, 0, 0];
-        static (ProgramCode Code, ProgramInstruction? Left) Resolve(params byte[] il) => ProgramAddresses.Resolve(ProgramDecoder.Decode(Tiny(il), false).Code!, new HashSet<int> { reader }, new HashSet<int> { constructor });
+        static (ProgramCode Code, ProgramInstruction? Left) Resolve(params byte[] il) => ProgramAddresses.Resolve(ProgramDecoder.Decode(Tiny(il), false).Code!, new HashSet<int> { reader, orElse }, new HashSet<int> { constructor }, defaults: new HashSet<int> { orElse });
         void Left(ProgramOp op, params byte[] il) => Assert.AreEqual(op, Resolve(il).Left?.Op);
 
         Assert.IsNull(Resolve([0x0F, 0, .. Call(reader), 0x2A]).Left);
@@ -1520,6 +1740,19 @@ public sealed class ProgramExtractorTests
         Left(ProgramOp.Ldarga, [0x0F, 0, 0x00, .. Call(reader), 0x2A]);
         Left(ProgramOp.Ldarga, [0x0F, 0, 0x2B, 0x00, .. Call(reader), 0x2A]);
         Left(ProgramOp.Ldarga, [0x0F, 0]);
+        // One load of a variable, and the call of a method with one argument (issue 233).
+        foreach (var load in new byte[] { 0x03, 0x06 })
+        {
+            Assert.IsNull(Resolve([0x0F, 0, load, .. Call(orElse), 0x2A]).Left);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, .. Call(reader), 0x2A]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, load, .. Call(orElse), 0x2A]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, 0x1B, load, .. Call(orElse), 0x2A]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, .. Call(orElse), 0x2B, 0xF8]);
+            Left(ProgramOp.Ldarga, [0x0F, 0, load, .. Call(orElse), 0x2B, 0xF9]);
+            Assert.IsNull(Resolve([0x0F, 0, load, .. Call(orElse), 0x2B, 0xF6]).Left);
+        }
+
         Left(ProgramOp.Call, [0x02, .. Call(reader), 0x2A]);
         Assert.IsNull(Resolve([0x12, 0, 0x03, .. Call(constructor), 0x2A]).Left);
         Left(ProgramOp.Call, [0x02, 0x03, .. Call(constructor), 0x2A]);
@@ -1567,6 +1800,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(string a) => a is \"\";", "op_Equality")]
     [DataRow("public static bool M(string a) => a.Length == 3;", "get_Length")]
     [DataRow("public static bool M(string a) => a[2] == 'x';", "get_Chars")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"xy\", System.StringComparison.Ordinal);", "StartsWith")] // issue 116
     [DataRow("public static int M(string a) => a switch { \"x\" => 1, \"\" => 2, _ => 3 };", "get_Length", DisplayName = "a switch with the empty string asks for the length")]
     [DataRow("static string N; public static string M(string a) => a;", null, DisplayName = "only passed on")]
     [DataRow("static string N(int a) { if (a > 1) return \"x\"; return null; } public static bool M(int a) => N(a) == null;", null, DisplayName = "made in the method")]
@@ -1655,8 +1889,54 @@ public sealed class ProgramExtractorTests
     [DataRow("public static string M(string a, object c) => string.Concat((object)a, c);", "System.String::Concat", DisplayName = "objects")]
     [DataRow("public static bool M(string a) => string.IsNullOrWhiteSpace(a);", "System.String::IsNullOrWhiteSpace")]
     [DataRow("public static bool M(string a) => a.Equals((object)\"x\");", "System.Object::Equals")]
-    [DataRow("public static bool M(string a) => a.StartsWith('x');", "System.String::StartsWith")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"x\");", "System.String::StartsWith", DisplayName = "a start by the culture")] // issue 116
+    [DataRow("public static bool M(string a) => a.EndsWith(\"x\", false, null);", "System.String::EndsWith", DisplayName = "an end by a culture")]
+    [DataRow("public static bool M(string a) => a.Contains(\"x\", System.StringComparison.Ordinal);", "System.String::Contains")]
+    [DataRow("public static bool M(string a) => a.Contains('x');", "System.String::Contains", DisplayName = "contains a character")]
+    [DataRow("public static int M(string a) => a.IndexOf('x');", "System.String::IndexOf")]
     public void OtherMethodsOfStringStayOutside(string members, string name) => StringAssert.Contains(Texts(members).Unsupported, name + ", which is not part of the assembly");
+
+    /// <summary>A search at the start or the end of a string (issue 116, ADR-60).</summary>
+    [TestMethod]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"xyz\", System.StringComparison.Ordinal);", "StartsWith", new[] { 1, 2 })]
+    [DataRow("public static bool M(string a) => a.EndsWith(\"xyz\", System.StringComparison.Ordinal);", "EndsWith", new[] { 0x1000, 0x1001, 0x1002 })]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"x\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "one character at the start")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "the empty text at the start")]
+    [DataRow("public static bool M(string a) => a.EndsWith(\"\", System.StringComparison.Ordinal);", "EndsWith", new int[0], DisplayName = "the empty text at the end")]
+    [DataRow("public static bool M(string a, char c) => a.StartsWith(c);", "StartsWith", new int[0], DisplayName = "a character")]
+    [DataRow("public static bool M(string a, char c) => a.EndsWith(c);", "EndsWith", new[] { 0x1000 }, DisplayName = "a character at the end")]
+    public void SearchAtTheStartOrTheEndIsDescribed(string members, string method, int[] characters)
+    {
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsTrue(extraction.Image!.Methods.Any(m => m.Name == "System.String::" + method));
+        CollectionAssert.AreEquivalent(characters, extraction.Image.Externals.Where(e => e.Kind == ExternalKind.Character).Select(e => e.Index).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("a.StartsWith(b, System.StringComparison.Ordinal)", DisplayName = "a text that is no constant")]
+    [DataRow("a.EndsWith(\"x\", System.StringComparison.OrdinalIgnoreCase)", DisplayName = "without the case")]
+    [DataRow("a.EndsWith(\"x\", (System.StringComparison)c)", DisplayName = "a comparison that is no constant")]
+    public void SearchForSomethingElseThanAConstantTextIsRefused(string search) // issue 116
+        => StringAssert.Contains(Texts($"public static bool M(string a, string b, int c) => {search};").Unsupported,
+            "with something else than a constant text of up to 256 characters and StringComparison.Ordinal (IL offset ");
+
+    [TestMethod]
+    public void SearchForATextIsDescribedUpToItsLongestLength() // issue 116
+    {
+        string Code(int length) => $"public static bool M(string a) => a.StartsWith(\"{new string('x', length)}\", System.StringComparison.Ordinal);";
+        Assert.IsNull(Texts(Code(ProgramStrings.MaxSought)).Unsupported);
+        StringAssert.Contains(Texts(Code(ProgramStrings.MaxSought + 1)).Unsupported, "constant text of up to 256 characters");
+    }
+
+    /// <summary>A search asks a question like a comparison does, so its answers meet again (ADR-38).</summary>
+    [TestMethod]
+    public void SearchesOneAfterTheOtherAreCountedOnce() // issue 116
+    {
+        var members = $"public static bool M(string a) => {string.Join(" || ", Enumerable.Range(0, 12).Select(i => $"a.EndsWith(\"x{i}yz\", System.StringComparison.Ordinal)"))};";
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Uncovered, extraction.Uncovered);
+    }
 
     [TestMethod]
     public void AssemblyWithAStringOfItsOwnIsRefusedAndOneWithAnotherNamespaceIsNot()
@@ -1976,7 +2256,8 @@ public sealed class ProgramExtractorTests
             Assert.IsNull(extraction.Unsupported);
             var kept = extraction.Image!.Statics.Single();
             Assert.AreEqual<(int, string?)>((0, type), (kept.Method, extraction.Image.Classes.SingleOrDefault(c => c.Token == kept.Class)?.Name));
-            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"({ProgramText.Token(kept.Token)}, .instance {ProgramText.Token(kept.Class)})");
+            var labels = new TokenLabels(extraction.Image);
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"({labels.Text(kept.Token)}, .instance {labels.Text(kept.Class)})");
         }
     }
 
@@ -2870,6 +3151,68 @@ public sealed class ProgramExtractorTests
     {
         StringAssert.Contains(ProgramText.Section(Extract("public static int M(int a) { try { return checked(a + 1); } catch (OverflowException) { return 1; } }"), "M"), "caught := [");
         Assert.IsFalse(Extract("public static int M(int a) => a;").Image!.HasCatch);
+    }
+
+    /* Exception classes of the assembly (issue 234) */
+
+    private const string OwnFaults = Types + """
+        public sealed class Fault(string message) : Exception(message);
+        public sealed class Bare : Exception { public int Code; public Bare(int code) { Code = code; } }
+        public class Wrong(string message, Exception inner) : InvalidOperationException(message, inner);
+        public sealed class Deeper() : Wrong("deep", null);
+        """;
+
+    // issue 234
+    [TestMethod]
+    [DataRow("throw new Fault(\"x\")", 1, DisplayName = "derived from Exception")]
+    [DataRow("throw new Bare(a)", 1, DisplayName = "with a field of its own")]
+    [DataRow("throw new Wrong(\"x\", null)", 1, DisplayName = "derived from one the model tells apart")]
+    [DataRow("throw new Deeper()", 1, DisplayName = "with another class of the assembly between")]
+    [DataRow("throw a > 5 ? new Fault(\"x\") : new Wrong(\"x\", null)", 2, DisplayName = "two base classes")]
+    [DataRow("{ if (a > 5) throw new InvalidOperationException(\"x\", null); throw new Wrong(\"y\", null); }", 1, DisplayName = "the same constructor also makes an object")]
+    public void ExceptionClassOfTheAssemblyIsAPartOfTheProgram(string thrown, int described)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile($"public static int M(int a) {{ if (a > 3) {thrown}; return a; }}", OwnFaults, optimization);
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            var calls = extraction.Image!.Methods.Where(m => m.Token >> 24 == 0x0A).ToList();
+            Assert.HasCount(described, calls);
+            foreach (var call in calls)
+            {
+                // The object has to be of the class whose constructor is called.
+                var cast = call.Code.Instructions.Single(i => i.Op == ProgramOp.Castclass);
+                Assert.AreEqual(call.Owner, cast.Operand);
+                Assert.IsTrue(extraction.Image.Classes.Any(c => c.Token != call.Owner && c.Bases.Contains(call.Owner)), "A class of the assembly derives from it.");
+            }
+        }
+    }
+
+    // issue 234
+    [TestMethod]
+    [DataRow("public sealed class Odd(string m) : ApplicationException(m);", "System.ApplicationException::.ctor", DisplayName = "a class of .NET nobody has read")]
+    [DataRow("public sealed class Odd(string m) : LibraryFault { public string M = m; }", "LibraryFault::.ctor", DisplayName = "a class of another library")]
+    [DataRow("public sealed class Odd : Exception { public Odd(string m) : base(m) { Source = m; } }", "System.Exception::set_Source", DisplayName = "a constructor that calls something else of .NET")]
+    public void ExceptionClassWhoseConstructorIsNotKnownIsRefused(string own, string called)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile("public static int M(int a) { if (a > 3) throw new Odd(\"x\"); return a; }", Types + own, optimization, Library);
+            StringAssert.StartsWith(Reason(image, Library), $"The method Odd::.ctor uses {called}, which is not part of the assembly (IL offset ");
+        }
+    }
+
+    // issue 234
+    [TestMethod]
+    public void DescribedCallsOfOneImageHaveDifferentTokens()
+    {
+        var image = Compile("public static int M(string s, int? n) { if (n.Value > 3) throw new Fault(\"x\"); return s[0]; }", OwnFaults);
+        var program = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Image!;
+        var made = program.Externals.Where(e => e.Kind == ExternalKind.Exception && e.Token >> 24 == 0x7C).ToList();
+        CollectionAssert.AreEquivalent(new[] { "invalidOperation", "indexOutOfRange", "nullReference" }, made.Select(e => e.Exception).ToArray());
+        var tokens = program.Methods.Select(m => m.Token).Concat(program.Externals.Select(e => e.Token)).ToList();
+        CollectionAssert.AllItemsAreUnique(tokens);
     }
 
     /* Exception filters (ADR-37) */
@@ -4123,5 +4466,24 @@ public sealed class ProgramExtractorTests
         Assert.Contains("Other::Max", ProgramExtractor.Extract(other, Token(other, "T", "M"), []).Unsupported!);
         Assert.Contains("System.Math::Abs", Extract("public static int M(int a) => Math.Abs(a);").Unsupported!);
         Assert.Contains("ThrowIfNullOrEmpty", Texts("public static int M(string a) { ArgumentException.ThrowIfNullOrEmpty(a); return 1; }").Unsupported!);
+    }
+
+    // issue 182
+    [TestMethod]
+    public void BaseLibraryIsHashedOnceForAllProofFiles()
+    {
+        System.Reflection.Assembly[] libraries = [typeof(List<>).Assembly, typeof(Enumerable).Assembly];
+        var expected = string.Concat(libraries.Select(l => $"-- {l.FullName} SHA-256 {Hashing.Sha256File(l.Location)}\n"));
+        foreach (var members in new[] { "public static int M(System.Collections.Generic.List<int> a) => a.Count;", "public static int M(System.Collections.Generic.List<int> a) => a[0];" })
+        {
+            StringAssert.Contains(ProgramText.Section(Extract(members), "M"), "\n" + expected);
+        }
+
+        foreach (var library in libraries)
+        {
+            Assert.AreSame(ProgramText.BaseLibrary(library), ProgramText.BaseLibrary(library), "The line is made once.");
+        }
+
+        Assert.DoesNotContain("SHA-256", ProgramText.Section(Extract("public static int M(int a) => a;"), "M"));
     }
 }

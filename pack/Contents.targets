@@ -16,8 +16,9 @@
     <Cfg>$(Configuration.ToLowerInvariant())</Cfg>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="$(RepoRoot)pack\README.md" Pack="true" PackagePath="" Visible="false" />
+    <None Include="$(RepoRoot)pack\README.md;$(RepoRoot)pack\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" Visible="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Analyzers\Selvage.Analyzers.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(RepoRoot)src\Selvage.CodeFixes\Selvage.CodeFixes.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Contracts\Selvage.Contracts.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Cli\Selvage.Cli.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" UndefineProperties="TargetFramework" />
     <None Include="$(RepoRoot)pack\Selvage.Build\build\**" Pack="true" PackagePath="targets" Visible="false" />
@@ -25,6 +26,8 @@
     <!-- What tells an AI assistant how to work with Selvage; the build puts it into the user's repository. -->
     <None Include="$(RepoRoot)pack\skills\**" Pack="true" PackagePath="skills" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
+    <!-- The digests of the compiled library (eng/release/compiled.sh). pack.sh writes and requires it; a package made without it compares the library only with what the machine compiled. -->
+    <None Include="$(ArtifactsPath)\compiled.sha256" Condition="Exists('$(ArtifactsPath)\compiled.sha256')" Pack="true" PackagePath="lean" Visible="false" />
     <!-- The conformance cases are a self-test of this repository; no project needs to build them. -->
     <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\**\Conformance*.lean" Pack="true" PackagePath="lean/Selvage" Visible="false" />
   </ItemGroup>
@@ -33,8 +36,16 @@
   <Target Name="_SelvageCollectBuildOutput" BeforeTargets="_GetPackageFiles">
     <!-- The tool as the package Selvage has it: with Roslyn precompiled, which its build output is not. -->
     <MSBuild Projects="$(RepoRoot)src\Selvage.Cli\Selvage.Cli.csproj" Targets="Publish" RemoveProperties="TargetFramework" />
+    <!-- The version of the package, for the links of its errors (Selvage.Help.props). -->
+    <PropertyGroup>
+      <_SelvageVersionFile>$(IntermediateOutputPath)Selvage.Version.props</_SelvageVersionFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_SelvageVersionFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="&lt;Project&gt;&lt;PropertyGroup&gt;&lt;_SelvagePackageVersion&gt;$(PackageVersion)&lt;/_SelvagePackageVersion&gt;&lt;/PropertyGroup&gt;&lt;/Project&gt;" />
     <ItemGroup>
+      <None Include="$(_SelvageVersionFile)" Pack="true" PackagePath="targets" Visible="false" />
       <None Include="$(ArtifactsPath)\bin\Selvage.Analyzers\$(Cfg)\Selvage.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+      <None Include="$(ArtifactsPath)\bin\Selvage.CodeFixes\$(Cfg)\Selvage.CodeFixes.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
       <!-- Not under lib/: the targets reference it, so that no project gets it twice or passes it on. -->
       <None Include="$(ArtifactsPath)\bin\Selvage.Contracts\$(Cfg)\Selvage.Contracts.dll" Pack="true" PackagePath="contracts" Visible="false" />
       <None Include="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
