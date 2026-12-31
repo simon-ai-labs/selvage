@@ -82,6 +82,18 @@ public sealed class HintsTests
         StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: true, []), "\nsel_never 7 9 \"\" cases [2]\n");
     }
 
+    // issue 461
+    [TestMethod]
+    public void QuestionsOfSeveralRulesImportOnceAndStayWhole()
+    {
+        var first = Hints.Questions(Hull, "R", 7, [2], 9, cases: false, []);
+        var second = Hints.Questions("-- A comment.\nimport Selvage.Program\nimport Selvage.Program.Threads\n" + Hull[Hull.IndexOf("namespace", StringComparison.Ordinal)..].Replace("SelvageGenerated.R", "SelvageGenerated.S", StringComparison.Ordinal), "S", 7, [5], 9, cases: false, []);
+        const string import = "import Selvage.Program\n", further = "import Selvage.Program.Threads\n";
+
+        Assert.AreEqual(import + further + first[import.Length..] + "\n" + second.Replace(import, "", StringComparison.Ordinal).Replace(further, "", StringComparison.Ordinal), Hints.Together([first, second]));
+        Assert.AreEqual(first, Hints.Together([first]));
+    }
+
     private static readonly byte[] Subject = TestAssemblies.Compile("Asked", """
         public enum Level : byte { Low, High }
         public class Asked

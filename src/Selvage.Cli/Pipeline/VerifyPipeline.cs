@@ -514,15 +514,22 @@ public static partial class VerifyPipeline
         var watch = Stopwatch.StartNew();
         var budget = new LeanBudget((long)run.Options.HintTime.TotalMilliseconds, clock: () => watch.ElapsedMilliseconds);
         var left = 0;
-        await Parallel.ForEachAsync(rules, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct }, async (next, token) =>
+        var search = new BranchSearch(run.Runner, run.Options.ProofRoot, run.Inputs.Lock.AllowedAxioms, budget);
+        await Parallel.ForEachAsync(BranchSearch.Groups(rules, Toolchain.Workers()), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct }, async (group, token) =>
         {
             var times = run.Times.Rule();
-            var evidence = await next.Job.SearchAsync(next.Evidence, budget, times, token).ConfigureAwait(false);
-            await EvidenceStore.WriteAsync(Path.Combine(directory, next.Rule.Id), evidence, token).ConfigureAwait(false);
-            run.Times.Add(times.End(next.Rule.Id, next.Rule.Title, evidence.FreshProof));
-            if (evidence.Searched == false)
+            var file = Path.Combine(directory, group[0].Rule.Id, JobFile.Hints);
+            var unreached = await times.InAsync(PhaseName.Hints, () => search.AskAsync([.. group.Select(r => r.Job.Unreached())], file, token)).ConfigureAwait(false);
+            for (var i = 0; i < group.Count; i++)
             {
-                Interlocked.Increment(ref left);
+                var (rule, job, before) = group[i];
+                var evidence = job.Searched(before, unreached[i]);
+                await EvidenceStore.WriteAsync(Path.Combine(directory, rule.Id), evidence, token).ConfigureAwait(false);
+                run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof).Part(i, group.Count));
+                if (evidence.Searched == false)
+                {
+                    Interlocked.Increment(ref left);
+                }
             }
         }).ConfigureAwait(false);
         if (left > 0)

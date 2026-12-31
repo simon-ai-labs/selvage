@@ -277,7 +277,7 @@ rejects it. The build test appends bytes to exercise this ordering. It does not 
 ### Where the time went
 
 Every run writes `timings.json` next to `result.json`: how long its steps took, and for each rule the search on the DLL (`probe`, `probe-optimised`), the proof (`lean`), the questions about an open rule (`question`, `open-parts`),
-the second kernel (`second-kernel`) and the information about the code (`hints`), with the number of processes each step started. `wait` is the time a rule waited for a place for its Lean process. `dotnet build -p:SelvageTimings=true -tl:off`, or `verify --timings`, prints a summary at the end with the ten slowest rules.
+the second kernel (`second-kernel`) and the information about the code (`hints`), with the number of processes each step started. Rules that shared a process have equal parts of its time, and the first of them counts it. `wait` is the time a rule waited for a place for its Lean process. `dotnet build -p:SelvageTimings=true -tl:off`, or `verify --timings`, prints a summary at the end with the ten slowest rules.
 If most of the time of a rule is `hints`, `<SelvageHints>false</SelvageHints>` saves it. This search follows all proofs (`search` among the steps of the run) and takes at most `SelvageHintSeconds`, by default 20. If most of the time is `lean`, a simpler method helps. Nothing reads the file, and it changes no result.
 
 ### How much runs at once

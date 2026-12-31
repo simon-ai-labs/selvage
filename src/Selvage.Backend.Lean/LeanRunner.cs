@@ -69,6 +69,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     [GeneratedRegex(@"^'(.+)' (?:depends on axioms: \[(.*)\]|does not depend on any axioms)$", RegexOptions.Singleline)]
     private static partial Regex AxiomsMessage();
 
+    [GeneratedRegex(@"^Unknown constant `([^`]+)`")]
+    private static partial Regex UnknownMessage();
+
     [GeneratedRegex(@"^def (.+)\.proofSha256 : String :=\s*""([0-9a-f]{64})""$")]
     private static partial Regex DigestMessage();
 
@@ -279,9 +282,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         {
             var (text, theorems) = write(which);
             await File.WriteAllTextAsync(file, text, ct).ConfigureAwait(false);
-            var p = (await RunLarge([], Path.GetFullPath(file), proofRoot, ct, budget).ConfigureAwait(false)).Value;
-            var whole = Whole(p?.StandardOutput ?? "");
-            return theorems.Select(t => Answered(whole, t.Theorem) ? Proves(whole, t.Theorem, t.Statement, allowedAxioms) : (bool?)null).ToList();
+            var said = await SaidAsync(proofRoot, file, ct, budget).ConfigureAwait(false);
+            return theorems.Select(t => Answered(said, t.Theorem) ? Proves(said, t.Theorem, t.Statement, allowedAxioms) : (bool?)null).ToList();
         }
 
         var answers = await Ask([.. Enumerable.Range(0, count)]).ConfigureAwait(false);
@@ -292,6 +294,20 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 
         return answers.ConvertAll(a => a == true);
     }
+
+    /// <summary>
+    /// The same for a file that holds only the theorems Lean found a proof for. One that it looked for in vain is not proven; null stands for one that it did not come to before the process ended,
+    /// also if the time was used up.
+    /// </summary>
+    public async Task<IReadOnlyList<bool?>> AnswersAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default, LeanBudget? budget = null)
+    {
+        ArgumentNullException.ThrowIfNull(theorems);
+        var said = await SaidAsync(proofRoot, file, ct, budget).ConfigureAwait(false);
+        return [.. theorems.Select(t => Answered(said, t.Theorem) ? Proves(said, t.Theorem, t.Statement, allowedAxioms) : Answered(said, t.Theorem, UnknownMessage()) ? false : (bool?)null)];
+    }
+
+    private async Task<string> SaidAsync(string proofRoot, string file, CancellationToken ct, LeanBudget? budget)
+        => Whole((await RunLarge([], Path.GetFullPath(file), proofRoot, ct, budget).ConfigureAwait(false)).Value?.StandardOutput ?? "");
 
     /// <summary>The output without its last line if that is no message: a process that was stopped may have been writing it.</summary>
     private static string Whole(string output)
@@ -310,11 +326,12 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     }
 
     /// <summary>Whether Lean came to the report about the theorem, whatever it says.</summary>
-    private static bool Answered(string output, string theorem)
+    /// <param name="message">How the report names the theorem: with its axioms, if nothing else is given.</param>
+    private static bool Answered(string output, string theorem, Regex? message = null)
     {
         try
         {
-            return Messages(output).Select(m => AxiomsMessage().Match(Text(m, "data") ?? "")).Any(m => m.Success && m.Groups[1].Value == theorem);
+            return Messages(output).Select(m => (message ?? AxiomsMessage()).Match(Text(m, "data") ?? "")).Any(m => m.Success && m.Groups[1].Value == theorem);
         }
         catch (FormatException)
         {

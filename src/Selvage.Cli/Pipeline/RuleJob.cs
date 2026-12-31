@@ -640,19 +640,17 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
     }
 
-    /// <summary>Asks after all proofs which branches of this proven method are never taken.</summary>
+    /// <summary>What to ask after all proofs: which branches of this proven method are never taken.</summary>
+    public BranchQuestion Unreached() => new OpenQuestions(run, Planned).Unreached(_bound!, _admitted);
+
+    /// <summary>The evidence with the answer to <see cref="Unreached"/>.</summary>
     /// <param name="evidence">What <see cref="RunAsync"/> returned, with <c>Searched</c> false.</param>
-    /// <param name="budget">The time for all rules. One rule gets at most half of what is left, so that a slow one does not cost the others theirs. If the time is used up, the evidence stays as it is.</param>
-    /// <param name="search">Takes the time of the search.</param>
-    public async Task<JobEvidence> SearchAsync(JobEvidence evidence, LeanBudget budget, RuleTimings search, CancellationToken ct)
-    {
-        var own = new LeanBudget(budget.Left / 2, budget);
-        var unreached = await search.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_bound!, _admitted, own, ct)).ConfigureAwait(false);
-        return own.Left == 0 ? evidence : evidence with
+    /// <param name="unreached">Null: there was no time for an answer, and the evidence stays as it is.</param>
+    public JobEvidence Searched(JobEvidence evidence, IReadOnlyList<int>? unreached)
+        => unreached is null ? evidence : evidence with
         {
-            Searched = true, Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
+            Searched = true, Unreached = unreached.Count > 0 ? [.. unreached] : null, Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
         };
-    }
 
     /// <summary>The questions take time, and the diagnostic comes at the end of the run.</summary>
     private void SayOpen() => run.Say($"Selvage: {rule.Title} is not proven; asking which part is open.");

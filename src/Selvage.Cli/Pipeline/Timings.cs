@@ -36,6 +36,10 @@ public sealed record RuleTiming(string Rule, string Title, string Proof, long St
     /// <summary>Why the proof was run although proofs are kept where they can be (<see cref="Rerun"/>).</summary>
     public string? Why { get; init; }
 
+    /// <summary>One of several rules that were worked on together. Each gets the same part of the time, and the first one the processes, so that a sum over the rules counts both once.</summary>
+    public RuleTiming Part(int index, int rules)
+        => this with { Ms = Ms / rules, Phases = [.. Phases.Select(p => p with { Ms = p.Ms / rules, Processes = index == 0 ? p.Processes : 0 })] };
+
     /// <summary>The same rule after more work on it. The time in between belonged to other rules.</summary>
     public RuleTiming Then(RuleTiming later)
     {

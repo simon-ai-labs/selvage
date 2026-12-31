@@ -26,6 +26,9 @@ internal sealed class FakeTool : IDisposable
         echo %LEAN_PATH%> "%~dp0leanpath.txt"
         echo %* > "%~dp0args.txt"
         cd > "%~dp0cwd.txt"
+        if exist "%~dp0echoes.txt" for %%a in (%*) do set "question=%%~a"
+        if exist "%~dp0echoes.txt" type "%question%"
+        if exist "%~dp0echoes.txt" type "%question%" >> "%~dp0questions.txt"
         if exist "%~dp0stdout.txt" type "%~dp0stdout.txt"
         if exist "%~dp0stderr.txt" type "%~dp0stderr.txt" 1>&2
         if "%1"=="build" if exist "%~dp0target.txt" for /f "usebackq delims=" %%f in ("%~dp0target.txt") do echo -- built>> "%%f"
@@ -46,6 +49,7 @@ internal sealed class FakeTool : IDisposable
         echo "$LEAN_PATH" > "$dir/leanpath.txt"
         echo "$@" > "$dir/args.txt"
         pwd > "$dir/cwd.txt"
+        if [ -f "$dir/echoes.txt" ]; then for question; do :; done; tee -a "$dir/questions.txt" < "$question"; fi
         if [ -f "$dir/stdout.txt" ]; then cat "$dir/stdout.txt"; fi
         if [ -f "$dir/stderr.txt" ]; then cat "$dir/stderr.txt" >&2; fi
         if [ "$1" = build ] && [ -f "$dir/target.txt" ]; then echo "-- built" >> "$(cat "$dir/target.txt")"; fi
@@ -80,6 +84,16 @@ internal sealed class FakeTool : IDisposable
         File.WriteAllText(Path.Combine(Home, "stdout.txt"), standardOutput);
         return this;
     }
+
+    /// <summary>Lets the tool print the file it is given, so that a question holds its own answer.</summary>
+    public FakeTool Echoes()
+    {
+        File.WriteAllText(Path.Combine(Home, "echoes.txt"), "");
+        return this;
+    }
+
+    /// <summary>All files that a tool with <see cref="Echoes"/> was given, one after the other.</summary>
+    public string Questions => File.ReadAllText(Path.Combine(Home, "questions.txt"));
 
     /// <summary>Lets <c>lake build</c> leave a module where Lake puts one.</summary>
     public FakeTool Compiles()

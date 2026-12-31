@@ -14,10 +14,10 @@ def document(commit, seconds, **counters):
 
 class CompareTests(unittest.TestCase):
     def test_a_changed_counter_is_shown(self):
-        lines, differs = bench.compare(document("old", 6.0), document("new", 6.0, **{"processes lean": 2, "processes hints": 3}))
+        lines, differs = bench.compare(document("old", 6.0), document("new", 6.0, **{"processes lean": 2, "processes question": 3}))
         self.assertTrue(differs)
         self.assertIn("  * processes lean: 1 -> 2", lines)
-        self.assertIn("  * processes hints: 0 -> 3", lines)
+        self.assertIn("  * processes question: 0 -> 3", lines)
         self.assertEqual("counters differ", lines[-1])
 
     def test_another_time_is_no_difference(self):
@@ -33,6 +33,21 @@ class CompareTests(unittest.TestCase):
     def test_another_schema_is_refused(self):
         with self.assertRaises(SystemExit):
             bench.compare({"schema": "other"}, document("new", 1.0))
+
+
+class CountersTests(unittest.TestCase):
+    # issue 461
+    def test_rules_that_share_a_process_are_counted_and_not_the_processes(self):
+        def rule(proof, *phases):
+            return {"proof": proof, "phases": [{"name": name, "processes": number} for name, number in phases]}
+
+        with tempfile.TemporaryDirectory() as name:
+            directory = pathlib.Path(name)
+            file = directory / bench.PROFILE / "timings.json"
+            file.parent.mkdir(parents=True)
+            file.write_text(json.dumps({"phases": [{"name": "search", "processes": 1}], "rules": [
+                rule("fresh", ("lean", 1), ("probe", 1), ("hints", 1)), rule("fresh", ("lean", 1), ("probe", 0), ("hints", 0)), rule("fresh", ("lean", 1))]}), encoding="utf-8")
+            self.assertEqual({"bytes of proof files": 0, "processes lean": 3, "proofs fresh": 3, "rules searched": 2, "rules searched for hints": 2, "verifier": 1}, bench.counters(directory))
 
 
 class SubjectTests(unittest.TestCase):

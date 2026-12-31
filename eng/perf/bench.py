@@ -157,12 +157,13 @@ def counters(directory):
         if phase["processes"] and phase["name"] not in ("rules", "search"):
             name = "processes " + phase["name"]
             result[name] = result.get(name, 0) + phase["processes"]
-    # Rules share the processes of the search, and how many there are depends on the cores and on which rule is done first (ADR-53).
-    for name in ("probe", "probe-optimised"):
-        result.pop("processes " + name, None)
-    probed = sum(any(phase["name"] == "probe" for phase in rule["phases"]) for rule in timings["rules"])
-    if probed:
-        result["rules searched"] = probed
+    # Rules share the processes of both searches, and how many there are depends on the cores and on which rule is done first (ADR-15, ADR-53).
+    for counter, phases in {"rules searched": ("probe", "probe-optimised"), "rules searched for hints": ("hints",)}.items():
+        for name in phases:
+            result.pop("processes " + name, None)
+        searched = sum(any(phase["name"] == phases[0] for phase in rule["phases"]) for rule in timings["rules"])
+        if searched:
+            result[counter] = searched
     result["bytes of proof files"] = sum(f.stat().st_size for f in (directory / PROFILE).glob("*/hull.lean"))
     return dict(sorted(result.items()))
 

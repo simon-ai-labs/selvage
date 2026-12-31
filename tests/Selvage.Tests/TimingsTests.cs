@@ -23,6 +23,19 @@ public sealed class TimingsTests
         CollectionAssert.AreEqual(new[] { new PhaseTiming(PhaseName.Lean, 0, 40, 1), new PhaseTiming(PhaseName.Wait, 0, 8, 0), new PhaseTiming(PhaseName.Hints, 100, 7, 1) }, both.Phases.ToArray());
     }
 
+    // issue 461
+    [TestMethod]
+    public void RulesWithOneProcessShareItsTimeAndItIsCountedOnce()
+    {
+        var together = Rule("R", RuleTimings.Kept, new PhaseTiming(PhaseName.Hints, 100, 90, 2), new PhaseTiming(PhaseName.Wait, 100, 30, 0)) with { StartMs = 100, Ms = 120 };
+        var parts = Enumerable.Range(0, 3).Select(i => together.Part(i, 3)).ToList();
+        foreach (var (part, processes) in parts.Zip([2, 0, 0]))
+        {
+            Assert.AreEqual((100L, 40L), (part.StartMs, part.Ms));
+            CollectionAssert.AreEqual(new[] { new PhaseTiming(PhaseName.Hints, 100, 30, processes), new PhaseTiming(PhaseName.Wait, 100, 10, 0) }, part.Phases.ToArray());
+        }
+    }
+
     [TestMethod]
     public void SummaryNamesTheSlowestRulesFirstAndTheirPhasesBySize()
     {
