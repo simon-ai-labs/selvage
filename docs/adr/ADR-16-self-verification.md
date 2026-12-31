@@ -104,3 +104,5 @@ callers and is not checked at run time. The rules were written together with the
 - After a release the version of this checkout is raised to the next one with the suffix `-dev`, so that no package made here carries a published number,
   and the reference is raised to the release: `Directory.Packages.props`, then `dotnet restore --force-evaluate`, a Release build, and
   `selvage approve` where the build asks for it.
+- `selvage approve` also belongs to every pull request that adds a rule here, not only to a new version ([issue 163](https://github.com/simon-ai-labs/selvage/issues/163)). Whoever approves reads the new contracts before, and the pull request says who that was. The test
+  `EveryRuleIsApproved` fails as long as the list of a project lacks a rule or has one too many.

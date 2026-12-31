@@ -1928,7 +1928,7 @@ public static partial class ProgramExtractor
         [Verify]
         public ProgramKind GetByReferenceType(ProgramKind elementType)
         {
-            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Delegate == 0 && r.Type == 0);
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
 
             return ProgramKind.Other;
         }
@@ -1937,7 +1937,7 @@ public static partial class ProgramExtractor
         [Verify]
         public ProgramKind GetPointerType(ProgramKind elementType)
         {
-            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Delegate == 0 && r.Type == 0);
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
 
             return ProgramKind.Other;
         }
@@ -1946,7 +1946,7 @@ public static partial class ProgramExtractor
         [Verify]
         public ProgramKind GetPinnedType(ProgramKind elementType)
         {
-            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Delegate == 0 && r.Type == 0);
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
 
             return ProgramKind.Other;
         }
