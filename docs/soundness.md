@@ -39,6 +39,11 @@ Lean compiles the library and before anything is proven or decided:
 
 In addition, the comparison checks the axioms reported by Lean (SEL4008).
 
+**Answers are no evidence.** `selvage status`, `candidates`, `method`, `bind`, `result`, `explain` and `guide`, and the server `selvage mcp` that passes them on, prove nothing and have no part in the
+decision about a release. `candidates` is a forecast, and `result` repeats what the last build found, with a status only if that build is still about the current files. No decision reads what they write. The
+server cannot approve or accept anything, so an assistant with it can do no more about a verdict than one without it: whoever can write to the repository can change rules, and the comparison with the approved
+rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-46](adr/ADR-46-server-for-assistants.md)).
+
 ## Known residual risks
 
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with

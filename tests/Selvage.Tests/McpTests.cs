@@ -46,6 +46,14 @@ public sealed class McpTests
         return (await calls.CallAsync(Tool(tool), Inputs(inputs), CancellationToken.None), passed);
     }
 
+    /// <summary>The skill names every tool of the server and none that does not exist (issue 369).</summary>
+    [TestMethod]
+    public void TheSkillNamesTheToolsThereAre()
+    {
+        var skill = File.ReadAllText(Path.Combine(Repo.Root, "pack", "skills", "selvage", "SKILL.md"));
+        CollectionAssert.AreEquivalent(ToolCatalog.All.Select(t => t.Name).ToList(), System.Text.RegularExpressions.Regex.Matches(skill, "`(selvage_[a-z]+)`").Select(m => m.Groups[1].Value).Distinct().ToList());
+    }
+
     /// <summary>A changed name, input, schema or hint changes what every assistant sees. It is changed on purpose, and then the recorded list with it.</summary>
     [TestMethod]
     public void TheToolsAreTheRecordedOnes()
