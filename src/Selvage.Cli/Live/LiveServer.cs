@@ -72,6 +72,9 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
         public Channel<LiveEvent> Outbox { get; } = Channel.CreateBounded<LiveEvent>(new BoundedChannelOptions(1024) { SingleReader = true });
         public CancellationTokenSource Gone { get; } = new();
 
+        /// <summary>The answer to a client that asked the service to end. The end comes after it, because it stops everything that is still being sent.</summary>
+        public LiveEvent? Farewell { get; set; }
+
         public void Tell(LiveEvent said)
         {
             if (!Outbox.Writer.TryWrite(said))
@@ -214,18 +217,28 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
         scheduler.Cancel(client);
         client.Outbox.Writer.TryComplete();
         await sending.ConfigureAwait(false);
+        if (client.Farewell is not null)
+        {
+            // It has left without waiting for the answer.
+            _stop.TrySetResult();
+        }
+
         _clients.TryRemove(client, out _);
         await client.Pipe.DisposeAsync().ConfigureAwait(false);
         client.Gone.Dispose();
     }
 
-    private static async Task SendAsync(Client client, CancellationToken ct)
+    private async Task SendAsync(Client client, CancellationToken ct)
     {
         try
         {
             await foreach (var said in client.Outbox.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 await LiveFrames.WriteAsync(client.Pipe, said, ct).ConfigureAwait(false);
+                if (said == client.Farewell)
+                {
+                    _stop.TrySetResult();
+                }
             }
         }
         catch (Exception e) when (e is IOException or OperationCanceledException)
@@ -274,8 +287,8 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
                 });
                 return null;
             case LiveRequest.Shutdown:
-                client.Tell(new LiveEvent { Type = LiveEvent.Done, Id = request.Id });
-                _stop.TrySetResult();
+                client.Farewell = new LiveEvent { Type = LiveEvent.Done, Id = request.Id };
+                client.Tell(client.Farewell);
                 return null;
             default:
                 return $"Unknown request '{request.Type}'.";
