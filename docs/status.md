@@ -21,7 +21,11 @@ After the merge with 1.1.2-dev the store also refuses a proof that says somethin
 
 Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
 
-## In development for 1.1.2
+## Release candidate 1.1.2
+
+Version `1.1.2` is prepared and not published. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
+this checkout 134 of 134 methods of the samples were proven and 134 of 134 of `samples/Refuted` refuted, in Release and in Debug; `Invoice` and `Filing` with their broken variants; and the unit tests (3475 of 3475 in `Selvage.Tests`,
+1245 of 1245 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows and the coverage were left to the CI.
 
 **Build compatibility change for [#293](https://github.com/simon-ai-labs/selvage/issues/293).**
 Previously green builds can fail even with unchanged DLLs. A proven `[Verify]` method satisfies the preconditions of the methods it calls in the same assembly,
@@ -31,7 +35,7 @@ and callers in other assemblies remain responsible for meeting the preconditions
 Fix a build that turns red by adding the missing `Spec.Requires` to the caller or by guarding the call with an `if`.
 The check follows normal returns, exceptions and handlers. In a method with a loop, a call to a method with a precondition
 stays open (`SEL3003`) unless Selvage can run all admitted inputs one by one ([ADR-46](adr/ADR-46-call-preconditions.md)).
-See the [draft of the release notes](release-notes-1.1.2.md).
+See the [release notes](release-notes-1.1.2.md).
 Checked on 2026-12-30 with the real prover: the end-to-end tests of `CallPreconditionTests`, the unit tests of `Selvage.Tests` and `Selvage.Frontend.Tests`, both conformance libraries, and the acceptance of all samples
 (`samples/Programs` with 65 of 65 proven, `samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
 
