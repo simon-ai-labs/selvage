@@ -2,7 +2,7 @@
   "schema": "selvage.proofs/1",
   "selvageVersion": "1.1.2-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "2f089c1ec00bce0be961deea9d4d07363369f238d21b2488221672f20ebb94a6",
-  "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
+  "proofLibrarySha256": "23066b3b2e067fe1bf0e97821d331f80b35c882da80c105386f93b81c9919225",
+  "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {}
 }

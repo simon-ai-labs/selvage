@@ -180,6 +180,23 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Task<Proces
         => relative.StartsWith(Loaded + "/", StringComparison.Ordinal) && Path.GetFileName(relative) is var name && !name.EndsWith(".hash", StringComparison.Ordinal)
             && (name.Contains(".olean", StringComparison.Ordinal) || name.EndsWith(".ir", StringComparison.Ordinal));
 
+    /// <summary>Lake names a directory without the links on the way to it. On a Mac already the directory for temporary files lies behind one.</summary>
+    public static bool IsSamePlace(string one, string other)
+        => string.Equals(WithoutLinks(one), WithoutLinks(other), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static string WithoutLinks(string path)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (Path.GetDirectoryName(full) is not { } parent)
+        {
+            return full;
+        }
+
+        var place = Path.Combine(WithoutLinks(parent), Path.GetFileName(full));
+        // The target can lie behind a link itself.
+        return Directory.Exists(place) && Directory.ResolveLinkTarget(place, returnFinalTarget: true) is { } target ? WithoutLinks(target.FullName) : place;
+    }
+
     private static string Relative(string directory, string file) => Path.GetRelativePath(directory, file).Replace('\\', '/');
 
     /// <summary>Whatever decides about the result: the version of Lean, the platform and every source file.</summary>

@@ -387,7 +387,7 @@ public static class VerifyPipeline
             // Lean loads from there and from nowhere else, or what was compared says nothing.
             var expected = Path.Combine(o.ProofRoot, SharedLibrary.Loaded.Replace('/', Path.DirectorySeparatorChar));
             var first = (await runner.EnvironmentAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value?.SearchPath.Split(Path.PathSeparator)[0];
-            if (first is null || !string.Equals(Path.GetFullPath(first), Path.GetFullPath(expected), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            if (first is null || !SharedLibrary.IsSamePlace(first, expected))
             {
                 version = new ToolCall<string>(ToolOutcome.Failed, null, $"Lake lets Lean load the proof library from '{first}' and not from '{expected}'.", null);
                 tool = null;

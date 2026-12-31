@@ -199,4 +199,27 @@ public sealed class SharedLibraryTests
         await SharedLibrary.CopyAsync(directory, Path.Combine(_root, "own"));
         Assert.AreEqual(Released, File.ReadAllText(Path.Combine(_root, "own", Olean)));
     }
+
+    /// <summary>On a Mac the directory for temporary files is a link, and Lake names the place behind it.</summary>
+    // issue 210
+    [TestMethod]
+    public void PlaceBehindALinkIsTheSamePlace()
+    {
+        var real = Directory.CreateDirectory(Path.Combine(_root, "real", "lib")).FullName;
+        Assert.IsTrue(SharedLibrary.IsSamePlace(real, real + Path.DirectorySeparatorChar));
+        Assert.IsFalse(SharedLibrary.IsSamePlace(real, Path.Combine(_root, "real")));
+        Assert.IsFalse(SharedLibrary.IsSamePlace(real, Path.Combine(_root, "missing", "lib")));
+        if (OperatingSystem.IsWindows())
+        {
+            // A link needs a right there that a user does not have.
+            return;
+        }
+
+        Directory.CreateSymbolicLink(Path.Combine(_root, "first"), Path.Combine(_root, "real"));
+        Directory.CreateSymbolicLink(Path.Combine(_root, "second"), "first");
+        Assert.IsTrue(SharedLibrary.IsSamePlace(real, Path.Combine(_root, "first", "lib")));
+        Assert.IsTrue(SharedLibrary.IsSamePlace(Path.Combine(_root, "second", "lib"), real));
+        Directory.CreateSymbolicLink(Path.Combine(_root, "elsewhere"), _root);
+        Assert.IsFalse(SharedLibrary.IsSamePlace(real, Path.Combine(_root, "elsewhere", "lib")));
+    }
 }
