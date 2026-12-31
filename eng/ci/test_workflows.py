@@ -6,6 +6,7 @@ They read the text, because the runner has no parser for YAML in the standard li
 import pathlib
 import re
 import subprocess
+import tempfile
 import unittest
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
@@ -95,6 +96,65 @@ class ProofsTests(unittest.TestCase):
             with self.subTest(results=results):
                 run = subprocess.run(["bash", "-e", "-c", script], env={"PATH": "/usr/bin:/bin", "RESULTS": results}, capture_output=True)
                 self.assertEqual(passes, run.returncode == 0)
+
+
+class PackagesTests(unittest.TestCase):
+    # issue 456: another compiler writes other bytes, and the job proofs compares the DLLs of these two jobs
+    def test_what_is_compared_comes_from_the_same_sdk(self):
+        for workflow, name in (("verify", "self-verification"), ("verify", "packages"), ("editors", "packages")):
+            with self.subTest(workflow=workflow, job=name):
+                job = jobs(text(workflow))[name]
+                self.assertIn("      - uses: ./.github/actions/verifier\n", job)
+                self.assertNotIn("setup-dotnet", job)
+
+    # issue 458: a tag that does not name the version ends in pack.sh, before anything is built
+    def test_the_job_packages_hands_the_tag_on(self):
+        job = jobs(text("verify"))["packages"]
+        script = re.search(r"- name: Build the packages\n +run: \|\n((?: {10}.*\n)+)", job)[1]
+        for kind, name, expected in (("tag", "v9.9.9", ["v9.9.9"]), ("branch", "dev/9.9.9", []), ("", "12/merge", [])):
+            with self.subTest(kind=kind, name=name), tempfile.TemporaryDirectory() as directory:
+                script_of_the_packages = pathlib.Path(directory, "eng/release/pack.sh")
+                script_of_the_packages.parent.mkdir(parents=True)
+                script_of_the_packages.write_text('printf "%s\\n" "$@" > arguments\n[ $# -gt 0 ] || : > arguments\n', encoding="utf-8")
+                subprocess.run(["bash", "-e", "-c", script], cwd=directory, env={"PATH": "/usr/bin:/bin", "GITHUB_REF_TYPE": kind, "GITHUB_REF_NAME": name}, check=True)
+                self.assertEqual(expected, pathlib.Path(directory, "arguments").read_text(encoding="utf-8").split())
+
+
+class ReleaseTests(unittest.TestCase):
+    # issue 458
+    def test_there_is_no_draft_without_every_check(self):
+        needs = re.search(r"^    needs: \[(.*)\]$", jobs(text("release"))["release"], re.MULTILINE)[1].split(", ")
+        self.assertEqual(["editors", "semgrep", "trivy", "verify"], sorted(needs))
+        self.assertNotIn("if:", jobs(text("release"))["release"])
+
+    # issue 458: what is published is what windows and macos have tried and proofs has compared, not another build of the same commit
+    def test_a_release_builds_no_package(self):
+        for name, job in jobs(text("release")).items():
+            self.assertNotRegex(job, r"pack\.sh|(?m:^ +(- )?(run: )?dotnet (build|pack|publish))", name)
+        tried = re.search(r"name: (\S+)\n +path: packages-to-try\n", jobs(text("verify"))["windows"])[1]
+        self.assertRegex(jobs(text("release"))["release"], rf"name: {tried}\n +path: release-files\n")
+        self.assertNotIn("SelvageSelfVerification", text("release"))
+
+    # issue 458
+    def test_a_changed_file_ends_the_release_before_there_is_a_draft(self):
+        job = jobs(text("release"))["release"]
+        script = re.search(r"- name: The packages are the ones that were tried\n +working-directory: release-files\n +run: (.*)\n", job)
+        self.assertLess(script.start(), job.index("gh release create"))
+        for change, passes in ((None, True), ("a.nupkg", False), ("b.nupkg", False)):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                for name in ("a.nupkg", "b.nupkg"):
+                    pathlib.Path(directory, name).write_text(name, encoding="utf-8")
+                subprocess.run("sha256sum -- *.nupkg > SHA256SUMS", shell=True, cwd=directory, check=True)
+                if change:
+                    pathlib.Path(directory, change).write_text("another", encoding="utf-8")
+                run = subprocess.run(["bash", "-e", "-c", script[1]], cwd=directory, capture_output=True)
+                self.assertEqual(passes, run.returncode == 0)
+        # A file that no line of the list names would be published without a comparison.
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("a.nupkg", "b.nupkg"):
+                pathlib.Path(directory, name).write_text(name, encoding="utf-8")
+            subprocess.run("sha256sum -- a.nupkg > SHA256SUMS", shell=True, cwd=directory, check=True)
+            self.assertNotEqual(0, subprocess.run(["bash", "-e", "-c", script[1]], cwd=directory, capture_output=True).returncode)
 
 
 class PermissionTests(unittest.TestCase):

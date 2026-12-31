@@ -50,8 +50,10 @@ jobs:
       - run: python3 eng/ci/test_proven.py
       - run: python3 eng/ci/test_times.py
       - run: python3 eng/ci/test_workflows.py
+      - run: python3 eng/ci/test_editors.py
       - run: python3 eng/perf/test_bench.py
       - run: python3 eng/release/test_compiled.py
+      - run: python3 eng/release/test_try.py
       - run: python3 eng/benchmark/test_report.py
       - run: python3 eng/ci/test_install_lean.py
       - run: python3 eng/ci/test_toolchain.py
@@ -88,9 +90,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: 11.0.x
+      # The same SDK as in the job packages: another compiler writes other bytes.
+      - uses: ./.github/actions/verifier
       - name: Release build of everything; an open or refuted rule or a warning stops it
         run: dotnet build Selvage.slnx -c Release
       - name: The DLLs that the proofs are about
@@ -165,12 +166,14 @@ jobs:
       SelvageSelfVerification: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: 11.0.x
+      # The same SDK as in the job self-verification: another compiler writes other bytes.
+      - uses: ./.github/actions/verifier
+      # For a tag these files become the release (release.yml), so the tag has to name their version.
       - name: Build the packages
-        run: bash eng/release/pack.sh
-      # Another name than in release.yml, which calls this workflow and keeps its release files in the same run.
+        run: |
+          tag=()
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=("$GITHUB_REF_NAME"); fi
+          bash eng/release/pack.sh "${tag[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages-to-try
@@ -185,8 +188,13 @@ jobs:
           path: packed.sha256
           if-no-files-found: error
 
+  # In two halves, each on a machine of its own that has no Lean: the builds, and the tool with the tests and the edits.
   windows:
     needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [Builds, Tool]
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -201,7 +209,10 @@ jobs:
           dotnet-version: 11.0.x
       - name: Install and use the packages like a user
         shell: powershell
-        run: eng\release\try.ps1 -Files packages-to-try
+        env:
+          PART: ${{ matrix.part }}
+        # Beside the workspace and not in the temporary directory, which is on another drive.
+        run: eng\release\try.ps1 -Files packages-to-try -Part $env:PART -Work (Join-Path ([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)) 'try')
 
   # The same on a Mac with an Apple processor. The work directory lies below a symbolic link, as every temporary directory of macOS.
   macos:
