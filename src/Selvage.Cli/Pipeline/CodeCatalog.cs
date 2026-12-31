@@ -82,7 +82,7 @@ public static class CodeCatalog
 
         foreach (var project in projects)
         {
-            var bound = await ContractProject.BindAsync(project, configuration, facts.TargetFramework,
+            var bound = access.Snapshot ?? await ContractProject.BindAsync(project, configuration, facts.TargetFramework,
                 captured.GetValueOrDefault(Path.GetFullPath(project)), access, ct).ConfigureAwait(false);
 
             // Read with --project, only marked methods are required, also where none is: a Verify.For would be dropped without a word.
@@ -112,7 +112,14 @@ public static class CodeCatalog
                     errors.Add($"{Codes.CatalogInvalid}: Several projects build an assembly with the name '{name}', the last of them is '{project}'. Verify each of them in a run of its own.");
                 }
 
-                Compare(name, compilation, bound, access, errors, foreign, compared, ct);
+                if (access.Snapshot is null)
+                {
+                    Compare(name, compilation, bound, access, errors, foreign, compared, ct);
+                }
+                else
+                {
+                    compared[name] = Hashing.Sha256File(bound.TargetPath!);
+                }
             }
 
             if (bound.CodeRules.Count == 0)

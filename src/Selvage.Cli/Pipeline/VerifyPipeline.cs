@@ -6,7 +6,7 @@ namespace Selvage.Cli.Pipeline;
 /// theorem checked and store the evidence. The release decision is then made separately in
 /// <see cref="Decision.DecideAsync(VerifyOptions, CancellationToken)"/> and reads all evidence again from disk.
 /// </summary>
-public static class VerifyPipeline
+public static partial class VerifyPipeline
 {
     public static string ToolVersion { get; } =
         typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
@@ -92,9 +92,9 @@ public static class VerifyPipeline
             throw new UsageException("accept checks every required rule; --rule is only allowed with verify.");
         }
 
-        if (o.Reuse || o.ProofFile is not null)
+        if (o.Reuse || o.LocalProofs || o.ProofFile is not null)
         {
-            throw new UsageException("accept proves every rule from scratch; --reuse is only allowed with verify.");
+            throw new UsageException("accept proves every rule from scratch; --reuse, --refresh and --local-proofs are only allowed with verify.");
         }
 
         if (RejectProfile(o))
@@ -281,6 +281,7 @@ public static class VerifyPipeline
             }
         }
 
+        run.Store = OpenStore(run);
         if (o.Projects.Count > 0)
         {
             // Only when the required set is derived from the project: there a removal cannot hide a required rule that a protected catalog demands.
@@ -288,6 +289,11 @@ public static class VerifyPipeline
         }
 
         await ProveAsync(run, directory, keeps ? observed : null, ct).ConfigureAwait(false);
+        if (run.Refused.TryPeek(out var refused))
+        {
+            WriteStoreWarning(o, $"{run.Refused.Count} entries of the local proof store are not used, because one {refused.TrimEnd('.')}. Their proofs do not count. 'selvage live purge' empties the store.");
+        }
+
         var exit = await times.InAsync(PhaseName.Decide, () => Decision.DecideAsync(o, run.Inputs, ct, ownRun: true, run.Adapted.Values, times.Reasons)).ConfigureAwait(false);
         await times.WriteAsync(o, ct).ConfigureAwait(false);
         return exit;
@@ -384,12 +390,9 @@ public static class VerifyPipeline
         var tool = version.Value is null ? null : new ToolIdentity { LeanToolchain = version.Value, SelvageVersion = ToolVersion };
         if (tool is not null && o.Shares)
         {
-            // Lean loads from there and from nowhere else, or what was compared says nothing.
-            var expected = Path.Combine(o.ProofRoot, SharedLibrary.Loaded.Replace('/', Path.DirectorySeparatorChar));
-            var first = (await runner.EnvironmentAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value?.SearchPath.Split(Path.PathSeparator)[0];
-            if (first is null || !SharedLibrary.IsSamePlace(first, expected))
+            if (await LoadsElsewhereAsync(runner, o.ProofRoot, ct).ConfigureAwait(false) is { } elsewhere)
             {
-                version = new ToolCall<string>(ToolOutcome.Failed, null, $"Lake lets Lean load the proof library from '{first}' and not from '{expected}'.", null);
+                version = new ToolCall<string>(ToolOutcome.Failed, null, elsewhere, null);
                 tool = null;
             }
         }
@@ -412,8 +415,17 @@ public static class VerifyPipeline
             tool = null;
         }
 
-        run.Lean = new PreparedLean(runner, version, tool, proofTree ?? "");
+        run.Lean = new LeanOfRun(runner, version, tool, proofTree ?? "");
         return [];
+    }
+
+    /// <summary>Lean loads from the compared library and from nowhere else, or what was compared says nothing.</summary>
+    /// <returns>Null, or where it loads from.</returns>
+    private static async Task<string?> LoadsElsewhereAsync(LeanRunner runner, string proofRoot, CancellationToken ct)
+    {
+        var expected = Path.Combine(proofRoot, SharedLibrary.Loaded.Replace('/', Path.DirectorySeparatorChar));
+        var first = (await runner.EnvironmentAsync(proofRoot, ct).ConfigureAwait(false)).Value?.SearchPath.Split(Path.PathSeparator)[0];
+        return first is not null && SharedLibrary.IsSamePlace(first, expected) ? null : $"Lake lets Lean load the proof library from '{first}' and not from '{expected}'.";
     }
 
     /// <summary>The library of this machine is compared before every run that starts Lean, with the list of the release (<see cref="SharedLibrary"/>).</summary>

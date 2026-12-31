@@ -285,6 +285,9 @@ The table names only what matters for you besides that.
 | `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL4029` | Proof library or Lake configuration differs | Only a project that sets `SelvageProofs`, or a command with `--proofs`, can have it. If a custom lakefile is named, ask its owner to move it out of that directory. Then run `selvage init --proofs <directory> --name MyAssembly` with the assembly name, or drop the setting. |
+| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
+| `SEL1105` | Warning: the local proof store or an entry of it was refused. The rules were proven again | Nothing. If it comes back, run `dotnet selvage live purge` |
+| `SEL4032` | Only from `selvage live` or an editor: no verdict about unsaved text | Not about your code. Run `dotnet build` |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
 | `SEL1009` | Signature not supported | See the table above |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
@@ -310,6 +313,8 @@ All diagnostics and limits: https://github.com/simon-ai-labs/selvage
 
 An update of Selvage replaces this file. Instructions of the project belong in a file of their own.
 
-Check the nearest `selvage.config` above or beside the project. With `warning`, a successful build can have refuted or open rules. Read the diagnostics and fix the rules. Never change this policy to silence a failure. The settings are `debug` without optimisation, `release` with it and `publish` separately for delivery. All default to `error`.
+Check the nearest `selvage.config` above or beside the project. With `warning`, a successful build can have refuted or open rules. Read the diagnostics and fix the rules. Never change this policy to silence a failure. The settings are `debug` without optimisation, `release` with it and `publish` separately for delivery. All default to `error`. `liveVerification` (`true` or `false`) concerns editors only; leave it as it is.
+
+`dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
 Skill revision: 6

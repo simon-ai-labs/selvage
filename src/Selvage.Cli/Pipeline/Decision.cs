@@ -75,7 +75,12 @@ public static class Decision
         }
         result = result with { Run = o.RunId };
         result.Notes.AddRange((searches ?? []).Order(StringComparer.Ordinal));
-        if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
+        if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false, ProvenIn: ProofStore.Origin }) is > 0 and var prepared)
+        {
+            result.Notes.Add($"{prepared} of {result.Results.Count} proofs were accepted by Lean before this build (local proof store).");
+        }
+
+        if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false, ProvenIn: ProofIndex.FileName }) is > 0 and var reused)
         {
             result.Notes.Add($"{reused} of {result.Results.Count} proofs were kept (selvage.proofs.json).");
         }
@@ -241,6 +246,7 @@ public static class Decision
             OptimisedForms = inputs.OptimisedForms,
             RestsOn = inputs.Sources.Where(s => s.Value.Class is not null).ToDictionary(s => s.Key, s => (IReadOnlyList<string>)s.Value.Class!.Keepers.Select(k => k.Rule).ToList(), StringComparer.Ordinal),
             SecondKernel = o.SecondKernel,
+            LocalProofs = VerifyPipeline.MayUseStore(o, inputs),
             Definitions = o.SecondKernel && ProofWorkspace.Brings(o.Library),
             ApprovedSignatures = o.RequireApproval ? ApprovedContracts.Signatures(inputs.Approved) : null,
             Lock = inputs.Lock,

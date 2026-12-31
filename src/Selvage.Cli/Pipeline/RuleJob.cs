@@ -31,6 +31,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
     // The proof about the program without tokens is kept, and Lean checks only what carries it over to this DLL.
     private bool _carried;
+    // The proof of the local store for exactly this file, and what its search saw if that counts here (ADR-50).
+    private StoredProof? _stored;
+    private Observations? _seen;
 
     // The admitted inputs the method was run with.
     private IReadOnlyList<ObjectProber.Input> _admitted = [];
@@ -49,23 +52,36 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
     public async Task<JobEvidence> RunAsync(CancellationToken ct)
     {
+        await using var early = new EarlyCheck(ct);
         var failed = await times.InAsync(PhaseName.Extract, async () => Read() ?? await PlanAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
         if (earlier is not null)
         {
-            Why = failed is null && !_listed && !_carried && _plan.Hull is { } hull ? Rerun.Reason(earlier, _inputs.Index!.Names(rule.Target.Signature), _evidence, hull) : null;
+            Why = failed is null && !_listed && !_carried && _stored is null && _plan.Hull is { } hull ? Rerun.Reason(earlier, _inputs.Index!.Names(rule.Target.Signature), _evidence, hull) : null;
             if (kept is null || Why is not null)
             {
                 run.Announce(rule, Why);
             }
         }
 
-        return failed ?? await ProvenAsync(ct).ConfigureAwait(false);
+        if (failed is null && _stored is not null && _seen is not null && !_listed)
+        {
+            // The proof file holds the instructions of the method and of all it calls. The same ones ran with the same inputs on this runtime.
+            _evidence = _evidence with { Observations = _seen };
+            return await KeepAsync(_stored, ct).ConfigureAwait(false);
+        }
+
+        if (failed is null && run.Seen is not null && _plan.Hull is not null && !_listed && _stored is null)
+        {
+            early.Start(token => CheckAsync(null, token));
+        }
+
+        return failed ?? await ProvenAsync(early, ct).ConfigureAwait(false);
     }
 
-    private async Task<JobEvidence> ProvenAsync(CancellationToken ct)
+    private async Task<JobEvidence> ProvenAsync(EarlyCheck early, CancellationToken ct)
         => await ObserveAsync(ct).ConfigureAwait(false)
             ?? WithoutProver()
-            ?? await ProveAsync(ct).ConfigureAwait(false);
+            ?? (_stored is { } stored ? await KeepAsync(stored, ct).ConfigureAwait(false) : await ProveAsync(early, ct).ConfigureAwait(false));
 
     /// <summary>Identifies the method in the DLL. The bytes are read once for all rules of a DLL, and everything after it is generated from these bytes.</summary>
     private JobEvidence? Read()
@@ -206,10 +222,13 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             HullSha256 = Hashing.Sha256Hex(hull),
             PortableSha256 = _plan.Carried is null ? null : LeanEmitter.PortableDigest(hull),
         };
-        _listed = _inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
+        _stored = run.Store is { } store ? VerifyPipeline.Stored(run, store, Expected) : null;
+        _seen = _o.Probe && _stored?.Runtime == ProofStore.CurrentRuntime && rule.Examples.Count == 0 ? _stored.Observations : null;
+        // The line of the project file keeps the proof, as without the store. The store only saves the search then. An editor takes whatever is complete.
+        _listed = _inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true && (run.Seen is null || _seen is null);
         if (!_listed)
         {
-            if (_inputs.Index?.Carries(rule.Target.Signature, _evidence.PortableSha256) == true)
+            if (_stored is null && _inputs.Index?.Carries(rule.Target.Signature, _evidence.PortableSha256) == true)
             {
                 _carried = true;
                 await File.WriteAllTextAsync(Path.Combine(directory, JobFile.Carried), _plan.Carried, ct).ConfigureAwait(false);
@@ -221,6 +240,41 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         // No file of the project takes part: the proof directory was not read.
         _evidence = _evidence with { ApplicationProofFiles = 0 };
         return null;
+    }
+
+    /// <summary>What a report has to show before it is kept or taken from the local store: the same as in the release decision.</summary>
+    private ExpectedProof Expected => new(LeanEmitter.HullTheorem(rule.Id), _evidence.HullSha256!, LeanEmitter.ProofDigest(_plan.Hull!))
+    {
+        Throws = LeanEmitter.Asks(_bound!), Calls = _plan.Calls.Count > 0, Independent = _plan.Threads?.Order is not null, WithoutMemory = _plan.Threads is null,
+    };
+
+    /// <summary>The report goes beside the evidence like that of a fresh proof, and the decision reads it like one.</summary>
+    private async Task<JobEvidence> KeepAsync(StoredProof proof, CancellationToken ct)
+    {
+        await File.WriteAllTextAsync(Path.Combine(directory, JobFile.RawReport), proof.RawReport, ct).ConfigureAwait(false);
+        return Known() with
+        {
+            RawReport = JobFile.RawReport,
+            RawReportSha256 = Hashing.Sha256Hex(proof.RawReport),
+            Verifier = Decision.ToFacts(LeanRunner.Decode(proof.RawReport)),
+            FreshProof = false,
+            ProvenIn = ProofStore.Origin,
+            ProvenFor = proof.AssemblySha256,
+            DurationMs = proof.DurationMs,
+            CacheKey = CacheKey(),
+        };
+    }
+
+    /// <summary>The evidence of a kept proof with what an earlier run found out about its branches.</summary>
+    private JobEvidence Known()
+    {
+        var known = EarlierRun.Searched(earlier?.Evidence, _evidence);
+        return _evidence with
+        {
+            Unreached = known?.Unreached,
+            Searched = known?.Searched,
+            Hints = _o.Hints && _plan.Program is { } program ? OpenQuestions.HintsOf(program, _plan.Threads?.Second, known?.Unreached ?? [], _image, _assemblyPath, _bound!) : null,
+        };
     }
 
     /// <summary>A rule whose proof is run names the Lean that answered and the directory it reads.</summary>
@@ -260,6 +314,12 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         if (!_o.Probe)
         {
+            return null;
+        }
+
+        if (_listed && (_seen ?? run.Seen?.GetValueOrDefault(_evidence.HullSha256!)) is { } seen)
+        {
+            _evidence = _evidence with { Observations = seen };
             return null;
         }
 
@@ -438,30 +498,29 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return _plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, _uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered);
         }
 
-        return _listed ? Kept() : null;
-    }
-
-    /// <summary>The evidence for a proof that was not run in this run, with what an earlier run found out about the same program.</summary>
-    private JobEvidence Kept()
-    {
-        var known = EarlierRun.Searched(earlier?.Evidence, _evidence);
-        return _evidence with
+        if (!_listed)
         {
-            Unreached = known?.Unreached,
-            Searched = known?.Searched,
-            Hints = _o.Hints && _plan.Program is { } program ? OpenQuestions.HintsOf(program, _plan.Threads?.Second, known?.Unreached ?? [], _image, _assemblyPath, _bound!) : null,
-            FreshProof = false,
-            ProvenIn = ProofIndex.FileName,
-            CacheKey = CacheKey(),
-        };
+            return null;
+        }
+
+        if (_evidence.Observations is { } observed)
+        {
+            run.Seen?.TryAdd(_evidence.HullSha256!, observed);
+        }
+
+        return Known() with { FreshProof = false, ProvenIn = ProofIndex.FileName, CacheKey = CacheKey() };
     }
 
-    private async Task<JobEvidence> ProveAsync(CancellationToken ct)
+    /// <summary>Has Lean read the whole proof, or only what carries a kept one over to the tokens of this DLL.</summary>
+    private Task<ToolCall<LeanCheck>> CheckAsync(string? module, CancellationToken ct) => _carried
+        ? run.Runner.CheckAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Carried), LeanEmitter.CarriedTheorem(rule.Id), ct, module)
+        : run.Runner.CheckAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id), ct, module);
+
+    private async Task<JobEvidence> ProveAsync(EarlyCheck early, CancellationToken ct)
     {
         var module = _o.SecondKernel ? Path.Combine(directory, JobFile.Module) : null;
         using var named = run.Proving.Enter(rule.Title);
-        var (file, theorem) = _carried ? (Path.Combine(directory, JobFile.Carried), LeanEmitter.CarriedTheorem(rule.Id)) : (Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id));
-        var verified = await times.InAsync(PhaseName.Lean, () => run.Runner.CheckAsync(_o.ProofRoot, file, theorem, ct, module)).ConfigureAwait(false);
+        var verified = await times.InAsync(PhaseName.Lean, () => early.Result ?? CheckAsync(module, ct)).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
             await File.WriteAllTextAsync(Path.Combine(directory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
@@ -496,7 +555,8 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var report = verified.Value.Report;
         if (_carried && report.Verified)
         {
-            return Kept() with { Verifier = Decision.ToFacts(report), CarriedSha256 = Hashing.Sha256Hex(_plan.Carried!) };
+            // The store holds reports about whole proofs only, so nothing is put there.
+            return Known() with { FreshProof = false, ProvenIn = ProofIndex.FileName, CacheKey = CacheKey(), Verifier = Decision.ToFacts(report), CarriedSha256 = Hashing.Sha256Hex(_plan.Carried!) };
         }
 
         if (!report.Verified && await SuggestedAsync(budget, ct).ConfigureAwait(false) is { } refuted)
@@ -508,6 +568,12 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         if (verified.Outcome != ToolOutcome.Ok)
         {
             return Fail(RunDecisions.WithoutAnswer(verified.Outcome), Codes.ToolFailure, verified.Diagnostic);
+        }
+
+        if (report.Verified && run.Seen is null)
+        {
+            // The next edit and the next build of this user find it. A store that takes nothing costs time and is no matter of this build.
+            _ = run.Store?.Put(Expected, verified.Value.Raw, _o.RunId, _facts.Sha256, (long)verified.Process!.Elapsed.TotalMilliseconds, _evidence.Observations);
         }
 
         if (report.Verified && module is not null && await SecondKernelAsync(module, ct).ConfigureAwait(false) is { } unchecked_)

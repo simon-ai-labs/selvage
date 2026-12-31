@@ -38,6 +38,7 @@ public static class PipelineOptions
             Probe = !a.Flag(OptionNames.NoProbe),
             Reuse = reuse is not null,
             ProofFile = file,
+            LocalProofs = a.Flag(OptionNames.LocalProofs),
             SecondKernel = a.Flag(OptionNames.SecondKernel),
             RequireApproval = a.Flag(OptionNames.RequireApproval),
             Hints = !a.Flag(OptionNames.NoHints),

@@ -87,6 +87,9 @@ public sealed record ReleaseExpectations
     /// <summary>The rules that start from the rule of a class, each with those of the constructors and methods that have to keep it (ADR-66).</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> RestsOn { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
+    /// <summary>Whether a proof of the local store may count (ADR-50): only for the optimised form of a build that is not delivered, and never beside a second kernel.</summary>
+    public bool LocalProofs { get; init; }
+
     /// <summary>Digest of the proof tree that is to be released, compared for every rule with a report of Lean. Null: not checked.</summary>
     public string? ProofTreeSha256 { get; init; }
 }
@@ -328,6 +331,12 @@ public static class ReleaseEvaluator
         // With a carried one there is a report, about the file that ties the bytes to the kept part.
         var carried = e.CarriedSha256 is not null;
         var listed = !carried && e.ProvenIn == "selvage.proofs.json";
+        var stored = e.ProvenIn == JobEvidence.LocalStore;
+        if (stored && (!expectations.LocalProofs || e.SecondKernel is not null || tool.SelvageVersion != expectations.SelvageVersion))
+        {
+            return Error(Codes.EvidenceTampered, "A proof of the local proof store does not count here. Only a build without Optimize may use one, for the same version of Selvage and without a second kernel.");
+        }
+
         VerifierFacts? decoded = null;
         if (listed)
         {
@@ -456,7 +465,7 @@ public static class ReleaseEvaluator
         }
 
         if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null)
-            || fresh == (listed || carried) || e.ProvenFor is not null || string.IsNullOrEmpty(e.Run)
+            || fresh == (listed || carried || stored) || stored != (e.ProvenFor is not null) || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");

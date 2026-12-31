@@ -1,6 +1,6 @@
 # Diagnostics
 
-By default, errors stop the build. SEL1102 to SEL1104 are warnings and SEL5001, SEL5002 and SEL5003 are informational. With [selvage.config](quickstart.md#selvageconfig), only SEL1101, SEL2001, SEL2002, SEL3001, SEL3002 and SEL3004 can become build warnings after a completed check of the DLL. SEL4024 can warn on delivery of those same bytes with open rules when `publish` is `warning`. Tool failures and altered evidence remain errors.
+By default, errors stop the build. SEL1102 to SEL1105 are warnings and SEL5001, SEL5002 and SEL5003 are informational. With [selvage.config](quickstart.md#selvageconfig), only SEL1101, SEL2001, SEL2002, SEL3001, SEL3002 and SEL3004 can become build warnings after a completed check of the DLL. SEL4024 can warn on delivery of those same bytes with open rules when `publish` is `warning`. Tool failures and altered evidence remain errors.
 
 Every code has a section here: what it means, what to do, and for the codes that a user meets in the code also an example that fails and its correction. `selvage explain SEL1013` prints the section without a network.
 Every section has an anchor, for example `#sel1013`. The link behind a message of the analyzer leads to it, on
@@ -565,6 +565,14 @@ This is a warning. The build could not write the proof file. Check permissions a
 
 **What to do.** Give the build write access to the project directory, or free space on the disk.
 
+### SEL1105
+
+The local proof store could not be used, or an entry of it was refused.
+
+This is a warning. The [local proof store](adr/ADR-50-local-proof-store.md) of this user could not be used, or an entry of it was refused because it was changed, is incomplete, or belongs to another proof, user or machine. Lean proves the affected rules again, and a refused entry is deleted.
+
+**What to do.** Nothing, the rules were proven again. If the message comes back, run `selvage live purge`; if it names the key, delete the key and the store.
+
 Every build of `net11.0` is verified, in every configuration. One without `Optimize`, such as Debug, is compiled once more with the same command line, but optimised and without the symbol `DEBUG`, and its rules are proven for this
 optimised form ([ADR-41](adr/ADR-41-every-build.md)). The diagnostics are the same. Its own DLL is not delivered (SEL4024).
 
@@ -777,7 +785,7 @@ Toolchain state differs from `toolchain.lock.json`: another Lean, a Lean archive
 
 A tool failed or a directory cannot be used.
 
-A tool or the probe process failed (for example the method did not end within the time budget, ended the process, needs an assembly that is not next to the DLL or a native library that is not found, or the DLL or one next to it is built for an architecture that cannot run here, such as `x86`: set `PlatformTarget` to `AnyCPU` in its project; a DLL for arm64 is searched on x64 and the other way round, but not one with native code, such as a ReadyToRun DLL that .NET or a package puts next to it: that needs its build without native code or the one for this machine, for example through `RuntimeIdentifier`), or a file of the compiled Lean library is not the one this version was released with, also after a new compilation (nothing is proven then; install the package again and report it), or that library or a proof directory named with `--proofs` or `SelvageProofs` is not found or cannot be created, or that of the evidence cannot be created (in a read-only project directory set `SelvageOutput`), or a file in it cannot be read (for example a link to nothing that an editor leaves while a file is being changed) or changed while the library was compiled. If Lean, Lake or the second kernel ended with an error code, the message gives the code and the first lines of what the tool wrote, at most four lines and 400 characters, with "the generated proof file" in place of its path and without the command line that Lake prints; "without an error message" means that it wrote nothing else. For the proof of a rule, everything Lean wrote to standard error is in `lean.stderr.txt` in the output directory of the rule, for the build package below `obj/selvage`; for the library, `lake build Selvage` in the directory of the proofs shows everything. A counterexample is still searched for and reported as `SEL2001` if Lean ended this way.
+A tool or the probe process failed, or a step of `selvage start`, whose reason stands above the message; what was done before it stays (for example the method did not end within the time budget, ended the process, needs an assembly that is not next to the DLL or a native library that is not found, or the DLL or one next to it is built for an architecture that cannot run here, such as `x86`: set `PlatformTarget` to `AnyCPU` in its project; a DLL for arm64 is searched on x64 and the other way round, but not one with native code, such as a ReadyToRun DLL that .NET or a package puts next to it: that needs its build without native code or the one for this machine, for example through `RuntimeIdentifier`), or a file of the compiled Lean library is not the one this version was released with, also after a new compilation (nothing is proven then; install the package again and report it), or that library or a proof directory named with `--proofs` or `SelvageProofs` is not found or cannot be created, or that of the evidence cannot be created (in a read-only project directory set `SelvageOutput`), or a file in it cannot be read (for example a link to nothing that an editor leaves while a file is being changed) or changed while the library was compiled. If Lean, Lake or the second kernel ended with an error code, the message gives the code and the first lines of what the tool wrote, at most four lines and 400 characters, with "the generated proof file" in place of its path and without the command line that Lake prints; "without an error message" means that it wrote nothing else. For the proof of a rule, everything Lean wrote to standard error is in `lean.stderr.txt` in the output directory of the rule, for the build package below `obj/selvage`; for the library, `lake build Selvage` in the directory of the proofs shows everything. A counterexample is still searched for and reported as `SEL2001` if Lean ended this way.
 
 **What to do.** Read what the message names: a time budget that is used up, a file that is missing next to the DLL, or a directory without write access. Correct that and repeat the run.
 
@@ -945,17 +953,17 @@ A build without `Optimize`, such as Debug: its optimised form does not compile, 
 
 `selvage.config` cannot be read.
 
-Cannot read `selvage.config`. Check access and JSON syntax. Use each of `debug`, `release` and `publish` at most once with the exact string `error` or `warning`. Other keys are invalid.
+Cannot read `selvage.config`. Check access and JSON syntax. Use each of `debug`, `release` and `publish` at most once with the exact string `error` or `warning`, and `liveVerification` at most once with `true` or `false`. Other keys are invalid. An editor shows it in the file itself, and no edit is verified until it is corrected.
 
-**What to do.** Correct the key or value that the message names; only `debug`, `release` and `publish` with `error` or `warning` are known.
+**What to do.** Correct the key or value that the message names; only `debug`, `release` and `publish` with `error` or `warning`, and `liveVerification` with `true` or `false`, are known.
 
-### SEL4034
+### SEL4032
 
-The rule is proven, but nobody approved its contract.
+An edit could not be verified.
 
-The proof is accepted, but nobody approved this contract, and the build (`SelvageRequireApproval=true`) or the command (`--require-approval`) demands that for every rule. The contract is missing in `selvage.required.json`, or its entry has the old schema, which records none. Reported for each such rule at its method. A refuted or open rule is reported as such instead.
+The [verification of edits](quickstart.md#6-verify-while-you-type) gave no verdict. The message says why: the service could not be started or ended, the project was not built yet or was changed since, the text does not compile, or `--trust` is missing. Builds are not affected and never report it.
 
-**What to do.** Read the rule. If it says what is meant, record it with `selvage approve`.
+**What to do.** Follow the reason that the message names, for example build the project once. `dotnet build` gives the verdict in any case.
 
 ### SEL4033
 
@@ -964,6 +972,14 @@ The definitions behind the statement are not those of this version.
 Both kernels accepted the proof, but the definitions behind its statement are not those of this version of Selvage, could not be compared, or were not compared although a release demands it ([ADR-56](adr/ADR-56-definitions-behind-the-statement.md)). Only runs with the second kernel (`accept`, `--second-kernel`) say this. The message names the definition.
 
 **What to do.** Look for what replaces the library in the Lean package named with `--proofs` or `SelvageProofs`, or drop the setting.
+
+### SEL4034
+
+The rule is proven, but nobody approved its contract.
+
+The proof is accepted, but nobody approved this contract, and the build (`SelvageRequireApproval=true`) or the command (`--require-approval`) demands that for every rule. The contract is missing in `selvage.required.json`, or its entry has the old schema, which records none. Reported for each such rule at its method. A refuted or open rule is reported as such instead.
+
+**What to do.** Read the rule. If it says what is meant, record it with `selvage approve`.
 
 ## Information about a proven method
 
