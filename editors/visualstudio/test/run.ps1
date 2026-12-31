@@ -16,15 +16,14 @@ $path = & $vswhere -latest -prerelease -property installationPath
 $major = (& $vswhere -latest -prerelease -property installationVersion).Split('.')[0]
 Write-Output "Visual Studio $(& $vswhere -latest -prerelease -property catalog_productDisplayVersion)"
 
-# The installer of extensions can hand over to the one of Visual Studio, which goes on after it has ended.
 function Find-Extension {
   Get-ChildItem "$env:LOCALAPPDATA\Microsoft\VisualStudio\$major.*\Extensions", "$path\Common7\IDE\Extensions" -Recurse -Filter Selvage.VisualStudio.dll -ErrorAction SilentlyContinue | Select-Object -First 1
 }
 
-$installer = Start-Process "$path\Common7\IDE\VSIXInstaller.exe" -ArgumentList '/quiet', "`"$((Resolve-Path $Vsix).Path)`"" -Wait -PassThru
-Write-Output "VSIXInstaller: $($installer.ExitCode)"
-Start-Sleep -Seconds 5
-while ($running = Get-Process -Name setup, VSIXInstaller, vs_installer*, VSIXConfigurationUpdater -ErrorAction SilentlyContinue) { $running | Wait-Process -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
+# VSIXInstaller hands over to this program and gives up quietly there, because the extension is not signed. A person is asked, a test says so.
+$setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+$installer = Start-Process $setup -ArgumentList 'modify', '--installPath', "`"$path`"", '--vsix', "`"$((Resolve-Path $Vsix).Path)`"", '--quiet', '--norestart', '--allowUnsignedExtensions' -Wait -PassThru
+Write-Output "Installer: $($installer.ExitCode)"
 if (-not (Find-Extension)) {
   Get-ChildItem $env:TEMP -Filter 'dd_*.log' | Sort-Object LastWriteTime | Select-Object -Last 4 | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
   throw 'The extension was not installed.'
