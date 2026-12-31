@@ -1013,7 +1013,8 @@ public static partial class ProgramExtractor
                 return null;
             }
 
-            var list = kinds.ListOf(entry) with { Type = Types.Of(ProgramTypes.List, entry.Type) };
+            AsksForTexts |= texts is null && (type is ProgramTypes.List || KindProvider.IsReadOnlyList(type)) && entry == kinds.GetPrimitiveType(PrimitiveTypeCode.String);
+            var list = type is ProgramTypes.List || KindProvider.IsReadOnlyList(type) && !kinds.HasReadOnlyLists ? kinds.ListOf(entry) with { Type = Types.Of(type, entry.Type) } : ProgramKind.Object;
             var signature = md.GetBlobReader(member.Signature);
             // ECMA-335 II.23.2.2. Match the open signature before substituting the arguments.
             return (type, name) switch
@@ -1022,6 +1023,10 @@ public static partial class ProgramExtractor
                     => new(0, ExternalKind.ListCount, [list], ProgramKind.Int32, "System.Collections.Generic.List::get_Count"),
                 ("System.Collections.Generic.List`1", "get_Item") when list.Shape == ProgramShape.List && Bytes(ref signature, 0x20, 1, 0x13, 0, 0x08) && signature.RemainingBytes == 0
                     => new(0, ExternalKind.ListItem, [list, ProgramKind.Int32], entry, "System.Collections.Generic.List::get_Item"),
+                (ProgramTypes.ReadOnlyCollection, "get_Count") when list.Shape == ProgramShape.List && Bytes(ref signature, 0x20, 0, 0x08) && signature.RemainingBytes == 0
+                    => new(0, ExternalKind.ListCount, [list], ProgramKind.Int32, "System.Collections.Generic.IReadOnlyCollection::get_Count"),
+                (ProgramTypes.ReadOnlyIndexed, "get_Item") when list.Shape == ProgramShape.List && Bytes(ref signature, 0x20, 1, 0x13, 0, 0x08) && signature.RemainingBytes == 0
+                    => new(0, ExternalKind.ReadOnlyItem, [list, ProgramKind.Int32], entry, "System.Collections.Generic.IReadOnlyList::get_Item"),
                 ("System.Collections.Generic.EqualityComparer`1", "Create") when !kinds.IsNullableOrStruct(entry) && Bytes(ref signature, 0, 2)
                     && GenericClass(ref signature, type, 1, 0x13, 0)
                     && GenericClass(ref signature, "System.Func`3", 3, 0x13, 0, 0x13, 0, 0x02)
@@ -1554,8 +1559,8 @@ public static partial class ProgramExtractor
                     && MetadataFlags.IsInstanceField((int)md.GetFieldDefinition(f).Attributes)))
                 {
                     Field(MetadataTokens.GetToken(field), "The contract");
-                    // An array of strings is described only together with them.
-                    AsksForTexts |= texts is null && md.GetFieldDefinition(field).DecodeSignature(new KindProvider(md, foreign, true, Types), []) is { Shape: ProgramShape.Array, Class: ProgramStrings.Class };
+                    // An array or a list of strings is described only together with them.
+                    AsksForTexts |= texts is null && md.GetFieldDefinition(field).DecodeSignature(new KindProvider(md, foreign, true, Types), []) is { Shape: ProgramShape.Array or ProgramShape.List, Class: ProgramStrings.Class };
                     return MetadataTokens.GetToken(field);
                 }
             }
@@ -1743,6 +1748,26 @@ public static partial class ProgramExtractor
         /// <summary>The result of a method without one; no slot has this kind.</summary>
         public static ProgramKind Void => new(ProgramShape.Other, -1);
 
+        /// <summary>The two interfaces behind which the model takes a list for granted (ADR-49).</summary>
+        [Verify]
+        public static bool IsReadOnlyList(string type)
+        {
+            Spec.Ensures((bool r) => r == (type == "System.Collections.Generic.IReadOnlyList`1" || type == "System.Collections.Generic.IReadOnlyCollection`1"));
+
+            return type is ProgramTypes.ReadOnlyIndexed or ProgramTypes.ReadOnlyCollection;
+        }
+
+        private bool? hasReadOnlyLists;
+
+        /// <summary>
+        /// Whether a type of the assembly names one of them as its interface. Then such a slot can hold an object of the assembly, which can count as it likes. The classes C# makes for
+        /// <c>[a, b]</c> do not count: their names cannot stand in C#, and they answer like a list except for an index outside.
+        /// </summary>
+        public bool HasReadOnlyLists => hasReadOnlyLists ??= md.TypeDefinitions.Select(md.GetTypeDefinition)
+            .Where(t => !md.GetString(t.Name).StartsWith("<>z__ReadOnly", StringComparison.Ordinal))
+            .SelectMany(t => t.GetInterfaceImplementations()).Select(i => md.GetInterfaceImplementation(i).Interface)
+            .Any(i => i.Kind == HandleKind.TypeSpecification && Generic(i) is { } generic && IsReadOnlyList(NameOf(generic)));
+
         /// <summary><c>List</c> before its type argument; no slot has this kind.</summary>
         private static ProgramKind OpenList => new(ProgramShape.List, -1);
 
@@ -1854,9 +1879,9 @@ public static partial class ProgramExtractor
             if (rawTypeKind == (byte)SignatureTypeKind.Class)
             {
                 var type = NameOf(handle);
-                var isList = type == "System.Collections.Generic.List`1" && IsCollections(handle);
+                var isList = (type == ProgramTypes.List || IsReadOnlyList(type)) && IsCollections(handle);
                 NamesOther |= !isList;
-                return isList ? OpenList : !IsCore(handle) ? ProgramKind.Object : ProgramKind.Object with
+                return isList && !(IsReadOnlyList(type) && HasReadOnlyLists) ? OpenList : !IsCore(handle) ? ProgramKind.Object : ProgramKind.Object with
                 {
                     Delegate = type == "System.Action" ? Function([], null) : type.StartsWith("System.Action`", StringComparison.Ordinal) ? OpenAction : type.StartsWith("System.Func`", StringComparison.Ordinal) ? OpenFunc : 0,
                 };
@@ -1924,8 +1949,8 @@ public static partial class ProgramExtractor
         /// <summary>The type an instruction names, for a message.</summary>
         public string Describe(EntityHandle type) => type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : type.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type) : "arrays or generic types";
 
-        /// <summary>A list the model describes. It takes the same entries as an array.</summary>
-        public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
+        /// <summary>A list the model describes. Nothing converts a list to one of entries of another type, except to one of objects, which is not described; so strings need no shape of their own here as in an array.</summary>
+        public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) || elementType == ProgramKind.Of(ProgramStrings.Class) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
 
         private bool IsEntry(ProgramKind type) => type.Shape is ProgramShape.Int32 or ProgramShape.Int64
             || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class) && !IsStruct(type.Class)

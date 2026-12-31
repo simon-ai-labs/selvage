@@ -274,6 +274,9 @@ public enum ExternalKind
 
     /// <summary>A member of the builder of an interpolated text (ADR-40); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     Builder,
+
+    /// <summary>Reading an entry through <c>IReadOnlyList</c>: which exception an index outside ends in is not said (ADR-49).</summary>
+    ReadOnlyItem,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)

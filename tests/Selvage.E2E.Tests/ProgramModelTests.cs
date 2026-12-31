@@ -1327,6 +1327,36 @@ public sealed class ProgramModelTests
         Assert.Contains("At: threw argumentOutOfRange", expected);
     }
 
+    /// <summary>The same behind <c>IReadOnlyList</c>, with a list and with an array there (issue 117, ADR-49). Which exception an index outside ends in the model does not say.</summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ListsBehindAnInterfaceBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var source = ListMethods.Replace("List<", "IReadOnlyList<", StringComparison.Ordinal);
+        foreach (var arrays in new[] { false, true })
+        {
+            var expected = await ItemsAgreeAsync(source, optimization, ProgramShape.List, arrays);
+            Assert.Contains("At: threw nullReference", expected);
+            Assert.Contains("At: threw other", expected);
+            Assert.Contains("Positions: 1", expected);
+        }
+    }
+
+    /// <summary>What C# makes for <c>[a]</c> behind the interface counts and answers like a list, and throws another exception for an index outside. So the model names none.</summary>
+    [TestMethod]
+    public void CollectionExpressionBehindAnInterfaceThrowsAnotherExceptionThanAList() // issue 117
+    {
+        IReadOnlyList<int> made = [7];
+        IReadOnlyList<int> list = new List<int> { 7 };
+        IReadOnlyList<int> array = new[] { 7 };
+        Assert.HasCount(1, made);
+        Assert.AreEqual(7, made[0]);
+        Assert.ThrowsExactly<IndexOutOfRangeException>(() => made[1]);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => list[1]);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => array[1]);
+    }
+
     /// <summary>
     /// A struct that is read before anything is stored to its variable (ADR-23, issue 148). The runtime finds zeros there. The check in C# refuses the program, and nothing rests on that: Lean accepts every path,
     /// and the run gets stuck. In the model the variable held null before, so the same run ended in a <c>NullReferenceException</c>.
@@ -1497,7 +1527,7 @@ public sealed class ProgramModelTests
         Assert.Contains($"Multiply: {-far * far}", expected);
     }
 
-    private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape)
+    private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape, bool arrays = false)
     {
         var image = Compile(source, optimization);
         var types = Assembly.Load(image);
@@ -1559,7 +1589,7 @@ public sealed class ProgramModelTests
                     array.SetValue(Entry(values[n]), n);
                 }
 
-                return type.IsArray ? array : (IList)Activator.CreateInstance(type, array)!;
+                return type.IsArray || arrays ? array : (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element), array)!;
             }
 
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
@@ -1598,7 +1628,8 @@ public sealed class ProgramModelTests
                 foreach (var index in new[] { 0, 1, 3, -1, int.MinValue })
                 {
                     inputs.Add($"([{string.Join(", ", heap)}], [{first}, {second}, {Lean(index)}])");
-                    expected.Add($"{method.Name}: {Run(method, [a!, b!, index])}");
+                    var ran = Run(method, [a!, b!, index]);
+                    expected.Add($"{method.Name}: {(type.IsInterface && ran == "threw argumentOutOfRange" ? "threw other" : ran)}");
                 }
             }
 

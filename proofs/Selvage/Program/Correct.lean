@@ -230,10 +230,10 @@ theorem delegate_sound (hE : E.world.Ok E.image) {p : Program} (hi : p.image = E
 
 /-! ## Arrays -/
 
-theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {k : Kind} {n : Int} {v : SVal} {w : SWorld}
+theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {b : Bool} {k : Kind} {n : Int} {v : SVal} {w : SWorld}
     {W : World} {goOn : SVal → SWorld → VC} (hr : Rep E w W) (hv : v.Ok E w.news.length)
-    (h : (entryVC E.params p k n v w goOn).holds E) :
-    ∃ a u w', v.den E = .ref (some a) ∧ element W.heap false k a (BitVec.ofInt 32 n) = some (some (u.den E)) ∧
+    (h : (entryVC E.params p b k n v w goOn).holds E) :
+    ∃ a u w', v.den E = .ref (some a) ∧ element W.heap b k a (BitVec.ofInt 32 n) = some (some (u.den E)) ∧
       w.Same w' ∧ Rep E w' W ∧ u.Ok E w.news.length ∧ (goOn u w').holds E := by
   unfold entryVC at h
   simp only at h
@@ -243,11 +243,11 @@ theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.
   have hidx : (BitVec.ofInt 32 n).toNat = n.toNat := by have := toNat_ofInt32 n; omega
   -- What is left once the entry is found.
   have found {a : Nat} {elem : Kind} {vs : List Value} {u : SVal} {w' : SWorld} (ha : v.den E = .ref (some a))
-      (hO : W.heap[a]? = some (.items false elem vs)) (hget : vs[n.toNat]? = some (u.den E)) (hs : w.Same w') (hr' : Rep E w' W)
+      (hO : W.heap[a]? = some (.items b elem vs)) (hget : vs[n.toNat]? = some (u.den E)) (hs : w.Same w') (hr' : Rep E w' W)
       (hu : u.Ok E w.news.length) (h : (match acceptTerm k u with
         | some ok => if k.size = elem.size then need ok (goOn u w') else .fail
         | none => .fail : VC).holds E) :
-      ∃ a u w', v.den E = .ref (some a) ∧ element W.heap false k a (BitVec.ofInt 32 n) = some (some (u.den E)) ∧
+      ∃ a u w', v.den E = .ref (some a) ∧ element W.heap b k a (BitVec.ofInt 32 n) = some (some (u.den E)) ∧
         w.Same w' ∧ Rep E w' W ∧ u.Ok E w.news.length ∧ (goOn u w').holds E := by
     split at h
     case h_2 => exact h.elim
@@ -265,15 +265,20 @@ theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.
     split at h
     case h_2 => exact h.elim
     rename_i u hu
+    split at hu
+    case isTrue => cases hu
+    rename_i hb; simp only [Bool.not_eq_true] at hb; subst hb
     obtain ⟨O, hO, rfl⟩ := hr.news m _ hm
     exact found rfl hO (by rw [List.getElem?_map, hu]; rfl) (.refl w) hr ((hr.newsOk _ (List.mem_of_getElem? hm)).2 u (List.mem_of_getElem? hu)) h
   · rename_i l
     split at h
     case h_2 => exact h.elim
-    rename_i elem hl
+    rename_i l' elem hl
     split at h
     case isTrue => exact h.elim
     rename_i hfd
+    rw [not_or, Decidable.not_not] at hfd
+    obtain ⟨rfl, hfd⟩ := hfd
     rw [hi] at hl hfd
     obtain ⟨a, w1, ha, hs, hp, h⟩ := nonNull_loc hr.path h
     obtain ⟨hlt, h⟩ := h (lengthTerm_holds hE)
@@ -323,8 +328,6 @@ theorem elementVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok 
   · rename_i n v s
     split at h
     case isTrue => exact h.elim
-    rename_i hb
-    simp only [Bool.not_eq_true] at hb; subst hb
     obtain ⟨a, u, w', ha, hget, hsame, hr', hu, h⟩ := entryVC_sound hi hE hr hs.tail.head h
     exact ⟨BitVec.ofInt 32 n, a, u, s, w', by simp only [List.map_cons, ha]; simp only [SVal.den, Env.int], hget, hsame, hr', AllOk.cons hu hs.tail.tail, h⟩
   · exact h.elim

@@ -292,10 +292,11 @@ inductive External where
   | delegateInvoke (params : List Kind) (returns : Option Kind)
   /-- The constructor of an exception of .NET that takes this many references. -/
   | exception (exn : Exn) (params : Nat)
-  /-- `Count` of `List<T>`. -/
+  /-- `Count` of `List<T>`, and of `IReadOnlyCollection<T>` for a list behind it (ADR-49). -/
   | listCount
-  /-- The indexer of `List<T>`, reading. -/
-  | listItem (elem : Kind)
+  /-- The indexer of `List<T>`, reading, or that of `IReadOnlyList<T>`. An index outside ends in `outside`: `List<T>` throws `ArgumentOutOfRangeException`, and behind the interface
+  it is `other`, because the classes C# makes for `[a, b]` throw another exception (ADR-49). -/
+  | listItem (elem : Kind) (outside : Exn)
   /-- `EqualityComparer<T>.Create(equals, getHashCode)`. -/
   | comparerNew
   /-- `Enumerable.SequenceEqual(first, second, comparer)`, for arrays and lists and a comparer of `comparerNew`. -/
@@ -889,11 +890,11 @@ def Image.areTexts (i : Image) : Kind → Bool
 def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : Step :=
   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
   let stuck : Step := .done .stuck
-  let load (list : Bool) (k : Kind) : Step := match f.stack with
+  let load (list : Bool) (outside : Exn) (k : Kind) : Step := match f.stack with
     | .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference w)
     | .num (.i32 n) :: .ref (some a) :: s => match element w.heap list k a n with
       | some (some v) => go next (v :: s)
-      | some none => .done (.threw (if list then .argumentOutOfRange else .indexOutOfRange) w)
+      | some none => .done (.threw outside w)
       | none => stuck
     | _ => stuck
   let enterWith (t : Nat) (args rest : List Value) (w : World) (made : Option Value) : Step :=
@@ -1023,10 +1024,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | some (.array _ items) => go next (.size items.length :: s)
       | _ => stuck
     | _ => stuck
-  | .ldelemI4 => load false .int32
-  | .ldelemI8 => load false .int64
-  | .ldelemRef => load false (.ref none)
-  | .ldelem t => load false (.num t)
+  | .ldelemI4 => load false .indexOutOfRange .int32
+  | .ldelemI8 => load false .indexOutOfRange .int64
+  | .ldelemRef => load false .indexOutOfRange (.ref none)
+  | .ldelem t => load false .indexOutOfRange (.num t)
   -- An array longer than `Array.MaxLength` ends in an `OutOfMemoryException`, which the model does not follow.
   | .newarr t => match assoc p.image.entries t, f.stack with
     | some elem, .num (.i32 n) :: s =>
@@ -1196,7 +1197,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           | some (.list _ items) => go next (.num (.i32 (.ofNat 32 items.length)) :: s)
           | _ => stuck
         | _ => stuck
-      | some (.listItem k) => load true k
+      | some (.listItem k outside) => load true outside k
       | _ => stuck
 
 def fetch : List (Nat × Instr × Nat) → Nat → Option (Instr × Nat)

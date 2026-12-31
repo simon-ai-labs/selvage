@@ -295,7 +295,7 @@ namespace Selvage.Frontend.Binding
                     continue;
                 }
 
-                problem = objects && (IsComparedArray(p.Type, method) || IsArray(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
+                problem = objects && (IsComparedArray(p.Type, method) || HasEntries(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
                 if (problem != null)
                 {
                     break;
@@ -320,9 +320,9 @@ namespace Selvage.Frontend.Binding
         internal static ITypeSymbol? EntryType(ITypeSymbol? type)
             => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
 
-        /// <summary>True for the <c>List</c> of .NET. An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
+        /// <summary>True for the <c>List</c> of .NET and the two interfaces that read one (ADR-49). An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
         internal static bool IsList(ITypeSymbol? type)
-            => type is INamedTypeSymbol { MetadataName: "List`1", ContainingType: null, TypeKind: TypeKind.Class } list
+            => type is INamedTypeSymbol { MetadataName: "List`1" or "IReadOnlyList`1" or "IReadOnlyCollection`1", ContainingType: null } list
                 && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
 
         /// <summary>A string is a value about which a rule can only ask whether it is null or equal to another one (ADR-21).</summary>
@@ -340,7 +340,7 @@ namespace Selvage.Frontend.Binding
         private static IrSlot Slot(ITypeSymbol type)
         {
             var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
-            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry)) : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
+            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
                 : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
         }
 
@@ -407,6 +407,10 @@ namespace Selvage.Frontend.Binding
         internal static bool IsComparedArray(ITypeSymbol? type, IMethodSymbol method)
             => EntryType(type) is { } element
                 && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
+
+        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-49). A list has entries of int, long, an enum over them, string or a sealed class of the assembly.</summary>
+        internal static bool HasEntries(ITypeSymbol? type, IMethodSymbol method)
+            => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method)));
 
         /// <summary>
         /// An array whose length and entries a clause can name (ADR-29): of bool, an integer type, an enum over one, string or a sealed class of the assembly. An array of
@@ -518,7 +522,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)

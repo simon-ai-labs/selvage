@@ -159,8 +159,8 @@ Neither did anything compare the signatures of decision 9 for `Invoke` of an `Ac
 - **Preconditions and small ranges.** The input that shows that a precondition can be met (`Satisfiable.lean`) may hold lists; Lean checks that
   a list stands where the method has a list. A program that calls one of these methods of .NET is never proven by `small-range`, because the call uses the heap.
 - **Exceptions.** The model names the exception these methods raise as [ADR-12](ADR-12-exceptions-and-loops.md) does: `ArgumentNullException` for a null
-  argument, `ArgumentOutOfRangeException` for an index outside a list. `ProgramModelTests` compares it with the runtime. A rule cannot prove such an exception with
-  `Spec.Throws` yet; there it stays open.
+  argument, `ArgumentOutOfRangeException` for an index outside a list. `ProgramModelTests` compares it with the runtime. A rule can prove that of the
+  indexer since [ADR-49](ADR-49-lists-in-fields-and-interfaces.md); for the other methods it stays open.
 - **Counterexamples.** The search makes lists as it makes arrays: null, up to three entries, the same list twice, equal lists with one place changed.
 - **Covered:** `for` and `while` with an index over a `List<T>`; `SequenceEqual` on two arrays or two lists with a comparer that the method makes with
   `EqualityComparer<T>.Create` from a method or a lambda without captured variables; in any order, a loop that compares the numbers of a counting method.
@@ -171,6 +171,6 @@ Neither did anything compare the signatures of decision 9 for `Invoke` of an `Ac
   **A rule about such a method can have been proven and now ends in `SEL1101`**, without a search.
 - **Outside ADR-14:** `foreach` over a list; `SequenceEqual` without a comparer, with one from a field or a parameter, or on entries that are a `Nullable<T>` or a struct; on arrays the call `a.SequenceEqual(b, …)`,
   which the compiler binds to `MemoryExtensions` (write `Enumerable.SequenceEqual(a, b, …)`); LINQ such as `All`, `Count` and `Order`; sorting; spans and `IEnumerable<T>`;
-  a list as a result, in a field, or changed by the method; a list against an array; more than one pair in a rule.
+  a list as a result, or changed by the method (in a field and behind an interface it is read since [ADR-49](ADR-49-lists-in-fields-and-interfaces.md)); a list against an array; more than one pair in a rule.
 - **Evidence.** The digest of the library changes, so every rule is proven again. The contract format gets `anyOrder` and the list types; a
   contract without them keeps its digest.

@@ -13,7 +13,7 @@ public static class ProgramText
         var sb = new StringBuilder();
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
-        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
+        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.ComparerNew
             or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
@@ -40,7 +40,8 @@ public static class ProgramText
             ExternalKind.DelegateNew => ".delegateNew",
             ExternalKind.DelegateInvoke => $".delegateInvoke {Kinds(e.Parameters)} {Returned(e.Returns)}",
             ExternalKind.ListCount => ".listCount",
-            ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)})",
+            ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)}) .argumentOutOfRange",
+            ExternalKind.ReadOnlyItem => $".listItem ({Kind(e.Returns!.Value)}) .other",
             ExternalKind.ComparerNew => ".comparerNew",
             ExternalKind.ReverseInts => ".reverseInts",
             ExternalKind.IteratorEqual => ".iteratorEqual",

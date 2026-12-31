@@ -123,6 +123,8 @@ Programs	System.Boolean Programs.Trip::Equals(Programs.Trip)	proven	-	-
 Programs	System.Boolean Programs.Trip::SameRide(Programs.Trip)	proven	-	-
 Programs	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boolean,System.Boolean)	proven	-	-
 Programs	System.Boolean Programs.Deliveries::IsLabel(System.String)	proven	-	-
+Programs	System.Int32 Programs.Basket::Shipping()	proven	-	-
+Programs	System.Int32 Programs.Basket::PriceOfSecond(System.Collections.Generic.List`1<Programs.Article>)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -258,3 +260,5 @@ Refuted	System.Boolean Programs.Trip::Equals(Programs.Trip)	refuted	Trips.cs:21	
 Refuted	System.Boolean Programs.Trip::SameRide(Programs.Trip)	refuted	Trips.cs:35	this = new, this.From = null, this.To = null, this.Stops = -2147483648, other = new, other.From = null, other.To = null, other.Stops = 2147483646
 Refuted	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boolean,System.Boolean)	refuted	Scores.cs:34	orders = 2170, years = 1073741826, company = true, insured = true
 Refuted	System.Boolean Programs.Deliveries::IsLabel(System.String)	refuted	Deliveries.cs:73	label = "PKG-a-DE"
+Refuted	System.Int32 Programs.Basket::Shipping()	refuted	Baskets.cs:26	this = new, this._articles = new[0], this.Vouchers = new[0]
+Refuted	System.Int32 Programs.Basket::PriceOfSecond(System.Collections.Generic.List`1<Programs.Article>)	refuted	Baskets.cs:54	articles = new[1], articles[0] = new, articles[0].Cents = 0

@@ -94,7 +94,7 @@ public static class ObjectProber
 
                 var declared = Held(input.Objects[index].Type) ?? types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)];
                 var array = Array.CreateInstance(declared.IsArray ? declared.GetElementType()! : declared.GetGenericArguments()[0], input.Objects[index].Fields.Count);
-                return declared.IsArray ? array : Activator.CreateInstance(declared, array)!;
+                return declared.IsArray ? array : Activator.CreateInstance(typeof(List<>).MakeGenericType(declared.GetGenericArguments()), array)!;
             }
 
             var objects = made.Select((_, i) => Create(i)).ToList();
@@ -207,7 +207,7 @@ public static class ObjectProber
     /// <summary>The type of an object that no class of the assembly describes. A rule can only ask whether there is one.</summary>
     internal const string Plain = "System.Object";
 
-    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
+    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || IrSlot.Lists.Any(l => type.StartsWith(l, StringComparison.Ordinal));
 
     private static bool IsStruct(Type type, Assembly assembly) => type is { IsValueType: true, IsEnum: false } && type.Assembly == assembly;
 
@@ -348,7 +348,7 @@ public static class ObjectProber
                     }
 
                     break;
-                case ProgramShape.Array when field is not null && below.Exists(p => p.Fields.Count > depth):
+                case ProgramShape.Array or ProgramShape.List when field is not null && below.Exists(p => p.Fields.Count > depth || (p.Fields.Count == depth && kind.Shape == ProgramShape.List)):
                     slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner, Array = field + "[]" };
                     all[^1] = slot;
                     slot.Choices.AddRange(Enumerable.Range(0, MaxLength + 1).Select(NewArray).Reverse());
@@ -356,8 +356,11 @@ public static class ObjectProber
                     for (var i = 0; i < MaxLength; i++)
                     {
                         slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, depth + 1, Under(below, IrArray.Entry(i), depth)));
-                        // The kind does not say whether the entries have a sign.
-                        slot.Fields[^1].Choices.RemoveAll(c => c.StartsWith('-'));
+                        if (kind.Shape == ProgramShape.Array)
+                        {
+                            // The kind does not say whether the entries have a sign.
+                            slot.Fields[^1].Choices.RemoveAll(c => c.StartsWith('-'));
+                        }
                     }
 
                     break;

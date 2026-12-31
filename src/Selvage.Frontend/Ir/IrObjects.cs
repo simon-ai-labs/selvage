@@ -16,7 +16,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>For an array or a list the type of its entries.</summary>
         public IrSlot? Element { get; }
 
-        /// <summary>True for a <c>System.Collections.Generic.List</c>.</summary>
+        /// <summary>True for a <c>System.Collections.Generic.List</c> and for the interfaces behind which the model takes one for granted (ADR-49).</summary>
         public bool IsList { get; }
         /// <summary>The integer type, or null for a truth value, a floating-point value, a <c>BigInteger</c>, a reference and <c>void</c>.</summary>
         public IrNumber? Number { get; }
@@ -61,7 +61,11 @@ namespace Selvage.Frontend.Ir
         }
 
         public static IrSlot Array(IrSlot element) => new IrSlot(null, element.Name + "[]", element: element);
-        public static IrSlot List(IrSlot element) => new IrSlot(null, "System.Collections.Generic.List`1<" + element.Name + ">", element: element, isList: true);
+        /// <summary>The types that are lists in the model, as they stand in a signature before the type of the entries.</summary>
+        public static readonly IReadOnlyList<string> Lists = new[] { "System.Collections.Generic.List`1<", "System.Collections.Generic.IReadOnlyList`1<", "System.Collections.Generic.IReadOnlyCollection`1<" };
+
+        /// <param name="type">One of <see cref="Lists"/>.</param>
+        public static IrSlot List(IrSlot element, string? type = null) => new IrSlot(null, (type ?? Lists[0]) + element.Name + ">", element: element, isList: true);
         public static readonly IrSlot Void = new IrSlot(null, VoidName);
     }
 

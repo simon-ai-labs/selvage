@@ -502,7 +502,7 @@ def locClass : Loc → Option Nat
     | some ⟨_, _, .ref c⟩ => c
     | some _ => none
     | none => match entryOf f, locItems i params l with
-      | some _, some (false, .ref c) => c
+      | some _, some (_, .ref c) => c
       | _, _ => none
   | .static t => match assoc i.statics t with
     | some (.instance c) => some c
@@ -680,7 +680,7 @@ def builderVC (op : BuilderOp) (locals stack : List SVal) (w : SWorld) (k : List
 /-- `Array.MaxLength`. -/
 def lengthTerm (l : Loc) : Term := .and (.le (.lit 0) (.len l)) (.le (.len l) (.lit 0x7FFFFFC7))
 
-/-- One step of a place, before the call with `old`: a field, or the length or an entry of an array. Goes on with `none` where there is none. An array from
+/-- One step of a place, before the call with `old`: a field, or the length or an entry of an array or a list. Goes on with `none` where there is none. One from
     before the call is never changed. -/
 def stepVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → SWorld → VC) : VC :=
   match v with
@@ -688,7 +688,7 @@ def stepVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → S
     | some (.items _ vs) => if old then .fail else if f = lengthStep then k (some (.i32 (.lit vs.length))) w else k ((entryOf f).bind (vs[·]?)) w
     | _ => loadVC i params v f old w k
   | .loc l => match locItems i params l with
-    | some (false, elem) => branch (isNull l) w fun b w => if b then k none w else .assume (lengthTerm l)
+    | some (_, elem) => branch (isNull l) w fun b w => if b then k none w else .assume (lengthTerm l)
         (if f = lengthStep then k (some (.i32 (.len l))) w else match entryOf f with
           | some n => if (i.field f).isSome then .fail else branch (Term.mkLt (.lit n) (.len l)) w fun b w => if b then readBase l ⟨f, 0, elem⟩ w fun v w => k (some v) w else k none w
           | none => k none w)
@@ -778,25 +778,26 @@ def itemValue (l : Loc) : Kind → Option (SVal × Term)
   | .ref _ => some (.loc (.item l), .le (.lit (-1)) (.addr (.item l)))
   | _ => none
 
-/-- Reads the entry of an array at a constant index. -/
-def entryVC (k : Kind) (index : Int) (v : SVal) (w : SWorld) (goOn : SVal → SWorld → VC) : VC :=
+/-- Reads the entry of an array or a list at a constant index. The run itself makes no list. -/
+def entryVC (list : Bool) (k : Kind) (index : Int) (v : SVal) (w : SWorld) (goOn : SVal → SWorld → VC) : VC :=
   let goOn (elem : Kind) (v : SVal) (w : SWorld) : VC := match acceptTerm k v with
     | some ok => if k.size = elem.size then need ok (goOn v w) else .fail
     | none => .fail
   if 0 ≤ index ∧ index < 256 then match v with
     | .new n => match w.news[n]? with
-      | some (.items elem vs) => match vs[index.toNat]? with
+      | some (.items elem vs) => match (if list then none else vs[index.toNat]?) with
         | some v => goOn elem v w
         | none => .fail
       | _ => .fail
     | .loc l => match locItems p.image params l with
-      | some (false, elem) => if (p.image.field (entryStep index.toNat)).isSome then .fail else nonNull v w fun w => .assume (lengthTerm l)
+      | some (l', elem) => if l' ≠ list ∨ (p.image.field (entryStep index.toNat)).isSome then .fail else nonNull v w fun w => .assume (lengthTerm l)
           (.need (.lt (.lit index) (.len l)) (readBase l ⟨entryStep index.toNat, 0, elem⟩ w (goOn elem)))
       | _ => .fail
     | _ => .fail
   else .fail
 
-/-- Reads an entry. The index has to be a constant or the current position of a loop. -/
+/-- Reads an entry. The index has to be a constant or the current position of a loop. Where a rule compares two lists as a whole, only the position helps: with constants the first passes of the loop
+    would be followed one by one. -/
 def elementVC (list : Bool) (k : Kind) (stack : List SVal) (w : SWorld) (goOn : SVal → List SVal → SWorld → VC) : VC :=
   match stack with
   | .i32 .index :: .loc l :: s => match locItems p.image params l with
@@ -806,7 +807,7 @@ def elementVC (list : Bool) (k : Kind) (stack : List SVal) (w : SWorld) (goOn : 
         | _ => .fail
       | none => .fail
     | none => .fail
-  | .i32 (.lit n) :: v :: s => if list then .fail else entryVC params p k n v w fun v w => goOn v s w
+  | .i32 (.lit n) :: v :: s => if list = true ∧ w.rule.isSome = true then .fail else entryVC params p list k n v w fun v w => goOn v s w
   | _ => .fail
 
 /-- The value along these fields, `none` if a reference on the way is null. -/
@@ -1301,7 +1302,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
           | some (true, _) => nonNull (.loc l) w fun w => .assume (lengthTerm l) (go next (.i32 (.len l) :: s) w)
           | _ => .fail
         | _ => .fail
-      | some (.listItem k) => elementVC params p true k f.stack w fun v s w => go next (v :: s) w
+      | some (.listItem k _) => elementVC params p true k f.stack w fun v s w => go next (v :: s) w
       | _ => .fail
   | _ => .fail
 

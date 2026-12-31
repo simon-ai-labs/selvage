@@ -1076,6 +1076,38 @@ public sealed class ProgramExtractorTests
     public void MethodsOfDotNetWhoseMeaningTheModelStatesAreNamed(string body, ExternalKind kind)
         => Assert.Contains(e => e.Kind == kind, Program("static bool Alike(Loner a, Loner b) => a == b; " + Using + body).Externals);
 
+    /// <summary>A list in a field, and one behind the interfaces that read it (issue 117, ADR-49).</summary>
+    [TestMethod]
+    [DataRow("public static int M(IReadOnlyCollection<int> a) => a.Count;", ExternalKind.ListCount)]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a.Count;", ExternalKind.ListCount)]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a[0];", ExternalKind.ReadOnlyItem)]
+    [DataRow("public static string M(IReadOnlyList<string> a) => a[0];", ExternalKind.ReadOnlyItem)]
+    [DataRow("public static string M(List<string> a) => a[0];", ExternalKind.ListItem)]
+    [DataRow("public class C { public List<int> Lines; } public static int M(C a) => a.Lines[0];", ExternalKind.ListItem)]
+    [DataRow("public class C { public IReadOnlyList<int> Lines { get; } } public static int M(C a) => a.Lines.Count;", ExternalKind.ListCount)]
+    [DataRow("static IReadOnlyList<int> Two(int a) => [a, a]; public static int M(IReadOnlyList<int> a) => a[0];", ExternalKind.ReadOnlyItem, DisplayName = "next to a class C# makes for a collection")]
+    public void ListInAFieldOrBehindAnInterfaceIsRead(string members, ExternalKind kind)
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.Contains(e => e.Kind == kind, extraction.Image!.Externals);
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), kind == ExternalKind.ListCount ? ".listCount" : kind == ExternalKind.ListItem ? " .argumentOutOfRange)" : " .other)");
+    }
+
+    [TestMethod]
+    [DataRow("public static int M(IList<int> a) => a[0];", "IList`1::get_Item", DisplayName = "an interface that can change it")]
+    [DataRow("public static int M(ICollection<int> a) => a.Count;", "ICollection`1::get_Count")]
+    [DataRow("public static int M(IReadOnlyDictionary<int, int> a) => a.Count;", "::get_Count")]
+    [DataRow("public static bool M(IReadOnlyList<object> a) => a[0] == null;", "IReadOnlyList`1::get_Item", DisplayName = "entries that can be strings")]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a.Count; sealed class Own : IReadOnlyCollection<long> { public int Count => -1; public IEnumerator<long> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }", "IReadOnlyCollection`1::get_Count", DisplayName = "a class of the assembly behind it")]
+    [DataRow("public static int M(IReadOnlyList<int> a) => a.Count; interface IOwn : IReadOnlyList<int> { }", "IReadOnlyCollection`1::get_Count", DisplayName = "an interface of the assembly behind it")]
+    public void OtherInterfacesAndClassesOfTheAssemblyBehindThemAreRefused(string members, string reason) // issue 117
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, reason + ", which is not part of the assembly");
+    }
+
     [TestMethod]
     [DataRow("{ var alias = a; alias.Add(null); return a.Count; }", "::Add, which is not part of the assembly")]
     [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]

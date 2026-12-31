@@ -44,8 +44,25 @@ def binRaises : Cil.BinOp → SVal → SVal → List Raise
   | .mulOvf, .i64 a, .i64 b => [⟨(a.mkMul b).fits64, false, .overflow⟩]
   | _, _, _ => []
 
+/-- How many entries there are, where the instruction asks for the length: an array, or with `list` a list. -/
+def lengthOf (params : List Kind) (p : Program) (w : SWorld) (list : Bool) : SVal → Option (Term × Kind)
+  | .loc l => match locItems p.image params l with
+    | some (b, e) => if b = list then some (.len l, e) else none
+    | none => none
+  | .new n => match w.news[n]? with
+    | some (.items e vs) => if list then none else some (.lit vs.length, e)
+    | _ => none
+  | _ => none
+
+/-- Reading an entry (ADR-49): null comes before the index. -/
+def entryRaises (params : List Kind) (p : Program) (w : SWorld) (list : Bool) (outside : Exn) (k : Kind) : List SVal → List Raise
+  | .i32 t :: v :: _ => nullAt v ++ match lengthOf params p w list v with
+    | some (n, e) => if k.size = e.size then [⟨(Term.mkLe (.lit 0) t).mkAnd (t.mkLt n), false, outside⟩] else []
+    | none => []
+  | _ => []
+
 /-- In the order in which the instruction checks. Not complete: what is missing here is not proven. -/
-def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr → List Raise
+def raises (params : List Kind) (p : Program) (w : SWorld) (pending : Option Pending) (stack : List SVal) : Instr → List Raise
   | .core (.binop op) => match stack with
     | b :: a :: _ => binRaises op a b
     | _ => []
@@ -76,7 +93,15 @@ def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr 
       | some (.delegateInvoke ps _) => match spop (ps.length + 1) stack with
         | some (this :: _, _) => nullAt this
         | _ => []
+      | some .listCount => match stack with
+        | v :: _ => nullAt v
+        | _ => []
+      | some (.listItem k outside) => entryRaises params p w true outside k stack
       | _ => []
+  | .ldelem t => entryRaises params p w false .indexOutOfRange (.num t) stack
+  | .ldelemI4 => entryRaises params p w false .indexOutOfRange .int32 stack
+  | .ldelemI8 => entryRaises params p w false .indexOutOfRange .int64 stack
+  | .ldelemRef => entryRaises params p w false .indexOutOfRange (.ref none) stack
   | .call t => match p.image.method t, assoc p.image.externals t, stack with
     | none, some (.big (.toInt wide)), .big a :: _ => [⟨a.fits wide, false, .overflow⟩]
     | _, _, _ => []
@@ -187,8 +212,81 @@ theorem binop_raised {n : Nat} {op : Cil.BinOp} {a b : SVal} (hv : a.Ok E n) (hu
       | (simp only [SVal.den, binop, Cil.binop, toInt_ofInt32 hv, toInt_ofInt32 hu, f32 h]; rfl)
       | (simp only [SVal.den, binop, Cil.binop, toInt_ofInt64 hv, toInt_ofInt64 hu, f64 h]; rfl)
 
-theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {pc : Nat} {W : World} {next n : Nat} {i : Instr} {e : Exn}
-    (hs : AllOk E n stack) (h : Raised E (raises p code.pending stack i) e) :
+theorem Raised.append {as bs : List Raise} {e : Exn} (h : Raised E (as ++ bs) e) : Raised E as e ∨ Raised E bs e := by
+  induction as with
+  | nil => exact .inr h
+  | cons a as ih =>
+    cases h with
+    | here h => exact .inl (.here h)
+    | there hn h => exact (ih h).imp (.there hn) id
+
+theorem entry_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) {list : Bool} {outside : Exn} {k : Kind} {stack : List SVal}
+    (hs : AllOk E w.news.length stack) {e : Exn} (h : Raised E (entryRaises E.params p w list outside k stack) e) :
+    ∃ n v s, stack.map (SVal.den E) = .num (.i32 n) :: v :: s ∧ (v = .ref none ∧ e = .nullReference ∨
+      ∃ a, v = .ref (some a) ∧ element W.heap list k a n = some none ∧ e = outside) := by
+  unfold entryRaises at h
+  split at h
+  case h_2 => exact h.nil.elim
+  rename_i t v s
+  refine ⟨_, _, _, rfl, ?_⟩
+  have hfirst := h
+  rcases h.append with h | h
+  · exact .inl ⟨(null_raised h).2, (null_raised h).1⟩
+  have ht : In32 (E.int t) := hs.head
+  have hidx : ∀ m : Nat, m ≤ 0x7FFFFFC7 → ¬ (0 ≤ E.int t ∧ E.int t < m) → m ≤ (BitVec.ofInt 32 (E.int t)).toNat := by
+    intro m hm hn; have := toNat_ofInt32 (E.int t); unfold In32 at ht; omega
+  split at h
+  case h_2 => exact h.nil.elim
+  rename_i n el hl
+  split at h
+  case isFalse => exact h.nil.elim
+  rename_i hsize
+  obtain ⟨he, h⟩ := h.one
+  simp only [Bool.false_eq_true, false_iff, prop_mkAnd, prop_mkLe, prop_mkLt] at h
+  have h0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+  rw [h0] at h
+  have out {a : Nat} {vs : List Value} (hv : v.den E = .ref (some a)) (hO : W.heap[a]? = some (.items list el vs)) (hlen : E.int n = vs.length)
+      (hmax : vs.length ≤ 0x7FFFFFC7) : ∃ a, v.den E = .ref (some a) ∧ element W.heap list k a (BitVec.ofInt 32 (E.int t)) = some none ∧ e = outside := by
+    refine ⟨a, hv, ?_, he⟩
+    rw [hlen] at h
+    have := hidx _ hmax h
+    simp only [element, hO, hsize, and_self, ite_true, List.getElem?_eq_none this]
+  unfold lengthOf at hl
+  split at hl
+  · rename_i l
+    split at hl
+    case h_2 => cases hl
+    rename_i b el' hli
+    split at hl
+    case isFalse => cases hl
+    rename_i hb
+    subst hb
+    simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
+    cases ha : E.loc l with
+    | none =>
+      -- Null was the first question.
+      simp only [nullAt, List.cons_append, List.nil_append] at hfirst
+      cases hfirst with
+      | here _ => exact .inl ⟨by simp [SVal.den, ha], rfl⟩
+      | there hq _ => exact absurd ((isNull_iff ..).mpr ha) (by simpa using hq)
+    | some a =>
+      rw [hi] at hli
+      obtain ⟨vs, hvs⟩ := hs.tail.head.2 _ _ hli a ha
+      exact .inr (out (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) (by simp only [Env.int, items_eq ha hvs]) (hE.arrays a _ _ _ hvs).1)
+  · rename_i m
+    split at hl
+    case h_2 => cases hl
+    rename_i el' vs hm
+    split at hl
+    case isTrue => cases hl
+    rename_i hb; simp only [Bool.not_eq_true] at hb; subst hb
+    simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
+    obtain ⟨O, hO, rfl⟩ := hr.news m _ hm
+    exact .inr (out rfl hO (by simp only [Env.int, List.length_map]) (by rw [List.length_map]; exact (hr.newsOk _ (List.mem_of_getElem? hm)).1))
+  · cases hl
+
+theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {pc : Nat} {w : SWorld} {W : World} {next : Nat} {i : Instr} {e : Exn}
+    (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) (hs : AllOk E w.news.length stack) (h : Raised E (raises E.params p w code.pending stack i) e) :
     exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next i = .done (.threw e W) := by
   unfold raises at h
   split at h
@@ -259,7 +357,22 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
           obtain ⟨he, h⟩ := null_raised h
           simp only [exec, SFrame.den, hm, hx, h1, List.map_cons, h, he]
         · exact h.nil.elim
+      · rename_i hx
+        split at h
+        · obtain ⟨he, h⟩ := null_raised h
+          simp only [exec, SFrame.den, hm, hx, List.map_cons, h, he]
+        · exact h.nil.elim
+      · rename_i k outside hx
+        obtain ⟨n, v, s, hst, hq⟩ := entry_raised hi hE hr hs h
+        rcases hq with ⟨rfl, rfl⟩ | ⟨a, rfl, hq, rfl⟩
+        · simp only [exec, SFrame.den, hm, hx, hst]
+        · simp only [exec, SFrame.den, hm, hx, hst, hq]
       · exact h.nil.elim
+  iterate 4
+    · obtain ⟨n, v, s, hst, hq⟩ := entry_raised hi hE hr hs h
+      rcases hq with ⟨rfl, rfl⟩ | ⟨a, rfl, hq, rfl⟩
+      · simp only [exec, SFrame.den, hst]
+      · simp only [exec, SFrame.den, hst, hq]
   · split at h
     · rename_i wide a s hm hx
       obtain ⟨he, h⟩ := h.one
@@ -368,7 +481,7 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
           -- Where a joined call does not return, only the exception it ends in is left.
           joinVC p callee w (runVC params p fuel callee w) (fun w => inside w fun _ _ => .fail) (fun _ => inside w goOn) goOn)
         k (fun _ _ _ => .fail)
-      let rs := raises p f.code.pending f.stack instr
+      let rs := raises params p w f.code.pending f.stack instr
       if rs.any (wants ·.exn) then raisesVC caught rs w go else go w
 
 section
@@ -496,7 +609,7 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
     · rcases raisesVC_sound _ hr h with ⟨e, w1, h1, h2, h3, h4⟩ | ⟨w1, h1, h2, h3⟩
       · refine land e w1 W (.here ?_) h3 (by rw [h2.news]; exact Nat.le_refl _) h4
         rw [hstep]
-        exact raise_sound (m := f.method) (code := f.code) (pc := f.pc) hf.stack h1
+        exact raise_sound (m := f.method) (code := f.code) (pc := f.pc) hi hE hr hf.stack h1
       · exact main _ w1 h1 h2 h3
     · exact main _ w (.refl w) hr h
 end

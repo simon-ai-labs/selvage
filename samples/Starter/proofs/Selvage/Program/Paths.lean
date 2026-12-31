@@ -293,7 +293,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | none => match assoc i.externals t with
       | some (.delegateInvoke params returns) => if noText (params ++ returns.toList) then afterCall fits shape (.ref none :: params) returns next stack else none
       | some .listCount => afterCall fitsOutside shape [.ref none] (some .int32) next stack
-      | some (.listItem elem) => afterCall fitsOutside shape [.ref none, .int32] (some elem) next stack
+      | some (.listItem elem _) => afterCall fitsOutside shape [.ref none, .int32] (some elem) next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
 

@@ -43,11 +43,10 @@ public static class ContractComparison
     }
 
     private const string ListKind = "List<";
-    private const string ListName = "System.Collections.Generic.List`1<";
 
     private static IrSlot Slot(string kind, string name)
         => kind.EndsWith("[]", StringComparison.Ordinal) ? IrSlot.Array(Slot(kind[..^2], name[..^2]))
-            : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[ListName.Length..^1]))
+            : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[(name.IndexOf('<', StringComparison.Ordinal) + 1)..^1]), name[..(name.IndexOf('<', StringComparison.Ordinal) + 1)])
             : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind is nameof(IrType.Bool) or nameof(IrType.BigInteger) ? IrSlot.Of(Enum.Parse<IrType>(kind), name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
 
     private static IrField Field(JsonNode? field)

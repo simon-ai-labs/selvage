@@ -56,6 +56,9 @@ makes a path of its own for `null`. **This changes the proof library**, but only
 Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs, 6.3 instead of 66 seconds for four, and 17 seconds for six, where it ran out of memory before, on a machine that did other work at the same time. The rules of `samples/Programs`, `Objects`,
 `Examples` and `Payments` stay proven.
 
+**Lists in fields and behind an interface (issue 117, [ADR-49](adr/ADR-49-lists-in-fields-and-interfaces.md)).** `Count` and an entry of a list can be named in a clause and are read in a method, for a parameter and a field of type `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`. The exception for an index outside and for
+null is proven for arrays and lists; behind an interface it has no name. **This changes the trusted model** and adds assumption A41: the object behind the interface answers like a list. If a type of the assembly implements one of the interfaces, the call stays `SEL1101`. The axioms and the lock are unchanged.
+
 **The start and the end of a string (issue 116, [ADR-48](adr/ADR-48-starts-and-ends-of-strings.md)).** `StartsWith` and `EndsWith` with a literal and `StringComparison.Ordinal`, or with a `char`, were `SEL1101` and are proven now. In a clause they stay `SEL1001`. `Contains` and
 `IndexOf` stay outside; the ADR says why. **This changes the trusted model:** the extractor describes two more methods, and the function for the characters of a text counts places from the end as well. Assumption A22 covers both methods. The axioms and the lock are unchanged.
 

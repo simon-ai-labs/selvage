@@ -23,6 +23,7 @@ public sealed class SelfVerificationTests
     private const string MakesAnOwnException = "makes an exception of the assembly, which the published verifier refuses (issue 234)";
     private const string IntegerMath = "uses Math.Max, which the published 1.1.0 does not describe (ADR-44)";
     private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
+    private const string ReadsAList = "reads a list in a field or behind an interface; version 1.1.0, which checks this build, does not describe that (ADR-49, issue 117)";
     private const string SearchesStrings = "uses StartsWith or EndsWith; version 1.1.0, which checks this build, does not describe them (ADR-48, issue 116)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
@@ -35,11 +36,14 @@ public sealed class SelfVerificationTests
         ["AttributeContracts.IsClauseName/1"] = "has too many paths for the published package that verifies this project; the next one joins them (ADR-38)",
         ["Reader.IsActionOrFunc/1"] = SearchesStrings,
         ["Reader.IsOutside/1"] = SearchesStrings,
-        ["ObjectProber.IsArray/1"] = SearchesStrings,
         ["ObjectProber.IsOptional/1"] = SearchesStrings,
         ["ObjectProber.IsText/1"] = SearchesStrings,
         ["ProofPolicy.IsReviewedLibrary/1"] = SearchesStrings,
         ["ProofPolicy.IsProofSource/1"] = SearchesStrings,
+        ["LeanEmitter.Asks/1"] = ReadsAList,
+        ["ObjectTranslator.Throws/1"] = ReadsAList,
+        ["CatalogLoadResult.get_Ok/0"] = ReadsAList,
+        ["Arguments.Positional/1"] = ReadsAList,
         ["IrArray.IsStep/1"] = "a rule would repeat the body",
         ["IrExpr.Unary/4"] = MakesAnArray,
         ["IrExpr.Binary/5"] = MakesAnArray,
@@ -99,7 +103,6 @@ public sealed class SelfVerificationTests
         ["ProgramKind.get_Element/0"] = OfAStruct,
         ["Signed.IsSame/1"] = OfAStruct,
         ["IrSlot.Array/1"] = JoinsStrings,
-        ["IrSlot.List/1"] = JoinsStrings,
         ["IrField.ToString/0"] = JoinsStrings,
         ["LeanEmitter.HullTheorem/1"] = JoinsStrings,
         ["KindProvider.Qualified/2"] = JoinsStrings,
@@ -202,7 +205,7 @@ public sealed class SelfVerificationTests
 
         Assert.IsGreaterThan(40, rules, "The search found the rules.");
         Assert.IsEmpty(missing, "Accepted, but without [Verify]: " + string.Join(", ", missing));
-        CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed.");
+        CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed. No longer accepted: " + string.Join(", ", WithoutRule.Keys.Except(excused)));
     }
 
     /// <summary>
@@ -212,7 +215,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or ReadsAList or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
             "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));

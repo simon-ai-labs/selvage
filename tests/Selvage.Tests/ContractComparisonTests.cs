@@ -177,6 +177,19 @@ public sealed class ContractComparisonTests
     }
 
     [TestMethod]
+    public void RecordOfAListBehindAnInterfaceKeepsTheInterface() // issue 117
+    {
+        foreach (var type in IrSlot.Lists)
+        {
+            var slot = IrSlot.List(IrSlot.Of(IrType.Int32), type);
+            var rule = new IrRule("R", new IrTarget("A", "N.T", "M", false, [slot], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true), []);
+            var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
+            Assert.AreEqual(type + "System.Int32>", read!.Target.Declared[0].Name);
+            Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
+        }
+    }
+
+    [TestMethod]
     public async Task RecordOfJoinedTextsIsReadBackAndAnotherWayToJoinThemIsNotCalledWeaker()
     {
         IrPlace Argument(int index) => new(index, [], true);

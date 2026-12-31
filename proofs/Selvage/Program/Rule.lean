@@ -70,10 +70,10 @@ structure Contract where
   requires : Expr
   ensures : Expr
 
-/-- One step of a place: a field of an object, or the length or an entry of an array. An entry beyond the end has no value. -/
+/-- One step of a place: a field of an object, or the length or an entry of an array or a list. An entry beyond the end has no value. -/
 def Image.step (i : Image) (heap : List Obj) (address step : Nat) : Option Value :=
   match heap[address]? with
-  | some (.items false _ items) => if step = lengthStep then some (.num (.i32 (.ofNat 32 items.length))) else (entryOf step).bind (items[·]?)
+  | some (.items _ _ items) => if step = lengthStep then some (.num (.i32 (.ofNat 32 items.length))) else (entryOf step).bind (items[·]?)
   | _ => i.load heap address step
 
 def deref (i : Image) (heap : List Obj) : Value → List Nat → Option Value

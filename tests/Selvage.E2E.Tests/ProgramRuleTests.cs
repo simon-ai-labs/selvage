@@ -383,6 +383,64 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Unsupported, "AlsoChosen");
     }
 
+    /// <summary>Lists in fields and behind an interface, and the exceptions of reading an entry (ADR-49).</summary>
+    [TestMethod]
+    public async Task ListsInFieldsAndBehindAnInterfaceAreProvenAndRefuted() // issue 117
+    {
+        var fixture = Fixture.Create("Book", """
+            using System;
+            using System.Collections.Generic;
+            using Selvage;
+
+            namespace Book;
+
+            public sealed class Item { public int Price; }
+            public sealed class Order { public List<int> Lines = []; public List<Item> Items = []; public IReadOnlyList<string> Names { get; init; } = []; }
+            public static class Lists
+            {
+                [Verify] public static bool Any(Order o) { Spec.Requires(o != null && o.Lines != null); Spec.Ensures((bool r) => r == (o.Lines.Count > 0)); return o.Lines.Count > 0; }
+                [Verify] public static bool Named(Order o) { Spec.Requires(o != null && o.Names != null); Spec.Ensures((bool r) => r == (o.Names.Count == 1 && o.Names[0] == "x")); return o.Names.Count == 1 && o.Names[0] == "x"; }
+                [Verify] public static int Priced(Order o) { Spec.Requires(o != null && o.Items != null && o.Items.Count == 1 && o.Items[0] != null); Spec.Ensures((int r) => r == o.Items[0].Price); return o.Items is [var i] ? i.Price : 0; }
+                [Verify] public static int First(IReadOnlyList<int> l) { Spec.Requires(l != null); Spec.Ensures((int r) => r == (l.Count > 0 ? l[0] : -1)); return l.Count > 0 ? l[0] : -1; }
+                [Verify] public static int Counted(IReadOnlyCollection<int> l) { Spec.Throws<NullReferenceException>(l == null); Spec.Ensures((int r) => r >= 0 && r == l!.Count); return l.Count; }
+                [Verify] public static int Second(List<int> l) { Spec.Requires(l != null); Spec.Throws<ArgumentOutOfRangeException>(l.Count < 2); Spec.Ensures((int r) => r == l[1]); return l[1]; }
+                [Verify] public static int SecondOfArray(int[] a) { Spec.Throws<NullReferenceException>(a == null); Spec.Throws<IndexOutOfRangeException>(a != null && a.Length < 2); Spec.Ensures((int r) => r == a![1]); return a[1]; }
+                [Verify] public static int Caught(List<int> l) { Spec.Requires(l != null); Spec.Ensures((int r) => r == (l.Count > 0 ? l[0] : 0)); try { return l[0]; } catch (ArgumentOutOfRangeException) { return 0; } }
+                [Verify] public static bool Same(IReadOnlyList<int> a, IReadOnlyList<int> b)
+                {
+                    Spec.Requires(a != null && b != null);
+                    Spec.Ensures((bool r) => r == Spec.SameValues(a, b));
+                    if (a.Count != b.Count) return false;
+                    for (var i = 0; i < a.Count; i++) if (a[i] != b[i]) return false;
+                    return true;
+                }
+
+                [Verify] public static bool More(Order o) { Spec.Requires(o != null && o.Lines != null); Spec.Ensures((bool r) => r == (o.Lines.Count > 0)); return o.Lines.Count > 1; }
+                [Verify] public static bool Other(IReadOnlyList<string> l) { Spec.Requires(l != null); Spec.Ensures((bool r) => r == (l.Count == 1 && l[0] == "x")); return l.Count == 1 && l[0] == "y"; }
+                [Verify] public static int Unasked(List<int> l) { Spec.Requires(l != null); Spec.Ensures((int r) => r >= 0); return l[0] > 0 ? l[0] : 0; }
+
+                [Verify] public static int WhichException(IReadOnlyList<int> l) { Spec.Requires(l != null); Spec.Throws<ArgumentOutOfRangeException>(l.Count < 2); Spec.Ensures((int r) => r == l[1]); return l[1]; }
+                [Verify] public static int CaughtBehind(IReadOnlyList<int> l) { Spec.Requires(l != null); Spec.Ensures((int r) => r == (l.Count > 0 ? l[0] : 0)); try { return l[0]; } catch (ArgumentOutOfRangeException) { return 0; } }
+                [Verify] public static int AlsoAnArray(int[] a, IReadOnlyList<int> b) { Spec.Requires(a != null && a.Length > 0 && b != null && b.Count > 0); Spec.Ensures((int r) => r == Spec.Old(b[0])); a[0] = 5; return b[0]; }
+                [Verify] public static bool AlsoTheSame(int[] a, IReadOnlyList<int> b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => !r); return ReferenceEquals(a, b); }
+                [Verify] public static int HandedOn(int[] a) { Spec.Requires(a != null && a.Length > 0); Spec.Ensures((int r) => r == a[0]); return Entry(a); }
+                static int Entry(IReadOnlyList<int> l) => l[0];
+
+                [Verify] public static int Writable(int x, Order o) { Spec.Requires(o != null); Spec.Ensures((int r) => r == x); IList<int> l = o.Lines; return l.Count > 0 ? x : x; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Any", "Named", "Priced", "First", "Counted", "Second", "SecondOfArray", "Caught", "Same");
+        Is(ResultStatus.Refuted, "More", "Other", "Unasked");
+        // Behind the interface the exception has no name, and an array there is not known to be the one the caller also passes as an array.
+        Is(ResultStatus.Unknown, "WhichException", "CaughtBehind", "AlsoAnArray", "AlsoTheSame", "HandedOn");
+        Is(ResultStatus.Unsupported, "Writable");
+    }
+
     /// <summary>
     /// Twelve branches one after the other (ADR-47), each in one of the shapes that <c>ProgramPaths</c> counts as one path: a proof that followed them would have 4096. What the sides
     /// store decides about the rule, so a side that stores the wrong value is refuted, and so is a bound that is one too low.
