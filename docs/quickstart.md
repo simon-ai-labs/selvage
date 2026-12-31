@@ -287,7 +287,7 @@ All three read the project in the configuration Release; `--configuration Produc
 
 ## 6. Verify while you type
 
-An editor can verify the text you have not saved yet. It needs three things: the tool of section 1 in the same version as `Selvage.Build`, a client from [editors](../editors/README.md), and one build of the project.
+An editor can verify the text you have not saved yet. It needs three things: the tool of section 1 in the same version as `Selvage.Build`, the extension for VS Code, Rider or Visual Studio of the same version, which is a file of the [release on GitHub](https://github.com/simon-ai-labs/selvage/releases) ([how to install it](../editors/README.md)), and one build of the project.
 From then on every change of a C# file is verified 400 ms after the last key. Take the method of section 3 and remove the clamp:
 
 ```csharp

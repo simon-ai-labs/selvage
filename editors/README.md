@@ -6,17 +6,20 @@ The clients here show while you type whether a method keeps its rule. They start
 
 | Editor | Directory | Diagnostics | Verdict above the method | State | Commands | Tried |
 |---|---|---|---|---|---|---|
-| VS Code 1.91 or later | [vscode](vscode) | yes | yes | status bar | yes | `test/run.js` in VS Code 1.151.1 on Linux and Windows: mistake, input, repair, pause and resume with the real prover |
+| VS Code 1.91 or later | [vscode](vscode) | yes | yes | status bar | yes | `test/run.js` in VS Code 1.151.1 on Linux and Windows: mistake, input, repair, pause and resume with the real prover. On Linux also text that does not compile, `liveVerification` false, wrong and true again, and a saved mistake that stops the build |
 | Rider 2025.2 or later | [rider](rider) | yes | as far as the platform shows code lenses of a server | widget of the language services, *Tools, Selvage, Show Status* | yes | `editors/rider/test` passed in Rider 2026.3.2.1 on Linux on 2026-12-31 in 6 of 6 runs, with the test framework of JetBrains, the built plugin and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven. The test starts the highlighting itself. The same steps worked in Rider 2025.2, which reports, however, that it does not know the MSBuild of .NET 11. Not tried by hand in the window of Rider, and not on Windows |
 | Visual Studio 2026; the VSIX also accepts 2022 from 17.14 on, which was not tried | [visualstudio](visualstudio) | yes | no | no | no | `test/run.ps1` with Visual Studio 2026 18.13 on Windows: a mistake that was never saved, its input in the error list, and the repair |
 
-None of them is published in a marketplace. Any other editor with a client for the Language Server Protocol 3.17 can start `selvage lsp --stdio`:
+From 1.1.3 on, each release on GitHub has the three as files, which are not signed: `Selvage.VSCode.<version>.vsix`, `Selvage.Rider.<version>.zip` and `Selvage.VisualStudio.<version>.vsix`. Take the version of `Selvage.Build`. None of them is published in a marketplace.
+`eng/release/editors.sh` builds them. Any other editor with a client for the Language Server Protocol 3.17 can start `selvage lsp --stdio`:
 
 - `initializationOptions.trusted` has to be `true` after the user has said that the workspace is trusted, or the command line has `--trust`. Without that nothing is verified.
 - The notification `selvage/status` has `project`, `state`, `text`, `rules`, `proven` and `prepared`.
 - `workspace/executeCommand` takes `selvage.recheck`, `selvage.pause`, `selvage.resume` and `selvage.status`.
 
 ## VS Code
+
+Install the `.vsix` of the release with *Extensions, Install from VSIX*. To build it yourself:
 
 ```bash
 npm ci
@@ -26,14 +29,14 @@ npm ci
 npm run package
 ```
 
-Both in `editors/vscode`, with Node.js 22 or later. Install the `.vsix` with *Extensions, Install from VSIX*. The setting `selvage.command` names the tool, `["dotnet", "selvage"]` without it. It belongs to the user: a workspace cannot set it.
+Both in `editors/vscode`, with Node.js 22 or later. The setting `selvage.command` names the tool, `["dotnet", "selvage"]` without it. It belongs to the user: a workspace cannot set it.
 In a workspace in restricted mode the extension does not start.
 
 `node test/run.js <selvage.dll> <directory>` runs the test in a real VS Code, on a machine without a screen below `xvfb-run -a`. The directory holds a project that was built once, with the method `Outstanding` of the quickstart in `Code.cs`.
 
 ## Rider
 
-`gradle buildPlugin` in `editors/rider` (Gradle 9 and JDK 21; it downloads the Rider SDK, about 2.7 GB) writes the plugin to `build/distributions`. Install it with *Plugins, Install Plugin from Disk*.
+Install the `.zip` of the release with *Plugins, Install Plugin from Disk*. To build it yourself: `gradle buildPlugin` in `editors/rider` (Gradle 9 and JDK 21; it downloads the Rider SDK, about 2.7 GB) writes the plugin to `build/distributions`.
 The command is under *Settings, Tools, Selvage*. The server starts only in a trusted solution.
 
 `gradle test` in `editors/rider/test` runs the built plugin in Rider 2026.3.2.1; it downloads that version (about 3 GB, 12 GB unpacked). `SELVAGE_TEST_COMMAND` starts the tool, for example `dotnet <selvage.dll>`, and `SELVAGE_TEST_PROJECT` is the directory of a `Delivery.sln` that was built once, with the method `Outstanding` of the quickstart in `Code.cs`.

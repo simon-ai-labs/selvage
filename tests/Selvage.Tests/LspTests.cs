@@ -315,6 +315,109 @@ public sealed class LspServerTests
         Assert.IsEmpty(bench.Diagnostics());
     }
 
+    // issue 379: a document that is closed and opened again is another one, even if the editor counts its versions from the start.
+    [TestMethod]
+    public async Task AnAnswerToADocumentThatWasClosedSaysNothingAboutItsSuccessor()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var first = await bench.PausedAsync();
+        bench.Tell("textDocument/didClose", new JsonObject { ["textDocument"] = bench.Document() });
+        bench.Open(text: BuiltProject.Rule + "\n");
+        bench.Verdict(first, bench.Rule(ResultStatus.Proven));
+        bench.Done(first, LiveOutcome.Judged, prepared: 1);
+        Assert.AreEqual("Pending", bench.StateName);
+        Assert.IsEmpty(bench.Lenses());
+
+        var second = await bench.PausedAsync();
+        Assert.AreNotEqual(first.Id, second.Id);
+        bench.Verdict(first, bench.Rule(ResultStatus.Refuted, bench.Refutation));
+        Assert.IsEmpty(bench.Diagnostics());
+        bench.Verdict(second, bench.Rule(ResultStatus.Proven));
+        Assert.AreEqual("Judged", bench.StateName);
+    }
+
+    // issue 379: a file under another name is a file the last build has not seen. What was shown under the old name goes.
+    [TestMethod]
+    public async Task ARenamedFileTakesNothingAlong()
+    {
+        using var bench = new Bench(files: [("T.cs", BuiltProject.Rule), ("U.cs", "class U;")]);
+        bench.Open(Path.Combine(bench.Built.Home, "U.cs"), "class U;");
+        bench.Open();
+        var request = await bench.PausedAsync();
+        bench.Verdict(request, bench.Rule(ResultStatus.Refuted, bench.Refutation));
+        Assert.HasCount(1, bench.Diagnostics());
+
+        var renamed = Path.Combine(bench.Built.Home, "Renamed.cs");
+        File.Move(bench.Built.Source, renamed);
+        bench.Tell("textDocument/didClose", new JsonObject { ["textDocument"] = bench.Document() });
+        bench.Open(renamed);
+        Assert.IsEmpty(bench.Diagnostics());
+        bench.Verdict(request, bench.Rule(ResultStatus.Refuted, bench.Refutation));
+        Assert.IsEmpty(bench.Diagnostics());
+        Assert.IsEmpty(bench.Diagnostics(renamed));
+        Assert.IsEmpty(bench.Lenses(renamed));
+        Assert.AreEqual("Pending", bench.StateName);
+    }
+
+    // issue 379: a new build writes the live file anew, for example after a package was changed.
+    [TestMethod]
+    public async Task ANewBuildTakesTheVerdictBackAndAsksAgain()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var older = await bench.PausedAsync();
+        bench.Verdict(older, bench.Rule(ResultStatus.Proven));
+        bench.Tell("workspace/didChangeWatchedFiles", new JsonObject { ["changes"] = new JsonArray(new JsonObject { ["uri"] = LspText.UriOf(bench.Built.LiveFile), ["type"] = 2 }) });
+        Assert.AreEqual("Pending", bench.StateName);
+        Assert.IsEmpty(bench.Lenses());
+        bench.Verdict(older, bench.Rule(ResultStatus.Proven));
+        Assert.IsEmpty(bench.Lenses());
+        Assert.AreNotEqual(older.Id, (await bench.PausedAsync()).Id);
+    }
+
+    // issue 379: the answer of the service before belongs to nothing after its end.
+    [TestMethod]
+    public async Task AfterANewStartOfTheServiceOnlyTheNewRequestCounts()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var before = await bench.PausedAsync();
+        bench.Server.Lost("gone");
+        bench.Ask("workspace/executeCommand", new JsonObject { ["command"] = LspServer.Recheck });
+        var after = await bench.PausedAsync();
+        bench.Verdict(before, bench.Rule(ResultStatus.Proven));
+        Assert.AreEqual("Checking", bench.StateName);
+        bench.Verdict(after, bench.Rule(ResultStatus.Refuted, bench.Refutation));
+        Assert.AreEqual("Judged", bench.StateName);
+        Assert.HasCount(1, bench.Diagnostics());
+    }
+
+    // issue 379: neither the pause nor a manual recheck gets around the project that says no.
+    [TestMethod]
+    [DataRow(LspServer.Recheck)]
+    [DataRow(LspServer.Resume)]
+    public async Task NoCommandGetsAroundASettingThatIsOff(string command)
+    {
+        using var bench = new Bench();
+        var config = bench.Built.Write("selvage.config", """{"liveVerification":false}""");
+        bench.Open();
+        bench.Ask("workspace/executeCommand", new JsonObject { ["command"] = LspServer.Pause });
+        bench.Ask("workspace/executeCommand", new JsonObject { ["command"] = LspServer.Resume });
+        bench.Ask("workspace/executeCommand", new JsonObject { ["command"] = command });
+        await bench.PausedAsync();
+        Assert.AreEqual("Off", bench.StateName);
+        Assert.IsEmpty(bench.Asked);
+
+        // The text that was typed meanwhile is the one that is verified.
+        bench.Type(BuiltProject.Rule + "\n");
+        await bench.PausedAsync();
+        Assert.IsEmpty(bench.Asked);
+        File.Delete(config);
+        await bench.WatchedAsync(config);
+        Assert.AreEqual(BuiltProject.Rule + "\n", bench.Asked.Single().Buffers!.Values.Single());
+    }
+
     [TestMethod]
     public async Task OnlyTheTextAfterTheLastChangeIsSent()
     {
