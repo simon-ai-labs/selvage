@@ -285,10 +285,14 @@ public sealed class BuildTests
     /// A project proven with an earlier version has the library of that version: without the program model as in 1.0.0,
     /// or with all files but another content. The next build brings it up to date, and the one after it has nothing to do.
     /// </summary>
-    [TestMethod]
-    [DataRow(false, DisplayName = "a module is missing")]
-    [DataRow(true, DisplayName = "a module has another content")]
-    public async Task LibraryOfAnEarlierVersionIsRenewedByTheBuild(bool complete)
+    // issue 450: two methods, because each compiles the library and they can run in different processes
+    [TestMethod(DisplayName = "a module is missing")]
+    public Task LibraryWithoutAModuleIsRenewedByTheBuild() => LibraryOfAnEarlierVersionIsRenewedAsync(complete: false);
+
+    [TestMethod(DisplayName = "a module has another content")]
+    public Task LibraryWithAnotherModuleIsRenewedByTheBuild() => LibraryOfAnEarlierVersionIsRenewedAsync(complete: true);
+
+    private static async Task LibraryOfAnEarlierVersionIsRenewedAsync(bool complete)
     {
         var fixture = Create("""
             using Selvage;
@@ -347,9 +351,17 @@ public sealed class BuildTests
         Assert.DoesNotContain("Building the Lean library", again.StandardOutput);
     }
 
-    /// <summary>The targets and the tool find the library of their own version next to themselves, as in the package. Returns the directory of the package.</summary>
-    private static string AsPackage(Fixture fixture, string proofs)
+    /// <summary>
+    /// The targets and the tool find the library of their own version next to themselves, as in the package. Returns the directory of the package.
+    /// <paramref name="compiled"/> is for a test that is not about the first build: the proof package is there already, if the run has prepared one.
+    /// </summary>
+    private static string AsPackage(Fixture fixture, string proofs, bool compiled = false)
     {
+        if (compiled && E2E.CompiledLibrary is { } library)
+        {
+            E2E.CopyTree(library, proofs, _ => true);
+        }
+
         var project = File.ReadAllText(fixture.ProjectPath);
         var package = project.Split("<Import Project=\"")[1].Split("/Sdk/Sdk.props")[0];
         E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
@@ -1096,6 +1108,46 @@ public sealed class BuildTests
                 .Where(f => f.StartsWith(Path.GetFullPath(tool), StringComparison.Ordinal) && Roslyn.Contains(Path.GetFileName(f)));
             CollectionAssert.AreEquivalent(Roslyn.Select(f => Path.GetFullPath(Path.Combine(tool, directory + f))).ToList(), loaded.ToList());
             Assert.AreEqual(File.ReadAllText(ir), File.ReadAllText(written));
+        }
+    }
+
+    /// <summary>
+    /// What else lies in the package cache of the machine decides nothing: a machine that has published a self-contained web application holds the runtime pack of ASP.NET Core as well. The two
+    /// packs that compile Roslyn still have to be there and to be the pinned ones. A copy of the project, so that no other test is packing it at the same time.
+    /// </summary>
+    // issue 449
+    [TestMethod]
+    [DataRow("Microsoft.AspNetCore.App.Runtime", "", null)]
+    [DataRow("Microsoft.NETCore.App.Crossgen2", "", "Not one of the packs pinned in Precompiled.csproj: Microsoft.NETCore.App.Crossgen2.RID b3RoZXI=")]
+    [DataRow("Microsoft.NETCore.App.Runtime", "", "Not one of the packs pinned in Precompiled.csproj: Microsoft.NETCore.App.Runtime.RID b3RoZXI=")]
+    [DataRow("Microsoft.AspNetCore.App.Runtime", "-p:PublishReadyToRun=false", "The packs that compile Roslyn were not restored: ")]
+    public async Task OnlyThePacksThatCompileRoslynAreCheckedWhenPacking(string inTheCache, string option, string? refused)
+    {
+        var platform = OperatingSystem.IsWindows() ? "win-x64" : "linux-x64";
+        var root = E2E.NewDirectory("precompiled");
+        foreach (var file in new[] { "Directory.Build.props", "Directory.Packages.props", "global.json", "pack/Precompiled/Precompiled.csproj", "pack/Precompiled/packages.lock.json" })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, file))!);
+            File.Copy(Path.Combine(E2E.RepoRoot, file), Path.Combine(root, file));
+        }
+
+        // The packages of the machine are read from its cache; this one is found first and holds one pack more, or another one under the pinned version.
+        var (cache, name) = (Path.Combine(root, "cache"), $"{inTheCache}.{platform}".ToLowerInvariant());
+        var pack = Directory.CreateDirectory(Path.Combine(cache, name, "11.0.0")).FullName;
+        File.WriteAllText(Path.Combine(pack, ".nupkg.metadata"), """{ "version": 2, "contentHash": "b3RoZXI=", "source": "nowhere" }""");
+        File.WriteAllText(Path.Combine(pack, $"{name}.11.0.0.nupkg.sha512"), "b3RoZXI=");
+        File.WriteAllText(Path.Combine(pack, $"{name}.nuspec"), $"<package><metadata><id>{name}</id><version>11.0.0</version><authors>nobody</authors><description>none</description></metadata></package>");
+        var machine = Environment.GetEnvironmentVariable("NUGET_PACKAGES") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+        Directory.CreateDirectory(machine);
+
+        string[] arguments = ["msbuild", "-restore", "-nologo", "-v:m", "-t:CheckPinnedPacks", $"-p:RuntimeIdentifier={platform}", $"-p:RestoreFallbackFolders={machine}", .. option.Length > 0 ? [option] : Array.Empty<string>()];
+        var run = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", arguments, Path.Combine(root, "pack", "Precompiled"), TimeSpan.FromMinutes(10),
+            new Dictionary<string, string?> { ["NUGET_PACKAGES"] = cache, ["MSBUILDDISABLENODEREUSE"] = "1" }));
+
+        Assert.AreEqual(refused is null, run.ExitCode == 0, run.StandardOutput + run.StandardError);
+        if (refused is not null)
+        {
+            StringAssert.Contains(run.StandardOutput, "error : " + refused.Replace("RID", platform, StringComparison.Ordinal));
         }
     }
 
@@ -3066,7 +3118,7 @@ public sealed class BuildTests
     {
         var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
         var package = Path.Combine(fixture.Directory, "own");
-        var tool = AsPackage(fixture, package);
+        var tool = AsPackage(fixture, package, compiled: true);
         Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
 
         async Task<ResultDocument> AcceptAsync(int exit)

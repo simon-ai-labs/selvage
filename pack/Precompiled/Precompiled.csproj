@@ -37,8 +37,8 @@
   <!-- Before crossgen2 is started. As for packages.lock.json, the hash is the one NuGet computed when it unpacked the package. -->
   <Target Name="CheckPinnedPacks" DependsOnTargets="ResolveFrameworkReferences" BeforeTargets="ResolveReadyToRunCompilers">
     <ItemGroup>
-      <!-- The SDK also names the runtime packs of ASP.NET Core and Windows Desktop. They are not downloaded and have no directory. -->
-      <_UsedPack Include="@(ResolvedCrossgen2Pack->HasMetadata('PackageDirectory'));@(ResolvedRuntimePack->HasMetadata('PackageDirectory'))" />
+      <!-- The SDK also names the runtime packs of ASP.NET Core and Windows Desktop. Roslyn is not compiled against them. They are not downloaded, but have a directory if the cache of NuGet holds them already. -->
+      <_UsedPack Include="@(ResolvedCrossgen2Pack->HasMetadata('PackageDirectory'));@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->HasMetadata('PackageDirectory'))" />
       <_UsedPack>
         <ContentHash>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('%(PackageDirectory)/.nupkg.metadata')), 'contentHash\W+([\w+/=]+)').Groups[1].Value)</ContentHash>
       </_UsedPack>

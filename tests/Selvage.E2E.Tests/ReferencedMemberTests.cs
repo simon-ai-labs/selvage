@@ -276,8 +276,9 @@ public sealed class ReferencedMemberTests
 
     /// <summary>
     /// The DLL names a class of its own that a later version of the library keeps from loading: the example of issue 295, its neighbours, and next to each one another version with which the class loads. A new object of a class of the DLL that derives from one of the
-    /// library is outside the profile, a static method of it is not.
+    /// library is outside the profile, a static method of it is not. Three methods by what keeps the class from loading, so that they can run in different processes.
     /// </summary>
+    // issue 450
     [TestMethod]
     [DataRow("new K().ToString()", "public class K : IGo { public int Go() => 1; }", "public interface IGo { int Go(); }", "public interface IGo { int Go(); int More() => 1; }", "public interface IGo { int Go(); int More(); }",
         "K, which has no code for Domain.IGo::More in Domain.dll", DisplayName = "an interface with one more method")]
@@ -285,24 +286,32 @@ public sealed class ReferencedMemberTests
         "K, which has no code for Domain.Go::More in Domain.dll", DisplayName = "an abstract class with one more method")]
     [DataRow("K.Text()", "public class K : Go { public override int Of() => 1; public static string Text() => \"\"; }", "public class Up { public virtual int Of() => 1; } public class Go : Up { }", "public class Up { public virtual int Of() => 1; } public class Go : Up { public override int Of() => 1; }", "public class Up { public virtual int Of() => 1; } public class Go : Up { public sealed override int Of() => 1; }",
         "K, which overrides Domain.Go::Of, sealed in Domain.dll", DisplayName = "a method that is sealed now")]
-    [DataRow("K.Text()", "public class K : Go<string> { public static string Text() => \"\"; }", "public class Go<T> { }", "public class Go<T> where T : class { }", "public class Go<T> where T : struct { }",
-        "Domain.Go`1, whose type parameter T does not take System.String in Domain.dll", DisplayName = "a constraint in the library")]
-    [DataRow("K.Text()", "public class Only<T> where T : IGo { } public class K : Only<Go> { public static string Text() => \"\"; }", "public interface IGo { } public class Go : IGo { }", "public interface IGo { } public class Up : IGo { } public class Go : Up { }", "public interface IGo { } public class Go { }",
-        "Only`1, whose type parameter T does not take Domain.Go in the assembly", DisplayName = "a constraint in the assembly")]
     [DataRow("K.Text()", "public class K : Go<string> { protected override int Of(string a) => 1; public static string Text() => \"\"; }", "public class Go<T> { protected virtual int Of(T a) => 1; }", "public class Go<T> { public virtual int Of(string a) => 2; protected virtual int Of(T a) => 1; }", "public class Go<T> { protected virtual int Of(T a) => 1; public virtual int Of(string a) => 2; }",
         "K, which overrides Domain.Go`1::Of in Domain.dll without the access for that", DisplayName = "two methods that the type argument gives the same signature, the last one public")]
     [DataRow("K.Text()", "public class K : Go<string> { public override int Of(string a) => 1; public static string Text() => \"\"; }", "public abstract class Go<T> { public abstract int Of(T a); }", "public abstract class Go<T> { public virtual int Of(string a) => 2; public abstract int Of(T a); }", "public abstract class Go<T> { public abstract int Of(T a); public virtual int Of(string a) => 2; }",
         "K, which has no code for Domain.Go`1::Of in Domain.dll", DisplayName = "two methods that the type argument gives the same signature, the first one without a body")]
-    [DataRow("K.Text()", "public class K : Middle.Has { public static string Text() => \"\"; }", "public struct Go { public int N; }", "public readonly struct Go { }", "public ref struct Go { public int N; }",
-        "Middle.Has, whose field Of holds Domain.Go, a ref struct in Domain.dll", "public class Has { public Domain.Go Of; }", DisplayName = "a ref struct in a field of another library")]
+    public Task TypeThatALaterVersionOfALibraryKeepsFromLoadingByAMemberIsRefused(string message, string type, string before, string neighbour, string after, string reason, string? between = null)
+        => RefusedInALaterVersionAsync(message, type, before, neighbour, after, reason, between);
+
+    [TestMethod]
+    [DataRow("K.Text()", "public class K : Go<string> { public static string Text() => \"\"; }", "public class Go<T> { }", "public class Go<T> where T : class { }", "public class Go<T> where T : struct { }",
+        "Domain.Go`1, whose type parameter T does not take System.String in Domain.dll", DisplayName = "a constraint in the library")]
+    [DataRow("K.Text()", "public class Only<T> where T : IGo { } public class K : Only<Go> { public static string Text() => \"\"; }", "public interface IGo { } public class Go : IGo { }", "public interface IGo { } public class Up : IGo { } public class Go : Up { }", "public interface IGo { } public class Go { }",
+        "Only`1, whose type parameter T does not take Domain.Go in the assembly", DisplayName = "a constraint in the assembly")]
     [DataRow("K.Text()", "public class K : Middle.Has { public static string Text() => \"\"; }", "public struct Go { public int N; }", "public readonly struct Go { }", "public ref struct Go { public int N; }",
         "Domain.Go[], an array of Domain.Go, which is a ref struct in Domain.dll", "public class Has : System.Collections.Generic.List<Domain.Go[]> { }", DisplayName = "an array of a ref struct in another library")]
     [DataRow("new System.Collections.Generic.List<Middle.IHas>().ToString()", "", "public interface IGo { }", "public interface IGo { int More() => 1; }", "public abstract class IGo { }",
         "Middle.IHas, which implements Domain.IGo, no interface or one of too many", "public interface IHas : Domain.IGo { }", DisplayName = "an interface of another library whose base interface is a class now")]
-    [DataRow("K.Text()", "public class K { public Go A; public static string Text() => \"\"; }", "public struct Go { public int N; }", "public struct Go { public System.Collections.Immutable.ImmutableArray<Go> N; }", "public struct Go { public System.Collections.Immutable.ImmutableArray<(string, Go)> N; }",
-        "Domain.Go, which holds itself in a field of System.ValueTuple`2 in .NET", DisplayName = "a struct in a tuple in an array of itself")]
     [DataRow("K.Text()", "public class Both<T> : IGo<T>, IUp<string> { } public class K : Both<string> { public static string Text() => \"\"; }", "public interface IUp<T> { } public interface IGo<T> { }", "public interface IUp<T> { } public interface IGo<T> : IUp<int> { }", "public interface IUp<T> { } public interface IGo<T> : IUp<T> { }",
         "Both`1, which implements Domain.IUp`1 twice with these type arguments", DisplayName = "two interfaces that the type argument makes the same")]
+    public Task TypeThatALaterVersionOfALibraryKeepsFromLoadingByATypeArgumentOrAnInterfaceIsRefused(string message, string type, string before, string neighbour, string after, string reason, string? between = null)
+        => RefusedInALaterVersionAsync(message, type, before, neighbour, after, reason, between);
+
+    [TestMethod]
+    [DataRow("K.Text()", "public class K : Middle.Has { public static string Text() => \"\"; }", "public struct Go { public int N; }", "public readonly struct Go { }", "public ref struct Go { public int N; }",
+        "Middle.Has, whose field Of holds Domain.Go, a ref struct in Domain.dll", "public class Has { public Domain.Go Of; }", DisplayName = "a ref struct in a field of another library")]
+    [DataRow("K.Text()", "public class K { public Go A; public static string Text() => \"\"; }", "public struct Go { public int N; }", "public struct Go { public System.Collections.Immutable.ImmutableArray<Go> N; }", "public struct Go { public System.Collections.Immutable.ImmutableArray<(string, Go)> N; }",
+        "Domain.Go, which holds itself in a field of System.ValueTuple`2 in .NET", DisplayName = "a struct in a tuple in an array of itself")]
     [DataRow("K.Text()", "public class K : Go { public static string Text() => \"\"; }", "public class Go { }", "public class Go { static Go() => throw new System.InvalidOperationException(); }", "public class Go { [System.Runtime.CompilerServices.ModuleInitializer] internal static void First() => throw new System.InvalidOperationException(); }",
         "Domain.Go in Domain.dll, which has a module initializer; it can run before the method and throw", DisplayName = "a module initializer that throws")]
     [DataRow("K.Text()", "public class K : System.Collections.Generic.List<Go[]> { public static string Text() => \"\"; }", "public struct Go { public int N; }", "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Size = 30000)] public struct Go { public int N; }",
@@ -311,7 +320,10 @@ public sealed class ReferencedMemberTests
         "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public struct Go { [System.Runtime.InteropServices.FieldOffset(0)] public string S; [System.Runtime.InteropServices.FieldOffset(8)] public int N; }",
         "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public struct Go { [System.Runtime.InteropServices.FieldOffset(0)] public string S; [System.Runtime.InteropServices.FieldOffset(4)] public int N; }",
         "Domain.Go, whose fields lie on an object or beside its place in Domain.dll", DisplayName = "a number on the bytes of an object")]
-    public async Task TypeThatALaterVersionOfALibraryKeepsFromLoadingIsRefused(string message, string type, string before, string neighbour, string after, string reason, string? between = null)
+    public Task TypeThatALaterVersionOfALibraryKeepsFromLoadingByItsLayoutOrItsModuleIsRefused(string message, string type, string before, string neighbour, string after, string reason, string? between = null)
+        => RefusedInALaterVersionAsync(message, type, before, neighbour, after, reason, between);
+
+    private static async Task RefusedInALaterVersionAsync(string message, string type, string before, string neighbour, string after, string reason, string? between)
     {
         var domain = Fixture.Create("Domain", "namespace Domain; " + before);
         var fixture = Fixture.Create("Shop", Rule(message, "using Domain;") + $"\n{type}\n");
