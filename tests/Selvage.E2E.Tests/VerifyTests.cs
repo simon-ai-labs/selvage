@@ -1900,7 +1900,7 @@ public sealed class VerifyTests
                     Spec.Requires(a >= 0L && a <= 1000L && b >= 0L && b <= 1000L);
                     Spec.Ensures((bool r) => r);
 
-                    return checked((a - b) * (a - b)) >= 0L;
+                    return checked(a * a - 2L * a * b + b * b) >= 0L;
                 }
             }
             """);
