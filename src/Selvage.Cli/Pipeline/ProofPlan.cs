@@ -11,6 +11,17 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Program">For a rule about objects: the method with everything it reaches, also without a proof file.</param>
 public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupported, string? Uncovered, ProgramImage? Program = null)
 {
+    /// <summary>
+    /// The proof file without the detour over the program without tokens, if <see cref="Hull"/> has it (ADR-65). It states the same, and every question about the rule starts from it.
+    /// </summary>
+    public string? Direct { get; init; }
+
+    /// <summary>What a question about the rule starts from.</summary>
+    public string? Asked => Direct ?? Hull;
+
+    /// <summary>The proof file that carries a kept proof about the program without tokens over to the bytes of the DLL. Null if <see cref="Hull"/> has no such part.</summary>
+    public string? Carried { get; init; }
+
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
@@ -178,10 +189,11 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var labels = new TokenLabels(read);
-        var contract = LeanEmitter.ProgramContract(bound, name => labels.Text(classes[name]), field => labels.Text(program.Named[named[field]]), loops);
-        if (calls.Count > 0)
+
+        // The contract and those of the methods it calls, with the numbers of one of the two programs in the file.
+        string Contracts(Func<int, string> number)
         {
-            var definitions = new StringBuilder();
+            var text = new StringBuilder(LeanEmitter.ProgramContract(bound, name => number(classes[name]), field => number(program.Named[named[field]]), loops));
             var entries = new List<string>();
             foreach (var (token, rule) in calls)
             {
@@ -191,13 +203,13 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
                     .Append((rule.Target.Result, target.Returns.GetValueOrDefault()))
                     .Where(s => s.Item1.IsReference).GroupBy(s => s.Item1.Element?.Name ?? s.Item1.Name, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.First().Item2.Class, StringComparer.Ordinal);
-                definitions.Append("\nnamespace ").Append(name).Append('\n')
-                    .Append(LeanEmitter.ProgramContract(rule, type => labels.Text(types[type]), field => labels.Text(program.Named[named[field]]), inputs: false))
+                text.Append("\nnamespace ").Append(name).Append('\n')
+                    .Append(LeanEmitter.ProgramContract(rule, type => number(types[type]), field => number(program.Named[named[field]]), inputs: false))
                     .Append("end ").Append(name).Append('\n');
-                entries.Add($"({labels.Text(token)}, {name}.contract)");
+                entries.Add($"({number(token)}, {name}.contract)");
             }
 
-            contract += definitions.Append("\ndef calls : Selvage.Program.Calls := [").Append(string.Join(", ", entries)).Append("]\n").ToString();
+            return (entries.Count == 0 ? text : text.Append("\ndef calls : Selvage.Program.Calls := [").Append(string.Join(", ", entries)).Append("]\n")).ToString();
         }
 
         // The program evaluator follows nested calls. It still enumerates every Boolean assignment
@@ -209,8 +221,14 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         }
 
         var threads = ThreadReads.Of(read);
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature, labels), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken, labels), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0, threads.Order?.Select(labels.Of).ToList()), strategy, null, null, read)
+        var portable = PortableProgram.Of(read) is { } moved ? new PortablePart(ProgramText.Section(moved), Contracts(moved.Text), moved.Exchanges(labels)) : null;
+        var (section, contract, satisfiable) = (ProgramText.Section(program, bound.Target.Signature, labels), Contracts(labels.Text), Witness.Program(bound, values, read, image, methodToken, labels));
+        string Hull(PortablePart? without, bool carried = false) => LeanEmitter.ProgramHull(bound, section, contract, small ? SmallRanges.Fuel : program.Fuel, satisfiable, small, loops.Count > 0,
+            !small && !compares && read.HasCatch, calls.Count > 0, threads.Order?.Select(labels.Of).ToList(), without, carried);
+        return new ProofPlan(Hull(portable), strategy, null, null, read)
         {
+            Direct = portable is null ? null : Hull(null),
+            Carried = portable is null ? null : Hull(portable, carried: true),
             EnumeratesInputs = small,
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
             Entry = labels.Of(read.Entry),

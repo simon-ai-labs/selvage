@@ -62,13 +62,13 @@ public static class Decision
         var (result, _, expected) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
         if (ownRun && inputs.Index is { } index && o.OnlyRules is null)
         {
-            var decisions = new Dictionary<string, string?>(StringComparer.Ordinal);
+            var decisions = new Dictionary<string, ProofDigests?>(StringComparer.Ordinal);
             var results = result.Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
             foreach (var (rule, _) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
             {
                 var current = results.GetValueOrDefault(rule.Id);
                 decisions[rule.Target.Signature] = current is { Status: ResultStatus.Proven } or { Code: Codes.NotApproved } && current.Run == o.RunId
-                    ? expected[rule.Id].ProofSha256 : null;
+                    ? new ProofDigests(expected[rule.Id].ProofSha256, expected[rule.Id].PortableSha256) : null;
             }
 
             await index.UpdateAsync(decisions, ct).ConfigureAwait(false);
@@ -232,7 +232,11 @@ public static class Decision
             DeliveredAssemblies = digests,
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             SelvageVersion = VerifyPipeline.ToolVersion,
-            ExpectedProofs = generated.ToDictionary(p => p.Key, p => p.Value with { Listed = inputs.Index?.Matches(signatures[p.Key], p.Value.ProofSha256) == true }, StringComparer.Ordinal),
+            ExpectedProofs = generated.ToDictionary(p => p.Key, p => p.Value with
+            {
+                Listed = inputs.Index?.Matches(signatures[p.Key], p.Value.ProofSha256) == true,
+                Carried = p.Value.Carried is { } carried ? carried with { Listed = inputs.Index?.Carries(signatures[p.Key], p.Value.PortableSha256) == true } : null,
+            }, StringComparer.Ordinal),
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
             RestsOn = inputs.Sources.Where(s => s.Value.Class is not null).ToDictionary(s => s.Key, s => (IReadOnlyList<string>)s.Value.Class!.Keepers.Select(k => k.Rule).ToList(), StringComparer.Ordinal),

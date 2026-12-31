@@ -8,6 +8,15 @@ public sealed record ExpectedProof(string Theorem, string HullSha256, string Pro
 {
     public bool Listed { get; init; }
 
+    /// <summary>The digest of the part about the program without the tokens of the DLL (ADR-65), if the file has one.</summary>
+    public string? PortableSha256 { get; init; }
+
+    /// <summary>The file that carries a kept proof about this program over to the bytes of the DLL. It counts only if the digest of the part is listed.</summary>
+    public ExpectedProof? Carried { get; init; }
+
+    /// <summary>Whether the theorem says only: if the rule holds for the program without tokens, it holds for the bytes of the DLL.</summary>
+    public bool Carries { get; init; }
+
     /// <summary>The DLLs next to the delivered one whose enums the statement speaks about: file name to SHA-256.</summary>
     public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
 
@@ -29,7 +38,8 @@ public sealed record ExpectedProof(string Theorem, string HullSha256, string Pro
         get
         {
             var space = Theorem[..Theorem.LastIndexOf('.')];
-            return $"{Theorem} : {space}.contract.{(Throws ? "Throwing" : "Obligation")}{(Calls ? "WithCalls" : "")}{(Throws ? $" {space}.asked" : "")}{(Calls ? $" {space}.calls" : "")} {space}.Extracted.body";
+            string Rule(string of) => $"{of}.contract.{(Throws ? "Throwing" : "Obligation")}{(Calls ? "WithCalls" : "")}{(Throws ? $" {of}.asked" : "")}{(Calls ? $" {of}.calls" : "")} {of}.Extracted.body";
+            return $"{Theorem} : {(Carries ? Rule(space + ".Portable") + " → " : "")}{Rule(space)}";
         }
     }
 }
@@ -315,7 +325,9 @@ public static class ReleaseEvaluator
         }
 
         // A kept rule has no report. The line must match the independently regenerated proof below.
-        var listed = e.ProvenIn == "selvage.proofs.json";
+        // With a carried one there is a report, about the file that ties the bytes to the kept part.
+        var carried = e.CarriedSha256 is not null;
+        var listed = !carried && e.ProvenIn == "selvage.proofs.json";
         VerifierFacts? decoded = null;
         if (listed)
         {
@@ -395,14 +407,31 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
         }
 
-        if ((decoded is not null && decoded.Theorem != expectedProof.Theorem) || e.HullTheorem != expectedProof.Theorem)
+        if (carried && (e.FreshProof != false || e.ProvenIn != "selvage.proofs.json" || e.SecondKernel is not null || e.Definitions is not null))
         {
-            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded?.Theorem}, required is {expectedProof.Theorem}.");
+            return Error(Codes.EvidenceTampered, "A proof carried over to other tokens names the file that keeps it and claims neither to be fresh nor a second kernel.");
         }
 
-        if (decoded is not null && string.Join(' ', (decoded.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expectedProof.Statement)
+        if (carried && (expectedProof.Carried is not { Listed: true } || tool.SelvageVersion != expectations.SelvageVersion || e.PortableSha256 != expectedProof.PortableSha256))
         {
-            return Error(Codes.StatementMismatch, $"The statement checked is not the required one: {expectedProof.Statement}.");
+            return Error(Codes.StatementMismatch, "The regenerated proof about the program without tokens does not match selvage.proofs.json.");
+        }
+
+        // The file Lean read: the whole proof, or what carries a kept one over.
+        var read = carried ? expectedProof.Carried! : expectedProof;
+        if (carried && e.CarriedSha256 != read.HullSha256)
+        {
+            return Error(Codes.StatementMismatch, "The file that carries the kept proof over is not the one that this Selvage version generates for the current contract and the delivered method.");
+        }
+
+        if ((decoded is not null && decoded.Theorem != read.Theorem) || e.HullTheorem != expectedProof.Theorem)
+        {
+            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded?.Theorem}, required is {read.Theorem}.");
+        }
+
+        if (decoded is not null && string.Join(' ', (decoded.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != read.Statement)
+        {
+            return Error(Codes.StatementMismatch, $"The statement checked is not the required one: {read.Statement}.");
         }
 
         if (decoded is not null && decoded.Independent != expectedProof.Independent)
@@ -416,7 +445,7 @@ public static class ReleaseEvaluator
         }
 
         // What the evidence says about the file is one thing, which file Lean read another: that digest comes from its report.
-        if (decoded is not null && decoded.ProofSha256 != expectedProof.ProofSha256)
+        if (decoded is not null && decoded.ProofSha256 != read.ProofSha256)
         {
             return Error(Codes.StatementMismatch, "The report of the verifier is about another proof file than the one for the current contract and the delivered method.");
         }
@@ -427,7 +456,7 @@ public static class ReleaseEvaluator
         }
 
         if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null)
-            || fresh == listed || e.ProvenFor is not null || string.IsNullOrEmpty(e.Run)
+            || fresh == (listed || carried) || e.ProvenFor is not null || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
@@ -501,9 +530,9 @@ public static class ReleaseEvaluator
             Reason = "The required theorem is checked for the named artifact.",
             ProofKind = rule.Proof.Kind.ToString(),
             Subject = subject,
-            Theorem = decoded?.Theorem ?? expectedProof.Theorem,
-            Statement = decoded?.Statement ?? expectedProof.Statement,
-            Axioms = decoded?.Axioms,
+            Theorem = expectedProof.Theorem,
+            Statement = carried ? expectedProof.Statement : decoded?.Statement ?? expectedProof.Statement,
+            Axioms = carried ? null : decoded?.Axioms,
             Tool = tool,
             Evidence = bundle.Location,
             DurationMs = e.DurationMs,

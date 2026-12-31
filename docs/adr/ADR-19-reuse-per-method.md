@@ -57,7 +57,7 @@ Measured on four cores, three rules at a time, with the SDK 11.0.101 and Lean 4.
 - **Tokens that move cost their proofs.** A new method or class can move the tokens of all that follow, and rules whose proof file names tokens are proven again.
   Rules proven in the model of a single method (ADR-04) name none. Numbering the tokens independently of their place would avoid the rest, but tokens also stand in the IL
   bytes: Lean would then check bytes that are not in the DLL, and the renumbering would have to be trusted, or proven to change nothing. That is a decision of its own.
-  Since [ADR-49](ADR-49-token-labels.md) this holds only for tokens in the bytes: the others are numbered independently of their place.
+  Since [ADR-49](ADR-49-token-labels.md) this holds only for tokens in the bytes: the others are numbered independently of their place. [ADR-65](ADR-65-programs-without-tokens.md) proves that renumbering those in the bytes changes nothing, and carries the proofs over.
   Measured with `eng/perf/bench.py`, scenario `incr-new-method` (2026-12-30, 4 cores): the new method stands in the first class of the DLL, and of 41, 51 and 201 proofs one is run again each time, that of the method that calls another one. The builds took
   6.5 s, 5.8 s and 8.8 s.
 - The formats became `selvage.evidence/6` and `selvage.result/6`. Older evidence is proven again once. The proof library, the statements, the axioms and the lock are unchanged.

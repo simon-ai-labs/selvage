@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{31\,Dec\,2026, revision 71}
+\docdate{31\,Dec\,2026, revision 72}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -272,7 +272,7 @@ By default, \code{dotnet publish} and \code{dotnet pack} deliver only a DLL that
 proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} is therefore refused, also when the published project only references the one with the rules. The same holds for the DLLs of the projects in \code{SelvageProject}. A package that another project makes and puts the DLL into is not checked.
 
 Debug and Release compare each regenerated proof with \code{selvage.proofs.json} beside the project.
-A matching digest saves the call to Lean. Commit this file and never edit it. Anyone who can write it can
+A matching digest saves the call to Lean. If a new member only moved the numbers by which the IL names others, the proof is kept too, and Lean checks that it holds for the bytes of the current DLL (\repodoc{adr/ADR-65-programs-without-tokens.md}). Commit this file and never edit it. Anyone who can write it can
 invent a digest. If no input changed since a run that proved every rule, compared by digest, the build does not start the verifier. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
 refresh the file. A second kernel requires fresh proofs. \code{selvage accept} neither reads nor writes the file.
 The search runs again after a checkout. A change of platform can change the digest of the base library and

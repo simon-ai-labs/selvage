@@ -155,7 +155,7 @@ namespace Selvage.Frontend.Emit
             public bool Calls { get; }
         }
 
-        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement, bool calls = false, IReadOnlyList<int>? independent = null)
+        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement, bool calls = false, IReadOnlyList<int>? independent = null, PortablePart? portable = null, bool carried = false)
         {
             if (!SelvageRuleId.IsValid(rule.Id))
             {
@@ -171,12 +171,30 @@ namespace Selvage.Frontend.Emit
             sb.Append("/-- SHA-256 of this file with an empty text here. Lean prints it, so that its report belongs to this file and no other. -/\n");
             var digest = sb.Append(DigestStart).Length;
             sb.Append("\"\n\n");
+            // The statement, as seen from a namespace.
+            string Statement(string from) => from + (Asks(rule) ? "contract.Throwing" : "contract.Obligation") + (calls ? "WithCalls " : " ")
+                + (Asks(rule) ? from + "asked " : "") + (calls ? from + "calls " : "") + from + "Extracted.body";
+            if (portable is not null)
+            {
+                sb.Append("namespace ").Append(PortableName).Append("\n\n").Append(PortableText(portable, carried ? "" : proof, Statement(""))).Append("end ").Append(PortableName).Append("\n\n");
+            }
+
             sb.Append(extracted).Append('\n');
             sb.Append(contract);
-            var relation = (Asks(rule) ? ".contract.Throwing" : ".contract.Obligation") + (calls ? "WithCalls " : " ");
-            var asked = Asks(rule) ? space + ".asked " : "";
-            sb.Append(Required).Append(": ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append(calls ? "calls " : "").Append("Extracted.body := by\n");
-            sb.Append(proof);
+            var name = carried ? CarriedName : "required";
+            string Shown(string from) => (carried ? Statement(from + PortableName + ".") + " → " : "") + Statement(from);
+            sb.Append(carried ? Required.Replace(" required ", " " + CarriedName + " ") : Required).Append(": ").Append(Shown(""));
+            if (portable is null)
+            {
+                sb.Append(" := by\n").Append(proof);
+            }
+            else
+            {
+                sb.Append(" :=\n  ").Append(carried ? "" : "(").Append("Selvage.Program.Contract.").Append(Asks(rule) ? "Throwing" : "Obligation").Append(calls ? "WithCalls" : "").Append(".bind (r := .of [")
+                    .Append(string.Join(", ", portable.Exchanges.Select(e => "(0x" + e.From.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + ", 0x" + e.To.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + ")")))
+                    .Append("] ").Append(PortableName).Append(".Extracted.body (by decide +kernel)) rfl ").Append(calls ? "rfl " : "").Append("(by decide +kernel)").Append(carried ? "" : ") " + PortableName + ".required").Append('\n');
+            }
+
             if (satisfiable is not null)
             {
                 sb.Append("theorem satisfiable : ").Append(statement).Append(" :=\n  ").Append(satisfiable).Append('\n');
@@ -189,9 +207,9 @@ namespace Selvage.Frontend.Emit
             }
 
             sb.Append("end ").Append(space).Append("\n\n");
-            sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(calls ? space + ".calls " : "").Append(space).Append(".Extracted.body)\n");
+            sb.Append("#check (").Append(space).Append('.').Append(name).Append(" : ").Append(Shown(space + ".")).Append(")\n");
             sb.Append("#print ").Append(space).Append(".proofSha256\n");
-            sb.Append("#print axioms ").Append(space).Append(".required\n");
+            sb.Append("#print axioms ").Append(space).Append('.').Append(name).Append('\n');
             if (satisfiable is not null)
             {
                 sb.Append("#check (").Append(space).Append(".satisfiable : ").Append(space).Append('.').Append(statement.Replace(" Extracted", " " + space + ".Extracted")).Append(")\n");
@@ -204,11 +222,36 @@ namespace Selvage.Frontend.Emit
                 sb.Append("#print axioms ").Append(space).Append(".independent\n");
             }
 
+            return sb.Insert(digest, Sha256(sb.ToString())).ToString();
+        }
+
+        private static string Sha256(string text)
+        {
             using (var sha = System.Security.Cryptography.SHA256.Create())
             {
-                var hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(sb.ToString()));
-                return sb.Insert(digest, string.Concat(hash.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)))).ToString();
+                return string.Concat(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text)).Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
             }
+        }
+
+        /// <summary>The namespace of the program without the tokens of its DLL (ADR-65).</summary>
+        private const string PortableName = "Portable";
+
+        private const string CarriedName = "carried";
+
+        /// <summary>The theorem of <see cref="ProgramHull"/> with <c>carried</c>.</summary>
+        public static string CarriedTheorem(string ruleId) => GeneratedNamespace + "." + ruleId + "." + CarriedName;
+
+        /// <param name="proof">Empty: only the definitions that the statement names.</param>
+        private static string PortableText(PortablePart portable, string proof, string statement)
+            => portable.Extracted + "\n" + portable.Contract + "\n" + (proof.Length == 0 ? "" : Required + ": " + statement + " := by\n" + proof);
+
+        /// <summary>The digest of the part of a proof file that is about the program without tokens: everything between the start and the end of its namespace, and the libraries it is checked with.</summary>
+        public static string PortableDigest(string hull)
+        {
+            const string end = "\nend " + PortableName + "\n";
+            var start = hull.IndexOf("namespace " + PortableName + "\n", StringComparison.Ordinal);
+            var imports = string.Concat(hull.Split('\n').Where(l => l.StartsWith("import ", StringComparison.Ordinal)).Select(l => l + "\n"));
+            return Sha256(imports + hull.Substring(start, hull.IndexOf(end, start, StringComparison.Ordinal) + end.Length - start));
         }
 
         private const string DigestStart = "def proofSha256 : String := \"";
@@ -326,8 +369,10 @@ namespace Selvage.Frontend.Emit
         /// Hull theorem about a program (ADR-05). Floating-point parameters use the IEEE comparison tactic. Other proofs run over all paths or with <paramref name="cases"/>
         /// over all inputs. A rule that names exceptions, one about a program with a <c>catch</c> and one with clauses at its <paramref name="loops"/> have a tactic of their own. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
         /// With <paramref name="independent"/>, the methods of the program with each before the ones it calls, the file also proves that the rule holds although other threads write (ADR-47).
+        /// With <paramref name="portable"/> the proof is about the program without the tokens of the DLL, and a second theorem carries it over to the bytes of the DLL (ADR-65). With <paramref name="carried"/>
+        /// the file has only this second one: if the rule holds for the program without tokens, it holds for the bytes.
         /// </summary>
-        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false, IReadOnlyList<int>? independent = null)
+        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false, IReadOnlyList<int>? independent = null, PortablePart? portable = null, bool carried = false)
         {
             var outcomes = Asks(rule) || loops || catches;
             var limit = fuel.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -340,8 +385,9 @@ namespace Selvage.Frontend.Emit
                     proof = "  constructor\n  · " + proof.TrimStart() + "  · " + checkCalls + "\n";
                 }
 
+                imports += portable is null ? "" : "import Selvage.Program.Renaming\n";
                 imports += independent is null ? "" : "import Selvage.Program.Threads\n";
-                return Hull(rule, imports + "\n", extracted, contract + "\n", proof, satisfiable, "contract.Satisfiable Extracted.body", calls, independent);
+                return Hull(rule, imports + "\n", extracted, contract + "\n", proof, satisfiable, "contract.Satisfiable Extracted.body", calls, independent, portable, carried);
             }
 
             if (!outcomes && !cases && rule.Target.IsScalar && rule.Target.Parameters.Count > 0 &&
@@ -468,5 +514,25 @@ namespace Selvage.Frontend.Emit
                 : number.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return "(Selvage.Val." + ctor + " " + literal + ")";
         }
+    }
+
+    /// <summary>The program of a proof file without the tokens of its DLL (ADR-65).</summary>
+    public sealed class PortablePart
+    {
+        public PortablePart(string extracted, string contract, IReadOnlyList<(int From, int To)> exchanges)
+        {
+            Extracted = extracted;
+            Contract = contract;
+            Exchanges = exchanges;
+        }
+
+        /// <summary>The section <c>Extracted</c>.</summary>
+        public string Extracted { get; }
+
+        /// <summary>The contract with the same numbers.</summary>
+        public string Contract { get; }
+
+        /// <summary>The exchanges of numbers, one after the other, that turn the program of the DLL into this one.</summary>
+        public IReadOnlyList<(int From, int To)> Exchanges { get; }
     }
 }

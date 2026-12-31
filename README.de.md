@@ -271,7 +271,7 @@ Schema [`selvage.result/7`](README.md#release). `run` im Kopf nennt den Lauf, de
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
 Code geaenderte Regel faellt sonst nicht auf.
 
-Debug und Release erzeugen fuer jede Regel die Beweisdatei neu. Passt ihr Hash zum Eintrag in `selvage.proofs.json` neben dem Projekt, entfaellt der Aufruf von Lean. Hat sich seit der letzten Pruefung gar nichts geaendert, startet der Build die Pruefung nicht ([ADR-51](docs/adr/ADR-51-unchanged-builds.md)). Diese Datei mit einchecken und nie von Hand bearbeiten. Wer sie schreiben darf, kann passende Eintraege erfinden. Bei fremden Aenderungen mit `dotnet build -p:SelvageReuseProofs=false` alles neu beweisen und die Datei aktualisieren. Mit zweitem Kernel wird immer neu bewiesen. `selvage accept` liest und schreibt die Datei nie. Siehe [ADR-43](docs/adr/ADR-43-proof-digests.md).
+Debug und Release erzeugen fuer jede Regel die Beweisdatei neu. Passt ihr Hash zum Eintrag in `selvage.proofs.json` neben dem Projekt, entfaellt der Aufruf von Lean. Hat eine neue Methode oder Klasse nur die Nummern verschoben, unter denen die IL andere nennt, bleibt der Beweis ebenfalls gueltig, und Lean prueft nur kurz, dass er fuer die neuen Bytes gilt ([ADR-65](docs/adr/ADR-65-programs-without-tokens.md)). Hat sich seit der letzten Pruefung gar nichts geaendert, startet der Build die Pruefung nicht ([ADR-51](docs/adr/ADR-51-unchanged-builds.md)). Diese Datei mit einchecken und nie von Hand bearbeiten. Wer sie schreiben darf, kann passende Eintraege erfinden. Bei fremden Aenderungen mit `dotnet build -p:SelvageReuseProofs=false` alles neu beweisen und die Datei aktualisieren. Mit zweitem Kernel wird immer neu bewiesen. `selvage accept` liest und schreibt die Datei nie. Siehe [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere
@@ -297,7 +297,7 @@ Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Reg
 
 ## Selvage an sich selbst
 
-Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 137 Regeln ueber
+Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 154 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
 beweisen kann, darunter alles, was Strings zusammensetzt (das beschreibt `1.1.0` nicht), LINQ nutzt oder Roslyn aufruft.
 Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verification.md).

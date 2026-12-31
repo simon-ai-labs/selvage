@@ -176,7 +176,7 @@ A green build shows that code and rule agree. That nobody removed a rule or chan
 
 A terminal shows the result behind the DLL, as above. `dotnet build -tl:off` shows every line of Selvage, and so does output that goes to a file. The first build that has to prove a rule also fetches Lean; `dotnet selvage setup` does that before. If `selvage.proofs.json` is committed and nothing changed since, a fresh checkout needs no Lean at all.
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-51](docs/adr/ADR-51-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If a new member only moved the numbers by which the IL names others, the proof is kept as well, and Lean checks briefly that it holds for the new bytes ([ADR-65](docs/adr/ADR-65-programs-without-tokens.md)). If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-51](docs/adr/ADR-51-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
 ## Contract language
 
@@ -340,7 +340,7 @@ The `schema` field of `result.json` is `selvage.result/7` and `schemaVersion` is
 
 Per-rule proof details include `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked` and `goalMatched`.
 
-- `freshProof` says whether Lean checked the proof in this run. A kept proof has `freshProof: false`, names `selvage.proofs.json` in `provenIn` and omits `axioms`.
+- `freshProof` says whether Lean checked the whole proof in this run. A kept proof has `freshProof: false`, names `selvage.proofs.json` in `provenIn` and omits `axioms`.
 - `provenFor` used to name the earlier DLL by digest. A portable entry names no earlier DLL, so a valid proof in this format omits the field.
 - `needsA14` says for a proven rule whether it assumes that no other thread writes during the call ([ADR-47](docs/adr/ADR-47-other-threads.md)). It has no influence on the release.
 - `secondKernel` identifies the independent kernel and its version when a second check was performed.
@@ -399,7 +399,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Selvage on itself
 
-Selvage uses the published `Selvage.Build` `1.1.0` on its own code: a Release build of the command-line tool proves 137 rules about its decisions, such as
+Selvage uses the published `Selvage.Build` `1.1.0` on its own code: a Release build of the command-line tool proves 154 rules about its decisions, such as
 the exit codes, the condition for a release and the typing rules of contracts. Most methods are outside what Selvage can prove, among them
 everything that joins strings (which `1.1.0` does not describe), uses LINQ or calls Roslyn. What is covered and what is not is in
 [ADR-16](docs/adr/ADR-16-self-verification.md).

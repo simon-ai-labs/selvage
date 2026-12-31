@@ -65,7 +65,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
             var path = Path.Combine(planned.Directory, JobFile.Hints);
             try
             {
-                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, plan.Entry, blocks, plan.Fuel, plan.EnumeratesInputs,
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Asked!, rule, plan.Entry, blocks, plan.Fuel, plan.EnumeratesInputs,
                     Hints.Inputs(program, admitted.Select(i => i.Arguments).ToList()), Hints.Starts(bound, program, admitted)), ct).ConfigureAwait(false);
                 var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))).ToList(), run.Inputs.Lock.AllowedAxioms, ct, budget).ConfigureAwait(false);
                 unreached = blocks.Where((_, i) => shown[i]).ToList();
@@ -164,7 +164,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
         var path = Path.Combine(planned.Directory, JobFile.Loops);
         try
         {
-            await File.WriteAllTextAsync(path, LoopQuestions.Text(planned.Plan.Hull!, _bound.Id, asks, fuel, questions), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(path, LoopQuestions.Text(planned.Plan.Asked!, _bound.Id, asks, fuel, questions), ct).ConfigureAwait(false);
             var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, questions.Select(q => (LoopQuestions.Theorem(_bound.Id, q), LoopQuestions.Statement(_bound.Id, asks, fuel, q))).ToList(), run.Inputs.Lock.AllowedAxioms, ct, budget).ConfigureAwait(false);
             return shown.Contains(true) ? LoopQuestions.Open(loops, questions, shown) : null;
         }
@@ -189,7 +189,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
     private async Task<List<bool>> ShownAsync(IReadOnlyList<IrRule> parts, LeanBudget budget, CancellationToken ct)
     {
         var loops = planned.Plan.Loops;
-        var hulls = parts.Select(p => ProofPlan.For(p, planned.Source, planned.Image, planned.Token, planned.Enums, planned.Beside, places: _ => (loops, null)).Hull).ToList();
+        var hulls = parts.Select(p => ProofPlan.For(p, planned.Source, planned.Image, planned.Token, planned.Enums, planned.Beside, places: _ => (loops, null)).Asked).ToList();
         var asked = hulls.OfType<string>().ToList();
         if (asked.Count == 0)
         {

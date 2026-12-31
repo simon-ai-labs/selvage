@@ -325,7 +325,7 @@ For `dotnet publish` and `dotnet pack`, `publish` applies separately, including 
 
 ### Reusing proofs
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-51](adr/ADR-51-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If a new member only moved the numbers by which the IL names others, the proof is kept too, and Lean checks briefly that it holds for the new bytes ([ADR-65](adr/ADR-65-programs-without-tokens.md)). If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-51](adr/ADR-51-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
 
 After a checkout the counterexample search runs again. Switching build options may change the IL. A proof that names the digest of the .NET base library (for example for a string) can change between Windows and Linux even with the same SDK. The next build replaces the affected lines. See [ADR-43](adr/ADR-43-proof-digests.md).
 
@@ -334,13 +334,12 @@ Only proven methods get a line, even when an open rule is configured as a warnin
 The build says why it ran a proof although proofs are kept, unless all of them are new:
 
 ```
-Selvage: 3 proofs were run: 2 because only metadata tokens moved, 1 because the method or something it uses changed.
+Selvage: 3 proofs were run: 2 because the contract changed, 1 because the method or something it uses changed.
 ```
 
 | Reason | What to do |
 |---|---|
 | the rule is new, the contract changed, the method or something it uses changed, the rule was not proven before | Nothing: this proof did not exist yet. |
-| only metadata tokens moved | Nothing. The IL of the method names a method, type or field of the assembly, or its local variables, by a number, and another member moved that number. A rule whose IL names none keeps its proof. |
 | the tools changed, the proof library changed, the evidence is of another version of Selvage | Nothing. It happens once after an update of Selvage, Lean or the .NET SDK. If it happens in every build, two different versions build the same directory. |
 | selvage.proofs.json does not list this proof | Commit the file. If it is committed, the last build that wrote it had another state of the method or other tools. |
 

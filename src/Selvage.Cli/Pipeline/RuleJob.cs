@@ -29,6 +29,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private string _uncovered = "";
     private bool _listed;
 
+    // The proof about the program without tokens is kept, and Lean checks only what carries it over to this DLL.
+    private bool _carried;
+
     // The admitted inputs the method was run with.
     private IReadOnlyList<ObjectProber.Input> _admitted = [];
 
@@ -49,7 +52,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var failed = await times.InAsync(PhaseName.Extract, async () => Read() ?? await PlanAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
         if (earlier is not null)
         {
-            Why = failed is null && !_listed && _plan.Hull is { } hull ? Rerun.Reason(earlier, _inputs.Index!.Names(rule.Target.Signature), _evidence, hull) : null;
+            Why = failed is null && !_listed && !_carried && _plan.Hull is { } hull ? Rerun.Reason(earlier, _inputs.Index!.Names(rule.Target.Signature), _evidence, hull) : null;
             if (kept is null || Why is not null)
             {
                 run.Announce(rule, Why);
@@ -201,10 +204,17 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             Loops = _plan.Loops?.ToList(),
             HullTheorem = LeanEmitter.HullTheorem(rule.Id),
             HullSha256 = Hashing.Sha256Hex(hull),
+            PortableSha256 = _plan.Carried is null ? null : LeanEmitter.PortableDigest(hull),
         };
         _listed = _inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
         if (!_listed)
         {
+            if (_inputs.Index?.Carries(rule.Target.Signature, _evidence.PortableSha256) == true)
+            {
+                _carried = true;
+                await File.WriteAllTextAsync(Path.Combine(directory, JobFile.Carried), _plan.Carried, ct).ConfigureAwait(false);
+            }
+
             return WithLean();
         }
 
@@ -286,7 +296,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     /// </summary>
     private async Task<Counterexample?> CallViolationAsync(CancellationToken ct)
     {
-        if (_listed || _starts.Count == 0 || _plan.Hull is not { } hull)
+        if (_listed || _carried || _starts.Count == 0 || _plan.Asked is not { } hull)
         {
             return null;
         }
@@ -428,8 +438,14 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return _plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, _uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered);
         }
 
-        var known = EarlierRun.Searched(earlier?.Evidence, _evidence.HullSha256);
-        return !_listed ? null : _evidence with
+        return _listed ? Kept() : null;
+    }
+
+    /// <summary>The evidence for a proof that was not run in this run, with what an earlier run found out about the same program.</summary>
+    private JobEvidence Kept()
+    {
+        var known = EarlierRun.Searched(earlier?.Evidence, _evidence);
+        return _evidence with
         {
             Unreached = known?.Unreached,
             Searched = known?.Searched,
@@ -444,7 +460,8 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     {
         var module = _o.SecondKernel ? Path.Combine(directory, JobFile.Module) : null;
         using var named = run.Proving.Enter(rule.Title);
-        var verified = await times.InAsync(PhaseName.Lean, () => run.Runner.CheckAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id), ct, module)).ConfigureAwait(false);
+        var (file, theorem) = _carried ? (Path.Combine(directory, JobFile.Carried), LeanEmitter.CarriedTheorem(rule.Id)) : (Path.Combine(directory, JobFile.Hull), LeanEmitter.HullTheorem(rule.Id));
+        var verified = await times.InAsync(PhaseName.Lean, () => run.Runner.CheckAsync(_o.ProofRoot, file, theorem, ct, module)).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
             await File.WriteAllTextAsync(Path.Combine(directory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
@@ -477,6 +494,11 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
 
         var report = verified.Value.Report;
+        if (_carried && report.Verified)
+        {
+            return Kept() with { Verifier = Decision.ToFacts(report), CarriedSha256 = Hashing.Sha256Hex(_plan.Carried!) };
+        }
+
         if (!report.Verified && await SuggestedAsync(budget, ct).ConfigureAwait(false) is { } refuted)
         {
             return refuted;
@@ -517,7 +539,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var question = Path.Combine(directory, JobFile.Question);
         try
         {
-            await File.WriteAllTextAsync(question, LeanEmitter.Question(_plan.Hull!), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(question, LeanEmitter.Question(_plan.Asked!), ct).ConfigureAwait(false);
             var answer = Prober.Suggested(await run.Runner.AskAsync(_o.ProofRoot, question, ct, budget).ConfigureAwait(false), _bound.Target.Declared);
             if (answer is null || !Prober.InDomain(_bound, answer))
             {
@@ -538,7 +560,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private async Task<JobEvidence?> SecondKernelAsync(string module, CancellationToken ct)
     {
         // A tool from a checkout brings no library to compare with, and the result says that nothing was compared.
-        var challenge = run.Library is { } library ? new Challenge(LeanEmitter.Challenge(_plan.Hull!), library) : null;
+        var challenge = run.Library is { } library ? new Challenge(LeanEmitter.Challenge(_plan.Asked!), library) : null;
         var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(run.Runner, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id), _plan.Threads?.Order is not null), _inputs.Lock.AllowedAxioms, challenge, ct)).ConfigureAwait(false);
         if (second.Value is not { } answer)
         {

@@ -1,6 +1,6 @@
 # ADR-43. Commit a digest for each proven method
 
-Accepted. Supersedes ADR-09 points 1–4, ADR-19 points 2, 3 and 6 and the configuration default of ADR-41.
+Accepted. Extended by [ADR-65](ADR-65-programs-without-tokens.md): schema `selvage.proofs/2` has a second object, `portable`. Supersedes ADR-09 points 1–4, ADR-19 points 2, 3 and 6 and the configuration default of ADR-41.
 
 A clean checkout has no evidence. Keeping the evidence of every job in Git would couple independent changes to paths, times and runs. Instead commit the generated `selvage.proofs.json` beside each project. Never edit it by hand.
 

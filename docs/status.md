@@ -19,7 +19,7 @@ What only elapsed time triggers is not tested.
 decides nothing: only the digests in `selvage.proofs.json` keep a proof.
 
 **A new method no longer costs the proofs of rules it has nothing to do with ([issue 199](https://github.com/simon-ai-labs/selvage/issues/199)):** Metadata tokens that no body names are numbered in the proof file independently of their
-place in the DLL ([ADR-49](adr/ADR-49-token-labels.md)). Rules whose IL names a member that moved are still proven again.
+place in the DLL ([ADR-49](adr/ADR-49-token-labels.md)). Rules whose IL names a member that moved keep their proofs since issue 200, see below.
 
 **A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4032`. Without it nothing changes.
 
@@ -110,6 +110,12 @@ refuted, in Release and in Debug), and the unit tests (3366 of 3366 in `Selvage.
 The end-to-end tests and the coverage were left to the CI.
 
 ## In development for 1.3.0
+
+This state also contains what is in development for `1.2.0` above.
+
+**A new method or class costs no proof any more (issue 200, [ADR-65](adr/ADR-65-programs-without-tokens.md)).** A rule whose IL calls a method, reads a field, makes an object or names a string is proven about its program with numbers that do not depend on their place in the DLL, and Lean carries the proof over to the bytes. If only these
+places moved, the proof is kept, and Lean checks the second step alone. **The proof library changes** by the file `Program/Renaming.lean`, a proof that exchanging tokens changes nothing a rule says. What a rule means, the trusted files, the axioms and the lock are unchanged; the digest of the library changes, so every kept proof is made again
+once. Formats: `selvage.proofs/2` and `selvage.evidence/9`. The reason "only metadata tokens moved" for a repeated proof is gone, because there is none any more.
 
 **Squares are known not to be negative (issue 175).** `x * x`, `(x - y) * (x - y)` and the written-out `x * x - 2 * x * y + y * y` are proven to be at least 0 where nothing wraps around. Two theorems were
 added to the search for proofs (`square` and `squares` in `Program/Facts.lean`). The meaning of a rule, the axioms and the lock are unchanged; the digest of the library changes, so every kept proof runs once more.

@@ -14,7 +14,7 @@
 \docsubtitle{What came with each version, and why}
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
-\docversion{1.2.0-dev}
+\docversion{1.3.0-dev}
 \docdate{31\,Dec\,2026}
 \docclassification{Public}
 
@@ -40,10 +40,84 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.2.0-dev}{Date}{31 December 2026}
+  {\covermeta{State}{Toolchain 1.3.0-dev}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
+
+% =============================================================================
+\section{Version 1.3.0 (in development)}
+
+Not published yet. This version proves more C\#: collections, more about strings, numbers as text, exceptions of the project and
+rules for every object of a class. Messages say what to do next. It contains everything from version 1.2.0 below.
+
+\subsection{What can be proven}
+
+\change{354}{A rule for every object of a class}
+{\code{Spec.Always} states once in a sealed class what holds for its private fields. Every constructor and every method that writes them is proven to keep it, and the other public methods can rely on it without repeating a precondition.}
+
+\change{117}{Lists, sets and dictionaries}
+{\code{Count} and entries of a list, \code{Contains} of a set or a list, and \code{ContainsKey}, \code{TryGetValue} and the indexer of a dictionary can stand in a method. Rules about a lookup by key no longer need an array in its place; changing a collection stays outside.}
+
+\change{118}{Any and All with a condition}
+{\code{Any} and \code{All} over an array or a list can stand in a method and in a clause, with a condition about the entry alone. A rule such as ``no line is negative'' can be written as it is spoken. \code{Count}, \code{First} and \code{Any} without a condition stay outside.}
+
+\change{116}{StartsWith and EndsWith}
+{Methods may ask how a string starts or ends, with a literal and ordinal comparison or with a character. \code{Contains} and \code{IndexOf} stay outside, and the decision record says why.}
+
+\change{115}{Numbers and enums as text}
+{\code{ToString} of an \code{int} with the invariant culture and of an enum can stand in a method and in a clause, and the text is exact. Keys and labels that are put together from numbers can now be proven.}
+
+\change{234}{Exceptions of the project}
+{A method may throw an exception class of its own project. One such \code{throw} used to put the whole method outside the verification.}
+
+\change{233}{A variable to the right of ??}
+{\code{a ?? b} and \code{a.GetValueOrDefault(b)} are proven also if \code{b} is a parameter or a variable. Before, only a constant could stand there.}
+
+\change{175}{Squares are not negative}
+{\code{x * x} and \code{(x - y) * (x - y)} are known to be at least zero where nothing overflows. Such rules used to stay open without a visible reason.}
+
+\change{245}{Objects that are compared by many strings}
+{An \code{Equals} over six pairs of strings is proven. With four, Lean reached its limit in version 1.1.1.}
+
+\change{172}{Branches that only compute}
+{If both sides of an \code{if} only calculate, the proof goes on once behind it instead of twice. Methods with twelve independent branches are proven in seconds; before, they were refused.}
+
+\subsection{Messages and tools}
+
+\change{212}{selvage explain describes every diagnostic}
+{\code{selvage explain SEL3001} prints what a code means and what to do, for many codes with an example that fails and its correction. The answer is there without a search in the documentation.}
+
+\change{214}{An open rule says what to do next}
+{The message ends with a next step that fits the part that is open: a loop, the return, a clause, the time or the size. Before, all of them had the same advice.}
+
+\change{215}{An open loop names its condition}
+{The message says which condition of the loop is not shown: before the first pass, after a pass, or the expression that has to fall. It is clear which clause to correct.}
+
+\change{213}{Code fixes for five contract errors}
+{The editor corrects mistakes in a contract that have exactly one correction. No fix removes a clause or changes a precondition.}
+
+\subsection{Faster builds}
+
+\change{200}{A new method or class costs no proof}
+{Proofs no longer depend on the numbers that .NET gives to methods, fields and strings in the DLL. If a new member moves them, the build keeps the proofs and Lean only checks that they hold for the new bytes.}
+
+\change{187}{Why the contracts are read in every run}
+{A stored copy of the contracts would save two to three seconds and could let a run check an old contract. The decision record gives the measurements and the reasons against it.}
+
+\subsection{Safety of the verification}
+
+\change{145}{Each clause is translated once}
+{A clause about values is translated only where it is written, and the generated copy is gone. Methods in private classes and with private enums can carry a rule now.}
+
+\change{146}{The meaning of clauses is compared with compiled C\#}
+{A test compares about 7,000 generated conditions with what the C\# compiler makes of them. A clause that means something else in the proof than in the code would be found.}
+
+\change{150}{Generated code runs in the model and on .NET}
+{Programs with fields, class hierarchies and structs, built also in ways the C\# compiler does not use, are run in both and have to end alike. This looks for errors of the model that could make a false rule provable.}
+
+\change{121}{Code of other projects stays outside}
+{A method that calls code of another project of the solution is still refused. The decision record says what a proof about it would have to rest on, and what would reopen the question.}
 
 % =============================================================================
 \section{Version 1.2.0 (in development)}

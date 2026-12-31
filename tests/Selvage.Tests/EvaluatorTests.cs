@@ -704,6 +704,50 @@ public sealed class EvaluatorTests
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
     }
 
+    // issue 200
+    [TestMethod]
+    public void ProofCarriedOverToOtherTokensNeedsTheListedProgramAndTheReportAboutItsOwnFile()
+    {
+        const string space = "SelvageGenerated.I01", theorem = space + ".carried";
+        var (whole, portable, file) = (new string('a', 64), new string('c', 64), new string('d', 64));
+        static string Statement(string to) => $"{theorem} : {space}.Portable.contract.Obligation {space}.Portable.Extracted.body →\n  {space}.contract.Obligation {to}.Extracted.body";
+        static string Carried(string statement, string axioms = "propext") => Report(theorem, 0, Message("information", 40, statement), Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{Sha}\""),
+            Message("information", 42, $"'{theorem}' depends on axioms: [{axioms}]"), Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms"));
+        EvidenceBundle Evidence(Func<JobEvidence, JobEvidence>? change = null, string axioms = "propext") => Bundle(raw: Carried(Statement(space), axioms), change: e =>
+        {
+            var carried = e with { HullTheorem = space + ".required", FreshProof = false, ProvenIn = ProofIndex.FileName, PortableSha256 = portable, CarriedSha256 = file };
+            return change is null ? carried : change(carried);
+        });
+        ReleaseExpectations Expected(Func<ExpectedProof, ExpectedProof>? change = null, bool listed = true)
+        {
+            var proof = new ExpectedProof(space + ".required", whole, OtherSha) { PortableSha256 = portable, Carried = new ExpectedProof(theorem, file, Sha) { Carries = true, Listed = listed } };
+            return Expectations() with { SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = change is null ? proof : change(proof) } };
+        }
+
+        var doc = Evaluate(Evidence(), Expected());
+        Assert.IsTrue(doc.Released, doc.Results[0].Reason);
+        Assert.AreEqual((false, ProofIndex.FileName, space + ".required", null), (doc.Results[0].FreshProof, doc.Results[0].ProvenIn, doc.Results[0].Theorem, doc.Results[0].Axioms));
+        Assert.AreEqual($"{space}.required : {space}.contract.Obligation {space}.Extracted.body", doc.Results[0].Statement);
+
+        void Refused(string code, EvidenceBundle evidence, ReleaseExpectations expectations) => AssertRejected(Evaluate(evidence, expectations), ResultStatus.Error, code, 4);
+        Refused(Codes.StatementMismatch, Evidence(), Expected(listed: false));
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = null }));
+        Refused(Codes.StatementMismatch, Evidence(), Expected() with { SelvageVersion = "next" });
+        Refused(Codes.StatementMismatch, Evidence(e => e with { PortableSha256 = OtherSha }), Expected());
+        Refused(Codes.StatementMismatch, Evidence(e => e with { CarriedSha256 = OtherSha }), Expected());
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { Theorem = space + ".required" } }));
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { Throws = true } }));
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { ProofSha256 = OtherSha } }));
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { FreshProof = true }), Expected());
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { ProvenIn = "elsewhere" }), Expected());
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { SecondKernel = new() }), Expected());
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { Definitions = new() }), Expected());
+        Refused(Codes.AxiomNotAllowed, Evidence(axioms: "sorryAx"), Expected());
+        Refused(Codes.SecondKernel, Evidence(), Expected() with { SecondKernel = true });
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Carried(Statement(space + ".Portable"))), "It says nothing about the DLL.");
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Carried($"{theorem} : {space}.contract.Obligation {space}.Extracted.body")));
+    }
+
     /// <summary>The time in the result is that of the run that proved the rule, so a rejected rule has to name that run too (issue 192).</summary>
     [TestMethod]
     public void RejectedRuleWithAProofOfAnEarlierRunStillNamesThatRun()

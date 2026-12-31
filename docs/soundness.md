@@ -83,6 +83,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
   The numbers that stand there for tokens no body names are part of these tables ([ADR-49](adr/ADR-49-token-labels.md)).
+  The numbers in the part `Portable` of a proof file are not: Lean checks that this program is the one in the bytes of the DLL but for exchanged tokens, by a theorem of the library ([ADR-65](adr/ADR-65-programs-without-tokens.md)).
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
   The metadata keeps the namespace, the name and the type around a nested one apart, and the runtime looks for exactly these, but the extractor compares one text, such as `N.T/C`. So it refuses an assembly in which that text could stand for two types,
   or in which a name of a type, method, field or referenced assembly holds U+FFFD, as every byte reads that is no UTF-8 (`ProgramNames.cs`), and the text by which a rule finds its method marks a type that no contract can name ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). For an attribute it is the other way round: there the runtime joins the two itself, and so does the extractor.
@@ -162,7 +163,8 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **An unchanged build trusts its own record.** The verifier is not started if a list with the digests of all inputs equals that of the last run which proved every rule, and the receipt names this DLL ([ADR-51](adr/ADR-51-unchanged-builds.md)). Both lie below `obj/selvage`. Whoever can write there can forge them, as with the receipt that `publish --no-build` reads.
 - **The committed digests require a trusted writer.** Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
   A matching line binds the regenerated theorem to the versions of Selvage and Lean, the proof library and the lock.
-  It cannot attest that Lean ran. A counterexample still refutes the rule, but the search can miss one.
+  It cannot attest that Lean ran. If only the numbers of members moved in the DLL, a second line stands for the proof of the same program without these numbers, and Lean checks in this run that the proof holds for the bytes of the current DLL
+  ([ADR-65](adr/ADR-65-programs-without-tokens.md)). What is kept is the first, what is checked anew is the second. An invented line has the same effect as before. A counterexample still refutes the rule, but the search can miss one.
   `selvage check` compares the line again and therefore also needs a trusted file ([ADR-43](adr/ADR-43-proof-digests.md)).
 - **The evidence is not signed.** The decision recomputes everything that can be derived from the
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
