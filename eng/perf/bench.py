@@ -2,7 +2,7 @@
 """Builds generated projects in the scenarios of rustc-perf and counts what the build did.
 
 Run by hand from the repository root, never by a gate: times of two machines say nothing about each other. The counters do, because they do not depend on the
-machine: how many processes ran in which phase, and how many proofs were kept.
+machine: how many processes ran in which phase, how many rules were searched for counterexamples, and how many proofs were kept.
 
     bash eng/release/pack.sh
     python3 eng/perf/bench.py [--subject examples-40 --subject branches-7] [--scenario full ...] [--runs 3]
@@ -74,9 +74,9 @@ CHANGES = {
 
 
 def branches(count):
-    """A method with that many independent ifs: every combination is a path."""
-    parameters = ", ".join(f"int p{i}" for i in range(count))
-    body = "".join(f"        if (p{i} > {i})\n        {{\n            sum += {1 << i};\n        }}\n\n" for i in range(count))
+    """A method with that many independent ifs: every combination is a path. A rule takes at most five parameters, so the numbers are fields."""
+    fields = "".join(f"    public int P{i};\n" for i in range(count))
+    body = "".join(f"        if (at.P{i} > {i})\n        {{\n            sum += {1 << i};\n        }}\n\n" for i in range(count))
     return f"""using Selvage;
 
 namespace Branches;
@@ -84,13 +84,18 @@ namespace Branches;
 public static class Many
 {{
     [Verify]
-    public static int Sum({parameters})
+    public static int Sum(Numbers at)
     {{
+        Spec.Requires(at is not null);
         Spec.Ensures((int r) => r >= 0 && r <= {(1 << count) - 1});
         var sum = 0;
 {body}        return sum;
     }}
 }}
+
+public sealed class Numbers
+{{
+{fields}}}
 """
 
 
@@ -148,10 +153,16 @@ def counters(directory):
         if rule.get("why"):
             result["why " + rule["why"]] = result.get("why " + rule["why"], 0) + 1
     for phase in [p for rule in timings["rules"] for p in rule["phases"]] + timings["phases"]:
-        # The phase of all rules together contains what its rules started.
-        if phase["processes"] and phase["name"] != "rules":
+        # These two phases of the run contain what the rules started.
+        if phase["processes"] and phase["name"] not in ("rules", "search"):
             name = "processes " + phase["name"]
             result[name] = result.get(name, 0) + phase["processes"]
+    # Rules share the processes of the search, and how many there are depends on the cores and on which rule is done first (ADR-47).
+    for name in ("probe", "probe-optimised"):
+        result.pop("processes " + name, None)
+    probed = sum(any(phase["name"] == "probe" for phase in rule["phases"]) for rule in timings["rules"])
+    if probed:
+        result["rules searched"] = probed
     result["bytes of proof files"] = sum(f.stat().st_size for f in (directory / PROFILE).glob("*/hull.lean"))
     return dict(sorted(result.items()))
 

@@ -4,7 +4,7 @@ Accepted (2026-12-30). It replaces points 3, 4 and 6 and the limits of [ADR-17](
 
 ## Context
 
-Since ADR-17 the library is compiled once for a machine, and every project gets a copy of the result in a Lean package of its own (118 MB each, measured for ADR-17). The proofs of a project are written into the output of the run since then, so nothing of a project lies in that package any more. The copy costs disk space, is a second place where a compiled file can be changed, and `lake build` had to run before every verification.
+Since ADR-17 the library is compiled once for a machine, and every project gets a copy of the result in a Lean package of its own (118 MB each, measured for ADR-17; the modules Lean loads have 168 MB on 2026-12-31). The proofs of a project are written into the output of the run since then, so nothing of a project lies in that package any more. The copy costs disk space, is a second place where a compiled file can be changed, and `lake build` had to run before every verification.
 
 What Lean loads was compared only when it was copied, and only with a list that the same machine had written.
 
@@ -36,6 +36,6 @@ Between the comparison and the moment when Lean opens a file somebody who can wr
 
 ## Rejected
 
-- *The compiled files in the package.* They would make every package 118 MB larger before compression, and a machine that compiles them itself also shows that the sources and the list belong together.
+- *The compiled files in the package.* They would make every package 168 MB larger before compression, and a machine that compiles them itself also shows that the sources and the list belong together.
 - *Links instead of copies.* The package of each project would remain, with nothing in it.
 - *Comparison once a day or by the time of the files.* A time says nothing about content.

@@ -65,9 +65,9 @@ class SubjectTests(unittest.TestCase):
         (profile / "A" / "hull.lean").write_bytes(b"1234")
         phase = {"name": "lean", "startMs": 0, "ms": 5, "processes": 1}
         (profile / "timings.json").write_text(json.dumps({
-            "rules": [{"rule": "A", "proof": "fresh", "why": "program", "phases": [phase, {**phase, "name": "wait", "processes": 0}]}, {"rule": "B", "proof": "kept", "phases": []}],
-            "phases": [{**phase, "name": "rules", "processes": 7}, {**phase, "name": "search", "processes": 2}]}), encoding="utf-8")
-        self.assertEqual({"bytes of proof files": 4, "processes lean": 1, "processes search": 2, "proofs fresh": 1, "proofs kept": 1, "verifier": 1, "why program": 1}, bench.counters(self.directory))
+            "rules": [{"rule": "A", "proof": "fresh", "why": "program", "phases": [phase, {**phase, "name": "wait", "processes": 0}, {**phase, "name": "probe", "processes": 1}, {**phase, "name": "probe-optimised"}]}, {"rule": "B", "proof": "kept", "phases": []}],
+            "phases": [{**phase, "name": "rules", "processes": 7}, {**phase, "name": "search", "processes": 2}, {**phase, "name": "library", "processes": 2}]}), encoding="utf-8")
+        self.assertEqual({"bytes of proof files": 4, "processes lean": 1, "processes library": 2, "proofs fresh": 1, "proofs kept": 1, "rules searched": 1, "verifier": 1, "why program": 1}, bench.counters(self.directory))
 
 
 if __name__ == "__main__":

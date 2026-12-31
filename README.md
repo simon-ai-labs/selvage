@@ -136,7 +136,7 @@ dotnet selvage doctor
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
-The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 42 seconds). It is kept under `~/.selvage/library`, and all projects check their proofs against it there, after a comparison with the list in the package ([ADR-49](docs/adr/ADR-49-one-library-for-the-machine.md)).
+The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 35 seconds). It is kept under `~/.selvage/library`, and all projects check their proofs against it there, after a comparison with the list in the package ([ADR-49](docs/adr/ADR-49-one-library-for-the-machine.md)).
 
 ## Projects
 

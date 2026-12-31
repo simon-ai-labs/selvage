@@ -104,6 +104,17 @@ project that MSBuild built beside another counted for itself ([issue 194](https:
 4. **The longest rule first.** A rule without a time from an earlier run comes first, then the others by their time, the longest first, equal ones in the order of the catalog (`RunDecisions.Order`). The time is `durationMs` in the evidence, without the
    wait. Results are still decided and reported in the order of the catalog.
 
+**Measured** (2026-12-31, 4 cores, 15 GB, Lean 4.37.1, .NET SDK 11.0.100). The peak memory of every Lean process was read from `VmHWM` in `/proc/<id>/status` every 40 ms while `selvage verify --project src/<project>` ran over the five projects of Selvage:
+
+| | Processes seen | Median | Highest |
+|---|---:|---:|---|
+| proof files | 149 | about 755 MB | 1327 MB, a rule in `Selvage.Frontend` (`KEEPSBB541B99`) |
+| questions for hints | 102 | 713 MB | 875 MB, `CanRaise` |
+
+So 2 GB for each further process leave room. The second kernel is not in these numbers. A solution with four projects of 21 rules that do not reference each other, all proofs run, three builds each: 28.9 s to 29.7 s with the package 1.1.0 and 25.2 s to 27.3 s now,
+at most 8 Lean processes seen at once in both, on average 4.2 to 4.7 before and 4.3 to 4.4 now. So on this machine the limit changes little; the difference in time is that of all changes since 1.1.0.
+The order by the earlier times made little difference: the first run over `Selvage.Backend.Lean`, without earlier times, took 94.9 s and the second 86.0 s, over `Selvage.Frontend` 21.4 s and 22.0 s, over `Selvage.Cli` 31.5 s and 29.3 s, one run each.
+
 **Rejected.** The memory that is free at the moment: it changes during the build. A named semaphore: .NET has it only on Windows, and nobody releases it if its owner is killed. `RequestCores` of MSBuild: it does not see a build in a second terminal.
 
 ## Addendum: the library and the tactics (2026-12-30)

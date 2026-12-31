@@ -153,7 +153,22 @@ decides how many verifications fit on one machine. `python3 eng/perf/bench.py` b
 proofs were kept, to `artifacts/perf/<commit>.json` and as a table. `--compare <old.json>` marks every counter that differs. It is started by hand and is not a gate: it never fails because of a time, and times of two machines are not comparable.
 What the counters say about an unchanged DLL, a changed body and a comment is checked by `KeptProofStartsNoProver` in every run of the end-to-end tests.
 
-PROFILE
+Measured on 2026-12-30 on a virtual machine with 4 cores and 15 GB (not the machine type of the CI), Linux x64, .NET SDK 11.0.100, Lean 4.37.1, library compiled before, the smallest of three builds. The projects have the ten methods of
+`samples/Examples` repeatedly and one more rule; `branches-7` is one method with seven independent `if`:
+
+| Build | examples-10 | examples-50 | examples-200 | branches-7 |
+|---|---:|---:|---:|---:|
+| every proof is run (`full`) | 6.3 s | 17.0 s | 51.8 s | 9.2 s |
+| every proof is run and kept (`incr-full`) | 7.7 s | 18.0 s | 50.9 s | 9.6 s |
+| nothing changed, the verifier runs (`incr-unchanged`) | 4.0 s | 4.4 s | 6.1 s | 3.7 s |
+| a comment line (`incr-comment`) | 4.7 s | 4.8 s | 8.3 s | 5.3 s |
+| the body of one method (`incr-body`) | 5.5 s | 5.6 s | 9.8 s | 9.7 s |
+| the body of a called method (`incr-callee`) | 5.6 s | 6.0 s | 10.0 s | - |
+| one contract (`incr-contract`) | 5.6 s | 6.1 s | 9.4 s | 9.8 s |
+| a new method in the first class (`incr-new-method`) | 5.5 s | 5.8 s | 8.8 s | 5.2 s |
+| nothing changed at all (`default-unchanged`) | 2.3 s | 2.1 s | 2.1 s | 2.2 s |
+
+A change to one method runs one proof and searches all rules for counterexamples again, because the DLL is another one. In all runs of a scenario the counters were the same.
 
 ## Responsibilities
 

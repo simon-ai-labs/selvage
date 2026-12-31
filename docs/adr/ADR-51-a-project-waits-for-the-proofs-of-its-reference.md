@@ -22,11 +22,20 @@ Cargo starts a crate as soon as the metadata of its dependencies exist. It owns 
 
 ## Measured
 
-LAYERS
+2026-12-31, 4 cores, 15 GB, Linux x64, Lean 4.37.1, .NET SDK 11.0.100, one build each, all proofs run. The Lean processes come from `timings.json`, for this repository from `/proc` every 250 ms.
+
+| Build | Total | A project waits for its references | Lean processes at work in that time, of 4 |
+|---|---:|---|---|
+| `src/Selvage.Cli` of this repository, verified by the package 1.1.0 | 192 s | `Selvage.Cli` 170 s; then it needs 22 s | 3 on average |
+| three layers with 41, 21 and 21 rules | 30.1 s | the second 12.1 s, the third 7.6 s more | 2.0 and 1.7 |
+| three layers, the first one method with seven independent `if`, then 21 and 21 rules | 25.8 s | the second 6.9 s, the third 8.0 s more | 0.5 and 1.7 |
+
+In this repository (c) could save at most the 22 s, 11 percent, and less because the cores are mostly busy. In the small solutions the waits are 15 s to 20 s, of which more than half has free cores: at the start of each verification
+Selvage reads the project on one core for 2 s to 3 s, and at its end the last rules run alone.
 
 ## Decision
 
-(a). The time in which a project only waits is not the time that (c) would save: (c) saves it only where cores have less to do than they could. DECISION
+(a). The time in which a project only waits is not the time that (c) would save: (c) saves it only where cores have less to do than they could. That is the case in a build that runs all proofs, and it is rare: a change runs few of them. What (c) could save there does not outweigh two steps that are a hole as soon as one of them is missing.
 
 ## What would change it
 

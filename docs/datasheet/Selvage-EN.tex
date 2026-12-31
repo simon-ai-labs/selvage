@@ -233,7 +233,7 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 
 \begin{labsnote}[First run]
 The first build that has to prove a rule also fetches Lean, and one that keeps every proof needs none; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first build compiles the Lean library as well; measured on
-4 cores with Lean 4.37.1, this took 1 minute 42 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and all projects check their proofs against it there. Before each run that proves a rule its files are compared with the list in the package; a difference that a new compilation does not remove is \code{SEL4010}.
+4 cores with Lean 4.37.1, this took 1 minute 35 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and all projects check their proofs against it there. Before each run that proves a rule its files are compared with the list in the package; a difference that a new compilation does not remove is \code{SEL4010}.
 \end{labsnote}
 
 % =============================================================================

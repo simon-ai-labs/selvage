@@ -27,7 +27,15 @@ One comparison for all rules of a run would check the shared library once. It wa
 
 ## Measured
 
-MEASURED
+2026-12-31, 4 cores, 15 GB, Linux x64, Lean 4.37.1. `selvage accept` over the ten rules of `samples/Examples` with the same tool; without the comparison means that it had no library to compare with:
+
+| | Without | With |
+|---|---:|---:|
+| `accept`, both runs (the very first one without took 159 s) | 86 s | 139 s and 141 s |
+| one of its two runs | 43 s | 69 s to 71 s |
+| second kernel for one rule, average, four rules at a time | 13 s | 23 s |
+
+For one rule alone the comparison takes about 3.5 s: the challenge is compiled in 0.3 s and written as 16 MB of text in 1.8 s, and `con-leche` checks both. One comparison for each run instead of each rule was not measured, and neither was the time on Windows.
 
 ## Consequences
 
