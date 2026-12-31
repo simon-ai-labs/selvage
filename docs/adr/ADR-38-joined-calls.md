@@ -37,6 +37,6 @@ and the symbolic run went on after the call once for each of them. So every ques
 ## How it is checked
 
 - Unit tests of the count: a question asked ten times is covered, and the same caller is refused if the called method returns a number, stores, makes an object, can throw because of a number, handles an exception, is virtual or goes four calls deep. Branches of the caller stay apart if their sides do more than compute, and so do the paths of a handler for each question in its `try`.
-- `Examples.lean` folds a path that fails and one that leaves something to show.
+- `ConformanceExamples.lean` folds a path that fails and one that leaves something to show.
 - `ProgramRuleTests` proves a chain of eight texts, three of them in a called method, as the answer and as the condition of an exception, and a chain of numbers in a loop, and finds the missing text. It proves six questions about objects that could be `null`, and questions whose `NullReferenceException` the rule names or the method handles, and refutes a rule that does not name it.
 - `samples/Programs/Deliveries.cs` has such a chain, proven, and refuted if one text is missing.

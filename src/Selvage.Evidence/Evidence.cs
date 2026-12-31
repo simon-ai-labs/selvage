@@ -45,11 +45,20 @@ public sealed record JobEvidence
     /// <summary>What a second kernel said about the finished proof (ADR-11). Null: it was not asked.</summary>
     public SecondKernelCheck? SecondKernel { get; init; }
 
+    /// <summary>What was said about the definitions behind the proven statement (ADR-53). Null: nobody compared them.</summary>
+    public DefinitionsCheck? Definitions { get; init; }
+
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
     public List<Hint>? Hints { get; init; }
 
     /// <summary>The IL offsets behind the hints about branches. A later run that keeps the proof finds their lines anew.</summary>
     public List<int>? Unreached { get; init; }
+
+    /// <summary>
+    /// Whether the search for branches that are never taken ended. False: it was left out, because a rule of the run was not proven or the time was used up, and the next run with this proof makes up for it.
+    /// Null: there is nothing to search, or the proof was kept without this knowledge.
+    /// </summary>
+    public bool? Searched { get; init; }
 
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }
@@ -103,6 +112,9 @@ public sealed record VerifierFacts
 
     /// <summary>The proof file also proves that the precondition can be met.</summary>
     public bool Satisfiable { get; init; }
+
+    /// <summary>The proof file also proves that the rule holds although other threads write (ADR-47).</summary>
+    public bool Independent { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
@@ -113,7 +125,10 @@ public sealed record VerifierFacts
 public sealed record PipelineFailure(
     [property: JsonRequired] ResultStatus Status,
     [property: JsonRequired] string Code,
-    [property: JsonRequired] string Message);
+    [property: JsonRequired] string Message)
+{
+    public SourcePlace? CallSite { get; init; }
+}
 
 /// <summary>
 /// Observations from concrete executions on the identified DLL (LS-24). They can
@@ -144,6 +159,9 @@ public sealed record Counterexample
 
     /// <summary>For a rule about objects: the statement at which the method leaves for this input. It only serves the message.</summary>
     public SourcePlace? Leaves { get; init; }
+
+    /// <summary>For a violation confirmed at entry to a called method, the method and its precondition.</summary>
+    public string? FailedPrecondition { get; init; }
 
     /// <summary>For a rule about objects the postcondition that is violated, for every rule the <c>Spec.Throws</c>.</summary>
     public SourcePlace? Violated { get; init; }
@@ -188,11 +206,15 @@ public sealed record SecondKernelCheck
     [JsonRequired] public string Output { get; init; } = "";
 
     /// <summary>The definitions the kernel has to print back for a proof.</summary>
-    public static IReadOnlyList<string> Shown(string theorem) => [theorem, Space(theorem) + ".satisfiable", Digest(theorem)];
+    /// <param name="independent">Whether the proof file also proves that the rule holds although other threads write.</param>
+    public static IReadOnlyList<string> Shown(string theorem, bool independent = false)
+        => [theorem, Space(theorem) + ".satisfiable", .. independent ? [Space(theorem) + ".independent"] : Array.Empty<string>(), Digest(theorem)];
 
     /// <summary>Why the answer is no acceptance of this theorem in this proof file. Null: it is one.</summary>
     /// <param name="throws">Whether the rule names exceptions; then the statement is another one.</param>
-    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false)
+    /// <param name="calls">Whether the statement must include preconditions at calls.</param>
+    /// <param name="independent">Whether the proof file also has to prove that the rule holds although other threads write.</param>
+    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false, bool calls = false, bool independent = false)
     {
         if (ExitCode != 0)
         {
@@ -201,21 +223,58 @@ public sealed record SecondKernelCheck
 
         var space = Space(theorem);
         var parts = Output.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
+        var asked = $"{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")} {space}.contract{(throws ? $" {space}.asked" : "")}{(calls ? $" {space}.calls" : "")}";
         (string Model, string About)[] models = [("Selvage.Contract", ""), ("Selvage.Program.Contract", $" {space}.Extracted.body")];
-        if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{(throws ? $"Throwing {space}.contract {space}.asked" : $"Obligation {space}.contract")} {space}.Extracted.body := _"
+        // The digest comes last, behind the statement about other threads if there is one.
+        var last = independent ? 3 : 2;
+        if (parts.Count <= last || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{asked} {space}.Extracted.body := _"
                 && parts[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
-            || parts[2] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
+            || (independent && parts[2] != $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _")
+            || parts[last] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
         {
             return "its answer does not name the required statement in this proof file";
         }
 
-        return parts.Skip(3).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
+        return parts.Skip(last + 1).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
             ? "it names something other than the allowed axioms: " + other : null;
     }
 
     private static string Digest(string theorem) => Space(theorem) + ".proofSha256";
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
+}
+
+/// <summary>
+/// The answer to the question whether what was proven means the same as the statement in the library of this version, unchanged. As with <see cref="SecondKernelCheck"/> no field says "yes".
+/// </summary>
+public sealed record DefinitionsCheck
+{
+    [JsonRequired] public string Name { get; init; } = "";
+
+    /// <summary>0: compared and the same. 1: something differs. 2: the program does not know a feature. Everything else is a failure of the program.</summary>
+    [JsonRequired] public int ExitCode { get; init; }
+
+    /// <summary>What it printed: after a success the theorems it compared, otherwise its message.</summary>
+    [JsonRequired] public string Output { get; init; } = "";
+
+    /// <summary>Why the answer does not say that this theorem means the same. Null: it says so. Two empty texts are the same as well, so the theorem has to be named.</summary>
+    public string? Problem(string theorem, bool independent = false)
+    {
+        if (ExitCode != 0)
+        {
+            var what = ExitCode switch
+            {
+                1 => "The definitions behind the proven statement are not those of this version of Selvage",
+                2 => "The definitions behind the proven statement could not be compared, because the program does not know something in them",
+                _ => $"The comparison of the definitions behind the proven statement failed with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+            };
+            return $"{what} ({Name}): {Output}";
+        }
+
+        var lines = Output.ReplaceLineEndings("\n").Split('\n');
+        return SecondKernelCheck.Shown(theorem, independent).SkipLast(1).FirstOrDefault(t => !lines.Any(l => l.EndsWith($"theorem {t} justified by the solution", StringComparison.Ordinal))) is { } missing
+            ? $"The comparison of the definitions behind the proven statement ({Name}) does not name {missing[(missing.LastIndexOf('.') + 1)..]}." : null;
+    }
 }
 
 /// <summary>What stayed open. It only serves the message.</summary>
@@ -303,6 +362,7 @@ public enum OpenCause
 /// <summary>Result of a required rule in a profile.</summary>
 public sealed record RuleResult
 {
+    public SourcePlace? CallSite { get; init; }
     [JsonRequired] public string Rule { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";
     [JsonRequired] public ResultStatus Status { get; init; }
@@ -354,6 +414,12 @@ public sealed record RuleResult
 
     /// <summary>Legacy origin field. A portable line names no DLL and this field must be absent.</summary>
     public string? ProvenFor { get; init; }
+
+    /// <summary>
+    /// For a proven rule whether it needs assumption A14, that no other thread changes during the call what the method reads. False only if Lean checked that it does not, or if
+    /// the rule is about a model without memory (ADR-47). Without influence on the decision.
+    /// </summary>
+    public bool? NeedsA14 { get; init; }
 
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
     public List<Hint>? Hints { get; init; }

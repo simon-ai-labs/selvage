@@ -36,10 +36,11 @@ public static class ClassWrites
 
     /// <param name="fields">The names of the fields, which the class of the keepers declares.</param>
     /// <param name="keepers">The tokens of the constructors and methods whose rule keeps it, each with whether the rule names an exception.</param>
-    public static string? Problem(byte[] image, IReadOnlyCollection<string> fields, IReadOnlyDictionary<int, bool> keepers)
+    public static string? Problem(AssemblyImage image, IReadOnlyCollection<string> fields, IReadOnlyDictionary<int, bool> keepers)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
+        ArgumentNullException.ThrowIfNull(image);
+        var pe = image.Pe;
+        var md = image.Metadata;
         var owner = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(keepers.Keys.First())).GetDeclaringType();
         var watched = md.GetTypeDefinition(owner).GetFields().Where(f => fields.Contains(md.GetString(md.GetFieldDefinition(f).Name))).Select(f => MetadataTokens.GetToken(f)).ToHashSet();
         if (watched.Count != fields.Count)

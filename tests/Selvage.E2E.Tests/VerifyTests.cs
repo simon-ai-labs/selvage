@@ -65,7 +65,7 @@ public sealed class VerifyTests
         var receipt = File.ReadAllLines(Path.Combine(profile, "verified.txt")).Select(l => l.Split(' ')).ToList();
         Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), receipt[^1][^1]);
         Assert.IsTrue(receipt.All(words => words[0] == E2E.ReadResult(sample.OutDir).Run), "The result names the run whose receipt lies next to it.");
-        Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
+        Assert.AreEqual(ProofDirectory.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
         Assert.IsNull(evidence.Failure);
@@ -1756,6 +1756,84 @@ public sealed class VerifyTests
         Assert.HasCount(2, rule.Counterexample!.Args);
     }
 
+    // issue 207
+    [TestMethod]
+    public async Task OneMethodIsProvenWithoutADecisionAboutTheProject()
+    {
+        var fixture = Fixture.Create("Mixed", Sources.Mixed.Replace("[Verify]\n    public static long SumTo", """
+            [Verify]
+                public static int Sign(int a)
+                {
+                    Spec.Ensures((int r) => r >= 0);
+                    return a < 0 ? 0 : 1;
+                }
+
+                [Verify]
+                public static int Twin(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return 0;
+                }
+
+                [Verify]
+                public static int Twin(long a)
+                {
+                    Spec.Ensures((int r) => r == 1);
+                    return 1;
+                }
+
+                public static int Unmarked(int a) => a;
+
+                [Verify]
+                public static long SumTo
+            """, StringComparison.Ordinal));
+        var output = Path.Combine(Path.GetDirectoryName(fixture.ProjectPath)!, "obj", "selvage");
+        Task<CliResult> Prove(string method) => Cli.RunAsync("prove", method, "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", E2E.ProofRoot);
+
+        async Task Ends(string method, int code, string status)
+        {
+            var run = await Prove(method);
+            Assert.AreEqual(code, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, status);
+            StringAssert.EndsWith(run.Out, "It is no release: run a Release build for the whole project.\n");
+            var others = new[] { "Sign", "Twin", "SumTo", "Outstanding" }.Where(m => !method.Contains(m, StringComparison.Ordinal));
+            Assert.IsFalse(others.Any(m => run.Out.Contains(m, StringComparison.Ordinal)), run.ToString());
+        }
+
+        await Ends("Sign", 0, "Sign  Proven\n");
+        await Ends("Amounts.Outstanding", ExitCodes.Refuted, "Counterexample: (");
+        await Ends("Mixed.Amounts.SumTo", ExitCodes.Open, "SEL3001");
+        await Ends("System.Int32 Mixed.Amounts::Twin(System.Int64)", 0, "Twin  Proven\n");
+        var proved = Directory.GetFiles(Path.Combine(output, "prove", "net11-release"));
+        Assert.IsEmpty(proved, "No result, no report and no receipt.");
+        Assert.IsFalse(File.Exists(Path.Combine(Path.GetDirectoryName(fixture.ProjectPath)!, ProofIndex.FileName)));
+
+        async Task Refused(string method, params string[] parts)
+        {
+            var run = await Prove(method);
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Error, Codes.InvalidArguments);
+            foreach (var part in parts)
+            {
+                StringAssert.Contains(run.Error, part);
+            }
+        }
+
+        await Refused("Twin", "Twin(System.Int32)", "Twin(System.Int64)");
+        await Refused("Unmarked", "has no [Verify]");
+        await Refused("Gone", "no method 'Gone'");
+
+        // What a release run left stays as it is, and nothing of prove counts for a check.
+        var check = await fixture.RunAsync("check", output);
+        Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
+        await fixture.RunAsync("verify", output);
+        var profile = Path.Combine(output, "net11-release");
+        Dictionary<string, string> State() => Directory.GetFiles(profile, "*", SearchOption.AllDirectories).ToDictionary(f => f, f => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))));
+        var before = State();
+        await Ends("Sign", 0, "Sign  Proven\n");
+        CollectionAssert.AreEquivalent(before, State());
+    }
+
     [TestMethod]
     public async Task RefutedOutranksOpenAndAnUncheckedRuleIsAnError()
     {
@@ -2160,8 +2238,8 @@ public sealed class VerifyTests
             File.WriteAllText(path, "");
         }
 
-        Assert.AreEqual(3, VerifyPipeline.ApplicationProofFiles(root), "Top.lean, App/A.lean and App/Deep/B.lean.");
-        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(Path.Combine(root, "missing")));
+        Assert.AreEqual(3, ProofDirectory.ApplicationProofFiles(root), "Top.lean, App/A.lean and App/Deep/B.lean.");
+        Assert.AreEqual(0, ProofDirectory.ApplicationProofFiles(Path.Combine(root, "missing")));
     }
 
     [TestMethod]
@@ -2172,7 +2250,7 @@ public sealed class VerifyTests
     [DataRow("System.Boolean N.Outer/Inner::Check(System.Int32)", 1, "N.Outer/Inner", "Check")]
     public void SignatureOfTheProfileIsParsed(string signature, int parameters, string type, string method)
     {
-        var parsed = VerifyPipeline.ParseSignature(signature);
+        var parsed = MethodSignature.Parse(signature);
 
         Assert.HasCount(parameters, parsed.Parameters!);
         Assert.AreEqual(type, parsed.DeclaringType);
@@ -2188,7 +2266,7 @@ public sealed class VerifyTests
     [DataRow("System.String N.T::M(System.Int64)", DisplayName = "return type outside the profile")]
     [DataRow("System.Int64 N.T::M(System.Half)", DisplayName = "parameter type outside the profile")]
     public void SignatureOutsideTheProfileIsNotParsed(string signature)
-        => Assert.IsNull(VerifyPipeline.ParseSignature(signature).Parameters);
+        => Assert.IsNull(MethodSignature.Parse(signature).Parameters);
 
     [TestMethod]
     public async Task UnreadableArgumentsAreUsageErrorsBeforeAnythingRuns()

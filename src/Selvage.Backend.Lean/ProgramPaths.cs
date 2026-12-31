@@ -73,6 +73,9 @@ public static class ProgramPaths
 
         /// <summary>A <c>BigInteger</c>: only its members compute with it.</summary>
         Big,
+
+        /// <summary>A <c>decimal</c>, the same.</summary>
+        Dec,
         Single,
         Double,
 
@@ -344,6 +347,7 @@ public static class ProgramPaths
         ProgramShape.Single => Slot.Single,
         ProgramShape.Double => Slot.Double,
         ProgramShape.BigInteger => Slot.Big,
+        ProgramShape.Decimal => Slot.Dec,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
@@ -557,6 +561,7 @@ public static class ProgramPaths
                 return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Of(called.Owner), false, called.Token, 1)
                     : opaque ? Call(external!.Parameters, ProgramKind.Object with { Type = external.Type }, callee: Place.Outside)
                     : external is { Kind: ExternalKind.Builder } ? image.HasTexts && external.Operation == ProgramBuilder.Start && Top(Slot.I32, Slot.I32) ? Next(2, Slot.Built) : null
+                    : external is { Kind: ExternalKind.Decimal } ? Call(external.Parameters, external.Returns, false)
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) && (!told || Runs(external, (int)stack[^1])) && (!typed || Binds((int)stack[^1], stack[^2])) ? Next(2, Shape(Made(external))!.Value) : null;
             default:
                 // Dispose runs the method of the class as well.
@@ -576,7 +581,7 @@ public static class ProgramPaths
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
                         ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => pair == Slot.Reversed ? Next(2, Slot.I32) : null,
-                        ExternalKind.BigInteger when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        ExternalKind.BigInteger or ExternalKind.Decimal when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         ExternalKind.Builder when i.Op == ProgramOp.Call && image.HasTexts && stack.Length >= external.Parameters.Count && stack[^external.Parameters.Count] == Slot.Builder
                             && Call([.. external.Parameters.Skip(1)], external.Returns, false) is [var (after, left)] => [(after, external.Returns is null ? left[..^1] : [.. left[..^2], left[^1]])],
                         _ => null,

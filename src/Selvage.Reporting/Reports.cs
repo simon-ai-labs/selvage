@@ -91,6 +91,8 @@ public static class Reports
             Codes.ContractMismatch or Codes.StatementMismatch => "Get business approval for the change to the statement and update the catalog, or revert the contract.",
             Codes.ToolchainMismatch => "Run 'selvage doctor' and restore the pinned toolchain state.",
             Codes.SecondKernel => "Repeat the check with --second-kernel. If the kernels still disagree, do not release and report the proof file to the authors of Selvage.",
+            Codes.DefinitionsDiffer => "Look for what replaces the proof library: a changed lakefile or compiled file in the directory named with --proofs or SelvageProofs. Without that setting the library of this version is used. If nothing was changed, report it to the authors of Selvage.",
+            Codes.NotApproved => "Let the person who answers for the rule read it and record it with 'selvage approve'.",
             Codes.AxiomNotAllowed => "Produce the proof without additional axioms.",
             Codes.WitnessMissing => "Add an admissible business case to the catalog or correct the precondition.",
             _ => "Fix the cause and repeat the check.",
@@ -109,32 +111,7 @@ public static class Reports
         {
             sb.Append("  ").Append(r.Rule.PadRight(ruleWidth)).Append(StatusLabel(r.Status).PadRight(statusWidth));
             sb.Append(r.Status == ResultStatus.Proven ? LevelLabel(r.Level) : r.Code).Append("  ").Append(r.Reason).Append('\n');
-            foreach (var hint in r.Hints ?? [])
-            {
-                sb.Append(indent).Append("Hint ").Append(hint.Code).Append(": ").Append(hint.Place.File).Append(':').Append(hint.Place.Line).Append(": ").Append(hint.Text).Append('\n');
-            }
-
-            if (r.Counterexample is { } c)
-            {
-                sb.Append(indent).Append("Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
-                if (c.Expected is not null)
-                {
-                    sb.Append(", expected ").Append(c.Expected);
-                }
-
-                sb.Append('\n');
-            }
-
-            if (r.SourceFile is not null)
-            {
-                sb.Append(indent).Append("Location: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
-            }
-
-            var next = NextStep(r);
-            if (next.Length > 0)
-            {
-                sb.Append(indent).Append("Next step: ").Append(next).Append('\n');
-            }
+            Details(sb, r, indent);
         }
 
         foreach (var problem in doc.Problems)
@@ -152,6 +129,51 @@ public static class Reports
             ? $"Release: yes. {proven} of {doc.Results.Count} required rules proven."
             : $"Release: NO (code {doc.ExitCode}). {proven} of {doc.Results.Count} required rules proven.").Append('\n');
         return sb.ToString();
+    }
+
+    /// <summary>One rule for whoever is writing it. It is no report about the project and says so.</summary>
+    public static string One(RuleResult r)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        var sb = new StringBuilder();
+        sb.Append(r.Title ?? r.Rule).Append("  ").Append(StatusLabel(r.Status)).Append('\n');
+        if (r.Status != ResultStatus.Proven)
+        {
+            sb.Append("  ").Append(r.Code).Append("  ").Append(r.Reason).Append('\n');
+        }
+
+        Details(sb, r, "  ");
+        return sb.Append("This holds for this method only. It is no release: run a Release build for the whole project.\n").ToString();
+    }
+
+    private static void Details(StringBuilder sb, RuleResult r, string indent)
+    {
+        foreach (var hint in r.Hints ?? [])
+        {
+            sb.Append(indent).Append("Hint ").Append(hint.Code).Append(": ").Append(hint.Place.File).Append(':').Append(hint.Place.Line).Append(": ").Append(hint.Text).Append('\n');
+        }
+
+        if (r.Counterexample is { } c)
+        {
+            sb.Append(indent).Append("Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
+            if (c.Expected is not null)
+            {
+                sb.Append(", expected ").Append(c.Expected);
+            }
+
+            sb.Append('\n');
+        }
+
+        if (r.SourceFile is not null)
+        {
+            sb.Append(indent).Append("Location: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
+        }
+
+        var next = NextStep(r);
+        if (next.Length > 0)
+        {
+            sb.Append(indent).Append("Next step: ").Append(next).Append('\n');
+        }
     }
 
     public static string Markdown(ResultDocument doc)
@@ -196,6 +218,12 @@ public static class Reports
             if (r.Axioms is { Count: > 0 })
             {
                 sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
+            }
+
+            if (r.NeedsA14 is { } needed)
+            {
+                sb.Append(needed ? "- Other threads: the rule holds only if none of them changes during the call what the method reads (assumption A14).\n"
+                    : "- Other threads: assumption A14 is not needed. The rule holds for the values that the method read, whatever other threads write during the call.\n");
             }
 
             if (r.Counterexample is { } c)

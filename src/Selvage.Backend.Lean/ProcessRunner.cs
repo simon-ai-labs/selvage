@@ -47,34 +47,7 @@ public static class ProcessRunner
             return new ProcessResult(-1, "", $"'{fileName}' was not found on the search path.", false, TimeSpan.Zero, commandLine) { Started = false };
         }
 
-        var start = new ProcessStartInfo(executable)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
-        if (workingDirectory is not null)
-        {
-            start.WorkingDirectory = workingDirectory;
-        }
-
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        if (environment is not null)
-        {
-            foreach (var (key, value) in environment)
-            {
-                start.Environment[key] = value;
-            }
-        }
-
+        var start = StartInfo(executable, arguments, workingDirectory, environment);
         var watch = Stopwatch.StartNew();
         using var process = new Process { StartInfo = start };
         var stdout = new StringBuilder();
@@ -84,6 +57,7 @@ public static class ProcessRunner
         try
         {
             process.Start();
+            ProcessCount.Started();
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException)
         {
@@ -122,6 +96,65 @@ public static class ProcessRunner
         // Wait for pending output of the asynchronous readers.
         process.WaitForExit();
         return new ProcessResult(timedOut ? -1 : process.ExitCode, stdout.ToString(), stderr.ToString(), timedOut, watch.Elapsed, commandLine);
+    }
+
+    /// <summary>Starts a process that is given its input while it runs. Whoever asks for it ends it. What it writes to the error output is read and dropped.</summary>
+    /// <returns>Null if it cannot be started.</returns>
+    public static Process? StartOpen(string fileName, IReadOnlyList<string> arguments, string workingDirectory, IReadOnlyDictionary<string, string?> environment)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (Locate(fileName) is not { } executable)
+        {
+            return null;
+        }
+
+        var process = new Process { StartInfo = StartInfo(executable, arguments, workingDirectory, environment) };
+        try
+        {
+            process.Start();
+            ProcessCount.Started();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException)
+        {
+            process.Dispose();
+            return null;
+        }
+
+        process.BeginErrorReadLine();
+        return process;
+    }
+
+    private static ProcessStartInfo StartInfo(string executable, IReadOnlyList<string> arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        if (workingDirectory is not null)
+        {
+            start.WorkingDirectory = workingDirectory;
+        }
+
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        if (environment is not null)
+        {
+            foreach (var (key, value) in environment)
+            {
+                start.Environment[key] = value;
+            }
+        }
+
+        return start;
     }
 
     /// <summary>

@@ -37,6 +37,6 @@ exception, and `using` calls a method in its `finally` ([issue 99](https://githu
 
 ## How it is checked
 
-The soundness proofs of the symbolic execution cover the regions (`Correct.lean`, `Outcomes.lean`). `Examples.lean` runs regions with and without an exception and shows tables Lean refuses. `ProgramModelTests` runs methods with
+The soundness proofs of the symbolic execution cover the regions (`Correct.lean`, `Outcomes.lean`). `ConformanceExamples.lean` runs regions with and without an exception and shows tables Lean refuses. `ProgramModelTests` runs methods with
 nested regions, `throw;`, `using` and exceptions in a `finally` in the model and on the .NET runtime, and all IL tests of ILVerify about regions. `samples/Programs/Seats.cs` and `Fees.cs` have a method with `using` and one with
 `catch`, proven, and with one defect each refuted.

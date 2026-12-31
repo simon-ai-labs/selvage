@@ -16,6 +16,9 @@ public static class JobFile
     public const string Module = "hull.olean";
     public const string KernelExport = SecondKernel.ExportFile;
     public const string KernelConfiguration = SecondKernel.ConfigurationFile;
+    public const string Challenge = SecondKernel.ChallengeFile;
+    public const string ChallengeModule = SecondKernel.ChallengeModule;
+    public const string ChallengeExport = SecondKernel.ChallengeExport;
 
     /// <summary>The proof file of a part of an open rule.</summary>
     public const string Part = "part.lean";
@@ -29,6 +32,9 @@ public static class JobFile
     /// <summary>The question to the solver for an input that refutes the rule.</summary>
     public const string Question = "question.lean";
 
+    /// <summary>The search for an input that violates a precondition at a call, and then its confirmation (ADR-46).</summary>
+    public const string Call = "call.lean";
+
     /// <summary>The question whether a changed contract is as strong as the approved one. It lies in <see cref="ComparisonDirectory"/>.</summary>
     public const string Comparison = "comparison.lean";
     public const string RawReport = "lean.raw.json";
@@ -40,7 +46,7 @@ public static class JobFile
 
     /// <summary>The evidence comes first: without it a half removed directory counts for nothing.</summary>
     public static readonly IReadOnlyList<string> All =
-        [Evidence, Subject, Hull, Module, KernelExport, KernelConfiguration, Part, Loops, Hints, Question, Comparison, RawReport, StandardError, ProbeInput];
+        [Evidence, Subject, Hull, Module, KernelExport, KernelConfiguration, Challenge, ChallengeModule, ChallengeExport, Part, Loops, Hints, Question, Call, Comparison, RawReport, StandardError, ProbeInput];
 
     /// <summary>The compiled proof file while Lean writes it: the number of its process follows. Only a stopped Lean leaves it.</summary>
     private const string UnfinishedModule = Module + ".tmp.*";

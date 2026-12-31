@@ -43,7 +43,7 @@ def scalarTy : Option Kind → Option Ty
   | some .int32 => some .int32
   | some .int64 => some .int64
   | some (.num t) => some t.ty
-  | some .big => some .big
+  | some .big | some .dec => some .big
   | some .single => some .single
   | some .double => some .double
   | _ => none
@@ -180,6 +180,7 @@ theorem sure_reads {i : Image} {v : View} {heap : List Obj} {params : List Kind}
       obtain ⟨b, rfl, hw, _⟩ := hv
       cases b <;> cases t <;> simp only [wide, NumTy.wide, reduceCtorEq] at hw <;> simp [NumTy.ty, toVal]
     · obtain ⟨b, rfl⟩ := hv; simp [toVal]
+    · obtain ⟨b, rfl⟩ := hv; simp [toVal]
 
 theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Kind} (ha : ArgsOk i heap params v.args) (o : Observation) :
     Observed (o.about params) (o.read i v) := by
@@ -219,6 +220,7 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
 theorem resultVal_ty {k : Option Kind} {r : Option Value} {v : Val} (h : resultVal k r = some v) : scalarTy k = some v.ty := by
   unfold resultVal at h
   split at h
+  · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl

@@ -51,9 +51,15 @@ public static class ProbeImage
     /// <summary>Why the runtime refused the file, and the way out. <c>PlatformTarget</c> decides about the IL of a project, not about native code.</summary>
     public static string Refusal(string file, byte[] image, Architecture process)
         => $"{file} is built for {Built(image)} and cannot be run in this process ({Name(process)}), so no counterexample can be searched. "
-            + (AssemblyInspector.HasNativeCode(image)
+            + (IsNative(image)
                 ? "It contains native code, as a ReadyToRun DLL does: the search needs its build without native code, or the one for this platform, for example with the RuntimeIdentifier of this machine."
                 : "Set <PlatformTarget>AnyCPU</PlatformTarget> in its project.");
+
+    private static bool IsNative(byte[] image)
+    {
+        using var read = new AssemblyImage(image);
+        return AssemblyInspector.HasNativeCode(read);
+    }
 
     private static Machine Own(Architecture process) => process switch
     {

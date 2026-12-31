@@ -165,7 +165,13 @@
        this one cannot deliver with it. The verifier itself builds the project too (_SelvageCaptureProject) and handles its receipt on its own. -->
   <Target Name="_SelvageForgetReceipt" BeforeTargets="BeforeBuild" DependsOnTargets="_SelvageReceiptPath"
           Condition="'$(TargetFramework)' == 'net11.0' and '$(_SelvageCaptureProject)' == ''">
-    <Delete Condition="Exists('$(_SelvageReceiptFile)') and $([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('$(_SelvageReceiptFile)')), '(?m)$(_SelvageRunPattern)'))" Files="$(_SelvageReceiptFile)" />
+    <PropertyGroup>
+      <_SelvageReceiptIsOwn Condition="Exists('$(_SelvageReceiptFile)') and $([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('$(_SelvageReceiptFile)')), '(?m)$(_SelvageRunPattern)'))">true</_SelvageReceiptIsOwn>
+      <_SelvageReceiptBefore>$(SelvageOutput)/$(SelvageProfile)/verified.previous.txt</_SelvageReceiptBefore>
+    </PropertyGroup>
+    <!-- Set aside and not deleted: if nothing has changed, it gets its name back (Selvage.Unchanged.targets). An older one is of an earlier build that stopped. -->
+    <Delete Condition="Exists('$(_SelvageReceiptBefore)')" Files="$(_SelvageReceiptBefore)" />
+    <Move Condition="'$(_SelvageReceiptIsOwn)' == 'true'" SourceFiles="$(_SelvageReceiptFile)" DestinationFiles="$(_SelvageReceiptBefore)" />
     <PropertyGroup>
       <!-- With GeneratePackageOnBuild NuGet packs right after Build; the verification has to come first. -->
       <_SelvageBeforeDelivery>_SelvageVerifyAfterBuild</_SelvageBeforeDelivery>
@@ -414,28 +420,17 @@
        SelvageSetup and SelvageInit call them and do not depend on them: a target of the project with BeforeTargets on one of the two would otherwise
        run after the step it wants to prepare, for example by setting SelvageLeanArchive. -->
 
-  <!-- Refuses an SDK that the toolchain lock does not admit (SEL4009), before Lean is fetched and anything is proven.
-       Otherwise it only looks whether Lean is there. -->
-  <Target Name="_SelvageLookForLean">
-    <Exec Command="$(SelvageCommand) setup --check --lock &quot;$(SelvageLock)&quot; --sdk &quot;$(NETCoreSdkVersion)&quot;" StandardOutputImportance="low" IgnoreExitCode="true">
-      <Output TaskParameter="ExitCode" PropertyName="_SelvageLeanExitCode" />
-    </Exec>
-    <Error Condition="'$(_SelvageLeanExitCode)' != '0' and '$(_SelvageLeanExitCode)' != '3'" Code="SEL4000" HelpLink="$(_SelvageHelp)#sel4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
-  </Target>
-
-  <!-- A project without a rule ends with SEL4019. It is asked before one of the steps that take minutes, not after it. The compiler leaves [Verify] out of the DLL, so the tool
-       reads the sources, with those of the generators and of the projects in SelvageProject, as the verification does. Only this one error comes earlier: a project in
-       which anything else is wrong goes on. Without the arguments of a verification, as for the target SelvageSetup alone, there is nothing to ask. -->
-  <Target Name="_SelvageLooksForRules" Condition="'@(_SelvageArgument)' != '' and ('$(_SelvageLeanExitCode)' == '3' or !Exists('$(SelvageProofs)/lakefile.toml') or !Exists('$(SelvageProofs)/Selvage.lean') or '@(_SelvageLibraryOutdated)' != '')">
-    <Exec Command="$(SelvageCommand) any-rule @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)" IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
-      <Output TaskParameter="ExitCode" PropertyName="_SelvageRulesExitCode" />
-    </Exec>
-    <Error Condition="'$(_SelvageRulesExitCode)' != '0'" Code="SEL4000" HelpLink="$(_SelvageHelp)#sel4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
-  </Target>
+  <!-- The first start of the tool ends before the verification, with an exit code of its own, if Lean (6) or the Lean package of the project with the library of this
+       version (7) is missing, and changes nothing. Only then the steps below do something and the tool starts again (_SelvageRunsTool in Selvage.Build.targets). Without such a
+       start, as for one of these targets alone, both commands run and find out themselves. -->
+  <PropertyGroup>
+    <_SelvagePreparation>SelvageSetup;SelvageInit;</_SelvagePreparation>
+    <_SelvageBeforeVerification>_SelvageLooksForChanges</_SelvageBeforeVerification>
+  </PropertyGroup>
 
   <!-- Installs Lean on the first verification on this machine.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
-  <Target Name="SelvageDownloadsLean" DependsOnTargets="_SelvageLookForLean" Condition="'$(_SelvageLeanExitCode)' == '3'">
+  <Target Name="SelvageDownloadsLean" Condition="'$(SelvageExitCode)' == '' or '$(SelvageExitCode)' == '6'">
     <PropertyGroup>
       <_SelvageArchive Condition="'$(SelvageLeanArchive)' != ''"> --archive "$(SelvageLeanArchive)"</_SelvageArchive>
     </PropertyGroup>
@@ -446,42 +441,22 @@
   </Target>
 
   <!-- After this target Lean is there. -->
-  <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
-    <CallTarget Targets="_SelvageLookForLean;_SelvageLooksForRules;SelvageDownloadsLean" />
+  <Target Name="SelvageSetup">
+    <CallTarget Targets="SelvageDownloadsLean" />
   </Target>
 
-  <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
-       renews its library if a file of it differs from the one in this package: the proofs of this version need the
-       library of this version. -->
-  <Target Name="_SelvageCompareLibrary" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup">
+  <!-- Compiles the proof library of this version, once for this machine. The tool compares it before each run that proves something. A project with a Lean package
+       of its own in SelvageProofs gets the library there. -->
+  <Target Name="SelvagePreparesLeanLibrary" Condition="'$(SelvageExitCode)' == '' or '$(SelvageExitCode)' == '6' or '$(SelvageExitCode)' == '7'">
     <PropertyGroup>
-      <_SelvageLibrary>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'lean'))</_SelvageLibrary>
-      <_SelvageOwnLibrary>$([MSBuild]::EnsureTrailingSlash('$(SelvageProofs)'))</_SelvageOwnLibrary>
+      <_SelvageLibraryPlace>--out &quot;$(SelvageOutput)&quot;</_SelvageLibraryPlace>
+      <_SelvageLibraryPlace Condition="'$(SelvageProofs)' != ''">--proofs &quot;$(SelvageProofs)&quot; --name &quot;$(AssemblyName)&quot;</_SelvageLibraryPlace>
     </PropertyGroup>
-    <ItemGroup>
-      <_SelvageLibraryFile Include="$(_SelvageLibrary)Selvage.lean" Relative="Selvage.lean" Condition="Exists('$(_SelvageLibrary)Selvage.lean')" />
-      <_SelvageLibraryModule Include="$(_SelvageLibrary)Selvage/**/*.lean" />
-      <_SelvageLibraryFile Include="@(_SelvageLibraryModule)" Relative="Selvage/%(RecursiveDir)%(Filename)%(Extension)" />
-      <_SelvageOwnFile Include="@(_SelvageLibraryFile->'$(_SelvageOwnLibrary)%(Relative)')" />
-      <_SelvageOwnFile Remove="@(_SelvageOwnFile)" Condition="!Exists('%(FullPath)')" />
-    </ItemGroup>
-    <GetFileHash Files="@(_SelvageLibraryFile)" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Items" ItemName="_SelvageLibraryHash" />
-    </GetFileHash>
-    <GetFileHash Files="@(_SelvageOwnFile)" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Items" ItemName="_SelvageOwnHash" />
-    </GetFileHash>
-    <ItemGroup>
-      <_SelvageLibraryOutdated Include="@(_SelvageLibraryHash->'%(Relative) %(FileHash)')" Exclude="@(_SelvageOwnHash->'%(Relative) %(FileHash)')" />
-    </ItemGroup>
-  </Target>
-
-  <Target Name="SelvagePreparesLeanLibrary" DependsOnTargets="_SelvageCompareLibrary" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage.lean') Or '@(_SelvageLibraryOutdated)' != ''">
-    <Exec Command="$(SelvageCommand) init --proofs &quot;$(SelvageProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SelvageLock)&quot;" />
+    <Exec Command="$(SelvageCommand) init $(_SelvageLibraryPlace) --lock &quot;$(SelvageLock)&quot;" />
   </Target>
 
   <!-- After this target the Lean package of the project is there, with the library of this version. -->
-  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="_SelvageCompareLibrary">
-    <CallTarget Targets="_SelvageLooksForRules;SelvagePreparesLeanLibrary" />
+  <Target Name="SelvageInit" DependsOnTargets="_SelvageReceiptPath;SelvageSetup">
+    <CallTarget Targets="SelvagePreparesLeanLibrary" />
   </Target>
 </Project>

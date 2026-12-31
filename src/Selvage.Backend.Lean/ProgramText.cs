@@ -6,11 +6,23 @@ namespace Selvage.Backend.Lean;
 /// </summary>
 public static class ProgramText
 {
-    public static string Section(ProgramExtraction extraction, string signature)
+    /// <param name="labels">The numbers of the tokens, if other parts of the file name some as well.</param>
+    public static string Section(ProgramExtraction extraction, string signature, TokenLabels? labels = null)
     {
         ArgumentNullException.ThrowIfNull(extraction);
         var image = extraction.Image ?? throw new ArgumentException("Only a program inside the profile can be written.", nameof(extraction));
         var sb = new StringBuilder();
+        Section(sb, image, signature, (labels ?? new TokenLabels(image)).Text);
+        return sb.ToString();
+    }
+
+    /// <param name="token">The only way of a token into the text.</param>
+    internal static void Section(StringBuilder sb, ProgramImage image, string signature, Func<int, string> token)
+    {
+        string Token(int of) => token(of);
+        string Kind(ProgramKind kind) => ProgramText.Kind(kind, token);
+        string Kinds(IReadOnlyList<ProgramKind> kinds) => "[" + string.Join(", ", kinds.Select(Kind)) + "]";
+        string Returned(ProgramKind? kind) => kind is { } k ? $"(some ({Kind(k)}))" : "none";
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.ComparerNew
@@ -18,13 +30,18 @@ public static class ProgramText
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
-                Library(sb, library);
+                sb.Append(BaseLibrary(library));
             }
         }
 
         if (image.Externals.Any(e => e.Kind == ExternalKind.BigInteger))
         {
-            Library(sb, typeof(System.Numerics.BigInteger).Assembly);
+            sb.Append(BaseLibrary(typeof(System.Numerics.BigInteger).Assembly));
+        }
+
+        if (image.Externals.Any(e => e.Kind == ExternalKind.Decimal))
+        {
+            sb.Append(BaseLibrary(typeof(decimal).Assembly));
         }
 
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
@@ -56,7 +73,7 @@ public static class ProgramText
             ExternalKind.IntText => ".decimal",
             ExternalKind.Invariant => ".invariant",
             ExternalKind.NameOf => ".nameOf",
-            ExternalKind.BigInteger => $".big ({e.Operation})",
+            ExternalKind.BigInteger or ExternalKind.Decimal => $".big ({e.Operation})",
             ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
@@ -97,7 +114,6 @@ public static class ProgramText
         }
 
         sb.Append("\nend Extracted\n");
-        return sb.ToString();
     }
 
     /// <summary>Texts as Lean has them: the number and the UTF-16 code units, in the order of the numbers.</summary>
@@ -105,12 +121,18 @@ public static class ProgramText
         => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => unchecked((ulong)t.Key)).ThenBy(t => t.Value, StringComparer.Ordinal)
             .Select(t => $"(0x{t.Key.ToString("X16", CultureInfo.InvariantCulture)}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
 
-    private static void Library(StringBuilder sb, System.Reflection.Assembly library)
-    {
-        using var stream = File.OpenRead(library.Location);
-        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
-        sb.Append("-- ").Append(library.FullName).Append(" SHA-256 ").Append(digest).Append('\n');
-    }
+    private static readonly ConcurrentDictionary<System.Reflection.Assembly, Lazy<string>> Libraries = new();
+
+    /// <summary>
+    /// The line of a proof file that names a file of the base library and its digest. This process has loaded the file, so the line is the same for every
+    /// proof file of a run, and the file is read once.
+    /// </summary>
+    public static string BaseLibrary(System.Reflection.Assembly library)
+        => Libraries.GetOrAdd(library, named => new Lazy<string>(() =>
+        {
+            using var stream = File.OpenRead(named.Location);
+            return $"-- {named.FullName} SHA-256 {Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream))}\n";
+        })).Value;
 
     /// <summary>One entry per line, after a comment with its name in the assembly.</summary>
     private static void Table<T>(StringBuilder sb, string field, IReadOnlyList<T> entries, Func<T, string?> name, Func<T, string> text)
@@ -132,7 +154,8 @@ public static class ProgramText
 
     public static string Token(int token) => "0x" + token.ToString("X8", CultureInfo.InvariantCulture);
 
-    public static string Kind(ProgramKind kind) => kind.Shape switch
+    /// <param name="token">How the token of a class is written.</param>
+    public static string Kind(ProgramKind kind, Func<int, string> token) => kind.Shape switch
     {
         ProgramShape.Bool => ".bool",
         ProgramShape.Int32 => ".int32",
@@ -143,19 +166,16 @@ public static class ProgramText
         ProgramShape.UInt16 => ".num .u16",
         ProgramShape.UInt32 => ".num .u32",
         ProgramShape.UInt64 => ".num .u64",
-        ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
-        ProgramShape.Array => $".array ({Kind(kind.Element)})",
-        ProgramShape.List => $".list ({Kind(kind.Element)})",
+        ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {token(kind.Class)})",
+        ProgramShape.Array => $".array ({Kind(kind.Element, token)})",
+        ProgramShape.List => $".list ({Kind(kind.Element, token)})",
         ProgramShape.Single => ".single",
         ProgramShape.Double => ".double",
         ProgramShape.BigInteger => ".big",
+        ProgramShape.Decimal => ".dec",
         ProgramShape.Builder => ".builder",
         _ => ".other",
     };
-
-    private static string Kinds(IReadOnlyList<ProgramKind> kinds) => "[" + string.Join(", ", kinds.Select(Kind)) + "]";
-
-    private static string Returned(ProgramKind? kind) => kind is { } k ? $"(some ({Kind(k)}))" : "none";
 
     [Verify]
     internal static string Flag(bool value)

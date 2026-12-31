@@ -1,0 +1,11 @@
+{
+  "terminal.integrated.env.windows": {
+    "PATH": "${env:USERPROFILE}\\.selvage\\dotnet;${env:PATH}",
+    "DOTNET_ROOT": "${env:USERPROFILE}\\.selvage\\dotnet"
+  },
+  "files.exclude": {
+    "proofs": true,
+    "bin": true,
+    "obj": true
+  }
+}

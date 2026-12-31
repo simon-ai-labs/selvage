@@ -208,7 +208,7 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Add:
                         case IrOp.Sub:
                         case IrOp.Mul:
-                            Require(IrTyping.Arithmetic(e.Type, l, r) || Exact(e, e.Type), path, e.Op + " expects two integers of the result type.", errors);
+                            Require(IrTyping.Arithmetic(e.Type, l, r) || (Exact(e, e.Type) && !(e.Op == IrOp.Mul && e.Type == IrType.Decimal)), path, e.Op + " expects two integers of the result type.", errors);
                             break;
                         case IrOp.Div:
                         case IrOp.Rem:
@@ -221,7 +221,7 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Le:
                         case IrOp.Gt:
                         case IrOp.Ge:
-                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked) || (e.Type == IrType.Bool && (Exact(e, IrType.BigInteger) || Floating(e, l))), path,
+                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked) || (e.Type == IrType.Bool && (Exact(e, l) || Floating(e, l))), path,
                                 e.Op + (l is IrType.Single or IrType.Double ? " expects two operands of the same floating-point type without overflow mode." : " expects two integers of the same type."), errors);
                             break;
                         case IrOp.Eq:
@@ -258,6 +258,9 @@ namespace Selvage.Frontend.Ir
                 case IrKind.WidenBig:
                     Require(e.Type == IrType.BigInteger && e.Children.Count == 1 && e.Children[0].Type is IrType.Int32 or IrType.Int64, path, "widenbig widens exactly Int32 or Int64 to BigInteger.", errors);
                     break;
+                case IrKind.WidenDec:
+                    Require(e.Type == IrType.Decimal && e.Children.Count == 1 && e.Children[0].Type is IrType.Int32 or IrType.Int64, path, "widendec widens exactly Int32 or Int64 to Decimal.", errors);
+                    break;
                 default:
                     errors.Add(path + ": unknown node.");
                     break;
@@ -267,8 +270,8 @@ namespace Selvage.Frontend.Ir
         private static bool Floating(IrExpr e, IrType operands)
             => operands is IrType.Single or IrType.Double && !e.Checked && e.Children.All(c => c.Type == operands);
 
-        /// <summary>An operator over BigInteger, whose operands all have this type. Nothing overflows there, so it has no overflow mode.</summary>
-        private static bool Exact(IrExpr e, IrType operands) => operands == IrType.BigInteger && !e.Checked && e.Children.All(c => c.Type == operands);
+        /// <summary>An operator over BigInteger or decimal, whose operands all have this type. It has no overflow mode: nothing overflows there, or it always throws.</summary>
+        private static bool Exact(IrExpr e, IrType operands) => operands is IrType.BigInteger or IrType.Decimal && !e.Checked && e.Children.All(c => c.Type == operands);
 
         private static void Require(bool ok, string path, string message, List<string> errors)
         {
@@ -331,7 +334,8 @@ namespace Selvage.Frontend.Ir
                 return n.Sign >= 0 && n <= (type == IrType.Single ? uint.MaxValue : ulong.MaxValue);
             }
 
-            return type == IrType.BigInteger || IrNumbers.Of(type)!.Value.Contains(n);
+            // The nearest decimal to a decimal is itself.
+            return type == IrType.Decimal ? IrDecimal.Round(n) == n : type == IrType.BigInteger || IrNumbers.Of(type)!.Value.Contains(n);
         }
     }
 }

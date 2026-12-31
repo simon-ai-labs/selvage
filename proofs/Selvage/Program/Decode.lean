@@ -372,15 +372,16 @@ where
   alone (t : Nat) : Instr := if assoc i.externals t = some .decimal ∧ t < 0x70000000 then .address (.typed 0) else .call t
 
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
-  let zeros := i.bigs (· == .const 0)
+  let zeros := i.bigs fun op => op == .const 0 || op == .decConst 0
+  let decimals := i.bigs (·.makes)
   let asked := i.bigs fun op => op matches .is _
-  if i.optionals.isEmpty && i.structs.isEmpty && zeros.isEmpty && asked.isEmpty then code else
+  if i.optionals.isEmpty && i.structs.isEmpty && zeros.isEmpty && asked.isEmpty && decimals.isEmpty then code else
   let (constructors, readers) := i.methodsOf i.optionals
   let (structConstructors, structReaders) := i.methodsOf i.structs
   let jumped := code.flatMap (·.2.1.targets)
-  let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs zeros jumped code))
+  let stored := markNew (constructors ++ structConstructors ++ decimals) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs zeros jumped code))
   let defaults := readers.filter fun t => i.methods.any fun m => m.token == t && m.params.length == 2
-  markReads (readers ++ asked) defaults constructors jumped false (markThis i m structReaders false stored)
+  markReads (readers ++ asked) defaults (constructors ++ decimals) jumped false (markThis i m structReaders false stored)
 
 /-! ## Strings (ADR-21)
 
@@ -403,10 +404,10 @@ where
     | e :: rest => e :: go rest
 
 /-- A `static readonly` field with a constant (ADR-22): the image has a method with the token of the field that returns what the initializer stores, and a load
-is the call of that method. No method of the assembly has the token of a field. -/
+is the call of that method. No method of the assembly has the token of a field. `decimal.Zero`, `One` and `MinusOne` are members of the table (ADR-48). -/
 def markConstants (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
   code.map fun
-    | (o, .ldsfld t, n) => (o, if (i.method t).isSome then .call t else .ldsfld t, n)
+    | (o, .ldsfld t, n) => (o, if (i.method t).isSome || (i.bigs (· matches .decConst _)).contains t then .call t else .ldsfld t, n)
     | e => e
 
 /-- A call that returns the same object every time (ADR-29): the image has a static with its token, and the call is the load of it. No static field has the

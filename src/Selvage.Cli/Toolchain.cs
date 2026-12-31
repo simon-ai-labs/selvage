@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Selvage.Cli;
 
 /// <summary>
@@ -21,10 +23,17 @@ public static partial class Toolchain
     /// <summary>The Lake of a command that is not told another one: the caller's own, otherwise the one on the search path.</summary>
     public static string Lake => OwnLake ?? Tools.Lake;
 
-    /// <summary>Platform of this process in the notation of the toolchain lock, for example <c>win-x64</c>.</summary>
-    public static string Platform =>
-        (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : OperatingSystem.IsMacOS() ? "osx" : "other")
-        + "-" + System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
+    /// <summary>Platform of this machine in the notation of the toolchain lock, for example <c>win-x64</c>.</summary>
+    public static string Platform => PlatformName(
+        OperatingSystem.IsWindows() ? OSPlatform.Windows : OperatingSystem.IsLinux() ? OSPlatform.Linux : OperatingSystem.IsMacOS() ? OSPlatform.OSX : OSPlatform.Create("OTHER"),
+        RuntimeInformation.OSArchitecture);
+
+    /// <summary>
+    /// The name of a platform in the toolchain lock. The processor is that of the machine and not of this process: a Mac with an Apple processor also runs
+    /// processes for x64, and Lean is installed for the machine.
+    /// </summary>
+    public static string PlatformName(OSPlatform system, Architecture architecture)
+        => (system == OSPlatform.Windows ? "win" : system == OSPlatform.Linux ? "linux" : system == OSPlatform.OSX ? "osx" : "other") + "-" + architecture.ToString().ToLowerInvariant();
 
     public static void Prepare()
     {
@@ -110,20 +119,25 @@ public static partial class Toolchain
         }
     }
 
-    /// <summary>One worker per 4 GB of memory, at least one, at most one per core.</summary>
+    /// <summary>
+    /// How many Lean processes the memory allows: one may reach its limit of 4 GB, and each further one is counted with 2 GB, more than nearly every proof was measured to need (ADR-15).
+    /// At least one, at most one per core.
+    /// </summary>
     [Verify]
     public static int LeanWorkers(int processors, long memoryBytes)
     {
         Spec.Ensures((int r) => r >= 1 && (r == 1 || r <= processors));
-        Spec.Ensures((int r) => r == 1 || r * 4_294_967_296L <= memoryBytes);
-        Spec.Ensures((int r) => r >= processors || (r + 1L) * 4_294_967_296L > memoryBytes);
+        Spec.Ensures((int r) => r == 1 || 4_294_967_296L + (r - 1L) * 2_147_483_648L <= memoryBytes);
+        Spec.Ensures((int r) => r >= processors || 4_294_967_296L + r * 2_147_483_648L > memoryBytes);
 
-        // The cast loses nothing: a long divided by 4 GB always fits into an int.
-        return AtMostOnePerCore((int)(memoryBytes / (4L << 30)), processors);
+        var further = memoryBytes < 4L << 30 ? 0 : (memoryBytes - (4L << 30)) / (2L << 30);
+
+        // The cast loses nothing: what is converted is below the number of cores.
+        return AtMostOnePerCore(further < processors ? (int)further + 1 : processors, processors);
     }
 
     /// <summary>
-    /// How many rules a run checks at the same time: <c>LEAN_NUM_THREADS</c>, which <see cref="Prepare"/> derives from cores and memory
+    /// How many Lean processes a run has at the same time: <c>LEAN_NUM_THREADS</c>, which <see cref="Prepare"/> derives from cores and memory
     /// unless it is set, at least one and at most one per core.
     /// </summary>
     public static int Workers()
@@ -136,8 +150,8 @@ public static partial class Toolchain
     {
         Spec.Ensures((int r) => r >= 1 && (r == 1 || r <= processors));
         Spec.Ensures((int r) => !set.HasValue || ((r == 1 || r <= set.GetValueOrDefault()) && (r >= set.GetValueOrDefault() || r >= processors)));
-        Spec.Ensures((int r) => set.HasValue || r == 1 || r * 4_294_967_296L <= memoryBytes);
-        Spec.Ensures((int r) => set.HasValue || r >= processors || (r + 1L) * 4_294_967_296L > memoryBytes);
+        Spec.Ensures((int r) => set.HasValue || r == 1 || 4_294_967_296L + (r - 1L) * 2_147_483_648L <= memoryBytes);
+        Spec.Ensures((int r) => set.HasValue || r >= processors || 4_294_967_296L + r * 2_147_483_648L > memoryBytes);
 
         return set is { } wanted ? AtMostOnePerCore(wanted, processors) : LeanWorkers(processors, memoryBytes);
     }

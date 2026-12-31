@@ -35,7 +35,7 @@ public sealed class CheckTests
         Assert.IsFalse(File.Exists(Receipt(outDir)), "What is refused here may not be delivered by a build either.");
     }
 
-    private static string Receipt(string outDir) => Path.Combine(E2E.ProfileDirectory(outDir), VerifyPipeline.ReceiptFile);
+    private static string Receipt(string outDir) => Path.Combine(E2E.ProfileDirectory(outDir), EvidenceStore.ReceiptFile);
 
     /// <summary>The digest in it says what may be delivered without a build. So it has to be exactly the one of the evidence just confirmed.</summary>
     [TestMethod]

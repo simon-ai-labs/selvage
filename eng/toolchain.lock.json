@@ -10,6 +10,10 @@
     "linux-x64": {
       "url": "https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.zip",
       "sha256": "989267d989e6fa830df3106dc5fccddc97abf63e3ad9e19e697f47df62e5094c"
+    },
+    "osx-arm64": {
+      "url": "https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-darwin_aarch64.zip",
+      "sha256": "9a8b6e4ada5a92736a48dbb841fe7ce8a87a716adaa1b55cf84734e6c73f409d"
     }
   },
   "verifierSdk": { "version": "11.0.100", "rollForward": "patch" },

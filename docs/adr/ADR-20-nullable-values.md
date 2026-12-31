@@ -61,4 +61,4 @@ and the largest value, 0 and no value: both give the same truth value, or C# thr
 
 The soundness proof of the execution covers the new instructions like all others. That the described methods do what .NET does is an assumption (A21).
 `ProgramModelTests` runs methods with `Nullable` in the model and on the .NET runtime, compiled with and without optimization, and compares every
-result and every exception. `ProgramExtractorTests` exchanges the types in compiled code and expects the refusal, and `VerifyTests` does it with the real prover. `Examples.lean` shows images that Lean refuses. `samples/Programs/Offers.cs` has two methods, proven, and with one defect each refuted.
+result and every exception. `ProgramExtractorTests` exchanges the types in compiled code and expects the refusal, and `VerifyTests` does it with the real prover. `ConformanceExamples.lean` shows images that Lean refuses. `samples/Programs/Offers.cs` has two methods, proven, and with one defect each refuted.

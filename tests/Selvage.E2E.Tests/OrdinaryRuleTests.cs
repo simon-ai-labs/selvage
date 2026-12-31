@@ -701,6 +701,57 @@ public sealed class OrdinaryRuleTests
         }
     }
 
+    // issue 202
+    [TestMethod]
+    public async Task QuestionsOfOneStepShareAProcess()
+    {
+        const string members = """
+            [Verify] public static long Both(int kind, int a, int b)
+            {
+                Spec.Requires(a >= 0 && b >= 0);
+                Spec.Ensures((long r) => kind == 1 || r >= 0L);
+                Spec.Ensures((long r) => kind != 1 || r == 9L || r != 9L);
+                Spec.Ensures((long r) => kind != 1 || r > -1L);
+                if (kind == 1) return (long)(a - b) * (a - b);
+                if (kind == 2) return (long)(a - b) * (a - b);
+                return 0;
+            }
+
+            [Verify] public static int Square(int x, int mode)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                Spec.Ensures((int r) => mode == 1 || r <= 9);
+                if (mode == 1) return x * x;
+                if (mode == 2) return 9;
+                return 0;
+            }
+        """;
+        var fixture = Fixture.Create("Ordinary", Class(members));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!.Split('.')[^1]);
+
+        var both = results["Both"].Reason;
+        StringAssert.Contains(both, "kind == 1 || r >= 0L in ");
+        StringAssert.Contains(both, "kind == 1 is false");
+        StringAssert.Contains(both, "kind == 2 is true");
+        StringAssert.Contains(both, "kind != 1 || r > -1L in ");
+        StringAssert.Contains(both, "kind == 1 is true");
+        Assert.DoesNotContain("r != 9L", both, "The clause that was shown is not named.");
+        Assert.DoesNotContain("r <= 9", results["Square"].Reason);
+
+        int Processes(string rule) => (int)E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().Single(r => (string?)r!["rule"] == results[rule].Rule)!
+            ["phases"]!.AsArray().Single(p => (string?)p!["name"] == PhaseName.OpenParts)!["processes"]!;
+        Assert.AreEqual(2, Processes("Square"), "All clauses, then both ways of the first decision.");
+        Assert.AreEqual(3, Processes("Both"), "All clauses, then a file for each decision.");
+
+        // issue 203
+        var early = run.Out.IndexOf("Selvage: Square is not proven; asking which part is open.", StringComparison.Ordinal);
+        Assert.IsTrue(early >= 0 && early < run.Out.IndexOf("SEL3001", StringComparison.Ordinal), run.ToString());
+    }
+
     [TestMethod]
     public async Task PathOfARuleAboutObjectsReadsFieldsTheRuleDoesNotName()
     {

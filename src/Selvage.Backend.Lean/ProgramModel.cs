@@ -32,6 +32,9 @@ public enum ProgramShape
     Builder,
     Single,
     Double,
+
+    /// <summary><c>System.Decimal</c> (ADR-48).</summary>
+    Decimal,
 }
 
 /// <summary>The type of a parameter, local variable, field or result.</summary>
@@ -275,6 +278,9 @@ public enum ExternalKind
     /// <summary>A member of the builder of an interpolated text (ADR-40); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     Builder,
 
+    /// <summary>A member of <c>decimal</c> the model computes itself (ADR-48); <see cref="ProgramExternal.Operation"/> says which one.</summary>
+    Decimal,
+
     /// <summary>Reading an entry through <c>IReadOnlyList</c>: which exception an index outside ends in is not said (ADR-58).</summary>
     ReadOnlyItem,
 
@@ -309,7 +315,7 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// <summary>The delegate type in the same way, as in <see cref="ProgramKind.Type"/>; for <see cref="ExternalKind.Opaque"/> the type that has the method, which a constructor makes.</summary>
     public int Type { get; init; }
 
-    /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
+    /// <summary>For <see cref="ExternalKind.BigInteger"/> and <see cref="ExternalKind.Decimal"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
     public string? Operation { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>

@@ -42,6 +42,7 @@ theorem int_wrap64 (a : Term) : E.int (.wrap64 a) = (E.int a + 92233720368547758
   simp only [Env.int]
 theorem int_uns32 (a : Term) : E.int (.uns32 a) = E.int a % 4294967296 := by simp only [Env.int]
 theorem int_uns64 (a : Term) : E.int (.uns64 a) = E.int a % 18446744073709551616 := by simp only [Env.int]
+theorem int_dec (a : Term) : E.int (.dec a) = Dec.round (E.int a) := by simp only [Env.int]
 open Classical in
 theorem int_flag (p : Term) : E.int (.flag p) = if E.prop p then 1 else 0 := by simp only [Env.int]
 open Classical in
@@ -314,6 +315,7 @@ partial def getKind : Data → Option Kind
   | .node ``Kind.single _ => some .single
   | .node ``Kind.double _ => some .double
   | .node ``Kind.big _ => some .big
+  | .node ``Kind.dec _ => some .dec
   | .node ``Kind.builder _ => some .builder
   | _ => none
 instance : FromData Kind := ⟨getKind⟩
@@ -346,6 +348,14 @@ instance : FromData BigOp := ⟨fun
   | .node ``BigOp.mul _ => some .mul
   | .node ``BigOp.compare [c, l, r] => return .compare (← get c) (← get l) (← get r)
   | .node ``BigOp.is [n] => return .is (← get n)
+  | .node ``BigOp.decConst [n] => return .decConst (← get n)
+  | .node ``BigOp.decOf [w] => return .decOf (← get w)
+  | .node ``BigOp.decNew [w, u] => return .decNew (← get w) (← get u)
+  | .node ``BigOp.decParts _ => some .decParts
+  | .node ``BigOp.decNeg _ => some .decNeg
+  | .node ``BigOp.decAdd _ => some .decAdd
+  | .node ``BigOp.decSub _ => some .decSub
+  | .node ``BigOp.decCompare [c] => return .decCompare (← get c)
   | _ => none⟩
 instance : FromData BuilderOp := ⟨fun
   | .node n _ => [(``BuilderOp.start, BuilderOp.start), (``BuilderOp.literal, .literal), (``BuilderOp.part, .part), (``BuilderOp.finish, .finish)].lookup n
@@ -403,6 +413,7 @@ instance : FromData Val := ⟨fun
 instance : FromData Op1 := ⟨fun
   | .node ``Op1.not _ => some .not
   | .node ``Op1.neg _ => some .neg
+  | .node ``Op1.round _ => some .round
   | _ => none⟩
 instance : FromData Op2 := ⟨fun
   | .node n _ => [(``Op2.add, Op2.add), (``Op2.sub, .sub), (``Op2.mul, .mul), (``Op2.div, .div), (``Op2.rem, .rem), (``Op2.bitAnd, .bitAnd),
@@ -675,7 +686,7 @@ theorem or_neg (p : Prop) : (p ∨ ¬ p) = True := eq_true (Classical.em p)
 macro "sel_split" : tactic => `(tactic| (
   -- The conditions of a long method are nested deeper than the 512 levels Lean allows by default.
   set_option maxRecDepth 4096 in
-  simp only [VC.holds, Env.prop, or_neg, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_written, Bool.false_eq_true, ite_true, ite_false,
+  simp only [VC.holds, Env.prop, or_neg, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_dec, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_written, Bool.false_eq_true, ite_true, ite_false,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns
@@ -783,9 +794,10 @@ private partial def partsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : A
     | _ => found
   e.getAppArgs.foldl (fun found a => partsOf a found) found
 
-/-- Decides the parts of the question that the path has answered, word for word or in other words. After a joined call (ADR-38) the path knows one statement about all
-    comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, so `omega`
-    gets only what the path says about the unknowns of the answer. -/
+/-- Decides the parts of the question that the path has answered in other words. After a joined call (ADR-38) the path knows one statement about all
+    comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, or about some
+    of them if the path has already removed the others from the question (issue 171), so `omega` gets only what the path says about the unknowns of the
+    answer. What stands in an answered part is not asked again. -/
 elab "sel_answered" : tactic => withMainContext do
   let goal ← getMainGoal
   let all ← assumptions
@@ -803,7 +815,8 @@ elab "sel_answered" : tactic => withMainContext do
       continue
     unless leavesChoice part do continue
     let mine := unknownsOf part
-    let some (_, about, _) := known.find? fun (_, _, choices) => choices.any fun c => within c mine && within mine c | continue
+    let answers (exactly : Bool) := known.find? fun (_, _, choices) => choices.any fun c => within mine c && (!exactly || within c mine)
+    let some (_, about, _) := answers true <|> answers false | continue
     if let some proof ← decided? part (known.filterMap fun (h, unknowns, _) => if within unknowns about then none else some h) then
       facts ← facts.add (.other (.num `answered answered.size)) #[] proof
       answered := answered.push part
@@ -897,13 +910,19 @@ private def manyComparisons := 6
 
 /-- Decides the comparisons of a goal one by one, by what the path says, and removes the choices they stand in. `omega` alone would go
     through the combinations of them. A question that is denied is not touched: `omega` assumes it and looks for one contradiction, which is
-    faster than an answer for each comparison. Fails if there are only a few or none can be decided. -/
+    faster than an answer for each comparison. A path that cannot be taken is closed. Fails if there are only a few or none can be decided. -/
 elab "sel_decided" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
   if target.isAppOfArity ``Not 1 then throwError "a denied question"
   let comparisons ← comparisonsOf target
   if comparisons.size < manyComparisons then throwError "only a few comparisons"
+  -- On a path that cannot be taken every comparison can be decided, one way as well as the other. One question closes it. It is asked only here: on a
+  -- possible path `omega` fails only after it has tried everything, which costs more than it saves where there are few comparisons (issue 170).
+  if let some no ← byOmega (mkConst ``False) then
+    goal.assign (← mkFalseElim target no)
+    replaceMainGoal []
+    return
   let mut facts ← connectives
   let mut decided := 0
   for c in comparisons do
@@ -974,6 +993,7 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
   all_goals try sel_or_fail sel_denied
+  all_goals try sel_bounds
   all_goals try sel_decided
   all_goals try sel_omega
   all_goals first
@@ -987,6 +1007,7 @@ macro "sel_all_terms" : tactic => `(tactic| (
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
   all_goals try sel_or_fail sel_denied
+  all_goals try sel_bounds
   all_goals try sel_decided
   first
     | (all_goals first

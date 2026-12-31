@@ -28,6 +28,8 @@ inductive Shape where
   | this (slot : Nat)
   /-- A `BigInteger` (ADR-36): only its members compute with it. -/
   | big
+  /-- A `decimal` (ADR-48), the same. -/
+  | dec
   | single | double
   /-- An array of strings (ADR-29). An entry of it is a string and never a mere reference; the array itself is no object of an unknown type either. -/
   | texts
@@ -49,6 +51,7 @@ def Kind.shape : Kind → Option Shape
   | .single => some .single
   | .double => some .double
   | .big => some .big
+  | .dec => some .dec
 
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
 def Image.shapeOf (i : Image) (inside : Bool) : Kind → Option Shape
@@ -254,6 +257,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some (.opaque params none), s => afterCall fitsOutside shape params (some (.ref none)) next s
       | some (.exception _ params), s => afterCall fitsOutside shape (List.replicate params (.ref none)) (some (.ref none)) next s
       | some (.builder .start), .i32 :: .i32 :: s => if i.text.isSome then some [(next, .built :: s)] else none
+      | some (.big op), s => if op.makes then afterCall fits shape op.params (some .dec) next s else none
       | _, _ => none
   | .call t => match i.method t with
     | some c =>

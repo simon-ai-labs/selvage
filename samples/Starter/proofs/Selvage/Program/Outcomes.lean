@@ -104,6 +104,8 @@ def raises (params : List Kind) (p : Program) (w : SWorld) (pending : Option Pen
   | .ldelemRef => entryRaises params p w false .indexOutOfRange (.ref none) stack
   | .call t => match p.image.method t, assoc p.image.externals t, stack with
     | none, some (.big (.toInt wide)), .big a :: _ => [⟨a.fits wide, false, .overflow⟩]
+    | none, some (.big .decAdd), .big b :: .big a :: _ => [⟨(a.mkAdd b).fitsDec, false, .overflow⟩]
+    | none, some (.big .decSub), .big b :: .big a :: _ => [⟨(a.mkSub b).fitsDec, false, .overflow⟩]
     | _, _, _ => []
   | .tryGet _ _ => match stack with
     | key :: .loc l :: _ => ⟨isNull l, true, .nullReference⟩ :: (match key with
@@ -385,7 +387,23 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
       obtain ⟨he, h⟩ := h.one
       have hf : signedRange wide (E.int a) = false := by
         rw [← Bool.not_eq_true, ← fits_sound]; simpa using h
-      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
+      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.covers, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
+      simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
+    · rename_i b a s hm hx
+      obtain ⟨he, h⟩ := h.one
+      have hf : Dec.round? (E.int a + E.int b) = none := by
+        apply Dec.round?_none
+        have : ¬ E.prop (a.mkAdd b).fitsDec := by simpa using h
+        rwa [prop_fitsDec, int_mkAdd] at this
+      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.covers, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
+      simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
+    · rename_i b a s hm hx
+      obtain ⟨he, h⟩ := h.one
+      have hf : Dec.round? (E.int a - E.int b) = none := by
+        apply Dec.round?_none
+        have : ¬ E.prop (a.mkSub b).fitsDec := by simpa using h
+        rwa [prop_fitsDec, int_mkSub] at this
+      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.covers, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
       simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
     · exact h.nil.elim
   · split at h
@@ -485,7 +503,7 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
   | _, _, _, _, _, 0, _, _, _ => .fail
   | wanted, thrown, head, cut, first, fuel + 1, f, w, k =>
     if !first && head f.pc then cut f w else
-    match fetch f.code.instrs f.pc with
+    match seek f.code f.pc with
     | none => .fail
     | some (instr, next) => match fuse head f w next instr with
       | some g => runX params p wanted thrown head cut false fuel g w k
@@ -540,7 +558,7 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
   induction fuel generalizing wanted thrown head cut first f w W k with
   | zero => simp only [runX] at h; exact h.elim
   | succ fuel ih =>
-    simp only [runX] at h
+    simp only [runX, seek_eq] at h
     split at h
     · exact .cut f w W (fun _ hr => hr) hr hf (Nat.le_refl _) h
     split at h
@@ -589,17 +607,17 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
       generalize w2 = w1 at *
       rw [← hs1.news] at hf land
       have := exec_sound (m := g.method) (code := g.code) (pc := g.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hg.args hg.locals hg.stack h
-      change Outcome p E _ _ _ _ (exec p (g.den E) W next instr) at this
+      change Outcome p E _ _ _ _ instr (exec p (g.den E) W next instr) at this
       rw [hden, ← hstep] at this
       rw [← hs1.news]
       generalize hst : step p (f.den E) W = s at this
       cases this with
       | next f' w' W' hr' hf' hn hk => exact (ih hr' hf' hk).before hn fun r he => he.next hst
-      | counted c r v w' _ hr' hok hn hc hk =>
+      | counted c r v w' _ hr' hok hn hc hk _ =>
         obtain ⟨m, hc⟩ := hc
         refine (ih hr' hok hk).before hn fun q he => Ends.call hst ⟨by simp, m, hc⟩ (r := q) ?_
         rw [push_den] at he; exact he
-      | all cs r v w' _ W' hr' hok hn hc hk =>
+      | all cs r v w' _ W' hr' hok hn hc hk _ =>
         obtain ⟨m, hc⟩ := hc
         refine (ih hr' hok hk).before hn fun q he => Ends.all hst hc (r := q) ?_
         rw [push_den] at he; exact he

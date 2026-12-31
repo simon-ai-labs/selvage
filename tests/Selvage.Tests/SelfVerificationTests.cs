@@ -1,6 +1,7 @@
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -58,6 +59,8 @@ public sealed class SelfVerificationTests
         ["ProgramFilters.Text/1"] = WritesANumber,
         ["ProgramOptional.Name/1"] = WritesANumber,
         ["ProgramPaths.Text/1"] = WritesANumber,
+        ["LeanEmitter.Part/2"] = WritesANumber,
+        ["LeanEmitter.PartName/1"] = WritesANumber,
         ["LoopPlaces.Text/1"] = WritesANumber,
         ["ObjectProber.Index/1"] = WritesANumber,
         ["ObjectProber.Reference/1"] = WritesANumber,
@@ -65,14 +68,20 @@ public sealed class SelfVerificationTests
         ["NameProvider.GetGenericMethodParameter/2"] = WritesANumber,
         ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
         ["ProgramTypes.IsClass/1"] = AsksASet,
+        ["ProofIndex.Names/1"] = AsksASet,
+        ["ThreadReads.IsFree/2"] = AsksEveryEntry,
         ["IrObservation.Asked/3"] = MakesAnArray,
         ["IrArray.IsStep/1"] = "a rule would repeat the body",
+        ["RunContext.get_Runner/0"] = "a rule would repeat the body",
+        ["SharedProbes.get_Started/0"] = "a rule would repeat the body",
+        ["Child.get_Process/0"] = "a rule would repeat the body",
         ["IrExpr.Unary/4"] = MakesAnArray,
         ["IrExpr.Binary/5"] = MakesAnArray,
         ["IrExpr.Cond/4"] = MakesAnArray,
         ["IrExpr.Widen/1"] = MakesAnArray,
         ["IrExpr.WidenUn/1"] = MakesAnArray,
         ["IrExpr.WidenBig/1"] = MakesAnArray,
+        ["IrExpr.WidenDec/1"] = MakesAnArray,
         ["IrObservation.Value/2"] = MakesAnArray,
         ["IrObservation.IsNull/1"] = MakesAnArray,
         ["IrObservation.Same/2"] = MakesAnArray,
@@ -90,6 +99,7 @@ public sealed class SelfVerificationTests
         ["IrValue.Equals/1"] = OfAStruct,
         ["IrValue.get_IsTrue/0"] = OfAStruct,
         ["IrValue.get_Overflow/0"] = OfAStruct,
+        ["JobSlots.Enter/1"] = "makes an object and counts",
         ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
@@ -138,7 +148,7 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
-        ["VerifyPipeline.Violated/3"] = JoinsStrings,
+        ["BuildMessages.Violated/3"] = JoinsStrings,
         ["LeanRunner.Asking/2"] = JoinsStrings,
         ["ProofWorkspace.OwnLibrary/2"] = JoinsStrings,
         ["ProofWorkspace.Lakefile/3"] = JoinsStrings,
@@ -228,6 +238,56 @@ public sealed class SelfVerificationTests
         Assert.IsGreaterThan(40, rules, "The search found the rules.");
         Assert.IsEmpty(missing, "Accepted, but without [Verify]: " + string.Join(", ", missing));
         CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed. No longer accepted: " + string.Join(", ", WithoutRule.Keys.Except(excused)));
+    }
+
+    /// <summary>A rule that nobody approved could be changed or dropped together with its method, and the build would stay green (<c>SEL4003</c>, <c>SEL4004</c>).</summary>
+    // issue 163
+    [TestMethod]
+    public void EveryRuleIsApproved()
+    {
+        var problems = new List<string>();
+        foreach (var assembly in Assemblies)
+        {
+            var written = Written(assembly).SelectMany(m => m.Where(verified => verified).Select(_ => m.Key)).ToList();
+            var file = Path.Combine(Repo.Root, "src", assembly, "selvage.required.json");
+            if (!File.Exists(file))
+            {
+                problems.Add($"{assembly}: selvage.required.json is missing");
+                continue;
+            }
+
+            using var required = JsonDocument.Parse(File.ReadAllText(file));
+            var approved = required.RootElement.GetProperty("rules").EnumerateArray().Select(r => KeyOf(r.GetProperty("signature").GetString()!)).ToList();
+            problems.AddRange(Beyond(written, approved).Select(m => $"{assembly}: {m} is not approved"));
+            problems.AddRange(Beyond(approved, written).Select(m => $"{assembly}: {m} is approved, but no such method carries [Verify]"));
+        }
+
+        Assert.IsEmpty(problems, "Run selvage approve as docs/adr/ADR-16-self-verification.md says: " + string.Join("; ", problems));
+    }
+
+    /// <summary>What the first list has more often than the second; overloads with as many parameters count one by one.</summary>
+    private static IEnumerable<string> Beyond(IEnumerable<string> these, IEnumerable<string> those)
+    {
+        var left = those.ToList();
+        return these.Where(m => !left.Remove(m)).ToList();
+    }
+
+    /// <summary>The key of a signature such as <c>System.Boolean A.B/C::M(System.Int32,A.D&lt;X,Y&gt;)</c>.</summary>
+    private static string KeyOf(string signature)
+    {
+        var separator = signature.IndexOf("::", StringComparison.Ordinal);
+        var open = signature.IndexOf('(', separator);
+        var parameters = signature[(open + 1)..^1];
+        var depth = 0;
+        var count = parameters.Length == 0 ? 0 : 1;
+        foreach (var c in parameters)
+        {
+            depth += c == '<' ? 1 : c == '>' ? -1 : 0;
+            count += c == ',' && depth == 0 ? 1 : 0;
+        }
+
+        var type = signature[..separator].Split('.', '/', ' ').Last();
+        return Key(type, signature[(separator + 2)..open], count);
     }
 
     /// <summary>

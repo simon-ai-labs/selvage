@@ -31,15 +31,35 @@
   -->
   <Import Project="$(MSBuildThisFileDirectory)Selvage.Capture.targets" Condition="'$(_SelvageCaptureImported)' != 'true'" />
 
+  <Import Project="$(MSBuildThisFileDirectory)Selvage.Unchanged.targets" />
+
   <Target Name="SelvageVerify" DependsOnTargets="_SelvageArguments;_SelvageCaptureCompilation;_SelvageApprovedSets">
+    <!-- One start of the tool in the normal case. With the package it ends at once if Lean or the library is missing, the targets of Selvage.Package.targets
+         provide them, and it starts once more. They are called, so that a target of the project hooked to one of them sees what was set before. -->
+    <CallTarget Targets="_SelvageRunsTool;$(_SelvagePreparation)_SelvageRunsToolAgain;_SelvageConfirms;_SelvageKeepsInputs" />
+  </Target>
+
+  <Target Name="_SelvageRunsTool">
     <PropertyGroup>
       <_SelvageMode>debug</_SelvageMode>
       <_SelvageMode Condition="'$(Optimize)' == 'true'">release</_SelvageMode>
+      <_SelvageIfPrepared Condition="'$(_SelvagePreparation)' != ''"> --if-prepared --sdk "$(NETCoreSdkVersion)"</_SelvageIfPrepared>
     </PropertyGroup>
+    <Exec Command="$(SelvageCommand) build-verify $(_SelvageMode) @(_SelvageArgument, ' ')$(_SelvageIfPrepared)" WorkingDirectory="$(MSBuildProjectDirectory)"
+          IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
+      <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
+    </Exec>
+  </Target>
+
+  <!-- Without the question: what is still missing after the two steps is an error of the verification. -->
+  <Target Name="_SelvageRunsToolAgain" Condition="'$(_SelvagePreparation)' != '' and ('$(SelvageExitCode)' == '6' or '$(SelvageExitCode)' == '7')">
     <Exec Command="$(SelvageCommand) build-verify $(_SelvageMode) @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)"
           IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
     </Exec>
+  </Target>
+
+  <Target Name="_SelvageConfirms">
     <!-- A run that stops early, for example without any [Verify], writes no report, and the reader would look for a file that is not there. -->
     <PropertyGroup>
       <_SelvageReportFile>$(SelvageOutput)/$(SelvageProfile)/report.md</_SelvageReportFile>
@@ -86,7 +106,7 @@
   <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs">
     <!-- The first file that is written outside of the obj of the build, for example in a read-only source directory with its artifacts elsewhere. -->
     <MakeDir Directories="$(_SelvageRunDirectory)" ContinueOnError="WarnAndContinue" />
-    <Error Condition="!Exists('$(_SelvageRunDirectory)')" Code="SEL4010" HelpLink="$(_SelvageHelp)#sel4010" Text="Selvage: the directory for the evidence, $(SelvageOutput), cannot be created; the warning before this one names the reason. If the project directory is read-only, name writable ones in the properties SelvageOutput and SelvageProofs, and set SelvageSkill to false." />
+    <Error Condition="!Exists('$(_SelvageRunDirectory)')" Code="SEL4010" HelpLink="$(_SelvageHelp)#sel4010" Text="Selvage: the directory for the evidence, $(SelvageOutput), cannot be created; the warning before this one names the reason. If the project directory is read-only, name a writable one in the property SelvageOutput, and set SelvageSkill to false." />
     <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
     <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
     <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
@@ -156,8 +176,8 @@
 
   <Target Name="_SelvageArguments" DependsOnTargets="_SelvageReceiptPath;_SelvageCapturePaths">
     <Error Condition="'$(SelvageLock)' == ''" Code="SEL4009" HelpLink="$(_SelvageHelp)#sel4009" Text="SelvageLock is not set (path to toolchain.lock.json)." />
-    <Error Condition="'$(SelvageProofs)' == ''" Code="SEL4010" HelpLink="$(_SelvageHelp)#sel4010" Text="SelvageProofs is not set (directory of the Lean proofs)." />
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageTimeoutSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" HelpLink="$(_SelvageHelp)#sel4022" Text="SelvageTimeoutSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageTimeoutSeconds)'." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageHintSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" HelpLink="$(_SelvageHelp)#sel4022" Text="SelvageHintSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageHintSeconds)'." />
     <!-- The verifier refuses a DLL without a portable PDB. Said here, it comes before Lean is fetched and before the proofs. DebugSymbols alone says nothing: the SDK
          sets it to false in Release and the compiler still writes a PDB, unless DebugType is empty. On Windows the compiler writes the old format for these three values.
          The optimised form of a build without Optimize always gets one of its own. -->
@@ -178,7 +198,8 @@
       <_SelvageArgument Include="--configuration &quot;$(Configuration)&quot;" />
       <_SelvageArgument Include="--lock &quot;$(SelvageLock)&quot;" />
       <_SelvageArgument Include="--profile &quot;$(SelvageProfile)&quot;" />
-      <_SelvageArgument Include="--proofs &quot;$(SelvageProofs)&quot;" />
+      <!-- Only a project that names a Lean package of its own, as those of this repository do. The others take the library of the machine (ADR-52). -->
+      <_SelvageArgument Condition="'$(SelvageProofs)' != ''" Include="--proofs &quot;$(SelvageProofs)&quot;" />
       <_SelvageArgument Include="--out &quot;$(SelvageOutput)&quot;" />
       <_SelvageArgument Include="--timeout $(SelvageTimeoutSeconds)" />
       <_SelvageArgument Include="--run $(_SelvageRun)" />
@@ -186,7 +207,10 @@
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' != 'false'" Include="--reuse &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'false'" Include="--refresh &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
+      <_SelvageArgument Condition="'$(SelvageRequireApproval)' == 'true'" Include="--require-approval" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />
+      <_SelvageArgument Include="--hint-seconds $(SelvageHintSeconds)" />
+      <_SelvageArgument Condition="'$(SelvageTimings)' == 'true'" Include="--timings" />
       <!-- Approved required set: none of its rules may disappear. Without this the tool takes the files that _SelvageApprovedSets names. -->
       <_SelvageArgument Condition="'$(SelvageRequired)' != ''" Include="--required &quot;$(SelvageRequired)&quot;" />
     </ItemGroup>
@@ -194,9 +218,10 @@
 
   <!-- An editor, or a tool that reads a project as one does (Buildalyzer, Stryker.NET), may ask for the target Build too. With both properties the compiler does not run: there is no
        DLL to verify, nothing is said about the rules, and _SelvageForgetReceipt has taken the receipt away, so nothing can be delivered after it. -->
-  <Target Name="_SelvageVerifyAfterBuild" AfterTargets="Build"
+  <Target Name="_SelvageVerifyAfterBuild" AfterTargets="Build" DependsOnTargets="$(_SelvageBeforeVerification)"
           Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and !('$(DesignTimeBuild)' == 'true' and '$(SkipCompilerExecution)' == 'true')">
-    <CallTarget Targets="SelvageVerify" />
+    <!-- Not only a condition on SelvageVerify: the targets hooked before it start the tool as well. -->
+    <CallTarget Condition="'$(_SelvageUnchanged)' != 'true'" Targets="SelvageVerify" />
   </Target>
 
   <!-- Publishing writes its own 'project -> directory', which takes the place of the line above. The result is repeated only if this build proved

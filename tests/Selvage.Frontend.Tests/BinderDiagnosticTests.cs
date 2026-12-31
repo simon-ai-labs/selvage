@@ -323,7 +323,7 @@ public sealed class BinderDiagnosticTests
                     public static ref readonly long RefReadonly(long a) => ref cell;
                     public static async Task<long> Later(long a) { await Task.Yield(); return a; }
                     public static long Generic<T>(long a) => a;
-                    public static long Text(decimal a) => 0;
+                    public static long Text(System.Half a) => 0;
                     public static void Nothing(long a) { }
                 }
             }
@@ -349,7 +349,7 @@ public sealed class BinderDiagnosticTests
         StringAssert.Contains(Problem("Shop.Odd", "ByRef"), "ref");
         StringAssert.Contains(Problem("Shop.Odd", "RefReturn"), "ref");
         StringAssert.Contains(Problem("Shop.Odd", "RefReadonly"), "ref");
-        StringAssert.Contains(Problem("Shop.Odd", "Text"), "decimal");
+        StringAssert.Contains(Problem("Shop.Odd", "Text"), "System.Half");
 
         // Instance methods of classes and methods without a result are inside the profile (ADR-05).
         var instance = ContractBinder.TargetOf(TestSources.Method(compilation, "Shop.Service", "Instance"));

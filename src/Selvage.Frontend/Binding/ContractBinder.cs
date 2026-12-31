@@ -345,9 +345,9 @@ namespace Selvage.Frontend.Binding
 
         private const string OptionalPrefix = "System.Nullable`1<";
 
-        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20), also for one of <c>BigInteger</c>.</summary>
+        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20), also for one of <c>BigInteger</c> or <c>decimal</c>.</summary>
         internal static ITypeSymbol? OptionalValue(ITypeSymbol? type)
-            => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null and not IrType.BigInteger ? optional.TypeArguments[0] : null;
+            => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null and not IrType.BigInteger and not IrType.Decimal ? optional.TypeArguments[0] : null;
 
         /// <summary>The field that holds the value. Its class is named with the integer behind an enum, as the extractor does it.</summary>
         internal static IrField OptionalField(ITypeSymbol value) => new IrField(OptionalPrefix + (MapNumber(value)?.ClrName() ?? IrTarget.ClrName(IrType.Bool)) + ">", "value");
@@ -439,7 +439,7 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static bool IsArray(ITypeSymbol? type, IMethodSymbol method)
             => type is IArrayTypeSymbol { IsSZArray: true, ElementType: var element }
-                && !IsBigInteger(element) && (IsText(element) || (MapType(element) is not null ? MapNumber(element) is not (IrNumber.SByte or IrNumber.Int16) && Outside("", element, method) is null
+                && !IsBigInteger(element) && !IsDecimal(element) && (IsText(element) || (MapType(element) is not null ? MapNumber(element) is not (IrNumber.SByte or IrNumber.Int16) && Outside("", element, method) is null
                     : element.IsSealed && IsObjectClass(element, method.ContainingAssembly)));
 
         /// <summary>
@@ -568,7 +568,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
@@ -609,7 +609,10 @@ namespace Selvage.Frontend.Binding
             _ => null,
         };
 
-        internal static IrType? MapType(ITypeSymbol? type) => IsBigInteger(type) ? IrType.BigInteger : BindingDecisions.TypeOf(Underlying(type));
+        internal static IrType? MapType(ITypeSymbol? type) => IsBigInteger(type) ? IrType.BigInteger : IsDecimal(type) ? IrType.Decimal : BindingDecisions.TypeOf(Underlying(type));
+
+        /// <summary>True for <c>decimal</c> (ADR-48).</summary>
+        internal static bool IsDecimal(ITypeSymbol? type) => type?.SpecialType == SpecialType.System_Decimal;
 
         /// <summary>
         /// True for the <c>BigInteger</c> of .NET (ADR-36). An assembly can have a struct of the same name. The extractor never sees a type that only a
@@ -621,7 +624,7 @@ namespace Selvage.Frontend.Binding
                 && number.ContainingAssembly?.Identity is { Name: "System.Runtime.Numerics", Version: { Major: 10 or 11, Minor: 0, Build: 0, Revision: 0 }, CultureName: "", IsRetargetable: false } from
                 && string.Concat(from.PublicKeyToken.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture))) == "b03f5f7f11d50a3a";
 
-        /// <summary>The integer type, for an enum the one behind it; null for any other type, also for <c>BigInteger</c>.</summary>
+        /// <summary>The integer type, for an enum the one behind it; null for any other type, also for <c>BigInteger</c> and <c>decimal</c>.</summary>
         internal static IrNumber? MapNumber(ITypeSymbol? type) => BindingDecisions.NumberOf(Underlying(type));
 
         /// <summary>The names as the assembly has them. The default format writes '@' before a name that is a keyword of C#.</summary>
@@ -775,7 +778,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (TryBigInteger(op, out var big))
+            if (TryBigInteger(op, out var big) || TryDecimal(op, out big))
             {
                 return big;
             }
@@ -891,6 +894,46 @@ namespace Selvage.Frontend.Binding
                     var (left, right) = (Translate(binary.LeftOperand), Translate(binary.RightOperand));
                     result = left is null || right is null ? null
                         : IrExpr.Binary(what, BindingDecisions.IsComparison(what) ? IrType.Bool : IrType.BigInteger, false, Exact(left), Exact(right));
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// The operations on <c>decimal</c> a clause can use (ADR-48): constants, the conversion of an int or a long, <c>+</c>, <c>-</c> and the comparisons.
+        /// False for any other operation; the result is null if an operand has been reported.
+        /// </summary>
+        private bool TryDecimal(IOperation op, out IrExpr? result)
+        {
+            result = null;
+            if (op.ConstantValue is { HasValue: true, Value: decimal number })
+            {
+                result = IrExpr.Const(IrType.Decimal, IrDecimal.Units(number).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return true;
+            }
+
+            switch (op)
+            {
+                case IConversionOperation conversion when ContractBinder.IsDecimal(op.Type) && conversion.Operand.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64:
+                    result = Translate(conversion.Operand) is { } whole ? IrExpr.WidenDec(whole) : null;
+                    return true;
+
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus } unary when ContractBinder.IsDecimal(op.Type):
+                    result = Translate(unary.Operand) is { } operand ? IrExpr.Unary(IrOp.Neg, IrType.Decimal, false, operand) : null;
+                    return true;
+
+                case IBinaryOperation { IsLifted: false } binary when ContractBinder.IsDecimal(binary.LeftOperand.Type) && ContractBinder.IsDecimal(binary.RightOperand.Type)
+                    && BindingDecisions.OperatorOf(binary.OperatorKind, false) is { } what:
+                    if (what is IrOp.Mul or IrOp.Div or IrOp.Rem)
+                    {
+                        Unsupported(op.Syntax, "arithmetic on decimal other than + and -");
+                        return true;
+                    }
+
+                    var (left, right) = (Translate(binary.LeftOperand), Translate(binary.RightOperand));
+                    result = left is null || right is null ? null : IrExpr.Binary(what, BindingDecisions.IsComparison(what) ? IrType.Bool : IrType.Decimal, false, left, right);
                     return true;
 
                 default:

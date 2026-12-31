@@ -36,7 +36,9 @@ The compiled form is simpler than the C# suggests. Measured on a Release build f
    about a parameter; what is needed is written as `Spec.Requires`.
 4. **Calls are executed, not assumed.** A call runs the body of the called method in the model. Only a
    target that is fixed is followed: static, non-virtual, sealed, or an object created in the
-   same run. Everything else is `SEL1101`.
+   same run. Everything else is `SEL1101`. [ADR-46](ADR-46-call-preconditions.md) adds an entry check
+   for each reached method with a precondition in the same assembly. The obligation starts at a
+   `[Verify]` method. An unmarked caller has no independent proof.
 5. **Lambdas.** `Invoke` is followed only for a delegate created in the same method. A `Func`
    parameter stays outside: nothing is known about it.
 6. **Case splits come from the IL.** The generator follows the branches of the decoded method
@@ -89,6 +91,11 @@ with every method, constructor, override and lambda it can reach in the same ass
   `sel_linear` (`Program/Bounded.lean`), which is `omega` with a limit of 25000 new constraints per step: a path that needs more is left open, and the
   rule is reported with its clause. The limit counts constraints and not time, so the answer is the same on every machine. It is this high because ordinary
   rules need some thousands: `(a - b) * c + d * d <= 1110000` for bounded numbers is proven with a step of 2006.
+- **Many independent choices** (2026-12-30, issue 362). `omega` splits every `cond ? k : 0` in a sum, so its work doubles with each. From six choices in one goal on, `sel_bounds` (`Program/Facts.lean`) first replaces each choice between
+  constants by an unknown of which only the bounds are known (`choice_bounds`), and asks `omega` then. A condition that several choices ask stays, so that they are answered alike. If the bounds are not enough, the goal
+  goes on as it was. A choice of something that is no constant, such as `a > b ? a : b`, has no bounds here and is left to `omega`.
+- **Impossible paths** (2026-12-30, issue 171). `branch` follows both sides of a condition only if the path does not decide it. `verdict` (`Program/Symbolic.lean`) decides comparisons with a constant from the bounds that the path and the parts
+  of the number give, everything else only if it stands on the path word for word. This is part of the executor, so it is proven (`verdict_sound`, used by `conditions_sound`) and not trusted. The numbers are in [ADR-15](ADR-15-build-time.md).
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without
@@ -211,7 +218,7 @@ reproduced with Selvage.
 - **Changed diagnostics.** A static method that used to be open or outside the model because of a local variable, a call or an
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
-  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)), `BigInteger` ([ADR-36](ADR-36-biginteger-values.md)), the one behind an interpolated string ([ADR-40](ADR-40-built-texts.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
+  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)), `BigInteger` ([ADR-36](ADR-36-biginteger-values.md)), `decimal` ([ADR-48](ADR-48-decimal-values.md)), the one behind an interpolated string ([ADR-40](ADR-40-built-texts.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
   - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-14 and ADR-13 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception filters that use more than the type of the exception and local values ([ADR-37](ADR-37-exception-filters.md)) and `fault` blocks ([ADR-26](ADR-26-protected-regions.md)), exceptions other than the twelve of ADR-12 as a result;
   - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the methods of ADR-14, ADR-13 and ADR-36;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
@@ -221,6 +228,6 @@ reproduced with Selvage.
     `is`, `as`, casts and `using` also with such a class, where a value of a type of a library other than the core library of .NET was put into a place of another type:
     `e is Tick` for a parameter `EventArgs e` that gets the content of a field of type `PropertyChangedEventArgs` ([ADR-14](ADR-14-lists-comparers-any-order.md), decision 8);
   - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
-    dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
+    dividend can be negative or whose divisor can be below 1; floating point, `char`;
   - state: static fields other than those of [ADR-22](ADR-22-constants-in-static-fields.md) and [ADR-30](ADR-30-objects-in-static-fields.md), static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
 - **Overrides.** A rule at a virtual method is about its own body, not about an override in a subclass.

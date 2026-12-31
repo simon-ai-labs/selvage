@@ -35,6 +35,31 @@ inductive SVal where
   | built (number length : Term)
   deriving DecidableEq, Repr
 
+/-- `fetch`, written for the kernel: it computes `Nat.beq` of two literals in one step, while the `if` of `fetch` goes through `Nat.decEq` and its proof. -/
+def find : List (Nat × Instr × Nat) → Nat → Option (Instr × Nat)
+  | [], _ => none
+  | e :: rest, pc => bif Nat.beq e.1 pc then some e.2 else find rest pc
+
+/-- The instruction at `pc`, for the executor; the model keeps `fetch`. The kernel asks for one in every step of every path, and it remembers what it has
+    computed only for a term that comes again as it is written. Here `instrs` is the list of the program, and `n` is a literal, because the kernel evaluates
+    what it matches on. So it goes through the list once for each position, and not once for each step. -/
+def seek : Code → Nat → Option (Instr × Nat)
+  | ⟨_, instrs, _, _⟩, 0 => find instrs 0
+  | ⟨_, instrs, _, _⟩, n + 1 => find instrs (n + 1)
+
+theorem find_eq (l : List (Nat × Instr × Nat)) (pc : Nat) : find l pc = fetch l pc := by
+  induction l with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨o, i, n⟩ := e
+    by_cases h : o = pc
+    · subst h; simp [find, fetch]
+    · have : Nat.beq o pc = false := beq_eq_false_iff_ne.mpr h
+      simp [find, fetch, h, this, ih]
+
+theorem seek_eq (c : Code) (pc : Nat) : seek c pc = fetch c.instrs pc := by
+  cases pc <;> exact find_eq c.instrs _
+
 def Loc.fixed : Loc → Bool
   | .arg _ | .static _ | .target _ => true
   | .field l _ => l.fixed
@@ -45,7 +70,7 @@ def Term.fixed : Term → Bool
   | .lit _ | .arg _ | .tt | .ff | .same => true
   | .index | .item _ | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
-  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
+  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
   | .char a _ | .cap a | .written _ a => a.fixed
   | .ask _ a k => a.fixed && k.fixed
   | .join a la b lb => a.fixed && la.fixed && b.fixed && lb.fixed
@@ -102,21 +127,253 @@ structure SFrame where
   stack : List SVal
   pc : Nat
 
-/-- A number that is one constant is no other one. -/
-def Term.excludes : Term → Term → Bool
-  | .eq a (.lit m), .eq b (.lit n) => m != n && a == b
+/-! ### What the path says about a number (issue 171)
+
+The kernel computes all of this again, at every condition the path does not state word for word. So it goes by `match` and by the comparisons of `Nat` the kernel
+has built in, not by `if` and its decision procedures. -/
+
+/-- `≤` of two integers, for the kernel. -/
+def leInt : Int → Int → Bool
+  | .ofNat m, .ofNat n => Nat.ble m n
+  | .negSucc _, .ofNat _ => true
+  | .ofNat _, .negSucc _ => false
+  | .negSucc m, .negSucc n => Nat.ble n m
+
+def eqInt : Int → Int → Bool
+  | .ofNat m, .ofNat n => Nat.beq m n
+  | .negSucc m, .negSucc n => Nat.beq m n
   | _, _ => false
 
+def Loc.alike : Loc → Loc → Bool
+  | .arg i, .arg j | .static i, .static j | .target i, .target j => Nat.beq i j
+  | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
+  | .item l, .item l' => l.alike l'
+  | _, _ => false
+
+/-- Whether two terms are written alike, for the kernel. -/
+def Term.alike : Term → Term → Bool
+  | .lit m, .lit n => eqInt m n
+  | .arg i, .arg j => Nat.beq i j
+  | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
+  | .addr l, .addr l' | .len l, .len l' | .item l, .item l' => l.alike l'
+  | .count l m, .count l' m' => bif l.alike l' then m.alike m' else false
+  | .tally, .tally | .index, .index | .same, .same | .tt, .tt | .ff, .ff => true
+  | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' | .quot a b, .quot a' b' | .band a b, .band a' b'
+  | .eq a b, .eq a' b' | .lt a b, .lt a' b' | .le a b, .le a' b' | .iff a b, .iff a' b' | .and a b, .and a' b' | .or a b, .or a' b' =>
+    bif a.alike a' then b.alike b' else false
+  | .div a k, .div a' k' | .mod a k, .mod a' k' => bif eqInt k k' then a.alike a' else false
+  | .join a b c d, .join a' b' c' d' => bif a.alike a' then bif b.alike b' then bif c.alike c' then d.alike d' else false else false else false
+  | .char a i, .char a' i' => bif Nat.beq i i' then a.alike a' else false
+  | .cap a, .cap a' | .wrap32 a, .wrap32 a' | .wrap64 a, .wrap64 a' | .uns32 a, .uns32 a' | .uns64 a, .uns64 a' | .flag a, .flag a' | .not a, .not a' =>
+    a.alike a'
+  | .ite p a b, .ite p' a' b' => bif p.alike p' then bif a.alike a' then b.alike b' else false else false
+  | _, _ => false
+
+/-- What the path says word for word. -/
 def lookup : List (Term × Bool) → Term → Option Bool
   | [], _ => none
-  | (p, b) :: rest, q => if p = q then some b else if b && p.excludes q then some false else lookup rest q
+  | (p, b) :: rest, q => bif p.alike q then some b else lookup rest q
+
+/-- What is known about a number: not less than the one, not more than the other, and none of these. -/
+structure Range where
+  lo : Option Int
+  hi : Option Int
+  others : List Int
+  deriving Repr, DecidableEq
+
+def Range.any : Range := ⟨none, none, []⟩
+
+def listed (n : Int) : List Int → Bool
+  | [] => false
+  | m :: rest => bif eqInt m n then true else listed n rest
+
+def Range.above (r : Range) (n : Int) : Range := match r with
+  | ⟨none, hi, no⟩ => ⟨some n, hi, no⟩
+  | ⟨some m, hi, no⟩ => bif leInt n m then ⟨some m, hi, no⟩ else ⟨some n, hi, no⟩
+def Range.below (r : Range) (n : Int) : Range := match r with
+  | ⟨lo, none, no⟩ => ⟨lo, some n, no⟩
+  | ⟨lo, some m, no⟩ => bif leInt m n then ⟨lo, some m, no⟩ else ⟨lo, some n, no⟩
+/-- Without one number. At an end it moves the end. -/
+def Range.except (r : Range) (n : Int) : Range := match r with
+  | ⟨some l, h, no⟩ => bif eqInt l n then ⟨some (n + 1), h, no⟩ else match h with
+    | some h => bif eqInt h n then ⟨some l, some (n - 1), no⟩ else ⟨some l, some h, n :: no⟩
+    | none => ⟨some l, none, n :: no⟩
+  | ⟨none, some h, no⟩ => bif eqInt h n then ⟨none, some (n - 1), no⟩ else ⟨none, some h, n :: no⟩
+  | ⟨none, none, no⟩ => ⟨none, none, n :: no⟩
+
+/-- What is known about `t` after a statement on the path. -/
+def Range.after (t : Term) (r : Range) : Term → Bool → Range
+  | .eq a (.lit n), true => bif t.alike a then ⟨some n, some n, []⟩ else r
+  | .eq a (.lit n), false => bif t.alike a then r.except n else r
+  | .eq (.lit n) a, true => bif t.alike a then ⟨some n, some n, []⟩ else r
+  | .eq (.lit n) a, false => bif t.alike a then r.except n else r
+  | .le a (.lit n), true => bif t.alike a then r.below n else r
+  | .le a (.lit n), false => bif t.alike a then r.above (n + 1) else r
+  | .le (.lit n) a, true => bif t.alike a then r.above n else r
+  | .le (.lit n) a, false => bif t.alike a then r.below (n - 1) else r
+  | .lt a (.lit n), true => bif t.alike a then r.below (n - 1) else r
+  | .lt a (.lit n), false => bif t.alike a then r.above n else r
+  | .lt (.lit n) a, true => bif t.alike a then r.above (n + 1) else r
+  | .lt (.lit n) a, false => bif t.alike a then r.below n else r
+  | _, _ => r
+
+/-- The oldest statement first: a number that is not 0, not 1 and not 2 moves the end of `0 .. 3` step by step. What the older ones say is the same term
+    as at the condition before, so the kernel remembers it and looks at each statement once. That is why `r` must not depend on the path. -/
+def Range.along (t : Term) (r : Range) : List (Term × Bool) → Range
+  | [] => r
+  | (p, b) :: rest => match Range.along t r rest with
+    | ⟨lo, hi, no⟩ => Range.after t ⟨lo, hi, no⟩ p b
+
+def both (f : Int → Int → Int) : Option Int → Option Int → Option Int
+  | some a, some b => some (f a b)
+  | _, _ => none
+
+/-- One of the two. -/
+def Range.hull (r s : Range) : Range := match r, s with
+  | ⟨l, h, _⟩, ⟨l', h', _⟩ => ⟨both (fun a b => bif leInt a b then a else b) l l', both (fun a b => bif leInt a b then b else a) h h', []⟩
+
+/-- The range of the operand, if a word or a remainder from `lo` to `hi` has room for it. -/
+def Range.kept (r : Range) (lo hi : Int) : Range := match r with
+  | ⟨some l, some h, _⟩ => bif leInt lo l && leInt h hi then ⟨some l, some h, []⟩ else ⟨some lo, some hi, []⟩
+  | _ => ⟨some lo, some hi, []⟩
+
+/-- The first number from `n` on, in steps of `d`, that is none of `no`. -/
+def beyond (d n : Int) (no : List Int) : List Int → Int
+  | [] => n
+  | _ :: rest => bif listed n no then beyond d (n + d) no rest else n
+
+/-- Both: what the path says about the number, and what follows from its parts. -/
+def Range.meet (r s : Range) : Range := match r, s with
+  | ⟨l, h, no⟩, ⟨l', h', _⟩ =>
+    ⟨match l, l' with
+      | some l, some l' => bif leInt l' l then some l else some (beyond 1 l' no no)
+      | none, some l' => some (beyond 1 l' no no)
+      | l, none => l,
+     match h, h' with
+      | some h, some h' => bif leInt h h' then some h else some (beyond (-1) h' no no)
+      | none, some h' => some (beyond (-1) h' no no)
+      | h, none => h, no⟩
+
+/-- Whether a number in this range is at most `n`. -/
+def Range.atMost (r : Range) (n : Int) : Option Bool := match r with
+  | ⟨lo, some h, _⟩ => bif leInt h n then some true else match lo with
+    | some l => bif leInt l n then none else some false
+    | none => none
+  | ⟨some l, none, _⟩ => bif leInt l n then none else some false
+  | _ => none
+
+/-- Whether it is `n`. -/
+def Range.is (r : Range) (n : Int) : Option Bool := match r with
+  | ⟨some l, some h, no⟩ => bif leInt l n && leInt n h then (bif eqInt l h then some true else bif listed n no then some false else none) else some false
+  | ⟨some l, none, no⟩ => bif leInt l n then (bif listed n no then some false else none) else some false
+  | ⟨none, some h, no⟩ => bif leInt n h then (bif listed n no then some false else none) else some false
+  | ⟨none, none, no⟩ => bif listed n no then some false else none
+
+mutual
+/-- What a term and the path say about a number. -/
+def Term.range (path : List (Term × Bool)) : Term → Range
+  | .lit n => ⟨some n, some n, []⟩
+  | .add a b => (Range.along (.add a b) .any path).meet (match a.range path, b.range path with
+    | ⟨l, h, _⟩, ⟨l', h', _⟩ => ⟨both (· + ·) l l', both (· + ·) h h', []⟩)
+  | .sub a b => (Range.along (.sub a b) .any path).meet (match a.range path, b.range path with
+    | ⟨l, h, _⟩, ⟨l', h', _⟩ => ⟨both (· - ·) l h', both (· - ·) h l', []⟩)
+  | .mul a (.lit k) => (Range.along (.mul a (.lit k)) .any path).meet (bif leInt 0 k then (match a.range path with
+      | ⟨l, h, _⟩ => ⟨l.map (· * k), h.map (· * k), []⟩) else .any)
+  | .div a k => (Range.along (.div a k) .any path).meet (bif leInt 1 k then (match a.range path with
+      | ⟨l, h, _⟩ => ⟨l.map (· / k), h.map (· / k), []⟩) else .any)
+  | .mod a k => bif leInt 1 k then (Range.along (.mod a k) ⟨some 0, some (k - 1), []⟩ path).meet ((a.range path).kept 0 (k - 1))
+      else Range.along (.mod a k) .any path
+  | .uns32 a => (Range.along (.uns32 a) ⟨some 0, some 4294967295, []⟩ path).meet ((a.range path).kept 0 4294967295)
+  | .uns64 a => (Range.along (.uns64 a) ⟨some 0, some 18446744073709551615, []⟩ path).meet ((a.range path).kept 0 18446744073709551615)
+  | .wrap32 a => (Range.along (.wrap32 a) ⟨some (-2147483648), some 2147483647, []⟩ path).meet ((a.range path).kept (-2147483648) 2147483647)
+  | .wrap64 a => (Range.along (.wrap64 a) ⟨some (-9223372036854775808), some 9223372036854775807, []⟩ path).meet
+      ((a.range path).kept (-9223372036854775808) 9223372036854775807)
+  | .ite p a b => match p.settled path with
+    | some true => a.range path
+    | some false => b.range path
+    | none => (a.range path).hull (b.range path)
+  | t => Range.along t (match t.bounds with
+    | some (l, h) => ⟨some l, some h, []⟩
+    | none => .any) path
+
+/-- What the bounds say about a comparison with a constant. -/
+def Term.settled (path : List (Term × Bool)) : Term → Option Bool
+  | .tt => some true
+  | .ff => some false
+  | .eq a (.lit n) | .eq (.lit n) a => (a.range path).is n
+  | .le a (.lit n) => (a.range path).atMost n
+  | .le (.lit n) a => ((a.range path).atMost (n - 1)).map (!·)
+  | .lt a (.lit n) => (a.range path).atMost (n - 1)
+  | .lt (.lit n) a => ((a.range path).atMost n).map (!·)
+  | _ => none
+end
+
+/-- What the path says about a condition: a comparison with a constant by the bounds of the number, everything else word for word. -/
+def verdict (path : List (Term × Bool)) : Term → Option Bool
+  | .eq a (.lit n) => (Term.eq a (.lit n)).settled path
+  | .eq (.lit n) a => (Term.eq (.lit n) a).settled path
+  | .le a (.lit n) => (Term.le a (.lit n)).settled path
+  | .le (.lit n) a => (Term.le (.lit n) a).settled path
+  | .lt a (.lit n) => (Term.lt a (.lit n)).settled path
+  | .lt (.lit n) a => (Term.lt (.lit n) a).settled path
+  | p => lookup path p
+
+/-- Whether no other number of this range has the same remainder as `n` by `m`. -/
+def Range.near (r : Range) (n m : Int) : Bool := match r with
+  | ⟨some l, some h, _⟩ => leInt (n - m + 1) l && leInt (h + 1) (n + m)
+  | _ => false
+
+/-- The number behind an equation with a constant: `x - 5 = 2` is `x = 7`, also if the difference is cut to a word that has room for it. -/
+def Term.solve (path : List (Term × Bool)) : Term → Int → Option (Term × Int)
+  | .add a (.lit k), n => match a.solve path (n - k) with
+    | some r => some r
+    | none => some (a, n - k)
+  | .sub a (.lit k), n => match a.solve path (n + k) with
+    | some r => some r
+    | none => some (a, n + k)
+  | .uns32 a, n => bif leInt 0 n && leInt n 4294967295 && (a.range path).near n 4294967296 then (match a.solve path n with
+    | some r => some r
+    | none => some (a, n)) else none
+  | .wrap32 a, n => bif leInt (-2147483648) n && leInt n 2147483647 && (a.range path).near n 4294967296 then (match a.solve path n with
+    | some r => some r
+    | none => some (a, n)) else none
+  | .uns64 a, n => bif leInt 0 n && leInt n 18446744073709551615 && (a.range path).near n 18446744073709551616 then (match a.solve path n with
+    | some r => some r
+    | none => some (a, n)) else none
+  | .wrap64 a, n => bif leInt (-9223372036854775808) n && leInt n 9223372036854775807 && (a.range path).near n 18446744073709551616 then (match a.solve path n with
+    | some r => some r
+    | none => some (a, n)) else none
+  | _, _ => none
 
 /-- Enters what follows from `p` having this truth value. -/
 def learn (path : List (Term × Bool)) : Term → Bool → List (Term × Bool)
   | .not p, b => learn path p !b
   | .and p q, true => learn (learn path p true) q true
   | .or p q, false => learn (learn path p false) q false
+  | .eq a (.lit n), b => match a.solve path n with
+    | some (x, m) => (.eq x (.lit m), b) :: (.eq a (.lit n), b) :: path
+    | none => (.eq a (.lit n), b) :: path
   | p, b => (p, b) :: path
+
+def Term.mkIff : Term → Term → Term
+  | .tt, q => q
+  | p, .tt => p
+  | .ff, q => q.mkNot
+  | p, .ff => p.mkNot
+  | p, q => .iff p q
+
+/-- A statement without the parts that the path decides. -/
+def Term.under (path : List (Term × Bool)) : Term → Term
+  | .tt => .tt
+  | .ff => .ff
+  | .not p => (p.under path).mkNot
+  | .and p q => (p.under path).mkAnd (q.under path)
+  | .or p q => (p.under path).mkOr (q.under path)
+  | .iff p q => (p.under path).mkIff (q.under path)
+  | p => match verdict path p with
+    | some true => .tt
+    | some false => .ff
+    | none => p
 
 /-- What the path says about a condition with several parts. -/
 def Term.decided (path : List (Term × Bool)) : Term → Option Bool
@@ -131,7 +388,7 @@ def Term.decided (path : List (Term × Bool)) : Term → Option Bool
     | some true, _ | _, some true => some true
     | some false, some false => some false
     | _, _ => none
-  | p => lookup path p
+  | p => verdict path p
 
 /-- Goes on where the precondition holds. On a path that already excludes it nothing is left to show: a precondition that says of ten references
     that they are not null comes after a thousand ways in which some of them are. -/
@@ -170,19 +427,19 @@ def Term.choose (c a b : Term) : Term := match c with
   | c => .ite c a b
 
 /-- The number without the choices that the path has made. -/
-def Term.under (path : List (Term × Bool)) : Term → Term
+def Term.plain (path : List (Term × Bool)) : Term → Term
   | .ite c a b => match c.known path with
-    | some true => a.under path
-    | some false => b.under path
-    | none => c.choose (a.under path) (b.under path)
+    | some true => a.plain path
+    | some false => b.plain path
+    | none => c.choose (a.plain path) (b.plain path)
   | .flag p => match p.known path with
     | some b => .lit (if b then 1 else 0)
     | none => p.choose (.lit 1) (.lit 0)
-  | .add a b => (a.under path).mkAdd (b.under path)
-  | .sub a b => .sub (a.under path) (b.under path)
-  | .mul a b => .mul (a.under path) (b.under path)
-  | .wrap32 a => (a.under path).mkWrap32
-  | .wrap64 a => (a.under path).mkWrap64
+  | .add a b => (a.plain path).mkAdd (b.plain path)
+  | .sub a b => .sub (a.plain path) (b.plain path)
+  | .mul a b => .mul (a.plain path) (b.plain path)
+  | .wrap32 a => (a.plain path).mkWrap32
+  | .wrap64 a => (a.plain path).mkWrap64
   | t => t
 
 /-- The least and the greatest value that the path allows for this number. -/
@@ -196,20 +453,20 @@ def leastAndMost (t : Term) : List (Term × Bool) → Option Int × Option Int
     | none => leastAndMost t rest
 
 /-- `Term.bounds`, where the path bounds what the term leaves open. -/
-def Term.range (path : List (Term × Bool)) (t : Term) : Option (Int × Int) := match t with
-  | .add a b => match a.range path, b.range path with
+def Term.extent (path : List (Term × Bool)) (t : Term) : Option (Int × Int) := match t with
+  | .add a b => match a.extent path, b.extent path with
     | some (lo, hi), some (lo', hi') => some (lo + lo', hi + hi')
     | _, _ => none
-  | .sub a b => match a.range path, b.range path with
+  | .sub a b => match a.extent path, b.extent path with
     | some (lo, hi), some (lo', hi') => some (lo - hi', hi - lo')
     | _, _ => none
-  | .mul a (.lit k) => match a.range path with
+  | .mul a (.lit k) => match a.extent path with
     | some (lo, hi) => if 0 ≤ k then some (lo * k, hi * k) else none
     | none => none
-  | .div a k => match a.range path with
+  | .div a k => match a.extent path with
     | some (lo, hi) => if 0 < k then some (lo / k, hi / k) else none
     | none => none
-  | .ite _ a b => match a.range path, b.range path with
+  | .ite _ a b => match a.extent path, b.extent path with
     | some (lo, hi), some (lo', hi') => some (min lo lo', max hi hi')
     | _, _ => none
   | t => match t.bounds with
@@ -224,20 +481,20 @@ def Term.settle (path : List (Term × Bool)) : Term → Term
   | .and p q => (p.settle path).mkAnd (q.settle path)
   | .or p q => (p.settle path).mkOr (q.settle (learn path p false))
   | .le a b =>
-    let a := a.under path
-    let b := b.under path
-    match a.range path, b.range path with
+    let a := a.plain path
+    let b := b.plain path
+    match a.extent path, b.extent path with
     | some (_, h), some (l, _) => if h ≤ l then .tt else .le a b
     | _, _ => .le a b
   | .lt a b =>
-    let a := a.under path
-    let b := b.under path
-    match a.range path, b.range path with
+    let a := a.plain path
+    let b := b.plain path
+    match a.extent path, b.extent path with
     | some (_, h), some (l, _) => if h < l then .tt else .lt a b
     | _, _ => .lt a b
   | .eq a b =>
-    let a := a.under path
-    let b := b.under path
+    let a := a.plain path
+    let b := b.plain path
     if a = b then .tt else .eq a b
   | p => if p.decided path = some true then .tt else p
 
@@ -265,10 +522,10 @@ def branch (p : Term) (w : SWorld) (k : Bool → SWorld → VC) : VC :=
   match p with
   | .tt => k true w
   | .ff => k false w
-  | .not q => match lookup w.path q with
+  | .not q => match verdict w.path q with
     | some b => k (!b) w
     | none => .fork q (k false { w with path := learn w.path q true }) (k true { w with path := learn w.path q false })
-  | p => match lookup w.path p with
+  | p => match verdict w.path p with
     | some b => k b w
     | none => .fork p (k true { w with path := learn w.path p true }) (k false { w with path := learn w.path p false })
 
@@ -427,7 +684,7 @@ def acceptTerm : Kind → SVal → Option Term
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
   | .items _ _, .null | .items _ _, .loc _ | .items _ _, .new _ => some .tt
   | .single, .single _ | .double, .double _ => some .tt
-  | .big, .big _ => some .tt
+  | .big, .big _ | .dec, .big _ => some .tt
   | .builder, .built _ _ => some .tt
   | _, _ => none
 
@@ -446,7 +703,7 @@ def szero : Kind → SVal
   | .other => .code 0
   | .single => .single 0
   | .double => .double 0
-  | .big => .big (.lit 0)
+  | .big | .dec => .big (.lit 0)
   | .builder => .built (.lit 0) (.lit 0)
 
 /-- `Image.unset`. -/
@@ -460,7 +717,10 @@ def SVal.operand (isLong : Bool) : SVal → Option Term
   | .big t => if isLong then none else some t
   | _ => none
 
-/-- The members compute exactly, so no term needs a range. -/
+/-- A sum of two `decimal`. -/
+def sumVC (t : Term) (k : SVal → VC) : VC := need t.fitsDec (k (.big t.mkDec))
+
+/-- The members of `BigInteger` compute exactly, so no term needs a range. -/
 def bigVC (op : BigOp) (stack : List SVal) (k : SVal → List SVal → VC) : VC :=
   match op, stack with
   | .const n, s => k (.big (.lit n)) s
@@ -474,6 +734,16 @@ def bigVC (op : BigOp) (stack : List SVal) (k : SVal → List SVal → VC) : VC 
     | some a, some b => k (.i32 (orderTerm c a b).mkFlag) s
     | _, _ => .fail
   | .is n, .big a :: s => k (.i32 (a.mkEq (.lit n)).mkFlag) s
+  | .decConst n, s => k (.big (.lit n)) s
+  | .decOf false, .i32 a :: s | .decNew false false, .i32 a :: s | .decOf true, .i64 a :: s | .decNew true false, .i64 a :: s => k (.big (a.mkMul (.lit Dec.one))) s
+  | .decNew false true, .i32 a :: s => k (.big (a.mkUns32.mkMul (.lit Dec.one))) s
+  | .decNew true true, .i64 a :: s => k (.big (a.mkUns64.mkMul (.lit Dec.one))) s
+  | .decParts, .i32 (.lit scale) :: .i32 (.lit negative) :: .i32 (.lit hi) :: .i32 (.lit mid) :: .i32 (.lit lo) :: s =>
+    if 0 ≤ scale ∧ scale ≤ 28 ∧ (negative = 0 ∨ negative = 1) then k (.big (.lit (Dec.ofParts lo mid hi negative scale))) s else .fail
+  | .decNeg, .big a :: s => k (.big (Term.mkSub (.lit 0) a)) s
+  | .decAdd, .big b :: .big a :: s => sumVC (a.mkAdd b) (k · s)
+  | .decSub, .big b :: .big a :: s => sumVC (a.mkSub b) (k · s)
+  | .decCompare c, .big b :: .big a :: s => k (.i32 (orderTerm c a b).mkFlag) s
   | _, _ => .fail
 
 /-! ## Objects -/
@@ -527,19 +797,22 @@ def firstRead (w : SWorld) (l : Loc) (f : Nat) (p : Term) (rest : VC) : VC :=
 
 /-- The value a field had before the call. -/
 def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
-  let w' := if w.reads.contains (l, f.token) then w else { w with reads := (l, f.token) :: w.reads }
+  let first := w.reads.contains (l, f.token)
+  let w' := if first then w else { w with reads := (l, f.token) :: w.reads }
+  -- The type of a number is what the bounds of everything computed from it start with.
+  let typed (p : Term) : SWorld := if first then w else { w with reads := (l, f.token) :: w.reads, path := learn w.path p true }
   let same := congruence w.reads l f.token
   let knows := firstRead w l f.token
   match f.kind with
   | .bool => knows (same (.field · f.token)) (knows (.and (.le (.lit 0) (.field l f.token)) (.le (.field l f.token) (.lit 1)))
       (k (.i32 (.flag (.eq (.field l f.token) (.lit 1)))) w'))
-  | .int32 => knows (same (.field · f.token)) (knows (Term.fits32 (.field l f.token)) (k (.i32 (.field l f.token)) w'))
-  | .int64 => knows (same (.field · f.token)) (knows (Term.fits64 (.field l f.token)) (k (.i64 (.field l f.token)) w'))
+  | .int32 => knows (same (.field · f.token)) (knows (Term.fits32 (.field l f.token)) (k (.i32 (.field l f.token)) (typed (Term.fits32 (.field l f.token)))))
+  | .int64 => knows (same (.field · f.token)) (knows (Term.fits64 (.field l f.token)) (k (.i64 (.field l f.token)) (typed (Term.fits64 (.field l f.token)))))
   | .num t => knows (same (.field · f.token)) (knows (Term.between (.field l f.token) t.slot)
-      (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) w'))
+      (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) (typed (Term.between (.field l f.token) t.slot))))
   | .ref _ | .items _ _ => knows (same fun l => .addr (.field l f.token)) (knows (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
   | .single | .double | .other | .builder => .fail
-  | .big => .assume (same (.field · f.token)) (k (.big (.field l f.token)) w')
+  | .big | .dec => .assume (same (.field · f.token)) (k (.big (.field l f.token)) w')
 
 /-- The value after these stores. -/
 def readOld (l : Loc) (f : Field) (writes : List (Loc × Nat × SVal)) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
@@ -975,6 +1248,9 @@ def translate (env : List (Ty × Option (Term × Term))) (result : Option (Ty ×
   | .unary .not _ e => match translate env result e with
     | some (.bool, d, v) => some (.bool, d, v.mkNot)
     | _ => none
+  | .unary .round _ e => match translate env result e with
+    | some (.big, d, v) => some (.big, d.mkAnd v.fitsDec, v.mkDec)
+    | _ => none
   | .unary .neg c e => match translate env result e with
     | some (.uint32, _, _) | some (.uint64, _, _) | none => none
     | some (ty, d, v) => arith c ty d (Term.mkSub (.lit 0) v)
@@ -1309,6 +1585,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | .null => make none w
         | target => nonNull target w (make (some 0))
       | some (.builder .start), .i32 holes :: .i32 length :: s => if asksFor length holes then go next (.built (.lit 0) (.lit 0) :: s) w else .fail
+      | some (.big op), stack => if op.makes then bigVC op stack fun v s => go next (v :: s) w else .fail
       | _, _ => .fail
   | .call t => match p.image.method t with
     | some m => if isCounter w t then countVC params p m f.stack w fun s w => go next s w else match spop m.params.length f.stack with
@@ -1622,7 +1899,7 @@ def joinVC (callee : SFrame) (w : SWorld) (run : (Option SVal → SWorld → VC)
 
 def runVC : Nat → SFrame → SWorld → (Option SVal → SWorld → VC) → VC
   | 0, _, _, _ => .fail
-  | fuel + 1, f, w, k => match fetch f.code.instrs f.pc with
+  | fuel + 1, f, w, k => match seek f.code f.pc with
     | none => .fail
     | some (instr, next) => match fuse (fun _ => false) f w next instr with
       | some g => runVC fuel g w k
@@ -1648,14 +1925,14 @@ def start : List Kind → Nat → Option (List SVal × Term)
       | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
       | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
       | .single | .double | .other | .builder => none
-      | .big => some (.big (.arg n) :: vs, known)
+      | .big | .dec => some (.big (.arg n) :: vs, known)
 
 def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))
   | some .bool, some v => (valueTerm .bool v).map fun t => some (.bool, t)
   | some .int32, some v => (valueTerm .int32 v).map fun t => some (.int32, t)
   | some .int64, some v => (valueTerm .int64 v).map fun t => some (.int64, t)
   | some (.num n), some v => (valueTerm n.ty v).map fun t => some (n.ty, t)
-  | some .big, some v => (valueTerm .big v).map fun t => some (.big, t)
+  | some .big, some v | some .dec, some v => (valueTerm .big v).map fun t => some (.big, t)
   | _, _ => some none
 
 /-- `this` is not null. -/
@@ -1666,16 +1943,16 @@ def thisTerm (isStatic : Bool) : List SVal → Term
 /-- Everything that is left to show for the rule. -/
 def conditions (c : Contract) (p : Program) (fuel : Nat) : VC :=
   match start c.params 0, p.image.method p.image.entry with
-  | some (args, known), some m => if c.items.isEmpty = false then .fail else
-    VC.prune (.assume known (.assume (thisTerm m.isStatic args) (
-      observeAll c.params p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
+  | some (args, types), some m => if c.items.isEmpty = false then .fail else
+    VC.prune (.assume types (.assume (thisTerm m.isStatic args) (
+      observeAll c.params p args none c.observe ⟨[], [], [], learn (learn [] types true) (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
         match translate env none c.requires with
         | some (.bool, d, v) => given w (d.mkAnd v) fun _ => (
           enterVC p p.image.entry args fun f =>
             runVC c.params p fuel f { w with path := learn w.path (d.mkAnd v) true } fun r w =>
-              observeAll c.params p args r c.observe w fun env _ => match scalarResult c.returns r with
+              observeAll c.params p args r c.observe w fun env w => match scalarResult c.returns r with
                 | some result => match translate env result c.ensures with
-                  | some (.bool, d, v) => .done (d.mkAnd v)
+                  | some (.bool, d, v) => .done ((d.mkAnd v).under w.path)
                   | _ => .fail
                 | none => .fail)
         | _ => .fail)))

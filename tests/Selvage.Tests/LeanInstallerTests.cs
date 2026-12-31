@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Selvage.Tests;
 
 /// <summary>
@@ -438,11 +440,35 @@ public sealed class LeanInstallerTests
         var toolLock = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(Path.Combine(Repo.Root, "eng", "toolchain.lock.json")));
         var version = toolLock.LeanToolchain.Split(":v")[1];
 
-        CollectionAssert.AreEquivalent(new[] { "win-x64", "linux-x64" }, toolLock.LeanArchives!.Keys.ToArray());
-        foreach (var archive in toolLock.LeanArchives.Values)
+        // issue 339: Macs with an Apple processor. Those with an Intel processor have no archive, because no run shows that it works there.
+        var files = new Dictionary<string, string> { ["win-x64"] = "windows", ["linux-x64"] = "linux", ["osx-arm64"] = "darwin_aarch64" };
+        CollectionAssert.AreEquivalent(files.Keys, toolLock.LeanArchives!.Keys);
+        foreach (var (platform, archive) in toolLock.LeanArchives)
         {
-            StringAssert.StartsWith(archive.Url, $"https://github.com/leanprover/lean4/releases/download/v{version}/lean-{version}-");
-            Assert.AreEqual(64, archive.Sha256.Length);
+            Assert.AreEqual($"https://github.com/leanprover/lean4/releases/download/v{version}/lean-{version}-{files[platform]}.zip", archive.Url);
+            StringAssert.Matches(archive.Sha256, new Regex("^[0-9a-f]{64}$"));
         }
+
+        Assert.HasCount(files.Count, toolLock.LeanArchives.Values.Select(a => a.Sha256).ToHashSet(), "Each archive has a digest of its own.");
+    }
+
+    // issue 339
+    [TestMethod]
+    [DataRow("OSX", Architecture.Arm64, "osx-arm64")]
+    [DataRow("OSX", Architecture.X64, "osx-x64")]
+    [DataRow("WINDOWS", Architecture.X64, "win-x64")]
+    [DataRow("LINUX", Architecture.X64, "linux-x64")]
+    [DataRow("LINUX", Architecture.Arm64, "linux-arm64")]
+    [DataRow("FREEBSD", Architecture.X64, "other-x64")]
+    public void EveryPlatformHasTheNameOfTheLock(string system, Architecture architecture, string name)
+        => Assert.AreEqual(name, Toolchain.PlatformName(OSPlatform.Create(system), architecture));
+
+    // issue 339
+    [TestMethod]
+    public void ThisPlatformIsNamedByItsSystemAndProcessor()
+    {
+        var system = new[] { OSPlatform.Windows, OSPlatform.Linux, OSPlatform.OSX }.Single(RuntimeInformation.IsOSPlatform);
+
+        Assert.AreEqual(Toolchain.PlatformName(system, RuntimeInformation.OSArchitecture), Toolchain.Platform);
     }
 }

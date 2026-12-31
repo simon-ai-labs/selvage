@@ -47,7 +47,7 @@ public static class ContractComparison
     private static IrSlot Slot(string kind, string name)
         => kind.EndsWith("[]", StringComparison.Ordinal) ? IrSlot.Array(Slot(kind[..^2], name[..^2]))
             : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[(name.IndexOf('<', StringComparison.Ordinal) + 1)..^1]), name[..(name.IndexOf('<', StringComparison.Ordinal) + 1)])
-            : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind is nameof(IrType.Bool) or nameof(IrType.BigInteger) ? IrSlot.Of(Enum.Parse<IrType>(kind), name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
+            : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind is nameof(IrType.Bool) or nameof(IrType.BigInteger) or nameof(IrType.Decimal) ? IrSlot.Of(Enum.Parse<IrType>(kind), name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
 
     private static IrField Field(JsonNode? field)
         => field.Required().GetValue<string>().Split("::", 2) is [var type, var name] ? new IrField(type, name) : throw new FormatException("A recorded field does not name its type.");
@@ -87,6 +87,7 @@ public static class ContractComparison
             IrKind.Cond => IrExpr.Cond(type, children[0], children[1], children[2]),
             IrKind.WidenUn => IrExpr.WidenUn(children[0]),
             IrKind.WidenBig => IrExpr.WidenBig(children[0]),
+            IrKind.WidenDec => IrExpr.WidenDec(children[0]),
             _ => IrExpr.Widen(children[0]),
         };
     }
@@ -102,6 +103,7 @@ public static class ContractComparison
             IrKind.Widen => IrExpr.Widen(c[0]),
             IrKind.WidenUn => IrExpr.WidenUn(c[0]),
             IrKind.WidenBig => IrExpr.WidenBig(c[0]),
+            IrKind.WidenDec => IrExpr.WidenDec(c[0]),
             _ => leaf(e),
         };
     }

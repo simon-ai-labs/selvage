@@ -25,22 +25,142 @@ public sealed class LeanRunnerTests
     [TestMethod]
     public async Task SecondKernelWithoutLeanIsNotFound()
     {
-        var call = await new SecondKernel("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.Combine(Path.GetTempPath(), "hull.olean"), [], []);
+        var call = await new SecondKernel(new LeanRunner("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.Combine(Path.GetTempPath(), "hull.olean"), [], []);
         Assert.AreEqual(ToolOutcome.NotFound, call.Outcome);
         Assert.IsNull(call.Value);
-        StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: lean --print-prefix was not found: ");
+        StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: Lean was not found: ");
     }
 
     [TestMethod]
     public async Task SecondKernelThatFailsNamesNoGeneratedFile()
     {
+        // The programs of the toolchain are files with the ending .exe on Windows, which a script cannot play.
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Needs a script without an ending.");
+        }
+
         using var tool = new FakeTool();
         var module = Path.Combine(tool.Home, "hull.olean");
-        tool.Complains($"unknown module prefix 'hull'\nfailed to read file '{module}', invalid header\n");
-        var call = await new SecondKernel(tool.Executable, TimeSpan.FromMinutes(1), FakeTool.ExitCode(1)).CheckAsync(tool.Home, module, [], []);
+        var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
+        File.Copy(tool.Executable, Path.Combine(bin, "nanoda_bin"));
+        File.WriteAllText(Path.Combine(bin, "stderr.txt"), $"unknown module prefix 'hull'\nfailed to read file '{module}', invalid header\n");
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1), FakeTool.ExitCode(1)).CheckAsync(tool.Home, module, [], []);
+        Assert.AreEqual($"{tool.Home}/compiled:{tool.Home}", File.ReadAllText(Path.Combine(bin, "leanpath.txt")).Trim(), "What the proof file imports is found where Lean found it.");
         Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
-        Assert.AreEqual("The second kernel could not be run: lean --print-prefix exited with code 1: "
+        Assert.AreEqual("The second kernel could not be run: nanoda_bin --help exited with code 1: "
             + "unknown module prefix the generated proof file | failed to read file 'the generated proof file', invalid header", call.Diagnostic);
+    }
+
+    /// <summary>What the comparison says is handed on as it is, and one that could not be made is never left out. Each program of the toolchain is a script with an exit code of its own.</summary>
+    // issue 363
+    [TestMethod]
+    [DataRow(0, 0, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 1, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 2, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 134, true, ToolOutcome.Ok, "")]
+    [DataRow(0, 0, false, ToolOutcome.NotFound, "The second kernel could not be run: con-leche was not found: ")]
+    [DataRow(1, 0, true, ToolOutcome.Failed, "The second kernel could not be run: lean with the statement alone exited with code 1: unknown constant in the generated proof file")]
+    public async Task ComparisonOfTheDefinitionsIsHandedOnUnchanged(int lean, int comparer, bool present, ToolOutcome outcome, string diagnostic)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Needs a script without an ending.");
+        }
+
+        using var tool = new FakeTool();
+        var module = Path.Combine(tool.Home, "hull.olean");
+        var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
+        void Script(string name, string body)
+        {
+            var file = Path.Combine(bin, name);
+            File.WriteAllText(file, "#!/bin/sh\n" + body + "\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        Script("nanoda_bin", "echo 'nanoda_bin 0.4.0'");
+        Script("leanexport", "echo \"$1\"");
+        Script("lean", $"cp \"$3\" \"{tool.Home}/seen.txt\"; echo \"unknown constant in $3\"; exit {lean}");
+        if (present)
+        {
+            Script("con-leche", $"echo \"$1 $(cat \"$2\") $(cat \"$3\")\"; echo \"accepted $3\"; echo 'con-leche: stats: 1' >&2; echo \"differs in $3\" >&2; exit {comparer}");
+        }
+
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, module, ["a"], [], new Challenge("the statement", tool.Home));
+
+        Assert.AreEqual(outcome, call.Outcome, call.Diagnostic);
+        StringAssert.StartsWith(call.Diagnostic, diagnostic);
+        Assert.AreEqual("the statement", File.ReadAllText(Path.Combine(tool.Home, "seen.txt")));
+        Assert.AreEqual(outcome == ToolOutcome.Ok ? new DefinitionsReport("con-leche", comparer, comparer == 0 ? "--compare challenge hull\naccepted the generated proof file\n" : "differs in the generated proof file") : null, call.Value?.Definitions);
+        Assert.IsEmpty(Directory.GetFiles(tool.Home, "challenge.*").Concat(Directory.GetFiles(tool.Home, "kernel.*")));
+    }
+
+    // issue 181
+    [TestMethod]
+    public async Task SecondKernelNeedsTheDirectoryOfTheToolchain()
+    {
+        using var tool = new FakeTool();
+        tool.Names($"LEAN={tool.Executable}\nLEAN_PATH=/x\n");
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, Path.Combine(tool.Home, "hull.olean"), [], []);
+        Assert.AreEqual(ToolOutcome.InvalidReport, call.Outcome);
+        Assert.AreEqual("The second kernel could not be run: lake env names no directory of the toolchain.", call.Diagnostic);
+    }
+
+    // issue 181
+    [TestMethod]
+    public async Task LakeIsAskedOnceAndLeanStartedWithWhatItNames()
+    {
+        using var tool = new FakeTool().Prints(VersionText);
+        var hull = Package(tool);
+        var runner = tool.Runner();
+        Assert.AreEqual("leanprover/lean4:v4.35.0", (await runner.ToolchainAsync(tool.Home)).Value);
+        Assert.AreEqual("--version", tool.Arguments);
+        await runner.CheckAsync(tool.Home, hull, Theorem);
+        Assert.AreEqual($"--json --memory=4096 {hull}", tool.Arguments);
+        await runner.ProvenAsync(tool.Home, hull, [("t", "s")], []);
+        await runner.AskAsync(tool.Home, hull);
+        Assert.AreEqual(Path.Combine(tool.Home, "compiled"), tool.SearchPath);
+        Assert.AreEqual(1, tool.EnvironmentsAsked);
+    }
+
+    // issue 181
+    [TestMethod]
+    [DataRow("LEAN_PATH=/x\n", "lake env names no LEAN.", DisplayName = "no LEAN")]
+    [DataRow("LEAN=\nLEAN_PATH=/x\n", "lake env names no LEAN.", DisplayName = "empty LEAN")]
+    [DataRow("LEAN={lean}\n", "lake env names no LEAN_PATH.", DisplayName = "no LEAN_PATH")]
+    [DataRow("LEAN={lean}\nLEAN_PATH=\n", "lake env names no LEAN_PATH.", DisplayName = "empty LEAN_PATH")]
+    [DataRow("LEAN={lean}-gone\nLEAN_PATH=/x\n", "lake env names a Lean that does not exist: {lean}-gone", DisplayName = "LEAN does not exist")]
+    [DataRow("", "lake env names no LEAN.", DisplayName = "nothing")]
+    public async Task IncompleteEnvironmentStartsNoLean(string environment, string expected)
+    {
+        using var tool = new FakeTool().Prints(VersionText);
+        var hull = Package(tool);
+        tool.Names(environment.Replace("{lean}", tool.Executable, StringComparison.Ordinal));
+        var runner = tool.Runner();
+        var version = await runner.ToolchainAsync(tool.Home);
+        var check = await runner.CheckAsync(tool.Home, hull, Theorem);
+        Assert.AreEqual((ToolOutcome.InvalidReport, null), (version.Outcome, version.Value));
+        Assert.AreEqual((ToolOutcome.InvalidReport, null), (check.Outcome, check.Value));
+        Assert.AreEqual(expected.Replace("{lean}", tool.Executable, StringComparison.Ordinal), version.Diagnostic);
+        Assert.AreEqual(version.Diagnostic, check.Diagnostic);
+        Assert.IsFalse((await runner.ProvenAsync(tool.Home, hull, [("t", "s")], []))[0]);
+        Assert.IsEmpty(await runner.AskAsync(tool.Home, hull));
+        Assert.IsFalse(tool.WasAsked, "Lean was not started, also not in another way.");
+    }
+
+    // issue 181
+    [TestMethod]
+    public async Task EnvironmentWithAnErrorCodeStartsNoLean()
+    {
+        using var tool = new FakeTool().Prints(VersionText).Names("error: no such command: env\n");
+        var runner = new LeanRunner(tool.Executable, TimeSpan.FromMinutes(1), new Dictionary<string, string?> { [FakeTool.EnvironmentExitVariable] = "2" });
+        var version = await runner.ToolchainAsync(tool.Home);
+        Assert.AreEqual(ToolOutcome.Failed, version.Outcome);
+        Assert.AreEqual("lake env exited with code 2: error: no such command: env", version.Diagnostic);
+        Assert.IsFalse(tool.WasAsked);
     }
 
     [TestMethod]
@@ -58,7 +178,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner().ToolchainAsync(tool.Home);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.AreEqual(expected, result.Value);
-        Assert.AreEqual("env lean --version", tool.Arguments);
+        Assert.AreEqual("--version", tool.Arguments);
         Assert.AreEqual(Path.GetFileName(tool.Home), Path.GetFileName(tool.WorkingDirectory));
         Assert.AreEqual(tool.Executable, tool.Runner().Lake);
     }
@@ -83,7 +203,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner(exitCode: 3).ToolchainAsync(tool.Home);
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.IsNull(result.Value, "Readable output does not turn an error code into a success.");
-        Assert.AreEqual("lake env lean --version exited with code 3: first | second | third | fourth ...", result.Diagnostic);
+        Assert.AreEqual("lean --version exited with code 3: first | second | third | fourth ...", result.Diagnostic);
         Assert.AreEqual(3, result.Process!.ExitCode);
     }
 
@@ -152,7 +272,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner().CheckAsync(tool.Home, hull, Theorem);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.IsTrue(result.Value!.Report.Verified);
-        Assert.AreEqual($"env lean --json --memory=4096 {hull}", tool.Arguments, "Behind a link a path relative to the package leads elsewhere.");
+        Assert.AreEqual($"--json --memory=4096 {hull}", tool.Arguments, "Behind a link a path relative to the package leads elsewhere.");
         var raw = JsonNode.Parse(result.Value.Raw)!;
         Assert.AreEqual(output, raw["output"]!.GetValue<string>());
         Assert.AreEqual(LeanRunner.ReportSchema, raw["schema"]!.GetValue<string>());
@@ -347,6 +467,19 @@ public sealed class LeanReportDecoderTests
     private static void AssertRejected(string expected, string raw)
         => StringAssert.StartsWith(Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(raw)).Message, expected);
 
+    // issue 293
+    [TestMethod]
+    [DataRow("ObligationWithCalls", "")]
+    [DataRow("ThrowingWithCalls", Space + ".asked ")]
+    public void CallStatementBindsTheTableToTheRule(string relation, string asked)
+    {
+        string Checked(string table) => $"{Theorem} : {Space}.contract.{relation} {asked}{table}.calls {Space}.Extracted.body";
+        var report = LeanRunner.Decode(Report(Checked(Space)));
+        Assert.IsTrue(report.Verified);
+        Assert.AreEqual(Checked(Space), report.Statement);
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Report(Checked("Other"))));
+    }
+
     [TestMethod]
     public void CompleteReportIsAProofOfTheRequiredStatement()
     {
@@ -400,6 +533,41 @@ public sealed class LeanReportDecoderTests
         Assert.IsTrue(Proven(112, printed), "The error belongs to the other question.");
     }
 
+    // issue 202
+    [TestMethod]
+    public async Task PartWithoutAnAnswerIsAskedOnceMoreOnItsOwn()
+    {
+        static string Said(string name, bool held = true) => string.Join('\n', new[]
+        {
+            EvaluatorTests.Message("information", 1, $"{name} : S {name}"), EvaluatorTests.Message("information", 2, $"'{name}' does not depend on any axioms"),
+            held ? EvaluatorTests.Message("information", 3, $"The kernel holds {name}") : EvaluatorTests.Message("error", 1, "(deterministic) timeout at `whnf`"),
+        }) + "\n";
+
+        async Task<(string Answers, string Asked)> Run(string output, int count, Func<int, string>? alone = null)
+        {
+            using var tool = new FakeTool().Prints(output);
+            var asked = new List<string>();
+            var file = Path.Combine(tool.Home, "part.lean");
+            var answers = await tool.Runner().EachProvenAsync(tool.Home, file, count, which =>
+            {
+                asked.Add(string.Join(',', which));
+                if (which.Count == 1 && count > 1)
+                {
+                    tool.Prints(alone!(which[0]));
+                }
+
+                return ("-- " + asked[^1], [.. which.Select(i => ($"T{i}", $"S T{i}"))]);
+            }, []);
+            Assert.AreEqual("-- " + asked[^1], File.ReadAllText(file));
+            return (string.Join(',', answers), string.Join(' ', asked));
+        }
+
+        Assert.AreEqual(("True,False,True", "0,1,2"), await Run(Said("T0") + Said("T1", held: false) + Said("T2"), 3), "A refusal is an answer, also one of used-up heartbeats.");
+        Assert.AreEqual(("True,True,False", "0,1,2 1 2"), await Run(Said("T0") + "{\"severity\": \"infor", 3, i => i == 1 ? Said("T1") : ""), "Neither attempt has an answer for the last part.");
+        Assert.AreEqual(("False", "0"), await Run("", 1), "Alone it was asked already.");
+        Assert.AreEqual(("False,False", "0,1 0 1"), await Run("no JSON\n", 2, _ => "no JSON\n"));
+    }
+
     [TestMethod]
     public void EveryQuestionEndsWithTheThreeCommandsWhoseOutputIsRead()
         => Assert.AreEqual("#check (N.t : 1 = 1)\n#print axioms N.t\nrun_cmd if let some (.thmInfo _) := (← Lean.getEnv).checked.get.find? `N.t then Lean.logInfo \"The kernel holds N.t\"\n",
@@ -447,6 +615,28 @@ public sealed class LeanReportDecoderTests
         AssertRejected(other, With(values.Replace("I01.contract", "I02.contract"), none));
         AssertRejected("The axiom list has an unknown format or names a different theorem.", With(values, none.Replace("satisfiable", "required")));
         AssertRejected("Lean's output names 0 axiom lists.", Report(more: EvaluatorTests.Message("information", 43, values)));
+    }
+
+    // issue 352
+    [TestMethod]
+    public void RuleIsIndependentOfOtherThreadsOnlyIfTheReportStatesAndProvesIt()
+    {
+        static string With(int line, params string[] more) => Report(more: [.. more.Select((m, i) => EvaluatorTests.Message("information", line + i, m))]);
+        const string values = Space + ".satisfiable : " + Space + ".contract.Satisfiable";
+        const string met = "'" + Space + ".satisfiable' does not depend on any axioms";
+        const string threads = Space + ".independent : Selvage.Program.Independent " + Space + ".Extracted.body";
+        const string none = "'" + Space + ".independent' does not depend on any axioms";
+        Assert.IsFalse(LeanRunner.Decode(With(43, values, met)).Independent);
+        var both = LeanRunner.Decode(With(43, values, met, threads, none));
+        Assert.IsTrue(both is { Independent: true, Satisfiable: true });
+        Assert.IsTrue(LeanRunner.Decode(With(43, threads.Replace("Selvage.Program", "Program"), none)) is { Independent: true, Satisfiable: false });
+        CollectionAssert.Contains(LeanRunner.Decode(With(43, threads, "'" + Space + ".independent' depends on axioms: [sorryAx]")).Axioms.ToList(), "sorryAx", "Its axioms count as well.");
+
+        AssertRejected("The statement about other threads is not the required one.", With(43, Space + ".independent : True", none));
+        AssertRejected("The statement about other threads is not the required one.", With(43, threads.Replace("I01.Extracted", "I02.Extracted"), none));
+        AssertRejected("The axiom list has an unknown format or names a different theorem.", With(43, threads, met));
+        AssertRejected("Lean's output says something behind the statements that are required.", With(43, values, met, threads, none, threads));
+        AssertRejected("Lean's output says something behind the statements that are required.", With(43, "SelvageGenerated.I02.independent : True"));
     }
 
     [TestMethod]

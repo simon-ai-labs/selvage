@@ -91,6 +91,8 @@ inductive Kind where
   | other
   /-- `System.Numerics.BigInteger` (ADR-36). -/
   | big
+  /-- `System.Decimal` (ADR-48). A value of it is the integer that counts units of `10^-28`; the kind keeps it apart from a `BigInteger`. -/
+  | dec
   /-- `System.Runtime.CompilerServices.DefaultInterpolatedStringHandler` (ADR-40). Only a local variable has this type; for any other slot the extractor says `other`. -/
   | builder
   deriving DecidableEq, Repr
@@ -122,7 +124,7 @@ def Kind.size : Kind → Option Nat
   | .int64 => some 8
   | .num t => some t.bytes
   | .ref _ | .items _ _ => some 0
-  | .single | .double | .other | .big | .builder => none
+  | .single | .double | .other | .big | .dec | .builder => none
 
 @[match_pattern] abbrev Kind.array (elem : Kind) : Kind := .items false elem
 @[match_pattern] abbrev Kind.list (elem : Kind) : Kind := .items true elem
@@ -257,7 +259,7 @@ structure Method where
   body : List Nat
   deriving DecidableEq, Repr
 
-/-- A member of `System.Numerics.BigInteger` the model computes itself (ADR-36). -/
+/-- A member of `System.Numerics.BigInteger` (ADR-36) or, from `decConst` on, of `System.Decimal` (ADR-48) that the model computes itself. -/
 inductive BigOp where
   /-- `Zero`, `One`, and what `initobj` leaves. -/
   | const (n : Int)
@@ -270,6 +272,16 @@ inductive BigOp where
   | compare (cond : Cond) (left right : Bool)
   /-- `IsZero` and `IsOne`, on the value that `markAddresses` puts in place of its address. -/
   | is (n : Int)
+  /-- `Zero`, `One`, `MinusOne`, and what `initobj` leaves: this many units. -/
+  | decConst (n : Int)
+  /-- `op_Implicit` from `int`, or from `long` with `wide`. -/
+  | decOf (wide : Bool)
+  /-- The constructor for an `int` or a `long`, or with `unsigned` for a `uint` or a `ulong`. C# writes them for constants. -/
+  | decNew (wide unsigned : Bool)
+  /-- The constructor from the three words, the sign and the scale, which C# writes for a constant with digits behind the point. -/
+  | decParts
+  | decNeg | decAdd | decSub
+  | decCompare (cond : Cond)
   deriving DecidableEq, Repr
 
 /-- The members of `DefaultInterpolatedStringHandler` that C# calls for an interpolated text whose holes are strings (ADR-40). Each is called on the address of the
@@ -533,7 +545,7 @@ def Kind.accepts : Kind → Value → Bool
   | .ref _, .ref _ => true
   | .items _ _, .ref _ => true
   | .single, .single _ | .double, .double _ => true
-  | .big, .big _ => true
+  | .big, .big _ | .dec, .big _ => true
   | .builder, .built _ => true
   | _, _ => false
 
@@ -551,7 +563,7 @@ def Kind.zero : Kind → Value
   | .other => .code 0
   | .single => .single 0
   | .double => .double 0
-  | .big => .big 0
+  | .big | .dec => .big 0
   | .builder => .built (0, 0)
 
 /-- Whether the kind is a struct of the assembly. -/
@@ -715,10 +727,16 @@ def BigOp.params : BigOp → List Kind
   | .toInt _ | .neg | .is _ => [.big]
   | .add | .sub | .mul => [.big, .big]
   | .compare _ left right => [long left, long right]
+  | .decConst _ => []
+  | .decOf wide | .decNew wide _ => [if wide then .int64 else .int32]
+  | .decParts => [.int32, .int32, .int32, .bool, .num .u8]
+  | .decNeg => [.dec]
+  | .decAdd | .decSub | .decCompare _ => [.dec, .dec]
 
 def BigOp.returns : BigOp → Kind
   | .toInt wide => if wide then .int64 else .int32
-  | .compare _ _ _ | .is _ => .bool
+  | .compare _ _ _ | .is _ | .decCompare _ => .bool
+  | .decConst _ | .decOf _ | .decNew _ _ | .decParts | .decNeg | .decAdd | .decSub => .dec
   | _ => .big
 
 /-- The integer an operand stands for. -/
@@ -726,6 +744,24 @@ def Value.number : Value → Int
   | .big n => n
   | .num v => signed v
   | _ => 0
+
+def orders : Cond → Int → Int → Bool
+  | .eq, a, b => decide (a = b)
+  | .ne, a, b => decide (a ≠ b)
+  | .lt, a, b => decide (a < b)
+  | .le, a, b => decide (a ≤ b)
+  | .gt, a, b => decide (a > b)
+  | .ge, a, b => decide (a ≥ b)
+
+/-- The constructors of `decimal`. -/
+def BigOp.makes : BigOp → Bool
+  | .decNew _ _ | .decParts => true
+  | _ => false
+
+/-- Whether the model says what the member does for these numbers: for a scale above 28 the constructor of `decimal` throws another exception. -/
+def BigOp.covers : BigOp → List Int → Bool
+  | .decParts, [_, _, _, _, scale] => decide (scale ≤ 28)
+  | _, _ => true
 
 /-- The result of the member on arguments of its types; `none` where it throws `OverflowException`. -/
 def BigOp.apply : BigOp → List Int → Option Value
@@ -739,12 +775,21 @@ def BigOp.apply : BigOp → List Int → Option Value
   | .compare c _ _, [a, b] => some (.num (Cil.flag (match c with
     | .eq => decide (a = b) | .ne => decide (a ≠ b) | .lt => decide (a < b) | .le => decide (a ≤ b) | .gt => decide (a > b) | .ge => decide (a ≥ b))))
   | .is n, [a] => some (.num (Cil.flag (decide (a = n))))
+  | .decConst n, _ => some (.big n)
+  | .decOf _, [a] => some (.big (a * Dec.one))
+  | .decNew _ false, [a] => some (.big (a * Dec.one))
+  | .decNew wide true, [a] => some (.big (a % (if wide then 18446744073709551616 else 4294967296) * Dec.one))
+  | .decParts, [lo, mid, hi, negative, scale] => some (.big (Dec.ofParts lo mid hi negative scale))
+  | .decNeg, [a] => some (.big (-a))
+  | .decAdd, [a, b] => (Dec.round? (a + b)).map .big
+  | .decSub, [a, b] => (Dec.round? (a - b)).map .big
+  | .decCompare c, [a, b] => some (.num (Cil.flag (orders c a b)))
   | _, _ => none
 
 /-- What the member leaves on the stack, below its result: no result where it throws, and nothing at all for operands of other types. -/
 def BigOp.run (op : BigOp) (stack : List Value) : Option (Option Value × List Value) :=
   match popArgs op.params.length stack with
-  | some (args, rest) => if acceptAll op.params args then some (op.apply (args.map Value.number), rest) else none
+  | some (args, rest) => if acceptAll op.params args && op.covers (args.map Value.number) then some (op.apply (args.map Value.number), rest) else none
   | none => none
 
 /-- The field of an object, if its class has it. -/
@@ -1167,6 +1212,11 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         else stuck
       -- In a `try` C# makes the builder of a text on the stack and stores it then (ADR-40).
       | some (.builder .start), .num (.i32 holes) :: .num (.i32 length) :: s => if BuilderOp.asks length holes then go next (.built (0, 0) :: s) else stuck
+      -- The constructors of `decimal`.
+      | some (.big op), s => if op.makes then match op.run s with
+          | some (some v, rest) => go next (v :: rest)
+          | _ => stuck
+        else stuck
       | _, _ => stuck
   | .call t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with

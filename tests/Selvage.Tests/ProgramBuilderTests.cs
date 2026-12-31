@@ -251,7 +251,7 @@ public sealed class ProgramBuilderTests
         Assert.IsNull(ProgramBuilder.Member(1, "Append", [0x20, 1, 1, 0x0E]));
     }
 
-    /// <summary>The check of the paths, for code that no compiler writes. Lean refuses the same (<c>Examples.lean</c>).</summary>
+    /// <summary>The check of the paths, for code that no compiler writes. Lean refuses the same (<c>ConformanceExamples.lean</c>).</summary>
     [TestMethod]
     [DataRow(new byte[] { }, true, DisplayName = "as C# does it")]
     [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x0A }, true, DisplayName = "stored again")]

@@ -4,13 +4,12 @@ namespace Selvage.Cli;
 public static class Constants
 {
     /// <summary>
-    /// The first argument. Three are internal: with <c>probe</c> the tool starts itself to run the DLL under test, with <c>optimised-form</c> a build asks for the command line
-    /// of its second compilation (ADR-41), and with <c>any-rule</c> whether there is anything to prove, before it fetches Lean.
+    /// The first argument. Two are internal: with <c>probe</c> the tool starts itself to run the DLL under test, and with <c>optimised-form</c> a build asks for the command line
+    /// of its second compilation (ADR-41).
     /// </summary>
     public static class CommandNames
     {
         public const string Accept = "accept";
-        public const string AnyRule = "any-rule";
         public const string Approve = "approve";
         public const string Bind = "bind";
         public const string Catalog = "catalog";
@@ -22,6 +21,7 @@ public static class Constants
         public const string Inspect = "inspect";
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
+        public const string Prove = "prove";
         public const string Setup = "setup";
         public const string Verify = "verify";
         public const string Help = "help";
@@ -41,6 +41,7 @@ public static class Constants
         public const string Delivered = "delivered";
         public const string Format = "format";
         public const string Framework = "framework";
+        public const string IfPrepared = "if-prepared";
         public const string Lake = "lake";
         public const string Library = "library";
         public const string Lock = "lock";
@@ -53,13 +54,16 @@ public static class Constants
         public const string Proofs = "proofs";
         public const string Receipt = "receipt";
         public const string Required = "required";
+        public const string RequireApproval = "require-approval";
         public const string Reuse = "reuse";
         public const string Sdk = "sdk";
         public const string SecondKernel = "second-kernel";
         public const string NoHints = "no-hints";
+        public const string HintSeconds = "hint-seconds";
         public const string Rule = "rule";
         public const string Run = "run";
         public const string Timeout = "timeout";
+        public const string Timings = "timings";
     }
 
     /// <summary>Values of <c>--format</c>.</summary>
@@ -84,6 +88,7 @@ public static class Constants
     public static class Tools
     {
         public const string Dotnet = "dotnet";
+        public const string IfPrepared = "if-prepared";
         public const string Lake = "lake";
     }
 

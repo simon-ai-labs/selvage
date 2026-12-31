@@ -205,12 +205,12 @@ public sealed class VerifyLoweringTests
     [TestMethod]
     public void TypesOutsideTheProfileAreReportedAtTheMethodName()
     {
-        var result = Bind(Method("public static decimal Money(decimal a) { Spec.Ensures((decimal r) => r == a); return a; }"));
+        var result = Bind(Method("public static System.Half Money(System.Half a) { Spec.Ensures((System.Half r) => r == a); return a; }"));
         Assert.IsEmpty(result.Rules);
         Assert.IsTrue(result.Diagnostics.All(d => d.Location.IsInSource && d.Location.SourceTree!.FilePath == "Code.cs"), "Nothing points into generated text.");
         var target = TestSources.Single(result.Diagnostics, "SEL1009");
         TestSources.AssertAt(target, "Money");
-        StringAssert.Contains(target.GetMessage(), "decimal");
+        StringAssert.Contains(target.GetMessage(), "System.Half");
     }
 
     [TestMethod]

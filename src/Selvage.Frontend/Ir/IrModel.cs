@@ -13,6 +13,9 @@ namespace Selvage.Frontend.Ir
         BigInteger,
         Single,
         Double,
+
+        /// <summary><c>System.Decimal</c>, counted in units of 10^-28 (ADR-48).</summary>
+        Decimal,
     }
 
     /// <summary>The integer type of a slot. A contract computes with one narrower than 32 bits as Int32, as C# does.</summary>
@@ -113,6 +116,7 @@ namespace Selvage.Frontend.Ir
         Widen,
         WidenUn,
         WidenBig,
+        WidenDec,
     }
 
     public enum IrOp
@@ -191,8 +195,29 @@ namespace Selvage.Frontend.Ir
         /// <summary>The same number as a BigInteger, from Int32 or Int64.</summary>
         public static IrExpr WidenBig(IrExpr operand) => new IrExpr(IrKind.WidenBig, IrType.BigInteger, IrOp.None, false, null, -1, new[] { operand });
 
-        /// <summary>Whether a value without a width takes part in it. The model of a single method (ADR-04) has none.</summary>
-        public bool HasBigInteger => Type == IrType.BigInteger || Children.Any(c => c.HasBigInteger);
+        /// <summary>The same number as a Decimal, from Int32 or Int64.</summary>
+        public static IrExpr WidenDec(IrExpr operand) => new IrExpr(IrKind.WidenDec, IrType.Decimal, IrOp.None, false, null, -1, new[] { operand });
+
+        /// <summary>The parameters it reads, in the order in which they first occur.</summary>
+        internal void Inputs(List<int> found)
+        {
+            if (Kind == IrKind.Param && !found.Contains(Index))
+            {
+                found.Add(Index);
+            }
+
+            foreach (var child in Children)
+            {
+                child.Inputs(found);
+            }
+        }
+
+        /// <summary>The same expression where a parameter stands at the position it has in the list.</summary>
+        internal IrExpr Renumbered(List<int> inputs)
+            => new IrExpr(Kind, Type, Op, Checked, Value, Kind == IrKind.Param ? inputs.IndexOf(Index) : Index, Children.Select(c => c.Renumbered(inputs)).ToList()) { Text = Text };
+
+        /// <summary>Whether a BigInteger or a decimal takes part in it. The model of a single method (ADR-04) has none.</summary>
+        public bool HasExact => Type is IrType.BigInteger or IrType.Decimal || Children.Any(c => c.HasExact);
 
         /// <summary>Whether both are written the same way.</summary>
         public bool IsSame(IrExpr other) => Kind == other.Kind && Type == other.Type && Op == other.Op && Checked == other.Checked && Value == other.Value && Index == other.Index
@@ -241,7 +266,7 @@ namespace Selvage.Frontend.Ir
         public string Signature => Result.Name + " " + DeclaringType + "::" + Method + "(" + string.Join(",", Declared.Select(p => p.Name)) + ")";
 
         public static string ClrName(IrType type) => type == IrType.BigInteger ? "System.Numerics.BigInteger"
-            : type is IrType.Single or IrType.Double ? "System." + type : IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
+            : type is IrType.Single or IrType.Double or IrType.Decimal ? "System." + type : IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
     }
 
     /// <summary>One <c>Spec.Throws</c>: the exact type, and when it is thrown, in terms of the values before the call.</summary>
@@ -290,15 +315,29 @@ namespace Selvage.Frontend.Ir
         public IrExpr? Requires { get; }
         public IrExpr Ensures { get; }
 
+        /// <summary>The precondition alone, with nothing but what it reads: what a call of the method has to satisfy (ADR-46). At the entry there is no result yet.</summary>
+        public IrRule Entry()
+        {
+            var condition = Requires ?? IrExpr.Bool(true);
+            if (Observations is not { } all)
+            {
+                return new IrRule(Id, Target, condition, IrExpr.Bool(true), storage: Storage);
+            }
+
+            var read = new List<int>();
+            condition.Inputs(read);
+            return new IrRule(Id, Target, condition.Renumbered(read), IrExpr.Bool(true), read.Select(i => all[i]).ToList(), storage: Storage);
+        }
+
         /// <summary>The exceptions the rule asks for. Where none of the conditions holds, the method returns.</summary>
         public IReadOnlyList<IrThrow> Throws { get; }
 
         /// <summary>For a rule about objects: what its parameter nodes read. Null for a rule on values alone, where they are the parameters.</summary>
         public IReadOnlyList<IrObservation>? Observations { get; }
 
-        /// <summary>Whether the method or a clause calculates with <c>BigInteger</c>, which only the model of programs has (ADR-36).</summary>
-        public bool HasBigInteger => Target.Declared.Append(Target.Result).Any(s => s.Scalar == IrType.BigInteger)
-            || Throws.Select(t => t.Condition).Append(Ensures).Append(Requires ?? Ensures).Any(e => e.HasBigInteger);
+        /// <summary>Whether the method or a clause calculates with <c>BigInteger</c> or <c>decimal</c>, which only the model of programs has (ADR-36, ADR-48).</summary>
+        public bool HasExact => Target.Declared.Append(Target.Result).Any(s => s.Scalar is IrType.BigInteger or IrType.Decimal)
+            || Throws.Select(t => t.Condition).Append(Ensures).Append(Requires ?? Ensures).Any(e => e.HasExact);
 
         /// <summary>The types of the parameter nodes.</summary>
         public IReadOnlyList<IrType> Inputs => Observations?.Select(o => o.Type).ToList() ?? Target.Parameters;

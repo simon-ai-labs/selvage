@@ -1251,8 +1251,10 @@ example : valid { numbers [.int32] .int32 [0x0A, 0x02, 0x2A] with methods := (nu
 -- The answer of a joined call is found in the rule with its sides exchanged and written in another way, whether it is yes or no. Everything else the path knows is left out.
 example (a b x y : Int) (_ : ¬(a % 8 = b % 8 ∧ (a % 8 = 0 ∨ x = y))) : ¬(b % 8 = a % 8 ∧ (b % 8 = 0 ∨ ¬b % 8 = 0 ∧ y = x)) := by sel_answered
 example (a b x y : Int) (_ : a % 8 = b % 8 ∧ (a % 8 = 0 ∨ x = y)) : b % 8 = a % 8 ∧ (b % 8 = 0 ∨ ¬b % 8 = 0 ∧ y = x) := by sel_answered
--- A part about other values than the answer stays open.
-example (a b c : Int) (_ : a = b ∨ a = c) (_ : b = 0) (_ : c = 0) : a = b ∨ a = 0 := by
+-- issue 171. The path has already removed `a % 8 = b % 8` from the question, so what is left speaks about some of the values of the answer only.
+example (a b x y : Int) (_ : ¬(¬a % 8 = b % 8 ∨ (¬a % 8 = 0 ∧ ¬x = y))) : ¬(¬(a % 8 = 0 ∨ ¬a % 8 = 0 ∧ x = y)) := by sel_answered
+-- A part about a value the answer does not name stays open.
+example (a b c d : Int) (_ : a = b ∨ a = c) (_ : b = 0) (_ : c = 0) (_ : d = 0) : a = b ∨ a = d := by
   fail_if_success sel_answered
   omega
 

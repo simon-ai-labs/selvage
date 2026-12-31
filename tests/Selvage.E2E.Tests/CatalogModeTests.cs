@@ -279,7 +279,7 @@ public sealed class CatalogModeTests
         }
 
         var outDir = fixture.NewOut("taken-out");
-        var receipt = Path.Combine(E2E.ProfileDirectory(outDir), VerifyPipeline.ReceiptFile);
+        var receipt = Path.Combine(E2E.ProfileDirectory(outDir), EvidenceStore.ReceiptFile);
         var changed = Write(catalog.ToJsonString());
         foreach (var command in new[] { "verify", "check" })
         {

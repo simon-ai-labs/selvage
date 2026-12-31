@@ -397,6 +397,9 @@ public static class ObjectProber
                 case ProgramShape.BigInteger:
                     slot.Choices.AddRange(Prober.Exact(constants));
                     break;
+                case ProgramShape.Decimal:
+                    slot.Choices.AddRange(Prober.Decimals(rule, constants));
+                    break;
                 case ProgramShape.Reference when classes.TryGetValue(kind.Class, out var type) && (depth < 2 || (field is null && kind.Class == ProgramStrings.Class) || below.Exists(p => p.Fields.Count > depth)):
                     var derived = image.Classes.Where(c => c != type && c.Bases.Contains(kind.Class)).ToList();
                     slot.Choices.Add(New);
@@ -531,6 +534,7 @@ public static class ObjectProber
             Null => null,
             "true" or "false" => IrValue.Of(text == "true"),
             _ when text[0] == '#' => objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)],
+            _ when IrDecimal.Parse(text) is { } units => IrValue.Of(IrType.Decimal, units),
             _ => IrValue.Of(IrType.Int64, BigInteger.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
         };
         foreach (var (at, cell) in objects.Zip(cells))
@@ -720,11 +724,11 @@ public static class ObjectProber
 
     /// <summary>Runs the inputs in a child process.</summary>
     public static async Task<(IReadOnlyList<Output>? Outputs, string? Error)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
-        IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, string? beside = null)
+        IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
         var fields = JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name));
         var (lines, error) = await Prober.RunAsync([.. Prober.Beside(beside), Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-            [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct, environment).ConfigureAwait(false);
+            [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)
         {
             return (null, error);

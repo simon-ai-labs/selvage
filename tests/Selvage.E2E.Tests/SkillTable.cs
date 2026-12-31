@@ -36,6 +36,11 @@ internal static class SkillTable
 
         Works("enums over these", "E M(E a) { Spec.Ensures((E r) => r == a); return a; } public enum E : byte { A, B }");
         Works("`Nullable<T>` of these (`int?`)", "int? M(int? a) { Spec.Ensures((int? r) => r == a); return a; }");
+        Works("`decimal` with constants, comparisons, `+`, `-` and conversions from `int` and `long`",
+            "bool M(decimal total, decimal paid, decimal amount) { Spec.Requires(total >= 0m && total <= 1000m && paid >= 0m && paid <= total && amount <= 1000m); Spec.Ensures((bool r) => r == (amount > 0m && paid + amount <= total)); return amount > 0m && paid + amount <= total; }",
+            "decimal M(int a, long b) { Spec.Ensures((decimal r) => r == a - (decimal)b + 1.5m); return a - (decimal)b + 1.5m; }");
+        Rejected("`*`, `/`, `%` and rounding of `decimal`", [.. new[] { "a * a", "a / 3m", "a % 3m", "Math.Round(a)" }.Select(e => $"decimal M(decimal a) {{ Spec.Ensures((decimal r) => r == {e}); return {e}; }}")]);
+        Rejected("`decimal?`", Parameter("decimal?"));
         Works("`BigInteger` with `+`, `-`, `*`, comparisons and conversions from and to `int` and `long`",
             "BigInteger M(int a, long b) { Spec.Ensures((BigInteger r) => r == (BigInteger)a * b + a - b); return (BigInteger)a * b + a - b; }",
             "int M(BigInteger a) { Spec.Requires(a >= 0 && a <= 100); Spec.Ensures((int r) => r == a); return (int)a; }",
@@ -54,7 +59,7 @@ internal static class SkillTable
         }
 
         Rejected("floating-point addition", "double M(double a) { Spec.Ensures((double r) => r == a + a); return a; }");
-        foreach (var type in new[] { "decimal", "DateTime", "Guid", "object" })
+        foreach (var type in new[] { "DateTime", "Guid", "object" })
         {
             Rejected($"`{type}`", Parameter(type));
         }

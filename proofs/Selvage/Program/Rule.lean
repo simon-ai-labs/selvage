@@ -195,7 +195,7 @@ def resultVal : Option Kind → Option Value → Option Val
   | some .int32, some v => toVal .int32 v
   | some .int64, some v => toVal .int64 v
   | some (.num t), some v => toVal t.ty v
-  | some .big, some v => toVal .big v
+  | some .big, some v | some .dec, some v => toVal .big v
   | some .single, some v => toVal .single v
   | some .double, some v => toVal .double v
   | _, _ => none
@@ -221,7 +221,7 @@ def HasKind (i : Image) (heap : List Obj) : Kind → Value → Prop
   | .other, _ => True
   | .single, v => ∃ b, v = .single b
   | .double, v => ∃ b, v = .double b
-  | .big, v => ∃ n, v = .big n
+  | .big, v | .dec, v => ∃ n, v = .big n
   | .builder, v => ∃ t, v = .built t
 
 def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop

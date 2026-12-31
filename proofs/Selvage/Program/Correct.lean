@@ -314,7 +314,7 @@ theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.
       simp only [Env.prop, h1, h2] at hlt; omega
     obtain ⟨u, w2, h1, h2, h3, h4, h5⟩ := readEntry_sound hE ha hl hvs (by cases hx : E.image.field (entryStep n.toNat) <;> simp_all)
       (entryOf_entryStep (by omega)) hlt' (h hlt)
-    exact found (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) h3 (hs.trans h1) ((hr.same hs hp).same h1 (h2 ▸ hp)) (h4 _) h5
+    exact found (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) h3 (hs.trans h1) ((hr.same hs hp).same h1 (h2 hp)) (h4 _) h5
   · exact h.elim
 
 theorem elementVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {b' : Bool} {k : Kind} {stack : List SVal} {w : SWorld}
@@ -747,22 +747,28 @@ end
 
 /-! ## Instructions -/
 
+/-- Whether a call of this token can be answered without following what it enters: by counting, or entry by entry of two arrays. Then its paths say nothing about
+    a precondition there (ADR-46). -/
+def Program.shortcut (p : Program) (t : Nat) : Bool := (p.image.method t).isSome || match assoc p.image.externals t with
+  | some .sequenceEqual => true
+  | _ => false
+
 /-- What one instruction does, and what is then left to show. -/
 inductive Outcome (p : Program) (E : Env) (n : Nat) (goOn : SFrame → SWorld → VC) (call : SFrame → SWorld → SFrame → Option SVal → VC)
-    (ret : Option SVal → SWorld → VC) : Step → Prop where
+    (ret : Option SVal → SWorld → VC) (instr : Instr) : Step → Prop where
   | next (f : SFrame) (w : SWorld) (W : World) : Rep E w W → f.Ok E w.news.length → n ≤ w.news.length → (goOn f w).holds E →
-      Outcome p E n goOn call ret (.next (f.den E) W)
+      Outcome p E n goOn call ret instr (.next (f.den E) W)
   | call (c : SFrame) (w : SWorld) (r : SFrame) (made : Option SVal) (W : World) : Rep E w W → c.Ok E w.news.length →
       r.Ok E w.news.length → OptOk E w.news.length made → n ≤ w.news.length → (call c w r made).holds E →
-      Outcome p E n goOn call ret (.call (c.den E) W (r.den E) (made.map (SVal.den E)))
+      Outcome p E n goOn call ret instr (.call (c.den E) W (r.den E) (made.map (SVal.den E)))
   | counted (c : Frame) (r : SFrame) (v : SVal) (w : SWorld) (W : World) : Rep E w W → (r.push (some v)).Ok E w.news.length →
       n ≤ w.news.length → (∃ m, run p m c W = .returned (some (v.den E)) W) → (goOn (r.push (some v)) w).holds E →
-      Outcome p E n goOn call ret (.call c W (r.den E) none)
+      (∃ t, instr = .call t ∧ p.shortcut t = true) → Outcome p E n goOn call ret instr (.call c W (r.den E) none)
   | all (calls : List Frame) (r : SFrame) (v : SVal) (w : SWorld) (W W' : World) : Rep E w W' → (r.push (some v)).Ok E w.news.length →
       n ≤ w.news.length → (∃ m, runAll (run p m) calls W = .returned (some (v.den E)) W') → (goOn (r.push (some v)) w).holds E →
-      Outcome p E n goOn call ret (.all calls W (r.den E))
+      (∃ t, instr = .call t ∧ p.shortcut t = true) → Outcome p E n goOn call ret instr (.all calls W (r.den E))
   | done (v : Option SVal) (w : SWorld) (W : World) : Rep E w W → OptOk E w.news.length v → n ≤ w.news.length →
-      (ret v w).holds E → Outcome p E n goOn call ret (.done (.returned (v.map (SVal.den E)) W))
+      (ret v w).holds E → Outcome p E n goOn call ret instr (.done (.returned (v.map (SVal.den E)) W))
 
 theorem signExtend_ofInt {n : Int} (h : In32 n) : (BitVec.ofInt 32 n).signExtend 64 = BitVec.ofInt 64 n := by
   rw [BitVec.signExtend, toInt_ofInt32 h]
@@ -782,11 +788,11 @@ include hi hE in
 theorem core_sound (i : Cil.Instr) (hr : Rep E w W) (ha : AllOk E w.news.length args) (hl : AllOk E w.news.length locals)
     (hs : AllOk E w.news.length stack)
     (h : (execVC E.params p ⟨m, code, args, locals, stack, pc⟩ w next (.core i) goOn call ret each).holds E) :
-    Outcome p E w.news.length goOn call ret (exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next (.core i)) := by
+    Outcome p E w.news.length goOn call ret (.core i) (exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next (.core i)) := by
   have _ := hi; have _ := hE
   have same {w' : SWorld} {s : List SVal} {q : Nat} (hsame : w.Same w') (hr' : Rep E w' W) (hs' : AllOk E w.news.length s)
       (hk : (goOn ⟨m, code, args, locals, s, q⟩ w').holds E) :
-      Outcome p E w.news.length goOn call ret (.next (SFrame.den E ⟨m, code, args, locals, s, q⟩) W) :=
+      Outcome p E w.news.length goOn call ret (.core i) (.next (SFrame.den E ⟨m, code, args, locals, s, q⟩) W) :=
     .next _ w' W hr' (by rw [hsame.news]; exact ⟨ha, hl, hs'⟩) (by rw [hsame.news]; exact Nat.le_refl _) hk
   have go {s : List SVal} {q : Nat} (hs' : AllOk E w.news.length s) (hk : (goOn ⟨m, code, args, locals, s, q⟩ w).holds E) :=
     same (.refl w) hr hs' hk
@@ -868,10 +874,10 @@ theorem exec_sound (instr : Instr)
     (hr : Rep E w W) (ha : AllOk E w.news.length args) (hl : AllOk E w.news.length locals)
     (hs : AllOk E w.news.length stack)
     (h : (execVC E.params p ⟨m, code, args, locals, stack, pc⟩ w next instr goOn call ret each).holds E) :
-    Outcome p E w.news.length goOn call ret (exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next instr) := by
+    Outcome p E w.news.length goOn call ret instr (exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next instr) := by
   have same {w' : SWorld} {s : List SVal} {q : Nat} (hsame : w.Same w') (hr' : Rep E w' W) (hs' : AllOk E w.news.length s)
       (hk : (goOn ⟨m, code, args, locals, s, q⟩ w').holds E) :
-      Outcome p E w.news.length goOn call ret (.next (SFrame.den E ⟨m, code, args, locals, s, q⟩) W) :=
+      Outcome p E w.news.length goOn call ret instr (.next (SFrame.den E ⟨m, code, args, locals, s, q⟩) W) :=
     .next _ w' W hr' (by rw [hsame.news]; exact ⟨ha, hl, hs'⟩) (by rw [hsame.news]; exact Nat.le_refl _) hk
   have go {s : List SVal} {q : Nat} (hs' : AllOk E w.news.length s) (hk : (goOn ⟨m, code, args, locals, s, q⟩ w).holds E) :=
     same (.refl w) hr hs' hk
@@ -879,7 +885,7 @@ theorem exec_sound (instr : Instr)
       (hn : w.news.length ≤ w'.news.length) (has : AllOk E w'.news.length as) (hrest : AllOk E w.news.length rest)
       (hmade : OptOk E w'.news.length made)
       (hk : (enterVC p t as fun callee => call callee w' ⟨m, code, args, locals, rest, next⟩ made).holds E) :
-      Outcome p E w.news.length goOn call ret (match enter p t (as.map (SVal.den E)) with
+      Outcome p E w.news.length goOn call ret instr (match enter p t (as.map (SVal.den E)) with
         | some callee => .call callee W' (SFrame.den E ⟨m, code, args, locals, rest, next⟩) (made.map (SVal.den E))
         | none => .done .stuck) := by
     obtain ⟨f, hf, hok, hk⟩ := enterVC_sound has hk
@@ -1151,7 +1157,7 @@ theorem exec_sound (instr : Instr)
     have h3 : n.toNat ≤ 0x7FFFFFC7 := by omega
     have hsem : SVal.den E (.i32 (.lit n)) = .num (.i32 (BitVec.ofInt 32 n)) := by simp only [SVal.den, Env.int]
     simp only [exec, SFrame.den, hx, List.map_cons, hsem, h1, h2, h3, ite_false, ite_true]
-    have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
+    have := Outcome.next (instr := .newarr t) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
       (hr.new (o := .items elem (List.replicate n.toNat (szero elem))) (O := .array elem (List.replicate n.toNat elem.zero))
         (by simp only [SObj.Rep, List.map_replicate, den_szero])
         ⟨by simp only [List.length_replicate]; exact h3, fun v hv => by rw [(List.mem_replicate.mp hv).2]; exact ok_szero _ _⟩)
@@ -1374,7 +1380,7 @@ theorem exec_sound (instr : Instr)
         have hloc : E.loc (.static t) = some a := by simp [Env.loc, h1, Value.address]
         have hnn : ¬ E.prop (isNull (.static t)) := by rw [isNull_iff, hloc]; simp
         have hw' : w.Same { w with path := (isNull (.static t), false) :: w.path } := ⟨rfl, rfl, rfl, rfl⟩
-        have := same hw' (hr.same hw' (learn_sound.entry hr.path (by simp [hnn])))
+        have := same hw' (hr.same hw' (PathOk.entry hr.path (by simp [hnn])))
           (AllOk.cons (v := .loc (.static t)) (by simp only [SVal.Ok, Env.Knows, locClass, locItems, hst', hloc]; exact ⟨h2, by intro b k h; cases h⟩) hs) (h hnn)
         simpa only [SFrame.den, List.map_cons, SVal.den, hloc, h1] using this
       · rename_i elem hv
@@ -1384,7 +1390,7 @@ theorem exec_sound (instr : Instr)
         have hnn : ¬ E.prop (isNull (.static t)) := by rw [isNull_iff, hloc]; simp
         have hlen : E.prop (.eq (.len (.static t)) (.lit 0)) := by simp only [Env.prop, Env.int, items_eq hloc h2]; rfl
         have hw' : w.Same { w with path := (isNull (.static t), false) :: w.path } := ⟨rfl, rfl, rfl, rfl⟩
-        have := same hw' (hr.same hw' (learn_sound.entry hr.path (by simp [hnn])))
+        have := same hw' (hr.same hw' (PathOk.entry hr.path (by simp [hnn])))
           (AllOk.cons (v := .loc (.static t)) (by
             simp only [SVal.Ok, Env.Knows, locClass, locItems, hst', hloc]
             refine ⟨fun b hb => by cases hb; exact ⟨_, h2, trivial⟩, ?_⟩
@@ -1441,7 +1447,7 @@ theorem exec_sound (instr : Instr)
         · split at h
           · rename_i hb
             simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hb, ite_true]
-            have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
+            have := Outcome.next (instr := .newobj t) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
               (hr.new (o := .delegate .null m') (O := .delegate none m') rfl ⟨trivial, fun l hl => by cases hl⟩)
               ⟨ha.mono (by simp), hl.mono (by simp), AllOk.cons (v := .new w.news.length) (by simp [SVal.Ok]) (hs.tail.tail.mono (by simp))⟩ (by simp) h
             simpa only [SFrame.den, List.map_cons, hd] using this
@@ -1454,7 +1460,7 @@ theorem exec_sound (instr : Instr)
             have hd : (SVal.new w'.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr'.size]
             have hcode : (SVal.code m').den E = .code m' := rfl
             simp only [exec, SFrame.den, hm, hx, List.map_cons, hcode, hb, hc', ite_true]
-            have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: s, next⟩ _ _
+            have := Outcome.next (instr := .newobj t) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: s, next⟩ _ _
               (hr'.new (o := .delegate target m') (O := .delegate (some b) m') (by simp [SObj.Rep, hb, Value.address])
                 ⟨by rw [hn]; exact hs.tail.head, fun l hl => by subst hl; simp only [SVal.den, Value.ref.injEq] at hb; simp [hb]⟩)
               ⟨ha.mono (by simp [hn]), hl.mono (by simp [hn]), AllOk.cons (v := .new w'.news.length) (by simp [SVal.Ok]) (hs.tail.tail.mono (by simp [hn]))⟩ (by simp [hn]) h
@@ -1467,8 +1473,16 @@ theorem exec_sound (instr : Instr)
         simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, asks_sound hasks, ite_true]
         have := go (AllOk.cons (built_ok zero_text _) hs.tail.tail) h
         simp only [SFrame.den, List.map_cons, built_den zero_text] at this; exact this
+      · rename_i op hx
+        split at h
+        case isFalse => exact h.elim
+        obtain ⟨v, s, h1, h2, h3, h4⟩ := bigVC_sound hs h
+        rename_i hmakes
+        simp only [exec, SFrame.den, hm, hx, hmakes, ite_true, h1]
+        exact go (AllOk.cons h2 h3) h4
       · exact h.elim
   | call t =>
+    let target := t
     simp only [execVC] at h
     split at h
     · rename_i m' hm
@@ -1477,7 +1491,7 @@ theorem exec_sound (instr : Instr)
         obtain ⟨as, rest, v, callee, w', h1, h2, h3, hsame, hr', hok, h⟩ := countVC_sound hi hE hR hr hs hm hc h
         have hn := hsame.news
         simp only [exec, SFrame.den, hm, h1, h2]
-        exact .counted callee ⟨m, code, args, locals, rest, next⟩ v w' W hr' (by rw [hn]; exact ⟨ha, hl, hok⟩) (by rw [hn]; exact Nat.le_refl _) h3 h
+        exact .counted callee ⟨m, code, args, locals, rest, next⟩ v w' W hr' (by rw [hn]; exact ⟨ha, hl, hok⟩) (by rw [hn]; exact Nat.le_refl _) h3 h ⟨t, rfl, by simp [Program.shortcut, hm]⟩
       split at h
       · rename_i as rest hpop
         obtain ⟨h1, h2, h3⟩ := spop_sound hs hpop
@@ -1503,7 +1517,7 @@ theorem exec_sound (instr : Instr)
         obtain ⟨r, hget, htok, hteq⟩ := delegate_sound hE hi hr' hd ht
         have hnew : (SVal.new w'.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr'.size]
         simp only [exec, SFrame.den, hm, hx, List.map_cons, hq, hd, hget]
-        have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: s, next⟩ _ _
+        have := Outcome.next (instr := .call t) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: s, next⟩ _ _
           (hr'.new (o := .comparer (target.getD .null) m'') (O := .comparer r m'')
             (by
               simp only [SObj.Rep]
@@ -1535,7 +1549,7 @@ theorem exec_sound (instr : Instr)
         · obtain ⟨calls, n, W', h1, h2, h3⟩ := heq hlen
           simp only [hlen, h1, ite_true]
           exact .all calls ⟨m, code, args, locals, rest, next⟩ (.i32 (.flag sameTrue)) w' W W' h3 (by rw [hn]; exact ⟨ha, hl, hok⟩)
-            (by rw [hn]; exact Nat.le_refl _) ⟨n, h2⟩ h
+            (by rw [hn]; exact Nat.le_refl _) ⟨n, h2⟩ h ⟨t, rfl, by simp [Program.shortcut, hm, hx]⟩
         · simp only [hlen, ite_false]
           have := same (s := .i32 (.flag sameTrue) :: rest) hsame hr' hok h
           simp only [SFrame.den, List.map_cons, hne hlen] at this; exact this
@@ -1552,7 +1566,7 @@ theorem exec_sound (instr : Instr)
         rw [← hi] at hts
         have hall : W.texts.all xs = xs.foldl E.world.texts.joined (0, 0) := by rw [Texts.all, hr'.texts]
         simp only [exec, SFrame.den, hm, hx, h1, hc, hts, hall, ho]
-        have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: rest, next⟩ _ _
+        have := Outcome.next (instr := .call target) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: rest, next⟩ _ _
           (hr'.new hor (by
             intro e he
             simp only [List.mem_cons, List.not_mem_nil, or_false] at he
@@ -1578,7 +1592,7 @@ theorem exec_sound (instr : Instr)
         rw [← hi] at hts
         have hall : W.texts.all xs = xs.foldl E.world.texts.joined (0, 0) := by rw [Texts.all, hr'.texts]
         simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hO, hc, helem, ite_true, hts, hall, ho]
-        have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: s, next⟩ _ _
+        have := Outcome.next (instr := .call target) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: s, next⟩ _ _
           (hr'.new hor (by
             intro e he
             simp only [List.mem_cons, List.not_mem_nil, or_false] at he
@@ -1600,7 +1614,7 @@ theorem exec_sound (instr : Instr)
         obtain ⟨o, ho, hor⟩ := textObj_sound hi hf (c := c) hrep
         have hnew : (SVal.new w.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr.size]
         simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hc, ho]
-        have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
+        have := Outcome.next (instr := .call target) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
           (hr.new hor (by
             intro e he
             simp only [List.mem_cons, List.not_mem_nil, or_false] at he
@@ -1643,7 +1657,7 @@ theorem exec_sound (instr : Instr)
           have hrun := hrun c o hc ho
           simp only [← hi] at hrun
           simp only [exec, SFrame.den, hm, hx, hrun, Option.toList]
-          have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals', .new w'.news.length :: s, next⟩ _ _
+          have := Outcome.next (instr := .call target) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals', .new w'.news.length :: s, next⟩ _ _
             (hr'.new hor (by
               intro e he
               simp only [List.mem_cons, List.not_mem_nil, or_false] at he
@@ -2270,7 +2284,7 @@ theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image 
   | zero => intro E _ _ _ f w W k _ _ h; exact h.elim
   | succ fuel ih =>
     intro E hi hE hR f w W k hr hf h
-    simp only [runVC] at h
+    simp only [runVC, seek_eq] at h
     split at h
     · exact h.elim
     rename_i instr next hfetch
@@ -2318,14 +2332,14 @@ theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image 
       rw [push_den] at h1'
       rw [Nat.add_comm]
       cases made <;> cases v <;> exact run_more h1' n
-    | counted c r v w' _ hr' hok hn hc hk =>
+    | counted c r v w' _ hr' hok hn hc hk _ =>
       obtain ⟨n, hc⟩ := hc
       obtain ⟨n', v', w3, W3, h1', h2', h3', h4', h5'⟩ := ih hi hE hR hr' hok hk
       refine ⟨n + n' + 1, v', w3, W3, ?_, h2', h3', by omega, h5'⟩
       simp only [run, hstep, run_more hc n']
       rw [push_den] at h1'
       rw [Nat.add_comm]; exact run_more h1' n
-    | all cs r v w' _ W' hr' hok hn hc hk =>
+    | all cs r v w' _ W' hr' hok hn hc hk _ =>
       obtain ⟨n, hc⟩ := hc
       obtain ⟨n', v', w3, W3, h1', h2', h3', h4', h5'⟩ := ih hi hE hR hr' hok hk
       refine ⟨n + n' + 1, v', w3, W3, ?_, h2', h3', by omega, h5'⟩

@@ -66,6 +66,8 @@ inductive Term where
   | wrap64 (a : Term)
   | uns32 (a : Term)
   | uns64 (a : Term)
+  /-- The `decimal` nearest to the number of units (ADR-48). -/
+  | dec (a : Term)
   | flag (p : Term)
   | ite (p a b : Term)
   | tt
@@ -215,6 +217,7 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
   | .uns32 a => E.int a % 4294967296
   | .uns64 a => E.int a % 18446744073709551616
+  | .dec a => Dec.round (E.int a)
   | .flag p => if E.prop p then 1 else 0
   | .ite p a b => if E.prop p then E.int a else E.int b
   | _ => 0
@@ -427,6 +430,18 @@ def Term.mkWrapTo (t : NumTy) (a : Term) : Term :=
   else ((a.mkSub (.lit t.range.1)).mkMod (t.range.2 - t.range.1 + 1)).mkAdd (.lit t.range.1)
 
 def Term.between (t : Term) (r : Int × Int) : Term := (Term.mkLe (.lit r.1) t).mkAnd (Term.mkLe t (.lit r.2))
+
+/-- Nothing is rounded where 96 bits hold the number as a multiple of the power of ten that the term shows. -/
+def Term.mkDec : Term → Term
+  | .lit n => .lit (Dec.round n)
+  | t =>
+    let j := ((List.range 29).reverse.find? fun j => t.step % (10 ^ j : Nat) = 0).getD 0
+    let top : Int := (Dec.most * 10 ^ j : Nat)
+    if t.step % (10 ^ j : Nat) = 0 ∧ j ≤ 28 ∧ 0 < j then if t.within (-top) top then t else .ite (t.between (-top, top)) t (.dec t) else .dec t
+
+/-- The sum is a `decimal`, and no `OverflowException`. -/
+def Term.fitsDec (t : Term) : Term :=
+  if t.within (-(Dec.limit : Int) + 1) (Dec.limit - 1) then .tt else (Term.mkLt (.lit (-(Dec.limit : Int))) t).mkAnd (Term.mkLt t (.lit Dec.limit))
 
 def Term.fits32 (t : Term) : Term := if t.within (-2147483648) 2147483647 then .tt else (Term.mkLe (.lit (-2147483648)) t).mkAnd (Term.mkLt t (.lit 2147483648))
 def Term.fits64 (t : Term) : Term :=
@@ -735,6 +750,32 @@ theorem step_sound (t : Term) : t.step ∣ E.int t := by
     · exact h
     · exact Int.dvd_sub h k
   | _ => exact Int.one_dvd _
+
+@[simp] theorem prop_fitsDec (a : Term) : E.prop a.fitsDec ↔ -(Dec.limit : Int) < E.int a ∧ E.int a < Dec.limit := by
+  unfold Term.fitsDec; split
+  · rename_i h; have := within_sound E h; simp only [Env.prop, true_iff]; omega
+  · simp [Env.int]
+
+theorem int_mkDec (a : Term) : E.int a.mkDec = Dec.round (E.int a) := by
+  unfold Term.mkDec
+  split
+  · simp only [Env.int]
+  · simp only
+    generalize ((List.range 29).reverse.find? fun j => a.step % ((10 ^ j : Nat) : Int) = 0).getD 0 = j
+    have exact {h1 : a.step % ((10 ^ j : Nat) : Int) = 0} {h2 : j ≤ 28} (h : -((Dec.most * 10 ^ j : Nat) : Int) ≤ E.int a ∧ E.int a ≤ ((Dec.most * 10 ^ j : Nat) : Int)) :
+        E.int a = Dec.round (E.int a) :=
+      (Dec.round_exact j h2 (Int.emod_eq_zero_of_dvd (Int.dvd_trans (Int.dvd_of_emod_eq_zero h1) (step_sound E a))) h.1 h.2).symm
+    split
+    · rename_i hc
+      split
+      · rename_i h; exact exact (h1 := hc.1) (h2 := hc.2.1) (within_sound E h)
+      · simp only [Env.int]
+        split
+        · rename_i h; exact exact (h1 := hc.1) (h2 := hc.2.1) (by simp only [Term.between, prop_mkAnd, prop_mkLe, Env.int] at h; exact h)
+        · rfl
+    · simp only [Env.int]
+
+theorem round_fits {a : Term} (h : E.prop a.fitsDec) : Dec.round? (E.int a) = some (Dec.round (E.int a)) := Dec.round?_eq ((prop_fitsDec E a).mp h)
 
 theorem disjoint_sound {a b : Term} (h : a.disjoint b = true) : bitAnd (E.int a) (E.int b) = 0 := by
   obtain ⟨k, hk, h⟩ := List.any_eq_true.mp h

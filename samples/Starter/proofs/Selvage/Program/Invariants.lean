@@ -63,7 +63,7 @@ structure Invariant where
 
 /-- A slot whose every value is a number of its type. -/
 def Kind.isNumber : Kind → Bool
-  | .bool | .int32 | .int64 | .num _ | .big => true
+  | .bool | .int32 | .int64 | .num _ | .big | .dec => true
   | _ => false
 
 def Code.assigns (c : Code) (n : Nat) : Bool := c.instrs.any fun (_, i, _) => i == .starg n

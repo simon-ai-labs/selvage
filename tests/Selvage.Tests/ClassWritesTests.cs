@@ -16,7 +16,7 @@ public sealed class ClassWritesTests // issue 354
         var methods = AssemblyInspector.Methods(new MemoryStream(image));
         var tokens = keepers.Split(' ').SelectMany(k => methods.Where(m => m.Signature.Contains(" C::" + k.TrimEnd('!') + "(", StringComparison.Ordinal)).Select(m => (m.Token, Throws: k.EndsWith('!'))))
             .ToDictionary(k => Convert.ToInt32(k.Token, 16), k => k.Throws);
-        return ClassWrites.Problem(image, ["_a", "_o", "_s"], tokens);
+        return ClassWrites.Problem(new AssemblyImage(image), ["_a", "_o", "_s"], tokens);
     }
 
     [TestMethod]
@@ -71,7 +71,7 @@ public sealed class ClassWritesTests // issue 354
     {
         var image = TestAssemblies.Compile("Kept", "public sealed class C { int _a; public C() { _a = 1; } }");
         var token = Convert.ToInt32(AssemblyInspector.Methods(new MemoryStream(image)).Single(m => m.Signature.Contains("::.ctor", StringComparison.Ordinal)).Token, 16);
-        Assert.IsNull(ClassWrites.Problem(image, ["_a"], new Dictionary<int, bool> { [token] = false }));
-        StringAssert.Contains(ClassWrites.Problem(image, ["_a", "_b"], new Dictionary<int, bool> { [token] = false }), "has not all fields");
+        Assert.IsNull(ClassWrites.Problem(new AssemblyImage(image), ["_a"], new Dictionary<int, bool> { [token] = false }));
+        StringAssert.Contains(ClassWrites.Problem(new AssemblyImage(image), ["_a", "_b"], new Dictionary<int, bool> { [token] = false }), "has not all fields");
     }
 }

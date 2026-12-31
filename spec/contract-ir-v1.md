@@ -18,7 +18,7 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 | `target.assembly` | Simple assembly name |
 | `target.type`, `target.method` | Declaring type and method name as the assembly has them, without the `@` that C# demands before a keyword; a constructor is `.ctor` and returns `Void` |
 | `target.instance` | Only with `observe`: whether the method is an instance method |
-| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, and `BigInteger`; with `observe` also `Ref` for a class or struct of the assembly, a `string` or a supported `Nullable<T>`, an array as its type of entry and `[]`, for example `Int32[]`, `Bool[]` and `Ref[]`, `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, `BigInteger` and `Decimal`; with `observe` also `Ref` for a class or struct of the assembly, a `string` or a supported `Nullable<T>`, an array as its type of entry and `[]`, for example `Int32[]`, `Bool[]` and `Ref[]`, `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
 | `observe` | Only for a rule about objects: the places it reads, see below |
 | `requires` | Expression of type `Bool` over the parameters, or `null` without a precondition. For each struct parameter of the assembly the binder first requires that its place is non-null ([ADR-23](../docs/adr/ADR-23-structs.md)) |
@@ -36,7 +36,7 @@ includes these layouts. Before evidence is accepted the CLI independently enumer
 DLL types and requires the same field sets. Existing object comparisons without this information need fresh evidence.
 
 An instance method or a method returning `void` always carries `observe`. So does any method with an array,
-list, class or struct of the assembly, `string`, supported `Nullable<T>` or `BigInteger` among its parameters or as its result.
+list, class or struct of the assembly, `string`, supported `Nullable<T>`, `BigInteger` or `decimal` among its parameters or as its result.
 With `observe`, a `param` index selects an observation. Otherwise it selects a method parameter.
 
 | Field | Meaning |
@@ -81,14 +81,18 @@ Every node carries `k` (kind) and `t` (type). The internal operator `none` means
 | `const` | `v` (text), also `text` for a string literal | `true`/`false` or a decimal number, including the number of a string literal |
 | `param` | `i` | Parameter with index from 0 |
 | `result` | | Return value, only in `ensures` |
-| `unary` | `op` = `not`, `neg`; `checked` only for `neg`; `a` (1) | Negation; `neg` only of `Int32`, `Int64` and `BigInteger` |
+| `unary` | `op` = `not`, `neg`; `checked` only for `neg`; `a` (1) | Negation; `neg` only of `Int32`, `Int64`, `BigInteger` and `Decimal` |
 | `binary` | `op` = `add`, `sub`, `mul`, `div`, `rem`, `bitand`, `bitor`, `bitxor`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked` only for `add`, `sub`, `mul`; `a` (2) | |
 | `cond` | `a` (3) | Condition, then branch, else branch |
 | `widen` | `a` (1) | Widening from Int32 or UInt32 to Int64 |
 | `widenun` | `a` (1) | Widening from UInt32 to UInt64 |
 | `widenbig` | `a` (1) | The `BigInteger` with the value of an Int32 or Int64 |
+| `widendec` | `a` (1) | The `Decimal` with the value of an Int32 or Int64 |
 
 Over `BigInteger` there are `neg`, `add`, `sub`, `mul`, the comparisons and `cond`. Nothing overflows, so `checked` is `false` there.
+
+A `Decimal` is the whole number of units of 10^-28 (ADR-48); a constant is written that way, `1.5m` as `15000000000000000000000000000`. There are `neg`, `add`, `sub`, the comparisons and `cond`. A sum is
+rounded as .NET rounds it, and one that no `decimal` holds is an error, whatever `checked` says; it is always `false`.
 
 ### Internal probe expressions for #351
 

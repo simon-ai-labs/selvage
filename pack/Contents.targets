@@ -26,6 +26,8 @@
     <!-- What tells an AI assistant how to work with Selvage; the build puts it into the user's repository. -->
     <None Include="$(RepoRoot)pack\skills\**" Pack="true" PackagePath="skills" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
+    <!-- The digests of the compiled library (eng/release/compiled.sh). pack.sh writes and requires it; a package made without it compares the library only with what the machine compiled. -->
+    <None Include="$(ArtifactsPath)\compiled.sha256" Condition="Exists('$(ArtifactsPath)\compiled.sha256')" Pack="true" PackagePath="lean" Visible="false" />
     <!-- The conformance cases are a self-test of this repository; no project needs to build them. -->
     <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\**\Conformance*.lean" Pack="true" PackagePath="lean/Selvage" Visible="false" />
   </ItemGroup>
