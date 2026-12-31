@@ -2,9 +2,9 @@
   "schema": "selvage.proofs/1",
   "selvageVersion": "1.1.2-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "23066b3b2e067fe1bf0e97821d331f80b35c882da80c105386f93b81c9919225",
+  "proofLibrarySha256": "7a617577f629d256034f45276082145d1f4a30f69e9ac7d08ffe27f218da43aa",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)": "0bf4b99546301aa26352cc48e217b9b2b2c5abc44d29fce303c37bd9168a58c9"
+    "System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)": "7689a727352f24185f4b54160f60a1e3615dd98473719cad5abe9640f6f90849"
   }
 }
