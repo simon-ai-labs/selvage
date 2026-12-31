@@ -105,8 +105,9 @@ each of them; there loops without clauses, loops inside loops and short recursio
 
 Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
 outside and pass the outcome in, for example `bool isExpired`. About a product of two
-variables, a quotient and bit operations Selvage knows some facts, for example bounds. With two variables `r == (a | b)` and `(a & n) == n` stay open, and so does `r == (a | 4)` for
-an `int` or a flags enum: say what holds for single flags, as in `(r & Rights.Write) == Rights.Write`. A division whose dividend can be negative often stays open;
+variables, a quotient and bit operations Selvage knows some facts, for example bounds. With one operation `&`, `|` or `^` in the code, a rule with the same operation is proven, as `r == (a | b)`,
+`(a & n) == n` or `r == (a | 4)`, also for a flags enum and with the operands exchanged. Regrouping stays open, as in `(a & b) & c` against `a & (b & c)`: write the rule in the order of the code. A sum in a loop
+is proven against its formula if the invariant is the formula for the numbers added so far, as `sum == (i - 1) * i / 2` for 1 to n; with three factors, as in a sum of squares, it stays open. A division whose dividend can be negative often stays open;
 exclude that in `Spec.Requires` if the callers allow it.
 
 ## How to write a rule

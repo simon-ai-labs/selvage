@@ -68,6 +68,14 @@ says where a rule can stand and what it needs, and an AI assistant can ask it.
 \change{408}{One reason why a signature cannot carry a rule}
 {The build and the new commands get the reason from the same place and therefore cannot contradict each other. A method with a pointer parameter is now reported instead of ending the tool with an exception.}
 
+\subsection{Proofs about numbers}
+
+\change{427}{Bits of two variables, and a constant bit}
+{A rule such as \code{r == (a | b)}, \code{(a \& n) == n} or \code{r == (a | 4)} is now proven for all integer types and flags enums, also with the operands exchanged. Until now it stayed open even if the code said the same.}
+
+\change{428}{A loop that adds up numbers is proven against its formula}
+{The sum from 1 to n is proven to be \code{n * (n + 1) / 2} if the invariant says the same about the numbers added so far. An assistant in the trial had replaced such loops by the formula, because no proof was found.}
+
 \subsection{AI assistants}
 
 \change{412}{selvage mcp: a local server for AI assistants}

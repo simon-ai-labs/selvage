@@ -28,7 +28,7 @@ integers of mathematics, which Lean has as `Int`, and code that computes with li
 
 - Division, remainder, shifts, bits, `++` and `--`, `Pow`, `Abs`, `Min`, `Max`, `MinusOne`, `Parse`, `ToString`, `GetHashCode`, `Equals`, `CompareTo`, the constructors with an argument and conversions from and to every other type stay outside.
 - `BigInteger?`, arrays and lists of `BigInteger`, and static fields of this type stay outside. A property is read in a clause only if it returns its field, as for every other type.
-- About a product of two variables Lean knows what follows from the laws of a ring: `(a + b) * (a + b) == a * a + 2 * a * b + b * b` is proven, `a * a >= 0` stays open.
+- About a product of two variables Lean knows what follows from the laws of a ring: `(a + b) * (a + b) == a * a + 2 * a * b + b * b` is proven, and `a * a >= 0` too (the latter since `1.4.0`); `a * a + b * b >= 2 * a * b` stays open.
 - `x.F = default` for a field needs one more place on the stack in the model than in the IL. Where the header of the method leaves none, the method is `SEL1101`.
 - The key is compared, but no signature is checked, and .NET does not check it either. A library that is built with the name, the version and the public key of .NET counts as .NET, in a clause as in the code (assumption A34).
 - A number of .NET has at most about 2^31 bits, and one of the model has no limit (assumption A34).

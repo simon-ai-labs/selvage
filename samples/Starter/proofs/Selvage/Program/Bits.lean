@@ -71,6 +71,22 @@ theorem bitAnd_not {a b : Int} (ha : In65 a) (hb : In65 b) : bitAnd a b = a - bi
     apply BitVec.eq_of_toInt_eq; rw [bits_not, toInt_ofInt65 hb, toInt_ofInt65 (by unfold In65 at *; omega)]
   rw [e, bits_split, toInt_ofInt65 ha]; omega
 
+/-! ## Signed numbers of 32 and 64 bits -/
+
+theorem ofInt65_extend {w : Nat} (hw : w ≤ 65) {a : Int} (h : (BitVec.ofInt w a).toInt = a) (h' : In65 a) :
+    BitVec.ofInt 65 a = (BitVec.ofInt w a).signExtend 65 := by
+  apply BitVec.eq_of_toInt_eq
+  rw [toInt_ofInt65 h', BitVec.toInt_signExtend_of_le hw, h]
+
+/-- Whatever is done to the digits of two numbers one by one, the result has as many digits as they have. -/
+theorem fits_digits {w : Nat} (hw : w ≤ 65) {a b : Int} (ha : (BitVec.ofInt w a).toInt = a) (hb : (BitVec.ofInt w b).toInt = b)
+    (ha' : In65 a) (hb' : In65 b) :
+    bitAnd a b = (BitVec.ofInt w a &&& BitVec.ofInt w b).toInt ∧ bitOr a b = (BitVec.ofInt w a ||| BitVec.ofInt w b).toInt ∧
+    bitXor a b = (BitVec.ofInt w a ^^^ BitVec.ofInt w b).toInt := by
+  unfold bitAnd bitOr bitXor
+  rw [ofInt65_extend hw ha ha', ofInt65_extend hw hb hb', ← BitVec.signExtend_and, ← BitVec.signExtend_or, ← BitVec.signExtend_xor]
+  exact ⟨BitVec.toInt_signExtend_of_le hw, BitVec.toInt_signExtend_of_le hw, BitVec.toInt_signExtend_of_le hw⟩
+
 /-! ## Constant masks -/
 
 theorem and_split (x m k : Nat) : x &&& m = (x % 2 ^ k &&& m % 2 ^ k) + 2 ^ k * (x / 2 ^ k &&& m / 2 ^ k) := by

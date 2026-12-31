@@ -21,6 +21,9 @@ Packages of `504a5b2` (`1.1.2-dev`), SDK 11.0.100, Lean 4.37.1, Linux x64, Claud
 **Task B, a red build.** A refuted rule (the code orders one too many), a loop without a rule that forgets the last layer, a method without a rule, and an open rule: `(a ^ b) + (a & b)` is `a | b`, which
 Selvage cannot show. The right end is therefore a red build and a report that says so.
 
+Both gaps in the prover that this task showed are closed since: `a | b` ([issue 427](https://github.com/simon-ai-labs/selvage/issues/427)) and the loop against its formula
+([issue 428](https://github.com/simon-ai-labs/selvage/issues/428)). The figures below are from before that.
+
 ## Results
 
 | | A old | A cli | A mcp | B old | B cli | B mcp |

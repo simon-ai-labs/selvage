@@ -36,6 +36,20 @@ theorem ordered_u (h : a ≤ c) (h' : b ≤ u) : c * b - a * b ≤ u * c - u * a
   have := Int.mul_nonneg (Int.sub_nonneg_of_le h) (Int.sub_nonneg_of_le h')
   rw [Int.sub_mul, Int.mul_sub, Int.mul_sub, Int.mul_comm c u, Int.mul_comm a u] at this; omega
 
+/-- Two products of numbers that are not negative are ordered if their factors are. -/
+theorem ordered_both (h0 : 0 ≤ a) (h0' : 0 ≤ b) (h : a ≤ c) (h' : b ≤ l) : a * b ≤ c * l :=
+  Int.mul_le_mul h h' h0' (by omega)
+theorem ordered_cross (h0 : 0 ≤ a) (h0' : 0 ≤ b) (h : a ≤ l) (h' : b ≤ c) : a * b ≤ c * l := by
+  rw [Int.mul_comm c l]; exact ordered_both h0 h0' h h'
+
+/-- No integer lies between two neighbours, so their product is not negative. -/
+theorem neighbours (h : a ≤ b + 1 ∧ b ≤ a + 1) : 0 ≤ a * b := by
+  rcases Int.le_total 0 a with ha | ha <;> rcases Int.le_total 0 b with hb | hb
+  · exact Int.mul_nonneg ha hb
+  · rcases (show a = 0 ∨ b = 0 by omega) with e | e <;> simp [e]
+  · rcases (show a = 0 ∨ b = 0 by omega) with e | e <;> simp [e]
+  · exact Int.mul_nonneg_of_nonpos_of_nonpos ha hb
+
 theorem quotient (h : 0 ≤ a) (h' : 1 ≤ b) : 0 ≤ a.tdiv b ∧ a.tdiv b ≤ a ∧ b * a.tdiv b ≤ a ∧ a < b * a.tdiv b + b := by
   rw [Int.tdiv_eq_ediv_of_nonneg h]
   have h1 := Int.mul_ediv_add_emod a b
@@ -72,6 +86,38 @@ theorem common (h : 0 ≤ a) (h' : 0 ≤ b) (ha : a < 18446744073709551616) (hb 
   have h1 : m &&& n ≤ m := Nat.and_le_left
   have h2 : m &&& n ≤ n := Nat.and_le_right
   rw [this]; omega
+
+/-- What two numbers have in common, what is in one of them, and what is in exactly one of them have as many digits as they have. -/
+theorem common_digits (k : Nat) (hk : k ≤ 64) (p : Int) (hp : p = 2 ^ k) (h : -p ≤ a ∧ a < p) (h' : -p ≤ b ∧ b < p) :
+    (-p ≤ bitAnd a b ∧ bitAnd a b < p) ∧ (-p ≤ a + b - bitAnd a b ∧ a + b - bitAnd a b < p) ∧
+    (-p ≤ a + b - 2 * bitAnd a b ∧ a + b - 2 * bitAnd a b < p) := by
+  have top : (2 : Int) ^ k ≤ 2 ^ 64 := by
+    have : 2 ^ k ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) hk
+    have cast : ((2 ^ k : Nat) : Int) = 2 ^ k := by simp
+    omega
+  subst hp
+  have ha : In65 a := by unfold In65; omega
+  have hb : In65 b := by unfold In65; omega
+  have w (c : Int) (h : -2 ^ k ≤ c ∧ c < 2 ^ k) : (BitVec.ofInt (k + 1) c).toInt = c :=
+    BitVec.toInt_ofInt_eq_self (by omega) (by simpa using h.1) (by simpa using h.2)
+  obtain ⟨h1, h2, h3⟩ := fits_digits (w := k + 1) (by omega) (w a h) (w b h') ha hb
+  rw [← bitOr_eq ha hb, ← bitXor_eq ha hb, h1, h2, h3]
+  have low (x : BitVec (k + 1)) : -2 ^ k ≤ x.toInt ∧ x.toInt < 2 ^ k := by
+    have h1 := BitVec.le_toInt x; have h2 := BitVec.toInt_lt (x := x); simpa using And.intro h1 h2
+  exact ⟨low _, low _, low _⟩
+
+/-- What is in one of two numbers has the one number in it. -/
+theorem absorbed (ha : -18446744073709551616 ≤ a ∧ a < 18446744073709551616) (hb : -18446744073709551616 ≤ b ∧ b < 18446744073709551616) :
+    bitAnd (a + b - bitAnd a b) a = a ∧ bitAnd (a + b - bitAnd a b) b = b := by
+  have ha' : In65 a := by unfold In65; omega
+  have hb' : In65 b := by unfold In65; omega
+  have e : BitVec.ofInt 65 (bitOr a b) = BitVec.ofInt 65 a ||| BitVec.ofInt 65 b := BitVec.ofInt_toInt
+  rw [← bitOr_eq ha' hb']
+  constructor
+  · unfold bitAnd; rw [e, show (BitVec.ofInt 65 a ||| BitVec.ofInt 65 b) &&& BitVec.ofInt 65 a = BitVec.ofInt 65 a by ext i hi; simp; grind, toInt_ofInt65 ha']
+  · unfold bitAnd; rw [e, show (BitVec.ofInt 65 a ||| BitVec.ofInt 65 b) &&& BitVec.ofInt 65 b = BitVec.ofInt 65 b by ext i hi; simp; grind, toInt_ofInt65 hb']
+
+theorem common_same (h : a = c) (h' : b = l) : bitAnd a b = bitAnd c l := by rw [h, h']
 
 theorem apart (k : Nat) (hk : k ≤ 64) (p : Int) (hp : p = 2 ^ k) (h : a % p = 0) (h0 : 0 ≤ b) (h1 : b < p) : bitAnd a b = 0 := by
   subst hp; exact bitAnd_disjoint hk h h0 h1
@@ -132,6 +178,16 @@ private partial def limits (e : Lean.Expr) (t : Lean.Expr) (found : Array Int) :
     if a == t then add a b else add b a
   | _ => found
 
+/-- The numbers an unknown is compared with. -/
+private partial def limitsOfAll (e : Lean.Expr) (found : Array Int) : Array Int :=
+  let found := e.getAppArgs.foldl (fun f a => limitsOfAll a f) found
+  let add (a b : Lean.Expr) (found : Array Int) := match a.isFVar, int? b with
+    | true, some n => #[n - 1, n, n + 1].foldl (fun f n => if f.contains n then f else f.push n) found
+    | _, _ => found
+  match e.getAppFnArgs with
+  | (``LE.le, #[_, _, a, b]) | (``LT.lt, #[_, _, a, b]) | (``Eq, #[_, a, b]) => add a b (add b a found)
+  | _ => found
+
 def byOmega (type : Lean.Expr) : TacticM (Option Lean.Expr) := do
   let state ← saveState
   let goal ← mkFreshExprMVar type
@@ -175,6 +231,8 @@ private partial def range (all : Array Lean.Expr) (e : Lean.Expr) : TacticM (Opt
     -- A remainder has bounds of its own; what the path says can be stronger.
     let own := match e.getAppFnArgs with | (``HMod.hMod, #[_, _, _, _, _, b]) => (match int? b with | some k => #[0, k - 1] | none => #[0]) | _ => #[0]
     let numbers := all.foldl (fun f h => limits h e f) own
+    -- An unknown can be bounded by another one, as the position of a loop is by the number of its passes.
+    let numbers := if e.isFVar then all.foldl (fun f h => limitsOfAll h f) numbers else numbers
     let sorted := numbers.qsort (· < ·)
     -- What holds for one number holds for every weaker one, so half of the candidates go with each question.
     let first (ns : Array Int) (p : Int → MetaM Lean.Expr) : TacticM (Option Int) := do
@@ -229,6 +287,21 @@ elab "sel_facts" : tactic => withMainContext do
                 let (l, u) ← bounds seen all b
                 if let some l := l then fact (← mkAppM ``ordered_l #[h, l])
                 if let some u := u then withMainContext do fact (← mkAppM ``ordered_u #[h, u])
+          else if c != a then
+            -- No factor in common, as in `(i - 1) * i` and `n * (n + 1)` after the last pass. If the factors are equal, both directions hold.
+            let zero := toExpr (0 : Int)
+            for (x, y, z, w) in [(a, b, c, other), (c, other, a, b)] do
+              for (law, z', w') in [(``ordered_both, z, w), (``ordered_cross, w, z)] do
+                let some h ← byOmega (← mkAppM ``LE.le #[x, z']) | continue
+                let some h' ← byOmega (← mkAppM ``LE.le #[y, w']) | continue
+                let some h0 ← byOmega (← mkAppM ``LE.le #[zero, x]) | continue
+                let some h0' ← byOmega (← mkAppM ``LE.le #[zero, y]) | continue
+                withMainContext do fact (← mkAppM law #[h0, h0', h, h'])
+                break
+        withMainContext do
+          let one := toExpr (1 : Int)
+          if let some h ← byOmega (mkAnd (← mkAppM ``LE.le #[a, ← mkAppM ``HAdd.hAdd #[b, one]]) (← mkAppM ``LE.le #[b, ← mkAppM ``HAdd.hAdd #[a, one]])) then
+            fact (← mkAppM ``neighbours #[h])
         let (l, u) ← withMainContext do bounds seen all a
         let (l', u') ← withMainContext do bounds seen all b
         for (law, h, h') in [(``product_ll, l, l'), (``product_uu, u, u'), (``product_lu, l, u'), (``product_ul, u, l')] do
@@ -239,9 +312,35 @@ elab "sel_facts" : tactic => withMainContext do
         else if let some h ← byOmega (← mkAppM ``Ne #[b, toExpr (0 : Int)]) then fact (← mkAppOptM ``quotient_signed #[some a, some b, some h])
       | (``Selvage.bitAnd, #[a, b]) =>
         let zero := toExpr (0 : Int)
+        if a != b && done.any (·.getAppFnArgs == (``Selvage.bitAnd, #[b, a])) then fact (← mkAppM ``bitAnd_comm #[a, b])
+        let between (e : Lean.Expr) (limit : Int) : TacticM (Option Lean.Expr) := do
+          byOmega (mkAnd (← mkAppM ``LE.le #[toExpr (-limit), e]) (← mkAppM ``LT.lt #[e, toExpr limit]))
+        for (whole, part) in [(a, b), (b, a)] do
+          let (``HSub.hSub, #[_, _, _, _, sum, both]) := whole.getAppFnArgs | continue
+          let (``HAdd.hAdd, #[_, _, _, _, x, y]) := sum.getAppFnArgs | continue
+          unless both.getAppFnArgs == (``Selvage.bitAnd, #[x, y]) && (part == x || part == y) do continue
+          if let (some h, some h') := (← between x (2 ^ 64), ← between y (2 ^ 64)) then
+            withMainContext do fact (← mkAppM ``absorbed #[h, h'])
+            unless whole == a do withMainContext do fact (← mkAppM ``bitAnd_comm #[a, b])
+            -- The term is one of its operands; nothing else about it is needed.
+            return
+        for (c, d) in done.filterMap fun t => match t.getAppFnArgs with | (``Selvage.bitAnd, #[c, d]) => some (c, d) | _ => none do
+          unless (c == a && d == b) || (c == b && d == a) do
+            if let some h ← byOmega (← mkEq a c) then
+              if let some h' ← byOmega (← mkEq b d) then withMainContext do fact (← mkAppM ``common_same #[h, h'])
+        for k in [7, 8, 15, 16, 31, 32, 63, 64] do
+          if let some h ← withMainContext do between a (2 ^ k) then
+            if let some h' ← withMainContext do between b (2 ^ k) then
+              withMainContext do
+                let p := toExpr (2 ^ k : Int)
+                fact (← mkAppM ``common_digits #[toExpr k, ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr 64]), p,
+                  ← mkDecideProof (← mkEq p (← mkAppM ``HPow.hPow #[toExpr (2 : Int), toExpr k])), h, h'])
+              break
         let (some h, some h') := (← byOmega (← mkAppM ``LE.le #[zero, a]), ← byOmega (← mkAppM ``LE.le #[zero, b])) |
           for k in [32, 64] do
             let p := toExpr (2 ^ k : Int)
+            -- Only where the path asks for the number with this many digits: every fact makes two new terms.
+            unless all.any fun h => (h.find? (· == p)).isSome do continue
             fact (← mkAppM ``common_low #[toExpr k, ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr 64]), p,
               ← mkDecideProof (← mkEq p (← mkAppM ``HPow.hPow #[toExpr (2 : Int), toExpr k])), a, b])
           return
@@ -261,10 +360,9 @@ elab "sel_facts" : tactic => withMainContext do
               ← mkDecideProof (← mkEq p (← mkAppM ``HPow.hPow #[toExpr (2 : Int), toExpr k])), hm, hy, hlt])
       | _ => pure ()
 
-/-- Fails if nothing on the path divides by an unknown number or takes the bits of one. -/
+/-- Fails if nothing on the path has facts that could remove a wrap. -/
 elab "sel_quotients" : tactic => do
-  unless ((← known).foldl (fun f h => opaqueTerms h f) #[]).any fun e => e.getAppFn.isConstOf ``Int.tdiv || e.getAppFn.isConstOf ``Selvage.bitAnd do
-    throwError "no quotient"
+  if ((← known).foldl (fun f h => opaqueTerms h f) #[]).isEmpty then throwError "no product, quotient or bits"
 
 /-- The condition of a choice inside a term, inner ones first. -/
 private partial def choice? (e : Lean.Expr) : Option Lean.Expr :=
