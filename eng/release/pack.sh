@@ -22,7 +22,17 @@ out=artifacts/release
 rm -rf "$out"
 mkdir -p "$out"
 # What this machine compiles is what every other one has to compile (ADR-55). The packages carry the list.
-eng/release/compiled.sh artifacts/compiled.sha256
+if command -v lake >/dev/null; then
+  # Only packing needs the list. Until it is there, the tool is built with everything that takes long, also the native code of Roslyn.
+  bash eng/release/compiled.sh artifacts/compiled.sha256 & compiled=$!
+  published=0
+  dotnet publish src/Selvage.Cli -c Release || published=$?
+  wait "$compiled" || { echo "pack.sh: there is no list of the compiled library" >&2; exit 1; }
+  [ $published -eq 0 ] || exit $published
+else
+  # compiled.sh builds the tool first, to install Lean with it. Another build of the same project must not run beside that.
+  bash eng/release/compiled.sh artifacts/compiled.sha256
+fi
 for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
   project="pack/$id"
   [ "$id" != Selvage ] || project=src/Selvage.Cli
