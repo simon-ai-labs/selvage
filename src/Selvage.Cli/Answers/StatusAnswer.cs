@@ -74,7 +74,7 @@ public sealed record StatusAnswer : Answer
         {
             Tool = ToolName, Scope = AnswerScope.Project, Usable = steps.TrueForAll(s => !s.Prevents), Problems = problems, Frameworks = facts.Frameworks, Sdk = facts.Sdk, Package = facts.Package,
             PackageVersion = facts.PackageVersion, ToolVersion = toolVersion, LeanInstalled = facts.LeanInstalled, Settings = facts.Settings, ApprovedRules = facts.ApprovedRules, LastResult = last,
-            Summary = problems.Count > 0 ? $"{problems.Count} points are open before the rules can be proven." : last is null ? "Selvage is set up. There is no result yet." : "Selvage is set up.",
+            Summary = problems.Count > 0 ? $"{(problems.Count == 1 ? "1 point is" : $"{problems.Count} points are")} open before the rules can be proven." : last is null ? "Selvage is set up. There is no result yet." : "Selvage is set up.",
             Next = steps.Count > 0 ? steps[0].Next : NextOf(facts, last),
         };
     }

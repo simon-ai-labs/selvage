@@ -29,7 +29,8 @@ The end-to-end tests and the coverage were left to the CI.
 - End-to-end on Linux: a refuted build, a changed file and a proven build are each answered as such; every approved rule of this repository is on a method that `candidates` finds; a client of protocol revision
   2025-06-18 and one of 2026-07-28 get from the server what the command line answers.
 - By hand on Linux: after the client closed the input during a build, no process of it was left. The package was installed as a tool, as a template and with `dotnet dnx`.
-- Not run: Windows, and any other client than those of the tests.
+- In the CI: all unit, end-to-end and acceptance runs, and the packages on Windows. The server itself was not tried on Windows.
+- A [trial with an assistant](research/assistant-server-trial.md), 18 runs: with the server the results were the same as without it. The tools that prove, and prompts and resources, are therefore not built.
 - `selvage method` and a rule on a method with a pointer parameter ended in a `NullReferenceException`; both now report it.
 
 ## False proofs of published versions
