@@ -77,6 +77,11 @@ null is proven for arrays and lists; behind an interface it has no name. **This 
 **The start and the end of a string (issue 116, [ADR-48](adr/ADR-48-starts-and-ends-of-strings.md)).** `StartsWith` and `EndsWith` with a literal and `StringComparison.Ordinal`, or with a `char`, were `SEL1101` and are proven now. In a clause they stay `SEL1001`. `Contains` and
 `IndexOf` stay outside; the ADR says why. **This changes the trusted model:** the extractor describes two more methods, and the function for the characters of a text counts places from the end as well. Assumption A22 covers both methods. The axioms and the lock are unchanged.
 
+**Run for this state (2026-12-31).** On Linux x64 with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build of the command-line tool with its rules about itself, the acceptance scripts of Invoice, Filing and Refuted (138 of 138 methods of the
+samples proven, 138 of 138 broken variants refuted, in Release and in Debug), the unit tests (3570 of 3570 in `Selvage.Tests`, 1468 of 1468 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, all of `Payments.Tests`) and the 753 end-to-end tests with coverage: 98.0 % of the lines and
+94.7 % of the branches. In that run three end-to-end tests failed. Two of them pack this checkout, which was refused when another project had put the runtime of ASP.NET Core into the same NuGet cache; that is corrected, and they passed when run again. The third, a method of a library that calls a
+native one, compares with .NET itself and failed only with the coverage measurement on this machine; without it the test passed. **Not run:** Windows, and the container images of the CI.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
