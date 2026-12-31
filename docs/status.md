@@ -177,10 +177,10 @@ null is proven for arrays and lists; behind an interface it has no name. **This 
 **The start and the end of a string (issue 116, [ADR-57](adr/ADR-57-starts-and-ends-of-strings.md)).** `StartsWith` and `EndsWith` with a literal and `StringComparison.Ordinal`, or with a `char`, were `SEL1101` and are proven now. In a clause they stay `SEL1001`. `Contains` and
 `IndexOf` stay outside; the ADR says why. **This changes the trusted model:** the extractor describes two more methods, and the function for the characters of a text counts places from the end as well. Assumption A22 covers both methods. The axioms and the lock are unchanged.
 
-**Run for this state (2026-12-31).** On Linux x64 with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build of the command-line tool with its rules about itself, the acceptance scripts of Invoice, Filing and Refuted (138 of 138 methods of the
-samples proven, 138 of 138 broken variants refuted, in Release and in Debug), the unit tests (3570 of 3570 in `Selvage.Tests`, 1468 of 1468 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, all of `Payments.Tests`) and the 753 end-to-end tests with coverage: 98.0 % of the lines and
-94.7 % of the branches. In that run three end-to-end tests failed. Two of them pack this checkout, which was refused when another project had put the runtime of ASP.NET Core into the same NuGet cache; that is corrected, and they passed when run again. The third, a method of a library that calls a
-native one, compares with .NET itself and failed only with the coverage measurement on this machine; without it the test passed. **Not run:** Windows, and the container images of the CI.
+**What was run on this state (2026-12-31).** [CI run 53016229104](https://github.com/simon-ai-labs/selvage/actions/runs/53016229104) for `0407116`, with the SDK 11.0.100 and Lean 4.37.1: 5,433 unit tests and 818 end-to-end tests passed; together they cover 97.9 % of the lines and 94.7 % of the branches.
+The acceptance runs of Invoice and Filing, 150 of 150 methods of the other samples proven, 150 of 150 broken variants refuted in Release and in Debug, `lake build` of the library and both conformance libraries, and the packages on Linux, Windows and a Mac.
+By hand on Linux x64: the Release build with 154 of 154 rules of Selvage about itself, and `selvage accept`, two fresh runs with the second kernel each, for `samples/Examples` (10 of 10), `samples/Objects` (30 of 30) and `samples/Programs` (83 of 83), with a tool from the checkout, which does not compare the definitions behind the statements.
+**Not run:** the end-to-end tests on Windows and the Mac, the verifier container, and the code fixes in an IDE.
 
 ## False proofs of published versions
 
