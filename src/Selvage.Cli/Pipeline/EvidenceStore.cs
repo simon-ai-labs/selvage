@@ -15,7 +15,10 @@ public static class EvidenceStore
     public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
 
     internal static Task<FileStream> EnterAsync(VerifyOptions o, CancellationToken ct)
-        => DirectoryLock.EnterAsync(Path.Join(o.OutDir, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct);
+    {
+        Directory.CreateDirectory(o.OutDir);
+        return DirectoryLock.EnterAsync(Path.Join(o.OutDir, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct);
+    }
 
     /// <summary>The files in which a decision is reported, and how long it took. The receipt is not one of them: it permits a delivery.</summary>
     internal static readonly string[] Reported = [Timings.FileName, "result.json", "report.md", "report.sarif"];

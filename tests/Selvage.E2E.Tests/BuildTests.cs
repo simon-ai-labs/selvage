@@ -2783,7 +2783,7 @@ public sealed class BuildTests
         var error = refused.StandardOutput.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("error SEL4009", StringComparison.Ordinal)).Distinct().Single();
         StringAssert.Contains(error, $"error SEL4009: This build runs with the .NET SDK {Sdk(100)}; the toolchain lock admits {version} (rollForward {pinned["rollForward"]}).");
         StringAssert.Contains(error, $$"""global.json: { "sdk": { "version": "{{version}}", "rollForward": "{{pinned["rollForward"]}}" } }""");
-        StringAssert.Contains(refused.StandardOutput, "error SEL4000: Selvage: verification could not be run; the error before this one names the reason.");
+        StringAssert.Contains(refused.StandardOutput, "error SEL4000: Selvage: verification could not be run (code 4). The error before this one names the reason.");
         Assert.DoesNotContain("SEL4001", refused.StandardOutput);
         Assert.IsEmpty(Directory.GetFileSystemEntries(empty), "Neither Lean nor a Lean package was put there.");
         Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "The verification did not start.");
