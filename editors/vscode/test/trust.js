@@ -61,7 +61,7 @@ async function attach(data, ended) {
 }
 
 async function main() {
-  const { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath } = require("@vscode/test-electron");
+  const { downloadAndUnzipVSCode } = require("@vscode/test-electron");
   const [tool, project, vsix] = process.argv.slice(2, 5).map(p => fs.realpathSync(p));
   if (!vsix) {
     throw new Error("Usage: node test/trust.js <selvage.dll> <project directory> <extension.vsix>");
@@ -86,8 +86,10 @@ async function main() {
   const root = process.getuid?.() === 0 ? ["--no-sandbox"] : [];
   const own = ["--user-data-dir", data, "--extensions-dir", data + path.sep + "extensions", ...root];
   const executable = await downloadAndUnzipVSCode();
-  const [cli] = resolveCliArgsFromVSCodeExecutablePath(executable);
-  if (spawnSync(windows ? `"${cli}"` : cli, ["--install-extension", vsix, ...own], { stdio: "inherit", shell: windows }).status !== 0) {
+  // What the command `code` starts, without the script around it, which would need a shell on Windows.
+  const home = path.dirname(executable);
+  const [cli] = fs.globSync(["resources/app/out/cli.js", "*/resources/app/out/cli.js"], { cwd: home });
+  if (spawnSync(executable, [home + path.sep + cli, "--install-extension", vsix, ...own], { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }).status !== 0) {
     throw new Error("The extension was not installed.");
   }
 
@@ -99,7 +101,7 @@ async function main() {
     const { ask, until, close } = await attach(data, () => over);
     const click = text => until(`(() => { const found = [...document.querySelectorAll("a, .monaco-button")].find(e => e.textContent.trim() === ${JSON.stringify(text)} && e.offsetParent); found?.click(); return !!found; })()`);
     const status = `[...document.querySelectorAll(".statusbar-item")].map(e => e.textContent.trim()).find(t => t.includes("Selvage"))`;
-    await until(`document.body.textContent.includes("Restricted Mode") && !!document.querySelector(".view-lines")?.textContent.includes("Outstanding")`);
+    await until(`document.body?.textContent.includes("Restricted Mode") && !!document.querySelector(".view-lines")?.textContent.includes("Outstanding")`);
     if (await ask(status) || fs.existsSync(note)) {
       throw new Error("Something was started without trust: " + await ask(status));
     }
@@ -113,7 +115,7 @@ async function main() {
     }
 
     await click("Don't Trust");
-    await until(`document.body.textContent.includes("Restricted Mode") && !(${status})`);
+    await until(`document.body?.textContent.includes("Restricted Mode") && !(${status})`);
     console.log("Without trust again: nothing is shown.");
     close();
   } finally {
