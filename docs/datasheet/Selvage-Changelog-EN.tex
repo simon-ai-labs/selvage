@@ -15,7 +15,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
 \docversion{1.1.2-dev}
-\docdate{30\,Dec\,2026}
+\docdate{31\,Dec\,2026}
 \docclassification{Public}
 
 \renewcommand\labsdisclaimer{%
@@ -40,7 +40,7 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.1.2-dev}{Date}{30 December 2026}
+  {\covermeta{State}{Toolchain 1.1.2-dev}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
@@ -62,13 +62,16 @@ says where a rule can stand and what it needs, and an AI assistant can ask it.
 \change{411}{Status, contract check, last result and instructions as answers}
 {\code{selvage status}, \code{result} and \code{guide} are new, \code{bind} takes \code{--format json}, and all answers have one documented form. The last result says whether it is still about the current files, so an old green build is no longer mistaken for one about the code of today.}
 
+\change{421}{selvage explain: what a diagnostic means}
+{\code{selvage explain SEL3001} prints the meaning of a code and, where the instructions say it, what to do, without a project or a network. The server offers the same as a tool.}
+
 \change{408}{One reason why a signature cannot carry a rule}
 {The build and the new commands get the reason from the same place and therefore cannot contradict each other. A method with a pointer parameter is now reported instead of ending the tool with an exception.}
 
 \subsection{AI assistants}
 
 \change{412}{selvage mcp: a local server for AI assistants}
-{The server offers the six questions as tools, and \code{selvage mcp --configure} enters it in \code{.mcp.json}. It passes the commands on, has no verdict of its own and can neither approve rules nor release anything.}
+{The server offers these questions as tools, and \code{selvage mcp --configure} enters it in \code{.mcp.json}. It passes the commands on, has no verdict of its own and can neither approve rules nor release anything.}
 
 \change{407}{The server and its dependency are decided and tried}
 {ADR-46 records why the official C\# SDK is used, why every call is a process of its own and what the server leaves out. It adds 2.2 percent to the packages, which now also carry the licence texts of their components.}

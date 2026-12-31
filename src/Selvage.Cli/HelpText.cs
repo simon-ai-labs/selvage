@@ -23,6 +23,8 @@ public static class HelpText
                               The last result again, and whether it is still about the current files. It builds and proves nothing.
           selvage guide     [<topic>] [--format text|json]
                               One topic of the instructions; without an argument the list of topics.
+          selvage explain   [<diagnostic>...] [--format text|json]
+                              What a diagnostic such as SEL3001 means and what to do; without an argument the list of diagnostics.
           selvage emit-lean --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] --rule <ID>
           selvage verify    --project <project.csproj>... [--lock <file>] --proofs <directory> --out <directory>
                               [--profile <name>] [--format text|msbuild]
@@ -50,7 +52,7 @@ public static class HelpText
           selvage method    <name> --project <project.csproj> [--configuration <name>] [--framework <tfm>] [--format text|json]
                               Says what a rule at this method may name, which clauses it needs and what to ask before they are filled.
           selvage mcp       [--root <directory>] [--lock <file>]
-                              Gives an AI assistant the commands status, guide, candidates, method, bind and result as tools (MCP over standard input and output).
+                              Gives an AI assistant the commands status, guide, explain, candidates, method, bind and result as tools (MCP over standard input and output).
           selvage mcp       --configure [--root <directory>]
                               Enters this server in .mcp.json, where the assistants of a repository look for it.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing

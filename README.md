@@ -101,11 +101,12 @@ dotnet selvage doctor
 | What does a rule at this method need? | `selvage method Shop.Invoices.MayPay --project Shop.csproj` |
 | Are the rules written correctly? | `selvage bind --contracts Shop.csproj` |
 | What did the last build say, and is it still about these files? | `selvage result --project Shop.csproj` |
+| What does this diagnostic mean, and what is to be done? | `selvage explain SEL3001` |
 | How does this or that work? | `selvage guide` |
 
-`selvage mcp` offers the same six to an AI assistant as tools of a local MCP server. `dotnet selvage mcp --configure` enters it in `.mcp.json` at the root of the repository; a build never does. The server takes
-projects below that directory, starts one process for each call and cannot approve or release anything. Three of the tools build the project, which runs its MSBuild code. Whether an assistant does better with it
-than with the skill alone is [not known yet](https://github.com/simon-ai-labs/selvage/issues/413) ([ADR-46](docs/adr/ADR-46-server-for-assistants.md)).
+`selvage mcp` offers the same seven to an AI assistant as tools of a local MCP server. `dotnet selvage mcp --configure` enters it in `.mcp.json` at the root of the repository; a build never does. The server takes
+projects below that directory, starts one process for each call and cannot approve or release anything. Three of the tools build the project, which runs its MSBuild code. In a [trial](docs/research/assistant-server-trial.md) an
+assistant did not do better with it than with the skill alone ([ADR-46](docs/adr/ADR-46-server-for-assistants.md)).
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
@@ -374,7 +375,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |
-| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / mcp / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / explain / mcp / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
 | `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
 | `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |

@@ -23,6 +23,7 @@ public static class Constants
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
         public const string Guide = "guide";
+        public const string Explain = "explain";
         public const string Mcp = "mcp";
         public const string Method = "method";
         public const string Result = "result";

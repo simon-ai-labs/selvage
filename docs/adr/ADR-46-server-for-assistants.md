@@ -8,7 +8,7 @@ An assistant that brings Selvage into existing code asks where a rule can stand,
 
 ## Decision
 
-1. `selvage mcp` is a server of the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) over standard input and output. It passes on these six
+1. `selvage mcp` is a server of the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) over standard input and output. It passes on these seven
    commands and has no verdict of its own.
 2. The protocol comes from the official C# SDK, `ModelContextProtocol.Core` 2.5.0 (Apache-2.0), the part without hosting. It is a dependency of `Selvage.Cli`, the only composition root. A tool of its
    own would need its own version, installation and package, and would start the CLI anyway. The packages carry its licence in `THIRD-PARTY-NOTICES.txt`.
@@ -49,6 +49,6 @@ processes at once.
 ## Not done
 
 Tools that prove (`selvage_prove`, `selvage_verify`), install Lean or compare contracts, prompts and resources. They were to be built only if a trial
-shows that the server helps. [It did not show that](../research/assistant-server-trial.md), so they are not built. `selvage_explain` needs [issue 212](https://github.com/simon-ai-labs/selvage/issues/212).
+shows that the server helps. [It did not show that](../research/assistant-server-trial.md), so they are not built.
 
 An HTTP server is rejected. It would take and run foreign assemblies and need identities and operation.

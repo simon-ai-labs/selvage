@@ -225,6 +225,174 @@
     }
   },
   {
+    "name": "selvage_explain",
+    "description": "What a diagnostic such as SEL3001 means in general, and what to do. Without a diagnostic the list of all.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "diagnostic": {
+          "type": "string",
+          "description": "The code of the diagnostic.",
+          "enum": [
+            "SEL1001",
+            "SEL1002",
+            "SEL1003",
+            "SEL1004",
+            "SEL1005",
+            "SEL1006",
+            "SEL1007",
+            "SEL1008",
+            "SEL1009",
+            "SEL1010",
+            "SEL1011",
+            "SEL1012",
+            "SEL1013",
+            "SEL1014",
+            "SEL1015",
+            "SEL1016",
+            "SEL1017",
+            "SEL1101",
+            "SEL1102",
+            "SEL1103",
+            "SEL1104",
+            "SEL2000",
+            "SEL2001",
+            "SEL2002",
+            "SEL3000",
+            "SEL3001",
+            "SEL3002",
+            "SEL4000",
+            "SEL4001",
+            "SEL4002",
+            "SEL4003",
+            "SEL4004",
+            "SEL4005",
+            "SEL4006",
+            "SEL4007",
+            "SEL4008",
+            "SEL4009",
+            "SEL4010",
+            "SEL4011",
+            "SEL4012",
+            "SEL4013",
+            "SEL4014",
+            "SEL4015",
+            "SEL4016",
+            "SEL4017",
+            "SEL4018",
+            "SEL4019",
+            "SEL4020",
+            "SEL4021",
+            "SEL4022",
+            "SEL4023",
+            "SEL4024",
+            "SEL4025",
+            "SEL4026",
+            "SEL4027",
+            "SEL4028",
+            "SEL4029",
+            "SEL4030",
+            "SEL4031",
+            "SEL5001",
+            "SEL5002"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "selvage.answer/1"
+        },
+        "tool": {
+          "const": "selvage_explain"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "none",
+            "method",
+            "project"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Proven",
+            "Refuted",
+            "Unknown",
+            "Unsupported",
+            "Error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "release": {
+          "const": "notDecided"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "next": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "addPackage",
+                "askUser",
+                "changeProject",
+                "correctCode",
+                "correctContract",
+                "installLean",
+                "personApproves",
+                "runBuild",
+                "splitMethod",
+                "writeRule"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        "askUser": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "tool",
+        "scope",
+        "exitCode",
+        "release",
+        "summary",
+        "askUser"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "selvage_candidates",
     "description": "Which methods of a project can carry a rule, and what prevents it for the others. A forecast: readable does not mean provable. Builds the project, which runs its MSBuild code.",
     "inputSchema": {

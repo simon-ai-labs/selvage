@@ -39,6 +39,8 @@ public static class ToolCatalog
     [
         new(StatusAnswer.ToolName, CommandNames.Status, OptionNames.Project, false, "Whether Selvage can be used in a project, what is set up, and one next step. Builds nothing.", []) { TakesLock = true },
         new(GuideAnswer.ToolName, CommandNames.Guide, null, false, "One topic of the instructions for Selvage. Without a topic the list of topics.", [new("topic", null, "The topic.") { Values = [.. Guide.Topics.Keys] }]),
+        new(ExplainAnswer.ToolName, CommandNames.Explain, null, false, "What a diagnostic such as SEL3001 means in general, and what to do. Without a diagnostic the list of all.",
+            [new("diagnostic", null, "The code of the diagnostic.") { Values = [.. Explanations.All.Keys] }]),
         new(CandidatesAnswer.ToolName, CommandNames.Candidates, OptionNames.Project, true,
             "Which methods of a project can carry a rule, and what prevents it for the others. A forecast: readable does not mean provable. Builds the project, which runs its MSBuild code.",
             [

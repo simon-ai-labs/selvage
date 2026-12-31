@@ -23,7 +23,7 @@ The end-to-end tests and the coverage were left to the CI.
 
 ## In development for 1.4.0
 
-`selvage status`, `candidates`, `method`, `result` and `guide` are new, `bind` takes `--format json`, and `selvage mcp` offers these six to AI assistants
+`selvage status`, `candidates`, `method`, `result`, `explain` and `guide` are new, `bind` takes `--format json`, and `selvage mcp` offers these seven to AI assistants
 ([answers.md](answers.md), [ADR-46](adr/ADR-46-server-for-assistants.md)). They prove nothing and change neither the library nor the release decision. Every run also writes `explained.json`.
 
 - End-to-end on Linux: a refuted build, a changed file and a proven build are each answered as such; every approved rule of this repository is on a method that `candidates` finds; a client of protocol revision
