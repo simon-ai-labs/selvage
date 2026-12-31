@@ -625,6 +625,10 @@ def textKnown (w : SWorld) (l : Loc) (number length : Nat) (rest : VC) : VC :=
     .assume (congruence w.reads l number (.field · number)) (.assume (congruence w.reads l length (.field · length))
       (.assume (Term.fits64 (.field l number)) (.assume (Term.fits32 (.field l length)) (.assume (.or (.not (isNull l)) (.eq (.field l length) (.lit 0))) rest))))
 
+/-- The world after `textKnown`; a string that was read before is not entered again, as every entry is one more question for each later object. -/
+def SWorld.withText (w : SWorld) (l : Loc) (number length : Nat) : SWorld :=
+  if w.reads.contains (l, number) ∧ w.reads.contains (l, length) then w else { w with reads := (l, number) :: (l, length) :: w.reads }
+
 /-- `Image.textOf`. The two fields of a string from before the call are read without a path of its own for null, and always yield the same terms. -/
 def textVC (v : SVal) (old : Bool) (w : SWorld) (k : Term × Term → SWorld → VC) : VC :=
   match v, i.textFields with
@@ -640,7 +644,7 @@ def textVC (v : SVal) (old : Bool) (w : SWorld) (k : Term × Term → SWorld →
   | .loc l, some (number, length) => match i.field number, i.field length, (locClass i params l).bind i.cls with
     | some nf, some lf, some c =>
       if c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true ∧ nf.kind = .int64 ∧ lf.kind = .int32 ∧ w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true then
-        textKnown w l number length (k (.field l number, Term.mkBand (.field l length) (.lit 2147483647)) { w with reads := (l, number) :: (l, length) :: w.reads })
+        textKnown w l number length (k (.field l number, Term.mkBand (.field l length) (.lit 2147483647)) (w.withText l number length))
       else .fail
     | _, _, _ => .fail
   | _, _ => .fail
@@ -838,33 +842,60 @@ def joinedVC (args : List SVal) (result : Option SVal) : Joined → SWorld → (
     | some x, some y => some (joinTerm x y)
     | _, _ => none) w
 
-def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option Term → SWorld → VC) : Observation → VC
-  | .value q ty => placeVC params p args result q w fun v w => match v with
+/-- The number or the length of a string. A string from before the call that may be null makes no path: the value is there under the condition that it is not null (ADR-28). -/
+def ofTextVC (v : SVal) (f : Nat) (old : Bool) (ty : Ty) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
+  match v, p.image.textFields with
+  | .loc l, some (number, length) => match p.image.field number, p.image.field length, (locClass p.image params l).bind p.image.cls with
+    | some nf, some lf, some c =>
+      if ((f = number ∧ ty = .int64) ∨ (f = length ∧ ty = .int32)) ∧ lookup w.path (isNull l) = none ∧ c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true ∧ nf.kind = .int64 ∧ lf.kind = .int32 ∧
+          w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true then
+        textKnown w l number length (k (ty, some (.not (isNull l), .field l f)) (w.withText l number length))
+      else plain
+    | _, _, _ => plain
+  | _, _ => plain
+where
+  plain : VC := stepVC p.image params v f old w fun r w => match r with
     | none => k (ty, none) w
     | some v => match valueTerm ty v with
-      | some t => k (ty, some t) w
+      | some t => k (ty, some (.tt, t)) w
       | none => .fail
+
+def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : Observation → VC
+  | .value q ty => match q.fields.getLast? with
+    | some f =>
+      if (p.image.textFields.any fun (number, length) => f = number || f = length) then
+        placeVC params p args result { q with fields := q.fields.dropLast } w fun v w => match v with
+          | none => k (ty, none) w
+          | some v => ofTextVC params p v f q.old ty w k
+      else whole q ty w
+    | none => whole q ty w
   | .isNull q => placeVC params p args result q w fun v w => match v with
     | none => k (.bool, none) w
     | some v => match sameTerm v .null with
-      | some t => k (.bool, some t) w
+      | some t => k (.bool, some (.tt, t)) w
       | none => .fail
-  | .joined t length => joinedVC params p args result t w fun t w => k (if length then .int32 else .int64, t.map fun t => if length then t.2 else t.1) w
+  | .joined t length => joinedVC params p args result t w fun t w => k (if length then .int32 else .int64, t.map fun t => (.tt, if length then t.2 else t.1)) w
   | .same q r => placeVC params p args result q w fun v w => placeVC params p args result r w fun u w => match v, u with
     | some v, some u => match sameTerm v u with
-      | some t => k (.bool, some t) w
+      | some t => k (.bool, some (.tt, t)) w
       | none => .fail
     | none, some u => match sameTerm u u with
       | some _ => k (.bool, none) w
       | none => .fail
     | _, none => k (.bool, none) w
+where
+  whole (q : Place) (ty : Ty) (w : SWorld) : VC := placeVC params p args result q w fun v w => match v with
+    | none => k (ty, none) w
+    | some v => match valueTerm ty v with
+      | some t => k (ty, some (.tt, t)) w
+      | none => .fail
 
-def observeAll (args : List SVal) (result : Option SVal) : List Observation → SWorld → (List (Ty × Option Term) → SWorld → VC) → VC
+def observeAll (args : List SVal) (result : Option SVal) : List Observation → SWorld → (List (Ty × Option (Term × Term)) → SWorld → VC) → VC
   | [], w, k => k [] w
   | o :: rest, w, k => observeVC params p args result w (fun t w => observeAll args result rest w fun ts w => k (t :: ts) w) o
 
 /-- Type, condition under which the expression has a value, and the value. -/
-def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : Expr → Option (Ty × Term × Term)
+def translate (env : List (Ty × Option (Term × Term))) (result : Option (Ty × Term)) : Expr → Option (Ty × Term × Term)
   | .const (.bool b) => some (.bool, .tt, if b then .tt else .ff)
   | .const (.int32 b) => some (.int32, .tt, .lit b.toInt)
   | .const (.int64 b) => some (.int64, .tt, .lit b.toInt)
@@ -873,7 +904,7 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
   | .const (.single _) | .const (.double _) | .unary .isNaN _ _ => none
   | .const (.big n) => some (.big, .tt, .lit n)
   | .param n ty => match env[n]? with
-    | some (ty', some t) => if ty' = ty then some (ty, .tt, t) else none
+    | some (ty', some (d, t)) => if ty' = ty then some (ty, d, t) else none
     | some (ty', none) => if ty' = ty then some (ty, .ff, .ff) else none
     | none => none
   | .result ty => match result with

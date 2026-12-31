@@ -465,6 +465,35 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(refuted.All, "error SEL2001: Method Differs is refuted.");
     }
 
+    /// <summary>Each string may be null and may be one object with each other one. Neither may double what is left to prove (issue 245).</summary>
+    [TestMethod]
+    [DataRow(4)]
+    [DataRow(6)]
+    public async Task ObjectsWithManyStringsAreComparedAndAForgottenOneIsRefuted(int count) // issue 245
+    {
+        var names = new[] { "From", "To", "Line", "Car", "Seat", "Deck" }[..count];
+        static string Compared(IEnumerable<string> names) => string.Join(" && ", names.Select(n => $"a.{n} == b.{n}"));
+        string Code(int compared) => $$"""
+            public sealed class Trip { {{string.Join(' ', names.Select(n => $"public string? {n};"))}} }
+            public static class Trips
+            {
+                [Verify] public static bool Same(Trip a, Trip b)
+                {
+                    Spec.Requires(a != null && b != null);
+                    Spec.Ensures((bool r) => r == ({{Compared(names)}}));
+                    return {{Compared(names[..compared])}};
+                }
+            }
+            """;
+        var (proven, results) = await VerifyAsync(Code(count));
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["Same"].Status);
+
+        var (refuted, _) = await VerifyAsync(Code(count - 1));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Same is refuted.");
+    }
+
     [TestMethod]
     public async Task NegativeBoundsMixedConditionsAndLargeConstantsAreProven()
     {

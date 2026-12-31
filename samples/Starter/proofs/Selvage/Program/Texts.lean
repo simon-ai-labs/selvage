@@ -119,6 +119,68 @@ section
 variable (hE : E.world.Ok E.image)
 
 include hE in
+/-- Reading the two fields of a string that no store has touched: what `textKnown` puts in holds, also for null, and for an object both heaps have these two numbers. -/
+theorem textFields_sound {l : Loc} {number length : Nat} {nf lf : Field} {c : Class} {w : SWorld} {W : World} {rest : SWorld → VC} (hr : Rep E w W) (hv : (SVal.loc l).Ok E w.news.length)
+    (hcls : (locClass E.image E.params l).bind E.image.cls = some c) (hnf : E.image.field number = some nf) (hlf : E.image.field length = some lf)
+    (hc1 : c.bases.contains nf.owner = true) (hc2 : c.bases.contains lf.owner = true) (hk1 : nf.kind = .int64) (hk2 : lf.kind = .int32)
+    (hwr : w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true)
+    (h : (textKnown w l number length (rest (w.withText l number length))).holds E) :
+    ∃ w', w.Same w' ∧ Rep E w' W ∧ (rest w').holds E ∧ ∀ (old : Bool) a, E.loc l = some a → ∃ (n : BitVec 64) (m : BitVec 32),
+      E.image.load (if old then E.world.heap else W.heap) a number = some (.num (.i64 n)) ∧ E.image.load (if old then E.world.heap else W.heap) a length = some (.num (.i32 m)) ∧
+      E.int (.field l number) = n.toInt ∧ E.int (.field l length) = m.toInt := by
+  have cong (f : Nat) : E.prop (congruence w.reads l f (.field · f)) := congruence_holds fun l' e => by simp only [Env.int, e]
+  have known {rest : VC} (h : (textKnown w l number length rest).holds E) (h1 : In64 (E.int (.field l number))) (h2 : In32 (E.int (.field l length)))
+      (h3 : E.loc l = none → E.int (.field l length) = 0) : rest.holds E := by
+    unfold textKnown at h
+    split at h
+    · exact h
+    · refine h (cong number) (cong length) ((prop_fits64 E _).mpr h1) ((prop_fits32 E _).mpr h2) ?_
+      have e0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+      simp only [Env.prop, isNull_iff, e0]
+      by_cases hl : E.loc l = none
+      · exact .inr (h3 hl)
+      · exact .inl hl
+  generalize hread : (w.withText l number length) = w' at h
+  have hw' : w.Same w' ∧ Rep E w' W := by
+    subst hread; unfold SWorld.withText; split
+    · exact ⟨.refl w, hr⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl⟩, hr.same ⟨rfl, rfl, rfl, rfl⟩ hr.path⟩
+  cases hl : E.loc l with
+  | none =>
+    have e (f : Nat) : E.int (.field l f) = 0 := by simp only [Env.int, hl, Env.slot, Value.int]
+    exact ⟨w', hw'.1, hw'.2, known h (by rw [e]; unfold In64; omega) (by rw [e]; unfold In32; omega) fun _ => e length, fun _ _ h => by cases h⟩
+  | some a =>
+    obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hl hcls
+    obtain ⟨en, kn⟩ := slot_number hE hnf hl ho
+    obtain ⟨el, kl⟩ := slot_number hE hlf hl ho
+    rw [hk1] at kn; rw [hk2] at kl
+    obtain ⟨n, hn⟩ := kn
+    obtain ⟨m, hm⟩ := kl
+    rw [hn] at en; rw [hm] at el
+    simp only [Value.int] at en el
+    refine ⟨w', hw'.1, hw'.2, known h (by rw [en]; exact in64_toInt n) (by rw [el]; exact in32_toInt m) (by simp [hl]), ?_⟩
+    intro old b hb; cases hb
+    have t1 : types.contains nf.owner = true := by simp only [List.contains_iff_mem] at hc1 ⊢; exact hsub _ hc1
+    have t2 : types.contains lf.owner = true := by simp only [List.contains_iff_mem] at hc2 ⊢; exact hsub _ hc2
+    refine ⟨n, m, ?_, ?_, en, el⟩ <;> cases old
+    all_goals first
+      | (obtain ⟨values', ho', hv'⟩ := hr.old a _ _ _ ho
+         have keep : ∀ (ws : List (Loc × Nat × SVal)) (f : Nat) (v : Value), ws.all (fun e => e.2.1 != f) = true → applyWrites E a f v ws = v := by
+           intro ws f v
+           induction ws with
+           | nil => intro _; rfl
+           | cons e ws ih =>
+             intro h
+             simp only [List.all_cons, Bool.and_eq_true, bne_iff_ne] at h
+             obtain ⟨l', f', u⟩ := e
+             simp only [applyWrites, h.1, false_and, ite_false]; exact ih h.2
+         simp only [List.all_eq_true, Bool.and_eq_true] at hwr
+         have v1 := hv' number; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).1), hn] at v1
+         have v2 := hv' length; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).2), hm] at v2
+         simp only [Image.load, hnf, hlf, Bool.false_eq_true, ite_false, ite_true, ho', t1, t2, v1, v2]; done)
+      | simp only [Image.load, hnf, hlf, ite_true, ho, t1, t2, hn, hm]
+
+include hE in
 /-- What `textVC` finds is what the model reads from that heap. -/
 theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term × Term → SWorld → VC} (hr : Rep E w W)
     (hv : v.Ok E w.news.length) (h : (textVC E.image E.params v old w k).holds E) :
@@ -154,57 +216,15 @@ theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term 
       split at h
       · rename_i hc
         obtain ⟨hc1, hc2, hk1, hk2, hwr⟩ := hc
-        have cong (f : Nat) : E.prop (congruence w.reads l f (.field · f)) := congruence_holds fun l' e => by simp only [Env.int, e]
-        have known {rest : VC} (h : (textKnown w l number length rest).holds E) (h1 : In64 (E.int (.field l number))) (h2 : In32 (E.int (.field l length)))
-            (h3 : E.loc l = none → E.int (.field l length) = 0) : rest.holds E := by
-          unfold textKnown at h
-          split at h
-          · exact h
-          · refine h (cong number) (cong length) ((prop_fits64 E _).mpr h1) ((prop_fits32 E _).mpr h2) ?_
-            have e0 : E.int (.lit 0) = 0 := by simp only [Env.int]
-            simp only [Env.prop, isNull_iff, e0]
-            by_cases hl : E.loc l = none
-            · exact .inr (h3 hl)
-            · exact .inl hl
-        generalize hread : ({ w with reads := (l, number) :: (l, length) :: w.reads } : SWorld) = w' at h
-        have hw' : w.Same w' ∧ Rep E w' W := by subst hread; exact ⟨⟨rfl, rfl, rfl, rfl⟩, hr.same ⟨rfl, rfl, rfl, rfl⟩ hr.path⟩
+        obtain ⟨w', h1, h2, h, h3⟩ := textFields_sound (rest := k (.field l number, Term.mkBand (.field l length) (.lit 2147483647))) hE hr hv hcls hnf hlf hc1 hc2 hk1 hk2 hwr h
         cases hl : E.loc l with
         | none =>
           have e (f : Nat) : E.int (.field l f) = 0 := by simp only [Env.int, hl, Env.slot, Value.int]
-          replace h := known h (by rw [e]; unfold In64; omega) (by rw [e]; unfold In32; omega) fun _ => e length
-          refine ⟨_, _, (0, 0), hw'.1, hw'.2, h, by simp only [SVal.den, hl, Image.textOf], ?_⟩
+          refine ⟨_, _, (0, 0), h1, h2, h, by simp only [SVal.den, hl, Image.textOf], ?_⟩
           exact ⟨e number, int_masked (l := 0) (e length), by decide⟩
         | some a =>
-          obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hl hcls
-          obtain ⟨en, kn⟩ := slot_number hE hnf hl ho
-          obtain ⟨el, kl⟩ := slot_number hE hlf hl ho
-          rw [hk1] at kn; rw [hk2] at kl
-          obtain ⟨n, hn⟩ := kn
-          obtain ⟨m, hm⟩ := kl
-          rw [hn] at en; rw [hm] at el
-          simp only [Value.int] at en el
-          replace h := known h (by rw [en]; exact in64_toInt n) (by rw [el]; exact in32_toInt m) (by simp [hl])
-          have t1 : types.contains nf.owner = true := by simp only [List.contains_iff_mem] at hc1 ⊢; exact hsub _ hc1
-          have t2 : types.contains lf.owner = true := by simp only [List.contains_iff_mem] at hc2 ⊢; exact hsub _ hc2
-          refine ⟨_, _, (n, m &&& 0x7FFFFFFF), hw'.1, hw'.2, h, ?_, ?_⟩
-          · cases old with
-            | true => simp only [SVal.den, hl, Image.textOf, htf, Image.load, hnf, hlf, ite_true, ho, t1, t2, hn, hm]
-            | false =>
-              obtain ⟨values', ho', hv'⟩ := hr.old a _ _ _ ho
-              have keep : ∀ (ws : List (Loc × Nat × SVal)) (f : Nat) (v : Value), ws.all (fun e => e.2.1 != f) = true → applyWrites E a f v ws = v := by
-                intro ws f v
-                induction ws with
-                | nil => intro _; rfl
-                | cons e ws ih =>
-                  intro h
-                  simp only [List.all_cons, Bool.and_eq_true, bne_iff_ne] at h
-                  obtain ⟨l', f', u⟩ := e
-                  simp only [applyWrites, h.1, false_and, ite_false]; exact ih h.2
-              simp only [List.all_eq_true, Bool.and_eq_true] at hwr
-              have v1 := hv' number; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).1), hn] at v1
-              have v2 := hv' length; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).2), hm] at v2
-              simp only [SVal.den, hl, Image.textOf, htf, Image.load, hnf, hlf, Bool.false_eq_true, ite_false, ite_true, ho', t1, t2, v1, v2]
-          · exact ⟨en, int_masked el, (mask_toInt m).2⟩
+          obtain ⟨n, m, hn, hm, en, el⟩ := h3 old a hl
+          exact ⟨_, _, (n, m &&& 0x7FFFFFFF), h1, h2, h, by simp only [SVal.den, hl, Image.textOf, htf, hn, hm], en, int_masked el, (mask_toInt m).2⟩
       · exact h.elim
     · exact h.elim
   · exact h.elim

@@ -78,7 +78,7 @@ def current (c : Code) : Nat → List SVal → List SVal → List SVal
   | n, a :: as, b :: bs => (if c.assigns n then b else a) :: current c (n + 1) as bs
   | _, _, _ => []
 
-def outcomeVC (env : List (Ty × Option Term)) (k : Option Exn → SWorld → VC) : Asked → Option Exn → SWorld → VC
+def outcomeVC (env : List (Ty × Option (Term × Term))) (k : Option Exn → SWorld → VC) : Asked → Option Exn → SWorld → VC
   | [], e, w => k e w
   | (x, c) :: rest, e, w => match translate env none c with
     | some (.bool, d, v) => need d (branch v w fun b w =>
@@ -112,7 +112,7 @@ def loopAt (pc : Nat) : List Invariant → Nat → Option (Nat × Invariant)
   | l :: ls, n => if l.head = pc then some (n, l) else loopAt pc ls (n + 1)
 
 /-- Invariant and measure as terms: when both have a value, whether the invariant holds, the measure. -/
-def annotation (l : Invariant) (env : List (Ty × Option Term)) : Option (Term × Term × Term) :=
+def annotation (l : Invariant) (env : List (Ty × Option (Term × Term))) : Option (Term × Term × Term) :=
   match translate env none l.invariant, translate env none l.measure with
   | some (.bool, d, v), some (ty, d', t) => if ty = .bool then none else some (d.mkAnd d', v, t)
   | _, _ => none
@@ -188,7 +188,7 @@ section
 variable {E : Env} {p : Program}
 
 /-- A condition that was translated holds exactly if its term does. -/
-theorem truth_sound {env : List (Ty × Option Term)} {vs : List Val} {result : Option (Ty × Term)} {r : Option Val} (he : EnvRep E env vs)
+theorem truth_sound {env : List (Ty × Option (Term × Term))} {vs : List Val} {result : Option (Ty × Term)} {r : Option Val} (he : EnvRep E env vs)
     (hres : ∀ ty t, result = some (ty, t) → ∃ v, r = some v ∧ ValRep E ty t v) {e : Expr} {d v : Term}
     (h : translate env result e = some (.bool, d, v)) : Selvage.Holds vs r e ↔ E.prop (d.mkAnd v) := by
   have hm := translate_sound he hres e h
@@ -205,7 +205,7 @@ theorem truth_sound {env : List (Ty × Option Term)} {vs : List Val} {result : O
     obtain ⟨x, hx, b, rfl, hb⟩ := hm.1 hd
     rw [hx, hb.mpr hv]
 
-theorem outcomeVC_sound {env : List (Ty × Option Term)} {vs : List Val} (he : EnvRep E env vs) {W : World} {k : Option Exn → SWorld → VC}
+theorem outcomeVC_sound {env : List (Ty × Option (Term × Term))} {vs : List Val} (he : EnvRep E env vs) {W : World} {k : Option Exn → SWorld → VC}
     (asked : Asked) {e : Option Exn} {w : SWorld} (hr : Rep E w W) (h : (outcomeVC env k asked e w).holds E) :
     ∃ e' w', outcome vs asked e = some e' ∧ w.Same w' ∧ Rep E w' W ∧ (k e' w').holds E := by
   induction asked generalizing e w with
@@ -387,7 +387,7 @@ theorem current_ok {c : Code} {n : Nat} : ∀ {i : Nat} {as bs : List SVal}, All
   | _, [], _, _, _ => by intro v hv; cases hv
   | _, _ :: _, [], _, _ => by intro v hv; cases hv
 
-theorem annotation_sound {l : Invariant} {env : List (Ty × Option Term)} {vs : List Val} (he : EnvRep E env vs) {d v t : Term}
+theorem annotation_sound {l : Invariant} {env : List (Ty × Option (Term × Term))} {vs : List Val} (he : EnvRep E env vs) {d v t : Term}
     (h : annotation l env = some (d, v, t)) :
     (E.prop d → (Selvage.Holds vs none l.invariant ↔ E.prop v) ∧ ∃ x, eval vs none l.measure = .ok x ∧ numberOf x.ty x = some (E.int t)) ∧
     (∀ x, Selvage.Holds vs none l.invariant → eval vs none l.measure = .ok x → E.prop d) := by

@@ -276,21 +276,21 @@ def masks : List (Ty × Bool) → List (List (Ty × Bool))
   | [] => [[]]
   | (ty, sure) :: rest => (masks rest).flatMap fun m => if sure then [(ty, true) :: m] else [(ty, true) :: m, (ty, false) :: m]
 
-def symbols : List (Ty × Bool) → Nat → List (Ty × Option Term) × Term
+def symbols : List (Ty × Bool) → Nat → List (Ty × Option (Term × Term)) × Term
   | [], _ => ([], .tt)
   | (ty, there) :: rest, n =>
     let (env, known) := symbols rest (n + 1)
     if there then match ty with
-      | .bool => ((ty, some (.eq (.arg n) (.lit 1))) :: env, known)
-      | .int32 => ((ty, some (.arg n)) :: env, (Term.fits32 (.arg n)).mkAnd known)
-      | .int64 => ((ty, some (.arg n)) :: env, (Term.fits64 (.arg n)).mkAnd known)
-      | .uint32 => ((ty, some (.uns32 (.arg n))) :: env, known)
-      | .uint64 => ((ty, some (.uns64 (.arg n))) :: env, known)
+      | .bool => ((ty, some (.tt, .eq (.arg n) (.lit 1))) :: env, known)
+      | .int32 => ((ty, some (.tt, .arg n)) :: env, (Term.fits32 (.arg n)).mkAnd known)
+      | .int64 => ((ty, some (.tt, .arg n)) :: env, (Term.fits64 (.arg n)).mkAnd known)
+      | .uint32 => ((ty, some (.tt, .uns32 (.arg n))) :: env, known)
+      | .uint64 => ((ty, some (.tt, .uns64 (.arg n))) :: env, known)
       | .single | .double => ((ty, none) :: env, known)
-      | .big => ((ty, some (.arg n)) :: env, known)
+      | .big => ((ty, some (.tt, .arg n)) :: env, known)
     else ((ty, none) :: env, known)
 
-def holdsTerm (env : List (Ty × Option Term)) (e : Expr) : Option Term :=
+def holdsTerm (env : List (Ty × Option (Term × Term))) (e : Expr) : Option Term :=
   match translate env none e with
   | some (.bool, d, v) => some (d.mkAnd v)
   | _ => none
@@ -352,29 +352,29 @@ theorem symbols_sound {E : Env} : ∀ (tys : List (Ty × Bool)) (vals : List Val
     · refine ⟨(ty, true) :: mask, List.mem_flatMap.mpr ⟨mask, hm, by split <;> exact .head _⟩, ?_⟩
       cases v <;> simp only [Val.ty] at h <;> subst h <;> simp only [symbols, ↓reduceIte]
       · rename_i b
-        refine ⟨.cons ⟨b, rfl, ?_⟩ hrep, hk⟩
+        refine ⟨.cons (.sure ⟨b, rfl, ?_⟩) hrep, hk⟩
         simp only [Env.prop, hint]; cases b <;> simp [toValue, Value.int, Env.int]
       · rename_i b
-        exact ⟨.cons ⟨b, rfl, hint⟩ hrep, by rw [prop_mkAnd, prop_fits32, hint]; exact ⟨in32_toInt b, hk⟩⟩
+        exact ⟨.cons (.sure ⟨b, rfl, hint⟩) hrep, by rw [prop_mkAnd, prop_fits32, hint]; exact ⟨in32_toInt b, hk⟩⟩
       · rename_i b
-        exact ⟨.cons ⟨b, rfl, hint⟩ hrep, by rw [prop_mkAnd, prop_fits64, hint]; exact ⟨in64_toInt b, hk⟩⟩
+        exact ⟨.cons (.sure ⟨b, rfl, hint⟩) hrep, by rw [prop_mkAnd, prop_fits64, hint]; exact ⟨in64_toInt b, hk⟩⟩
       · rename_i b
-        refine ⟨.cons ⟨b, rfl, ?_⟩ hrep, hk⟩
+        refine ⟨.cons (.sure ⟨b, rfl, ?_⟩) hrep, hk⟩
         have := toNat_ofInt32 b.toInt; rw [BitVec.ofInt_toInt] at this
         rw [show E.int (.uns32 (.arg n)) = E.int (.arg n) % 4294967296 by simp only [Env.int], hint, this]; rfl
       · rename_i b
-        refine ⟨.cons ⟨b, rfl, ?_⟩ hrep, hk⟩
+        refine ⟨.cons (.sure ⟨b, rfl, ?_⟩) hrep, hk⟩
         have := toNat_ofInt64 b.toInt; rw [BitVec.ofInt_toInt] at this
         rw [show E.int (.uns64 (.arg n)) = E.int (.arg n) % 18446744073709551616 by simp only [Env.int], hint, this]; rfl
       · rename_i b
-        exact ⟨.cons ⟨b, rfl, hint⟩ hrep, hk⟩
+        exact ⟨.cons (.sure ⟨b, rfl, hint⟩) hrep, hk⟩
       · contradiction
       · contradiction
     · refine ⟨(ty, false) :: mask, List.mem_flatMap.mpr ⟨mask, hm, by simp only at hs; subst hs; exact .tail _ (.head _)⟩, ?_⟩
       simp only [symbols]
       exact ⟨.cons (by subst h; exact missing_ne ty) hrep, hk⟩
 
-theorem holdsTerm_sound {E : Env} {env : List (Ty × Option Term)} {vals : List Val} (h : EnvRep E env vals) {e : Expr} {t : Term}
+theorem holdsTerm_sound {E : Env} {env : List (Ty × Option (Term × Term))} {vals : List Val} (h : EnvRep E env vals) {e : Expr} {t : Term}
     (ht : holdsTerm env e = some t) : Selvage.Holds vals none e ↔ E.prop t := by
   unfold holdsTerm at ht
   split at ht

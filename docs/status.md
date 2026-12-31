@@ -51,6 +51,11 @@ With the corrections of issue 138, 139, 140 or 141 taken back, the random progra
 twelve were refused and take 3.9 s. The library also decides more comparisons before the arithmetic starts, and a goal with more than 2000 cases ends as open instead of using up the memory. The search for proofs in the library changed; model, statements, axioms and lock are unchanged.
 Not covered: sides with checked arithmetic, a call, a field or a `return`, and rules that depend on many choices together.
 
+**Objects that are compared by many strings (issue 245).** An `Equals` over six pairs of strings is proven; with four Lean reached its limit in `1.1.1` ([ADR-28](adr/ADR-28-length-and-characters.md), point 9). What the rule reads of a string no longer
+makes a path of its own for `null`. **This changes the proof library**, but only the search for proofs and its soundness proofs (`Symbolic.lean`, `Observe.lean`, `Texts.lean`, `Tactic.lean`). The model, what a rule means, the axioms and the lock are unchanged.
+Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs, 6.3 instead of 66 seconds for four, and 17 seconds for six, where it ran out of memory before, on a machine that did other work at the same time. The rules of `samples/Programs`, `Objects`,
+`Examples` and `Payments` stay proven.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

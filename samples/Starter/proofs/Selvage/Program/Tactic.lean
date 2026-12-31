@@ -761,29 +761,39 @@ private partial def choicesOf (type : Lean.Expr) : Array FVarIdSet :=
     | _ => #[]
   if leavesChoice type then parts.push (unknownsOf type) else parts
 
-/-- The parts of a statement that leave a choice, outer ones first. -/
+/-- The parts of a statement that join others with "and" or "or", outer ones first. -/
 private partial def partsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : Array Lean.Expr :=
-  if !leavesChoice e || e.hasLooseBVars then found else
+  if e.hasLooseBVars then found else
   let found := match e.getAppFnArgs with
     | (``And, _) | (``Or, _) => if found.contains e then found else found.push e
     | _ => found
   e.getAppArgs.foldl (fun found a => partsOf a found) found
 
-/-- Decides the parts of the question that the path has answered in other words. After a joined call (ADR-38) the path knows one statement about all
+/-- Decides the parts of the question that the path has answered, word for word or in other words. After a joined call (ADR-38) the path knows one statement about all
     comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, so `omega`
     gets only what the path says about the unknowns of the answer. -/
 elab "sel_answered" : tactic => withMainContext do
   let goal ← getMainGoal
-  let known := (← assumptions).map fun (d, type) => (d.fvarId, unknownsOf type, choicesOf type)
+  let all ← assumptions
+  let known := all.map fun (d, type) => (d.fvarId, unknownsOf type, choicesOf type)
   let mut facts ← connectives
-  let mut answered := 0
+  let mut answered : Array Lean.Expr := #[]
   for part in partsOf (← instantiateMVars (← goal.getType)) do
+    -- `simp` starts inside. A decided part of a decided part would change that one before its own answer is found.
+    if answered.any fun outer => (outer.find? (· == part)).isSome then continue
+    let word (reading : Name) (d : LocalDecl) := mkApp2 (mkConst reading) part d.toExpr
+    let stated := (all.find? (·.2 == part)).map fun (d, _) => word ``eq_true d
+    if let some proof := stated <|> (all.find? (·.2 == mkNot part)).map fun (d, _) => word ``eq_false d then
+      facts ← facts.add (.other (.num `answered answered.size)) #[] proof
+      answered := answered.push part
+      continue
+    unless leavesChoice part do continue
     let mine := unknownsOf part
     let some (_, about, _) := known.find? fun (_, _, choices) => choices.any fun c => within c mine && within mine c | continue
     if let some proof ← decided? part (known.filterMap fun (h, unknowns, _) => if within unknowns about then none else some h) then
-      facts ← facts.add (.other (.num `answered answered)) #[] proof
-      answered := answered + 1
-  if answered = 0 then throwError "the path answers no part"
+      facts ← facts.add (.other (.num `answered answered.size)) #[] proof
+      answered := answered.push part
+  if answered.isEmpty then throwError "the path answers no part"
   let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
   replaceMainGoal (← simpTarget goal context).1.toList
 
@@ -821,6 +831,25 @@ elab "sel_omega_stated" : tactic => withMainContext do
   replaceMainGoal [← (← getMainGoal).tryClearMany (choices.map (·.1.fvarId))]
   evalTactic (← `(tactic| sel_linear))
 
+/-- "These are two objects, or their fields are equal", and several of these. -/
+private partial def saysSameObject (type : Lean.Expr) : Bool :=
+  match type.getAppFnArgs with
+  | (``And, #[a, b]) => saysSameObject a && saysSameObject b
+  | (``Or, #[a, _]) => match a.getAppFnArgs with
+    | (``Not, #[a]) => match a.getAppFnArgs with
+      | (``Eq, #[_, x, y]) => x.isFVar && y.isFVar
+      | _ => false
+    | _ => false
+  | _ => false
+
+/-- `omega` without the assumptions that two references may be one object. A comparison of two objects field by field never needs them, and
+    there is one for each pair of references. Fails if there are none. -/
+elab "sel_omega_apart" : tactic => withMainContext do
+  let same := (← assumptions).filter (saysSameObject ·.2)
+  if same.isEmpty then throwError "no assumption is about one object"
+  replaceMainGoal [← (← getMainGoal).tryClearMany (same.map (·.1.fvarId))]
+  evalTactic (← `(tactic| sel_linear))
+
 /-- One path, first without the assumptions that leave a choice, then with what is left of them. -/
 elab "sel_omega" : tactic => withMainContext do
   if (← assumptions).any (leavesChoice ·.2) then
@@ -829,6 +858,7 @@ elab "sel_omega" : tactic => withMainContext do
       | (sel_or_fail sel_stated
          all_goals first
            | sel_omega_stated
+           | sel_omega_apart
            | sel_linear)))
   else evalTactic (← `(tactic| sel_linear))
 
