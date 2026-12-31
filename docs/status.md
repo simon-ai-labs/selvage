@@ -3,6 +3,22 @@
 As of 2026-12-28, the published version is [1.1.1](release-notes-1.1.1.md). The previous release was `1.1.0`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.1.3
+
+**Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-49](adr/ADR-49-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-50](adr/ADR-50-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-51](adr/ADR-51-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
+
+| What | State |
+|---|---|
+| Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux and Windows |
+| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux (2026-12-30) and Windows (2026-12-31): mistake, input, repair, pause and resume in unsaved text with the real prover |
+| Rider | built against the SDK of Rider 2025.2 on Linux with the structure of the plugin checked by Gradle; **never started in Rider** |
+| Visual Studio | `editors/visualstudio/test/run.ps1` passed in Visual Studio 2026 18.13 on Windows on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52918813949)): the VSIX was built and installed, a mistake was made in unsaved text, the error list showed `SEL2001` with its input and was empty after the repair. Not tried in Visual Studio 2022 |
+| Windows | on Windows Server 2025 on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52897212016)): the 128 unit tests of the service, the language server and the store, the 9 end-to-end tests `LiveTests` with the real Lean, `eng/release/try.ps1` with an edit judged by the packages, and VS Code. These runs found four defects, all repaired: a store entry that was read while it was written, a working directory that was still open at the end of the service, the spelling of paths in the addresses of an editor, and a caller of `selvage live` that waited for the service. The other tests were not run on Windows for this change, and no times were measured there |
+
+The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). After the repairs for Windows all 4753 unit tests and the 9 `LiveTests` passed again on Linux; the other end-to-end tests, the acceptance runs and the coverage were not repeated. Coverage of everything together: 97.7 % of the lines, 94.2 % of the branches.
+
+Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
+
 ## In development for 1.1.2
 
 Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use

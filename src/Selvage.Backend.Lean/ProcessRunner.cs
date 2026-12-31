@@ -28,6 +28,11 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
 /// </summary>
 public static class ProcessRunner
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> Counts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How often this process has started a tool, by the name of its file without an extension.</summary>
+    public static long Starts(string tool) => Counts.GetValueOrDefault(tool);
+
     public static async Task<ProcessResult> RunAsync(
         string fileName,
         IReadOnlyList<string> arguments,
@@ -84,6 +89,7 @@ public static class ProcessRunner
         try
         {
             process.Start();
+            Counts.AddOrUpdate(Path.GetFileNameWithoutExtension(executable), 1, (_, n) => n + 1);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException)
         {

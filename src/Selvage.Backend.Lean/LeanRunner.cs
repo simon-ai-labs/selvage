@@ -41,7 +41,11 @@ public sealed record LeanCheck(string Raw, VerifyReport Report);
 /// <c>#print</c> of the digest of the file and <c>#print axioms</c>. This class makes
 /// no business decision; it reports what Lean said.
 /// </summary>
-public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
+/// <param name="lake">The Lake executable.</param>
+/// <param name="timeout">The time budget of one call.</param>
+/// <param name="environment">Variables for the processes, or null.</param>
+/// <param name="prepared">For the verification of an edit: Lean without the start of Lake and with the imports of an earlier process. Null for every build.</param>
+public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null, PreparedLean? prepared = null)
 {
     public const string ReportSchema = "selvage.lean-run/1";
 
@@ -64,6 +68,23 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 
     private Task<ProcessResult> Run(IReadOnlyList<string> arguments, string workingDirectory, CancellationToken ct, TimeSpan? limit = null)
         => ProcessRunner.RunAsync(Lake, arguments, workingDirectory, limit ?? timeout, environment, ct);
+
+    /// <summary>Runs Lean on one file in a process of its own.</summary>
+    private async Task<ProcessResult> CheckFileAsync(string proofRoot, IReadOnlyList<string> options, string file, CancellationToken ct)
+    {
+        List<string> arguments = ["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. options];
+        if (prepared is null)
+        {
+            return await Run(["env", "lean", .. arguments, file], proofRoot, ct).ConfigureAwait(false);
+        }
+
+        if (await prepared.ImportsAsync(proofRoot, await File.ReadAllTextAsync(file, ct).ConfigureAwait(false), timeout, ct).ConfigureAwait(false) is { } imports)
+        {
+            arguments.Add("--incr-load=" + imports);
+        }
+
+        return await ProcessRunner.RunAsync(prepared.Lean, [.. arguments, file], proofRoot, timeout, prepared.Environment, ct).ConfigureAwait(false);
+    }
 
     private static ToolCall<T> Classify<T>(ProcessResult p, string what)
     {
@@ -133,7 +154,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var full = Path.GetFullPath(hullPath);
         // A compiled file needs a module name: its path below the root.
         string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(full), "-o", Path.GetFullPath(module)];
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, full], proofRoot, ct).ConfigureAwait(false);
+        var p = await CheckFileAsync(proofRoot, compiled, full, ct).ConfigureAwait(false);
         if (!p.Started || p.TimedOut)
         {
             return Classify<LeanCheck>(p, "lean");
@@ -183,7 +204,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(theorems);
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        var p = await CheckFileAsync(proofRoot, [], Path.GetFullPath(file), ct).ConfigureAwait(false);
         return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
     }
 
@@ -213,7 +234,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// </summary>
     public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default)
     {
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        var p = await CheckFileAsync(proofRoot, [], Path.GetFullPath(file), ct).ConfigureAwait(false);
         return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
     }
 

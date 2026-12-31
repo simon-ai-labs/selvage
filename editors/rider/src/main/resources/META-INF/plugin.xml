@@ -1,0 +1,26 @@
+<idea-plugin>
+  <id>dev.selvage</id>
+  <name>Selvage</name>
+  <vendor url="https://github.com/simon-ai-labs/selvage">simon-ai-labs</vendor>
+  <description><![CDATA[Shows while you type whether your C# methods keep the rules written on them. Only a build confirms a proof.]]></description>
+
+  <depends>com.intellij.modules.rider</depends>
+  <depends>com.intellij.modules.lsp</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <platform.lsp.serverSupportProvider implementation="dev.selvage.rider.SelvageServerSupport"/>
+    <applicationService serviceImplementation="dev.selvage.rider.SelvageSettings"/>
+    <applicationConfigurable parentId="tools" id="dev.selvage.rider.settings" displayName="Selvage" instance="dev.selvage.rider.SelvageConfigurable"/>
+    <notificationGroup id="Selvage" displayType="BALLOON"/>
+  </extensions>
+
+  <actions>
+    <group id="Selvage.Actions" text="Selvage" popup="true">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="Selvage.Recheck" class="dev.selvage.rider.RecheckAction" text="Verify Again"/>
+      <action id="Selvage.Pause" class="dev.selvage.rider.PauseAction" text="Pause the Verification of Edits"/>
+      <action id="Selvage.Resume" class="dev.selvage.rider.ResumeAction" text="Resume the Verification of Edits"/>
+      <action id="Selvage.Status" class="dev.selvage.rider.StatusAction" text="Show Status"/>
+    </group>
+  </actions>
+</idea-plugin>

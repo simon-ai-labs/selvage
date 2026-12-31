@@ -75,6 +75,8 @@ public sealed class SelfVerificationTests
         ["ProgramTypes.TokenOf/1"] = IntegerMath,
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
+        ["ProjectFinder.Forget/0"] = "sets a field to null, so a rule would repeat the body",
+        ["LiveScheduler.Ended/2"] = "copies four values into a new object, so a rule would repeat the body",
         ["ProgramKind.Of/1"] = StaticOfAStruct,
         ["ProgramKind.ArrayOf/1"] = StaticOfAStruct,
         ["ProgramKind.ListOf/1"] = StaticOfAStruct,

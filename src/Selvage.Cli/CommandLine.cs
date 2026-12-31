@@ -47,6 +47,8 @@ public static class CommandLine
         CommandNames.Catalog => await CatalogCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Setup => await SetupCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Init => await InitCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Live => await LiveCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Lsp => await LiveCommand.ServeEditorAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Version => Version(),
         _ => Unknown(command),
     };

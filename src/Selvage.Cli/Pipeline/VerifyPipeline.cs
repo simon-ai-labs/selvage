@@ -36,6 +36,12 @@ public sealed record VerifyOptions
 
     /// <summary>DLLs to be delivered. Empty: the same paths as <see cref="Assemblies"/>, read again at decision time.</summary>
     public Dictionary<string, string> Delivered { get; init; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Take proofs that Lean accepted for this user before (<see cref="ProofStore"/>). Only for the optimised form of a build, whose DLL is not delivered, and only while
+    /// proofs may be kept at all.
+    /// </summary>
+    public bool LocalProofs { get; init; }
+
     /// <summary>The Lake executable that runs Lean in the proof package.</summary>
     public string Lake { get; init; } = Toolchain.Lake;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
@@ -88,7 +94,7 @@ public sealed record VerifyOptions
 /// theorem checked and store the evidence. The release decision is then made separately in
 /// <see cref="DecideAsync(VerifyOptions, CancellationToken)"/> and reads all evidence again from disk.
 /// </summary>
-public static class VerifyPipeline
+public static partial class VerifyPipeline
 {
     public static string ToolVersion { get; } =
         typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
@@ -230,9 +236,9 @@ public static class VerifyPipeline
             throw new UsageException("accept checks every required rule; --rule is only allowed with verify.");
         }
 
-        if (o.Reuse || o.ProofFile is not null)
+        if (o.Reuse || o.LocalProofs || o.ProofFile is not null)
         {
-            throw new UsageException("accept proves every rule from scratch; --reuse is only allowed with verify.");
+            throw new UsageException("accept proves every rule from scratch; --reuse, --refresh and --local-proofs are only allowed with verify.");
         }
 
         if (RejectProfile(o))
@@ -414,6 +420,18 @@ public static class VerifyPipeline
         public string LibrarySources { get; init; } = "";
         public string LockDigest { get; init; } = "";
         public ProofIndex? Index { get; init; }
+
+        /// <summary>The proofs of this user, or null if none of them may be used.</summary>
+        public ProofStore? Store { get; init; }
+
+        /// <summary>Why entries of <see cref="Store"/> were not used.</summary>
+        public ConcurrentBag<string> Refused { get; } = [];
+
+        /// <summary>The snapshot of an editor is judged: Lean does not wait for the search, and what the search saw is kept for the next edit.</summary>
+        public bool Live { get; init; }
+
+        /// <summary>With <see cref="Live"/>: what the search saw for a proof file that selvage.proofs.json names, by its digest.</summary>
+        public ConcurrentDictionary<string, Observations>? Seen { get; init; }
 
         /// <summary>The approved rules, those of several files together. Null without a file.</summary>
         public RequiredSet? Approved { get; init; }
@@ -713,6 +731,11 @@ public static class VerifyPipeline
             inputs = WithIndex(o, inputs, o.ProofFile, o.Reuse && !o.SecondKernel);
         }
 
+        if (tool is not null)
+        {
+            inputs = inputs with { Store = Store(o, inputs) };
+        }
+
         var reusable = inputs.Index is not null && o.Reuse && !o.SecondKernel && tool is not null
             ? await ObservedAsync(o, inputs, tool, ct).ConfigureAwait(false) : [];
         // Every rule has a directory and processes of its own and shares only what is read. An exception ends the run, as it would one by one (ADR-15).
@@ -733,6 +756,11 @@ public static class VerifyPipeline
                 await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Subject), EvidenceJson.Write(evidence.Subject), token).ConfigureAwait(false);
             }
         }).ConfigureAwait(false);
+
+        if (inputs.Refused.TryPeek(out var refused))
+        {
+            WriteStoreWarning(o, $"{inputs.Refused.Count} entries of the local proof store are not used, because one {refused.TrimEnd('.')}. Their proofs do not count. 'selvage live purge' empties the store.");
+        }
 
         // The rules of the run in the order of the catalog, each named when it is handed out. Only one worker at a time asks for the next.
         IEnumerable<(CatalogRule Rule, string Profile)> Announced()
@@ -929,12 +957,39 @@ public static class VerifyPipeline
 
         // Examples and boundary values on the DLL.
         IReadOnlyList<IReadOnlyList<string>> admitted = [];
+        var stored = hull is null || inputs.Store is not { } store ? null : Stored(inputs, store, new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), evidence.HullSha256!, LeanEmitter.ProofDigest(hull)) { Throws = LeanEmitter.Asks(bound!) });
         var listed = hull is not null && inputs.Index?.Matches(rule.Target.Signature, LeanEmitter.ProofDigest(hull)) == true;
+        // The proof file holds the instructions of the method and of all it calls. The same ones ran with the same inputs on this runtime.
+        var seen = o.Probe && stored?.Runtime == ProofStore.CurrentRuntime && rule.Examples.Count == 0 ? stored.Observations : null;
+        if (seen is not null && (inputs.Live || !listed))
+        {
+            return await KeepAsync(stored!, evidence with
+            {
+                Observations = seen, Hints = o.Hints && plan.Program is { } same2 && Explains(bound!) ? HintsOf(same2, [], assemblyPath, bound!) : null,
+            }).ConfigureAwait(false);
+        }
+
+        if (inputs.Live && listed && inputs.Seen!.TryGetValue(evidence.HullSha256!, out var known))
+        {
+            return evidence with { Observations = known, FreshProof = false, ProvenIn = ProofIndex.FileName, CacheKey = CacheKey() };
+        }
+
+        await using var early = new EarlyCheck(ct);
+        if (inputs.Live && hull is not null && !listed)
+        {
+            early.Start(token => runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), token));
+        }
+
         if (listed && kept?.Subject is { } previous && kept.HullSha256 == evidence.HullSha256
             && previous.AssemblySha256 == resolution.Subject.AssemblySha256 && previous.References.SequenceEqual(resolution.Subject.References)
             && kept.Observations is not null && o.Probe)
         {
             evidence = evidence with { Observations = kept.Observations, Unreached = kept.Unreached, DurationMs = kept.DurationMs };
+        }
+        else if (seen is not null)
+        {
+            // The line of the project file keeps the proof, as without the store. The store only saves the search.
+            evidence = evidence with { Observations = seen };
         }
         else if (o.Probe)
         {
@@ -1035,6 +1090,7 @@ public static class VerifyPipeline
 
         if (listed)
         {
+            inputs.Seen?.TryAdd(evidence.HullSha256!, evidence.Observations!);
             return evidence with
             {
                 Hints = o.Hints && plan.Program is { } same && Explains(bound!) ? HintsOf(same, evidence.Unreached ?? [], assemblyPath, bound!) : null,
@@ -1044,8 +1100,16 @@ public static class VerifyPipeline
             };
         }
 
+        if (stored is not null)
+        {
+            return await KeepAsync(stored, evidence with
+            {
+                Hints = o.Hints && plan.Program is { } kept2 && Explains(bound!) ? HintsOf(kept2, evidence.Unreached ?? [], assemblyPath, bound!) : null,
+            }).ConfigureAwait(false);
+        }
+
         var module = o.SecondKernel ? Path.Combine(jobDirectory, JobFile.Module) : null;
-        var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct, module).ConfigureAwait(false);
+        var verified = await (early.Result ?? runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct, module)).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
@@ -1103,6 +1167,13 @@ public static class VerifyPipeline
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
         }
 
+        if (!inputs.Live && inputs.Store is { } place && verified.Value.Report.Verified)
+        {
+            // The next edit and the next build of this user find it. A store that takes nothing costs time and is no matter of this build.
+            _ = place.Put(new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), evidence.HullSha256!, LeanEmitter.ProofDigest(hull)) { Throws = LeanEmitter.Asks(bound!) },
+                verified.Value.Raw, o.RunId, facts.Sha256, (long)verified.Process!.Elapsed.TotalMilliseconds, evidence.Observations);
+        }
+
         if (module is not null && verified.Value.Report.Verified)
         {
             var second = await new SecondKernel(o.Lake, o.Timeout).CheckAsync(o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
@@ -1127,6 +1198,23 @@ public static class VerifyPipeline
             FreshProof = verified.Value.Report.Verified ? true : null,
             CacheKey = CacheKey(),
         };
+
+        // The report goes beside the evidence like that of a fresh proof, and the decision reads it like one.
+        async Task<JobEvidence> KeepAsync(StoredProof proof, JobEvidence about)
+        {
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.RawReport), proof.RawReport, ct).ConfigureAwait(false);
+            return about with
+            {
+                RawReport = JobFile.RawReport,
+                RawReportSha256 = Hashing.Sha256Hex(proof.RawReport),
+                Verifier = ToFacts(LeanRunner.Decode(proof.RawReport)),
+                FreshProof = false,
+                ProvenIn = ProofStore.Origin,
+                ProvenFor = proof.AssemblySha256,
+                DurationMs = proof.DurationMs,
+                CacheKey = CacheKey(),
+            };
+        }
 
         string CacheKey() => Hashing.CacheKey(new Dictionary<string, string>
         {
@@ -1405,7 +1493,12 @@ public static class VerifyPipeline
         }
         result = result with { Run = o.RunId };
         result.Notes.AddRange((searches ?? []).Order(StringComparer.Ordinal));
-        if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
+        if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false, ProvenIn: ProofStore.Origin }) is > 0 and var prepared)
+        {
+            result.Notes.Add($"{prepared} of {result.Results.Count} proofs were accepted by Lean before this build (local proof store).");
+        }
+
+        if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false, ProvenIn: ProofIndex.FileName }) is > 0 and var reused)
         {
             result.Notes.Add($"{reused} of {result.Results.Count} proofs were kept (selvage.proofs.json).");
         }
@@ -1575,6 +1668,7 @@ public static class VerifyPipeline
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
             SecondKernel = o.SecondKernel,
+            LocalProofs = MayUseStore(o, inputs),
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,
             ProofTreeSha256 = proofTree ?? "",
@@ -1588,67 +1682,9 @@ public static class VerifyPipeline
     /// </summary>
     private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result, bool warn)
     {
-        foreach (var r in result.Results)
+        foreach (var message in result.Results.SelectMany(r => MessagesOf(inputs, r)))
         {
-            if (r.Status == ResultStatus.Proven)
-            {
-                foreach (var hint in r.Hints ?? [])
-                {
-                    o.Out.WriteLine($"{hint.Place.File}({hint.Place.Line},{hint.Place.Column}): message {hint.Code}: {hint.Text}");
-                }
-
-                continue;
-            }
-
-            var severity = warn ? "warning" : "error";
-            var origin = inputs.Sources.TryGetValue(r.Rule, out var source) && source.File.Length > 0
-                ? $"{source.File}({source.Line},{source.Column})"
-                : "Selvage";
-            var reason = r.Reason.ReplaceLineEndings(" ");
-            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
-            {
-                reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
-                if (known.Violated is { } clause)
-                {
-                    reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", known.ClauseOverflows == true);
-                }
-
-                if (known.Leaves is { } left)
-                {
-                    origin = $"{left.File}({left.Line},{left.Column})";
-                }
-            }
-            else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
-            {
-                // Explain at the source code: named inputs, the return reached, the violated postcondition.
-                var names = trace.ParameterNames;
-                var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
-                var why = trace.Explain(counter.Args, counter.Actual);
-                var expected = counter.Violated is not null ? counter.Expected is { } wanted ? Counterexample.Wanted(wanted) : null : why.Expected ?? counter.Expected;
-                reason = $"Input ({inputs2}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(trace.DisplayResult(counter.Actual))}" + (expected is null ? "." : $", expected {expected}.");
-                if (counter.Violated is { } asked)
-                {
-                    reason += Violated(asked.Text, $"{asked.File}({asked.Line},{asked.Column})", counter.ClauseOverflows == true);
-                }
-                else if (why.Clause is { } clause)
-                {
-                    reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", why.ClauseOverflows);
-                }
-
-                if (why.Sequence is { } sequence)
-                {
-                    reason += $" Event sequence: {sequence}.";
-                }
-
-                if (why.Return is { } reached)
-                {
-                    origin = $"{reached.File}({reached.Line},{reached.Column})";
-                }
-            }
-
-            // With [Verify] the identifier is internal; the developer knows the method.
-            var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Method {source.Title}" : $"Rule {r.Rule}";
-            o.Out.WriteLine($"{origin}: {severity} {r.Code}: {subject} {Label(r.Status)}. {reason}");
+            o.Out.WriteLine($"{message.Origin}: {(message.IsHint ? "message" : warn ? "warning" : "error")} {message.Code}: {message.Text}");
         }
 
         WriteLoadErrors(o, result.Problems);
@@ -1661,6 +1697,62 @@ public static class VerifyPipeline
         {
             o.Out.WriteLine("Selvage: " + note.ReplaceLineEndings(" "));
         }
+    }
+
+    /// <summary>What the build and the editor say about one rule, at the line the user wrote.</summary>
+    private static IEnumerable<RuleMessage> MessagesOf(Inputs inputs, RuleResult r)
+    {
+        if (r.Status == ResultStatus.Proven)
+        {
+            return (r.Hints ?? []).Select(hint => new RuleMessage(new SourcePlace(hint.Place.File, hint.Place.Line, hint.Place.Column, ""), hint.Code, hint.Text) { IsHint = true });
+        }
+
+        var place = inputs.Sources.TryGetValue(r.Rule, out var source) && source.File.Length > 0 ? new SourcePlace(source.File, source.Line, source.Column, "") : null;
+        var reason = r.Reason.ReplaceLineEndings(" ");
+        if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
+        {
+            reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
+            if (known.Violated is { } clause)
+            {
+                reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", known.ClauseOverflows == true);
+            }
+
+            if (known.Leaves is { } left)
+            {
+                place = new SourcePlace(left.File, left.Line, left.Column, "");
+            }
+        }
+        else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
+        {
+            // Explain at the source code: named inputs, the return reached, the violated postcondition.
+            var names = trace.ParameterNames;
+            var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
+            var why = trace.Explain(counter.Args, counter.Actual);
+            var expected = counter.Violated is not null ? counter.Expected is { } wanted ? Counterexample.Wanted(wanted) : null : why.Expected ?? counter.Expected;
+            reason = $"Input ({inputs2}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(trace.DisplayResult(counter.Actual))}" + (expected is null ? "." : $", expected {expected}.");
+            if (counter.Violated is { } asked)
+            {
+                reason += Violated(asked.Text, $"{asked.File}({asked.Line},{asked.Column})", counter.ClauseOverflows == true);
+            }
+            else if (why.Clause is { } clause)
+            {
+                reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", why.ClauseOverflows);
+            }
+
+            if (why.Sequence is { } sequence)
+            {
+                reason += $" Event sequence: {sequence}.";
+            }
+
+            if (why.Return is { } reached)
+            {
+                place = new SourcePlace(reached.File, reached.Line, reached.Column, "");
+            }
+        }
+
+        // With [Verify] the identifier is internal; the developer knows the method.
+        var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Method {source.Title}" : $"Rule {r.Rule}";
+        return [new RuleMessage(place, r.Code, $"{subject} {Label(r.Status)}. {reason}")];
     }
 
     private static string Violated(string clause, string place, bool overflows)
