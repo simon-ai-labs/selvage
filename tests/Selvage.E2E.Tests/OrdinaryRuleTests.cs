@@ -705,6 +705,7 @@ public sealed class OrdinaryRuleTests
     [TestMethod]
     public async Task QuestionsOfOneStepShareAProcess()
     {
+        // The product of two neighbours is never negative, but the library does not know it. It knows it of a square since issue 175.
         const string members = """
             [Verify] public static long Both(int kind, int a, int b)
             {
@@ -712,8 +713,8 @@ public sealed class OrdinaryRuleTests
                 Spec.Ensures((long r) => kind == 1 || r >= 0L);
                 Spec.Ensures((long r) => kind != 1 || r == 9L || r != 9L);
                 Spec.Ensures((long r) => kind != 1 || r > -1L);
-                if (kind == 1) return (long)(a - b) * (a - b);
-                if (kind == 2) return (long)(a - b) * (a - b);
+                if (kind == 1) return (long)(a - b) * (a - b + 1L);
+                if (kind == 2) return (long)(a - b) * (a - b + 1L);
                 return 0;
             }
 
@@ -722,7 +723,7 @@ public sealed class OrdinaryRuleTests
                 Spec.Requires(x >= -1000 && x <= 1000);
                 Spec.Ensures((int r) => r >= 0);
                 Spec.Ensures((int r) => mode == 1 || r <= 9);
-                if (mode == 1) return x * x;
+                if (mode == 1) return x * (x + 1);
                 if (mode == 2) return 9;
                 return 0;
             }

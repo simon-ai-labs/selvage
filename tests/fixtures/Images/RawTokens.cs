@@ -19,14 +19,13 @@ internal static partial class RawTokens
     [GeneratedRegex(@"\(r := \.of \[.*?\]")]
     private static partial Regex Exchanges();
 
-    /// <summary>The tokens in the tables that do not count the rows of their table from 1 on without a gap, as only the numbers of the program do.</summary>
+    /// <summary>The numbers in the tables below which a row of the same table is named neither there nor in the bytes. The numbers of the program count from 1 on without a gap; a token of the DLL does so only by chance.</summary>
     private static IEnumerable<string> Uncounted(string part)
-        => Token().Matches(Bytes().Replace(part, "")).Select(m => uint.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)).Where(t => t is > 0 and < 0x70000000).Distinct()
-            .GroupBy(t => t >> 24).Where(g => Named(part, g.Key).Concat(g).Distinct().Order().Select((t, i) => t == (g.Key << 24) + (uint)i + 1).Contains(false)).SelectMany(g => g).Select(t => t.ToString("X8", CultureInfo.InvariantCulture));
-
-    /// <summary>What the bodies may name of a table without an entry for it: only a few of the bytes that look like it do, so only those with a low row count.</summary>
-    private static IEnumerable<uint> Named(string part, uint table)
-        => Bytes().Matches(part).SelectMany(m => Windows(m.Value)).Where(t => t >> 24 == table && (t & 0xFFFFFF) is > 0 and < 256);
+    {
+        var named = Token().Matches(Bytes().Replace(part, "")).Select(m => uint.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)).Where(t => t is > 0 and < 0x70000000).ToHashSet();
+        var all = named.Concat(Bytes().Matches(part).SelectMany(m => Windows(m.Value))).ToHashSet();
+        return named.Where(t => (t & 0xFFFFFF) == 0 || ((t & 0xFFFFFF) > 1 && !all.Contains(t - 1))).Select(t => t.ToString("X8", CultureInfo.InvariantCulture));
+    }
 
     private static IEnumerable<uint> Windows(string body)
     {

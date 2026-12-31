@@ -113,4 +113,58 @@ public sealed class PortableProgramTests
         Assert.IsNull(PortableProgram.Of(Extract("public static int M(int a) => a + 0x06000001;")));
         Assert.IsNotNull(PortableProgram.Of(Extract("public static int M(Cell a) => a.A;")));
     }
+
+    private static ProofPlan Plan(string method, string front = "", string total = "a + b", string guard = "true")
+    {
+        var compilation = CallPreconditionTests.Compilation($$"""
+            {{front}}
+            public sealed class Cell { public int A; }
+            public static class T
+            {
+                static int Sum(int a, int b) => {{total}};
+                [Selvage.Verify] public static int Calls(int a, int b) { Selvage.Spec.Requires({{guard}}); Selvage.Spec.Ensures((int r) => r == a + b); return Sum(a, b); }
+                [Selvage.Verify] public static bool Plain(Cell a) { Selvage.Spec.Ensures((bool r) => r == (a == null)); return a == null; }
+            }
+            """);
+        using var buffer = new MemoryStream();
+        var emitted = compilation.Emit(buffer);
+        Assert.IsTrue(emitted.Success, string.Join("\n", emitted.Diagnostics));
+        var image = buffer.ToArray();
+        var bound = ContractProject.FromCompilation(compilation);
+        Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
+        var source = bound.CodeRules.Single(c => c.Signature.Contains($"::{method}(", StringComparison.Ordinal));
+        var token = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod(method)!.MetadataToken;
+        return ProofPlan.For(bound.Rules[source.Id], source, image, token, new Dictionary<string, EnumFact>(), null);
+    }
+
+    [TestMethod]
+    public void FirstPartOfTheProofFileIsTheSameWhereverTheMembersStand()
+    {
+        const string front = "public static class Added { public static int One() => 1; public static int Two() => 2; }";
+        var (here, moved) = (Plan("Calls"), Plan("Calls", front));
+        Assert.AreNotEqual(here.Hull, moved.Hull);
+        Assert.AreEqual(LeanEmitter.PortableDigest(here.Hull!), LeanEmitter.PortableDigest(moved.Hull!));
+        foreach (var other in new[] { Plan("Calls", total: "b + a"), Plan("Calls", guard: "a > 0") })
+        {
+            Assert.AreNotEqual(LeanEmitter.PortableDigest(here.Hull!), LeanEmitter.PortableDigest(other.Hull!));
+        }
+
+        // The file that carries the proof over proves nothing about the first part and states what it takes from it.
+        Assert.Contains("theorem carried : Portable.contract.Obligation Portable.Extracted.body → contract.Obligation Extracted.body", moved.Carried!);
+        Assert.DoesNotContain("theorem required", moved.Carried!);
+        Assert.Contains("theorem required : contract.Obligation Extracted.body", moved.Hull!);
+        Assert.Contains("theorem required : contract.Obligation Extracted.body", moved.Direct!);
+        Assert.DoesNotContain("Portable", moved.Direct!);
+        Assert.AreEqual(moved.Direct, moved.Asked);
+    }
+
+    [TestMethod]
+    public void ProofFileOfAProgramWithoutTokensHasOnePart()
+    {
+        var plan = Plan("Plain");
+        Assert.IsNull(plan.Carried);
+        Assert.IsNull(plan.Direct);
+        Assert.AreEqual(plan.Hull, plan.Asked);
+        Assert.DoesNotContain("Portable", plan.Hull!);
+    }
 }
