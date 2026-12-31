@@ -14,7 +14,8 @@ New-Item -ItemType Directory $Project | Out-Null
 Set-Location $Project
 Set-Content nuget.config "<configuration><packageSources><clear /><add key=`"files`" value=`"$files`" /><add key=`"nuget.org`" value=`"https://api.nuget.org/v3/index.json`" /></packageSources></configuration>"
 Set-Content Delivery.csproj "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup><ItemGroup><PackageReference Include=`"Selvage.Build`" Version=`"$version`" /></ItemGroup></Project>"
-Set-Content Code.cs @'
+# Visual Studio asks about a file with two kinds of line endings, and the question would stand in the way.
+$code = @'
 using Selvage;
 
 namespace Delivery;
@@ -30,5 +31,6 @@ public static class Amounts
     }
 }
 '@
+Set-Content Code.cs -NoNewline (($code -replace "`r?`n", "`r`n") + "`r`n")
 dotnet build
 if ($LASTEXITCODE -ne 0) { exit 1 }

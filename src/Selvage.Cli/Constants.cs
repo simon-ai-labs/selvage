@@ -42,6 +42,7 @@ public static class Constants
         public const string Contracts = "contracts";
         public const string Delivered = "delivered";
         public const string Editor = "editor";
+        public const string Extension = "extension";
         public const string Format = "format";
         public const string Framework = "framework";
         public const string Lake = "lake";

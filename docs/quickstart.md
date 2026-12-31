@@ -10,8 +10,8 @@
 dotnet tool exec selvage start
 ```
 
-It references the package, installs the tool for the repository, fetches Lean, fetches the extension of your editor from the release and compares it with its checksum, writes an example if you like, and builds once. In VS Code it installs the extension; for Rider and Visual Studio it names the file and the way.
-Trusting the project stays with you, in the editor. Without a terminal, `--yes` takes the suggested answers and writes no example; `--project` and `--editor vscode|rider|visualstudio|none` answer two of the questions. What it does can also be done by hand:
+It references the package, installs the tool for the repository, fetches Lean, fetches the extension of your editor from the release and compares it with its checksum, writes an example if you like, and builds once if there is a rule. In VS Code it installs the extension; for Rider and Visual Studio it names the file and the way.
+Trusting the project stays with you, in the editor. Without a terminal, `dotnet tool exec --yes selvage -- start --yes` takes the suggested answers and writes no example (the first `--yes` is for dotnet; in PowerShell write `'--'`); `--project` and `--editor vscode|rider|visualstudio|none` answer two of the questions. Without network access to GitHub, `--extension <file>` takes the extension of one editor from a file. What it does can also be done by hand:
 
 ```powershell
 dotnet add package Selvage.Build

@@ -34,6 +34,8 @@ In a workspace in restricted mode the extension does not start.
 
 `node test/run.js <selvage.dll> <directory>` runs the test in a real VS Code, on a machine without a screen below `xvfb-run -a`. The directory holds a project that was built once, with the method `Outstanding` of the quickstart in `Code.cs`.
 
+`node test/journey.js <directory with the packages> <extension.vsix>` goes the whole way of a developer: an empty class library, `selvage start`, a method with its rule, a build, a mistake that is marked before it is saved, the repair and the build that confirms it. It needs only the release files. Unlike a person it takes the extension from a file and trusts the workspace by a setting.
+
 ## Rider
 
 Install the `.zip` of the release with *Plugins, Install Plugin from Disk*. To build it yourself: `gradle buildPlugin` in `editors/rider` (Gradle 9 and JDK 21; it downloads the Rider SDK, about 2.7 GB) writes the plugin to `build/distributions`.

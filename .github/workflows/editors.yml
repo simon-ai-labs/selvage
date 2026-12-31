@@ -1,5 +1,5 @@
 # Builds the extensions for VS Code, Rider and Visual Studio: for every change of them, and for a release, which attaches them to its draft.
-# Each is built and looked into. On a branch the one for Visual Studio also runs in Visual Studio; how the others were tried is in editors/README.md.
+# Each is built and looked into. On a branch the one for Visual Studio also runs in Visual Studio, and the one for VS Code goes the whole way of a developer; how Rider was tried is in editors/README.md.
 name: editors
 
 on:
@@ -49,7 +49,7 @@ jobs:
           name: editors-windows
           path: artifacts/editors/
           if-no-files-found: error
-  # Visual Studio on Windows with the packages of this commit. Not for a release: a window that does not open would stop one that is right.
+  # VS Code and Visual Studio with the packages of this commit. Not for a release: a window that does not open would stop one that is right.
   packages:
     if: github.ref_type == 'branch'
     runs-on: ubuntu-24.04
@@ -96,3 +96,35 @@ jobs:
         with:
           name: visualstudio-screen
           path: visualstudio*.png
+  # The whole way of a developer in VS Code: an empty project, `selvage start`, a mistake, its repair and the build.
+  journey:
+    needs: [packages, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages-to-try
+          path: packages-to-try
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: editors-linux
+          path: editors-linux
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: From an empty project to a proven rule in VS Code
+        shell: bash
+        run: |
+          npm --prefix editors/vscode ci
+          screen=
+          [ "$RUNNER_OS" != Linux ] || screen="xvfb-run -a"
+          $screen node editors/vscode/test/journey.js packages-to-try editors-linux/Selvage.VSCode.*.vsix

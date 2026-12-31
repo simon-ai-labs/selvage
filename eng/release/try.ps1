@@ -75,13 +75,14 @@ Invoke-Dotnet add FromPackage package Selvage.Build --prerelease
 Remove-Item FromPackage\Class1.cs
 Copy-Item FromTemplate\Amounts.cs FromPackage\Amounts.cs
 
+# PowerShell keeps a bare -- for itself, and dotnet would take the second --yes as its own then.
 # The guided setup of issue 379 in a repository of its own, without a person and without an editor.
 New-Item -ItemType Directory Guided | Out-Null
 git init --quiet Guided
 Invoke-Dotnet new classlib -n App -o Guided\App --framework net11.0
 Copy-Item FromTemplate\Amounts.cs Guided\App\Amounts.cs
 Push-Location Guided
-Invoke-Dotnet tool exec selvage --version $version --yes -- start --yes --editor none
+Invoke-Dotnet tool exec selvage --version $version --yes '--' start --yes --editor none
 & dotnet build App | Tee-Object -Variable guided | Out-Host
 if ($LASTEXITCODE -ne 0 -or -not ($guided -match 'Selvage: all rules of App are proven') -or -not (Test-Path dotnet-tools.json)) { throw 'The guided setup did not leave a proven project and the tool.' }
 Pop-Location

@@ -32,6 +32,7 @@ public static class StartCommand
 {
     public const string ExampleFile = "SelvageExample.cs";
     private const string Releases = "https://github.com/simon-ai-labs/selvage/releases/download/v";
+    private const string Quickstart = "https://github.com/simon-ai-labs/selvage/blob/main/docs/quickstart.md";
     private const string Guide = "https://github.com/simon-ai-labs/selvage/blob/main/editors/README.md";
 
     private const string Example = """
@@ -72,6 +73,7 @@ public static class StartCommand
     {
         var named = a.SinglePath(OptionNames.Project);
         var editors = a.Many(OptionNames.Editor);
+        var fetched = a.SinglePath(OptionNames.Extension) is { } own ? Path.GetFullPath(own, host.Directory) : null;
         var yes = a.Flag(OptionNames.Yes);
         a.RejectUnused();
         if (editors.FirstOrDefault(e => e != "none" && !Array.Exists(Editors, known => known.Option == e)) is { } unknown)
@@ -79,9 +81,19 @@ public static class StartCommand
             throw new UsageException($"--{OptionNames.Editor} expects vscode, rider, visualstudio or none: '{unknown}'.");
         }
 
+        if (fetched is not null && editors is not [not "none"])
+        {
+            throw new UsageException($"--{OptionNames.Extension} belongs to exactly one --{OptionNames.Editor}.");
+        }
+
+        if (fetched is not null && !File.Exists(fetched))
+        {
+            throw new UsageException($"--{OptionNames.Extension} names no file: '{a.Single(OptionNames.Extension)}'.");
+        }
+
         if (!yes && !host.Interactive)
         {
-            throw new UsageException($"'selvage start' asks questions and needs a terminal. --{OptionNames.Yes} takes the suggested answers.");
+            throw new UsageException($"'selvage start' asks questions and needs a terminal. --{OptionNames.Yes} takes the suggested answers; behind 'dotnet tool exec selvage' write '--' before 'start', or dotnet takes the option.");
         }
 
         var ask = new Questions(host, yes);
@@ -99,7 +111,7 @@ public static class StartCommand
               - install the tool selvage {version} for the repository {root}
               - install Lean for you, if it is missing (about 3 GB)
               {(chosen.Count == 0 ? "- leave your editor as it is" : $"- fetch the extension for {string.Join(", ", chosen.Select(e => e.Name))}")}
-              - build the project once
+              - build the project once, if it has a rule
 
             """);
         if (!ask.YesNo("Go on?", suggested: true))
@@ -121,15 +133,21 @@ public static class StartCommand
             var complete = true;
             foreach (var editor in chosen)
             {
-                complete &= await InstallAsync(host, editor, version).ConfigureAwait(false);
+                complete &= await InstallAsync(host, editor, fetched ?? await FetchAsync(host, editor, version).ConfigureAwait(false)).ConfigureAwait(false);
             }
 
-            await StepAsync(host, "Project built", "The first build on a machine also compiles the Lean library, which takes some minutes ...", Tools.Dotnet, ["build", project], directory).ConfigureAwait(false);
+            // The package makes a build without any rule an error, which would be a bad start.
+            var ruled = await HasRuleAsync(directory).ConfigureAwait(false);
+            if (ruled)
+            {
+                await StepAsync(host, "Project built", "The first build on a machine also compiles the Lean library, which takes some minutes ...", Tools.Dotnet, ["build", project], directory).ConfigureAwait(false);
+            }
+
             host.Output.WriteLine($"""
 
                 {(complete ? "Everything is set up." : "The project is set up, the editor is not; see above.")}
                 Next: open the project in the editor and trust it. A verification runs its code, as a build does.
-                Then change a method with [Verify]: a rule that no longer holds is marked at its return before you save. Only a build confirms a proof.
+                {(ruled ? "Then change a method with [Verify]: a rule" : "The project has no rule yet, so it was not built. Write one at a method, as in " + Quickstart + ", and build. From then on a rule")} that no longer holds is marked at its return before you save. Only a build confirms a proof.
                 Commit the project file, dotnet-tools.json and selvage.proofs.json.
                 """);
             return complete ? ExitCodes.Fulfilled : ExitCodes.TechnicalError;
@@ -190,8 +208,8 @@ public static class StartCommand
         host.Output.WriteLine($"  ok       {done}");
     }
 
-    /// <summary>Fetches the extension and puts it into VS Code. The other two editors have no command for a file that was tried, so the user gets the file and the way.</summary>
-    private static async Task<bool> InstallAsync(StartHost host, Editor editor, string version)
+    /// <returns>The file of the extension, or null if the release has none or another one than its checksums say. The output says so then.</returns>
+    private static async Task<string?> FetchAsync(StartHost host, Editor editor, string version)
     {
         var name = string.Format(CultureInfo.InvariantCulture, editor.File, version);
         byte[] content;
@@ -203,17 +221,28 @@ public static class StartCommand
             if (!sums.Split('\n').Any(l => l.Split(' ', 2) is [var sum, var file] && sum == digest && file.TrimStart(' ', '*').TrimEnd() == name))
             {
                 host.Output.WriteLine($"  MISSING  Extension for {editor.Name}: {name} is not the file of the release (SHA-256 {digest}). It was not kept.");
-                return false;
+                return null;
             }
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
             host.Output.WriteLine($"  MISSING  Extension for {editor.Name}: {name} cannot be fetched from the release {version}: {e.Message}");
-            return false;
+            return null;
         }
 
         var file = Path.Combine(System.IO.Directory.CreateDirectory(Path.Combine(host.Home, "editors")).FullName, name);
         await File.WriteAllBytesAsync(file, content).ConfigureAwait(false);
+        return file;
+    }
+
+    /// <summary>Puts the extension into VS Code. The other two editors have no command for a file that was tried, so the user gets the file and the way.</summary>
+    private static async Task<bool> InstallAsync(StartHost host, Editor editor, string? file)
+    {
+        if (file is null)
+        {
+            return false;
+        }
+
         if (editor.Option == "vscode" && host.Locate("code") is { } code)
         {
             var run = await host.Run(code, ["--install-extension", file, "--force"], host.Directory).ConfigureAwait(false);
@@ -241,9 +270,7 @@ public static class StartCommand
         var here = System.IO.Directory.GetFiles(host.Directory, "*.csproj");
         if (here.Length == 0)
         {
-            string[] skipped = ["bin", "obj", "node_modules"];
-            here = [.. System.IO.Directory.EnumerateFiles(host.Directory, "*.csproj", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 6 })
-                .Where(f => !Path.GetRelativePath(host.Directory, f).Split(Path.DirectorySeparatorChar).Any(skipped.Contains))];
+            here = [.. Below(host.Directory, "*.csproj")];
         }
 
         Array.Sort(here, StringComparer.Ordinal);
@@ -253,6 +280,27 @@ public static class StartCommand
             [var only] => only,
             _ => here[ask.Choice("Which project?", [.. here.Select(f => Path.GetRelativePath(host.Directory, f))])],
         };
+    }
+
+    private static IEnumerable<string> Below(string directory, string pattern)
+    {
+        string[] skipped = ["bin", "obj", "node_modules"];
+        return System.IO.Directory.EnumerateFiles(directory, pattern, new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 12 })
+            .Where(f => !Path.GetRelativePath(directory, f).Split(Path.DirectorySeparatorChar).Any(skipped.Contains));
+    }
+
+    /// <summary>Whether a source file names the attribute. This only decides about the first build; what a rule is, the build decides.</summary>
+    private static async Task<bool> HasRuleAsync(string directory)
+    {
+        foreach (var file in Below(directory, "*.cs"))
+        {
+            if ((await File.ReadAllTextAsync(file).ConfigureAwait(false)).Contains("[Verify", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The directory with the tools of the repository: the one that lists tools already, otherwise the one of Git, otherwise that of the project.</summary>

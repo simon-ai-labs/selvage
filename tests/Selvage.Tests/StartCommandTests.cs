@@ -10,6 +10,8 @@ public sealed class StartCommandTests
 {
     private static readonly string Version = VerifyPipeline.ToolVersion;
 
+    private const string Rule = "[Verify] int M() => 1;";
+
     private sealed class Machine : IDisposable
     {
         private readonly TempDirectory _directory = new();
@@ -22,6 +24,7 @@ public sealed class StartCommandTests
                 var file = Path.Combine(Root, project);
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, "<Project />");
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(file)!, "Rule.cs"), Rule);
             }
         }
 
@@ -208,6 +211,30 @@ public sealed class StartCommandTests
     }
 
     [TestMethod]
+    public void AnExtensionFetchedBeforehandNeedsNoNetwork()
+    {
+        using var machine = new Machine("App.csproj") { Code = true };
+        var file = Path.Combine(machine.Root, "own.vsix");
+        File.WriteAllText(file, "own");
+        var (exit, output) = machine.Run("", "--yes", "--editor", "vscode", "--extension", file);
+        Assert.AreEqual(ExitCodes.Fulfilled, exit, output);
+        CollectionAssert.Contains(machine.Started, "code --install-extension ~/own.vsix --force");
+        Assert.IsFalse(Directory.Exists(Path.Combine(machine.Home, "editors")));
+    }
+
+    [TestMethod]
+    [DataRow("--extension names no file: 'none.vsix'.", "--editor", "vscode")]
+    [DataRow("--extension belongs to exactly one --editor.", "--editor", "vscode", "--editor", "rider")]
+    [DataRow("--extension belongs to exactly one --editor.", "--editor", "none")]
+    [DataRow("--extension belongs to exactly one --editor.")]
+    public void AnExtensionWithoutItsFileOrItsEditorIsRefused(string message, params string[] editors)
+    {
+        using var machine = new Machine("App.csproj");
+        Assert.AreEqual(message, Assert.ThrowsExactly<UsageException>(() => machine.Run("", ["--yes", "--extension", "none.vsix", .. editors])).Message);
+        Assert.IsEmpty(machine.Started);
+    }
+
+    [TestMethod]
     public void AFileThatCannotBeWrittenIsAnError()
     {
         using var machine = new Machine("App.csproj");
@@ -216,6 +243,21 @@ public sealed class StartCommandTests
         var (exit, output) = machine.Run("", "--yes", "--editor", "rider");
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         StringAssert.Contains(output, $"Error: {Codes.ToolFailure}: ");
+    }
+
+    /// <summary>A build of a project with the package and without a rule is an error, so the setup leaves it to the user.</summary>
+    [TestMethod]
+    public void WithoutARuleNothingIsBuilt()
+    {
+        using var machine = new Machine("App.csproj");
+        File.WriteAllText(Path.Combine(machine.Root, "Rule.cs"), "class C;");
+        Directory.CreateDirectory(Path.Combine(machine.Root, "obj"));
+        File.WriteAllText(Path.Combine(machine.Root, "obj", "Left.cs"), Rule);
+        var (exit, output) = machine.Run("", "--yes");
+        Assert.AreEqual(ExitCodes.Fulfilled, exit, output);
+        Assert.HasCount(3, machine.Started);
+        StringAssert.Contains(output, "The project has no rule yet, so it was not built.");
+        Assert.IsFalse(output.Contains("Project built", StringComparison.Ordinal));
     }
 
     [TestMethod]
