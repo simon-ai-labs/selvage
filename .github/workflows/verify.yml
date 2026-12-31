@@ -1,6 +1,6 @@
-# Side by side: the tests without the verifier, the proofs of the rules of Selvage itself, the acceptance runs and five parts of the
-# end-to-end tests in the verifier image, and the packages of this commit, which are then used on Windows and on a Mac as a user does.
-# The job proofs passes only if every one of them did.
+# Side by side: the tests without the verifier, the proofs of the rules of Selvage itself, the acceptance runs in the verifier image, ten parts of
+# the end-to-end tests with the same toolchain on the runner, and the packages of this commit, which are then used on Windows and on a Mac as a
+# user does. The job proofs passes only if every one of them did.
 name: verify
 
 on:
@@ -22,6 +22,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # As in the image of the verifier. The tests start hundreds of dotnet processes, and the telemetry takes a third of the time of the unit tests, also where it reaches nobody.
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
 jobs:
   tests:
     runs-on: ubuntu-24.04
@@ -30,28 +35,42 @@ jobs:
       SelvageSelfVerification: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: ./.github/actions/verifier
         with:
-          dotnet-version: 11.0.x
+          lean: 'false'
       - run: python3 reference/check_workflow.py --check
       - run: python3 eng/acceptance/test_check.py
+      - run: python3 eng/acceptance/test_run.py
       - run: python3 eng/ci/test_check_tests.py
-      - run: python3 eng/ci/test_parts.py
+      - run: python3 eng/ci/test_plan.py
+      - run: python3 eng/ci/test_weights.py
+      - run: python3 eng/ci/test_offline.py
+      - run: python3 eng/coverage/test_summary.py
       - run: python3 eng/ci/test_proven.py
       - run: python3 eng/ci/test_times.py
       - run: python3 eng/ci/test_workflows.py
       - run: python3 eng/perf/test_bench.py
       - run: python3 eng/benchmark/test_report.py
-      - run: python3 eng/docker/test_install_lean.py
+      - run: python3 eng/ci/test_install_lean.py
+      - run: python3 eng/ci/test_toolchain.py
       - run: python3 eng/docker/test_dockerfiles.py
-      # Debug, as on the machine of a developer, where a Release build of Selvage proves its own rules (ADR-16) and these tests run without the prover.
-      - run: dotnet test tests/Selvage.Tests -c Debug --logger trx --results-directory artifacts/tests
-      - run: dotnet test tests/Selvage.Frontend.Tests -c Debug --logger trx --results-directory artifacts/tests
-      - run: dotnet test tests/Filing/Selvage.Filing.Tests -c Debug --logger trx --results-directory artifacts/tests
+      # The DLLs of a release, without the prover and without a network: a test that needs one of them fails here.
+      - name: Unit tests with coverage
+        run: bash eng/coverage/run.sh --part unit --offline
+      # Tests of sample code, without coverage.
       - run: dotnet test tests/Payments/Payments.Tests -c Debug --logger trx --results-directory artifacts/tests
-      # dotnet test ends with 0 also when it finds no test. The end-to-end tests run in the job e2e.
-      - name: Every test project ran and nothing was skipped
-        run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests
+      # dotnet test ends with 0 also when it finds no test. run.sh checks the projects that it runs itself, and the end-to-end tests run in the job e2e.
+      - name: Every other test project ran and nothing was skipped
+        run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.Tests --elsewhere Selvage.Frontend.Tests --elsewhere Selvage.Filing.Tests --elsewhere Selvage.E2E.Tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: coverage-unit
+          path: |
+            artifacts/coverage/**/*.cobertura.xml
+            artifacts/coverage/**/*.trx
+            artifacts/coverage/*.tests.txt
+          if-no-files-found: error
       # Also after a failed test: the table of the times in the job proofs reads them.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -80,7 +99,12 @@ jobs:
           path: proven.sha256
           if-no-files-found: error
 
+  # Three parts, each on a machine of its own: which samples they hold stands in eng/acceptance/run.sh, which also checks that none is left out.
   acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [models, samples, programs]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # The job self-verification proves the rules of Selvage itself, about the same bytes (ADR-16).
@@ -90,37 +114,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the verifier image
         run: docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
-      - name: Acceptance runs and cross-checks
-        run: |
-          docker run --rm --user "$(id -u)" -e HOME=/tmp -e SelvageSelfVerification -v "$PWD:/work" -w /work selvage-verifier bash -c '
-            set -e
-            # The samples invoke the CLI from artifacts/bin, which a fresh checkout does not have.
-            dotnet build src/Selvage.Cli -c Release -v q -nologo
-            # The library with the CIL model and its self-tests: ConformanceExamples.lean, and the cases from the
-            # IL tests of the .NET runtime in Conformance.lean. No apostrophes here: the script is quoted.
-            (cd proofs && lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance)
-            bash samples/Invoice/Acceptance/run.sh
-            bash samples/Filing/Acceptance/run.sh
-            # The small samples use the SDK package, as a user project does.
-            dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages -v q -nologo
-            bash samples/Refuted/Acceptance/run.sh'
-      - name: Coverage of the unit tests
+      - name: Acceptance runs and cross-checks of this part
+        env:
+          PART: ${{ matrix.part }}
         run: |
           docker run --rm --user "$(id -u)" -e HOME=/tmp -e SelvageSelfVerification -v "$PWD:/work" -w /work selvage-verifier \
-            bash eng/coverage/run.sh --part unit
+            bash eng/acceptance/run.sh "$PART"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: acceptance-logs
+          name: acceptance-logs-${{ matrix.part }}
           path: artifacts/acceptance/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: coverage-unit
-          path: |
-            artifacts/coverage/**/*.cobertura.xml
-            artifacts/coverage/**/*.trx
-          if-no-files-found: error
 
   e2e:
     runs-on: ubuntu-24.04
@@ -132,24 +136,22 @@ jobs:
       # Every part runs to its end, so that one run names all failures.
       fail-fast: false
       matrix:
-        part: [e2e-1, e2e-2, e2e-3, e2e-4, e2e-5]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Build the verifier image
-        run: docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
-      - name: End-to-end tests of this part
+      - uses: ./.github/actions/verifier
+      - name: End-to-end tests of this part, in four processes
         env:
           PART: ${{ matrix.part }}
-        run: |
-          docker run --rm --user "$(id -u)" -e HOME=/tmp -e SelvageSelfVerification -v "$PWD:/work" -w /work selvage-verifier \
-            bash eng/coverage/run.sh --part "$PART"
+        run: bash eng/coverage/run.sh --part "e2e-$PART"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: coverage-${{ matrix.part }}
+          name: coverage-e2e-${{ matrix.part }}
           path: |
             artifacts/coverage/**/*.cobertura.xml
             artifacts/coverage/**/*.trx
+            artifacts/coverage/*.tests.txt
           if-no-files-found: error
 
   # The packages are built where those of a release are built, and tried where their users are.
@@ -263,7 +265,7 @@ jobs:
           merge-multiple: true
       - name: The packages hold the DLLs that were proven
         run: python3 eng/ci/proven.py compare proven.sha256 packed.sha256
-      - name: Coverage of unit and end-to-end tests together (at least 90 % lines and branches)
+      - name: Every test ran once, and the coverage of unit and end-to-end tests together (at least 90 % lines and branches)
         run: bash eng/coverage/run.sh --evaluate
       # Also for a run that failed. A budget is a target and the table a service: neither can turn a run red, and nothing here can turn it green.
       - name: Times of the jobs and tests against the budgets in eng/ci/budgets.json

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of install-lean.sh with an invented archive: python3 eng/docker/test_install_lean.py
+"""Tests of install-lean.sh with an invented archive: python3 eng/ci/test_install_lean.py
 
 They need Linux with a shell and unzip, but neither the network, a container nor Lean: a curl of their own hands
 out the archive. Every case that must end the build of an image stands next to the one that must not.

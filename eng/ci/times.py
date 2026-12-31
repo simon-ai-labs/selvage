@@ -17,7 +17,8 @@ import math
 import pathlib
 import statistics
 import sys
-import xml.etree.ElementTree as ET
+
+import trx
 
 BUDGETS = pathlib.Path(__file__).with_name("budgets.json")
 SLOWEST = 20
@@ -73,16 +74,8 @@ def test_times(directories):
     for directory in directories:
         if not pathlib.Path(directory).is_dir():
             sys.exit(f"Error: {directory} is no directory.")
-        for path in sorted(pathlib.Path(directory).rglob("*.trx")):
-            root = ET.parse(path).getroot()  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse - reports written by the same run
-            named = {}
-            for test in root.iterfind(".//{*}UnitTest"):
-                method = test.find("{*}TestMethod")
-                if method is not None:
-                    named[test.get("id")] = (method.get("className", "?").rsplit(".", 1)[-1], method.get("name", "?"))
-            for result in root.iterfind(".//{*}UnitTestResult"):
-                hours, minutes, seconds = (result.get("duration") or "0:0:0").split(":")
-                methods[named.get(result.get("testId"), ("?", "?"))].append(int(hours) * 3600 + int(minutes) * 60 + float(seconds))
+        for result in trx.results(directory):
+            methods[((result.type or "?").rsplit(".", 1)[-1], result.method or "?")].append(result.seconds)
     return methods
 
 

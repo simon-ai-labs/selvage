@@ -4,7 +4,7 @@
 #   docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
 #   docker run --rm -v "$PWD:/work" -w /work selvage-verifier bash samples/Invoice/Acceptance/run.sh
 #
-# The workflow verify builds this image and runs the acceptance in it. The verifier executes the DLL under verification in the probe
+# The job acceptance of the workflow verify builds this image and works in it. The other jobs have the same toolchain on the runner (.github/actions/verifier). The verifier executes the DLL under verification in the probe
 # process: verify third-party DLLs in the container only with --network none and without credentials.
 FROM ubuntu:24.04
 
@@ -28,7 +28,7 @@ RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && rm /tmp/dotnet-install.sh
 
 # The Lean of the toolchain lock, compared with its SHA-256; another archive ends the build of the image.
-COPY eng/toolchain.lock.json proofs/lean-toolchain eng/docker/install-lean.sh /tmp/lean/
+COPY eng/toolchain.lock.json proofs/lean-toolchain eng/ci/install-lean.sh /tmp/lean/
 RUN sh /tmp/lean/install-lean.sh /tmp/lean/toolchain.lock.json /tmp/lean/lean-toolchain "$ELAN_HOME" \
  && chmod -R a+rX "$ELAN_HOME" \
  && rm -r /tmp/lean

@@ -8,9 +8,10 @@
 # Every run keeps its build log and the complete evidence in artifacts/acceptance/<project>.
 # Run from the repository root; needs the .NET SDK 11, Lean, Python and the SDK package:
 #   dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages
-# Arguments: the parts to run, for example "Enums Refuted"; without arguments all.
+# Arguments: the parts to run, for example "Enums Refuted"; without arguments all. --list only names them.
 set -u
 samples="Starter Native Examples Discounts Objects Enums Payments Programs Reconciliation"
+if [ "${1:-}" = --list ]; then printf '%s\n' $samples Refuted RefutedDebug; exit 0; fi
 expected=samples/Refuted/Acceptance/expected.tsv
 root=$(pwd -W 2>/dev/null || pwd)
 fail=0

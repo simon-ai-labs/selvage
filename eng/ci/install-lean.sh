@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs the Lean of the toolchain lock into an image, and only if the archive has the SHA-256 that stands in the lock.
-# Every step that fails or cannot run ends with an error, and with it the build of the image.
+# Installs the Lean of the toolchain lock into an image or on a runner, and only if the archive has the SHA-256 that stands in the lock.
+# Every step that fails or cannot run ends with an error, and with it the build of the image or the job.
 #
 #   install-lean.sh <toolchain.lock.json> <lean-toolchain> <ELAN_HOME>
 #

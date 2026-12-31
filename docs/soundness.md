@@ -148,7 +148,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
   Whoever can write there can replace the prover. The images of `eng/docker` take the same archive and compare the same digest while they are built
-  (`eng/docker/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
+  (`eng/ci/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
 - **Compiled library.** Lean loads the library from `~/.selvage/library`. Before each run that starts Lean, every module there is compared with the list of digests that came with the packages, and a module that is changed, missing or
   additional is never used ([ADR-55](adr/ADR-55-one-library-for-the-machine.md), `SEL4010`). Whoever can write there can still change a file between the comparison and the moment when Lean opens it. A tool without that list (from a checkout), and a Lean package named with
   `--proofs` or `SelvageProofs`, are compared only with what this machine compiled: whoever can write there can change what the names mean without changing the hashed sources. For a release with one of these, verify from a clean checkout and without a `library` directory below the home of Selvage.
