@@ -109,7 +109,7 @@ From 1.1.3 on, `dotnet tool exec selvage start` sets everything up, the editor t
 dotnet add package Selvage.Build
 ```
 
-The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. It has about 29 MB, because it brings the C# compiler precompiled for Windows and Linux on x64. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
+The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. It has about 30 MB, because it brings the C# compiler precompiled for Windows and Linux on x64. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
 **Lean** is not in the package, because it is too large for one. The first build on a machine that has to prove a rule downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB, Mac 973 MB), unpacked it takes 3.8 GB on Windows, 3.7 GB on Linux and 3.5 GB on a Mac. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported, and after `1.1.1` Macs with an Apple processor; elsewhere, also on a Mac with an Intel processor, Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
@@ -135,6 +135,22 @@ dotnet selvage doctor
 ```
 
 `doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; it has to be the version of `Selvage.Build`: `check` rejects evidence made with the proof library of another version. With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
+
+**Questions about a project** are answered by the same tool. None of these commands proves anything; each takes `--format json` ([answers.md](docs/answers.md)).
+
+| Question | Command |
+|---|---|
+| Can this project use Selvage, and what comes next? | `selvage status --project Shop.csproj` |
+| Which methods can carry a rule, and what prevents it for the others? | `selvage candidates --project Shop.csproj` |
+| What does a rule at this method need? | `selvage method Shop.Invoices.MayPay --project Shop.csproj` |
+| Are the rules written correctly? | `selvage bind --contracts Shop.csproj` |
+| What did the last build say, and is it still about these files? | `selvage result --project Shop.csproj` |
+| What does this diagnostic mean, and what is to be done? | `selvage explain SEL3001` |
+| How does this or that work? | `selvage guide` |
+
+`selvage mcp` offers the same seven to an AI assistant as tools of a local MCP server. `dotnet selvage mcp --configure` enters it in `.mcp.json` at the root of the repository; a build never does. The server takes
+projects below that directory, starts one process for each call and cannot approve or release anything. Three of the tools build the project, which runs its MSBuild code. In a [trial](docs/research/assistant-server-trial.md) an
+assistant did not do better with it than with the skill alone ([ADR-69](docs/adr/ADR-69-server-for-assistants.md)).
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
@@ -252,7 +268,7 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 | `small-range` | Static methods on numbers and `bool` whose types and precondition leave at most 256 inputs, for example `month >= 1 && month <= 12`; the method and those it calls touch no objects | Runs the compiled method in the kernel for every input. Loops, recursion and products are fine here ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 | `program` | Everything else: numbers and enums as parameters or result, instance methods, classes, branches, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths, where a branch whose sides only compute numbers counts once ([ADR-59](docs/adr/ADR-59-branches-that-meet.md)); what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SEL3001`: loops and recursion over more than a small range (other than the comparison of two arrays or lists with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`, and loops of the marked method with `Spec.Invariant` and `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)), and statements about whole event sequences (each single transition is proven). About a product of two variables, a quotient and `&` the proof uses a fixed set of proven facts: bounds that follow from the bounds of the operands, a square and the written-out square of a sum or a difference are not negative, `x * (y + z)` as two products, `q * b <= a < q * b + b` for `q = a / b` with `a >= 0` and `b >= 1`. What needs more stays open, for example that swapping the two bytes of a `ushort` swaps them. A path also stays open when the facts about its products lead to more than 25000 new linear constraints in one step, for example `x * x - 4 * x * y + 4 * y * y >= 0`; the limit counts constraints and not time, so the answer is the same on every machine.
+Outside the automation, where the build reports `SEL3001`: loops and recursion over more than a small range (other than the comparison of two arrays or lists with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`, and loops of the marked method with `Spec.Invariant` and `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)), and statements about whole event sequences (each single transition is proven). About a product of two variables, a quotient and `&` the proof uses a fixed set of proven facts: bounds that follow from the bounds of the operands, a square and the written-out square of a sum or a difference are not negative, `x * (y + z)` as two products, `q * b <= a < q * b + b` for `q = a / b` with `a >= 0` and `b >= 1`; for `&`, `|` and `^` that the order of the operands does not matter and that the result has their width. What needs more stays open, for example that `(a & b) & c` is `a & (b & c)`, or that swapping the two bytes of a `ushort` swaps them. A path also stays open when the facts about its products lead to more than 25000 new linear constraints in one step, for example `x * x - 4 * x * y + 4 * y * y >= 0`; the limit counts constraints and not time, so the answer is the same on every machine.
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. Where a proof about numbers stays open, the SAT solver that comes with Lean is asked as well: an input it names is run on the DLL, and only what the DLL confirms is reported. That it names none is never used. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`. The search runs the DLL. One built for arm64 is searched on x64 and the other way round, with a note in the result; one for 32 bits (`win-x86`, `linux-arm`) cannot be searched and is `SEL4010` as well. Set `PlatformTarget` to `AnyCPU` for it.
 
@@ -423,7 +439,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |
-| `src/Selvage.Cli` | `selvage start / setup / init / prove / verify / accept / approve / check / catalog / bind / emit-lean / doctor / explain / inspect / live / lsp` |
+| `src/Selvage.Cli` | `selvage start / setup / init / prove / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / explain / mcp / emit-lean / doctor / inspect / live / lsp` |
 | `editors/` | Clients of `selvage lsp` for VS Code, Rider and Visual Studio |
 | `eng/benchmark` | Measures builds and the verification of edits |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |

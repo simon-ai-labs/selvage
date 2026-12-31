@@ -461,6 +461,8 @@ example : True := by
   fail_if_success (refine ignore (p := (square (bin .ne (bin .rem (.result .int64) (.const (.int64 4))) (.const (.int64 2)))).Obligation
     (numbers [.int32, .int32] .int64 squareIl)) ?_; sel_program 20; done)
   trivial
+example : start (numbers [.int32, .int32] .int64 [0x56, 0x02, 0x6A, 0x02, 0x6A, 0x5A, 0x03, 0x6A, 0x03, 0x6A, 0x5A, 0x58,
+    0x02, 0x6A, 0x03, 0x6A, 0x5A, 0x18, 0x6A, 0x5A, 0x59, 0x2A]) [] [.num (.i32 3), .num (.i32 5)] = .inr 4 := by decide +kernel
 
 /-- The signed division is another instruction, and an operand of another width no operand. -/
 example : start (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) [] [.num (.i32 (-2)), .num (.i32 2)] = .inr 2147483647 := by decide +kernel

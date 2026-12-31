@@ -219,7 +219,8 @@ namespace Selvage.Frontend.Binding
         /// <summary>Whether a rule can speak about this kind of method: an ordinary one, an accessor of a property or an indexer, or the constructor of an object.</summary>
         internal static bool CanCarryARule(IMethodSymbol method) => BindingDecisions.CanCarryARule(method.MethodKind) || method.MethodKind == MethodKind.Constructor;
 
-        private static bool IsVerified(IMethodSymbol method)
+        /// <summary>Whether the method carries the <c>[Verify]</c> of Selvage.</summary>
+        public static bool IsVerified(IMethodSymbol method)
             => method.GetAttributes().Any(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "VerifyAttribute"
                 && t.ContainingNamespace?.ToDisplayString() == "Selvage" && t.ContainingAssembly?.Name == Contracts);
 
@@ -348,28 +349,7 @@ namespace Selvage.Frontend.Binding
             List<BoundRule> bound, System.Action<Diagnostic> report, bool floatingPoint)
         {
             var id = VerifyId(method);
-            string? problem = null;
-            if (!CanCarryARule(method))
-            {
-                problem = "only an ordinary method, an accessor of a property or a constructor can carry a rule";
-            }
-            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
-            {
-                problem = "only non-generic methods of non-generic types";
-            }
-            else if (ContractBinder.NoHome(method) is { } noHome)
-            {
-                problem = noHome;
-            }
-            else if (method.Parameters.Length > MaxParameters)
-            {
-                problem = "it has " + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + " parameters; a rule supports at most five";
-            }
-            else if (method.Parameters.Length == 0 && method.IsStatic && method.MethodKind != MethodKind.PropertyGet)
-            {
-                // A static getter has none either, but it stands for one value, and a rule can say which.
-                problem = "it is static and has no parameters; there is no input a rule could speak about";
-            }
+            var problem = SignatureProfile.Declaration(method);
 
             // A constructor nobody wrote has no text; the class stands for it.
             var syntax = (method.IsImplicitlyDeclared ? method.ContainingType : (ISymbol)method).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();

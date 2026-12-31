@@ -568,6 +568,7 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(run.Out, "the DLL throws System.OverflowException");
     }
 
+    // The examples of an open rule are true: the number is the square of a - b. No product in it is that square, and no fact says so (issue 428).
     [TestMethod]
     public async Task OpenProofNamesTheClauseOfTheSourceAndNothingOfTheProver()
     {
@@ -649,7 +650,7 @@ public sealed class OrdinaryRuleTests
                     return 0L;
                 }
 
-                return (long)(a - b) * (a - b);
+                return (long)a * a - 2L * a * b + (long)b * b;
             }
 
             [Verify] public static long Choice(int kind, int a, int b)
@@ -659,14 +660,14 @@ public sealed class OrdinaryRuleTests
                 switch (kind)
                 {
                     case 1: return a;
-                    case 2: return (long)(a - b) * (a - b);
+                    case 2: return (long)a * a - 2L * a * b + (long)b * b;
                     default: return b;
                 }
             }
 
             [Verify] public static int Returns(bool scale, int a, int b)
             {
-                Spec.Requires(a >= 0 && a <= 60000 && b >= 0 && b <= 60000 - a);
+                Spec.Requires(a >= 0 && a <= 90000 && b >= 0 && b <= 90000 - a);
                 Spec.Ensures((int r) => true);
                 return scale ? checked(a * b) : a;
             }
@@ -774,7 +775,7 @@ public sealed class OrdinaryRuleTests
                     if (_closed) return;
                     if (Previous != null) { _total = 1L; return; }
                     if (_total != 0L) return;
-                    _total = (long)(count - price) * (count - price);
+                    _total = (long)count * count - 2L * count * price + (long)price * price;
                 }
             }
             """;

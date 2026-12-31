@@ -48,6 +48,35 @@ public async Task<bool> PayAsync(Guid id, long amount)
 }
 ```
 
+## Bring it into existing code
+
+The .NET tool `selvage` answers what the code alone does not show. Install it with `dotnet tool install selvage`, in the version of the package. Every command
+below takes `--format json` for an answer in JSON. Only `dotnet build` proves something. None of these commands does.
+
+| Question | Command |
+|---|---|
+| Can this project use Selvage, and what comes next? | `selvage status --project Shop.csproj` |
+| Which methods can carry a rule? | `selvage candidates --project Shop.csproj` |
+| What does a rule at this method need? | `selvage method Shop.Invoices.MayPay --project Shop.csproj` |
+| Are the rules written correctly? | `selvage bind --contracts Shop.csproj` |
+| What did the last build say, and is it still about these files? | `selvage result --project Shop.csproj` |
+| What does a diagnostic mean in general? | `selvage explain SEL3001` |
+| How does this or that work? | `selvage guide`, then `selvage guide <topic>` |
+
+`dotnet selvage mcp --configure` offers the same seven as tools of an MCP server (`selvage_status`, `selvage_candidates`, `selvage_method`, `selvage_check` for `bind`, `selvage_result`,
+`selvage_explain`, `selvage_guide`). Ask the user first: the entry in `.mcp.json` starts a program.
+
+`candidates` gives every method one verdict. `readable`: Selvage can read the code, which does not mean that a certain rule can be shown to hold. `smallChange`: only the outer form
+prevents a rule, and the change is named. `outside`: something in the signature or the code prevents it, with its line. `hasRule` and `notUseful` need nothing.
+
+1. Look at the `readable` methods that decide or calculate something. Leave the others alone.
+2. Ask `selvage method`. It returns the clauses with holes such as `<<condition: ...>>`, and questions. Answer the questions **from the requirement**, and ask the user what it does not say.
+   The code is not evidence: a rule read off a wrong implementation is proven too.
+3. Fill the holes, run `selvage bind`, then `dotnet build`. If the rule is refuted, you may have found an old defect. Tell the user before you change what the code does.
+4. If the decision stands in a method that is `outside`, move it into a small method over plain values and start again with that one.
+
+The project must build `net11.0`. Do not change the target framework without asking the user.
+
 ## What can be proven
 
 | | Works | Does not work |
@@ -86,8 +115,9 @@ methods that write or about a check in the caller that is out of date when the m
 
 Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
 outside and pass the outcome in, for example `bool isExpired`. About a product of two
-variables, a quotient and bit operations Selvage knows some facts, for example bounds, and that `x * x` and `(x - y) * (x - y)` are not negative where they do not overflow. With two variables `r == (a | b)` and `(a & n) == n` stay open, and so does `r == (a | 4)` for
-an `int` or a flags enum: say what holds for single flags, as in `(r & Rights.Write) == Rights.Write`. A division whose dividend can be negative often stays open;
+variables, a quotient and bit operations Selvage knows some facts, for example bounds, and that `x * x` and `(x - y) * (x - y)` are not negative where they do not overflow. With one operation `&`, `|` or `^` in the code, a rule with the same operation is proven, as `r == (a | b)`,
+`(a & n) == n` or `r == (a | 4)`, also for a flags enum and with the operands exchanged. Regrouping stays open, as in `(a & b) & c` against `a & (b & c)`: write the rule in the order of the code. A sum in a loop
+is proven against its formula if the invariant is the formula for the numbers added so far, as `sum == (i - 1) * i / 2` for 1 to n; with three factors, as in a sum of squares, it stays open. A division whose dividend can be negative often stays open;
 exclude that in `Spec.Requires` if the callers allow it.
 
 ## How to write a rule
@@ -285,11 +315,11 @@ The table names only what matters for you besides that.
 | `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL4029` | Proof library or Lake configuration differs | Only a project that sets `SelvageProofs`, or a command with `--proofs`, can have it. If a custom lakefile is named, ask its owner to move it out of that directory. Then run `selvage init --proofs <directory> --name MyAssembly` with the assembly name, or drop the setting. |
-| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
+| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values (`selvage guide settings`). |
 | `SEL1105` | Warning: the local proof store or an entry of it was refused. The rules were proven again | Nothing. If it comes back, run `dotnet selvage live purge` |
 | `SEL4032` | Only from `selvage live` or an editor: no verdict about unsaved text | Not about your code. Run `dotnet build` |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
-| `SEL1009` | Signature not supported | See the table above |
+| `SEL1009` | Signature not supported | See "What can be proven" |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
 | `SEL4034` | The rule is proven, but this build demands that a person approved it | Not your decision. Tell the user which rule it is and what it says; they approve it with `selvage approve` |
 | `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
@@ -317,4 +347,4 @@ Check the nearest `selvage.config` above or beside the project. With `warning`, 
 
 `dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
-Skill revision: 6
+Skill revision: 7

@@ -246,6 +246,48 @@ public sealed class IntegerRuleTests
         Assert.DoesNotContain("another value", changed.Out);
     }
 
+    // issue 427
+    [TestMethod]
+    public Task RulesAboutTheBitsOfTwoVariablesAreProven() => ProvenAsync("Bits", """
+        public static class M
+        {
+            [Verify] public static int Or(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return a | b; }
+            [Verify] public static int And(int a, int b) { Spec.Ensures((int r) => r == (a & b)); return b & a; }
+            [Verify] public static int Xor(int a, int b) { Spec.Ensures((int r) => r == (a ^ b)); return a ^ b; }
+            [Verify] public static bool Has(int a, int n) { Spec.Ensures((bool r) => r == ((a & n) == n)); return (a & n) == n; }
+            [Verify] public static int Join(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return (a ^ b) + (a & b); }
+            [Verify] public static uint OrUInt(uint a, uint b) { Spec.Ensures((uint r) => r == (a | b)); return b | a; }
+            [Verify] public static uint XorUInt(uint a, uint b) { Spec.Ensures((uint r) => r == (a ^ b)); return b ^ a; }
+            [Verify] public static long OrLong(long a, long b) { Spec.Ensures((long r) => r == (a | b)); return b | a; }
+            [Verify] public static ulong OrULong(ulong a, ulong b) { Spec.Ensures((ulong r) => r == (a | b)); return b | a; }
+            [Verify] public static int Constant(int a) { Spec.Ensures((int r) => r == (a | 4)); return a | 4; }
+            [Verify] public static Color Paint(Color c) { Spec.Ensures((Color r) => r == (c | Color.Green)); return c | Color.Green; }
+            [Verify] public static Color Mix(Color c, Color d) { Spec.Ensures((Color r) => r == (c | d) && (r & c) == c && (r & d) == d); return c | d; }
+            [Verify] public static Color Without(Color c, Color d) { Spec.Ensures((Color r) => r == (c & ~d)); return c & ~d; }
+        }
+        """);
+
+    // issue 427
+    [TestMethod]
+    public async Task WrongCodeAboutTheBitsOfTwoVariablesIsRefuted()
+    {
+        var (run, results) = await VerifyAsync("WrongBits", """
+            public static class M
+            {
+                [Verify] public static int Sum(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return a + b; }
+                [Verify] public static int Either(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return a ^ b; }
+                [Verify] public static bool Any(int a, int n) { Spec.Ensures((bool r) => r == ((a & n) == n)); return (a & n) != 0; }
+            }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.HasCount(3, results);
+        foreach (var (rule, result) in results)
+        {
+            Assert.AreEqual(Codes.Refuted, result.Code, rule + run);
+        }
+    }
+
     [TestMethod]
     public async Task WhatNoFactCoversStaysOpen()
     {

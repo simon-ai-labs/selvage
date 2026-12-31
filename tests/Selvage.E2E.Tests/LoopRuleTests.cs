@@ -140,6 +140,53 @@ public sealed class LoopRuleTests
         Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), run.ToString());
     }
 
+    private static string Series(string name, string start, string condition, string step, string invariant, string measure, string result, string add) => $$"""
+            [Verify] public static int {{name}}(int n)
+            {
+                Spec.Requires(n >= 0 && n <= 1000);
+                Spec.Ensures((int r) => r == {{result}});
+                var sum = 0;
+                for (var i = {{start}}; {{condition}}; {{step}})
+                {
+                    Spec.Invariant(() => {{invariant}});
+                    Spec.Decreases(() => {{measure}});
+                    sum += {{add}};
+                }
+
+                return sum;
+            }
+
+        """;
+
+    // issue 428
+    [TestMethod]
+    public async Task SumsOfNumbersInARowAreProvenAgainstTheirFormula()
+    {
+        const string formula = "n * (n + 1) / 2";
+        var (run, results, _, _) = await VerifyAsync(
+            Series("Half", "1", "i <= n", "i++", "i >= 1 && i <= n + 1 && sum == (i - 1) * i / 2", "n - i + 1", formula, "i")
+            + Series("Doubled", "1", "i <= n", "i++", "i >= 1 && i <= n + 1 && sum >= 0 && sum <= 1000000 && 2 * sum == (i - 1) * i", "n - i + 1", formula, "i")
+            + Series("FromZero", "0", "i <= n", "i++", "i >= 0 && i <= n + 1 && sum == i * (i - 1) / 2", "n - i + 1", formula, "i")
+            + Series("Down", "n", "i > 0", "i--", "i >= 0 && i <= n && sum == (n * (n + 1) - i * (i + 1)) / 2", "i", formula, "i")
+            + Series("Odd", "0", "i < n", "i++", "i >= 0 && i <= n && sum == i * i", "n - i", "n * n", "2 * i + 1"));
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.HasCount(5, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), run.ToString());
+    }
+
+    // issue 428
+    [TestMethod]
+    public async Task ASumThatForgetsItsLastNumberIsRefuted()
+    {
+        var (run, results, _, _) = await VerifyAsync(
+            Series("Short", "1", "i < n", "i++", "i >= 1 && i <= n + 1 && sum == (i - 1) * i / 2", "n - i + 1", "n * (n + 1) / 2", "i"));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.AreEqual(Codes.Refuted, results["Short"].Code, run.ToString());
+        StringAssert.Contains(run.Out, "Input (n = 1): the DLL returns 0");
+    }
+
     [TestMethod]
     public async Task WrongCodeIsRefutedAndWrongClausesProveNothing()
     {

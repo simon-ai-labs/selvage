@@ -139,6 +139,21 @@ The end-to-end tests and the coverage were left to the CI.
 
 This state contains `main` with everything of `1.2.0` above and of `1.1.3` below, among it the verification of edits. A kept proof that only needs new numbers is carried over there too. The local proof store holds reports about whole proofs alone, so a proof that was carried over is never put into it.
 
+**Questions about a project, and a server for assistants (issue 369), developed as 1.4.0.** `selvage status`, `candidates`, `method`, `result`, `explain` and `guide` are new, `bind` takes `--format json`, and `selvage mcp` offers these seven to AI assistants
+([answers.md](answers.md), [ADR-69](adr/ADR-69-server-for-assistants.md)). They prove nothing and change neither the proof library nor the release decision. Every run also writes `explained.json`.
+
+- End-to-end on Linux: a refuted build, a changed file and a proven build are each answered as such; every approved rule of this repository is on a method that `candidates` finds; a client of protocol revision
+  2025-06-18 and one of 2026-07-28 get from the server what the command line answers.
+- By hand on Linux: after the client closed the input during a build, no process of it was left. The package was installed as a tool, as a template and with `dotnet dnx`.
+- In the CI: all unit, end-to-end and acceptance runs, and the packages on Windows. The server itself was not tried on Windows.
+- A [trial with an assistant](research/assistant-server-trial.md), 18 runs: with the server the results were the same as without it. The tools that prove, and prompts and resources, are therefore not built.
+- `selvage method` and a rule on a method with a pointer parameter ended in a `NullReferenceException`; both now report it.
+- **The proof library changes.** It proves more about `&`, `|` and `^` of two variables ([issue 427](https://github.com/simon-ai-labs/selvage/issues/427)) and about products in loops
+  ([issue 428](https://github.com/simon-ai-labs/selvage/issues/428)). What a rule means and which axioms are allowed stays the same. All new facts are theorems of the library. Digests of kept proofs
+  no longer match, so the first build proves every rule again. Run before the merge into this state, on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 (2026-12-31): the library with its conformance runs, all acceptance scripts
+  (130 of 130 methods of the samples proven, 130 of 130 broken ones refuted, in Release and in Debug), all unit tests and the end-to-end tests about integers and loops. The other end-to-end
+  tests and the coverage were left to the CI. The sum from 1 to n takes Lean about 17 seconds on this machine; a sum of squares is not proven.
+
 **A new method or class costs no proof any more (issue 200, [ADR-68](adr/ADR-68-programs-without-tokens.md)).** A rule whose IL calls a method, reads a field, makes an object or names a string is proven about its program with numbers that do not depend on their place in the DLL, and Lean carries the proof over to the bytes. If only these
 places moved, the proof is kept, and Lean checks the second step alone. **The proof library changes** by the file `Program/Renaming.lean`, a proof that exchanging tokens changes nothing a rule says. What a rule means, the trusted files, the axioms and the lock are unchanged; the digest of the library changes, so every kept proof is made again
 once. Formats: `selvage.proofs/2` and `selvage.evidence/9`. The reason "only metadata tokens moved" for a repeated proof is gone, because there is none any more.

@@ -17,10 +17,17 @@ public static class HelpText
           selvage init      [--proofs <directory> [--name <Assembly>]] [--lock <file>] [--library <directory>] [--out <directory>]
                               Creates the Lean package of a project and builds the Selvage library. No proof depends on the name.
           selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]
-          selvage explain   [<code>...]
+          selvage explain   [<code>...] [--format text|json]
                               Says what a diagnostic such as SEL3001 means and what to do, with an example; without a code it lists all of them.
           selvage inspect   <assembly.dll> [--method <signature>]
-          selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>]
+          selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>] [--format text|json]
+                              Checks how the rules are written (SEL10xx) and lists them. It proves nothing.
+          selvage status    --project <project.csproj> [--lock <file>] [--format text|json]
+                              Says whether Selvage can be used in this project, what is set up and what to do next. It builds nothing.
+          selvage result    --project <project.csproj> [--rule <method or ID>] [--status <name>] [--limit <n>] [--cursor <text>] [--out <directory>] [--format text|json]
+                              The last result again, and whether it is still about the current files. It builds and proves nothing.
+          selvage guide     [<topic>] [--format text|json]
+                              One topic of the instructions; without an argument the list of topics.
           selvage emit-lean --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] --rule <ID>
           selvage prove     <method> [--project <project.csproj>] [--proofs <directory>] [--lock <file>] [--timeout <seconds>]
                               Proves one method with [Verify] while you write it: by name (Sign, Checks.Sign), signature or rule ID. Without --project the project file here.
@@ -48,6 +55,15 @@ public static class HelpText
                               without it there is no source code to generate a proof from, and no contract rule is checked.
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
+          selvage candidates --project <project.csproj> [--path <file or directory>] [--type <Namespace.Type>] [--verdict <name>] [--limit <n>] [--cursor <text>]
+                              [--configuration <name>] [--framework <tfm>] [--format text|json]
+                              Lists the methods that Selvage can read, and for the others what prevents it. It builds the project but proves nothing.
+          selvage method    <name> --project <project.csproj> [--configuration <name>] [--framework <tfm>] [--format text|json]
+                              Says what a rule at this method may name, which clauses it needs and what to ask before they are filled.
+          selvage mcp       [--root <directory>] [--lock <file>]
+                              Gives an AI assistant the commands status, guide, explain, candidates, method, bind and result as tools (MCP over standard input and output).
+          selvage mcp       --configure [--root <directory>]
+                              Enters this server in .mcp.json, where the assistants of a repository look for it.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
           selvage live      start | status | stop | purge
                               The local service that verifies unsaved text for the editors. purge empties the local proof store.

@@ -82,7 +82,10 @@ with every method, constructor, override and lambda it can reach in the same ass
   term, each of them a theorem: bounds of a product from the bounds of its factors, `0 <= a * a`, `0 <= a * a - 2 * a * b + b * b` and the same with `+` where all three products occur
   ([issue 175](https://github.com/simon-ai-labs/selvage/issues/175)), two products with a common factor in order,
   sums as factors, `q * b <= a < q * b + b` for a quotient with `a >= 0` and `b >= 1`, and for `&` that the result does not exceed an operand and
-  that disjoint bits add up. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
+  that disjoint bits add up. Since `1.3.0` also ([issue 427](https://github.com/simon-ai-labs/selvage/issues/427), [issue 428](https://github.com/simon-ai-labs/selvage/issues/428)): two products
+  without a common factor in the order of their factors, a product of two neighbours is not negative, an unknown takes its bounds from what it is compared with; `&`, `|` and `^` stay within
+  the width of their operands whatever the signs, the order of the operands does not matter, equal operands give equal results, and `(a | b) & a` is `a`. Two terms are compared by a truth value
+  and not by a decidable equality, whose proof the kernel evaluated without a limit for `r == (a | 4)`. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
   hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.
   A choice (`known ? price : 7`) inside such a term is hidden from `omega`, so `sel_choices` takes at most four of them apart per path and decides
   each case by itself. A quotient whose divisor becomes a constant only then stays open.

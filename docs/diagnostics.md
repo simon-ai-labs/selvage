@@ -745,7 +745,7 @@ Contract differs from the bound hash, or from the contract approved in `selvage.
 
 The method of the rule is not in the DLL.
 
-Target method not found.
+Target method not found, also by `selvage method`.
 
 **What to do.** Build again. If the method was renamed or has another signature, renew the catalog with `selvage catalog`.
 
@@ -753,7 +753,7 @@ Target method not found.
 
 The method of the rule is in the DLL more than once.
 
-Target method ambiguous.
+Target method ambiguous, also by `selvage method`.
 
 **What to do.** Name the whole signature in the catalog, or renew the catalog with `selvage catalog`.
 
@@ -849,9 +849,9 @@ Evidence was altered, contradicts itself or does not state completely how the pr
 
 The result for a required rule is missing.
 
-The result for a required rule is missing.
+The result for a required rule is missing, or `selvage result` finds no result yet.
 
-**What to do.** Verify all required rules in one run, without `--rule`.
+**What to do.** Verify all required rules in one run, without `--rule`. After `selvage result`, build the project first.
 
 ### SEL4019
 
@@ -881,7 +881,7 @@ A build of a project that does not build `net11.0`; nothing in it could be prove
 
 An argument cannot be used.
 
-Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, an empty path (`The option --project expects a path.`; spaces alone count as empty), `--catalog` or `--contracts` beside `--project` (their rules would not be checked), or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build.
+Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, an empty path (`The option --project expects a path.`; spaces alone count as empty), `--catalog` or `--contracts` beside `--project` (their rules would not be checked), or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`; `text` or `json` for the commands in [answers.md](answers.md)). `selvage mcp` answers with it if a tool has no such input, if the project is not below its root or not clear, and `selvage mcp --configure` if `.mcp.json` cannot be completed. The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build.
 
 **What to do.** Compare the call with `selvage --help`.
 

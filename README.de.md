@@ -118,6 +118,11 @@ dotnet tool install selvage
 dotnet new install selvage
 ```
 
+Fragen zu einem Projekt beantwortet dasselbe Tool, ohne etwas zu beweisen: `selvage status` (nutzbar, naechster Schritt), `candidates` (welche Methoden eine Regel tragen koennen),
+`method` (was eine Regel an dieser Methode braucht), `bind` (Regeln richtig geschrieben), `result` (letztes Ergebnis und ob es noch zu den Dateien passt) , `explain SEL3001` (was eine Meldung bedeutet und was zu tun ist) und `guide` (Anleitung). Mit `--format json` kommt die
+Antwort als JSON ([docs/answers.md](docs/answers.md)). `selvage mcp` bietet dieselben sieben einem KI-Assistenten als lokalen MCP-Server an, `selvage mcp --configure` traegt ihn in `.mcp.json` ein. Freigeben kann
+der Server nichts. In einem [Versuch](docs/research/assistant-server-trial.md) kam ein Assistent mit ihm nicht weiter als mit dem Skill allein ([ADR-69](docs/adr/ADR-69-server-for-assistants.md)).
+
 `dotnet add package selvage` geht nicht: NuGet lehnt ein Tool als Paketverweis ab (`NU1212`). Ein Projekt verweist auf
 `Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
 
@@ -249,7 +254,7 @@ jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richt
 Ausserhalb der Automatik (der Build meldet `SEL3001`): Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
 Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder` und Schleifen der markierten Methode mit
 `Spec.Invariant` und `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md))
-und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ueber ein Produkt zweier Variablen, einen Quotienten und `&`
+und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ueber ein Produkt zweier Variablen, einen Quotienten und `&`, `|`, `^`
 nutzt der Beweis eine feste Menge bewiesener Tatsachen, etwa Grenzen, die aus den Grenzen der Operanden folgen, und dass ein Quadrat nicht negativ ist. Was mehr braucht, bleibt offen, ebenso ein Pfad,
 dessen Produkte in einem Schritt auf mehr als 25000 neue lineare Bedingungen fuehren.
 
@@ -315,7 +320,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `src/Selvage.CodeFixes` | Bietet im Editor die Korrektur an, wo es nur eine gibt |
 | `src/Selvage.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
 | `src/Selvage.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
-| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / explain / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / explain / mcp / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
 | `pack/Selvage.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Selvage.Sdk" />`); die Beispiele nutzen es |
 | `src/Selvage.Cli` als Paket | `Selvage`: .NET-Tool und Projektvorlage |

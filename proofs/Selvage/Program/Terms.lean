@@ -79,7 +79,7 @@ inductive Term where
   | not (p : Term)
   | and (p q : Term)
   | or (p q : Term)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Repr, Lean.ToExpr
 
 inductive VC where
   | done (goal : Term)
@@ -281,7 +281,8 @@ def Term.mkEq (a b : Term) : Term :=
   | .flag p, .lit n => if n = 1 then p else if n = 0 then p.mkNot else .ff
   | .lit n, .flag p => if n = 1 then p else if n = 0 then p.mkNot else .ff
   | .flag p, .flag q => .iff p q
-  | a, b => if a = b then .tt else .eq a b
+  -- `==` and not `=`: the kernel evaluates a truth value, not a proof about two terms that are not yet evaluated. That proof can need any amount of memory.
+  | a, b => if a == b then .tt else .eq a b
 
 def Term.mkLt : Term → Term → Term
   | .lit m, .lit n => if m < n then .tt else .ff
@@ -498,7 +499,7 @@ open Classical in
   · rename_i p q
     by_cases h : E.prop p <;> by_cases h' : E.prop q <;> simp [h, h', Env.prop, Env.int]
   · split
-    · rename_i h; subst h; simp [Env.prop]
+    · rename_i h; obtain rfl := eq_of_beq h; simp [Env.prop]
     · simp [Env.prop]
 @[simp] theorem prop_mkLt (a b : Term) : E.prop (a.mkLt b) ↔ E.int a < E.int b := by
   unfold Term.mkLt; split

@@ -15,8 +15,38 @@ public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, P
     /// <summary>The program the path check refused; there is no <see cref="Image"/> then. Lean has to refuse it as well where the reason is an invalid path.</summary>
     public ProgramImage? Rejected { get; init; }
 
+    /// <summary>
+    /// Where the code stands that <see cref="Unsupported"/> or <see cref="Uncovered"/> speaks about: the token of the method, which can be one the first calls, and the IL
+    /// offset in it, 0 if the reason is about the method as a whole. Null if there is no reason.
+    /// </summary>
+    public (int Method, int Offset)? Place { get; init; }
+
     /// <summary>The tokens of the fields the contract names.</summary>
     public IReadOnlyDictionary<FieldName, int> Named { get; init; } = new Dictionary<FieldName, int>();
+}
+
+/// <summary>
+/// An assembly that is asked about many methods. What was read of the assemblies it refers to is kept, so one thread at a time asks it. A proof is generated from a source that was
+/// made for it alone (<see cref="ProgramExtractor.Extract(AssemblyImage, int, IEnumerable{FieldName}, IReadOnlyDictionary{string, ProgramKind}?, bool, bool, Func{string, long}?, bool, string?, bool, IReadOnlyCollection{string}?)"/>).
+/// </summary>
+public sealed class ProgramSource
+{
+    /// <param name="image">The assembly.</param>
+    /// <param name="beside">The directory with the libraries it refers to. Without it none of them is there.</param>
+    /// <exception cref="BadImageFormatException">The bytes are no assembly.</exception>
+    public ProgramSource(AssemblyImage image, string? beside)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        Image = image;
+        Referenced = new ReferencedAssemblies(image, beside);
+        Disorder = Referenced.Disorder();
+    }
+
+    internal AssemblyImage Image { get; }
+
+    internal ReferencedAssemblies Referenced { get; }
+
+    internal string? Disorder { get; }
 }
 
 /// <summary>
@@ -41,19 +71,40 @@ public static partial class ProgramExtractor
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
-        var empty = new ProgramExtraction(image.Sha256, methodToken, null, 0, null, null);
         try
         {
-            var referenced = new ReferencedAssemblies(image, beside);
-            if (referenced.Disorder() is { } disorder)
+            return Extract(new ProgramSource(image, beside), methodToken, named, foreign, loops, counts, texts, throws, floatingPoint, written);
+        }
+        catch (BadImageFormatException e)
+        {
+            return Unreadable(image.Sha256, methodToken, e);
+        }
+    }
+
+    private static ProgramExtraction Unreadable(string sha256, int methodToken, BadImageFormatException e)
+        => new(sha256, methodToken, null, 0, "The assembly cannot be read: " + e.Message, null) { Place = (methodToken, 0) };
+
+    /// <summary>The same for an assembly that is asked about more than one method.</summary>
+    /// <param name="source">The assembly.</param>
+    public static ProgramExtraction Extract(ProgramSource source, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, bool floatingPoint = false, IReadOnlyCollection<string>? written = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(named);
+        var empty = new ProgramExtraction(source.Image.Sha256, methodToken, null, 0, null, null);
+        Reader? current = null;
+        ProgramExtraction Refuse(string reason) => empty with { Unsupported = reason, Place = At(reason, current?.At ?? (methodToken, 0)) };
+        try
+        {
+            if (source.Disorder is { } disorder)
             {
-                return empty with { Unsupported = disorder };
+                return Refuse(disorder);
             }
 
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
             {
-                var reader = new Reader(image, foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced, floatingPoint) { Written = written ?? [] };
+                var reader = new Reader(source.Image, foreign ?? new Dictionary<string, ProgramKind>(), numbers, source.Referenced, floatingPoint) { Written = written ?? [] };
+                current = reader;
                 var (program, tokens) = reader.Read(methodToken, fields);
                 return (reader, program, tokens, ProgramPaths.Analyze(program, loops, counts));
             }
@@ -72,21 +123,32 @@ public static partial class ProgramExtractor
 
             if (program.Externals.Any(e => e.Kind == ExternalKind.IteratorEqual) && !program.Externals.Any(e => e.Kind == ExternalKind.ReverseInts))
             {
-                return empty with { Unsupported = "SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays." };
+                return Refuse("SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays.");
             }
             return analysis.Invalid is { } invalid
-                ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program }
-                : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered };
+                ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program, Place = At(invalid, (analysis.Method, 0)) }
+                : empty with
+                {
+                    Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered,
+                    Place = analysis.Uncovered is { } uncovered ? At(uncovered, (analysis.Method, 0)) : null,
+                };
         }
         catch (Refused e)
         {
-            return empty with { Unsupported = e.Message };
+            return Refuse(e.Message);
         }
         catch (BadImageFormatException e)
         {
-            return empty with { Unsupported = "The assembly cannot be read: " + e.Message };
+            return Unreadable(source.Image.Sha256, methodToken, e);
         }
     }
+
+    /// <summary>The place of a reason. One about a single instruction names its offset; any other one is where the reader was.</summary>
+    private static (int Method, int Offset) At(string reason, (int Method, int Offset) reader)
+        => OffsetInReason().Match(reason) is { Success: true } match && int.TryParse(match.Groups[1].Value, CultureInfo.InvariantCulture, out var offset) ? (reader.Method, offset) : reader;
+
+    [GeneratedRegex("IL offset ([0-9]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex OffsetInReason();
 
     /// <summary>Whether the reference names a type of the core library of .NET, and not one that another library declares under the same name.</summary>
     public static bool IsOfCoreLibrary(MetadataReader md, TypeReferenceHandle type)
@@ -133,6 +195,10 @@ public static partial class ProgramExtractor
         public IReadOnlyCollection<string> Written { get; init; } = [];
 
         private int entry;
+
+        /// <summary>The method that is being read and the instruction in it.</summary>
+        public (int Method, int Offset) At { get; private set; }
+
         private readonly Dictionary<int, IReadOnlyList<string>> caught = [];
         private readonly Dictionary<int, ProgramMethod> methods = [];
         private readonly Dictionary<int, ProgramExternal> externals = [];
@@ -183,6 +249,7 @@ public static partial class ProgramExtractor
             }
 
             this.entry = entry;
+            At = (entry, 0);
             AsksForTexts = texts is null && TakesText(entry);
             var tokens = named.ToDictionary(n => n, Field);
             pending.Enqueue(entry);
@@ -196,6 +263,7 @@ public static partial class ProgramExtractor
                     }
                 }
 
+                At = (entry, 0);
                 foreach (var kind in methods.Values.SelectMany(m => m.Parameters.Concat(m.Locals).Append(m.Returns ?? ProgramKind.Other)).Concat(fields.Values.Select(f => f.Kind)).Concat(entries.Values).Concat(statics.Values.Select(s => s.Empty ?? ProgramKind.Other))
                     .Where(k => k.Shape is ProgramShape.Reference or ProgramShape.Array or ProgramShape.List && k.Class != 0)
                     // A Nullable or a struct can stand in the signature of a delegate alone. Without its class it would count as a mere reference.
@@ -356,6 +424,7 @@ public static partial class ProgramExtractor
 
         private void Method(int token)
         {
+            At = (token, 0);
             var definition = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
             var name = Name(token);
             var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
@@ -446,6 +515,7 @@ public static partial class ProgramExtractor
             methods.Add(token, method);
             foreach (var i in code.Instructions)
             {
+                At = (token, i.Offset);
                 RequireAccess(i, definition.GetDeclaringType(), name);
                 switch (i.Op)
                 {
@@ -476,6 +546,7 @@ public static partial class ProgramExtractor
                 }
             }
 
+            At = (token, 0);
             if (signature.ParameterTypes.Length > MostParameters)
             {
                 throw new Refused($"{name} has more than {MostParameters} parameters; that is outside the profile.");

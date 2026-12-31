@@ -16,7 +16,7 @@
     <Cfg>$(Configuration.ToLowerInvariant())</Cfg>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="$(RepoRoot)pack\README.md" Pack="true" PackagePath="" Visible="false" />
+    <None Include="$(RepoRoot)pack\README.md;$(RepoRoot)pack\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" Visible="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Analyzers\Selvage.Analyzers.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.CodeFixes\Selvage.CodeFixes.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(RepoRoot)src\Selvage.Contracts\Selvage.Contracts.csproj" ReferenceOutputAssembly="false" />

@@ -953,7 +953,7 @@ public sealed class CommandLineTests
         Assert.AreEqual(0, two.Exit, two.Error);
         StringAssert.Matches(two.Out, new Regex(@"\A### SEL3001\r?\n(?s:.*)\r?\n\r?\n### SEL1013\r?\n"));
 
-        foreach (var wrong in new[] { "SEL9999", "SEL0000", "1013", "--code", "" })
+        foreach (var wrong in new[] { "SEL9999", "SEL0000", "1013", "-code", "" })
         {
             var run = ProcessState.Run("explain", "SEL1013", wrong);
             Assert.AreEqual(ExitCodes.TechnicalError, run.Exit, wrong);
