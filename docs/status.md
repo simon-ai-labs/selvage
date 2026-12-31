@@ -3,7 +3,11 @@
 As of 2026-12-28, the published version is [1.1.1](release-notes-1.1.1.md). The previous release was `1.1.0`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
-## In development for 1.1.3
+## Release candidate 1.1.3
+
+Version `1.1.3` is prepared and not published. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
+this checkout 134 of 134 methods of the samples were proven and 134 of 134 of `samples/Refuted` refuted, in Release and in Debug; `Invoice` and `Filing` with their broken variants; and the unit tests (3655 of 3655 in `Selvage.Tests`,
+1245 of 1245 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.1.3.md).
 
 **Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-49](adr/ADR-49-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-50](adr/ADR-50-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-51](adr/ADR-51-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
 
