@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{31\,Dec\,2026, revision 70}
+\docdate{31\,Dec\,2026, revision 71}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{31 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.2}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the published version \code{1.1.1}. Changes since \code{1.1.0} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
+This document describes the candidate \code{1.1.2}, ahead of the published version \code{1.1.1}. New after \code{1.1.1} are the check of the precondition of a called method at the call (\repodoc{adr/ADR-46-call-preconditions.md}), which can turn a green build red without a change to the code, calls of \code{Math.Min}, \code{Math.Max}, \code{Math.Clamp} and \code{ArgumentNullException.ThrowIfNull}, comparisons of \code{float} and \code{double}, \code{decimal} with \code{+} and \code{-}, and for each proven rule whether it needs that no other thread writes (\repodoc{adr/ADR-47-other-threads.md}). Changes from \code{1.1.0} to \code{1.1.1} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
