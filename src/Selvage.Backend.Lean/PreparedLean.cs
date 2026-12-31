@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// Lean for the verification of an edit (ADR-48). The environment of Lake is resolved once, and the state behind the imports of a proof file is written once and read by
+/// Lean for the verification of an edit (ADR-51). The environment of Lake is resolved once, and the state behind the imports of a proof file is written once and read by
 /// every later process. Each proof still has a process of its own, so no job sees a declaration, an option or a message of another one.
 /// The files lie in a directory of this process alone and are compared with their digests before each use. What a proof checked in this way says is shown in the
 /// editor. A build never relies on it: the proof store takes only reports of the ordinary call.

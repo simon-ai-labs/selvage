@@ -1,7 +1,7 @@
 # Selvage in the editor
 
 The clients here show while you type whether a method keeps its rule. They start `selvage lsp` and show what it says; everything else is in the tool
-([ADR-46](../docs/adr/ADR-46-verification-of-edits.md)). How to set it up, what the states mean and what to do when nothing appears is in the
+([ADR-49](../docs/adr/ADR-49-verification-of-edits.md)). How to set it up, what the states mean and what to do when nothing appears is in the
 [quickstart](../docs/quickstart.md#6-verify-while-you-type).
 
 | Editor | Directory | Diagnostics | Verdict above the method | State | Commands | Tried |

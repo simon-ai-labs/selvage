@@ -45,7 +45,7 @@ public sealed record LiveEndpoint(string Pipe, string Lock, string Work, string 
 }
 
 /// <summary>
-/// The local service that verifies edits (ADR-46). It speaks only to processes of the same user, through a pipe and never through a network port, and ends itself when
+/// The local service that verifies edits (ADR-49). It speaks only to processes of the same user, through a pipe and never through a network port, and ends itself when
 /// nobody has needed it for a while.
 /// </summary>
 /// <param name="endpoint">Where it listens.</param>

@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{30 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.1}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -290,7 +290,7 @@ and a trusted workspace; after a change that only MSBuild can evaluate it says \
 A build without \code{Optimize}, such as Debug, takes the proofs that Lean accepted for this user before
 from the local proof store, after comparing them with the proof files it has generated itself. An optimised
 build, delivery, \code{accept}, \code{check}, a second kernel and \code{-p:SelvageReuseProofs=false} never use
-the store (\repodoc{adr/ADR-47-local-proof-store.md}). Measured times are in \repodoc{live-performance.md}.
+the store (\repodoc{adr/ADR-50-local-proof-store.md}). Measured times are in \repodoc{live-performance.md}.
 
 % =============================================================================
 \section{Contract language}\label{sec:language}

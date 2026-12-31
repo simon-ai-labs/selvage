@@ -5,7 +5,7 @@ what is missing.
 
 ## In development for 1.1.3
 
-**Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-46](adr/ADR-46-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-47](adr/ADR-47-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-48](adr/ADR-48-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
+**Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-49](adr/ADR-49-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-50](adr/ADR-50-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-51](adr/ADR-51-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
 
 | What | State |
 |---|---|
@@ -14,6 +14,8 @@ what is missing.
 | Rider | built against the SDK of Rider 2025.2 on Linux with the structure of the plugin checked by Gradle; **never started in Rider** |
 | Visual Studio | the client compiles on Linux. **The VSIX was not built and the client never started**, because both need Windows |
 | Windows | **not run.** The unit and end-to-end tests contain nothing that is limited to Linux except the permissions of files, but no run on Windows is recorded for this change |
+
+The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). Coverage of everything together: 97.7 % of the lines, 94.2 % of the branches.
 
 Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
 

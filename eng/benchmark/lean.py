@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measures the ways to have Lean check a proof file (issue 377, ADR-48).
+"""Measures the ways to have Lean check a proof file (issue 377, ADR-51).
 
   python eng/benchmark/lean.py --proofs <directory with hull.lean files, such as obj/selvage-Debug/net11-release> [--samples 11] [--out artifacts/benchmark]
 

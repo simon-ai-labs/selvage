@@ -14,7 +14,7 @@ unzip -q artifacts/release/Selvage.1.1.2-dev.nupkg -d artifacts/benchmark-tool
 python3 eng/benchmark/live.py --tool artifacts/benchmark-tool/tools/net11.0/any --samples 7
 ```
 
-`--rest` measures the costs while nobody types, `--builds` only the builds. For another version, `eng/benchmark` is copied into its checkout. `eng/benchmark/lean.py` compares the ways to call Lean ([ADR-48](adr/ADR-48-lean-for-edits.md)). The program ends without a report if a rule is missing, a verdict or the number of new and kept proofs is not the expected one, a broken method is not refuted with an input, or the tool, the SDK or Lean is not that of the checkout.
+`--rest` measures the costs while nobody types, `--builds` only the builds. For another version, `eng/benchmark` is copied into its checkout. `eng/benchmark/lean.py` compares the ways to call Lean ([ADR-51](adr/ADR-51-lean-for-edits.md)). The program ends without a report if a rule is missing, a verdict or the number of new and kept proofs is not the expected one, a broken method is not refuted with an input, or the tool, the SDK or Lean is not that of the checkout.
 
 ## In the editor
 
@@ -86,6 +86,6 @@ An edit that the editor has proven costs 0.8 s less than one it has not, and 2.9
 
 The time of the build does not go to Lean, which does not run at all in an unchanged build. A project with a single method already costs 1.8 s more than plain C#. This is the start of a new process that asks MSBuild for the project, compiles it again with Roslyn to compare the source with the DLL, looks at the methods, generates every proof file and checks every kept proof. In one exploratory run with 40 methods, reading the project and Roslyn took 1.4 s, the methods 0.5 s, the library 0.2 s, the proof files 0.2 s, the version of Lean 0.1 s and the decision 0.1 s.
 
-To reach the targets, a build would have to believe something that another process has said: that the source and the DLL belong together, or that a rule is still the same. The service must not be that process, because then a mistake in it could release a rule ([ADR-46](adr/ADR-46-verification-of-edits.md)). Compiling the parts of Selvage ahead of time was tried and gained about 0.1 s, so it was not adopted.
+To reach the targets, a build would have to believe something that another process has said: that the source and the DLL belong together, or that a rule is still the same. The service must not be that process, because then a mistake in it could release a rule ([ADR-49](adr/ADR-49-verification-of-edits.md)). Compiling the parts of Selvage ahead of time was tried and gained about 0.1 s, so it was not adopted.
 
 What is left is known work: keeping the bound contracts of an unchanged project ([#187](https://github.com/simon-ai-labs/selvage/issues/187)), one process for the search of many rules ([#185](https://github.com/simon-ai-labs/selvage/issues/185)), sharing the Lean processes of a machine ([#194](https://github.com/simon-ai-labs/selvage/issues/194)) and their number ([#195](https://github.com/simon-ai-labs/selvage/issues/195)). [#224](https://github.com/simon-ai-labs/selvage/issues/224) collects what was looked at and is not worth it.

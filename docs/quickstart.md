@@ -308,7 +308,7 @@ Without saving, the `return` is marked: `SEL2001`, input `total = 0, paid = 1`. 
 
 **This is never evidence.** Nothing the editor shows is written as a result, `selvage.required.json` is not compared, and the hints `SEL5001` and `SEL5002` come from the build alone. Only a build proves. What it gains: a proof that Lean accepted while
 you typed is kept in `~/.selvage/proof-store`, and a build without `Optimize`, such as Debug, takes it after comparing the proof file it has generated itself. The build says so (`1 of 40 proofs were accepted by Lean before this build (local proof store)`).
-Release builds, `publish`, `pack`, `accept`, `check`, a build with a second kernel and one with `-p:SelvageReuseProofs=false` never use this store ([ADR-47](adr/ADR-47-local-proof-store.md)).
+Release builds, `publish`, `pack`, `accept`, `check`, a build with a second kernel and one with `-p:SelvageReuseProofs=false` never use this store ([ADR-50](adr/ADR-50-local-proof-store.md)).
 
 To switch it off for a project or a repository, add the key to [selvage.config](#selvageconfig):
 

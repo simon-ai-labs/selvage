@@ -87,7 +87,7 @@ public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, st
     public static ProjectAccess Build { get; } = new(true, new Dictionary<string, string>(), []);
 
     /// <summary>
-    /// The one project as an editor has it now (ADR-46), bound already and compiled by this process from the same sources. Nothing is asked of MSBuild and nothing compared then:
+    /// The one project as an editor has it now (ADR-49), bound already and compiled by this process from the same sources. Nothing is asked of MSBuild and nothing compared then:
     /// the DLL at its <see cref="BoundContracts.TargetPath"/> was written from exactly this compilation.
     /// </summary>
     public BoundContracts? Snapshot { get; init; }

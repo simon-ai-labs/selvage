@@ -2,7 +2,7 @@ import Lean
 
 /-!
 A process that checks one proof file after the other with the imports it has loaded once. It exists to be measured
-(`eng/benchmark/lean.py`, ADR-48): Selvage does not use it.
+(`eng/benchmark/lean.py`, ADR-51): Selvage does not use it.
 -/
 open Lean Elab
 

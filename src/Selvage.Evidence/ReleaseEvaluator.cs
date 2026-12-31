@@ -59,7 +59,7 @@ public sealed record ReleaseExpectations
     /// <summary>The assemblies whose DLL is the optimised form of a build without Optimize (ADR-41). The messages say so, because another DLL of that name lies in the output directory.</summary>
     public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
 
-    /// <summary>Whether a proof of the local store may count (ADR-47): only for the optimised form of a build that is not delivered, and never beside a second kernel.</summary>
+    /// <summary>Whether a proof of the local store may count (ADR-50): only for the optimised form of a build that is not delivered, and never beside a second kernel.</summary>
     public bool LocalProofs { get; init; }
 
     /// <summary>Digest of the proof tree that is to be released. Null: not checked.</summary>

@@ -89,7 +89,7 @@
     <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
     <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
     <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
-    <!-- What the verification of edits needs to know about this build (LiveProject, ADR-46). It decides nothing in a build, so a failure to write it is none of the build either. -->
+    <!-- What the verification of edits needs to know about this build (LiveProject, ADR-49). It decides nothing in a build, so a failure to write it is none of the build either. -->
     <ItemGroup>
       <_SelvageLiveInput Include="$(MSBuildProjectFullPath);$(DirectoryBuildPropsPath);$(DirectoryBuildTargetsPath);$(DirectoryPackagesPropsPath);$(ProjectAssetsFile)" />
       <_SelvageLiveInput Remove="@(_SelvageLiveInput)" Condition="!Exists('%(FullPath)')" />
@@ -202,7 +202,7 @@
       <_SelvageArgument Include="--format msbuild" />
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' != 'false'" Include="--reuse &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'false'" Include="--refresh &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
-      <!-- Proofs that Lean accepted for this user before, for example of an edit. Only where no DLL of the build is delivered (ADR-47). -->
+      <!-- Proofs that Lean accepted for this user before, for example of an edit. Only where no DLL of the build is delivered (ADR-50). -->
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' != 'false' and '$(SelvageSecondKernel)' != 'true' and '$(_SelvageOptimisedForm)' == 'true'" Include="--local-proofs" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />

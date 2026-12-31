@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Selvage.Cli.Pipeline;
 
-/// <summary>A proof that Lean accepted in an earlier run, with everything a later one needs to judge it again (ADR-47).</summary>
+/// <summary>A proof that Lean accepted in an earlier run, with everything a later one needs to judge it again (ADR-50).</summary>
 public sealed record StoredProof
 {
     public const string SchemaId = "selvage.proof-store/1";

@@ -2,7 +2,7 @@ namespace Selvage.Cli.Pipeline;
 
 /// <summary>
 /// The nearest <c>selvage.config</c>. Only the build and delivery commands consult the severities, and each of them defaults to error. Only the editor asks for
-/// <see cref="Live"/>: no build, delivery or command changes with it (ADR-46).
+/// <see cref="Live"/>: no build, delivery or command changes with it (ADR-49).
 /// </summary>
 public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, bool Publish)
 {

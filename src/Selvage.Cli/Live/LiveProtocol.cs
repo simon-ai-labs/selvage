@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Selvage.Cli.Live;
 
-/// <summary>What a client asks of the service (ADR-46).</summary>
+/// <summary>What a client asks of the service (ADR-49).</summary>
 public sealed record LiveRequest
 {
     public const string Hello = "hello";

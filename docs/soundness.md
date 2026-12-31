@@ -151,8 +151,8 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   `selvage check` compares the line again and therefore also needs a trusted file ([ADR-43](adr/ADR-43-proof-digests.md)).
 - **A Debug build can take proofs of the local store.** Lean accepted them earlier for this user, for example of an edit. The build compares the theorem and the proof file that it has generated from its own assembly, the versions and the original report,
   and an HMAC whose key only this user can read. A program of the same user can read the key and seal an invented report. Release builds, `accept`, `check`, delivery and every build with a second kernel ignore the store, and evidence that names it is refused
-  there ([ADR-47](adr/ADR-47-local-proof-store.md)). To do without it in Debug as well, build with `-p:SelvageReuseProofs=false`.
-- **What an editor shows is no evidence.** It comes from a faster call of Lean, holds for the text in the editor, and does not compare the approved rules. No receipt is written, so no build and no delivery can rest on it ([ADR-46](adr/ADR-46-verification-of-edits.md), [ADR-48](adr/ADR-48-lean-for-edits.md)).
+  there ([ADR-50](adr/ADR-50-local-proof-store.md)). To do without it in Debug as well, build with `-p:SelvageReuseProofs=false`.
+- **What an editor shows is no evidence.** It comes from a faster call of Lean, holds for the text in the editor, and does not compare the approved rules. No receipt is written, so no build and no delivery can rest on it ([ADR-49](adr/ADR-49-verification-of-edits.md), [ADR-51](adr/ADR-51-lean-for-edits.md)).
 - **The evidence is not signed.** The decision recomputes everything that can be derived from the
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that

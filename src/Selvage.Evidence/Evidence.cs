@@ -8,7 +8,7 @@ public sealed record JobEvidence
 {
     public const string SchemaId = "selvage.evidence/7";
 
-    /// <summary><see cref="ProvenIn"/> of a proof that Lean accepted in an earlier run of this user, whose report lies beside this evidence (ADR-47).</summary>
+    /// <summary><see cref="ProvenIn"/> of a proof that Lean accepted in an earlier run of this user, whose report lies beside this evidence (ADR-50).</summary>
     public const string LocalStore = "local proof store";
 
     [JsonRequired] public string Schema { get; init; } = "";
