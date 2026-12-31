@@ -108,7 +108,13 @@ public sealed class AnswerTests
         Assert.AreNotEqual(0, approved.Count);
         foreach (var signature in approved)
         {
-            var name = signature[(signature.IndexOf(' ', StringComparison.Ordinal) + 1)..signature.IndexOf('(', StringComparison.Ordinal)].Replace("::", ".", StringComparison.Ordinal).Replace('/', '.').Replace(".get_", ".", StringComparison.Ordinal);
+            var name = signature[(signature.IndexOf(' ', StringComparison.Ordinal) + 1)..signature.IndexOf('(', StringComparison.Ordinal)].Replace("::", ".", StringComparison.Ordinal).Replace('/', '.');
+            if (name.Contains(".get_", StringComparison.Ordinal))
+            {
+                // The search calls an accessor by its property.
+                name = name.Replace(".get_", ".", StringComparison.Ordinal) + ".get";
+            }
+
             Assert.Contains(name, found, signature);
         }
     }

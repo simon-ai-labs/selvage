@@ -568,7 +568,7 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(run.Out, "the DLL throws System.OverflowException");
     }
 
-    // The examples of an open rule are true: the number is the square of a - b. No product in it is that square, and no fact says so (issue 428).
+    // The examples of an open rule are true: a square divided by 4 never leaves 2, and no fact says so.
     [TestMethod]
     public async Task OpenProofNamesTheClauseOfTheSourceAndNothingOfTheProver()
     {
@@ -650,7 +650,7 @@ public sealed class OrdinaryRuleTests
                     return 0L;
                 }
 
-                return (long)a * a - 2L * a * b + (long)b * b;
+                return (long)(a - b) * (a - b);
             }
 
             [Verify] public static long Choice(int kind, int a, int b)
@@ -660,7 +660,7 @@ public sealed class OrdinaryRuleTests
                 switch (kind)
                 {
                     case 1: return a;
-                    case 2: return (long)a * a - 2L * a * b + (long)b * b;
+                    case 2: return (long)(a - b) * (a - b);
                     default: return b;
                 }
             }
@@ -706,25 +706,25 @@ public sealed class OrdinaryRuleTests
     [TestMethod]
     public async Task QuestionsOfOneStepShareAProcess()
     {
-        // The product of two neighbours is never negative, but the library does not know it. It knows it of a square since issue 175.
+        // n * (n + 2) is one less than a square, so it is never below -1, but the library does not know it. It knows squares (issue 175) and products of neighbours (issue 428).
         const string members = """
             [Verify] public static long Both(int kind, int a, int b)
             {
                 Spec.Requires(a >= 0 && b >= 0);
-                Spec.Ensures((long r) => kind == 1 || r >= 0L);
+                Spec.Ensures((long r) => kind == 1 || r >= -1L);
                 Spec.Ensures((long r) => kind != 1 || r == 9L || r != 9L);
-                Spec.Ensures((long r) => kind != 1 || r > -1L);
-                if (kind == 1) return (long)(a - b) * (a - b + 1L);
-                if (kind == 2) return (long)(a - b) * (a - b + 1L);
+                Spec.Ensures((long r) => kind != 1 || r > -2L);
+                if (kind == 1) return (long)(a - b) * (a - b + 2L);
+                if (kind == 2) return (long)(a - b) * (a - b + 2L);
                 return 0;
             }
 
             [Verify] public static int Square(int x, int mode)
             {
                 Spec.Requires(x >= -1000 && x <= 1000);
-                Spec.Ensures((int r) => r >= 0);
+                Spec.Ensures((int r) => r >= -1);
                 Spec.Ensures((int r) => mode == 1 || r <= 9);
-                if (mode == 1) return x * (x + 1);
+                if (mode == 1) return x * (x + 2);
                 if (mode == 2) return 9;
                 return 0;
             }
@@ -736,10 +736,10 @@ public sealed class OrdinaryRuleTests
         var results = E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!.Split('.')[^1]);
 
         var both = results["Both"].Reason;
-        StringAssert.Contains(both, "kind == 1 || r >= 0L in ");
+        StringAssert.Contains(both, "kind == 1 || r >= -1L in ");
         StringAssert.Contains(both, "kind == 1 is false");
         StringAssert.Contains(both, "kind == 2 is true");
-        StringAssert.Contains(both, "kind != 1 || r > -1L in ");
+        StringAssert.Contains(both, "kind != 1 || r > -2L in ");
         StringAssert.Contains(both, "kind == 1 is true");
         Assert.DoesNotContain("r != 9L", both, "The clause that was shown is not named.");
         Assert.DoesNotContain("r <= 9", results["Square"].Reason);
