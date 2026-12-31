@@ -668,11 +668,14 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   replaceMainGoal (valid.mvarId! :: types.mvarId! :: goals)
 
 
+/-- The condition under which a comparison of strings has a value ends in this. As an assumption it says nothing and leaves `omega` a choice. -/
+theorem or_neg (p : Prop) : (p ∨ ¬ p) = True := eq_true (Classical.em p)
+
 /-- The conditions as statements about unknown integers, one goal per path. -/
 macro "sel_split" : tactic => `(tactic| (
   -- The conditions of a long method are nested deeper than the 512 levels Lean allows by default.
   set_option maxRecDepth 4096 in
-  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_dec, Bool.false_eq_true, ite_true, ite_false,
+  simp only [VC.holds, Env.prop, or_neg, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_dec, Bool.false_eq_true, ite_true, ite_false,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns
@@ -807,6 +810,22 @@ elab "sel_answered" : tactic => withMainContext do
   if answered.isEmpty then throwError "the path answers no part"
   let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
   replaceMainGoal (← simpTarget goal context).1.toList
+
+/-- Removes from each choice among the assumptions the parts that another assumption denies as a whole. A rule about exceptions says that one of its conditions
+    holds, and the path has denied each: `omega` would go through the combinations of all their comparisons. Fails if there is no such part. -/
+elab "sel_denied" : tactic => withMainContext do
+  let all ← assumptions
+  let denied := all.filterMap fun (d, type) => match type.getAppFnArgs with
+    | (``Not, #[p]) => if p.isAppOf ``And || p.isAppOf ``Or then some (p, mkApp2 (mkConst ``eq_false) p d.toExpr) else none
+    | _ => none
+  -- A denial is no choice to simplify: it would be used on itself.
+  let choices := all.filter fun (_, type) => (type.isAppOf ``Or || type.isAppOf ``And) && (partsOf type).any fun part => denied.any (·.1 == part)
+  if choices.isEmpty then throwError "no part of a choice is denied"
+  let mut facts ← connectives
+  for ((_, proof), n) in denied.zipIdx do facts ← facts.add (.other (.num `denied n)) #[] proof
+  let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
+  let (left, _) ← simpGoal (← getMainGoal) context (simplifyTarget := false) (fvarIdsToSimp := choices.map (·.1.fvarId))
+  replaceMainGoal (left.map (·.2)).toList
 
 /-- Decides the question by the comparisons the path states or denies. -/
 elab "sel_compared" : tactic => withMainContext do
@@ -954,6 +973,7 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_or_fail sel_denied
   all_goals try sel_decided
   all_goals try sel_omega
   all_goals first
@@ -966,6 +986,7 @@ macro "sel_all_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_or_fail sel_denied
   all_goals try sel_decided
   first
     | (all_goals first

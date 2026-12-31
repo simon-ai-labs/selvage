@@ -76,7 +76,7 @@ public static partial class ProgramExtractor
                 return empty with { Unsupported = "SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays." };
             }
             return analysis.Invalid is { } invalid
-                ? empty with { Unsupported = invalid, Rejected = program }
+                ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program }
                 : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered };
         }
         catch (Refused e)
@@ -157,6 +157,9 @@ public static partial class ProgramExtractor
 
         /// <summary>Whether the code compares strings, or the method takes or returns one, and the strings were not described.</summary>
         public bool AsksForTexts { get; private set; }
+
+        /// <summary>The first method of a described string that the model does not describe.</summary>
+        public string? OfString { get; private set; }
 
         /// <summary>Whether the code joins strings. That alone asks for no description: before a <c>throw</c> it makes the message of an exception, about which nothing has to be known.</summary>
         public bool JoinsTexts { get; private set; }
@@ -968,10 +971,10 @@ public static partial class ProgramExtractor
                 }
             }
 
-            // A string is no object for the check of the stack, so this would be an invalid path there.
+            // A string is no object for the check of the stack. Before a throw the call may stand; elsewhere the path is invalid, and this says why.
             if (texts is not null && type == ProgramStrings.Name && kinds.IsCollections(member.Parent) && i.Op != ProgramOp.Newobj && signature.Header.IsInstance)
             {
-                throw new Refused($"The method {from} uses {type}::{name}, which is not part of the assembly (IL offset {i.Offset}).");
+                OfString ??= $"The method {from} uses {type}::{name}, which is not part of the assembly (IL offset {i.Offset}).";
             }
 
             ProgramKind[] self = signature.Header.IsInstance && i.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];
