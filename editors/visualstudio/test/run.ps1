@@ -17,7 +17,7 @@ $major = (& $vswhere -latest -prerelease -property installationVersion).Split('.
 Write-Output "Visual Studio $(& $vswhere -latest -prerelease -property catalog_productDisplayVersion)"
 
 function Find-Extension {
-  Get-ChildItem "$env:LOCALAPPDATA\Microsoft\VisualStudio\$major.*\Extensions", "$path\Common7\IDE\Extensions" -Recurse -Filter Selvage.VisualStudio.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+  Get-ChildItem "$env:LOCALAPPDATA\Microsoft\VisualStudio\$major.*\Extensions", "$path\Common7\IDE\Extensions", "$path\Common7\IDE\VSExtensions" -Recurse -Filter Selvage.VisualStudio.dll -ErrorAction SilentlyContinue | Select-Object -First 1
 }
 
 # VSIXInstaller hands over to this program and gives up quietly there, because the extension is not signed. A person is asked, a test says so.
@@ -25,7 +25,6 @@ $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
 $installer = Start-Process $setup -ArgumentList 'modify', '--installPath', "`"$path`"", '--vsix', "`"$((Resolve-Path $Vsix).Path)`"", '--quiet', '--norestart', '--allowUnsignedExtensions' -Wait -PassThru
 Write-Output "Installer: $($installer.ExitCode)"
 if (-not (Find-Extension)) {
-  Get-ChildItem $env:TEMP -Filter 'dd_*.log' | Sort-Object LastWriteTime | Select-Object -Last 4 | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
   throw 'The extension was not installed.'
 }
 Write-Output "Installed: $((Find-Extension).FullName)"
