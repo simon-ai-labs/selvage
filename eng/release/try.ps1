@@ -83,12 +83,13 @@ Copy-Item FromTemplate/Amounts.cs FromPackage/Amounts.cs
 # The guided setup of issue 379 in a repository of its own, without a person and without an editor.
 New-Item -ItemType Directory Guided | Out-Null
 git init --quiet Guided
-Invoke-Dotnet new classlib -n App -o Guided\App --framework net11.0
-Copy-Item FromTemplate\Amounts.cs Guided\App\Amounts.cs
+Invoke-Dotnet new classlib -n App -o (Get-Native 'Guided/App') --framework net11.0
+Copy-Item FromTemplate/Amounts.cs Guided/App/Amounts.cs
 Push-Location Guided
 Invoke-Dotnet tool exec selvage --version $version --yes '--' start --yes --editor none
+# The setup ends with a build. If it proved every rule and nothing changed since, this one says so instead of verifying again (ADR-54).
 & dotnet build App | Tee-Object -Variable guided | Out-Host
-if ($LASTEXITCODE -ne 0 -or -not ($guided -match 'Selvage: all rules of App are proven') -or -not (Test-Path dotnet-tools.json)) { throw 'The guided setup did not leave a proven project and the tool.' }
+if ($LASTEXITCODE -ne 0 -or -not ($guided -match 'Selvage: (all rules of App are proven|nothing changed since the last verification of App)') -or -not (Test-Path dotnet-tools.json)) { throw 'The guided setup did not leave a proven project and the tool.' }
 Pop-Location
 
 # The tool beside the packages, as a local tool of the work directory. --lock is left out: its own lock applies.
@@ -131,8 +132,8 @@ function Assert-Proven([string]$project, [string]$form, [string[]]$options) {
 
 # The verification of edits, by hand and without an editor. It is another process of the same tool, reached over a pipe.
 function Assert-Live {
-  $file = 'FromPackage\Amounts.cs'
-  $live = 'selvage', 'live', 'verify', '--project', 'FromPackage\FromPackage.csproj', '--trust'
+  $file = 'FromPackage/Amounts.cs'
+  $live = 'selvage', 'live', 'verify', '--project', (Get-Native 'FromPackage/FromPackage.csproj'), '--trust'
   $kept = Get-Content $file -Raw
   try {
     Invoke-Dotnet @live
@@ -142,10 +143,10 @@ function Assert-Live {
     Invoke-Dotnet @live
     & dotnet build FromPackage | Tee-Object -Variable built | Out-Host
     if ($LASTEXITCODE -ne 0 -or -not ($built -match 'proofs were accepted by Lean before this build')) { throw 'The build did not take the proof of the edit.' }
-    Set-Content FromPackage\selvage.config '{"liveVerification":false}'
+    Set-Content FromPackage/selvage.config '{"liveVerification":false}'
     & dotnet @live | Out-Host
     if ($LASTEXITCODE -ne 4) { throw "The verification of edits is switched off and ended with exit code $LASTEXITCODE instead of 4." }
-    Remove-Item FromPackage\selvage.config
+    Remove-Item FromPackage/selvage.config
   }
   finally {
     Set-Content $file $kept
