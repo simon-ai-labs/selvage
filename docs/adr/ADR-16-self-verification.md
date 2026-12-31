@@ -26,7 +26,7 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 
 ## What is proven
 
-137 rules: 37 in the frontend, 10 in the evidence, 71 in the backend, 2 in the reports and 17 in the command-line tool.
+142 rules: 37 in the frontend, 11 in the evidence, 75 in the backend, 2 in the reports and 17 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
