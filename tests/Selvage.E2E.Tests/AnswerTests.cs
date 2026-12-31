@@ -80,6 +80,8 @@ public sealed class AnswerTests
         {
             ["Same"] = ("Proven", null, 6), ["Wrong"] = ("Refuted", "SEL2", 8), ["Open"] = ("Unknown", "SEL3", 10), ["Outside"] = ("Unsupported", "SEL1", 12),
         }, rules, answer.ToJsonString());
+        var refuted = answer["rules"]!.AsArray().Single(r => (string?)r!["status"] == "Refuted")!;
+        Assert.AreEqual("a", (string?)refuted["input"]!.AsArray().Single()!["name"], "The input has the name of the parameter (issue 369).");
 
         fixture.WriteSource(Two.Replace("BODY", "total > paid ? total - paid : 0L", StringComparison.Ordinal));
         Assert.AreEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
