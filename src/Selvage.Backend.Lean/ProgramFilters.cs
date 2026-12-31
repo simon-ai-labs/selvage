@@ -237,6 +237,9 @@ public static class ProgramFilters
     private static long? Variable(ProgramInstruction i, bool stores)
     {
         Spec.Requires(i != null);
+        // A parameter and a local variable have a number of 16 bits (ECMA-335 III.3.38, III.3.43).
+        Spec.Requires((i.Op != ProgramOp.Ldarga && i.Op != ProgramOp.Ldloca && i.Op != ProgramOp.Starg && i.Op != ProgramOp.Stloc && i.Op != ProgramOp.Ldloc && (i.Op != ProgramOp.Core || i.Core != CilOp.Ldarg))
+            || (i.Operand >= 0L && i.Operand <= 65535L));
         Spec.Ensures((long? r) => i.Op != ProgramOp.Ldarga || (r.HasValue && r.GetValueOrDefault() == i.Operand + i.Operand + 1L));
         Spec.Ensures((long? r) => i.Op != ProgramOp.Ldloca || (r.HasValue && r.GetValueOrDefault() == i.Operand + i.Operand));
         Spec.Ensures((long? r) => i.Op != ProgramOp.Starg || (r.HasValue == stores && (!stores || r.GetValueOrDefault() == i.Operand + i.Operand + 1L)));
