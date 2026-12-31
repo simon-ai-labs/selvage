@@ -14,7 +14,8 @@ mkdir -p "$out"
 
 contains() { # <archive> <file> ...
   local archive="$1" file; shift
-  unzip -Z1 "$archive" > "$archive.contents.txt"
+  # The Git Bash of Windows has no unzip.
+  if command -v unzip > /dev/null; then unzip -Z1 "$archive"; else 7z l -ba -slt "$archive" | tr -d '\r' | sed -n 's:^Path = ::p' | tr '\\' /; fi > "$archive.contents.txt"
   for file in "$@"; do
     grep -qxF -- "$file" "$archive.contents.txt" || { echo "editors.sh: $(basename "$archive") does not contain $file" >&2; exit 1; }
   done

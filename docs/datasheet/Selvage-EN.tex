@@ -224,6 +224,7 @@ dotnet tool install selvage
 dotnet selvage doctor
 \end{codeblockt}
 
+From \code{1.1.3} on, \code{dotnet tool exec selvage start} does the whole setup with questions: package, tool, Lean, the extension of the editor and one build.
 \code{selvage doctor} checks that SDK and Lean match the pinned state. The build does not need the
 tool. It must have the version of \code{Selvage.Build}: \code{verify}, \code{accept}, \code{check}
 and \code{approve} refuse a proof library that is not the one of the tool (\code{SEL4029}). Without \code{--lock} the toolchain lock that

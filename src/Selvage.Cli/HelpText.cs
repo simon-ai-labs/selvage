@@ -6,6 +6,9 @@ public static class HelpText
     public const string Usage = """
         selvage - formal evidence for existing C# projects
 
+          selvage start     [--project <project.csproj>] [--editor vscode|rider|visualstudio|none]... [--yes]
+                              Sets everything up and asks first: package, tool, Lean, the extension of the editor, an example, one build.
+                              --yes takes the suggested answers and writes no example.
           selvage setup     [--lock <file>] [--archive <lean.zip>] [--sdk <version>]
                               Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
                               --sdk names the .NET SDK of the build; nothing is installed if the lock does not admit it.

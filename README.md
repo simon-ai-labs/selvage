@@ -61,6 +61,8 @@ The published version is [1.1.1](docs/release-notes-1.1.1.md); [1.1.2](docs/rele
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) stops the build with `SEL4009` before Lean is fetched; a `global.json` selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
+From 1.1.3 on, `dotnet tool exec selvage start` sets everything up, the editor too, and asks before it changes anything ([quickstart](docs/quickstart.md#1-add-the-package)). By hand:
+
 ```powershell
 dotnet add package Selvage.Build
 ```
@@ -305,7 +307,7 @@ Per-rule proof details include `proofSource`, `strategy`, `strategySha256`, `app
 - `secondKernel` identifies the independent kernel and its version when a second check was performed.
 - `hints` contains optional observations about the implementation. They do not affect the decision.
 
-Further commands: `selvage setup`, `init`, `verify`, `catalog`, `bind`, `emit-lean`, `doctor`, `inspect`, `live`, `lsp`.
+Further commands: `selvage start`, `setup`, `init`, `verify`, `catalog`, `bind`, `emit-lean`, `doctor`, `inspect`, `live`, `lsp`.
 
 `selvage catalog` writes the required set as a file. `selvage verify --catalog <file> --contracts <Project.csproj> --assembly <Name>=<built.dll> ...` proves the project against that file: a contract or method that differs from it, or a `[Verify]` method for which it requires no rule in the profile of the run, blocks. Without `--contracts` there is no source code to generate a proof from.
 
@@ -373,7 +375,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |
-| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect / live / lsp` |
+| `src/Selvage.Cli` | `selvage start / setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect / live / lsp` |
 | `editors/` | Clients of `selvage lsp` for VS Code, Rider and Visual Studio |
 | `eng/benchmark` | Measures builds and the verification of edits |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |

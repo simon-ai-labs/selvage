@@ -51,3 +51,38 @@ jobs:
             dotnet nuget push "release-files/$id.${TAG#v}.nupkg" --api-key "$NUGET_API_KEY" \
               --source https://api.nuget.org/v3/index.json --skip-duplicate
           done
+  # Puts the extension of the same release into the Visual Studio Marketplace, where VS Code looks for extensions. A version there cannot be used twice.
+  # There is no stored token: the publisher simon-ai-labs trusts this workflow file in the environment "marketplace" (Trusted Publishing).
+  # The Marketplace knows no versions with a suffix, so a prerelease stays on GitHub.
+  vscode:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Fetch the extension and compare it with its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file="Selvage.VSCode.${TAG#v}.vsix"
+          gh release download "$TAG" --dir release-files --pattern "$file" --pattern SHA256SUMS
+          cd release-files
+          grep " [ *]$file\$" SHA256SUMS > expected
+          sha256sum --check --strict expected
+      - run: npm ci --ignore-scripts
+        working-directory: editors/vscode
+      - name: Publish the extension
+        working-directory: editors/vscode
+        run: npx vsce publish --oidc --skip-duplicate --packagePath "$GITHUB_WORKSPACE/release-files/Selvage.VSCode.${TAG#v}.vsix"

@@ -1,0 +1,230 @@
+using System.Net.Http;
+using System.Security.Cryptography;
+using Selvage.Cli.Commands;
+
+namespace Selvage.Tests;
+
+/// <summary>The guided setup: what it asks, what it starts, and that a step that fails is never reported as done (issue 379).</summary>
+[TestClass]
+public sealed class StartCommandTests
+{
+    private static readonly string Version = VerifyPipeline.ToolVersion;
+
+    private sealed class Machine : IDisposable
+    {
+        private readonly TempDirectory _directory = new();
+
+        public Machine(params string[] projects)
+        {
+            Directory.CreateDirectory(Path.Combine(Root, ".git"));
+            foreach (var project in projects)
+            {
+                var file = Path.Combine(Root, project);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, "<Project />");
+            }
+        }
+
+        public string Root => Path.Combine(Directory.CreateDirectory(Path.Combine(_directory.Path, "repo")).FullName);
+        public string Home => Path.Combine(_directory.Path, "home");
+        public List<string> Started { get; } = [];
+        public Dictionary<string, byte[]> Release { get; } = [];
+        public string? Fails { get; init; }
+        public bool Code { get; init; }
+        public int Lean { get; init; }
+        public bool Interactive { get; init; } = true;
+
+        public void Publish(string file, string? sum = null)
+        {
+            Release[file] = Encoding.UTF8.GetBytes("content of " + file);
+            Release["SHA256SUMS"] = Encoding.UTF8.GetBytes($"{new string('0', 64)}  other\n{sum ?? Convert.ToHexStringLower(SHA256.HashData(Release[file]))}  {file}\n");
+        }
+
+        public (int Exit, string Out) Run(string answers, params string[] arguments)
+        {
+            using var output = new StringWriter();
+            var host = new StartHost(new StringReader(answers), output, Interactive, Root, (tool, args, _) =>
+            {
+                var line = Path.GetFileName(tool) + " " + string.Join(' ', args);
+                Started.Add(line.Replace(Root, "~", StringComparison.Ordinal).Replace(Home, "HOME", StringComparison.Ordinal).Replace('\\', '/'));
+                var failed = Fails is not null && line.Contains(Fails, StringComparison.Ordinal);
+                return Task.FromResult(new ProcessResult(failed ? 1 : 0, "", failed ? "the tool says why" : "", false, TimeSpan.Zero, line));
+            }, tool => Code && tool == "code" ? "/usr/bin/code" : null,
+                address => Release.TryGetValue(address.Segments[^1], out var file) && address.AbsoluteUri.Contains($"/v{Version}/", StringComparison.Ordinal) ? Task.FromResult(file) : Task.FromException<byte[]>(new HttpRequestException("404")),
+                () => Task.FromResult(Lean), Home);
+            var exit = StartCommand.RunAsync(Arguments.Parse(arguments), host).GetAwaiter().GetResult();
+            return (exit, output.ToString().ReplaceLineEndings("\n"));
+        }
+
+        public void Dispose() => _directory.Dispose();
+    }
+
+    [TestMethod]
+    public void TheSuggestedAnswersSetUpEverything()
+    {
+        using var machine = new Machine("App.csproj") { Code = true };
+        machine.Publish($"Selvage.VSCode.{Version}.vsix");
+        var (exit, output) = machine.Run("\n\n\n");
+        Assert.AreEqual(ExitCodes.Fulfilled, exit, output);
+        CollectionAssert.AreEqual(new[]
+        {
+            $"dotnet add ~/App.csproj package Selvage.Build --version {Version}", "dotnet new tool-manifest --output ~", $"dotnet tool update selvage --local --version {Version} --allow-downgrade",
+            $"code --install-extension HOME/editors/Selvage.VSCode.{Version}.vsix --force", "dotnet build ~/App.csproj",
+        }, machine.Started);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(machine.Root, StartCommand.ExampleFile)), "[Verify]");
+        StringAssert.Contains(output, "Everything is set up.");
+        StringAssert.Contains(output, "trust it");
+    }
+
+    [TestMethod]
+    public void ASecondRunKeepsTheExampleTheListOfToolsAndTheSdk()
+    {
+        using var machine = new Machine("App.csproj");
+        File.WriteAllText(Path.Combine(machine.Root, "App.csproj"), "<Project Sdk=\"Selvage.Sdk\" />");
+        File.WriteAllText(Path.Combine(machine.Root, StartCommand.ExampleFile), "mine");
+        Directory.CreateDirectory(Path.Combine(machine.Root, ".config"));
+        File.WriteAllText(Path.Combine(machine.Root, ".config", "dotnet-tools.json"), "{}");
+        var (exit, output) = machine.Run("\n\n");
+        Assert.AreEqual(ExitCodes.Fulfilled, exit, output);
+        Assert.HasCount(2, machine.Started);
+        Assert.AreEqual("mine", File.ReadAllText(Path.Combine(machine.Root, StartCommand.ExampleFile)));
+    }
+
+    [TestMethod]
+    public void OneProjectOfSeveralIsChosenAndAWrongAnswerIsAskedAgain()
+    {
+        using var machine = new Machine("a/A.csproj", "b/B.csproj", "b/obj/Hidden.csproj");
+        var (exit, output) = machine.Run("3\nx\n2\n9\n2,3\nmaybe\nn\ny\n");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit, "Nothing is published for the two editors.");
+        Assert.DoesNotContain("Hidden", output);
+        Assert.AreEqual("dotnet build ~/b/B.csproj", machine.Started[^1]);
+        Assert.IsFalse(File.Exists(Path.Combine(machine.Root, "b", StartCommand.ExampleFile)));
+        StringAssert.Contains(output, "Extension for Rider");
+        StringAssert.Contains(output, "Extension for Visual Studio");
+        StringAssert.Contains(output, "the editor is not; see above");
+        Assert.IsFalse(output.Contains("Everything is set up", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void ARefusalChangesNothing()
+    {
+        using var machine = new Machine("App.csproj");
+        var (exit, output) = machine.Run("4\nn\nn\n");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.EndsWith(output, "Nothing was changed.\n");
+        Assert.IsEmpty(machine.Started);
+    }
+
+    [TestMethod]
+    public void AnInputThatEndsChangesNothing()
+    {
+        using var machine = new Machine("App.csproj");
+        StringAssert.Contains(Assert.ThrowsExactly<UsageException>(() => machine.Run("4\n")).Message, "Nothing was changed.");
+        Assert.IsEmpty(machine.Started);
+    }
+
+    [TestMethod]
+    public void WithoutATerminalTheSuggestedAnswersHaveToBeWanted()
+    {
+        using var machine = new Machine("App.csproj") { Interactive = false, Code = true };
+        StringAssert.Contains(Assert.ThrowsExactly<UsageException>(() => machine.Run("")).Message, "--yes");
+        machine.Publish($"Selvage.VSCode.{Version}.vsix");
+        var (exit, output) = machine.Run("", "--yes");
+        Assert.AreEqual(ExitCodes.Fulfilled, exit, output);
+        Assert.HasCount(5, machine.Started);
+        Assert.IsFalse(File.Exists(Path.Combine(machine.Root, StartCommand.ExampleFile)), "Nobody asked for a new source file.");
+    }
+
+    [TestMethod]
+    [DataRow("--editor", "vim", "--editor expects vscode, rider, visualstudio or none: 'vim'.")]
+    [DataRow("--project", "No.csproj", "--project names no C# project: 'No.csproj'.")]
+    [DataRow("--project", "a", "--project names no C# project: 'a'.")]
+    [DataRow("--yes", null, "There are 2 projects here. Name one with --project.")]
+    public void AWrongArgumentIsRefused(string option, string? value, string message)
+    {
+        using var machine = new Machine("a/A.csproj", "b/B.csproj");
+        Assert.AreEqual(message, Assert.ThrowsExactly<UsageException>(() => machine.Run("", value is null ? [option] : [option, value])).Message);
+    }
+
+    [TestMethod]
+    public void WithoutAProjectItSaysHowToGetOne()
+    {
+        using var machine = new Machine();
+        StringAssert.Contains(Assert.ThrowsExactly<UsageException>(() => machine.Run("")).Message, "dotnet new classlib");
+    }
+
+    [TestMethod]
+    [DataRow("add", 1)]
+    [DataRow("tool-manifest", 2)]
+    [DataRow("tool update", 3)]
+    [DataRow("build", 4)]
+    public void AStepThatFailsEndsTheSetup(string step, int started)
+    {
+        using var machine = new Machine("App.csproj") { Fails = step };
+        var (exit, output) = machine.Run("", "--yes", "--project", "App.csproj");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.HasCount(started, machine.Started);
+        StringAssert.Contains(output, "the tool says why");
+        StringAssert.Contains(output, $"Error: {Codes.ToolFailure}: 'dotnet ");
+        Assert.IsFalse(output.Contains("set up.", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void WithoutLeanNothingIsBuilt()
+    {
+        using var machine = new Machine("App.csproj") { Lean = 4 };
+        var (exit, output) = machine.Run("", "--yes");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.HasCount(3, machine.Started);
+        StringAssert.Contains(output, $"Error: {Codes.ToolFailure}: Lean is not installed");
+    }
+
+    [TestMethod]
+    public void AFileThatIsNotTheOneOfTheReleaseIsNotKept()
+    {
+        using var machine = new Machine("App.csproj") { Code = true };
+        machine.Publish($"Selvage.VSCode.{Version}.vsix", sum: new string('1', 64));
+        var (exit, output) = machine.Run("", "--yes");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.Contains(output, "is not the file of the release");
+        Assert.IsFalse(Directory.Exists(Path.Combine(machine.Home, "editors")));
+        Assert.IsFalse(machine.Started.Exists(s => s.StartsWith("code", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    [DataRow("rider", "Selvage.Rider.{0}.zip", "Install Plugin from Disk", ExitCodes.Fulfilled)]
+    [DataRow("visualstudio", "Selvage.VisualStudio.{0}.vsix", "#visual-studio", ExitCodes.Fulfilled)]
+    [DataRow("vscode", "Selvage.VSCode.{0}.vsix", "Install from VSIX", ExitCodes.TechnicalError)]
+    public void WhatNoCommandInstallsIsLeftToTheUserWithTheFile(string editor, string file, string way, int expected)
+    {
+        using var machine = new Machine("App.csproj") { Code = true, Fails = "--install-extension" };
+        var name = string.Format(System.Globalization.CultureInfo.InvariantCulture, file, Version);
+        machine.Publish(name);
+        var (exit, output) = machine.Run("", "--yes", "--editor", editor);
+        Assert.AreEqual(expected, exit, output);
+        Assert.IsTrue(File.Exists(Path.Combine(machine.Home, "editors", name)));
+        StringAssert.Contains(output, "TO DO");
+        StringAssert.Contains(output, way);
+    }
+
+    [TestMethod]
+    public void AFileThatCannotBeWrittenIsAnError()
+    {
+        using var machine = new Machine("App.csproj");
+        machine.Publish($"Selvage.Rider.{Version}.zip");
+        File.WriteAllText(machine.Home, "a file where the directory should be");
+        var (exit, output) = machine.Run("", "--yes", "--editor", "rider");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.Contains(output, $"Error: {Codes.ToolFailure}: ");
+    }
+
+    [TestMethod]
+    public void NoEditorIsAnAnswerToo()
+    {
+        using var machine = new Machine("App.csproj") { Code = true };
+        var (exit, output) = machine.Run("", "--yes", "--editor", "none");
+        Assert.AreEqual(ExitCodes.Fulfilled, exit, output);
+        Assert.HasCount(4, machine.Started);
+        StringAssert.Contains(output, "leave your editor as it is");
+    }
+}
