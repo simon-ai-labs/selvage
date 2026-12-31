@@ -29,16 +29,16 @@ if (-not (Find-Extension)) {
 }
 Write-Output "Installed: $((Find-Extension).FullName)"
 
-$env:SELVAGE_LSP_COMMAND = "dotnet $Tool"
-$env:SELVAGE_LSP_TRUST = '1'
-$studio = Start-Process "$path\Common7\IDE\devenv.exe" -ArgumentList '/nosplash', "`"$Project`"" -PassThru
+# Started as an automation server, Visual Studio asks nobody to sign in. It gets the variables of the user and not those of this process.
+$variables = @{ SELVAGE_LSP_COMMAND = "dotnet $Tool"; SELVAGE_LSP_TRUST = '1' }
+$variables.GetEnumerator() | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Key, $_.Value, 'User') }
 
 # Visual Studio refuses calls while it is busy. The same call is made again then.
 function Invoke-Studio([scriptblock]$call, [int]$attempts = 300) {
   for ($i = 1; ; $i++) {
     try { return & $call }
     catch [System.Runtime.InteropServices.COMException], [System.Management.Automation.RuntimeException] {
-      if ($i -ge $attempts -or $studio.HasExited) { throw }
+      if ($i -ge $attempts) { throw }
       Start-Sleep -Seconds 1
     }
   }
@@ -72,7 +72,9 @@ function Save-Screen {
 }
 
 try {
-  $dte = Invoke-Studio { [System.Runtime.InteropServices.Marshal]::GetActiveObject("VisualStudio.DTE.$major.0") }
+  $dte = New-Object -ComObject "VisualStudio.DTE.$major.0"
+  Invoke-Studio { $dte.MainWindow.Visible = $true; $dte.MainWindow.WindowState = 2 }
+  Invoke-Studio { $dte.Solution.Open($Project) }
   Invoke-Studio { $dte.ItemOperations.OpenFile($source) | Out-Null }
   $saved = Get-Content $source -Raw
   $document = Invoke-Studio { $dte.ActiveDocument.Object('TextDocument') }
@@ -104,6 +106,7 @@ catch {
   throw
 }
 finally {
-  if (-not $studio.HasExited) { Stop-Process -Id $studio.Id -Force }
+  if ($dte) { try { $dte.Quit() } catch [System.Runtime.InteropServices.COMException] { Write-Output "Visual Studio did not end by itself: $($_.Exception.Message)" } }
+  $variables.Keys | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null, 'User') }
   & dotnet $Tool live stop
 }
