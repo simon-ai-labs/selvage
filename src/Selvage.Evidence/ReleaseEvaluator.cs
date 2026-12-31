@@ -62,7 +62,7 @@ public sealed record ReleaseExpectations
     /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-11).</summary>
     public bool SecondKernel { get; init; }
 
-    /// <summary>True: a proof counts only if the definitions behind its statement were compared with those of this version (ADR-53).</summary>
+    /// <summary>True: a proof counts only if the definitions behind its statement were compared with those of this version (ADR-56).</summary>
     public bool Definitions { get; init; }
 
     /// <summary>The signatures whose contract a person has approved, if every rule needs that; without any approval it is empty. Null: it is not demanded.</summary>
@@ -73,6 +73,9 @@ public sealed record ReleaseExpectations
 
     /// <summary>The assemblies whose DLL is the optimised form of a build without Optimize (ADR-41). The messages say so, because another DLL of that name lies in the output directory.</summary>
     public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
+
+    /// <summary>Whether a proof of the local store may count (ADR-50): only for the optimised form of a build that is not delivered, and never beside a second kernel.</summary>
+    public bool LocalProofs { get; init; }
 
     /// <summary>Digest of the proof tree that is to be released, compared for every rule with a report of Lean. Null: not checked.</summary>
     public string? ProofTreeSha256 { get; init; }
@@ -296,6 +299,12 @@ public static class ReleaseEvaluator
 
         // A kept rule has no report. The line must match the independently regenerated proof below.
         var listed = e.ProvenIn == "selvage.proofs.json";
+        var stored = e.ProvenIn == JobEvidence.LocalStore;
+        if (stored && (!expectations.LocalProofs || e.SecondKernel is not null || tool.SelvageVersion != expectations.SelvageVersion))
+        {
+            return Error(Codes.EvidenceTampered, "A proof of the local proof store does not count here. Only a build without Optimize may use one, for the same version of Selvage and without a second kernel.");
+        }
+
         VerifierFacts? decoded = null;
         if (listed)
         {
@@ -403,7 +412,7 @@ public static class ReleaseEvaluator
         }
 
         if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null)
-            || fresh == listed || e.ProvenFor is not null || string.IsNullOrEmpty(e.Run)
+            || fresh == (listed || stored) || stored != (e.ProvenFor is not null) || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");

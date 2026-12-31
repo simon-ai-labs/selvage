@@ -38,6 +38,13 @@ public sealed record VerifyOptions
 
     /// <summary>DLLs to be delivered. Empty: the same paths as <see cref="Assemblies"/>, read again at decision time.</summary>
     public Dictionary<string, string> Delivered { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Take proofs that Lean accepted for this user before (<see cref="ProofStore"/>). Only for the optimised form of a build, whose DLL is not delivered, and only while
+    /// proofs may be kept at all.
+    /// </summary>
+    public bool LocalProofs { get; init; }
+
     /// <summary>The Lake executable that runs Lean in the proof package.</summary>
     public string Lake { get; init; } = Toolchain.Lake;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
@@ -61,7 +68,7 @@ public sealed record VerifyOptions
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
 
-    /// <summary>One child process may run the methods of several rules (ADR-50). A release run observes each rule alone.</summary>
+    /// <summary>One child process may run the methods of several rules (ADR-53). A release run observes each rule alone.</summary>
     public bool SharesProbes { get; init; } = true;
 
     /// <summary>The build provides Lean and the library itself. If a proof has to be run and one of them is missing, the run ends with an exit code of <see cref="Preparation"/> and nothing is changed.</summary>

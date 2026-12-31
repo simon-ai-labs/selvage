@@ -63,7 +63,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Veroeffentlicht ist Version [1.1.1](docs/release-notes-1.1.1.md); dieser Checkout bereitet [1.1.2](docs/release-notes-1.1.2.md) vor. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
+Veroeffentlicht ist Version [1.1.1](docs/release-notes-1.1.1.md); [1.1.2](docs/release-notes-1.1.2.md) ist vorbereitet, 1.1.3 ist auf `main` in Entwicklung, und dieser Checkout entwickelt 1.2.0. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Selvage und Unit-Tests
@@ -105,6 +105,9 @@ Form**, und der Build sagt das. Die DLL in `bin/Debug` bleibt Byte fuer Byte die
 ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` prueft nur Builds mit `Optimize`, wie Release es setzt.
 
 Mit `{"debug":"warning"}` in [selvage.config](docs/quickstart.md#selvageconfig) neben dem Projekt werden offene Regeln bei Builds ohne Optimierung als Warnungen gemeldet. Fuer optimierte Builds gilt `release`, fuer die Auslieferung separat `publish`. Der Beweisstatus bleibt unveraendert. Fehler der Werkzeuge oder ungueltige Nachweise stoppen den Build weiterhin.
+
+**Waehrend des Tippens:** Mit einer [Anbindung fuer VS Code, Rider oder Visual Studio](editors/README.md) prueft Selvage auch noch nicht gespeicherten Text und markiert eine widerlegte Regel am `return` mit der Eingabe, die sie bricht. Das ist kein Nachweis; bewiesen wird nur im Build. Ein Debug-Build uebernimmt danach, was Lean schon akzeptiert hat.
+Ist eine Anbindung installiert, ist die Pruefung eingeschaltet; `{"liveVerification":false}` in `selvage.config` schaltet sie ab. Naeheres im [Quickstart](docs/quickstart.md#6-verify-while-you-type).
 
 Der Befehl `selvage` fuer `doctor` und die Freigabe ist ab Version `1.0.1` ein .NET-Tool, die Projektvorlage steckt im
 selben Paket. Es braucht dieselbe Version wie `Selvage.Build`; Nachweise mit der Beweisbibliothek einer anderen Version lehnt `check` ab:
@@ -191,7 +194,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
 | Pruefung durch eine Eigenschaft abgeschaltet, in welcher Konfiguration auch immer | `SEL4020` |
-| Eine bewiesene Regel, die niemand freigegeben hat, wenn der Build das verlangt (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4032` |
+| Eine bewiesene Regel, die niemand freigegeben hat, wenn der Build das verlangt (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4034` |
 | Code, der nur mit `DEBUG` kompiliert, in einem Build ohne `Optimize` | der Fehler des Compilers an seiner Zeile und `SEL4030` |
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Optimierter Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
@@ -270,7 +273,7 @@ Schema [`selvage.result/7`](README.md#release). `run` im Kopf nennt den Lauf, de
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
 Code geaenderte Regel faellt sonst nicht auf.
 
-Debug und Release erzeugen fuer jede Regel die Beweisdatei neu. Passt ihr Hash zum Eintrag in `selvage.proofs.json` neben dem Projekt, entfaellt der Aufruf von Lean. Hat sich seit der letzten Pruefung gar nichts geaendert, startet der Build die Pruefung nicht ([ADR-51](docs/adr/ADR-51-unchanged-builds.md)). Diese Datei mit einchecken und nie von Hand bearbeiten. Wer sie schreiben darf, kann passende Eintraege erfinden. Bei fremden Aenderungen mit `dotnet build -p:SelvageReuseProofs=false` alles neu beweisen und die Datei aktualisieren. Mit zweitem Kernel wird immer neu bewiesen. `selvage accept` liest und schreibt die Datei nie. Siehe [ADR-43](docs/adr/ADR-43-proof-digests.md).
+Debug und Release erzeugen fuer jede Regel die Beweisdatei neu. Passt ihr Hash zum Eintrag in `selvage.proofs.json` neben dem Projekt, entfaellt der Aufruf von Lean. Hat sich seit der letzten Pruefung gar nichts geaendert, startet der Build die Pruefung nicht ([ADR-54](docs/adr/ADR-54-unchanged-builds.md)). Diese Datei mit einchecken und nie von Hand bearbeiten. Wer sie schreiben darf, kann passende Eintraege erfinden. Bei fremden Aenderungen mit `dotnet build -p:SelvageReuseProofs=false` alles neu beweisen und die Datei aktualisieren. Mit zweitem Kernel wird immer neu bewiesen. `selvage accept` liest und schreibt die Datei nie. Siehe [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere

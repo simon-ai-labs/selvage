@@ -1,7 +1,7 @@
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>
-/// Child processes that run the methods of several rules one after the other (ADR-50). Only a clean answer of them counts. Everything else is observed again in a process of its own, so what a
+/// Child processes that run the methods of several rules one after the other (ADR-53). Only a clean answer of them counts. Everything else is observed again in a process of its own, so what a
 /// user sees never comes from a child that ran another rule before.
 /// </summary>
 public sealed class SharedProbes : IDisposable

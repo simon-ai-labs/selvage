@@ -29,6 +29,7 @@ jobs:
       - run: python3 eng/ci/test_check_tests.py
       - run: python3 eng/ci/test_parts.py
       - run: python3 eng/perf/test_bench.py
+      - run: python3 eng/benchmark/test_report.py
       - run: python3 eng/docker/test_install_lean.py
       - run: python3 eng/docker/test_dockerfiles.py
       # Debug, because a Release build of Selvage proves its own rules (ADR-16) and these tests run without the prover. The job acceptance builds Release.

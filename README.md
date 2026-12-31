@@ -83,7 +83,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-The published version is [1.1.1](docs/release-notes-1.1.1.md); [1.1.2](docs/release-notes-1.1.2.md) is a release candidate, and this checkout is the development of 1.2.0. There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+The published version is [1.1.1](docs/release-notes-1.1.1.md); [1.1.2](docs/release-notes-1.1.2.md) is a release candidate, 1.1.3 is in development on `main`, and this checkout is the development of 1.2.0. There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Selvage and unit tests
 
@@ -102,6 +102,8 @@ Related tools: Code Contracts had the same idea. Its static checker used [abstra
 ## Setup
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) stops the build with `SEL4009` before Lean is fetched; a `global.json` selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
+
+From 1.1.3 on, `dotnet tool exec selvage start` sets everything up, the editor too, and asks before it changes anything ([quickstart](docs/quickstart.md#1-add-the-package)). By hand:
 
 ```powershell
 dotnet add package Selvage.Build
@@ -136,7 +138,7 @@ dotnet selvage doctor
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
-The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 35 seconds). It is kept under `~/.selvage/library`, and all projects check their proofs against it there, after a comparison with the list in the package ([ADR-52](docs/adr/ADR-52-one-library-for-the-machine.md)).
+The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 35 seconds). It is kept under `~/.selvage/library`, and all projects check their proofs against it there, after a comparison with the list in the package ([ADR-55](docs/adr/ADR-55-one-library-for-the-machine.md)).
 
 ## Projects
 
@@ -176,7 +178,12 @@ A green build shows that code and rule agree. That nobody removed a rule or chan
 
 A terminal shows the result behind the DLL, as above. `dotnet build -tl:off` shows every line of Selvage, and so does output that goes to a file. The first build that has to prove a rule also fetches Lean; `dotnet selvage setup` does that before. If `selvage.proofs.json` is committed and nothing changed since, a fresh checkout needs no Lean at all.
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-51](docs/adr/ADR-51-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-54](docs/adr/ADR-54-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. See [ADR-43](docs/adr/ADR-43-proof-digests.md).
+
+### While you type
+
+With a [client for VS Code, Rider or Visual Studio](editors/README.md) the text in the editor is verified before it is saved: a refuted rule is marked at its `return` with the input that breaks it. A local service of the user does it with the same proofs as a build. It is no evidence; only a build proves.
+A Debug build after it takes over what Lean has already accepted. It is on by default once a client is installed; `{"liveVerification":false}` in [selvage.config](docs/quickstart.md#selvageconfig) switches it off. See the [quickstart](docs/quickstart.md#6-verify-while-you-type) and the [measurements](docs/live-performance.md).
 
 ## Contract language
 
@@ -279,6 +286,7 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`. `selv
 | `SEL1102` | Build, warning | the project builds only a framework without evidence |
 | `SEL1103` | Build, warning | unusable proof file, proving again |
 | `SEL1104` | Build, warning | could not update the proof file |
+| `SEL1105` | Build, warning | local proof store or an entry of it refused, proving again |
 | `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, or the DLL was written again after it was compared with its sources, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered, `SEL4025` DLL with native code (ReadyToRun) |
 | `SEL50xx` | Information about a proven method | `SEL5001` branch that no admitted input takes, `SEL5002` checked arithmetic that never overflows, `SEL5003` second read of a field that another thread can change |
 
@@ -298,7 +306,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, for each a path on which it is open (`on the path where a <= 0 is false (line 12), up to line 15`), and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Rule written as `Verify.For(...)` instead of in the method, which would not be checked | `SEL1017` at `Verify.For` |
-| A proven rule that nobody approved, if the build demands it (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4032` |
+| A proven rule that nobody approved, if the build demands it (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4034` |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it; `verify`, `accept` and `check` find the file next to the project, as the build does |
 | Compiled proof library of a project with `SelvageProofs` (`--proofs`) in which a definition behind the statement is another one, at `accept` or with `--second-kernel` | `SEL4033` |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
@@ -332,20 +340,20 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 | Command | Effect |
 |---|---|
 | `approve` | Records the required rules in `selvage.required.json`. With the file in the project, every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one of their contracts is weakened or changed. |
-| `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), compares the definitions behind each statement with those of this version of Selvage ([ADR-53](docs/adr/ADR-53-definitions-behind-the-statement.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
+| `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), compares the definitions behind each statement with those of this version of Selvage ([ADR-56](docs/adr/ADR-56-definitions-behind-the-statement.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
 The `schema` field of `result.json` is `selvage.result/7` and `schemaVersion` is 7. The top-level `run` identifies the decision that wrote the file. Each rule has its own `run` identifying its evidence. These can differ after `verify --rule` or `check`. Outside Release, both identifiers end with `@` and a hash of the configuration name.
 
 Per-rule proof details include `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked` and `goalMatched`.
 
-- `freshProof` says whether Lean checked the proof in this run. A kept proof has `freshProof: false`, names `selvage.proofs.json` in `provenIn` and omits `axioms`.
-- `provenFor` used to name the earlier DLL by digest. A portable entry names no earlier DLL, so a valid proof in this format omits the field.
+- `freshProof` says whether Lean checked the proof in this run. A kept proof has `freshProof: false`, names `selvage.proofs.json` in `provenIn` and omits `axioms`. One from the local proof store of a Debug build names `local proof store` and keeps its report.
+- `provenFor` used to name the earlier DLL by digest. A portable entry names no earlier DLL, so a valid proof in this format omits the field. A proof from the local proof store names the DLL it was made for.
 - `needsA14` says for a proven rule whether it assumes that no other thread writes during the call ([ADR-47](docs/adr/ADR-47-other-threads.md)). It has no influence on the release.
 - `secondKernel` identifies the independent kernel and its version when a second check was performed.
 - `hints` contains optional observations about the implementation. They do not affect the decision.
 
-Further commands: `selvage setup`, `init`, `verify`, `catalog`, `bind`, `emit-lean`, `doctor`, `inspect`.
+Further commands: `selvage start`, `setup`, `init`, `verify`, `catalog`, `bind`, `emit-lean`, `doctor`, `inspect`, `live`, `lsp`.
 
 `selvage catalog` writes the required set as a file. `selvage verify --catalog <file> --contracts <Project.csproj> --assembly <Name>=<built.dll> ...` proves the project against that file: a contract or method that differs from it, or a `[Verify]` method for which it requires no rule in the profile of the run, blocks. Without `--contracts` there is no source code to generate a proof from.
 
@@ -413,7 +421,9 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |
-| `src/Selvage.Cli` | `selvage setup / init / prove / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage start / setup / init / prove / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect / live / lsp` |
+| `editors/` | Clients of `selvage lsp` for VS Code, Rider and Visual Studio |
+| `eng/benchmark` | Measures builds and the verification of edits |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
 | `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
 | `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |

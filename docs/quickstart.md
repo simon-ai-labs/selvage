@@ -4,6 +4,15 @@
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) is not admitted by the toolchain lock: the build stops with `SEL4009` before it fetches Lean. Where such an SDK is installed as well, a `global.json` at the root of the repository selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
+**From 1.1.3 on, one command does all of this** and asks before it changes anything. Start it in the directory of the project or of the repository:
+
+```powershell
+dotnet tool exec selvage start
+```
+
+It references the package, installs the tool for the repository, fetches Lean, fetches the extension of your editor from the release and compares it with its checksum, writes an example if you like, and builds once if there is a rule. In VS Code it installs the extension; for Rider and Visual Studio it names the file and the way.
+Trusting the project stays with you, in the editor. Without a terminal, `dotnet tool exec --yes selvage -- start --yes` takes the suggested answers and writes no example (the first `--yes` is for dotnet; in PowerShell write `'--'`); `--project` and `--editor vscode|rider|visualstudio|none` answer two of the questions. Without network access to GitHub, `--extension <file>` takes the extension of one editor from a file. What it does can also be done by hand:
+
 ```powershell
 dotnet add package Selvage.Build
 ```
@@ -239,7 +248,7 @@ The build only mentions a rule that is not in the file. If your team wants every
 </PropertyGroup>
 ```
 
-A proven rule that nobody approved is then the error `SEL4032` at its method, and nothing can be delivered. Developers can still try a rule before it is approved. `verify`, `accept` and `check` have the option `--require-approval` for the same. Whoever can write the file can approve anything, so protect it with a review rule of the repository.
+A proven rule that nobody approved is then the error `SEL4034` at its method, and nothing can be delivered. Developers can still try a rule before it is approved. `verify`, `accept` and `check` have the option `--require-approval` for the same. Whoever can write the file can approve anything, so protect it with a review rule of the repository.
 
 ### Signing or rewriting the DLL
 
@@ -285,13 +294,13 @@ To run tests while a rule is open, create this file beside the project or in a p
 {"debug":"warning","release":"error","publish":"error"}
 ```
 
-The nearest file replaces the whole policy. Each omitted key defaults to `error`, also when there is no file. Use `debug` without `Optimize` and `release` with it, regardless of the configuration name. The warning keeps the input, location and [code](diagnostics.md). Check the open count and the named file in the build output.
+The nearest file replaces the whole policy. Each omitted key defaults to `error`, also when there is no file. A further key, `liveVerification`, is `true` or `false` and concerns [the editor](#6-verify-while-you-type) alone; without it edits are verified. Use `debug` without `Optimize` and `release` with it, regardless of the configuration name. The warning keeps the input, location and [code](diagnostics.md). Check the open count and the named file in the build output.
 
 For `dotnet publish` and `dotnet pack`, `publish` applies separately, including with `--no-build`. Set it to `warning` only if you intend to ship the checked bytes with open rules. A preceding build must itself succeed. A changed or unchecked DLL still fails, including the unoptimised Debug DLL. Direct calls to `verify`, `check` and `accept` ignore this file.
 
 ### Reusing proofs
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-51](adr/ADR-51-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-54](adr/ADR-54-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
 
 After a checkout the counterexample search runs again. Switching build options may change the IL. A proof that names the digest of the .NET base library (for example for a string) can change between Windows and Linux even with the same SDK. The next build replaces the affected lines. See [ADR-43](adr/ADR-43-proof-digests.md).
 
@@ -338,7 +347,7 @@ All three read the project in the configuration Release; `--configuration Produc
   every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one
   of their contracts changes. The message says whether the new contract is weaker (with an input that shows it), at least as strong
   or equivalent (proven by Lean), or that this is not decided; it blocks in every case. Approving again prints what changed, or that this is not known because the earlier file cannot be read.
-- `accept` installs Lean and compiles its library first if they are missing, because it proves everything. It performs two separate fresh runs over all rules, never with a kept proof, has every proof checked by a second kernel as well ([ADR-11](adr/ADR-11-second-kernel.md)), compares the definitions behind the statement with those of this version ([ADR-53](adr/ADR-53-definitions-behind-the-statement.md)), and writes `acceptance.json`. Its exit code is `0` for a release and `4` for everything else, also for a refuted or open rule; the code of each run is in `acceptance.json`.
+- `accept` installs Lean and compiles its library first if they are missing, because it proves everything. It performs two separate fresh runs over all rules, never with a kept proof, has every proof checked by a second kernel as well ([ADR-11](adr/ADR-11-second-kernel.md)), compares the definitions behind the statement with those of this version ([ADR-56](adr/ADR-56-definitions-behind-the-statement.md)), and writes `acceptance.json`. Its exit code is `0` for a release and `4` for everything else, also for a refuted or open rule; the code of each run is in `acceptance.json`.
 - `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. It replaces the result files in `--out` (`result.json`, `report.md`, `report.sarif`).
   In `result.json` the `run` in the head is then that of the check: the value of `--run`, otherwise the time in UTC, and with a `--configuration` other than Release an `@` and the hash of its name behind it. The `run` of a rule stays that of its evidence.
   On the directory of the build, `obj/selvage` (with a runtime identifier for example `obj/selvage/linux-x64`), it also decides whether the DLL can still be delivered without a new build: if it confirms the release, `dotnet publish` and
@@ -347,13 +356,60 @@ All three read the project in the configuration Release; `--configuration Produc
   the file with the compiler inputs that this build left behind in the same directory. If it was not a Release build, take the directory of its configuration and name that with `--configuration` too (`SEL4019`). A signed project needs its key file (`AssemblyOriginatorKeyFile`) there as well, although nothing is signed:
   the key decides which internal members of other assemblies a clause can name. Without it `check` ends with `SEL4019`.
 
+## 6. Verify while you type
+
+An editor can verify the text you have not saved yet. It needs three things: the tool of section 1 in the same version as `Selvage.Build`, the extension for VS Code, Rider or Visual Studio of the same version, which is a file of the [release on GitHub](https://github.com/simon-ai-labs/selvage/releases) ([how to install it](../editors/README.md)), and one build of the project.
+From then on every change of a C# file is verified 400 ms after the last key. Take the method of section 3 and remove the clamp:
+
+```csharp
+return checked(total - paid);
+```
+
+Without saving, the `return` is marked: `SEL2001`, input `total = 0, paid = 1`. With `return total > paid ? checked(total - paid) : 0L;` the mark goes away with the first key, and after the check the method is proven *for this text*.
+
+| State | Meaning |
+|---|---|
+| pending, checking | The verdict about the last text was withdrawn; the new one is not known yet |
+| judged | Every rule has its result: proven for this text, refuted with its input, open, or not supported |
+| incomplete | Only a build can say more: the project was never built, the project file, `Directory.Build.*`, `Directory.Packages.props` or the restored packages changed, there is a new C# file, a source generator would have to run again, the project takes its rules from a `SelvageProject`, or the text does not compile |
+| unavailable | `SEL4032`: the service or the prover is missing or failed. `SEL4031`: `selvage.config` is wrong |
+| off | `selvage.config` says so |
+| untrusted | The workspace is not trusted. A verification runs your code, as a build does |
+| paused | You paused it. *Resume* verifies the text at hand |
+
+**This is never evidence.** Nothing the editor shows is written as a result, `selvage.required.json` is not compared, and the hints `SEL5001` and `SEL5002` come from the build alone. Only a build proves. What it gains: a proof that Lean accepted while
+you typed is kept in `~/.selvage/proof-store`, and a build without `Optimize`, such as Debug, takes it after comparing the proof file it has generated itself. The build says so (`1 of 40 proofs were accepted by Lean before this build (local proof store)`).
+Release builds, `publish`, `pack`, `accept`, `check`, a build with a second kernel and one with `-p:SelvageReuseProofs=false` never use this store ([ADR-50](adr/ADR-50-local-proof-store.md)).
+
+To switch it off for a project or a repository, add the key to [selvage.config](#selvageconfig):
+
+```json
+{"liveVerification":false}
+```
+
+It takes effect at once and changes nothing about builds. Without the file or the key it is on, but nothing runs before an editor or you start it.
+
+By hand:
+
+```bash
+dotnet selvage live verify --project MyProject.csproj --trust
+```
+
+`selvage live status` shows the service with its counters, `selvage live stop` ends it, and `selvage live purge` empties the store. The service is one process per user, started by the first change and gone after 15 minutes without one.
+It listens on a pipe or a socket of the user and on no network port.
+
+**Nothing appears?** Build the project once and look at the state. *Unavailable* with "cannot be started" means that the editor does not find `dotnet selvage`: install the tool in the repository or name it in the settings of the client. An editor started from the desktop can have another `PATH` than your shell; then name `dotnet` with its full path.
+If the service ended by itself, the reason is in `~/.selvage/live/*.crash.txt`; please report it.
+
+How long it takes, and how much a build gains, is in [the measurements](live-performance.md).
+
 ## First run
 
 The first build on a machine that has to prove a rule downloads and unpacks Lean, which takes minutes. The build says which rule that is. Where every proof is kept (`selvage.proofs.json`), for example in a fresh checkout of a project that a colleague built, neither Lean nor its library is fetched, created or read. A terminal shows no progress, only a clock behind the step that is running: `SelvageDownloadsLean`, and
 `SelvagePreparesLeanLibrary` while the Lean library is compiled. Do not interrupt it: the next build would start the download again. `-tl:off` shows what happens (section 4), and
 `dotnet selvage setup`, with the tool from section 1, fetches Lean beforehand. The
-library is compiled once on a machine (measured on 4 cores with Lean 4.37.1: 1 minute 35 seconds) and kept under `~/.selvage/library` (`SELVAGE_HOME` moves it). A project that references another one with rules is compiled only after the proofs of that one ([ADR-54](adr/ADR-54-a-project-waits-for-the-proofs-of-its-reference.md)). All projects check their proofs against the library where it lies, and before each run that proves a rule its files are compared with the list that came with the package
-([ADR-52](adr/ADR-52-one-library-for-the-machine.md)). A file that differs is named and the library is compiled again. If the directory cannot be written, the library goes into `obj/selvage/library` of each project, and the build says so. An update of Selvage brings a new library by itself.
+library is compiled once on a machine (measured on 4 cores with Lean 4.37.1: 1 minute 35 seconds) and kept under `~/.selvage/library` (`SELVAGE_HOME` moves it). A project that references another one with rules is compiled only after the proofs of that one ([ADR-57](adr/ADR-57-a-project-waits-for-the-proofs-of-its-reference.md)). All projects check their proofs against the library where it lies, and before each run that proves a rule its files are compared with the list that came with the package
+([ADR-55](adr/ADR-55-one-library-for-the-machine.md)). A file that differs is named and the library is compiled again. If the directory cannot be written, the library goes into `obj/selvage/library` of each project, and the build says so. An update of Selvage brings a new library by itself.
 
 A project has no Lean package of its own. The directory `proofs/` that version 1.1.1 and before made next to the sources is no longer used, and you can delete it if you wrote nothing into it yourself. After a package from before [ADR-04](adr/ADR-04-own-cil-model.md), the folder `.lake/packages` in the proof directory
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.

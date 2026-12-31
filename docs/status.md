@@ -5,7 +5,7 @@ what is missing.
 
 ## In development for 1.2.0
 
-This state also contains the release candidate `1.1.2` below.
+This state also contains what is in development for `1.1.3` and the release candidate `1.1.2`, both below.
 
 **Fewer processes for the questions about an open rule ([issue 202](https://github.com/simon-ai-labs/selvage/issues/202)):** Whether the method returns and whether each postcondition holds are asked in one Lean process, and
 each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
@@ -19,21 +19,21 @@ What only elapsed time triggers is not tested.
 decides nothing: only the digests in `selvage.proofs.json` keep a proof.
 
 **A new method no longer costs the proofs of rules it has nothing to do with ([issue 199](https://github.com/simon-ai-labs/selvage/issues/199)):** Metadata tokens that no body names are numbered in the proof file independently of their
-place in the DLL ([ADR-49](adr/ADR-49-token-labels.md)). Rules whose IL names a member that moved are still proven again.
+place in the DLL ([ADR-52](adr/ADR-52-token-labels.md)). Rules whose IL names a member that moved are still proven again.
 
-**A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4032`. Without it nothing changes.
+**A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4034`. Without it nothing changes.
 
 **Lean only when a rule has to be proven ([issue 265](https://github.com/simon-ai-labs/selvage/issues/265)):** The run reads the project and generates the proof files first. If all of them are listed in `selvage.proofs.json`, neither Lean nor the proof directory is installed,
 created, compared or read, and the evidence of a kept rule names no proof directory. Otherwise the build names the rule and prepares Lean as before. `accept` installs Lean and compiles the library itself. The download of Lean by `accept` was not run in a test.
 
-**A release compares what the proven statement means ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)):** In `accept` and with `--second-kernel`, `con-leche` compares every definition behind the statement with the library of this version. A difference is `SEL4033` ([ADR-53](adr/ADR-53-definitions-behind-the-statement.md)). A tool from a checkout has nothing to compare with.
+**A release compares what the proven statement means ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)):** In `accept` and with `--second-kernel`, `con-leche` compares every definition behind the statement with the library of this version. A difference is `SEL4033` ([ADR-56](adr/ADR-56-definitions-behind-the-statement.md)). A tool from a checkout has nothing to compare with.
 
-**One compiled library for all projects ([issue 210](https://github.com/simon-ai-labs/selvage/issues/210)):** Proofs are checked against `~/.selvage/library` where it lies, and projects have no Lean package any more. Before each run that starts Lean its modules are compared with the list in the packages; a difference that stays after a new compilation is `SEL4010` ([ADR-52](adr/ADR-52-one-library-for-the-machine.md)).
+**One compiled library for all projects ([issue 210](https://github.com/simon-ai-labs/selvage/issues/210)):** Proofs are checked against `~/.selvage/library` where it lies, and projects have no Lean package any more. Before each run that starts Lean its modules are compared with the list in the packages; a difference that stays after a new compilation is `SEL4010` ([ADR-55](adr/ADR-55-one-library-for-the-machine.md)).
 A `proofs/` of an earlier version is not used and not deleted. The new default place from [issue 209](https://github.com/simon-ai-labs/selvage/issues/209) was never published.
 
-**A build in which nothing changed does not start the verifier ([issue 264](https://github.com/simon-ai-labs/selvage/issues/264)):** The build compares the digests of all inputs of the last run that proved every rule ([ADR-51](adr/ADR-51-unchanged-builds.md)). `SelvageReuseProofs=false`, a second kernel and `SelvageProject` always verify. `Selvage.Sdk` starts the tool with the `dotnet` of the build, as `Selvage.Build` does.
+**A build in which nothing changed does not start the verifier ([issue 264](https://github.com/simon-ai-labs/selvage/issues/264)):** The build compares the digests of all inputs of the last run that proved every rule ([ADR-54](adr/ADR-54-unchanged-builds.md)). `SelvageReuseProofs=false`, a second kernel and `SelvageProject` always verify. `Selvage.Sdk` starts the tool with the `dotnet` of the build, as `Selvage.Build` does.
 
-**Several rules share the processes of the search for counterexamples ([issue 185](https://github.com/simon-ai-labs/selvage/issues/185)):** Only an answer without any finding counts; everything else is observed again in a process of its own ([ADR-50](adr/ADR-50-shared-search-processes.md)). `accept` shares none. A build that keeps 40 proofs after a change took 6.2 s to 7.2 s instead of 8.8 s to 10.6 s. That a used-up time limit stops a shared process is not tested.
+**Several rules share the processes of the search for counterexamples ([issue 185](https://github.com/simon-ai-labs/selvage/issues/185)):** Only an answer without any finding counts; everything else is observed again in a process of its own ([ADR-53](adr/ADR-53-shared-search-processes.md)). `accept` shares none. A build that keeps 40 proofs after a change took 6.2 s to 7.2 s instead of 8.8 s to 10.6 s. That a used-up time limit stops a shared process is not tested.
 
 **`selvage prove <method>` proves one method ([issue 207](https://github.com/simon-ai-labs/selvage/issues/207)):** The method is named as in the code, and the answer is about it alone, with an exit code of its own. It writes to `obj/selvage/prove`, no result and no receipt, and is no release.
 
@@ -57,6 +57,28 @@ compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbe
 4,941 unit tests and 778 end-to-end tests passed; together they cover 97.9 % of the lines and 94.6 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 135 broken variants refuted in Release and Debug,
 the packages on Linux, Windows and a Mac. By hand on Linux x64, before that merge (`65cf5bc`): the build container was built with its library (the Starter is proven while it is built), and Invoice was proven in it as the user of the image, 3 of 3.
 Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+
+**With the verification of edits of `1.1.3` merged** (`d973f8b`, 2026-12-31, on Linux x64 with the real Lean): 5,068 unit tests, the 11 `LiveTests`, the five projects of the self-verification proven, and the acceptance runs of Invoice, Filing and Refuted passed.
+The extensions for the editors were not run again on this state; the other end-to-end tests and the coverage are left to the CI.
+
+## In development for 1.1.3
+
+**Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-49](adr/ADR-49-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-50](adr/ADR-50-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-51](adr/ADR-51-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
+
+| What | State |
+|---|---|
+| Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux and Windows |
+| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux (2026-12-30) and Windows (2026-12-31): mistake, input, repair, pause and resume in unsaved text with the real prover |
+| Rider | `editors/rider/test` passed in Rider 2026.3.2.1 on Linux on 2026-12-31 in 6 of 6 runs, and later, longer forms of it in 4 of 5, with the test framework of JetBrains, the built plugin and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven. Since then the test also covers text that does not compile, `liveVerification` false, wrong and left out again, trust that is taken and given while the solution is open, and a saved mistake that stops the build. The test starts the highlighting itself. In the fifth run every step passed too, but the framework counts an exception that Rider threw in its own code while it opened the solution. The same steps worked in Rider 2025.2, which reports, however, that it does not know the MSBuild of .NET 11. Not tried by hand in the window of Rider, and not on Windows. The runs found three defects, all repaired: the server went on after the trust was taken back, the plugin asked for a module that Rider does not have and was not loaded, and Rider could lose the message that takes a mark back |
+| Visual Studio | `editors/visualstudio/test/run.ps1` passed in Visual Studio 2026 18.13 on Windows on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52961902311/job/163979270932)): the VSIX was built and installed, a mistake was made in unsaved text, the error list showed `SEL2001` with its input and was empty for text that does not compile, after the repair and with `liveVerification` false, and a build stopped at the saved mistake. Not tried in Visual Studio 2022 |
+| Guided setup | `selvage start` ran through on Linux on 2026-12-31 with the packages of this checkout, in a terminal, from an empty class library to a proven build; `eng/release/try.ps1` starts it on Windows. `editors/vscode/test/journey.js` passed on Linux and Windows on the same day: from an empty class library through `selvage start` and the built extension to a mistake marked in VS Code 1.151.1 before it was saved, its repair and the build that confirmed it. Its download of an extension was tested with a stand-in only, because no release has one yet |
+| Windows | on Windows Server 2025 on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52897212016)): the 128 unit tests of the service, the language server and the store, the 9 end-to-end tests `LiveTests` with the real Lean, `eng/release/try.ps1` with an edit judged by the packages, and VS Code. These runs found four defects, all repaired: a store entry that was read while it was written, a working directory that was still open at the end of the service, the spelling of paths in the addresses of an editor, and a caller of `selvage live` that waited for the service. The other tests were not run on Windows for this change, and no times were measured there |
+
+The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). On the state that was merged (`0aeb20a`) the CI ran all unit tests, all end-to-end tests, the acceptance runs and the packages on Windows, all of them green, with a coverage of 97.7 % of the lines and 94.2 % of the branches.
+
+After the merge with 1.1.2-dev the store also refuses a proof that says something else about preconditions at calls or about other threads than the proof file of the build. On that state all unit tests, the 10 `LiveTests` and the acceptance runs of Invoice, Filing and Refuted passed with the real Lean on Linux; the other end-to-end tests and the coverage are left to the CI.
+
+Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
 
 ## Release candidate 1.1.2
 

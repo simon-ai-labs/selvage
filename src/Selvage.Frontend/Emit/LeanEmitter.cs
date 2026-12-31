@@ -64,7 +64,7 @@ namespace Selvage.Frontend.Emit
         public static string BeforeTheorem(string hull) => hull.Substring(0, hull.IndexOf(Required, StringComparison.Ordinal));
 
         /// <summary>
-        /// What the proof has to show, without the proof (ADR-53): contract, bytes and statements of the proof file, and <c>sorry</c> in place of each proof. It is compiled against the library of
+        /// What the proof has to show, without the proof (ADR-56): contract, bytes and statements of the proof file, and <c>sorry</c> in place of each proof. It is compiled against the library of
         /// this version and compared with what was proven. It is no proof, and nothing takes it for one.
         /// </summary>
         public static string Challenge(string hull)
