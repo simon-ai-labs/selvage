@@ -17,7 +17,10 @@ $major = (& $vswhere -latest -prerelease -property installationVersion).Split('.
 Write-Output "Visual Studio $(& $vswhere -latest -prerelease -property catalog_productDisplayVersion)"
 
 $installer = Start-Process "$path\Common7\IDE\VSIXInstaller.exe" -ArgumentList '/quiet', "`"$((Resolve-Path $Vsix).Path)`"" -Wait -PassThru
-if ($installer.ExitCode -notin 0, 1001) { throw "VSIXInstaller ended with $($installer.ExitCode)." }
+if ($installer.ExitCode -notin 0, 1001) {
+  Get-ChildItem $env:TEMP -Filter 'dd_VSIXInstaller_*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 40
+  throw "VSIXInstaller ended with $($installer.ExitCode)."
+}
 
 $env:SELVAGE_LSP_COMMAND = "dotnet $Tool"
 $env:SELVAGE_LSP_TRUST = '1'
