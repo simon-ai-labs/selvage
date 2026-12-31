@@ -285,7 +285,7 @@ public enum ExternalKind
     TryGet,
 
     /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-61).</summary>
-    Decimal,
+    IntText,
     Invariant,
 
     /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-61).</summary>

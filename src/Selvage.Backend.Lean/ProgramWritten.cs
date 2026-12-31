@@ -12,7 +12,7 @@ public static class ProgramWritten
     /// <summary>The first token of a name. The assembly has no literal of its own there, or the program is refused.</summary>
     public const int FirstName = SyntheticTokens.Literals + 0x800000;
 
-    public static ProgramExternal Decimal(int token) => new(token, ExternalKind.Decimal, [ProgramKind.Int32], ProgramKind.Of(ProgramStrings.Class), "System.Int32::ToString");
+    public static ProgramExternal Decimal(int token) => new(token, ExternalKind.IntText, [ProgramKind.Int32], ProgramKind.Of(ProgramStrings.Class), "System.Int32::ToString");
 
     /// <summary>What <c>ToString</c> of the enum does. The method has the token of the type.</summary>
     /// <param name="names">The value of each constant and the token of the literal with its name.</param>
@@ -44,7 +44,7 @@ public static class ProgramWritten
         for (var at = 0; at + 2 < result.Count; at++)
         {
             var (address, between, call) = (result[at], result[at + 1], result[at + 2]);
-            var number = Is(between, ProgramOp.Call, ExternalKind.Invariant) && Is(call, ProgramOp.Call, ExternalKind.Decimal);
+            var number = Is(between, ProgramOp.Call, ExternalKind.Invariant) && Is(call, ProgramOp.Call, ExternalKind.IntText);
             if (address.Op is ProgramOp.Ldarga or ProgramOp.Ldloca or ProgramOp.Ldflda && !jumped.Contains(between.Offset) && !jumped.Contains(call.Offset)
                 && (number || (between.Op == ProgramOp.Constrained && Is(call, ProgramOp.Callvirt, ExternalKind.NameOf))))
             {
@@ -66,7 +66,7 @@ public static class ProgramWritten
         ArgumentNullException.ThrowIfNull(externals);
         var kept = before.Instructions.Zip(after.Instructions).Where(i => i.First == i.Second).Select(i => i.First.Offset).ToHashSet();
         return after.Instructions.Where((i, at) => i.Op == ProgramOp.Constrained || (i.Op is ProgramOp.Call or ProgramOp.Callvirt && externals.TryGetValue((int)i.Operand, out var external)
-            && (external.Kind is ExternalKind.Invariant or ExternalKind.NameOf || (external.Kind == ExternalKind.Decimal && (at == 0 || kept.Contains(after.Instructions[at - 1].Offset)))))).FirstOrDefault();
+            && (external.Kind is ExternalKind.Invariant or ExternalKind.NameOf || (external.Kind == ExternalKind.IntText && (at == 0 || kept.Contains(after.Instructions[at - 1].Offset)))))).FirstOrDefault();
     }
 
     private static byte[] Bytes(int token) => BitConverter.GetBytes(token);

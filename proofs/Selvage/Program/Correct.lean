@@ -1596,7 +1596,7 @@ theorem exec_sound (instr : Instr)
         split at h
         case h_2 => exact h.elim
         rename_i c number length hc hf
-        have hrep := decTerm_sound (E := E) a
+        have hrep := writtenTerm_sound (E := E) a
         obtain ⟨o, ho, hor⟩ := textObj_sound hi hf (c := c) hrep
         have hnew : (SVal.new w.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr.size]
         simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hc, ho]

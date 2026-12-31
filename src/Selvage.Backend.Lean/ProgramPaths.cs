@@ -569,7 +569,7 @@ public static class ProgramPaths
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
                         ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && !(told && external.Delegate == 0) && !(typed && external.Type == 0) && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
                             => Call([Made(external), .. external.Parameters], external.Returns, false, Place.Delegates, -1),
-                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.Decimal when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.IntText when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         // A list of strings is an array of them for the check, and nothing here reads its entries.
                         ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) ? Next(2, Slot.I64) : null,
                         ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),

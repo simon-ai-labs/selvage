@@ -675,7 +675,7 @@ theorem or_neg (p : Prop) : (p ∨ ¬ p) = True := eq_true (Classical.em p)
 macro "sel_split" : tactic => `(tactic| (
   -- The conditions of a long method are nested deeper than the 512 levels Lean allows by default.
   set_option maxRecDepth 4096 in
-  simp only [VC.holds, Env.prop, or_neg, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_dec, Bool.false_eq_true, ite_true, ite_false,
+  simp only [VC.holds, Env.prop, or_neg, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_written, Bool.false_eq_true, ite_true, ite_false,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns

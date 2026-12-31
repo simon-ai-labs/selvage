@@ -61,7 +61,7 @@ inductive Term where
   /-- The number, or 2147483647 if it is greater: the length of a joined text. -/
   | cap (a : Term)
   /-- The first character of the decimal text of an `int`, or the length of that text (ADR-61). -/
-  | dec (length : Bool) (a : Term)
+  | written (length : Bool) (a : Term)
   | wrap32 (a : Term)
   | wrap64 (a : Term)
   | uns32 (a : Term)
@@ -210,7 +210,7 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .char a i => (E.world.texts.char (.ofInt 64 (E.int a)) i).toNat
   | .ask q a k => (E.world.texts.ask q (E.int a).toNat (.ofInt 64 (E.int k))).toInt
   | .cap a => min (E.int a) 2147483647
-  | .dec length a => if length then digitsInt (E.int a) else leadInt (E.int a)
+  | .written length a => if length then digitsInt (E.int a) else leadInt (E.int a)
   | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
   | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
   | .uns32 a => E.int a % 4294967296
@@ -312,7 +312,7 @@ def Term.bounds : Term → Option (Int × Int)
   | .flag _ => some (0, 1)
   | .join _ _ _ _ => some (-9223372036854775808, 9223372036854775807)
   | .char _ _ => some (0, 65535)
-  | .dec length _ => some (if length then (1, 11) else (45, 57))
+  | .written length _ => some (if length then (1, 11) else (45, 57))
   | .cap a => match a.bounds with
     | some (lo, hi) => some (min lo 2147483647, min hi 2147483647)
     | none => none
@@ -509,7 +509,7 @@ theorem bounds_sound {t : Term} {lo hi : Int} (h : t.bounds = some (lo, hi)) : l
     generalize (E.world.texts.joined _ _).1 = x
     have h1 := BitVec.le_toInt x; have h2 := BitVec.toInt_lt (x := x); omega
   | char a i => cases h; simp only [Env.int]; have := (E.world.texts.char (.ofInt 64 (E.int a)) i).isLt; omega
-  | dec length a =>
+  | written length a =>
     have h1 := lead_range (E.int a); have h2 := digits_range (E.int a)
     cases length <;> (cases h; simp only [Env.int, Bool.false_eq_true, ite_true, ite_false]; omega)
   | mod a k => simp only [Term.bounds] at h; split at h <;> cases h; simp only [Env.int]

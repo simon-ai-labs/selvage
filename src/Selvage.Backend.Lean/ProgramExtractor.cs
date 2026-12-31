@@ -1074,7 +1074,7 @@ public static partial class ProgramExtractor
         {
             var token = (int)i.Operand;
             var kind = i.Op == ProgramOp.Callvirt && before is { Op: ProgramOp.Constrained } && IsMember(token, "System.Object", "ToString", 0x20, 0, 0x0E) ? ExternalKind.NameOf
-                : i.Op == ProgramOp.Call && WritesInt(token) ? ExternalKind.Decimal
+                : i.Op == ProgramOp.Call && WritesInt(token) ? ExternalKind.IntText
                 : i.Op == ProgramOp.Call && IsMember(token, "System.Globalization.CultureInfo", "get_InvariantCulture", 0x00, 0, 0x12)
                     && code.FirstOrDefault(p => p.Offset == i.Next) is { Op: ProgramOp.Call } next && WritesInt((int)next.Operand) ? ExternalKind.Invariant
                 : (ExternalKind?)null;
@@ -1098,7 +1098,7 @@ public static partial class ProgramExtractor
             }
 
             AsksForTexts |= texts is null;
-            externals[token] = kind == ExternalKind.Decimal ? ProgramWritten.Decimal(token)
+            externals[token] = kind == ExternalKind.IntText ? ProgramWritten.Decimal(token)
                 : new ProgramExternal(token, kind.Value, [], ProgramKind.Object, kind == ExternalKind.NameOf ? "System.Object::ToString" : "System.Globalization.CultureInfo::get_InvariantCulture");
             if (texts is not null)
             {

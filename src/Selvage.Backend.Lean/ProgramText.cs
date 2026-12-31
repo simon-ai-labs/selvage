@@ -53,7 +53,7 @@ public static class ProgramText
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.Ask => $".ask {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.TryGet => $".tryGet {Kind(e.Returns!.Value)}",
-            ExternalKind.Decimal => ".decimal",
+            ExternalKind.IntText => ".decimal",
             ExternalKind.Invariant => ".invariant",
             ExternalKind.NameOf => ".nameOf",
             ExternalKind.BigInteger => $".big ({e.Operation})",

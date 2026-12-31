@@ -46,7 +46,7 @@ def Term.fixed : Term → Bool
   | .index | .item _ | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
-  | .char a _ | .cap a | .dec _ a => a.fixed
+  | .char a _ | .cap a | .written _ a => a.fixed
   | .ask _ a k => a.fixed && k.fixed
   | .join a la b lb => a.fixed && la.fixed && b.fixed && lb.fixed
   | .quot a b | .band a b | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
@@ -621,9 +621,9 @@ def joinTerm (a b : Term × Term) : Term × Term :=
   if a.2 = .lit 0 then b else (.join a.1 a.2 b.1 b.2, (a.2.mkAdd b.2).mkCap)
 
 /-- `decimal` on terms: the number and the length. -/
-def decTerm : Term → Term × Term
+def writtenTerm : Term → Term × Term
   | .lit n => (.lit (decimal (.ofInt 32 n)).1.toInt, .lit (decimal (.ofInt 32 n)).2.toInt)
-  | a => (.add (.add (.mul (.dec false a) (.lit 281474976710656)) (.lit 244920510054400)) a.mkUns32, .dec true a)
+  | a => (.add (.add (.mul (.written false a) (.lit 281474976710656)) (.lit 244920510054400)) a.mkUns32, .written true a)
 
 /-- What the first reading of a string from before the call says about its two fields. For null both terms are 0, see `Env.slot`; only that of the length counts then. -/
 def textKnown (w : SWorld) (l : Loc) (number length : Nat) (rest : VC) : VC :=
@@ -867,7 +867,7 @@ def joinedVC (args : List SVal) (result : Option SVal) : Joined → SWorld → (
     | _, _ => none) w
   | .decimal q, w, k => placeVC params p args result q w fun v w => match v with
     | none => k none w
-    | some (.i32 a) => k (some (decTerm a)) w
+    | some (.i32 a) => k (some (writtenTerm a)) w
     | _ => .fail
 
 /-- The number or the length of a string. A string from before the call that may be null makes no path: the value is there under the condition that it is not null (ADR-28). -/
@@ -1334,7 +1334,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | _, _, _ => .fail
       | some (.character index), .i64 n :: s => go next (.i32 (.char n index) :: s) w
       | some .decimal, .i32 a :: s => match p.image.textClass, p.image.textFields with
-        | some c, some (number, length) => go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 (decTerm a).2), (number, .i64 (decTerm a).1)]] }
+        | some c, some (number, length) => go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 (writtenTerm a).2), (number, .i64 (writtenTerm a).1)]] }
         | _, _ => .fail
       | some (.ask q), .i64 k :: .loc l :: s => nonNull (.loc l) w fun w => go next (.i64 (.ask q (.addr l) k) :: s) w
       | some (.big op), stack => bigVC op stack fun v s => go next (v :: s) w

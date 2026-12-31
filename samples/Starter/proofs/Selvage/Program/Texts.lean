@@ -111,7 +111,7 @@ theorem ask_range (E : Env) (question : Nat) (a k : Int) : -9223372036854775808 
 theorem ask_same (E : Env) (question : Nat) {a k a' k' : Int} (h1 : a = a') (h2 : k = k') : askInt E question a k = askInt E question a' k' := by subst h1; subst h2; rfl
 theorem int_ask (E : Env) (question : Nat) (a k : Term) : E.int (.ask question a k) = askInt E question (E.int a) (E.int k) := by simp only [Env.int, askInt]
 theorem int_cap (E : Env) (a : Term) : E.int (.cap a) = min (E.int a) 2147483647 := by simp only [Env.int]
-theorem int_dec (E : Env) (length : Bool) (a : Term) : E.int (.dec length a) = if length then digitsInt (E.int a) else leadInt (E.int a) := by simp only [Env.int]
+theorem int_written (E : Env) (length : Bool) (a : Term) : E.int (.written length a) = if length then digitsInt (E.int a) else leadInt (E.int a) := by simp only [Env.int]
 theorem int_join (E : Env) (a la b lb : Term) : E.int (.join a la b lb) = joinInt E (E.int a) (E.int la) (E.int b) (E.int lb) := by simp only [Env.int, joinInt]
 theorem int_char (E : Env) (a : Term) (index : Nat) : E.int (.char a index) = charInt E (E.int a) index := by simp only [Env.int, charInt]
 
@@ -269,9 +269,9 @@ theorem textObj_sound {i : Image} (hi : i = E.image) {c : Class} {number length 
 theorem TextRep.ok {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) : In64 (E.int t.1) ∧ In32 (E.int t.2) :=
   ⟨by rw [h.1]; exact in64_toInt _, by rw [h.2.1]; exact in32_toInt _⟩
 
-theorem decTerm_sound (a : Term) : TextRep E (decTerm a) (decimal (BitVec.ofInt 32 (E.int a))) := by
+theorem writtenTerm_sound (a : Term) : TextRep E (writtenTerm a) (decimal (BitVec.ofInt 32 (E.int a))) := by
   have h := decimalUnits_range (BitVec.ofInt 32 (E.int a))
-  unfold decTerm
+  unfold writtenTerm
   split
   · rename_i n
     have hl : 0 ≤ (decimal (BitVec.ofInt 32 (E.int (.lit n)))).2.toInt := by
