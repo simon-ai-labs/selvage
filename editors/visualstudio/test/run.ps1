@@ -34,7 +34,7 @@ if (-not (Find-Extension)) {
 Write-Output "Installed: $((Find-Extension).FullName)"
 
 # Started as an automation server, Visual Studio asks nobody to sign in. It gets the variables of the user and not those of this process.
-$variables = @{ SELVAGE_LSP_COMMAND = "dotnet $Tool"; SELVAGE_LSP_TRUST = '1' }
+$variables = @{ SELVAGE_LSP_COMMAND = "node $PSScriptRoot\relay.js $Tool"; SELVAGE_LSP_TRUST = '1' }
 $variables.GetEnumerator() | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Key, $_.Value, 'User') }
 
 # Visual Studio refuses calls while it is busy. The same call is made again then.
