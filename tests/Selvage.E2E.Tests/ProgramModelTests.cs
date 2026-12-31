@@ -1566,10 +1566,10 @@ public sealed class ProgramModelTests
             long[] keys = ofText ? [0, 1, 2] : arguments[0] == typeof(bool) ? [0, 1] : arguments[0] == typeof(byte) ? [0, 5, 255] : [0, 5, -3, int.MinValue];
             var isList = type.GetGenericTypeDefinition() == typeof(List<>);
             var isDictionary = arguments.Length == 2;
-            object Make(long[] with)
+            object Make(long[] held)
             {
                 var made = Activator.CreateInstance((isList ? typeof(List<>) : isDictionary ? typeof(Dictionary<,>) : typeof(HashSet<>)).MakeGenericType(arguments))!;
-                foreach (var key in with)
+                foreach (var key in held)
                 {
                     made.GetType().GetMethod("Add", arguments)!.Invoke(made, isDictionary ? [Of(arguments[0], key), Of(arguments[1], arguments[1] == typeof(string) ? 1 : key == 5 ? -3 : 5)] : [Of(arguments[0], key)]);
                 }
@@ -1578,14 +1578,14 @@ public sealed class ProgramModelTests
             }
 
             var inputs = new List<string>();
-            foreach (var with in new[] { null, [], keys, keys[1..], [keys[1]] })
+            foreach (var held in new[] { null, [], keys, keys[1..], [keys[1]] })
             {
                 foreach (var key in ofText ? keys.Select(k => (long?)k).Append(null) : keys.Select(k => (long?)k))
                 {
-                    var asks = (with ?? []).SelectMany(k => new[] { $"(0, 0, {k}, 1)", $"(1, 0, {k}, {(k == 5 ? -3 : 5)})" });
+                    var asks = (held ?? []).SelectMany(k => new[] { $"(0, 0, {k}, 1)", $"(1, 0, {k}, {(k == 5 ? -3 : 5)})" });
                     var given = key is null ? ".ref none" : ofText ? $".ref (some {key + 1})" : arguments[0] == typeof(bool) ? $".num (.i32 {key})" : $".num (.{(arguments[0] == typeof(long) || arguments[0] == typeof(ulong) ? "i64" : "i32")} ({key}))";
-                    inputs.Add($"({(isList ? $"some [{string.Join(", ", (with ?? []).Select(k => $".num (.i64 ({k}))"))}]" : "none")}, [{string.Join(", ", asks)}], [{(with is null ? ".ref none" : ".ref (some 0)")}, {given}])");
-                    var ran = Run(method, [with is null ? null! : Make(with), key is { } k ? Of(arguments[0], k)! : null!]);
+                    inputs.Add($"({(isList ? $"some [{string.Join(", ", (held ?? []).Select(k => $".num (.i64 ({k}))"))}]" : "none")}, [{string.Join(", ", asks)}], [{(held is null ? ".ref none" : ".ref (some 0)")}, {given}])");
+                    var ran = Run(method, [held is null ? null! : Make(held), key is { } k ? Of(arguments[0], k)! : null!]);
                     expected.Add($"{method.Name}: {ran}");
                 }
             }
