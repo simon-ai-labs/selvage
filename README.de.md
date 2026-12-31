@@ -193,7 +193,7 @@ jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richt
 Ausserhalb der Automatik (der Build meldet `SEL3001`): Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
 Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder` und Schleifen der markierten Methode mit
 `Spec.Invariant` und `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md))
-und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ueber ein Produkt zweier Variablen, einen Quotienten und `&`
+und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ueber ein Produkt zweier Variablen, einen Quotienten und `&`, `|`, `^`
 nutzt der Beweis eine feste Menge bewiesener Tatsachen, etwa Grenzen, die aus den Grenzen der Operanden folgen. Was mehr braucht, bleibt offen, ebenso ein Pfad,
 dessen Produkte in einem Schritt auf mehr als 25000 neue lineare Bedingungen fuehren.
 

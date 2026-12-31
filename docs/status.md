@@ -24,7 +24,7 @@ The end-to-end tests and the coverage were left to the CI.
 ## In development for 1.4.0
 
 `selvage status`, `candidates`, `method`, `result`, `explain` and `guide` are new, `bind` takes `--format json`, and `selvage mcp` offers these seven to AI assistants
-([answers.md](answers.md), [ADR-46](adr/ADR-46-server-for-assistants.md)). They prove nothing and change neither the library nor the release decision. Every run also writes `explained.json`.
+([answers.md](answers.md), [ADR-46](adr/ADR-46-server-for-assistants.md)). They prove nothing and change neither the proof library nor the release decision. Every run also writes `explained.json`.
 
 - End-to-end on Linux: a refuted build, a changed file and a proven build are each answered as such; every approved rule of this repository is on a method that `candidates` finds; a client of protocol revision
   2025-06-18 and one of 2026-07-28 get from the server what the command line answers.
@@ -32,6 +32,11 @@ The end-to-end tests and the coverage were left to the CI.
 - In the CI: all unit, end-to-end and acceptance runs, and the packages on Windows. The server itself was not tried on Windows.
 - A [trial with an assistant](research/assistant-server-trial.md), 18 runs: with the server the results were the same as without it. The tools that prove, and prompts and resources, are therefore not built.
 - `selvage method` and a rule on a method with a pointer parameter ended in a `NullReferenceException`; both now report it.
+- **The proof library changes.** It proves more about `&`, `|` and `^` of two variables ([issue 427](https://github.com/simon-ai-labs/selvage/issues/427)) and about products in loops
+  ([issue 428](https://github.com/simon-ai-labs/selvage/issues/428)). What a rule means and which axioms are allowed stays the same. All new facts are theorems of the library. Digests of kept proofs
+  no longer match, so the first build proves every rule again. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 (2026-12-31): the library with its conformance runs, all acceptance scripts
+  (130 of 130 methods of the samples proven, 130 of 130 broken ones refuted, in Release and in Debug), all unit tests and the end-to-end tests about integers and loops. The other end-to-end
+  tests and the coverage were left to the CI. The sum from 1 to n takes Lean about 17 seconds on this machine; a sum of squares is not proven.
 
 ## False proofs of published versions
 

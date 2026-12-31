@@ -63,7 +63,7 @@ public sealed class AnswerTests
                 [Verify]
                 public static int Wrong(int a) { Spec.Ensures((int r) => r == a); return 0; }
                 [Verify]
-                public static int Open(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return (a ^ b) + (a & b); }
+                public static int Open(int a, int b, int c) { Spec.Ensures((int r) => r == (a & (b & c))); return (a & b) & c; }
                 [Verify]
                 public static int Outside(int a) { Spec.Ensures((int r) => r == a); return int.Parse(a.ToString()); }
             }
