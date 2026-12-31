@@ -68,9 +68,9 @@ dotnet new install selvage
 ```
 
 Fragen zu einem Projekt beantwortet dasselbe Tool, ohne etwas zu beweisen: `selvage status` (nutzbar, naechster Schritt), `candidates` (welche Methoden eine Regel tragen koennen),
-`method` (was eine Regel an dieser Methode braucht), `bind` (Regeln richtig geschrieben), `result` (letztes Ergebnis und ob es noch zu den Dateien passt) und `guide` (Anleitung). Mit `--format json` kommt die
-Antwort als JSON ([docs/answers.md](docs/answers.md)). `selvage mcp` bietet dieselben sechs einem KI-Assistenten als lokalen MCP-Server an, `selvage mcp --configure` traegt ihn in `.mcp.json` ein. Freigeben kann
-der Server nichts ([ADR-46](docs/adr/ADR-46-server-for-assistants.md)).
+`method` (was eine Regel an dieser Methode braucht), `bind` (Regeln richtig geschrieben), `result` (letztes Ergebnis und ob es noch zu den Dateien passt) , `explain SEL3001` (was eine Meldung bedeutet und was zu tun ist) und `guide` (Anleitung). Mit `--format json` kommt die
+Antwort als JSON ([docs/answers.md](docs/answers.md)). `selvage mcp` bietet dieselben sieben einem KI-Assistenten als lokalen MCP-Server an, `selvage mcp --configure` traegt ihn in `.mcp.json` ein. Freigeben kann
+der Server nichts. In einem [Versuch](docs/research/assistant-server-trial.md) kam ein Assistent mit ihm nicht weiter als mit dem Skill allein ([ADR-46](docs/adr/ADR-46-server-for-assistants.md)).
 
 `dotnet add package selvage` geht nicht: NuGet lehnt ein Tool als Paketverweis ab (`NU1212`). Ein Projekt verweist auf
 `Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
@@ -258,7 +258,7 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 | `src/Selvage.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
 | `src/Selvage.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
 | `src/Selvage.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
-| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / mcp / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / status / candidates / method / bind / result / guide / explain / mcp / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
 | `pack/Selvage.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Selvage.Sdk" />`); die Beispiele nutzen es |
 | `src/Selvage.Cli` als Paket | `Selvage`: .NET-Tool und Projektvorlage |

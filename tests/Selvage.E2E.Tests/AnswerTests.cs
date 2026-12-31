@@ -154,11 +154,12 @@ public sealed class AnswerTests
             await server.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
         }
 
-        Assert.HasCount(6, (await AskAsync("tools/list", [])).GetValue("tools"));
+        Assert.HasCount(7, (await AskAsync("tools/list", [])).GetValue("tools"));
         foreach (var (tool, inputs, command) in new (string, JsonObject, string[])[]
         {
             (StatusAnswer.ToolName, [], ["status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath]),
             (GuideAnswer.ToolName, new() { ["topic"] = "writing-rules" }, ["guide", "writing-rules"]),
+            (ExplainAnswer.ToolName, new() { ["diagnostic"] = "SEL3001" }, ["explain", "SEL3001"]),
             (CandidatesAnswer.ToolName, new() { ["project"] = "Shop.csproj", ["limit"] = 5 }, ["candidates", "--project", fixture.ProjectPath, "--limit", "5"]),
             (MethodAnswer.ToolName, new() { ["method"] = "Amounts.Outstanding" }, ["method", "Amounts.Outstanding", "--project", fixture.ProjectPath]),
             (CheckAnswer.ToolName, [], ["bind", "--contracts", fixture.ProjectPath]),

@@ -1,6 +1,6 @@
 # Answers in JSON
 
-`selvage status`, `guide`, `candidates`, `method`, `bind` and `result` write one JSON document to standard output with `--format json`. `selvage mcp` passes the same document on. None of these commands
+`selvage status`, `guide`, `explain`, `candidates`, `method`, `bind` and `result` write one JSON document to standard output with `--format json`. `selvage mcp` passes the same document on. None of these commands
 proves anything or decides a release. That is what `dotnet build` and [the release](quickstart.md#5-release) do.
 
 An argument that cannot be used is not answered in JSON: the command writes `SEL4022` to standard error and ends with 4. The server turns that into an answer with `code` and `problem`.
@@ -10,7 +10,7 @@ An argument that cannot be used is not answered in JSON: the command writes `SEL
 | Field | Content |
 |---|---|
 | `schema` | `selvage.answer/1` |
-| `tool` | the name of the tool: `selvage_status`, `selvage_guide`, `selvage_candidates`, `selvage_method`, `selvage_check` (the command `bind`), `selvage_result` |
+| `tool` | the name of the tool: `selvage_status`, `selvage_guide`, `selvage_explain`, `selvage_candidates`, `selvage_method`, `selvage_check` (the command `bind`), `selvage_result` |
 | `scope` | `method`, `project` or `none` |
 | `exitCode` | the exit code of the command: 0, 2, 3 or 4 |
 | `release` | always `notDecided` |
@@ -33,6 +33,12 @@ Lists have 20 entries unless `--limit` says otherwise (1 to 500). `matching` is 
 ## `selvage_guide`
 
 `topics` with the name and the use of each topic, or `topic` and `text`. The texts are sections of the [skill](../pack/skills/selvage/SKILL.md) and of the [quickstart](quickstart.md).
+
+## `selvage_explain`
+
+`diagnostics` with each code and the first sentence about it, or `explanations`: `diagnostic`, `meaning`, `link` and, where there is one, `result` (the status of a rule with this diagnostic) and
+`whatToDo`. The meaning is that of [diagnostics.md](diagnostics.md), what to do that of the [skill](../pack/skills/selvage/SKILL.md). About some codes the skill says nothing; then `whatToDo` is missing. What a
+diagnostic means in one case is in the message of the build and in `selvage_result`.
 
 ## `selvage_candidates`
 

@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{30\,Dec\,2026, revision 65}
+\docdate{31\,Dec\,2026, revision 66}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -290,14 +290,15 @@ The tool answers questions without proving anything. Each command takes \code{--
   \code{selvage method}     & What a rule at one method may name, a frame with holes, and questions for the requirement.\\
   \code{selvage bind}       & Whether the rules are written correctly.\\
   \code{selvage result}     & The last result, and whether it is still about the current files. If that is not certain, there is no status.\\
+  \code{selvage explain}    & What a diagnostic means in general, and what to do where the instructions say it.\\
   \code{selvage guide}      & One topic of the instructions.\\
 \end{labstable}
 
-\code{selvage mcp} offers these six to an AI assistant as tools of a local server (Model Context Protocol
+\code{selvage mcp} offers these seven to an AI assistant as tools of a local server (Model Context Protocol
 over standard input and output), and \code{selvage mcp --configure} enters it in \code{.mcp.json}. A build never writes
 that file. The server takes projects below its root, starts one process for each call, and cannot approve
-rules or release anything. A call that builds runs the MSBuild code of the project. Whether an assistant does better with
-it than with the skill alone is not known yet.
+rules or release anything. A call that builds runs the MSBuild code of the project. In a trial of 18 runs an
+assistant did not do better with it than with the skill alone (\repodoc{research/assistant-server-trial.md}).
 
 % =============================================================================
 \section{Contract language}\label{sec:language}

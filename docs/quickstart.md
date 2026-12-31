@@ -44,8 +44,8 @@ dotnet selvage doctor
 the same version, and uses that lock unless `--lock` names another. Tool and `Selvage.Build` must have the same version: `dotnet tool install selvage --version <version>`.
 With `--global` instead of the manifest the command is `selvage`.
 
-The tool also answers questions about a project without proving anything: `selvage status`, `candidates`, `method`, `bind`, `result` and `guide` ([answers.md](answers.md)).
-`dotnet selvage mcp --configure` enters the same six as a local MCP server for AI assistants in `.mcp.json`.
+The tool also answers questions about a project without proving anything: `selvage status`, `candidates`, `method`, `bind`, `result`, `explain` and `guide` ([answers.md](answers.md)).
+`dotnet selvage mcp --configure` enters the same seven as a local MCP server for AI assistants in `.mcp.json`.
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 

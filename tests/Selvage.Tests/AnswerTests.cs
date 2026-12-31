@@ -337,10 +337,76 @@ public sealed class AnswerTests
         StringAssert.Contains(unknown.Error, "guide has no topic 'cooking'. The topics are adopt-existing-code");
     }
 
+    /// <summary>Every code of docs/diagnostics.md is explained with the text that stands there; the list has exactly these codes (issue 421).</summary>
+    [TestMethod]
+    public void EveryDiagnosticIsExplained()
+    {
+        var documentation = File.ReadAllText(Path.Combine(Repo.Root, "docs", "diagnostics.md"));
+        var codes = System.Text.RegularExpressions.Regex.Matches(documentation, """<a name="(sel\d{4})"></a>""").Select(m => m.Groups[1].Value.ToUpperInvariant()).Order(StringComparer.Ordinal).ToList();
+        Assert.IsGreaterThan(50, codes.Count);
+        var list = Json(ProcessState.Run("explain", "--format", "json"));
+        CollectionAssert.AreEqual(codes, list["diagnostics"]!.AsObject().Select(d => d.Key).ToList());
+
+        var all = Json(ProcessState.Run(["explain", .. codes, "--format", "json"]))["explanations"]!.AsArray();
+        CollectionAssert.AreEqual(codes, all.Select(e => (string)e!["diagnostic"]!).ToList());
+        foreach (var explanation in all)
+        {
+            var (code, meaning) = ((string)explanation!["diagnostic"]!, (string)explanation["meaning"]!);
+            Assert.IsGreaterThan(10, meaning.Length, code);
+            Assert.IsFalse(meaning.Contains("<a name", StringComparison.Ordinal) || meaning.Contains("](adr", StringComparison.Ordinal) || meaning.Contains("](quick", StringComparison.Ordinal), code + ": " + meaning);
+            StringAssert.EndsWith((string)explanation["link"]!, "/docs/diagnostics.md#" + code.ToLowerInvariant());
+            StringAssert.StartsWith(meaning, ((string)list["diagnostics"]![code]!).TrimEnd('.'), code);
+        }
+
+        static JsonNode Json((int Exit, string Out, string Error) ended)
+        {
+            Assert.AreEqual(0, ended.Exit, ended.Error);
+            return JsonNode.Parse(ended.Out)!;
+        }
+    }
+
+    /// <summary>What to do comes from the table of the skill. Where it says nothing about a code, the answer says nothing either.</summary>
+    [TestMethod]
+    [DataRow("SEL2001", "Refuted", "Follow that input through the code. Normally the **code** is wrong.")]
+    [DataRow("SEL3001", "Unknown", "Read the clause and path in the message.")]
+    [DataRow("sel1002", null, "Rewrite it")]
+    [DataRow("SEL4001", null, "Not your code.")]
+    [DataRow("SEL4018", null, "Report the message to the user. Do not switch the verification off")]
+    [DataRow("SEL1007", null, null)]
+    [DataRow("SEL5001", null, null)]
+    public void TheExplanationSaysWhatToDo(string code, string? result, string? start)
+    {
+        var ended = ProcessState.Run("explain", code, "--format", "json");
+        Assert.AreEqual(0, ended.Exit, ended.Error);
+        var explanation = JsonNode.Parse(ended.Out)!["explanations"]!.AsArray().Single()!;
+        Assert.AreEqual((code.ToUpperInvariant(), result), ((string)explanation["diagnostic"]!, (string?)explanation["result"]));
+        var toDo = (string?)explanation["whatToDo"];
+        Assert.AreEqual(start is null, toDo is null, toDo);
+        StringAssert.StartsWith(toDo ?? "", start ?? "");
+
+        var text = ProcessState.Run("explain", code).Out;
+        StringAssert.StartsWith(text, code.ToUpperInvariant());
+        StringAssert.Contains(text, (string)explanation["meaning"]!);
+        Assert.AreEqual(toDo is not null, text.Contains("What to do: " + toDo, StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow("SEL9999")]
+    [DataRow("CS8784")]
+    public void AnUnknownDiagnosticIsRefused(string code)
+    {
+        var unknown = ProcessState.Run("explain", "SEL2001", code);
+        Assert.AreEqual((ExitCodes.TechnicalError, ""), (unknown.Exit, unknown.Out));
+        StringAssert.Contains(unknown.Error, $"SEL4022: explain knows no diagnostic '{code}'.");
+        StringAssert.Contains(ProcessState.Run("explain").Out, "SEL2001  ");
+    }
+
     /// <summary>docs/answers.md names every field an answer can have, in the section of its tool or in the one about every answer.</summary>
     [TestMethod]
     [DataRow(typeof(StatusAnswer), "selvage_status")]
     [DataRow(typeof(GuideAnswer), "selvage_guide")]
+    [DataRow(typeof(ExplainAnswer), "selvage_explain")]
+    [DataRow(typeof(Explanation), "selvage_explain")]
     [DataRow(typeof(CandidatesAnswer), "selvage_candidates")]
     [DataRow(typeof(MethodAnswer), "selvage_method")]
     [DataRow(typeof(CheckAnswer), "selvage_check")]

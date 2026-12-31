@@ -48,6 +48,7 @@ public static class CommandLine
         CommandNames.Status => await StatusCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Result => ResultCommand.Run(Arguments.Parse(rest)),
         CommandNames.Guide => GuideCommand.Run(Arguments.Parse(rest)),
+        CommandNames.Explain => ExplainCommand.Run(Arguments.Parse(rest)),
         CommandNames.Mcp => await McpCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Method => await MethodCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Catalog => await CatalogCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),

@@ -60,10 +60,11 @@ below takes `--format json` for an answer in JSON. Only `dotnet build` proves so
 | What does a rule at this method need? | `selvage method Shop.Invoices.MayPay --project Shop.csproj` |
 | Are the rules written correctly? | `selvage bind --contracts Shop.csproj` |
 | What did the last build say, and is it still about these files? | `selvage result --project Shop.csproj` |
+| What does a diagnostic mean in general? | `selvage explain SEL3001` |
 | How does this or that work? | `selvage guide`, then `selvage guide <topic>` |
 
-`dotnet selvage mcp --configure` offers the same six as tools of an MCP server (`selvage_status`, `selvage_candidates`, `selvage_method`, `selvage_check` for `bind`, `selvage_result`,
-`selvage_guide`). Ask the user first: the entry in `.mcp.json` starts a program.
+`dotnet selvage mcp --configure` offers the same seven as tools of an MCP server (`selvage_status`, `selvage_candidates`, `selvage_method`, `selvage_check` for `bind`, `selvage_result`,
+`selvage_explain`, `selvage_guide`). Ask the user first: the entry in `.mcp.json` starts a program.
 
 `candidates` gives every method one verdict. `readable`: Selvage can read the code, which does not mean that a certain rule can be shown to hold. `smallChange`: only the outer form
 prevents a rule, and the change is named. `outside`: something in the signature or the code prevents it, with its line. `hasRule` and `notUseful` need nothing.
@@ -257,13 +258,13 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
 | `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
-| `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
+| `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with what a rule may use ("How to write a rule") |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
 | `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs proofs --name MyAssembly` with the assembly name. |
-| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
+| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values (`selvage guide settings`). |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
-| `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
+| `SEL1009` | Signature not supported | See "What can be proven"; make a `private` static method `internal` |
 | `SEL1016` | `Spec.Throws` names an exception that cannot be told apart | Throw a specific exception of .NET such as `ArgumentException` or `InvalidOperationException`, not a base class or your own |
 | `SEL1012`, `SEL1013` | `Spec` call in the wrong place, or `[Verify]` missing | Move it to the start of the body; add `[Verify]` |
 | `SEL1017` | A rule written as `Verify.For(...)`, which is not checked here | Write it in the method, with `[Verify]` and `Spec.Ensures` |

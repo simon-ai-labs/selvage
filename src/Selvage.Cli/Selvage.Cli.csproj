@@ -38,10 +38,11 @@
     <!-- The CLI records generated sources with the same targets as the build. -->
     <Content Include="..\..\pack\Selvage.Build\build\Selvage.Capture.targets" Link="Selvage.Capture.targets" CopyToOutputDirectory="PreserveNewest" Pack="false" />
   </ItemGroup>
-  <!-- What 'selvage guide' is cut out of. There is no second text about the same thing. -->
+  <!-- What 'selvage guide' and 'selvage explain' are cut out of. There is no second text about the same thing. -->
   <ItemGroup>
     <EmbeddedResource Include="$(RepoRoot)pack\skills\selvage\SKILL.md" LogicalName="skill" Visible="false" />
     <EmbeddedResource Include="$(RepoRoot)docs\quickstart.md" LogicalName="quickstart" Visible="false" />
+    <EmbeddedResource Include="$(RepoRoot)docs\diagnostics.md" LogicalName="diagnostics" Visible="false" />
   </ItemGroup>
   <!-- What Selvage.Build puts next to its CLI, at the same relative places: the lock beside selvage.dll, the library in ../lean. -->
   <ItemGroup>
