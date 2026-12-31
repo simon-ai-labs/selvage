@@ -40,6 +40,8 @@ inductive Joined where
   | place (place : Place)
   | literal (number : BitVec 64) (length : BitVec 32)
   | join (left right : Joined)
+  /-- The decimal text of the `int` at a place (ADR-52). -/
+  | decimal (place : Place)
   deriving DecidableEq, Repr
 
 /-- The key a rule asks a set, a list or a dictionary for (ADR-50). -/
@@ -127,6 +129,9 @@ def Joined.read (i : Image) (v : View) : Joined → Option (BitVec 64 × BitVec 
   | .join a b => match a.read i v, b.read i v with
     | some x, some y => some (v.texts.joined x y)
     | _, _ => none
+  | .decimal p => match p.at i v with
+    | some (.num (.i32 n)) => some (Program.decimal n)
+    | _ => none
 
 def Key.read (i : Image) (v : View) : Key → Option (BitVec 64)
   | .place p => (p.at i v).bind (i.keyOf (if p.old then v.before else v.after))

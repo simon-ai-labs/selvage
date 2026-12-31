@@ -25,6 +25,7 @@ def Joined.isBefore : Joined → Bool
   | .place p => p.old && p.root != .result
   | .literal _ _ => true
   | .join a b => a.isBefore && b.isBefore
+  | .decimal p => p.old && p.root != .result
 
 def Key.isBefore : Key → Bool
   | .place p => p.old && p.root != .result
@@ -117,6 +118,9 @@ theorem joined_before {i : Image} {j : Joined} {a : List Value} {b x y : List Ob
   | join u v hu hv =>
     simp only [Joined.isBefore, Bool.and_eq_true] at h
     simp only [Joined.read, hu h.1, hv h.2]
+  | decimal p =>
+    simp only [Joined.isBefore, Bool.and_eq_true, bne_iff_ne] at h
+    simp only [Joined.read, at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
 
 theorem key_before {i : Image} {k : Key} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : k.isBefore = true) :
     k.read i ⟨a, b, x, r, t⟩ = k.read i ⟨a, b, y, s, t⟩ := by

@@ -368,6 +368,9 @@ instance : FromData External := ⟨fun
   | .node ``External.character [n] => return .character (← get n)
   | .node ``External.ask [q] => return .ask (← get q)
   | .node ``External.tryGet [k] => return .tryGet (← get k)
+  | .node ``External.decimal _ => some .decimal
+  | .node ``External.invariant _ => some .invariant
+  | .node ``External.nameOf _ => some .nameOf
   | .node ``External.big [op] => return .big (← get op)
   | .node ``External.builder [op] => return .builder (← get op)
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
@@ -429,6 +432,7 @@ partial def getJoined : Data → Option Joined
   | .node ``Joined.place [p] => (get p).map .place
   | .node ``Joined.literal [n, l] => return .literal (← get n) (← get l)
   | .node ``Joined.join [a, b] => return .join (← getJoined a) (← getJoined b)
+  | .node ``Joined.decimal [p] => (get p).map .decimal
   | _ => none
 instance : FromData Joined := ⟨getJoined⟩
 instance : FromData Key := ⟨fun
@@ -668,7 +672,7 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
 macro "sel_split" : tactic => `(tactic| (
   -- The conditions of a long method are nested deeper than the 512 levels Lean allows by default.
   set_option maxRecDepth 4096 in
-  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_ask, int_cap,
+  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_dec, Bool.false_eq_true, ite_true, ite_false,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns

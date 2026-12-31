@@ -26,6 +26,7 @@ public sealed class SelfVerificationTests
     private const string ReadsAList = "reads a list in a field or behind an interface; version 1.1.0, which checks this build, does not describe that (ADR-49, issue 117)";
     private const string AsksASet = "asks a set or a dictionary for a key; version 1.1.0, which checks this build, does not describe that (ADR-50, issue 117)";
     private const string AsksEveryEntry = "asks a condition for every entry of a list; version 1.1.0, which checks this build, does not describe that (ADR-51, issue 118)";
+    private const string WritesANumber = "makes a text of a number or an enum; version 1.1.0, which checks this build, does not describe that (ADR-52, issue 115)";
     private const string SearchesStrings = "uses StartsWith or EndsWith; version 1.1.0, which checks this build, does not describe them (ADR-48, issue 116)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
@@ -50,6 +51,19 @@ public sealed class SelfVerificationTests
         ["IrTarget.get_IsScalar/0"] = AsksEveryEntry,
         ["IrTypeChecker.Floating/2"] = AsksEveryEntry,
         ["IrTypeChecker.Exact/2"] = AsksEveryEntry,
+        ["IrArray.Entry/1"] = WritesANumber,
+        ["IrNumbers.ClrName/1"] = WritesANumber,
+        ["IrSlot.Of/2"] = WritesANumber,
+        ["ProgramDecoder.Text/1"] = WritesANumber,
+        ["ProgramFilters.Text/1"] = WritesANumber,
+        ["ProgramOptional.Name/1"] = WritesANumber,
+        ["ProgramPaths.Text/1"] = WritesANumber,
+        ["LoopPlaces.Text/1"] = WritesANumber,
+        ["ObjectProber.Index/1"] = WritesANumber,
+        ["ObjectProber.Reference/1"] = WritesANumber,
+        ["ObjectProber.NewArray/1"] = WritesANumber,
+        ["NameProvider.GetGenericMethodParameter/2"] = WritesANumber,
+        ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
         ["ProgramTypes.IsClass/1"] = AsksASet,
         ["IrObservation.Asked/3"] = MakesAnArray,
         ["IrArray.IsStep/1"] = "a rule would repeat the body",
@@ -223,7 +237,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
             "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));

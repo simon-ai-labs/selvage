@@ -57,8 +57,8 @@ namespace Selvage.Frontend.Ir
                 var observation = rule.Observations[i];
                 if (observation.Kind == IrObservationKind.Joined)
                 {
-                    // Every place in it holds a string: an argument of that type or a field, which the DLL confirms by its type.
-                    Require(observation.Places.All(p => p.Fields.Count > 0 || (p.Root == IrPlace.ResultRoot ? rule.Target.Result : p.Root >= 0 && p.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[p.Root] : null)?.Name == IrText.Field.DeclaringType),
+                    // Every other place in it holds a string: an argument of that type or a field, which the DLL confirms by its type.
+                    Require(observation.Places.All(p => IsWritten(observation, p) || p.Fields.Count > 0 || (p.Root == IrPlace.ResultRoot ? rule.Target.Result : p.Root >= 0 && p.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[p.Root] : null)?.Name == IrText.Field.DeclaringType),
                         "observe/" + i, "only strings are joined.", errors);
                 }
 
@@ -77,7 +77,7 @@ namespace Selvage.Frontend.Ir
                     var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
                         : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
                     var path = "observe/" + i;
-                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && IsWritten(observation, place) ? root.Scalar == IrType.Int32 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
                         path, "the place does not fit the signature.", errors);
                     Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
                     Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
@@ -88,6 +88,8 @@ namespace Selvage.Frontend.Ir
             Require(rule.Observations.Count(o => o.Kind == IrObservationKind.Items) <= 1, "observe", "a rule compares at most one pair of arrays or lists.", errors);
             return errors.Count == before;
         }
+
+        private static bool IsWritten(IrObservation observation, IrPlace place) => observation.Text != null && observation.Text.All.Any(t => t.IsNumber && ReferenceEquals(t.Place, place));
 
         /// <summary>Only a set, a list or a dictionary is asked, and only for a number, a truth value or a string.</summary>
         private static void Asked(IrRule rule, IrObservation observation, string path, List<string> errors)

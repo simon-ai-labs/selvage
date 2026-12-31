@@ -517,6 +517,7 @@ namespace Selvage.Frontend.Binding
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } _:
                 case IInterpolatedStringOperation _:
                 case IInvocationOperation call when IsConcat(call) || (IsOld(call) && !(ContractBinder.Unwrap(call.Arguments[0].Value) is IParameterReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation)):
+                case IInvocationOperation written when IsWritten(written):
                     return Join(op)?.Read(Taken, Either);
 
                 case IConditionalOperation { WhenFalse: { } no } choice:
@@ -572,7 +573,7 @@ namespace Selvage.Frontend.Binding
                 return text.Text is null && !isJoin ? new TextExpr(IrExpr.Bool(true), IrExpr.Int64(0), IrExpr.Int32(0)) : Named(text.Text ?? "");
             }
 
-            if (text.Place is null)
+            if (text.Place is null || text.IsNumber)
             {
                 var number = Observe(IrObservation.Joined(text, false));
                 var length = Observe(IrObservation.Joined(text, true));
@@ -605,6 +606,9 @@ namespace Selvage.Frontend.Binding
             {
                 case IInvocationOperation call when IsOld(call):
                     return Old(call, () => Join(call.Arguments[0].Value));
+
+                case IInvocationOperation call when IsWritten(call):
+                    return Written(call);
 
                 case IInvocationOperation call when IsConcat(call):
                     return Row(call.Arguments.OrderBy(a => a.Parameter!.Ordinal).Select(a => Join(a.Value)).ToList());
@@ -765,6 +769,46 @@ namespace Selvage.Frontend.Binding
             var constant = op.ConstantValue;
             text = constant.HasValue ? constant.Value as string ?? (constant.Value as char?)?.ToString() : null;
             return constant.HasValue && (constant.Value is null || text != null);
+        }
+
+        /* Numbers and enums as texts (ADR-52) */
+
+        private static bool IsWritten(IInvocationOperation call) => call is { Instance: { Type: { } type } } && call.TargetMethod.Name == "ToString" && (type.TypeKind == TypeKind.Enum || ContractBinder.MapNumber(type) != null);
+
+        /// <summary><c>n.ToString(CultureInfo.InvariantCulture)</c> of an <c>int</c>, and <c>ToString()</c> of an enum: the name of its value, or the number of one without a name.</summary>
+        private JoinedExpr? Written(IInvocationOperation call)
+        {
+            var value = ContractBinder.Unwrap(call.Instance!);
+            if (value.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } type)
+            {
+                if ((call.TargetMethod.Parameters.Length > 0 ? "the text of an enum with a format" : NotNamed(type)) is { } reason)
+                {
+                    Unsupported(call.Syntax, reason);
+                    return null;
+                }
+
+                return Translate(value) is not { } number || PlaceOf(value) is not { } held ? null : type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Reverse().Aggregate(new JoinedExpr(IrJoined.Decimal(held)), (others, name) => new JoinedExpr(
+                    IrExpr.Binary(IrOp.Eq, IrType.Bool, false, number, IrExpr.Int32(System.Convert.ToInt32(name.ConstantValue, System.Globalization.CultureInfo.InvariantCulture))), new JoinedExpr(IrJoined.Of(name.Name)), others));
+            }
+
+            if (value.Type!.SpecialType != SpecialType.System_Int32 || call.Arguments.Length != 1 || ContractBinder.Unwrap(call.Arguments[0].Value) is not IConversionOperation { OperatorMethod: null, Operand: IPropertyReferenceOperation { Property: { Name: "InvariantCulture", ContainingType: { Name: "CultureInfo" } culture } } }
+                || SymbolEqualityComparer.Default.Equals(culture.ContainingAssembly, _method.ContainingAssembly))
+            {
+                Unsupported(call.Syntax, "a number as text other than ToString(CultureInfo.InvariantCulture) of an int");
+                return null;
+            }
+
+            return PlaceOf(value) is { } place ? new JoinedExpr(IrJoined.Decimal(place)) : null;
+        }
+
+        /// <summary>Why the text of the enum is more than the name of a constant or a number; null if it is not.</summary>
+        private string? NotNamed(INamedTypeSymbol type)
+        {
+            var values = type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Select(f => f.ConstantValue).ToList();
+            return !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _method.ContainingAssembly) ? "the text of an enum of another assembly"
+                : ContractBinder.MapType(type) != IrType.Int32 ? "the text of an enum of uint, long or ulong"
+                : type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute") ? "the text of an enum with [Flags]"
+                : values.Distinct().Count() < values.Count ? "the text of an enum with two constants of the same value" : null;
         }
 
         /// <summary><c>string.Concat</c> of two, three or four strings.</summary>

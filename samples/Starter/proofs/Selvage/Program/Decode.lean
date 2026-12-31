@@ -132,6 +132,7 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0xFE :: 0x06 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldftn (off + 6) b0 b1 b2 b3 r
   | 0xFE :: 0x11 :: r => some (.endfilter, off + 2, r)
   | 0xFE :: 0x1A :: r => some (.rethrow, off + 2, r)
+  | 0xFE :: 0x16 :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .typed) (off + 6) b0 b1 b2 b3 r
   | 0xFE :: 0x15 :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .init) (off + 6) b0 b1 b2 b3 r
   | bytes => (Cil.decodeOne off bytes).map fun (i, next, rest) => (.core i, next, rest)
 
@@ -224,13 +225,13 @@ def Address.value : Address → Option Instr
   | .arg n => some (.core (.ldarg n))
   | .loc n => some (.ldloc n)
   | .field t => some (.ldfld t)
-  | .init _ => none
+  | .init _ | .typed _ => none
 
 /-- A number for each variable of a method: even for the local ones, odd for the parameters. -/
 def Address.slot : Address → Nat
   | .arg n => 2 * n + 1
   | .loc n => 2 * n
-  | .field _ | .init _ => 0
+  | .field _ | .init _ | .typed _ => 0
 
 /-- The token of the constructor that stands for `initobj`: the same row in a table that metadata does not have. Its body does nothing. -/
 def zeroOf (type : Nat) : Nat := type + 0x78000000
@@ -351,6 +352,24 @@ def markTries (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → L
     | _ => (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: markTries i jumped rest
   | e :: rest => e :: markTries i jumped rest
   | [] => []
+
+/-- The text of an `int` or of an enum (ADR-52), without a jump into it. `n.ToString(CultureInfo.InvariantCulture)`: the address, the culture, the call. An enum: the address, its type, and
+    `Object.ToString`; the method that names the values has the token of the type, which no method of the assembly has. In both the value takes the place of the address. A call the
+    assembly makes in another way is no valid code. -/
+def markNames (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | (o, .address a, o1) :: (o1', .call c, o2) :: (o2', .call t, next) :: rest =>
+    match a.value, decide (assoc i.externals c = some .invariant ∧ assoc i.externals t = some .decimal ∧ !jumped.contains o1' ∧ !jumped.contains o2') with
+    | some v, true => (o, v, o1) :: (o1', .core .nop, o2) :: (o2', .call t, next) :: markNames i jumped rest
+    | _, _ => (o, .address a, o1) :: (o1', alone c, o2) :: (o2', alone t, next) :: markNames i jumped rest
+  | (o, .address a, o1) :: (o1', .address (.typed t), o2) :: (o2', .callvirt c, next) :: rest =>
+    match a.value, decide (assoc i.externals c = some .nameOf ∧ !jumped.contains o1' ∧ !jumped.contains o2') with
+    | some v, true => (o, v, o1) :: (o1', .core .nop, o2) :: (o2', .call t, next) :: markNames i jumped rest
+    | _, _ => (o, .address a, o1) :: (o1', .address (.typed t), o2) :: (o2', .callvirt c, next) :: markNames i jumped rest
+  | (o, .call t, next) :: rest => (o, alone t, next) :: markNames i jumped rest
+  | e :: rest => e :: markNames i jumped rest
+  | [] => []
+where
+  alone (t : Nat) : Instr := if assoc i.externals t = some .decimal ∧ t < 0x70000000 then .address (.typed 0) else .call t
 
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
   let zeros := i.bigs (· == .const 0)
@@ -596,7 +615,7 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
     if tidy c.instrs c.regions && placed c.instrs c.regions then
       let c := { c with instrs := ← markFilters c.instrs c.regions }
       let cs ← loadAll i rest
-      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markPlaces m (markTries i (c.instrs.flatMap (·.2.1.targets)) (markStatics i (markLocks i c)))))) }) :: cs)
+      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markPlaces m (markNames i (c.instrs.flatMap (·.2.1.targets)) (markTries i (c.instrs.flatMap (·.2.1.targets)) (markStatics i (markLocks i c))))))) }) :: cs)
     else none
 
 /-- The exception of `throw new E(…)` if the code starts with it or with the last of its arguments: `n` literals have been pushed. The arguments before
@@ -630,9 +649,20 @@ def ordered : List (Nat × List Nat) → Bool
   | (n, units) :: rest => decide (n < 2 ^ 64) && n / 2 ^ 48 == units.headD 0 && decide (units.length < 2 ^ 31) && units.all (· < 65536) &&
       (match rest with | [] => true | (m, _) :: _ => decide (n < m)) && ordered rest
 
+/-- The number that these code units say in decimal. -/
+def saidBy (units : List Nat) : Int :=
+  let value (digits : List Nat) : Nat := digits.foldl (fun n d => 10 * n + (d - 48)) 0
+  if units.headD 0 = 45 then -(value units.tail : Int) else value units
+
+/-- A text that is the decimal one of an `int` has the number `decimal` gives it, and no other text has a number of this form (ADR-52). -/
+def marksDecimal (text : Nat × List Nat) : Bool :=
+  let n := saidBy text.2
+  if text.2.length ≤ 11 ∧ -2147483648 ≤ n ∧ n ≤ 2147483647 ∧ text.2 = decimalUnits n then text.1 == (decimal (.ofInt 32 n)).1.toNat
+  else text.1 / 2 ^ 32 % 2 ^ 16 != decimalMark.toNat
+
 /-- The method that stands for a literal begins with the number and the length of a text of the table: `ldc.i8` and `ldc.i4` behind a header of one byte. -/
 def namesTexts (i : Image) : Bool :=
-  ordered i.literals && i.methods.all fun m => !isText m.token || i.literals.any fun (n, units) =>
+  ordered i.literals && i.literals.all marksDecimal && i.methods.all fun m => !isText m.token || i.literals.any fun (n, units) =>
     m.body.tail.take 14 == 0x21 :: bytesOf 8 n ++ 0x20 :: bytesOf 4 units.length
 
 /-- The program of an image, if every body lies within the profile. -/

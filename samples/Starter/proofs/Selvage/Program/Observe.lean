@@ -558,6 +558,15 @@ theorem joined_sound {t : Joined} : ∀ {w : SWorld} {W : World} {k : Option (Te
       obtain ⟨t, w2, x, h1', h2', h, h6, h7⟩ := textVC_sound hE h2 (by rw [h1.news]; exact h3 v rfl) h
       exact ⟨some t, w2, h1.trans h1', h2', h, x, by simp only [Joined.read, h5, Option.map_some, Option.bind_some]; exact h6, h7⟩
   | literal n l => intro w W k hr _ _ h; exact ⟨_, w, .refl w, hr, h, _, rfl, literal_text n l⟩
+  | decimal q =>
+    intro w W k hr ha hres h
+    simp only [joinedVC] at h
+    obtain ⟨r, w1, h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
+    split at h
+    · exact ⟨none, w1, h1, h2, h, by simp only [Joined.read, h5, Option.map_none]⟩
+    · rename_i a
+      exact ⟨some (decTerm a), w1, h1, h2, h, _, by simp only [Joined.read, h5, Option.map_some, SVal.den], decTerm_sound a⟩
+    · exact h.elim
   | join a b iha ihb =>
     intro w W k hr ha hres h
     simp only [joinedVC] at h
@@ -924,7 +933,7 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
     · simp [Env.int, hp, mt this.mp hp]
   | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
     have := ih h; constructor <;> simp [Env.int, Env.prop, this]
-  | cap a ih => have := (ih h).1; exact ⟨by simp only [Env.int, this], by simp [Env.prop]⟩
+  | cap a ih | dec _ a ih => have := (ih h).1; exact ⟨by simp only [Env.int, this], by simp [Env.prop]⟩
   | char a i ih => have := (ih h).1; exact ⟨by simp only [Env.int, this]; rfl, by simp [Env.prop]⟩
   | ask q a k iha ihk =>
     simp only [Term.fixed, Bool.and_eq_true] at h

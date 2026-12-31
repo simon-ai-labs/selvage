@@ -283,6 +283,13 @@ public enum ExternalKind
 
     /// <summary><c>TryGetValue</c> of a dictionary (ADR-50). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
     TryGet,
+
+    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-52).</summary>
+    Decimal,
+    Invariant,
+
+    /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-52).</summary>
+    NameOf,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -511,6 +518,9 @@ public enum ProgramOp
 
     /// <summary><c>TryGetValue</c> with the address of this local variable. It is in no assembly; <see cref="ProgramQuestions"/> puts it there.</summary>
     TryGet,
+
+    /// <summary>The type on whose value the next instruction calls a virtual method (ECMA-335 III.2.1).</summary>
+    Constrained,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

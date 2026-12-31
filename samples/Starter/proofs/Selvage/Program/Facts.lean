@@ -324,7 +324,7 @@ every length the path leaves open, and adds what follows then. -/
 private partial def textTerms (e : Lean.Expr) (found : Array Lean.Expr) : Array Lean.Expr :=
   if e.hasLooseBVars then found else
   let found := e.getAppArgs.foldl (fun f a => textTerms a f) found
-  if (e.isAppOfArity ``joinInt 5 || e.isAppOfArity ``charInt 3 || e.isAppOfArity ``askInt 4) && !found.contains e then found.push e else found
+  if (e.isAppOfArity ``joinInt 5 || e.isAppOfArity ``charInt 3 || e.isAppOfArity ``askInt 4 || e.isAppOfArity ``leadInt 1 || e.isAppOfArity ``digitsInt 1) && !found.contains e then found.push e else found
 
 /-- `¬ x = y ∨ rest` for two unknowns: what holds if two strings are the same object. -/
 private def alias? (h : Lean.Expr) : Option (Lean.Expr × Lean.Expr × Lean.Expr) := match h.getAppFnArgs with
@@ -339,7 +339,7 @@ private def alias? (h : Lean.Expr) : Option (Lean.Expr × Lean.Expr × Lean.Expr
     pair. Then the choices the path has decided are taken, and equal sides go. Fails on every other path. -/
 elab "sel_texts" : tactic => do
   -- The length of a joined text is a `min`; nothing else yields one.
-  unless (← known).any fun h => (h.find? fun e => e.isConstOf ``joinInt || e.isConstOf ``charInt || e.isConstOf ``askInt || e.isConstOf ``Min.min).isSome do throwError "no joined text"
+  unless (← known).any fun h => (h.find? fun e => e.isConstOf ``joinInt || e.isConstOf ``charInt || e.isConstOf ``askInt || e.isConstOf ``leadInt || e.isConstOf ``digitsInt || e.isConstOf ``Min.min).isSome do throwError "no joined text"
   let mut parts := true
   while parts do
     parts := false
@@ -388,11 +388,21 @@ private def provesNumber (e : Lean.Expr) : TacticM (Option Lean.Expr) := do
   byOmega (mkAnd (← mkAppM ``LE.le #[toExpr (-9223372036854775808 : Int), e]) (← mkAppM ``LE.le #[e, toExpr (9223372036854775807 : Int)]))
 private def provesLength (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOmega (← mkAppM ``LE.le #[e, toExpr (2147483647 : Int)])
 
+/-- The ints whose decimal texts stand in the statement as numbers. -/
+private partial def decimals (e : Lean.Expr) (found : Array Int) : Array Int :=
+  let found := e.getAppArgs.foldl (fun f a => decimals a f) found
+  match e.int? with
+  | some v =>
+    let n := (BitVec.ofInt 32 v).toInt
+    if v / 4294967296 % 65536 == 57025 && (decimal (.ofInt 32 n)).1.toInt == v && !found.contains n then found.push n else found
+  | none => found
+
 /-- Adds what is certain on this path about every joined number and every character. -/
 private def settle : TacticM Unit := do
   let mut joined : Array Lean.Expr := #[]
   let mut characters : Array Lean.Expr := #[]
   let mut answers : Array Lean.Expr := #[]
+  let mut written : Array Lean.Expr := #[]
   let same (law : Name) (e other : Lean.Expr) : TacticM Unit := withMainContext do
     let rec equal : List (Lean.Expr × Lean.Expr) → TacticM (Option (List Lean.Expr))
       | [] => return some []
@@ -406,6 +416,8 @@ private def settle : TacticM Unit := do
     | (``charInt, #[E, a, i]) => withMainContext do fact (← mkAppM ``char_range #[E, a, i])
     | (``joinInt, #[E, a, la, b, lb]) => withMainContext do fact (← mkAppM ``join_range #[E, a, la, b, lb])
     | (``askInt, #[E, q, a, k]) => withMainContext do fact (← mkAppM ``ask_range #[E, q, a, k])
+    | (``leadInt, #[a]) => withMainContext do fact (← mkAppM ``lead_range #[a])
+    | (``digitsInt, #[a]) => withMainContext do fact (← mkAppM ``digits_range #[a])
     | _ => pure ()
     match e.getAppFnArgs with
     | (``askInt, #[E, q, a, k]) =>
@@ -417,6 +429,9 @@ private def settle : TacticM Unit := do
       for other in characters do
         if other.getAppArgs[2]! == i then same ``char_same e other
       characters := characters.push e
+    | (``leadInt, #[a]) | (``digitsInt, #[a]) => unless written.contains a do
+      for other in written do withMainContext do fact (← mkAppM ``written_same #[a, other])
+      written := written.push a
     | (``joinInt, #[E, a, la, b, lb]) =>
       if let some h ← withMainContext do provesZero la then
         withMainContext do if let some hb ← provesNumber b then fact (← mkAppM ``join_left #[E, a, lb, h, hb])
@@ -434,6 +449,13 @@ private def settle : TacticM Unit := do
         for other in joined do same ``join_same e other
         joined := joined.push e
     | _ => pure ()
+  unless written.isEmpty do
+    -- A text the path names that is the one of an int: `decimal` puts that int into the lower half of its number.
+    for n in (← withMainContext known).foldl (fun f h => decimals h f) #[] do
+      let (l, d) := (toExpr (leadInt n), toExpr (digitsInt n))
+      for a in written do withMainContext do
+        let is ← mkDecideProof (mkAnd (← mkEq (← mkAppM ``leadInt #[toExpr n]) l) (← mkEq (← mkAppM ``digitsInt #[toExpr n]) d))
+        fact (← mkAppM ``written_as #[a, toExpr n, l, d, is])
 
 /-- A length of which the path does not say whether it is zero, where that decides what a joined number is. -/
 private def openLength : TacticM (Option Lean.Expr) := withMainContext do

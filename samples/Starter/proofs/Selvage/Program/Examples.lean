@@ -888,6 +888,76 @@ example : meetsWith 0x0079000000000009 [(7, [0]), (0x0078000000000001, [120]), (
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0078000000000004, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 example : meetsWith 0x0079000000000002 [(0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 
+/-! ## Numbers and names as texts (ADR-52) -/
+
+example : decimalUnits 0 = [48] := by decide +kernel
+example : decimalUnits (-2147483648) = [45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56] := by decide +kernel
+example : decimalUnits 2147483647 = [50, 49, 52, 55, 52, 56, 51, 54, 52, 55] := by decide +kernel
+/-- `7` has the number of the text of the int 7. No other text may have one of this form, and none that looks like a number but is none .NET writes. -/
+example : marksDecimal (0x0037DEC100000007, [55]) = true := by decide +kernel
+example : marksDecimal (0x0037000000000007, [55]) = false := by decide +kernel
+example : marksDecimal (0x0030DEC100000007, [48, 55]) = false := by decide +kernel
+example : marksDecimal (0x0030000000000007, [48, 55]) = true := by decide +kernel
+example : marksDecimal (0x002D000000000007, [45, 48]) = true := by decide +kernel
+example : marksDecimal (0x002DDEC1FFFFFFFF, [45, 49]) = true := by decide +kernel
+example : marksDecimal (0x0032000000000007, [50, 49, 52, 55, 52, 56, 51, 54, 52, 56]) = true := by decide +kernel
+example : marksDecimal (0x0041DEC100000007, [65]) = false := by decide +kernel
+example : named [(7, [0]), (0x0037000000000007, [55])] = false := by decide +kernel
+
+/-- `n.ToString(CultureInfo.InvariantCulture)` with 61 for the culture and 62 for the call, and `n.ToString()` for an enum with the type 70, whose value 1 has the name behind the literal.
+    `0x7B000005` stands for the number of a value without a name. -/
+def written (params : List Kind) (returns : Kind) (body : List Nat) : Image :=
+  let i := texts params returns body
+  { i with
+    methods := i.methods ++ [⟨70, 0, true, false, [.int32], some (.ref (some 5)), 0, [], [0x46, 0x02, 0x17, 0x33, 6, 0x72, 1, 0, 0, 0x70, 0x2A, 0x02, 0x28, 5, 0, 0, 0x7B, 0x2A]⟩]
+    externals := i.externals ++ [(61, .invariant), (62, .decimal), (63, .nameOf), (0x7B000005, .decimal)] }
+def ofInt (tail : List Nat := [0x2A]) (returns : Kind := .ref (some 5)) : Image :=
+  let il := [0x0F, 0, 0x28, 61, 0, 0, 0, 0x28, 62, 0, 0, 0] ++ tail
+  written [.int32] returns ((il.length * 4 + 2) :: il)
+def ofEnum : Image := written [.int32] (.ref (some 5)) [0x3A, 0x0F, 0, 0xFE, 0x16, 70, 0, 0, 0, 0x6F, 63, 0, 0, 0, 0x2A]
+private def numberOf : Image := ofInt [0x7B, 6, 0, 0, 0, 0x2A] .int64
+example : start numberOf [] [.num (.i32 7)] = .inr 0x0037DEC100000007 := by decide +kernel
+example : start numberOf [] [.num (.i32 (-1))] = .inr 0x002DDEC1FFFFFFFF := by decide +kernel
+example : start (ofInt [0x7B, 8, 0, 0, 0, 0x2A] .int32) [] [.num (.i32 (-120))] = .inr 4 := by decide +kernel
+example : acceptedText ofInt = true := by decide +kernel
+example : acceptedText ofEnum = true := by decide +kernel
+/-- The call on a value instead of its address, the culture alone, another use of the address, and a jump between the two are no valid code. -/
+private def written? (body : List Nat) : Bool := acceptedText (written [.int32] (.ref (some 5)) ((body.length * 4 + 2) :: body))
+example : written? [0x02, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x02, 0x28, 61, 0, 0, 0, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x28, 61, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x0F, 0, 0x14, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x0F, 0, 0x02, 0x2D, 0, 0x28, 61, 0, 0, 0, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x02, 0x6F, 63, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x0F, 0, 0x6F, 63, 0, 0, 0, 0x2A] = false := by decide +kernel
+
+/-- `Ensures((string r) => r == <text>)`. -/
+private def saysRule (text : Joined) : Contract := { joinRule text with params := [.int32] }
+example : (saysRule (.decimal ⟨.arg 0, [], true⟩)).Obligation ofInt := by sel_program 20
+example : True := by fail_if_success (refine refused ((saysRule (.literal 0x0037DEC100000007 1)).Obligation ofInt) ?_; sel_program 20; done)
+                     trivial
+/-- The text of an int is never the literal with the number 7. A value of the enum without a name is written as its number. -/
+def neverRule : Contract := { saysRule (.literal 7 1) with ensures := .cond (.param 4 .bool) (.const (.bool false)) (bin .ne (.param 0 .int64) (.param 2 .int64)) }
+example : neverRule.Obligation ofInt := by sel_program 20
+example : True := by fail_if_success (refine refused (neverRule.Obligation ofEnum) ?_; sel_program 20; done)
+                     trivial
+def namedRule (name other : Joined) : Contract :=
+  { saysRule name with
+    observe := (saysRule name).observe ++ [.value ⟨.arg 0, [], true⟩ .int32, .joined other false, .joined other true]
+    ensures := .cond (.param 4 .bool) (.const (.bool false)) (.cond (bin .eq (.param 5 .int32) (i32 1)) (bin .eq (.param 0 .int64) (.param 2 .int64)) (bin .eq (.param 0 .int64) (.param 6 .int64))) }
+example : (namedRule (.literal 7 1) (.decimal ⟨.arg 0, [], true⟩)).Obligation ofEnum := by sel_program 20
+/-- Two numbers have the same text only if they are the same: `Requires(b == n.ToString(…))` and `Requires(b == m.ToString(…))` say `n == m`. -/
+def sameRule (op : Op2) : Contract where
+  params := [.int32, .int32]
+  returns := some .bool
+  observe := [.joined (.decimal ⟨.arg 0, [], true⟩) false, .joined (.decimal ⟨.arg 1, [], true⟩) false, .value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32]
+  requires := bin .eq (.param 0 .int64) (.param 1 .int64)
+  ensures := bin op (.param 2 .int32) (.param 3 .int32)
+private def anything : Image := texts [.int32, .int32] .bool [0x0A, 0x16, 0x2A]
+example : (sameRule .eq).Obligation anything := by sel_program 20
+example : True := by fail_if_success (refine refused ((sameRule .ne).Obligation anything) ?_; sel_program 20; done)
+                     trivial
+
 /-! ## What sets, lists and dictionaries answer (ADR-50) -/
 
 /-- Whether an object has a key, as `Contains` of a set: 60 is the question 0. The answer goes through a comparison with 0, and with `other` the key asked for is one more. -/

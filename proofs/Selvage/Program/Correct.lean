@@ -1322,7 +1322,7 @@ theorem exec_sound (instr : Instr)
     | loc n =>
       simp only [exec, SFrame.den, e, ← List.map_set]
       exact .next ⟨m, code, args, locals.set n (.code 0), stack, next⟩ w W hr ⟨ha, hl.set (v := .code 0) trivial, hs⟩ (Nat.le_refl _) h
-    | field _ | init _ => exact h.elim
+    | field _ | init _ | typed _ => exact h.elim
   | castclass t =>
     simp only [execVC] at h
     split at h
@@ -1592,6 +1592,23 @@ theorem exec_sound (instr : Instr)
         simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hr.texts]
         have := go (s := .i32 (.char n index) :: s) (AllOk.cons (v := .i32 (.char n index)) hc' hs.tail) h
         simp only [SFrame.den, List.map_cons, hc] at this; exact this
+      · rename_i a s hx
+        split at h
+        case h_2 => exact h.elim
+        rename_i c number length hc hf
+        have hrep := decTerm_sound (E := E) a
+        obtain ⟨o, ho, hor⟩ := textObj_sound hi hf (c := c) hrep
+        have hnew : (SVal.new w.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr.size]
+        simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hc, ho]
+        have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
+          (hr.new hor (by
+            intro e he
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+            rcases he with rfl | rfl
+            · exact hrep.ok.2
+            · exact hrep.ok.1))
+          ⟨ha.mono (by simp), hl.mono (by simp), AllOk.cons (v := .new w.news.length) (by simp [SVal.Ok]) (hs.tail.mono (by simp))⟩ (by simp) h
+        simpa only [SFrame.den, List.map_cons, hnew] using this
       · rename_i q k l s hx
         obtain ⟨a, w', ha', hsame, hr', h⟩ := nonNull_sound hr h
         have hn := hsame.news

@@ -266,3 +266,5 @@ Refuted	System.Int32 Programs.Tariffs::PriceFor(System.String)	refuted	Tariffs.c
 Refuted	System.Int32 Programs.Tariffs::Seat(System.Collections.Generic.IReadOnlySet`1<System.Int32>,System.Int32,System.Int32)	refuted	Tariffs.cs:33	taken = {-1, 0, 1, 2, 3, 7}, wish = 1, other = 1
 Refuted	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.List`1<Programs.CartLine>)	refuted	Checkout.cs:26	lines = new[0]
 Refuted	System.Int32 Programs.Checkout::HeavyFee(System.Int32[],System.Int32)	refuted	Checkout.cs:41	grams = new[3], grams[0] = 30000, grams[1] = 30000, grams[2] = 30000, fee = 30000
+Refuted	System.String Programs.Orders::Reference(System.Int32)	refuted	Orders.cs:25	number = 1
+Refuted	System.String Programs.Orders::Label(Programs.OrderState)	refuted	Orders.cs:41	state = Open (0)

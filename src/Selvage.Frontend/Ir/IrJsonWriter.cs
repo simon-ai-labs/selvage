@@ -99,11 +99,11 @@ namespace Selvage.Frontend.Ir
                 + string.Join(", ", o.Places.Select(p => "{\"root\": " + (p.Root == IrPlace.ResultRoot ? "\"result\"" : p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + (o.Text is null ? "" : ", \"joined\": " + Joined(o.Text)) + Key(o.Key) + Entries(o) + "}";
 
-        /// <summary>A joined text: a place by its position in <c>p</c>, a text of the rule or null, or a list of the two that are joined.</summary>
+        /// <summary>A joined text: a place by its position in <c>p</c>, in an object if a number is there, a text of the rule or null, or a list of the two that are joined.</summary>
         private static string Joined(IrJoined text)
         {
             var at = 0;
-            string Part(IrJoined t) => t.Left != null ? "[" + Part(t.Left) + ", " + Part(t.Right!) + "]" : t.IsLiteral ? t.Text is null ? "null" : Quote(t.Text) : (at++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string Part(IrJoined t) => t.Left != null ? "[" + Part(t.Left) + ", " + Part(t.Right!) + "]" : t.IsLiteral ? t.Text is null ? "null" : Quote(t.Text) : (t.IsNumber ? "{\"decimal\": " : "") + (at++).ToString(System.Globalization.CultureInfo.InvariantCulture) + (t.IsNumber ? "}" : "");
             return Part(text);
         }
 

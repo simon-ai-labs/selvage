@@ -56,6 +56,11 @@ makes a path of its own for `null`. **This changes the proof library**, but only
 Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs, 6.3 instead of 66 seconds for four, and 17 seconds for six, where it ran out of memory before, on a machine that did other work at the same time. The rules of `samples/Programs`, `Objects`,
 `Examples` and `Payments` stay proven.
 
+**Code of another project stays outside (issue 121, [ADR-53](adr/ADR-53-code-of-other-projects.md)).** A method that calls a method or reads a getter of another project of the solution remains `SEL1101`. The ADR gives the reasons and what would reopen the question. Nothing changed in the code.
+
+**Numbers and enums as text (issue 115, [ADR-52](adr/ADR-52-numbers-and-enums-as-text.md)).** `n.ToString(CultureInfo.InvariantCulture)` of an `int` and `ToString()` of an enum of the assembly can stand in a method and in a clause. The text is exact: `7` is `"7"`, a value of an enum without a name is its number, and two numbers have the same text only if they
+are the same. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`) and adds assumption A44. The axioms and the lock are unchanged. `long`, formats, other cultures, holes of `$"..."` that are no strings and enums with `[Flags]` stay outside.
+
 **`Any` and `All` with a condition (issue 118, [ADR-51](adr/ADR-51-any-and-all.md)).** Over an array or a list both were `SEL1101` in the method and `SEL1002` in a clause and are proven now. A rule has one such condition, about the entry alone, and in a clause it has to have a value for every entry. The extractor describes both methods as a
 `SequenceEqual` of the sequence with itself (assumption A43). The trusted files of the model, the axioms and the lock are unchanged; the proof search keeps facts about the whole call for every entry, which `Correct.lean` proves to be right. Strings as entries, values from outside in a clause, `Any()`, `Count`, `First` and `FirstOrDefault` stay outside.
 

@@ -276,6 +276,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some .joinAll => match i.text with
         | some c => afterCall fits shape [.items false (.ref (some c))] (some (.ref (some c))) next stack
         | none => none
+      | some .decimal => match i.text with
+        | some c => afterCall fits shape [.int32] (some (.ref (some c))) next stack
+        | none => none
       | some (.character _) => afterCall fits shape [.int64] (some (.num .u16)) next stack
       -- A list of strings is an array of them for the check, and nothing here reads its entries.
       | some (.ask _) => match stack with

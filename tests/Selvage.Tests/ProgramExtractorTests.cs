@@ -1140,6 +1140,68 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, "outside the profile");
     }
 
+    private const string Shown = """
+        public enum Tone { Low, Mid = 5 } public enum Small : byte { No, Yes = 200 } public enum Unsigned : ushort { A = 65535 } public enum Signed : sbyte { A = -1 } public enum Short : short { A = -300 }
+        [System.Flags] public enum Rights { None, Read } public enum Twice { One = 1, Eins = 1 } public enum Wide : long { A } public enum Much : uint { A } public enum NoneOfThem : ulong { }
+        public class Holder { public Tone T; public int V; } public struct Point { public int X; public override string ToString() => null; }
+        """;
+
+    /// <summary>The text of an int and of an enum (ADR-52).</summary>
+    [TestMethod]
+    [DataRow("public static string M(int a) => a.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(Holder a) => a.V.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(Tone a) => a.ToString();", "Low,Mid", false)]
+    [DataRow("public static string M(Holder a) => a.T.ToString();", "Low,Mid", false)]
+    [DataRow("public static string M(Small a) => a.ToString();", "No,Yes", false)]
+    [DataRow("public static string M(Unsigned a) => a.ToString();", "A", false)]
+    [DataRow("public static string M(Signed a) => a.ToString();", "A", false)]
+    [DataRow("public static string M(Short a) => a.ToString();", "A", false)]
+    [DataRow("public static string M(Tone a, int b) => a.ToString() + b.ToString(CultureInfo.InvariantCulture);", "Low,Mid", true)]
+    [DataRow("public static string M(Tone a, Small b) => a.ToString() + b.ToString();", "Low,Mid,No,Yes", false)]
+    [DataRow("public static string M(Unsigned a, Signed b) => a.ToString() + b.ToString();", "A", false, DisplayName = "one name of two enums is one text")]
+    public void TextOfANumberOrANameIsRead(string members, string names, bool number) // issue 115
+    {
+        var image = Compile(members + Shown, "using System.Globalization; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Unsupported ?? extraction.Uncovered, extraction.Unsupported ?? extraction.Uncovered);
+        Assert.AreEqual(names, string.Join(",", extraction.Image!.Texts.Values.Order(StringComparer.Ordinal)));
+        Assert.AreEqual(number, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Invariant));
+        Assert.AreEqual(names.Length > 0, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.NameOf));
+        Assert.IsFalse(extraction.Image.Methods[0].Code.Instructions.Any(i => i.Op is ProgramOp.Constrained or ProgramOp.Ldarga or ProgramOp.Ldflda));
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), ".decimal");
+        CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
+    }
+
+    private const string OtherNumber = "Described is only ToString(CultureInfo.InvariantCulture) of an int";
+    private const string OtherUse = "Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field";
+
+    [TestMethod]
+    [DataRow("public static string M(int a) => a.ToString();", OtherNumber)]
+    [DataRow("public static string M(int a) => a.ToString(\"N2\");", OtherNumber)]
+    [DataRow("public static string M(int a) => a.ToString(\"N2\", CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(byte a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(double a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(int a) => a.ToString(CultureInfo.CurrentCulture);", OtherUse)]
+    [DataRow("public static string M(int a, System.IFormatProvider b) => a.ToString(b);", OtherUse)]
+    [DataRow("public static string M(int[] a) => a[0].ToString(CultureInfo.InvariantCulture);", "opcode 0x8F", DisplayName = "an entry of an array")]
+    [DataRow("public static string M(Rights a) => a.ToString();", "an enum with [Flags], whose text can join several names")]
+    [DataRow("public static string M(Twice a) => a.ToString();", "where One and Eins have the same value")]
+    [DataRow("public static string M(Wide a) => a.ToString();", "an enum of uint, long or ulong")]
+    [DataRow("public static string M(Much a) => a.ToString();", "an enum of uint, long or ulong")]
+    [DataRow("public static string M(NoneOfThem a) => a.ToString();", "an enum of uint, long or ulong")]
+    [DataRow("public static string M(int a) => ((System.DayOfWeek)a).ToString();", "calls a method of System.DayOfWeek through its type", DisplayName = "an enum of .NET")]
+    [DataRow("public static string M(Point a) => a.ToString();", "through its type", DisplayName = "a struct")]
+    [DataRow("public static bool M(Tone a) => a.Equals(null);", "outside the profile", DisplayName = "another member of an enum")]
+    [DataRow("public static string M(Tone a, object b) => b.ToString() + a.ToString();", "for the text of a value and for something else", DisplayName = "the object first")]
+    [DataRow("public static string M(Tone a, object b) => a.ToString() + b.ToString();", "for the text of a value and for something else", DisplayName = "the enum first")]
+    public void OtherTextsOfValuesStayOutside(string members, string reason) // issue 115
+    {
+        var image = Compile(members + Shown, "using System.Globalization; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+    }
+
     /// <summary>The questions for a key (ADR-50).</summary>
     [TestMethod]
     [DataRow("public static bool M(HashSet<int> a) => a.Contains(1);", 1, false)]
@@ -1480,7 +1542,7 @@ public sealed class ProgramExtractorTests
 
     [TestMethod]
     [DataRow("public static bool M(double? a) => a.HasValue;", "uses the address of a variable or a field", DisplayName = "value outside the profile")]
-    [DataRow("public static string M(int? a) => a.ToString();", "opcode 0xFE16", DisplayName = "another method")]
+    [DataRow("public static string M(int? a) => a.ToString();", "through its type (constrained.", DisplayName = "another method")]
     [DataRow("static int S(ref int a) => a; public static int M(int a) => S(ref a);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "reference to a parameter")]
     [DataRow("public static object M(int? a) => a;", "opcode 0x8C", DisplayName = "boxed")]
     [DataRow("public static int M(int? a, int b) => a.GetValueOrDefault(b + 1);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "a calculation as the argument")]

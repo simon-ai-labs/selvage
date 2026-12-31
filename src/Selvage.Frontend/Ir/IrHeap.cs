@@ -121,6 +121,12 @@ namespace Selvage.Frontend.Ir
             }
 
             var found = TryFind(text.Place, out var value);
+            if (text.IsNumber)
+            {
+                joined = value is IrValue number ? number.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+                return found && value is IrValue;
+            }
+
             joined = (value as IrObject)?.Text ?? "";
             return found && (value is null || value is IrObject { Text: { } });
         }

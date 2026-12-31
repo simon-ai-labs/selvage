@@ -83,6 +83,9 @@ def Joined.real (known : List (Nat × List Nat)) (i : Image) (v : View) : Joined
   | .join a b => match a.real known i v, b.real known i v with
     | some u, some w => if u = [] ∨ w = [] ∨ known.any (·.2 == u ++ w) = true then some (u ++ w) else none
     | _, _ => none
+  | .decimal p => match (Joined.decimal p).read i v with
+    | some x => named known x
+    | none => none
 
 /-- No text stands there twice. -/
 def distinctTexts : List (Nat × List Nat) → Bool
@@ -91,7 +94,7 @@ def distinctTexts : List (Nat × List Nat) → Bool
 
 /-- The texts of a start are texts: each has one number, the objects and the image have them right, and the rule joins no other ones. -/
 def namesReal (known : List (Nat × List Nat)) (i : Image) (heap : List Obj) (v : View) (observe : List Observation) : Bool :=
-  ordered known && distinctTexts known && i.literals.all known.contains &&
+  ordered known && (distinctTexts known && known.all marksDecimal) && i.literals.all known.contains &&
   (List.range heap.length).all (fun a => match i.text, heap[a]? with
     | some c, some (.inst (some exact) _ _) => exact != c || match i.textOf heap (.ref (some a)) with
       | some x => (named known x).isSome
@@ -306,6 +309,12 @@ theorem Joined.real_read {known : List (Nat × List Nat)} (ho : ordered known = 
     · rename_i x hx; exact ⟨x, hx, named_sound h⟩
     · cases h
   | literal n l => intro u h; exact ⟨_, rfl, named_sound h⟩
+  | decimal p =>
+    intro u h
+    simp only [real] at h
+    split at h
+    · rename_i x hx; exact ⟨x, hx, named_sound h⟩
+    · cases h
   | join a b iha ihb =>
     intro u h
     simp only [real] at h

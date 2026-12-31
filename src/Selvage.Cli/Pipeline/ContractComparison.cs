@@ -56,7 +56,8 @@ public static class ContractComparison
     {
         var places = o["p"].Required().AsArray().Select(Required).Select(p => new IrPlace(p["root"].Required().GetValueKind() == JsonValueKind.String ? IrPlace.ResultRoot : p["root"].Required().GetValue<int>(),
             p["fields"].Required().AsArray().Select(Field).ToList(), p["old"].Required().GetValue<bool>())).ToList();
-        IrJoined Text(JsonNode? text) => text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
+        IrJoined Text(JsonNode? text) => text is JsonObject number ? IrJoined.Decimal(places[number["decimal"].Required().GetValue<int>()])
+            : text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
             : text?.GetValueKind() == JsonValueKind.Number ? IrJoined.At(places[text.GetValue<int>()]) : IrJoined.Of(text?.GetValue<string>());
         return o["o"].Required().GetValue<string>() switch
         {

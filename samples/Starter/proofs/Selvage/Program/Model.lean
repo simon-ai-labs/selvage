@@ -102,6 +102,8 @@ inductive Address where
   | field (token : Nat)
   /-- `initobj` for a type: the address lies on the stack. -/
   | init (type : Nat)
+  /-- `constrained.` for a type in front of a virtual call: the address lies below the arguments. -/
+  | typed (type : Nat)
   deriving DecidableEq, Repr
 
 /-- Operations on two integers beyond those of ADR-04. -/
@@ -319,6 +321,12 @@ inductive External where
   | ask (question : Nat)
   /-- `TryGetValue` of a dictionary with values of this kind (ADR-50). It has a meaning only as C# uses it for a local variable; see `markTries` in `Decode.lean`. -/
   | tryGet (kind : Kind)
+  /-- `int.ToString(IFormatProvider)`, and `CultureInfo.InvariantCulture`, which has a meaning only directly before it (ADR-52); see `markNames` in `Decode.lean`. The first makes the
+  decimal text of the number. -/
+  | decimal
+  | invariant
+  /-- `Object.ToString`, which has a meaning only for an enum of the assembly; see `markNames`. -/
+  | nameOf
   | big (op : BigOp)
   | builder (op : BuilderOp)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
@@ -819,6 +827,22 @@ def Image.textOf (i : Image) (heap : List Obj) : Value → Option (BitVec 64 × 
 /-- The length of two joined texts. A sum no `int` can hold becomes the largest one: `string.Concat` makes no such text, it throws `OutOfMemoryException`. -/
 def joinedLength (a b : BitVec 32) : BitVec 32 := .ofNat 32 (min (a.toNat + b.toNat) 0x7FFFFFFF)
 
+/-- The digits of a number with at most `fuel + 1` of them, as UTF-16 code units. -/
+def digitUnits : Nat → Nat → List Nat
+  | 0, n => [48 + n % 10]
+  | fuel + 1, n => if n < 10 then [48 + n] else digitUnits fuel (n / 10) ++ [48 + n % 10]
+
+/-- What `int.ToString` makes of a number with the invariant culture: a minus sign for a negative one, then its digits (ADR-52). -/
+def decimalUnits (n : Int) : List Nat := (if n < 0 then [45] else []) ++ digitUnits 9 n.natAbs
+
+/-- The number of the text of an `int`: its first character, 16 bits no other text has below it, and the `int` itself. So two of them are the same text exactly if the numbers are the same.
+    `namesTexts` checks that the literals keep to it, and for the texts of an input a proof holds whatever numbers they have. -/
+def decimalMark : BitVec 16 := 0xDEC1
+
+def decimal (n : BitVec 32) : BitVec 64 × BitVec 32 :=
+  let units := decimalUnits n.toInt
+  (BitVec.ofNat 16 (units.headD 0) ++ (decimalMark ++ n), .ofNat 32 units.length)
+
 /-- Two joined texts. An empty one leaves the other as it is. Otherwise the first character is that of the first text, the lengths add up, and nothing else
     is said than that the number depends on the two numbers. -/
 def Texts.joined (t : Texts) (a b : BitVec 64 × BitVec 32) : BitVec 64 × BitVec 32 :=
@@ -1167,6 +1191,11 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           else stuck
         | _, _ => stuck
       | some (.character index), .num (.i64 n) :: s => go next (.num (.i32 ((w.texts.char n index).setWidth 32)) :: s)
+      | some .decimal, .num (.i32 n) :: s => match p.image.textClass with
+        | some c => match p.image.textObj c (Program.decimal n) with
+          | some o => .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [o] }
+          | none => stuck
+        | none => stuck
       | some (.ask question), .num (.i64 key) :: .ref (some a) :: s => go next (.num (.i64 (w.texts.ask question a key)) :: s)
       | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull w)
       | some .comparerNew, .ref _ :: .ref (some d) :: s => match w.heap[d]? with

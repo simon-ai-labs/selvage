@@ -176,15 +176,18 @@ namespace Selvage.Frontend.Ir
         public override int GetHashCode() => Place?.GetHashCode() ?? StringComparer.Ordinal.GetHashCode(Constant!.Value!);
     }
 
-    /// <summary>A text in a rule: that at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
+    /// <summary>A text in a rule: that at a place, the decimal one of the <c>int</c> at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
     public sealed class IrJoined : IEquatable<IrJoined>
     {
-        private IrJoined(IrPlace? place, string? text, IrJoined? left, IrJoined? right)
+        private IrJoined(IrPlace? place, string? text, IrJoined? left, IrJoined? right, bool isNumber = false)
         {
-            Place = place; Text = text; Left = left; Right = right;
+            Place = place; Text = text; Left = left; Right = right; IsNumber = isNumber;
         }
 
         public IrPlace? Place { get; }
+
+        /// <summary>Whether an <c>int</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-52).</summary>
+        public bool IsNumber { get; }
 
         /// <summary>The text the rule names. Null is the null reference; see <see cref="IsLiteral"/>.</summary>
         public string? Text { get; }
@@ -212,6 +215,14 @@ namespace Selvage.Frontend.Ir
         }
 
         [Verify]
+        public static IrJoined Decimal(IrPlace place)
+        {
+            Spec.Ensures((IrJoined r) => r != null && ReferenceEquals(r.Place, place) && r.IsNumber && r.Text == null);
+
+            return new IrJoined(place, null, null, null, true);
+        }
+
+        [Verify]
         public static IrJoined Of(string? text)
         {
             Spec.Ensures((IrJoined r) => r != null && r.Text == text && r.Place == null && r.Left == null && r.Right == null);
@@ -235,7 +246,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>This text and every one it is joined from.</summary>
         public IEnumerable<IrJoined> All => Left != null ? Left.All.Concat(Right!.All).Concat(new[] { this }) : new[] { this };
 
-        public bool Equals(IrJoined? other) => other != null && Equals(Place, other.Place) && Text == other.Text && Equals(Left, other.Left) && Equals(Right, other.Right);
+        public bool Equals(IrJoined? other) => other != null && Equals(Place, other.Place) && IsNumber == other.IsNumber && Text == other.Text && Equals(Left, other.Left) && Equals(Right, other.Right);
         public override bool Equals(object? obj) => Equals(obj as IrJoined);
         public override int GetHashCode() => Place?.GetHashCode() ?? (Left != null ? Left.GetHashCode() * 31 + Right!.GetHashCode() : Text is null ? 0 : StringComparer.Ordinal.GetHashCode(Text));
     }

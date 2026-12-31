@@ -441,6 +441,68 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Unsupported, "Writable");
     }
 
+    /// <summary>The text of an int and of an enum, in the code and in the rule (ADR-52).</summary>
+    [TestMethod]
+    public async Task NumbersAndNamesAsTextsAreProvenAndRefuted() // issue 115
+    {
+        var fixture = Fixture.Create("Written", """
+            using System;
+            using System.Globalization;
+            using Selvage;
+
+            namespace Written;
+
+            public enum Status { Open, Paid = 5, Late = -3 }
+            [Flags] public enum Rights { None, Read, Write }
+            public enum Twice { One = 1, Eins = 1 }
+            public enum Wide : long { A }
+            public sealed class Order { public Status Status; public int Number; }
+            public static class T
+            {
+                [Verify] public static string Number(int n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Name(Status s) { Spec.Ensures((string r) => r == s.ToString()); return s.ToString(); }
+                [Verify] public static string Chosen(Status s) { Spec.Ensures((string r) => s != Status.Paid || r == "Paid"); return s.ToString(); }
+                [Verify] public static string Line(Order o) { Spec.Requires(o != null); Spec.Ensures((string r) => r == "Order " + o.Number.ToString(CultureInfo.InvariantCulture) + ": " + o.Status.ToString()); return "Order " + o.Number.ToString(CultureInfo.InvariantCulture) + ": " + o.Status; }
+                [Verify] public static bool Same(int n, int m) { Spec.Ensures((bool r) => r == (n == m)); return n.ToString(CultureInfo.InvariantCulture) == m.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool Is(int n) { Spec.Ensures((bool r) => r == (n == 42)); return n.ToString(CultureInfo.InvariantCulture) == "42"; }
+                [Verify] public static bool Never(int n) { Spec.Ensures((bool r) => !r); return n.ToString(CultureInfo.InvariantCulture) == "042"; }
+                [Verify] public static string Kept(string code) { Spec.Requires(code == "7"); Spec.Ensures((string r) => r == code); return 7.ToString(CultureInfo.InvariantCulture); }
+
+                [Verify] public static string NumberWrong(int n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); return (n == 12 ? 13 : n).ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string AlwaysNamed(Status s) { Spec.Ensures((string r) => r == "Open" || r == "Paid" || r == "Late"); return s.ToString(); }
+
+                [Verify] public static string Flags(Rights s) { Spec.Ensures((string r) => r != null); return s.ToString(); }
+                [Verify] public static string Doubled(Twice s) { Spec.Ensures((string r) => r != null); return s.ToString(); }
+                [Verify] public static string InLong(Wide s) { Spec.Ensures((string r) => r != null); return s.ToString(); }
+                [Verify] public static string Foreign(int n) { Spec.Ensures((string r) => r != null); return ((DayOfWeek)n).ToString(); }
+                [Verify] public static string Local(int n) { Spec.Ensures((string r) => r != null); return n.ToString(); }
+                [Verify] public static string Long(long n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Format(int n) { Spec.Ensures((string r) => r != null); return n.ToString("N2", CultureInfo.InvariantCulture); }
+                [Verify] public static string Current(int n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.CurrentCulture); }
+                [Verify] public static string Hole(int n) { Spec.Ensures((string r) => r != null); return $"{n}"; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Number", "Name", "Chosen", "Line", "Same", "Is", "Never", "Kept");
+        Is(ResultStatus.Refuted, "NumberWrong", "AlwaysNamed");
+        Is(ResultStatus.Unsupported, "Flags", "Doubled", "InLong", "Foreign", "Local", "Long", "Format", "Current", "Hole");
+        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason!);
+        Assert.Contains("[Flags]", Result(outDir, "Flags").Reason!);
+        Assert.Contains("One and Eins have the same value", Result(outDir, "Doubled").Reason!);
+        Assert.Contains("an enum of uint, long or ulong", Result(outDir, "InLong").Reason!);
+        Assert.Contains("only ToString() of an enum of the assembly", Result(outDir, "Foreign").Reason!);
+        foreach (var other in new[] { "Local", "Long", "Format" })
+        {
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int", Result(outDir, other).Reason!);
+        }
+
+        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason!);
+    }
+
     /// <summary><c>Any</c> and <c>All</c> over an array and a list, in the code and in the rule (ADR-51).</summary>
     [TestMethod]
     public async Task ConditionsForAllEntriesAreProvenAndRefuted() // issue 118

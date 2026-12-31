@@ -1357,6 +1357,89 @@ public sealed class ProgramModelTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => array[1]);
     }
 
+    private const string WrittenMethods = """
+        using System.Globalization;
+        public enum Tone { Low, Mid = 5, High = -3, Last = int.MinValue }
+        public enum Small : byte { None, Some = 200 }
+        public enum Signed : sbyte { Below = -1 }
+        public enum Bare { }
+        public sealed class Item { public int V; public Tone T; }
+        public readonly struct Pair(int v, Tone t) { public readonly int V = v; public readonly Tone T = t; }
+        public static class T
+        {
+            public static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
+            public static string Sum(int n) => unchecked(n + 1).ToString(CultureInfo.InvariantCulture);
+            public static string Name(int n) => ((Tone)n).ToString();
+            public static string Byte(int n) => unchecked((Small)n).ToString();
+            public static string SByte(int n) => unchecked((Signed)n).ToString();
+            public static string None(int n) => ((Bare)n).ToString();
+            public static string Fields(int n) { var i = new Item { V = n, T = (Tone)n }; return i.V.ToString(CultureInfo.InvariantCulture) + i.T.ToString(); }
+            public static string InStruct(int n) { var p = new Pair(n, (Tone)n); return p.T.ToString() + p.V.ToString(CultureInfo.InvariantCulture); }
+            public static string Around(int n) => "<" + n.ToString(CultureInfo.InvariantCulture) + ">";
+            public static string Loop(int n) { var text = ""; for (var i = 0; i < 3; i++) text += i.ToString(CultureInfo.InvariantCulture); return text; }
+            public static int Length(int n) => n.ToString(CultureInfo.InvariantCulture).Length;
+            public static int First(int n) => n.ToString(CultureInfo.InvariantCulture)[0];
+            public static int Is(int n) => n.ToString(CultureInfo.InvariantCulture) == "-120" ? 1 : 0;
+            public static int IsName(int n) => ((Tone)n).ToString() == "5" || ((Tone)n).ToString() == "Mid" ? 1 : 0;
+            public static int NoNumber(int n) => n.ToString(CultureInfo.InvariantCulture) == "007" || n.ToString(CultureInfo.InvariantCulture) == "2147483648" ? 1 : 0;
+        }
+        """;
+
+    /// <summary>
+    /// The text of an int and that of an enum (ADR-52): every number of digits, zero, both signs, both ends of the range, and values with and without a name. The number the model makes has to be the one the
+    /// text of the runtime has.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task NumbersAndNamesAreTheTextsOfTheRuntime(OptimizationLevel optimization) // issue 115
+    {
+        var image = Compile(WrittenMethods, optimization);
+        int[] numbers = [0, 1, 5, 7, -1, -3, 9, 10, -120, 200, 255, int.MaxValue, int.MinValue, int.MinValue + 1, .. Enumerable.Range(1, 9).Select(e => (int)Math.Pow(10, e)).SelectMany(p => new[] { p, p - 1, -p, 1 - p })];
+        var (body, expected, texts) = (new StringBuilder(), new List<string>(), new List<string> { "", "0", "01", "<" });
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: IrText.Number);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            texts.AddRange(extraction.Image.Texts.Values);
+            body.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval written \"{method.Name}\" Extracted.body [{string.Join(", ", numbers)}]\nend {method.Name}\n");
+            foreach (var n in numbers)
+            {
+                var result = method.Invoke(null, [n]);
+                expected.Add($"{method.Name}: {(result is string text ? "[" + string.Join(", ", text.Select(c => (int)c)) + "]" : Convert.ToString(result, CultureInfo.InvariantCulture))}");
+                texts.AddRange(result is string made ? [made, .. method.Name == "Around" ? new[] { made[..^1] } : []] : []);
+                texts.Add(n.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        var known = ProgramText.Texts(texts.Distinct(StringComparer.Ordinal).Select(t => KeyValuePair.Create(IrText.Number(t), t)));
+        var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
+            def known : List (Nat × List Nat) := {{known}}
+            #eval ordered known && known.all marksDecimal
+
+            def written (name : String) (i : Image) (inputs : List Int) : IO Unit := match load i with
+              | some p => do
+                if !p.valid then IO.println s!"{name}: invalid"
+                for n in inputs do
+                  IO.println s!"{name}: {match enter p i.entry [.num (.i32 (.ofInt 32 n))] with
+                    | none => "no entry"
+                    | some f => match run p 2000 f ⟨[], fun _ => .ref none, .of known⟩ with
+                      | .returned (some (.num (.i32 b))) _ => toString b.toInt
+                      | .returned (some v) w => ((i.textOf w.heap v).map fun t => toString ((named known t).getD [0, 0, 0])).getD "no text"
+                      | .threw e _ => s!"threw {e.label}"
+                      | _ => "stuck"}"
+              | none => IO.println s!"{name}: does not decode"
+
+
+            """).Append(body);
+        await AgreeAsync(lean.ToString(), ["true", .. expected]);
+        Assert.Contains("Name: [77, 105, 100]", expected);
+        Assert.Contains("Name: [45, 49]", expected);
+        Assert.Contains("Number: [45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56]", expected);
+        Assert.Contains("Is: 1", expected);
+        Assert.DoesNotContain("NoNumber: 1", expected);
+    }
+
     private const string PredicateMethods = """
         using System; using System.Collections.Generic; using System.Linq;
         public enum Tone { Low, Mid = 5, High = -3 }

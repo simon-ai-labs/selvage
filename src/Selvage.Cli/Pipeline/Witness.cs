@@ -60,7 +60,7 @@ internal static class Witness
             ? input.Arguments.Select((a, i) => (object?)Prober.ToValue(bound.Target.Parameters[i], a)).ToList()
             : ObjectProber.Heap(input.Objects, input.Arguments, input.Texts));
         IEnumerable<string> texts = !program.HasTexts ? [] : input.Objects.Where(o => o.Type == ProgramStrings.Name).Select(o => input.Texts![o.Fields[ProgramStrings.Content.Name]]).Concat(program.Texts.Values).Concat(program.RuleTexts.Values)
-            .Concat(bound.Observed.SelectMany(o => o.Text?.All ?? []).Where(t => t.Left is not null).Select(t => call.TryJoin(t, out var joined) ? joined : "").Where(t => t.Length > 0));
+            .Concat(bound.Observed.SelectMany(o => o.Text?.All ?? []).Where(t => t.Left is not null || t.IsNumber).Select(t => call.TryJoin(t, out var joined) ? joined : "").Where(t => t.Length > 0));
         string Answer(int question, int at, long key, long value) => $"({question}, {at}, {key.ToString(CultureInfo.InvariantCulture)}, {value.ToString(CultureInfo.InvariantCulture)})";
         // A list answers by its entries, and only a question of the rule needs that answer.
         var asks = input.Objects.Where(o => ObjectProber.IsKeyed(o.Type)).SelectMany(o => o.Fields.SelectMany(f => new[] { Answer(0, At(o), Number(f.Key), 1), Answer(1, At(o), Number(f.Key), Number(f.Value)) }))

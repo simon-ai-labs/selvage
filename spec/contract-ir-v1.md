@@ -44,7 +44,7 @@ With `observe`, a `param` index selects an observation. Otherwise it selects a m
 | `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position; `joined`: the number (`Int64`) or the length (`Int32`) of a joined text; `asked`: whether the set, list or dictionary at a place has a key (`Bool`), or the value it has for the key; without that key there is no value |
 | `t` | Type of the observation |
 | `p` | One place, two for `same` and `items`, for `joined` those of the text from left to right, and for `asked` the collection and, unless `key` is given, the place of the key |
-| `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, and a list of two the text that joining them gives |
+| `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, `{"decimal": index}` the decimal text of the `int` or enum at that place ([ADR-52](../docs/adr/ADR-52-numbers-and-enums-as-text.md)), and a list of two the text that joining them gives |
 | `text` | Only for `asked`: whether the key is a string |
 | `key` | Only for `asked`: the constant the rule asks for, as an expression. For a string it is the number of the text ([ADR-21](../docs/adr/ADR-21-strings-by-content.md)) |
 | `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array or list and root 1 that of the second |
@@ -68,6 +68,7 @@ masked with `2147483647`). If the lengths agree and are nonzero, the `Int64` num
 
 For a literal, the high 16 bits of the number hold the first UTF-16 code unit, or zero for empty text.
 The low 48 bits hold the first six bytes of SHA-256 of the UTF-16LE code units, with the first byte least significant.
+The decimal text of an `int` (`0`, `42`, `-7`) has `0xDEC1` and the 32 bits of the `int` there instead; for another text whose hash has `0xDEC1` in that place, the lowest of these 16 bits is turned around ([ADR-52](../docs/adr/ADR-52-numbers-and-enums-as-text.md)).
 The literal itself appears in `text`. Distinct texts in the proof with the same number cause `SEL1101`.
 See [ADR-21](../docs/adr/ADR-21-strings-by-content.md) and [ADR-28](../docs/adr/ADR-28-length-and-characters.md).
 

@@ -15,8 +15,17 @@ namespace Selvage.Frontend.Ir
         /// <summary>The bits of <see cref="Length"/> that count.</summary>
         public const int LengthMask = int.MaxValue;
 
+        /// <summary>16 bits below the first character that only the decimal texts of an <c>int</c> have; the <c>int</c> itself stands below them (ADR-52).</summary>
+        private const long DecimalMark = 0xDEC1;
+
         public static long Number(string text)
         {
+            if (text.Length <= 11 && int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value)
+                && value.ToString(System.Globalization.CultureInfo.InvariantCulture) == text)
+            {
+                return ((long)text[0] << 48) | (DecimalMark << 32) | (uint)value;
+            }
+
             using var hash = System.Security.Cryptography.SHA256.Create();
             var bytes = new byte[text.Length * 2];
             for (var i = 0; i < text.Length; i++)
@@ -32,7 +41,7 @@ namespace Selvage.Frontend.Ir
                 number = (number << 8) | digest[i];
             }
 
-            return number;
+            return ((number >> 32) & 0xFFFF) == DecimalMark ? number ^ (1L << 32) : number;
         }
 
         /// <summary>Whether two different texts have the same number, by the given function.</summary>

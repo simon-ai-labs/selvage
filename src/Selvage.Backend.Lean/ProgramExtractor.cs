@@ -466,6 +466,9 @@ public static partial class ProgramExtractor
                     case ProgramOp.Initobj:
                         Cleared(i, definition.GetDeclaringType(), name);
                         break;
+                    case ProgramOp.Constrained:
+                        Names(i, definition.GetDeclaringType(), name);
+                        break;
                 }
             }
 
@@ -486,6 +489,13 @@ public static partial class ProgramExtractor
             var numbers = externals.Values.Where(e => e.Kind == ExternalKind.BigInteger).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
             RequireSameType(method, code.Instructions);
             code = ProgramQuestions.Resolve(ProgramBuilder.Resolve(code, locals), locals, externals);
+            var written = ProgramWritten.Resolve(code, externals);
+            if (ProgramWritten.Left(code, written, externals) is { } text)
+            {
+                throw new Refused($"{name} asks for the text of a value (IL offset {text.Offset}) in a way that is outside the profile. Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field.");
+            }
+
+            code = written;
             var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].ToHashSet(), Structs(method),
                 numbers[".const"].Where(e => e.Operation == ProgramBigInteger.Zero).Select(e => e.Token).ToHashSet(),
                 described[false].Where(t => methods[t].Parameters.Count == 2).ToHashSet());
@@ -811,6 +821,11 @@ public static partial class ProgramExtractor
             var (type, arguments) = kinds.Parent(member.Parent);
             var signature = member.DecodeMethodSignature(kinds, arguments);
             RequireDeclared((MemberReferenceHandle)handle, i, from);
+            if (AsText(i, before, code, from))
+            {
+                return;
+            }
+
             if (i.Op == ProgramOp.Call && type is "System.Math" or "System.ArgumentNullException" && RuntimeCall(token, member, type, name, signature))
             {
                 return;
@@ -1042,6 +1057,150 @@ public static partial class ProgramExtractor
                         ProgramKind.Object with { Type = Types.Of(ProgramTypes.DefaultComparer, entry.Type) }, "System.Collections.Generic.EqualityComparer::Create"),
                 _ => null,
             };
+        }
+
+        /* Numbers and enums as texts (ADR-52) */
+
+        private readonly Dictionary<string, int> names = new(StringComparer.Ordinal);
+
+        /// <summary>The numbers of .NET whose text depends on the culture, on a format or on more than the model says.</summary>
+        private static readonly FrozenSet<string> Numbers = new[] { "SByte", "Byte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Single", "Double", "Decimal" }.Select(n => "System." + n).ToFrozenSet(StringComparer.Ordinal);
+
+        /// <summary>A call that makes a text of an int or an enum, and the culture directly before one. A member that is used in this way has no other meaning in the program.</summary>
+        private bool AsText(ProgramInstruction i, ProgramInstruction? before, IReadOnlyList<ProgramInstruction> code, string from)
+        {
+            var token = (int)i.Operand;
+            var kind = i.Op == ProgramOp.Callvirt && before is { Op: ProgramOp.Constrained } && IsMember(token, "System.Object", "ToString", 0x20, 0, 0x0E) ? ExternalKind.NameOf
+                : i.Op == ProgramOp.Call && WritesInt(token) ? ExternalKind.Decimal
+                : i.Op == ProgramOp.Call && IsMember(token, "System.Globalization.CultureInfo", "get_InvariantCulture", 0x00, 0, 0x12)
+                    && code.FirstOrDefault(p => p.Offset == i.Next) is { Op: ProgramOp.Call } next && WritesInt((int)next.Operand) ? ExternalKind.Invariant
+                : (ExternalKind?)null;
+            if (kind is null)
+            {
+                var member = md.GetMemberReference((MemberReferenceHandle)MetadataTokens.EntityHandle(token));
+                if (md.StringComparer.Equals(member.Name, "ToString") && kinds.IsCore(member.Parent) && kinds.Parent(member.Parent).Name is var type && Numbers.Contains(type))
+                {
+                    throw new Refused($"{from} makes a text of a number with {type}::ToString (IL offset {i.Offset}). Described is only ToString(CultureInfo.InvariantCulture) of an int; another number, a format and the culture of the thread are outside the profile.");
+                }
+            }
+
+            if (externals.TryGetValue(token, out var known) && known.Kind != kind && (kind is not null || known.Kind is ExternalKind.NameOf or ExternalKind.Invariant))
+            {
+                throw new Refused($"{from} uses {known.Name} (IL offset {i.Offset}), which the program uses for the text of a value and for something else; that is outside the profile.");
+            }
+
+            if (kind is null)
+            {
+                return false;
+            }
+
+            AsksForTexts |= texts is null;
+            externals[token] = kind == ExternalKind.Decimal ? ProgramWritten.Decimal(token)
+                : new ProgramExternal(token, kind.Value, [], ProgramKind.Object, kind == ExternalKind.NameOf ? "System.Object::ToString" : "System.Globalization.CultureInfo::get_InvariantCulture");
+            if (texts is not null)
+            {
+                Class(ProgramStrings.Class);
+            }
+
+            return true;
+        }
+
+        private bool WritesInt(int token) => IsMember(token, "System.Int32", "ToString", 0x20, 1, 0x0E, 0x12);
+
+        /// <summary>Whether the token names the member of the core library whose signature starts like this. <see cref="RequireDeclared"/> looks at all of it.</summary>
+        private bool IsMember(int token, string type, string name, params ReadOnlySpan<byte> signature)
+        {
+            if (MetadataTokens.EntityHandle(token) is not { Kind: HandleKind.MemberReference } handle)
+            {
+                return false;
+            }
+
+            var member = md.GetMemberReference((MemberReferenceHandle)handle);
+            var blob = md.GetBlobReader(member.Signature);
+            return md.StringComparer.Equals(member.Name, name) && kinds.IsCore(member.Parent) && kinds.Parent(member.Parent).Name == type && Bytes(ref blob, signature);
+        }
+
+        /// <summary>
+        /// The method that names the values of an enum, for a call through its type. Two constants with one value, <c>[Flags]</c> and a type that does not fit into an int stay outside: which name .NET takes,
+        /// or how it writes the number, is more than the model says.
+        /// </summary>
+        private void Names(ProgramInstruction i, TypeDefinitionHandle from, string name)
+        {
+            var handle = Type(i, name);
+            if (handle.Kind != HandleKind.TypeDefinition || !kinds.IsEnum((TypeDefinitionHandle)handle))
+            {
+                throw new Refused($"{name} calls a method of {kinds.Describe(handle)} through its type (constrained., IL offset {i.Offset}). Described is only ToString() of an enum of the assembly.");
+            }
+
+            var type = (TypeDefinitionHandle)handle;
+            var definition = md.GetTypeDefinition(type);
+            var full = kinds.NameOf(type);
+            Refused Outside(string why) => new($"{name} asks for the text of {full} (IL offset {i.Offset}), {why}; that is outside the profile.");
+            if (!IsVisible(type, from))
+            {
+                throw new Refused($"{name} has no access to {full} (IL offset {i.Offset}); the runtime throws there.");
+            }
+
+            if (CilExtractor.HasAttribute(md, definition.GetCustomAttributes(), "System", "FlagsAttribute"))
+            {
+                throw Outside("an enum with [Flags], whose text can join several names");
+            }
+
+            var constants = new List<(int Value, string Name)>();
+            foreach (var field in definition.GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) != 0))
+            {
+                if ((field.Attributes & FieldAttributes.Literal) == 0 || field.GetDefaultValue().IsNil)
+                {
+                    throw Outside($"whose field {md.GetString(field.Name)} is no constant");
+                }
+
+                var constant = md.GetConstant(field.GetDefaultValue());
+                var value = md.GetBlobReader(constant.Value);
+                constants.Add((constant.TypeCode switch
+                {
+                    ConstantTypeCode.SByte => value.ReadSByte(),
+                    ConstantTypeCode.Byte => value.ReadByte(),
+                    ConstantTypeCode.Int16 => value.ReadInt16(),
+                    ConstantTypeCode.UInt16 => value.ReadUInt16(),
+                    ConstantTypeCode.Int32 => value.ReadInt32(),
+                    _ => throw Outside("an enum of uint, long or ulong"),
+                }, md.GetString(field.Name)));
+            }
+
+            var kind = kinds.Named(type);
+            if (kind.Shape is ProgramShape.UInt32 or ProgramShape.Int64 or ProgramShape.UInt64)
+            {
+                throw Outside("an enum of uint, long or ulong");
+            }
+
+            if (constants.GroupBy(c => c.Value).FirstOrDefault(g => g.Skip(1).Any()) is { } same)
+            {
+                throw Outside($"where {string.Join(" and ", same.Select(c => c.Name))} have the same value");
+            }
+
+            if (texts is null)
+            {
+                AsksForTexts = true;
+                return;
+            }
+
+            if (md.GetHeapSize(HeapIndex.UserString) > (ProgramWritten.FirstName & 0xFFFFFF))
+            {
+                throw new Refused($"{name} asks for the text of {full}, and the assembly has too many strings to describe one more; that is outside the profile.");
+            }
+
+            Class(ProgramStrings.Class);
+            methods[ProgramStrings.Made.Token] = ProgramStrings.Made;
+            externals[ProgramWritten.Number.Token] = ProgramWritten.Number;
+            foreach (var (_, text) in constants)
+            {
+                if (names.TryAdd(text, ProgramWritten.FirstName + names.Count))
+                {
+                    methods[names[text]] = ProgramStrings.Literal(names[text], Number(text), text);
+                }
+            }
+
+            methods[(int)i.Operand] = ProgramWritten.Method((int)i.Operand, kind, [.. constants.Select(c => (c.Value, names[c.Name]))], full);
         }
 
         /// <summary>A question about a key (ADR-50): the members of a set, a list and a dictionary that ask it, with their open signatures (ECMA-335 II.23.2.2).</summary>

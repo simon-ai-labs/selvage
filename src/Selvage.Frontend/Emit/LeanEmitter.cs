@@ -133,7 +133,7 @@ namespace Selvage.Frontend.Emit
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             // Null has the length of the empty text, and nothing asks for its number.
             string Joined(IrJoined t) => t.Left != null ? "(.join " + Joined(t.Left) + " " + Joined(t.Right!) + ")"
-                : t.Place != null ? "(.place " + Place(t.Place) + ")"
+                : t.Place != null ? (t.IsNumber ? "(.decimal " : "(.place ") + Place(t.Place) + ")"
                 : "(.literal " + (t.Text is null ? 0UL : unchecked((ulong)IrText.Number(t.Text))).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.Text ?? "").Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
             string Observation(IrObservation o)
             {

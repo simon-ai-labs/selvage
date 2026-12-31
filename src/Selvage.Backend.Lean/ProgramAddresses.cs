@@ -139,7 +139,7 @@ public static class ProgramAddresses
 
     /// <summary>The instruction that reads what the address names.</summary>
     [Verify]
-    private static ProgramInstruction Read(ProgramInstruction address)
+    internal static ProgramInstruction Read(ProgramInstruction address)
     {
         Spec.Requires(address != null);
         Spec.Ensures((ProgramInstruction r) => r.Operand == address.Operand && r.Offset == address.Offset && r.Next == address.Next);
