@@ -7,7 +7,7 @@ The clients here show while you type whether a method keeps its rule. They start
 | Editor | Directory | Diagnostics | Verdict above the method | State | Commands | Tried |
 |---|---|---|---|---|---|---|
 | VS Code 1.91 or later | [vscode](vscode) | yes | yes | status bar | yes | `test/run.js` in VS Code 1.151.1 on Linux and Windows: mistake, input, repair, pause and resume with the real prover |
-| Rider 2025.2 or later | [rider](rider) | yes | as far as the platform shows code lenses of a server | widget of the language services, *Tools, Selvage, Show Status* | yes | run in Rider 2025.2 on Linux on 2026-12-31 with JetBrains' test framework and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven, in 7 of 7 runs. The test started the highlighting itself. Rider 2025.2 reports that it does not know the MSBuild of .NET 11, and the framework therefore counts each run as failed. Not tried by hand in the window of Rider |
+| Rider 2025.2 or later | [rider](rider) | yes | as far as the platform shows code lenses of a server | widget of the language services, *Tools, Selvage, Show Status* | yes | `editors/rider/test` passed in Rider 2026.3.2.1 on Linux on 2026-12-31 in 6 of 6 runs, with the test framework of JetBrains, the built plugin and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven. The test starts the highlighting itself. The same steps worked in Rider 2025.2, which reports, however, that it does not know the MSBuild of .NET 11. Not tried by hand in the window of Rider, and not on Windows |
 | Visual Studio 2026; the VSIX also accepts 2022 from 17.14 on, which was not tried | [visualstudio](visualstudio) | yes | no | no | no | `test/run.ps1` with Visual Studio 2026 18.13 on Windows: a mistake that was never saved, its input in the error list, and the repair |
 
 None of them is published in a marketplace. Any other editor with a client for the Language Server Protocol 3.17 can start `selvage lsp --stdio`:
@@ -35,6 +35,8 @@ In a workspace in restricted mode the extension does not start.
 
 `gradle buildPlugin` in `editors/rider` (Gradle 9 and JDK 21; it downloads the Rider SDK, about 2.7 GB) writes the plugin to `build/distributions`. Install it with *Plugins, Install Plugin from Disk*.
 The command is under *Settings, Tools, Selvage*. The server starts only in a trusted solution.
+
+`gradle test` in `editors/rider/test` runs the built plugin in Rider 2026.3.2.1; it downloads that version (about 3 GB, 12 GB unpacked). `SELVAGE_TEST_COMMAND` starts the tool, for example `dotnet <selvage.dll>`, and `SELVAGE_TEST_PROJECT` is the directory of a `Delivery.sln` that was built once, with the method `Outstanding` of the quickstart in `Code.cs`.
 
 ## Visual Studio
 
