@@ -56,6 +56,8 @@ makes a path of its own for `null`. **This changes the proof library**, but only
 Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs, 6.3 instead of 66 seconds for four, and 17 seconds for six, where it ran out of memory before, on a machine that did other work at the same time. The rules of `samples/Programs`, `Objects`,
 `Examples` and `Payments` stay proven.
 
+**The bound contracts are not kept between runs (issue 187, [ADR-55](adr/ADR-55-no-stored-binding.md)).** Measured with the package of this state: at most 3.5 s pass before the first call of Lake in the projects of this repository, 2.3 s in a project with 4,000 methods. That does not pay for a stored file that decides what a rule says. Nothing changed in the code.
+
 **A rule for every object of a class (issue 354, [ADR-54](adr/ADR-54-rules-of-a-class.md)).** `Spec.Always(_balance >= 0L)` in a private method of a sealed class: every constructor and every method that writes the field is proven to keep it, also without `[Verify]`, and the other methods that can be called from outside start from it. A constructor can carry `[Verify]`. New diagnostics: `SEL1018` and `SEL3003`. **What is trusted grows** by the check of the DLL in `ClassWrites` and by assumption A45; the proof library and the lock do not change. Tried with the real prover: `samples/Programs/Wallets.cs` with its three broken variants, and `ProgramRuleTests.TheRuleOfAClassHoldsOnlyIfEveryWriterKeepsIt`.
 
 **Code of another project stays outside (issue 121, [ADR-53](adr/ADR-53-code-of-other-projects.md)).** A method that calls a method or reads a getter of another project of the solution remains `SEL1101`. The ADR gives the reasons and what would reopen the question. Nothing changed in the code.
@@ -772,7 +774,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 57 of 57 methods proven |
+| `samples/Programs` | 72 of 72 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
