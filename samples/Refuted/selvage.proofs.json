@@ -1,6 +1,6 @@
 {
   "schema": "selvage.proofs/1",
-  "selvageVersion": "1.1.3-dev",
+  "selvageVersion": "1.1.3",
   "leanToolchain": "leanprover/lean4:v4.37.1",
   "proofLibrarySha256": "7f89a6ca086164b1a4ae17feaa6b9b7263b262acb094ba07b8d831aeae835b4b",
   "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
