@@ -50,11 +50,6 @@ jobs:
           dotnet-version: 11.0.x
       - name: Unit tests of the service, the store and the language server
         run: dotnet test tests/Selvage.Tests -c Debug --filter "Live|Lsp|ProofStore" --logger "console;verbosity=normal"
-      - name: The tool, and Lean with its library
-        if: always()
-        run: |
-          dotnet build src/Selvage.Cli -c Release -v q -nologo
-          dotnet artifacts/bin/Selvage.Cli/release/selvage.dll setup --proofs proofs
       - name: End-to-end tests with the real Lean
         if: always()
         run: dotnet test tests/Selvage.E2E.Tests -c Release --filter "FullyQualifiedName~LiveTests" --logger "console;verbosity=normal"
@@ -103,6 +98,7 @@ jobs:
           dotnet build
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: The extension in VS Code
+        timeout-minutes: 15
         shell: pwsh
         working-directory: editors/vscode
         run: |

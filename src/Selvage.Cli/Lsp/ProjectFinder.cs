@@ -11,7 +11,7 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
 {
     private const string Pattern = "*.selvage.live.txt";
     private static readonly string[] Skipped = ["bin", "node_modules"];
-    private readonly Dictionary<string, (DateTime Written, IReadOnlySet<string> Sources)> _sources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTime Written, IReadOnlySet<string> Sources)> _sources = new(LiveProject.Paths);
     private List<string>? _known;
 
     /// <summary>Looks for built projects again the next time.</summary>
@@ -20,7 +20,7 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
     /// <summary>The project files that compile this document, in the order of their paths.</summary>
     public IReadOnlyList<string> Of(string document)
     {
-        _known ??= [.. roots.SelectMany(Search).Distinct(StringComparer.Ordinal)];
+        _known ??= [.. roots.SelectMany(Search).Distinct(LiveProject.Paths)];
         var above = new List<string>();
         for (var directory = Path.GetDirectoryName(document); directory is not null; directory = Path.GetDirectoryName(directory))
         {
@@ -28,7 +28,7 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
         }
 
         // A new file is compiled by the project of its directory, as long as nothing says otherwise. The service asks for a build then.
-        var candidates = _known.Union(above, StringComparer.Ordinal).ToList();
+        var candidates = _known.Union(above, LiveProject.Paths).ToList();
         var naming = candidates.Where(p => SourcesOf(p).Contains(document)).Order(StringComparer.Ordinal).ToList();
         return naming.Count > 0 ? naming : [.. above.Take(1)];
     }
@@ -72,7 +72,7 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
         var written = File.GetLastWriteTimeUtc(live.Compilation);
         if (!_sources.TryGetValue(project, out var known) || known.Written != written)
         {
-            _sources[project] = known = (written, CompilationInputs.Read(live.Compilation).Inputs?.Sources.ToHashSet(StringComparer.Ordinal) ?? []);
+            _sources[project] = known = (written, CompilationInputs.Read(live.Compilation).Inputs?.Sources.ToHashSet(LiveProject.Paths) ?? []);
         }
 
         return known.Sources;

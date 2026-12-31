@@ -175,7 +175,10 @@ public sealed class ProofStore
         string text;
         try
         {
-            text = File.ReadAllText(PathOf(expected.ProofSha256));
+            // A writer may replace the entry meanwhile. Windows refuses that to everybody who does not allow it here.
+            using var stream = new FileStream(PathOf(expected.ProofSha256), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            text = reader.ReadToEnd();
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -242,6 +245,12 @@ public sealed class ProofStore
             return problem;
         }
 
+        if (Look(expected) is { Outcome: StoreOutcome.Hit, Entry: { } known } && known.Runtime == CurrentRuntime && (known.Observations is not null || observations is null))
+        {
+            // Another one was faster and says the same. An entry that nobody replaces is never in the way of a reader.
+            return null;
+        }
+
         var entry = new StoredProof
         {
             Schema = StoredProof.SchemaId, Theorem = expected.Theorem, HullSha256 = expected.HullSha256, ProofSha256 = expected.ProofSha256, Context = _context,
@@ -259,7 +268,9 @@ public sealed class ProofStore
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return e.Message;
+            Delete(temporary);
+            // On Windows two that write the same entry at the same moment can hinder each other. Then the other one has stored it.
+            return Look(expected).Outcome == StoreOutcome.Hit ? null : e.Message;
         }
     }
 

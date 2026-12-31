@@ -361,6 +361,6 @@ public sealed class LiveTests
         Assert.AreEqual(0, await editing);
         await stop.CancelAsync();
         Assert.AreEqual(0, await service);
-        Assert.IsFalse(Directory.Exists(endpoint.Work));
+        Assert.IsFalse(Directory.Exists(endpoint.Work), string.Join('\n', Directory.Exists(endpoint.Work) ? Directory.GetFileSystemEntries(endpoint.Work, "*", SearchOption.AllDirectories) : []));
     }
 }

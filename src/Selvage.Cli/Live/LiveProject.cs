@@ -6,6 +6,12 @@ namespace Selvage.Cli.Live;
 /// </summary>
 public sealed record LiveProject
 {
+    /// <summary>
+    /// How paths are compared. An editor on Windows can write a drive or a directory in another case than the build did. A buffer that was not found for this reason would be read from the
+    /// disk, and the verdict would be about another text than the one on the screen.
+    /// </summary>
+    public static StringComparer Paths { get; } = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     private const string Header = "selvage.live/1";
 
     public required string Path { get; init; }

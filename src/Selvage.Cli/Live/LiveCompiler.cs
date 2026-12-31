@@ -31,7 +31,7 @@ public sealed class LiveCompiler
 
         try
         {
-            return CompileCurrent(project, buffers, directory, ct);
+            return CompileCurrent(project, buffers.GroupBy(b => b.Key, LiveProject.Paths).ToDictionary(g => g.Key, g => g.Last().Value, LiveProject.Paths), directory, ct);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

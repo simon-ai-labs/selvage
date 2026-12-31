@@ -120,7 +120,7 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
                 await ended.ConfigureAwait(false);
             }
 
-            LiveVerifier.Remove(endpoint.Work);
+            LiveVerifier.Remove(endpoint.Work, attempts: 20);
             return true;
         }
     }

@@ -49,13 +49,13 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         public int? Prepared { get; set; }
         public IReadOnlyList<LivePhase> Phases { get; set; } = [];
         public IReadOnlyList<LiveRule> Rules { get; set; } = [];
-        public HashSet<string> Shown { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> Shown { get; } = new(LiveProject.Paths);
         public CancellationTokenSource? Waiting { get; set; }
     }
 
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, Document> _documents = new(StringComparer.Ordinal);
-    private readonly SortedDictionary<string, View> _projects = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Document> _documents = new(LiveProject.Paths);
+    private readonly SortedDictionary<string, View> _projects = new(LiveProject.Paths);
     private ProjectFinder _finder = new([]);
     private bool _trusted = trusted;
     private bool _paused;
@@ -215,7 +215,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
             return;
         }
 
-        foreach (var project in other.SelectMany(_finder.Of).Distinct(StringComparer.Ordinal).Where(_projects.ContainsKey).ToList())
+        foreach (var project in other.SelectMany(_finder.Of).Distinct(LiveProject.Paths).Where(_projects.ContainsKey).ToList())
         {
             Touch(project, Debounce);
         }
@@ -230,7 +230,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
         foreach (var project in _finder.Of(path))
         {
-            if (_documents.Keys.Any(d => _finder.Of(d).Contains(project, StringComparer.Ordinal)))
+            if (_documents.Keys.Any(d => _finder.Of(d).Contains(project, LiveProject.Paths)))
             {
                 Touch(project, Debounce);
             }
@@ -296,7 +296,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         link.Send(new LiveRequest
         {
             Type = LiveRequest.Submit, Id = view.Request, Project = project, Trusted = _trusted,
-            Buffers = _documents.Where(d => _finder.Of(d.Key).Contains(project, StringComparer.Ordinal)).ToDictionary(d => d.Key, d => d.Value.Text),
+            Buffers = _documents.Where(d => _finder.Of(d.Key).Contains(project, LiveProject.Paths)).ToDictionary(d => d.Key, d => d.Value.Text),
         });
     }
 
@@ -313,7 +313,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
             if (said.Rules is { } rules)
             {
                 (view.Rules, view.Phases) = (rules, said.Phases ?? []);
-                foreach (var file in rules.SelectMany(r => r.Messages.Select(m => (Rule: r, Message: m))).GroupBy(m => m.Message.Place?.File ?? m.Rule.Declared.File, StringComparer.Ordinal))
+                foreach (var file in rules.SelectMany(r => r.Messages.Select(m => (Rule: r, Message: m))).GroupBy(m => m.Message.Place?.File ?? m.Rule.Declared.File, LiveProject.Paths))
                 {
                     Show(view, file.Key, [.. file.Select(m => Diagnostic(file.Key, m.Message, m.Message.Place ?? m.Rule.Declared))]);
                 }
@@ -411,7 +411,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         {
             case Recheck:
                 _finder.Forget();
-                foreach (var project in _documents.Keys.SelectMany(_finder.Of).Distinct(StringComparer.Ordinal).ToList())
+                foreach (var project in _documents.Keys.SelectMany(_finder.Of).Distinct(LiveProject.Paths).ToList())
                 {
                     Touch(project, TimeSpan.Zero);
                 }
@@ -457,7 +457,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
         foreach (var other in _projects.Values.Where(v => v != view && v.Shown.Contains(file)))
         {
-            foreach (var (rule, message) in other.Rules.SelectMany(r => r.Messages.Select(m => (r, m))).Where(m => (m.m.Place?.File ?? m.r.Declared.File) == file))
+            foreach (var (rule, message) in other.Rules.SelectMany(r => r.Messages.Select(m => (r, m))).Where(m => LiveProject.Paths.Equals(m.m.Place?.File ?? m.r.Declared.File, file)))
             {
                 diagnostics.Add(Diagnostic(file, message, message.Place ?? rule.Declared));
             }

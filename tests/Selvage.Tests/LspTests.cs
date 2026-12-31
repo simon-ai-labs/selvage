@@ -48,6 +48,29 @@ public sealed class LspTextTests
         Assert.AreEqual((line - 1, start, end), ((int)range["start"]!["line"]!, (int)range["start"]!["character"]!, (int)range["end"]!["character"]!));
     }
 
+    // issue 379
+    [TestMethod]
+    [DataRow("/c:/code/a b.cs", "C:\\code\\a b.cs")]
+    [DataRow("\\c:\\code\\a.cs", "C:\\code\\a.cs")]
+    [DataRow("D:\\code\\a.cs", "D:\\code\\a.cs")]
+    [DataRow("/code/a.cs", "/code/a.cs")]
+    [DataRow("/", "/")]
+    [DataRow("/1:/a.cs", "/1:/a.cs")]
+    public void ADriveIsReadInEveryWayAnEditorWritesIt(string local, string path) => Assert.AreEqual(path, LspText.WindowsPath(local));
+
+    // issue 379
+    [TestMethod]
+    public void AnEditorOnWindowsMayWriteTheDriveInItsOwnWay()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.AreEqual(@"C:\code\a.cs", LspText.PathOf("file:///c%3A/code/a.cs"));
+            Assert.AreEqual(@"C:\code\a.cs", LspText.PathOf("file:///c:/code/a.cs"));
+        }
+
+        Assert.AreEqual(OperatingSystem.IsWindows(), LiveProject.Paths.Equals(@"c:\Code", @"C:\code"));
+    }
+
     [TestMethod]
     public void OnlyALocalFileHasAPath()
     {

@@ -5,7 +5,14 @@ public static class LspText
 {
     /// <summary>The full path of a document, or null if it is no file.</summary>
     public static string? PathOf(string uri)
-        => Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && parsed.IsFile && parsed.Host.Length == 0 ? Path.GetFullPath(parsed.LocalPath) : null;
+        => Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && parsed.IsFile && parsed.Host.Length == 0 ? Path.GetFullPath(OperatingSystem.IsWindows() ? WindowsPath(parsed.LocalPath) : parsed.LocalPath) : null;
+
+    /// <summary>VS Code writes <c>file:///c%3A/code</c>, others <c>file:///C:/code</c>. .NET takes only the second one for a path with a drive.</summary>
+    public static string WindowsPath(string local)
+    {
+        var path = local.TrimStart('/', '\\');
+        return path.Length > 1 && char.IsAsciiLetter(path[0]) && path[1] == ':' ? char.ToUpperInvariant(path[0]) + path[1..].Replace('/', '\\') : local;
+    }
 
     public static string UriOf(string path) => new Uri(path).AbsoluteUri;
 

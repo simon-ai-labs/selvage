@@ -179,15 +179,24 @@ public sealed class LiveVerifier(string home, string work)
         }
     }
 
-    internal static void Remove(string directory)
+    /// <param name="attempts">How often it is tried. Windows closes the files of a process that was ended only after its streams, and until then they cannot be deleted.</param>
+    internal static void Remove(string directory, int attempts = 1)
     {
-        try
+        for (var attempt = 1; attempt <= attempts; attempt++)
         {
-            Directory.Delete(directory, recursive: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // A virus scanner or a dying child still holds a file. The service empties its directory when it starts the next time.
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A virus scanner or a dying child still holds a file. The service empties its directory when it starts the next time.
+                if (attempt < attempts)
+                {
+                    Thread.Sleep(100);
+                }
+            }
         }
     }
 }
