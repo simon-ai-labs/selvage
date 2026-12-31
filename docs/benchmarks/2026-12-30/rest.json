@@ -1,0 +1,31 @@
+{
+ "environment": {
+  "revision": "914b946404d54850be623bcfd67f874fbca7977a",
+  "uncommitted": false,
+  "selvage": "1.1.2-dev",
+  "sdk": "11.0.100",
+  "lean": "Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+  "os": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "memoryBytes": 16868573184
+ },
+ "rest": {
+  "methods": 40,
+  "seconds": 60,
+  "serviceCpuMs": 20.0,
+  "languageServerCpuMs": 80.0,
+  "memoryAfterEachCycleBytes": [
+   252022784,
+   289091584,
+   296148992,
+   312926208,
+   315760640,
+   318201856,
+   319705088,
+   326402048,
+   326574080,
+   326631424
+  ]
+ }
+}

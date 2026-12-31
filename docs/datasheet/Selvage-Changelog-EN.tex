@@ -14,7 +14,7 @@
 \docsubtitle{What came with each version, and why}
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
-\docversion{1.1.2}
+\docversion{1.1.3-dev}
 \docdate{31\,Dec\,2026}
 \docclassification{Public}
 
@@ -40,14 +40,45 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.1.2}{Date}{31 December 2026}
+  {\covermeta{State}{Toolchain 1.1.3-dev}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
 
 % =============================================================================
-\section{Version 1.1.2 (release candidate)}
+\section{Version 1.1.3 (in development)}
 
+Not published yet. This version verifies methods while they are being edited, before the file is
+saved. What the editor shows is no evidence: only a build confirms a proof.
+
+\subsection{Verification while you type}
+
+\change{375}{A local service verifies in the background}
+{One service for each user verifies changed methods with a limited number of jobs and stops work on a text that is no longer current. It starts by itself for an editor, ends when nobody needs it, and is switched off for a project with \code{liveVerification} in \code{selvage.config}. A build never needs it.}
+
+\change{376}{Text that is not saved is verified}
+{The service compiles the text in the editor together with the other files of the project, so a changed method called from another file counts as well. Where only a build knows the answer, for example after a change of the project file, it says so instead of guessing.}
+
+\change{379}{VS Code, Visual Studio and Rider mark a broken rule while you type}
+{An extension for each of the three marks a refuted rule at its \code{return} with the input that breaks it, and takes the mark back after the repair. The release on GitHub has them as files, and \code{dotnet tool exec selvage start} sets up project, tool, Lean and editor with questions.}
+
+\change{377}{Lean starts faster for an edit}
+{For what the editor shows, Lean reads the state of its imports from a file instead of loading them again. Each proof still has a process of its own; a process for many proofs was measured and not adopted. Builds call Lean as before.}
+
+\subsection{Build}
+
+\change{378}{Proofs are kept on the machine for the next Debug build}
+{A proof that Lean accepted for an edit or a build is kept in the directory of the user, and the next Debug build takes it if the proof file generated anew is the same. A changed entry is refused with \code{SEL1105} and proven again. Release builds, \code{selvage accept} and the second kernel never use it.}
+
+\change{380}{A build after an edit has less left to prove}
+{A Debug build after an edit that the editor has verified no longer starts Lean for it. With 40 methods it took 3.7 seconds instead of 6.6, measured on one machine with Linux; the target of half a second more than plain C\# is missed, and the documentation says why.}
+
+\subsection{Documentation}
+
+\change{374}{What verification costs is measured in a repeatable way}
+{A program replays the same edits and builds for up to 500 methods and refuses a report with a missing rule or an unexpected verdict. The page on performance names the numbers, the raw data and the targets that are missed.}
+
+% ======================================================================
 Not published yet. This version extends what can be proven to calls into .NET and to floating point,
 and closes gaps around the build. The chapter lists everything that belongs to it.
 

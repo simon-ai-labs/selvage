@@ -89,6 +89,24 @@
     <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
     <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
     <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
+    <!-- What the verification of edits needs to know about this build (LiveProject, ADR-49). It decides nothing in a build, so a failure to write it is none of the build either. -->
+    <ItemGroup>
+      <_SelvageLiveInput Include="$(MSBuildProjectFullPath);$(DirectoryBuildPropsPath);$(DirectoryBuildTargetsPath);$(DirectoryPackagesPropsPath);$(ProjectAssetsFile)" />
+      <_SelvageLiveInput Remove="@(_SelvageLiveInput)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageLiveInput)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="true">
+      <Output TaskParameter="Items" ItemName="_SelvageLiveHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvageLiveLine Include="selvage.live/1;project=$(MSBuildProjectFullPath);profile=$(SelvageProfile)" />
+      <_SelvageLiveLine Include="compilation=$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(_SelvageCompilation)'))" />
+      <_SelvageLiveLine Include="lock=$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(SelvageLock)'))" />
+      <_SelvageLiveLine Include="proofs=$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(SelvageProofs)'))" />
+      <_SelvageLiveLine Condition="'$(SelvageReuseProofs)' != 'false'" Include="known=$(MSBuildProjectDirectory)/selvage.proofs.json" />
+      <_SelvageLiveLine Include="@(SelvageProject->'contracts=%(FullPath)')" />
+      <_SelvageLiveLine Include="@(_SelvageLiveHash->'input=%(FileHash)|%(FullPath)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)/obj/$(MSBuildProjectName).selvage.live.txt" Lines="@(_SelvageLiveLine)" Overwrite="true" Encoding="UTF-8" ContinueOnError="true" />
     <ItemGroup>
       <!-- Exactly the DLL that this build produced is verified, with all of its properties, or that of its optimised form. -->
       <_SelvageArgument Include="--assembly &quot;$(AssemblyName)=$(_SelvageVerifiedFile)&quot;" />
@@ -184,6 +202,8 @@
       <_SelvageArgument Include="--format msbuild" />
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' != 'false'" Include="--reuse &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'false'" Include="--refresh &quot;$(MSBuildProjectDirectory)/selvage.proofs.json&quot;" />
+      <!-- Proofs that Lean accepted for this user before, for example of an edit. Only where no DLL of the build is delivered (ADR-50). -->
+      <_SelvageArgument Condition="'$(SelvageReuseProofs)' != 'false' and '$(SelvageSecondKernel)' != 'true' and '$(_SelvageOptimisedForm)' == 'true'" Include="--local-proofs" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />
       <!-- Approved required set: none of its rules may disappear. Without this the tool takes the files that _SelvageApprovedSets names. -->

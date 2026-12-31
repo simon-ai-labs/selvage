@@ -6,6 +6,9 @@ public static class HelpText
     public const string Usage = """
         selvage - formal evidence for existing C# projects
 
+          selvage start     [--project <project.csproj>] [--editor vscode|rider|visualstudio|none]... [--extension <file>] [--yes]
+                              Sets everything up and asks first: package, tool, Lean, the extension of the editor, an example, one build.
+                              --yes takes the suggested answers and writes no example. --extension takes the extension of the one editor from a file fetched beforehand.
           selvage setup     [--lock <file>] [--archive <lean.zip>] [--sdk <version>]
                               Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
                               --sdk names the .NET SDK of the build; nothing is installed if the lock does not admit it.
@@ -38,6 +41,12 @@ public static class HelpText
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
+          selvage live      start | status | stop | purge
+                              The local service that verifies unsaved text for the editors. purge empties the local proof store.
+          selvage live      verify --project <project.csproj> --trust
+                              Verifies the saved text of a project that has been built once, through the service. This is no evidence: only a build counts.
+          selvage lsp       [--stdio] [--trust]
+                              Language server on standard input and output. An editor starts it; --trust says that its workspace is trusted.
 
         --lock names the toolchain lock; without it the one that came with this tool applies.
 

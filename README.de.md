@@ -33,7 +33,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Veroeffentlicht ist Version [1.1.1](docs/release-notes-1.1.1.md); dieser Checkout bereitet [1.1.2](docs/release-notes-1.1.2.md) vor. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
+Veroeffentlicht ist Version [1.1.1](docs/release-notes-1.1.1.md); [1.1.2](docs/release-notes-1.1.2.md) ist vorbereitet, und dieser Checkout entwickelt 1.1.3. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation
@@ -57,6 +57,9 @@ Form**, und der Build sagt das. Die DLL in `bin/Debug` bleibt Byte fuer Byte die
 ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` prueft nur Builds mit `Optimize`, wie Release es setzt.
 
 Mit `{"debug":"warning"}` in [selvage.config](docs/quickstart.md#selvageconfig) neben dem Projekt werden offene Regeln bei Builds ohne Optimierung als Warnungen gemeldet. Fuer optimierte Builds gilt `release`, fuer die Auslieferung separat `publish`. Der Beweisstatus bleibt unveraendert. Fehler der Werkzeuge oder ungueltige Nachweise stoppen den Build weiterhin.
+
+**Waehrend des Tippens:** Mit einer [Anbindung fuer VS Code, Rider oder Visual Studio](editors/README.md) prueft Selvage auch noch nicht gespeicherten Text und markiert eine widerlegte Regel am `return` mit der Eingabe, die sie bricht. Das ist kein Nachweis; bewiesen wird nur im Build. Ein Debug-Build uebernimmt danach, was Lean schon akzeptiert hat.
+Ist eine Anbindung installiert, ist die Pruefung eingeschaltet; `{"liveVerification":false}` in `selvage.config` schaltet sie ab. Naeheres im [Quickstart](docs/quickstart.md#6-verify-while-you-type).
 
 Der Befehl `selvage` fuer `doctor` und die Freigabe ist ab Version `1.0.1` ein .NET-Tool, die Projektvorlage steckt im
 selben Paket. Es braucht dieselbe Version wie `Selvage.Build`; mit einer Beweisbibliothek einer anderen Version enden `verify`, `accept`, `check` und `approve` mit `SEL4029`:

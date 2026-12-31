@@ -4,6 +4,15 @@
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) is not admitted by the toolchain lock: the build stops with `SEL4009` before it fetches Lean. Where such an SDK is installed as well, a `global.json` at the root of the repository selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
+**From 1.1.3 on, one command does all of this** and asks before it changes anything. Start it in the directory of the project or of the repository:
+
+```powershell
+dotnet tool exec selvage start
+```
+
+It references the package, installs the tool for the repository, fetches Lean, fetches the extension of your editor from the release and compares it with its checksum, writes an example if you like, and builds once if there is a rule. In VS Code it installs the extension; for Rider and Visual Studio it names the file and the way.
+Trusting the project stays with you, in the editor. Without a terminal, `dotnet tool exec --yes selvage -- start --yes` takes the suggested answers and writes no example (the first `--yes` is for dotnet; in PowerShell write `'--'`); `--project` and `--editor vscode|rider|visualstudio|none` answer two of the questions. Without network access to GitHub, `--extension <file>` takes the extension of one editor from a file. What it does can also be done by hand:
+
 ```powershell
 dotnet add package Selvage.Build
 ```
@@ -244,7 +253,7 @@ To run tests while a rule is open, create this file beside the project or in a p
 {"debug":"warning","release":"error","publish":"error"}
 ```
 
-The nearest file replaces the whole policy. Each omitted key defaults to `error`, also when there is no file. Use `debug` without `Optimize` and `release` with it, regardless of the configuration name. The warning keeps the input, location and [code](diagnostics.md). Check the open count and the named file in the build output.
+The nearest file replaces the whole policy. Each omitted key defaults to `error`, also when there is no file. A further key, `liveVerification`, is `true` or `false` and concerns [the editor](#6-verify-while-you-type) alone; without it edits are verified. Use `debug` without `Optimize` and `release` with it, regardless of the configuration name. The warning keeps the input, location and [code](diagnostics.md). Check the open count and the named file in the build output.
 
 For `dotnet publish` and `dotnet pack`, `publish` applies separately, including with `--no-build`. Set it to `warning` only if you intend to ship the checked bytes with open rules. A preceding build must itself succeed. A changed or unchecked DLL still fails, including the unoptimised Debug DLL. Direct calls to `verify`, `check` and `accept` ignore this file.
 
@@ -284,6 +293,53 @@ All three read the project in the configuration Release; `--configuration Produc
   build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
   the file with the compiler inputs that this build left behind in the same directory. If it was not a Release build, take the directory of its configuration and name that with `--configuration` too (`SEL4019`). A signed project needs its key file (`AssemblyOriginatorKeyFile`) there as well, although nothing is signed:
   the key decides which internal members of other assemblies a clause can name. Without it `check` ends with `SEL4019`.
+
+## 6. Verify while you type
+
+An editor can verify the text you have not saved yet. It needs three things: the tool of section 1 in the same version as `Selvage.Build`, the extension for VS Code, Rider or Visual Studio of the same version, which is a file of the [release on GitHub](https://github.com/simon-ai-labs/selvage/releases) ([how to install it](../editors/README.md)), and one build of the project.
+From then on every change of a C# file is verified 400 ms after the last key. Take the method of section 3 and remove the clamp:
+
+```csharp
+return checked(total - paid);
+```
+
+Without saving, the `return` is marked: `SEL2001`, input `total = 0, paid = 1`. With `return total > paid ? checked(total - paid) : 0L;` the mark goes away with the first key, and after the check the method is proven *for this text*.
+
+| State | Meaning |
+|---|---|
+| pending, checking | The verdict about the last text was withdrawn; the new one is not known yet |
+| judged | Every rule has its result: proven for this text, refuted with its input, open, or not supported |
+| incomplete | Only a build can say more: the project was never built, the project file, `Directory.Build.*`, `Directory.Packages.props` or the restored packages changed, there is a new C# file, a source generator would have to run again, the project takes its rules from a `SelvageProject`, or the text does not compile |
+| unavailable | `SEL4032`: the service or the prover is missing or failed. `SEL4031`: `selvage.config` is wrong |
+| off | `selvage.config` says so |
+| untrusted | The workspace is not trusted. A verification runs your code, as a build does |
+| paused | You paused it. *Resume* verifies the text at hand |
+
+**This is never evidence.** Nothing the editor shows is written as a result, `selvage.required.json` is not compared, and the hints `SEL5001` and `SEL5002` come from the build alone. Only a build proves. What it gains: a proof that Lean accepted while
+you typed is kept in `~/.selvage/proof-store`, and a build without `Optimize`, such as Debug, takes it after comparing the proof file it has generated itself. The build says so (`1 of 40 proofs were accepted by Lean before this build (local proof store)`).
+Release builds, `publish`, `pack`, `accept`, `check`, a build with a second kernel and one with `-p:SelvageReuseProofs=false` never use this store ([ADR-50](adr/ADR-50-local-proof-store.md)).
+
+To switch it off for a project or a repository, add the key to [selvage.config](#selvageconfig):
+
+```json
+{"liveVerification":false}
+```
+
+It takes effect at once and changes nothing about builds. Without the file or the key it is on, but nothing runs before an editor or you start it.
+
+By hand:
+
+```bash
+dotnet selvage live verify --project MyProject.csproj --trust
+```
+
+`selvage live status` shows the service with its counters, `selvage live stop` ends it, and `selvage live purge` empties the store. The service is one process per user, started by the first change and gone after 15 minutes without one.
+It listens on a pipe or a socket of the user and on no network port.
+
+**Nothing appears?** Build the project once and look at the state. *Unavailable* with "cannot be started" means that the editor does not find `dotnet selvage`: install the tool in the repository or name it in the settings of the client. An editor started from the desktop can have another `PATH` than your shell; then name `dotnet` with its full path.
+If the service ended by itself, the reason is in `~/.selvage/live/*.crash.txt`; please report it.
+
+How long it takes, and how much a build gains, is in [the measurements](live-performance.md).
 
 ## First run
 

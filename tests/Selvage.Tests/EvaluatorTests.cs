@@ -610,6 +610,30 @@ public sealed class EvaluatorTests
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
     }
 
+    /// <summary>A proof of the local store (issue 378) counts for the optimised form of a build alone, and its report is judged like that of a fresh one.</summary>
+    [TestMethod]
+    public void AProofOfTheLocalStoreCountsOnlyWhereItIsAllowed()
+    {
+        static JobEvidence Stored(JobEvidence e) => e with { FreshProof = false, ProvenIn = JobEvidence.LocalStore, ProvenFor = OtherSha };
+        var allowed = Expectations() with { LocalProofs = true, SelvageVersion = "0.1.0" };
+        var kept = Evaluate(Bundle(change: Stored), allowed);
+        Assert.IsTrue(kept.Released, kept.Results[0].Reason);
+        Assert.AreEqual((JobEvidence.LocalStore, OtherSha, false), (kept.Results[0].ProvenIn, kept.Results[0].ProvenFor, kept.Results[0].FreshProof));
+
+        AssertRejected(Evaluate(Bundle(change: Stored), allowed with { LocalProofs = false }), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        AssertRejected(Evaluate(Bundle(change: Stored), allowed with { SelvageVersion = "next" }), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        AssertRejected(Evaluate(Bundle(change: Stored), allowed with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, 4);
+        foreach (var gap in new Func<JobEvidence, JobEvidence>[] { e => Stored(e) with { FreshProof = true }, e => Stored(e) with { FreshProof = null }, e => Stored(e) with { ProvenFor = null }, e => Stored(e) with { ProvenIn = "store" } })
+        {
+            AssertRejected(Evaluate(Bundle(change: gap), allowed), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        }
+
+        // Everything that a fresh proof has to show.
+        AssertRejected(Evaluate(Bundle(change: Stored) with { RawReportText = null }, allowed), ResultStatus.Error, Codes.MissingResult, 4);
+        AssertRejected(Evaluate(Bundle(raw: Raw("I02"), change: Stored), allowed), ResultStatus.Error, Codes.StatementMismatch, 4);
+        AssertRejected(Evaluate(Bundle(change: e => Stored(e) with { HullSha256 = new string('f', 64) }), allowed), ResultStatus.Error, Codes.StatementMismatch, 4);
+    }
+
     /// <summary>The time in the result is that of the run that proved the rule, so a rejected rule has to name that run too (issue 192).</summary>
     [TestMethod]
     public void RejectedRuleWithAProofOfAnEarlierRunStillNamesThatRun()
