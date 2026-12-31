@@ -58,6 +58,9 @@ compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbe
 the packages on Linux, Windows and a Mac. By hand on Linux x64, before that merge (`65cf5bc`): the build container was built with its library (the Starter is proven while it is built), and Invoice was proven in it as the user of the image, 3 of 3.
 Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
 
+**With the verification of edits of `1.1.3` merged** (`d973f8b`, 2026-12-31, on Linux x64 with the real Lean): 5,068 unit tests, the 11 `LiveTests`, the five projects of the self-verification proven, and the acceptance runs of Invoice, Filing and Refuted passed.
+The extensions for the editors were not run again on this state; the other end-to-end tests and the coverage are left to the CI.
+
 ## In development for 1.1.3
 
 **Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-49](adr/ADR-49-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-50](adr/ADR-50-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-51](adr/ADR-51-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
