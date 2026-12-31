@@ -56,6 +56,26 @@ public sealed class ProofStoreTests
         Assert.IsFalse(Directory.Exists(ProofStore.DirectoryIn(home.Path)));
     }
 
+    /// <summary>A proof says more than its theorem: whether the preconditions at calls hold and whether other threads may write. An entry counts only if it says exactly what is asked (issues 293, 352 and 378).</summary>
+    [TestMethod]
+    public void AProofCountsOnlyForAllThatIsAskedOfIt()
+    {
+        const string space = "SelvageGenerated.I01";
+        var plain = EvaluatorTests.Raw();
+        var free = System.Text.Json.Nodes.JsonNode.Parse(plain)!.AsObject();
+        free["output"] = free["output"]!.GetValue<string>() + EvaluatorTests.Message("information", 45, $"{space}.independent : Selvage.Program.Independent {space}.Extracted.body") + "\n"
+            + EvaluatorTests.Message("information", 46, $"'{space}.independent' does not depend on any axioms") + "\n";
+        using var home = new TempDirectory();
+        var store = Open(home.Path);
+        StringAssert.Contains(Put(store, Expected with { Independent = true }), "another theorem");
+        StringAssert.Contains(Put(store, Expected with { Calls = true }), "another theorem");
+        StringAssert.Contains(Put(store, raw: free.ToJsonString()), "another theorem");
+
+        Assert.IsNull(Put(store, Expected with { Independent = true }, free.ToJsonString()));
+        Assert.AreEqual(StoreOutcome.Hit, store.Find(Expected with { Independent = true }).Outcome);
+        Assert.AreEqual(StoreOutcome.Rejected, store.Find(Expected).Outcome);
+    }
+
     /// <summary>Every field of an entry, one after another. The seal is the one of the entry that was not changed.</summary>
     [TestMethod]
     public void AChangedEntryIsRefusedAndDeleted()

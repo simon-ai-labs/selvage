@@ -1,15 +1,15 @@
 {
   "schema": "selvage.proofs/1",
-  "selvageVersion": "1.1.2-dev",
+  "selvageVersion": "1.1.3-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "e1f6ecbcebaa02c88396de15621db533762ce187cf50727aba6a947f3062729d",
+  "proofLibrarySha256": "7f89a6ca086164b1a4ae17feaa6b9b7263b262acb094ba07b8d831aeae835b4b",
   "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
   "proofs": {
-    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "7e8143fbd500fbbc791507ae86ff5e655440f75609dcdbd98bfe9df566489087",
-    "Enums.Light Enums.Rules::Next(Enums.Light)": "28a33aac572662f413730f7b5ec3fa0f50caee0fbe96859adca357e39f306040",
-    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "56ec8723d19ccc7823b912744cf278e0a71d23b3229dc7b67d6b8bc5e9244cf2",
-    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "6be4633adcad07c4e1c32b74c653bd82a04f2c0d860701feb3d78cbdf6ac1e71",
-    "System.Int32 Enums.Rules::Priority(Enums.Role)": "dbd5756242ca564266564bbd2ef318148ecd37ad820b7e85114f04ed5d592777",
-    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "e46869634c858bafd94dc8ce2a9b72cbca689852e3836e407c46b89caf3de733"
+    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "c794208f9ac2b27b88f39f399de90bae10b2bde7028963cf6a145223697835fd",
+    "Enums.Light Enums.Rules::Next(Enums.Light)": "6894d8aed1d7ffbb7d3293648b789b6f9008ffb33eddcbe392051e98511d16d0",
+    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "7661a7b18265c98fb9371a533859b387b4472764f3cf5be88a3970843a45cc0f",
+    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "f4d42faf7ab66181a7b65b04dd807970de850bc220cd8741d685c7fca6594414",
+    "System.Int32 Enums.Rules::Priority(Enums.Role)": "04924f532106b0d6e8202871d1098ab39dee88a4d51e70faa81f681192bb7d31",
+    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "fb4ba542a4d9dab85ba983513825115fc985e750b7d81c9835bc3acb3923b12b"
   }
 }

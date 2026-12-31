@@ -702,7 +702,7 @@ internal static class Sources
         public static class Things
         {
             [Verify]
-            public static long Len(decimal s)
+            public static long Len(System.Half s)
             {
                 Spec.Ensures((long r) => r >= 0L);
                 return (long)s;

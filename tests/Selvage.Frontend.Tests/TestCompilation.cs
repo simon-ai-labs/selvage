@@ -15,7 +15,7 @@ internal static class TestCompilation
                 public static long Widen(int a) => a;
                 public static long Scale(long a, int b) => a;
                 public static long Generic<T>(long a) => a;
-                public static decimal Money(decimal a) => a;
+                public static System.Half Money(System.Half a) => a;
                 public static long ByRef(ref long a) => a;
             }
             public class Service

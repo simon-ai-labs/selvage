@@ -11,15 +11,29 @@ what is missing.
 |---|---|
 | Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux and Windows |
 | VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux (2026-12-30) and Windows (2026-12-31): mistake, input, repair, pause and resume in unsaved text with the real prover |
-| Rider | built against the SDK of Rider 2025.2 on Linux with the structure of the plugin checked by Gradle; **never started in Rider** |
+| Rider | run in Rider 2025.2 on Linux on 2026-12-31 with JetBrains' test framework and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven, in 7 of 7 runs. The test started the highlighting itself. Rider 2025.2 reports that it does not know the MSBuild of .NET 11, and the framework therefore counts each run as failed. Not tried by hand in the window of Rider. The runs found two defects, both repaired: the plugin asked for a module that Rider does not have and was not loaded, and Rider could lose the message that takes a mark back |
 | Visual Studio | `editors/visualstudio/test/run.ps1` passed in Visual Studio 2026 18.13 on Windows on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52918813949)): the VSIX was built and installed, a mistake was made in unsaved text, the error list showed `SEL2001` with its input and was empty after the repair. Not tried in Visual Studio 2022 |
 | Windows | on Windows Server 2025 on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52897212016)): the 128 unit tests of the service, the language server and the store, the 9 end-to-end tests `LiveTests` with the real Lean, `eng/release/try.ps1` with an edit judged by the packages, and VS Code. These runs found four defects, all repaired: a store entry that was read while it was written, a working directory that was still open at the end of the service, the spelling of paths in the addresses of an editor, and a caller of `selvage live` that waited for the service. The other tests were not run on Windows for this change, and no times were measured there |
 
-The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). After the repairs for Windows all 4753 unit tests and the 9 `LiveTests` passed again on Linux; the other end-to-end tests, the acceptance runs and the coverage were not repeated. Coverage of everything together: 97.7 % of the lines, 94.2 % of the branches.
+The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). On the state that was merged (`0aeb20a`) the CI ran all unit tests, all end-to-end tests, the acceptance runs and the packages on Windows, all of them green, with a coverage of 97.7 % of the lines and 94.2 % of the branches.
+
+After the merge with 1.1.2-dev the store also refuses a proof that says something else about preconditions at calls or about other threads than the proof file of the build. On that state all unit tests, the 10 `LiveTests` and the acceptance runs of Invoice, Filing and Refuted passed with the real Lean on Linux; the other end-to-end tests and the coverage are left to the CI.
 
 Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
 
 ## In development for 1.1.2
+
+**Build compatibility change for [#293](https://github.com/simon-ai-labs/selvage/issues/293).**
+Previously green builds can fail even with unchanged DLLs. A proven `[Verify]` method satisfies the preconditions of the methods it calls in the same assembly,
+including calls through unmarked helpers. The check uses the arguments and field values at each call.
+A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
+and callers in other assemblies remain responsible for meeting the preconditions.
+Fix a build that turns red by adding the missing `Spec.Requires` to the caller or by guarding the call with an `if`.
+The check follows normal returns, exceptions and handlers. In a method with a loop, a call to a method with a precondition
+stays open (`SEL3003`) unless Selvage can run all admitted inputs one by one ([ADR-46](adr/ADR-46-call-preconditions.md)).
+See the [draft of the release notes](release-notes-1.1.2.md).
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `CallPreconditionTests`, the unit tests of `Selvage.Tests` and `Selvage.Frontend.Tests`, both conformance libraries, and the acceptance of all samples
+(`samples/Programs` with 65 of 65 proven, `samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
 
 Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use
 `ArgumentNullException.ThrowIfNull(object, string)`. Clauses can use the three Math calls.
@@ -30,6 +44,24 @@ using comparisons, constants, branches, unary minus and `IsNaN`. A clamp that le
 NaN through needs a guard to satisfy both bounds. Binary floating-point arithmetic
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
+
+**Rules about `decimal` ([issue 350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).**
+Constants, comparisons, `+`, `-` and the conversions from `int` and `long` are covered in methods and clauses, with the rounding and the overflow of .NET. `*`, `/`, `%`, `Math.Round`, `decimal?`, arrays, lists and static fields of `decimal` are not.
+A sum keeps the order and the limits of the exact one (`paid + amount >= paid` for an amount that is not negative). The new assumption is A41.
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `DecimalRuleTests`, both conformance libraries, the unit tests, and the acceptance of all samples (`samples/Programs` with 68 of 68 proven,
+`samples/Refuted` with 134 of 134 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
+**Each proven rule says whether it needs that no other thread writes ([issue 352](https://github.com/simon-ai-labs/selvage/issues/352), [ADR-47](adr/ADR-47-other-threads.md)).**
+`needsA14: false` in `result.json` is a theorem that Lean checks (`proofs/Selvage/Program/Threads.lean`), or follows from a model without memory. A second read of a field is named at its line (`SEL5003`).
+Methods with an entry of an array or a list, a string literal, a virtual call, a write, a field together with a loop or a handler, or an exception filter that names a type are always said to need A14, also where they do not. The new assumption is A40.
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `ThreadTests` and `HintTests`, both conformance libraries, the unit tests, and the acceptance of all samples (`samples/Programs` with 65 of 65 proven,
+`samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
+`samples/Programs` has seven more methods: two loops with `Spec.Invariant` and `Spec.Decreases` (`Loops.cs`), and unsigned and narrow
+integers, bits and a division that rounds up (`Numbers.cs`). Nothing in the product changes. Run on Linux x64 with the SDK 11.0.100 and
+Lean 4.37.1 (2026-12-30): all acceptance scripts, among them `samples/Programs` (64 of 64 proven) and `samples/Refuted` (130 of 130
+refuted, in Release and in Debug), and the unit tests (3366 of 3366 in `Selvage.Tests`, 1189 of 1189 in `Selvage.Frontend.Tests`).
+The end-to-end tests and the coverage were left to the CI.
 
 ## False proofs of published versions
 
@@ -728,7 +760,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 57 of 57 methods proven |
+| `samples/Programs` | 68 of 68 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

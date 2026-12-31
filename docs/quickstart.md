@@ -171,7 +171,7 @@ In a terminal the line with the result of the project says that everything is pr
 ```
 
 The terminal display of `dotnet build` shows errors and warnings and no other message, so everything else Selvage says is missing there: the number of proven and of kept proofs, rules that
-are not approved, `SEL5001` and `SEL5002`. `dotnet build -tl:off` shows every line, and so does `-tlp:v=d`, which keeps the display. Output that goes to a file or another program has all
+are not approved, `SEL5001`, `SEL5002` and `SEL5003`. `dotnet build -tl:off` shows every line, and so does `-tlp:v=d`, which keeps the display. Output that goes to a file or another program has all
 lines anyway, among them `Selvage: all rules of MyProject are proven for the optimised form of this build, <DLL>.`, and in Release `... are proven for <DLL>.` After `dotnet publish` the text stands behind the directory, if the same command
 verified the rules (not with `--no-build`) and the DLL there has the proven bytes; a DLL changed by trimming or ReadyToRun, or packed into a single file, gets no such line. Where the text is missing after a build, `-tl:off` tells why.
 

@@ -14,13 +14,22 @@ public sealed record ExpectedProof(string Theorem, string HullSha256, string Pro
     /// <summary>Whether the statement is the one about exceptions.</summary>
     public bool Throws { get; init; }
 
+    /// <summary>Whether the statement must include preconditions at calls.</summary>
+    public bool Calls { get; init; }
+
+    /// <summary>Whether the proof file also proves that the rule holds although other threads write (ADR-47).</summary>
+    public bool Independent { get; init; }
+
+    /// <summary>Whether the rule is about the model of a single method, which has no memory that another thread could change.</summary>
+    public bool WithoutMemory { get; init; }
+
     /// <summary>The statement Lean has to print.</summary>
     public string Statement
     {
         get
         {
             var space = Theorem[..Theorem.LastIndexOf('.')];
-            return $"{Theorem} : {space}.contract.{(Throws ? $"Throwing {space}.asked" : "Obligation")} {space}.Extracted.body";
+            return $"{Theorem} : {space}.contract.{(Throws ? "Throwing" : "Obligation")}{(Calls ? "WithCalls" : "")}{(Throws ? $" {space}.asked" : "")}{(Calls ? $" {space}.calls" : "")} {space}.Extracted.body";
         }
     }
 }
@@ -269,6 +278,12 @@ public static class ReleaseEvaluator
 
         if (e.Observations?.Counterexample is { } counterexample)
         {
+            if (counterexample is { Source: "call-precondition", FailedPrecondition: { } failed })
+            {
+                return Fail(rule, profile, ResultStatus.Refuted, Codes.CallRefuted,
+                    $"Input ({string.Join(", ", counterexample.Args)}) violates the precondition of {failed}.", e, bundle.Location) with { Counterexample = counterexample };
+            }
+
             var code = counterexample.Source == "catalog-example" ? Codes.ExampleViolated : Codes.Refuted;
             var expected = counterexample.Expected is not { } wanted ? counterexample.Violated is null ? "the postcondition" : "what " + counterexample.Violated.Text + " says"
                 : wanted.StartsWith(Counterexample.Throw, StringComparison.Ordinal) ? Counterexample.Wanted(wanted) : "value " + wanted;
@@ -323,7 +338,7 @@ public static class ReleaseEvaluator
             }
 
             if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
-                || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable)
+                || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable || decoded.Independent != normalized.Independent)
             {
                 return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
             }
@@ -332,6 +347,7 @@ public static class ReleaseEvaluator
             {
                 return decoded.FailureKind switch
                 {
+                    "unsolved-goal" or "elaboration-error" when e.Failure is { Code: Codes.CallOpen } call => Open(Codes.CallOpen, call.Message),
                     "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e)),
                     "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
                     "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
@@ -372,6 +388,11 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, $"The statement checked is not the required one: {expectedProof.Statement}.");
         }
 
+        if (decoded is not null && decoded.Independent != expectedProof.Independent)
+        {
+            return Error(Codes.StatementMismatch, "The report of the verifier does not agree with the required proof file on whether the rule holds although other threads write.");
+        }
+
         if (e.HullSha256 != expectedProof.HullSha256)
         {
             return Error(Codes.StatementMismatch, "The proof file checked is not the one that this Selvage version generates for the current contract and the delivered method.");
@@ -407,7 +428,7 @@ public static class ReleaseEvaluator
             return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
         }
 
-        if (e.SecondKernel?.Problem(expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws) is { } refusal)
+        if (e.SecondKernel?.Problem(expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws, expectedProof.Calls, expectedProof.Independent) is { } refusal)
         {
             return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
         }
@@ -465,6 +486,7 @@ public static class ReleaseEvaluator
             ProvenIn = e.ProvenIn,
             ProvenFor = e.ProvenFor,
             SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
+            NeedsA14 = !expectedProof.Independent && !expectedProof.WithoutMemory,
             Hints = e.Hints,
         };
     }
@@ -496,6 +518,12 @@ public static class ReleaseEvaluator
             RequiredLevel = rule.Level,
             Code = code,
             Reason = reason,
+            CallSite = code switch
+            {
+                Codes.CallRefuted => e?.Observations?.Counterexample?.Leaves,
+                Codes.CallOpen => e?.Failure?.CallSite,
+                _ => null,
+            },
             ProofKind = rule.Proof.Kind.ToString(),
             Subject = e?.Subject,
             Tool = e?.Tool,

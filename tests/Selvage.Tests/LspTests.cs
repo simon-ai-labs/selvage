@@ -268,6 +268,31 @@ public sealed class LspServerTests
         Assert.HasCount(1, bench.Lenses());
     }
 
+    // issue 379: Rider can lose a message that arrives together with the change it is about, and a mark would stay on text that is proven.
+    [TestMethod]
+    [DataRow(true, DisplayName = "judged")]
+    [DataRow(false, DisplayName = "left to the build")]
+    public async Task TheEndOfAVerificationSaysAgainThatNothingIsMarked(bool judged)
+    {
+        using var bench = new Bench();
+        bench.Open();
+        bench.Verdict(await bench.PausedAsync(), bench.Rule(ResultStatus.Refuted, bench.Refutation));
+        bench.Type(BuiltProject.Rule + "\n");
+        var request = await bench.PausedAsync();
+        bench.Sent.Clear();
+        if (judged)
+        {
+            bench.Verdict(request, bench.Rule(ResultStatus.Proven));
+        }
+        else
+        {
+            bench.Done(request, LiveOutcome.Incomplete, "Build it.");
+        }
+
+        var said = bench.Sent.Single(m => (string?)m["method"] == "textDocument/publishDiagnostics")["params"]!;
+        Assert.AreEqual((LspText.UriOf(bench.Built.Source), 2, 0), ((string?)said["uri"], (int)said["version"]!, ((JsonArray)said["diagnostics"]!).Count));
+    }
+
     [TestMethod]
     public async Task AnAnswerAboutAnOlderTextIsNeverShown()
     {

@@ -10,7 +10,7 @@ Lean and the library were there before; neither restore nor their setup is in an
 
 ```bash
 bash eng/release/pack.sh
-unzip -q artifacts/release/Selvage.1.1.2-dev.nupkg -d artifacts/benchmark-tool
+unzip -q artifacts/release/Selvage.1.1.3-dev.nupkg -d artifacts/benchmark-tool
 python3 eng/benchmark/live.py --tool artifacts/benchmark-tool/tools/net11.0/any --samples 7
 ```
 

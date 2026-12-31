@@ -2,7 +2,7 @@
   <!--
     Selvage as an MSBuild SDK. A project only writes
 
-      <Project Sdk="Selvage.Sdk/1.1.2-dev" />
+      <Project Sdk="Selvage.Sdk/1.1.3-dev" />
 
     and gets: the C# compiler as usual, the contract attributes, the analyzer, and in every build
     the verification of the rules with Lean against the built DLL. The Lean proofs are in the

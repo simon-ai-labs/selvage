@@ -7,7 +7,7 @@ The clients here show while you type whether a method keeps its rule. They start
 | Editor | Directory | Diagnostics | Verdict above the method | State | Commands | Tried |
 |---|---|---|---|---|---|---|
 | VS Code 1.91 or later | [vscode](vscode) | yes | yes | status bar | yes | `test/run.js` in VS Code 1.151.1 on Linux and Windows: mistake, input, repair, pause and resume with the real prover |
-| Rider 2025.2 or later | [rider](rider) | yes | as far as the platform shows code lenses of a server | widget of the language services, *Tools, Selvage, Show Status* | yes | built against the SDK of Rider 2025.2 on Linux with the structure of the plugin checked by Gradle; **never started in Rider** |
+| Rider 2025.2 or later | [rider](rider) | yes | as far as the platform shows code lenses of a server | widget of the language services, *Tools, Selvage, Show Status* | yes | run in Rider 2025.2 on Linux on 2026-12-31 with JetBrains' test framework and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven, in 7 of 7 runs. The test started the highlighting itself. Rider 2025.2 reports that it does not know the MSBuild of .NET 11, and the framework therefore counts each run as failed. Not tried by hand in the window of Rider |
 | Visual Studio 2026; the VSIX also accepts 2022 from 17.14 on, which was not tried | [visualstudio](visualstudio) | yes | no | no | no | `test/run.ps1` with Visual Studio 2026 18.13 on Windows: a mistake that was never saved, its input in the error list, and the repair |
 
 None of them is published in a marketplace. Any other editor with a client for the Language Server Protocol 3.17 can start `selvage lsp --stdio`:

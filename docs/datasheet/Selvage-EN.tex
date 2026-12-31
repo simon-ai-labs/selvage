@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{31\,Dec\,2026, revision 64}
+\docdate{31\,Dec\,2026, revision 69}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -381,7 +381,7 @@ constant that rule and code share changes in both at once.
 A method has at most five parameters. A static method on values has at least one and is at least
 \code{internal}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
 \code{ref struct} cannot (\code{SEL1009}). Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
-another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, measured and joined, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.
+another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, measured and joined, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), \code{decimal} with constants, comparisons, \code{+}, \code{-} and conversions from \code{int} and \code{long} (\repodoc{adr/ADR-48-decimal-values.md}; added since \code{1.1.1}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.
 
 The analyzer reports what it cannot bind, at the position in the expression:
 
@@ -393,7 +393,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
   \code{SEL1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures} and \code{Spec.Throws}.\\
   \code{SEL1006} & Unsupported conversion in the contract.\\
   \code{SEL1009} & Target method outside the profile, with the reason.\\
-  \code{SEL1010} & Overloaded operator in the contract, except those of \code{BigInteger}.\\
+  \code{SEL1010} & Overloaded operator in the contract, except those of \code{BigInteger} and \code{decimal}.\\
   \code{SEL1011} & \code{dynamic} in the contract.\\
   \code{SEL1012} & A \code{Spec} call that is not a statement of its own at the start of the body.\\
   \code{SEL1013} & A \code{Spec} call in a member without \code{[Verify]}.\\
@@ -408,7 +408,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
 
 Selvage chooses a strategy by signature and body. The names are the identifiers that appear in
 \code{result.json}. For a method proven with one of the last two, information follows about branches no admitted input takes
-(\code{SEL5001}) and checked arithmetic that never overflows (\code{SEL5002}); \code{--no-hints} switches it off, and no result depends on it.
+(\code{SEL5001}), checked arithmetic that never overflows (\code{SEL5002}) and a field that is read twice (\code{SEL5003}); \code{--no-hints} switches it off, and no result depends on it.
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
@@ -427,15 +427,15 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts, or needs more than 25000 new linear constraints in one step;
-  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
-  \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 and of \code{decimal} that ADR-48 names) and into other assemblies;
+  \item structs other than \code{BigInteger}, \code{decimal}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
   \item for static methods on \code{float} and \code{double}, operations beyond constants, loads, stores, same-width comparisons, branches, unary minus and \code{IsNaN}. A clamp that passes NaN through violates the bounds unless its contract excludes NaN (\repodoc{adr/ADR-45-floating-comparisons.md});
   \item an exception that an array instruction raises, for example one for an index behind the end, a store into an array of the caller, and \code{SequenceEqual} on a new array;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
 
-Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>} and \code{BigInteger}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
+Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>}, \code{BigInteger} and \code{decimal}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
 work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
 anything but a class of the assembly, these and \code{using} also with such a class where a value of a library type outside the core library of .NET was put into a place of another type (\repodoc{adr/ADR-14-lists-comparers-any-order.md}), equality of two records,
 static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), calls of native methods (\code{DllImport}) of a library and into a library that has one with \code{SuppressGCTransition}, and results that are exceptions other than twelve of the namespace \code{System}. A library whose types or methods a method names has to lie next to the verified DLL and has to have them, and the types of the assembly have to load with it; for the packages of a class library \code{CopyLocalLockFileAssemblies} puts them there (\repodoc{adr/ADR-14-lists-comparers-any-order.md}). A rule about a method with \code{lock} says nothing about other threads. The full list is in
@@ -457,7 +457,7 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (57), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (64), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -465,15 +465,15 @@ in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (t
 
 The boundary for every failure is the \term{diagnostic}: a stable code, a status and the
 matching exit code. By default every diagnostic blocks the build, except the warnings \code{SEL1102} to \code{SEL1105} and the information
-\code{SEL5001} and \code{SEL5002}.
+\code{SEL5001}, \code{SEL5002} and \code{SEL5003}.
 
 \subsection{Status and exit codes}
 
 \begin{labstable}{P{26mm}LP{18mm}}
   \labsheadrow\thc{Status} & \thc{Meaning} & \thc{Exit code}\\
   \code{Proven}      & Theorem checked, all bindings match. & 0\\
-  \code{Refuted}     & A concrete counterexample on the DLL exists (\code{SEL2001}, \code{SEL2002}). & 2\\
-  \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SEL3001}, \code{SEL3002}). & 3\\
+  \code{Refuted}     & A concrete counterexample on the DLL exists (\code{SEL2001}, \code{SEL2002}, \code{SEL2003}). & 2\\
+  \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SEL3001}, \code{SEL3002}, \code{SEL3003}). & 3\\
   \code{Unsupported} & The method, or one it calls, is outside the CIL model or has an invalid path (\code{SEL1101}). & 3\\
   \code{Error}       & Evidence is missing, does not match or was altered (\code{SEL40xx}). & 4\\
 \end{labstable}
@@ -492,6 +492,7 @@ The exit code of each run is in \code{acceptance.json}.
   Not proven that any input satisfies the precondition & \code{SEL1003}.\\
   Unverified target framework & \code{SEL1102} names each target other than \code{net11.0} in a multi-target build. Pack and publish also warn for unverified targets with \code{--no-build}.\\
   Method outside the automation & \code{SEL3001} with the clauses that could not be shown and, where the method branches, a path on which each is open. No counterexample is invented.\\
+  Precondition at a call & \code{SEL2003} for a confirmed violation, \code{SEL3003} for an open proof. Check the arguments and fields at entry. In a method with a loop such a call stays open unless all admitted inputs can be run one by one.\\
   Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
 \end{labstable}
@@ -564,6 +565,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{provenIn}              & For a kept proof, \code{selvage.proofs.json} or \code{local proof store}.\\
   \code{provenFor}             & Digest of the DLL that a proof of the local store was made for. A portable proof omits it.\\
   \code{secondKernel}          & Name and version of the independent kernel, if used.\\
+  \code{needsA14}              & For a proven rule whether it assumes that no other thread writes during the call.\\
   \code{hints}                 & Optional observations that do not affect the decision.\\
 \end{labstable}
 
@@ -583,6 +585,7 @@ When a rule is reported as \code{Proven}, Lean has accepted a theorem that
         the evidence,
   \item has as its statement exactly the type generated from the \code{Spec.Requires},
         \code{Spec.Ensures} and \code{Spec.Throws} of the method,
+  \item checks preconditions of reached methods in the same assembly using the arguments and heap at each call,
   \item uses only the axioms \code{propext}, \code{Quot.sound} and \code{Classical.choice},
   \item was generated by Selvage itself.
 \end{steps}
@@ -625,12 +628,14 @@ input per rule confirmed on the DLL.
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
   The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
   The process runs with the .NET and the libraries whose files were looked at, their types load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & A type or member that is not there, a type of a library that no longer fits the assembly, and the known causes are refused with \code{SEL1101}; the rest is not proven.\\
-  Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
+  Nothing else changes the objects during the call: no other thread, no reflection. & Not checked. For each proven rule \code{needsA14} says whether it needs that no other thread writes; \code{false} is proven by Lean (\repodoc{adr/ADR-47-other-threads.md}).\\
+  The process is a 64-bit one, a number or a reference in a field is read in one step, and the runtime adds no reads (only for \code{needsA14: false}). & The memory model of .NET says so; not proven.\\
   The integer Math calls (also in clauses) and the null guard behave as in .NET 11.0.0. & Runtime comparisons for each overload (ADR-44).\\
+  The members of \code{decimal} compute, round and overflow as the source of .NET 11.0.0 says. & Runtime comparisons for each member, also at halves and limits (ADR-48).\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\
   Nobody replaces method bodies in the running process: no startup hook, no profiler, no Hot Reload. & Not checked.\\
-  Callers fulfil the preconditions. & Not checked; this is the caller's task.\\
+  Callers fulfil the preconditions. & Checked on paths from \code{[Verify]} in the same assembly. Other callers must ensure them independently.\\
   The rules at the methods say what the business means. & Approval by a person; open.\\
   Nobody weakens code and rule together. & Review of every change to a \code{Spec} call.\\
 \end{labstable}
@@ -778,7 +783,7 @@ after unsigned numbers, exceptions as a result and loops with an invariant were 
 
 \begin{itemize}
   \item \code{Selvage.Sdk} and \code{Selvage.Templates} of \code{1.0.0} from nuget.org; before the publication they were used from the release files.
-  \item The plugin for Rider was built, but never started. The client for Visual Studio was run in Visual Studio 2026 only. The times were measured on Linux only.
+  \item The plugin for Rider was run in the test framework of Rider 2025.2 only, not by hand in its window. The client for Visual Studio was run in Visual Studio 2026 only. The times were measured on Linux only.
   \item The time limit (\code{SEL3001}) is implemented but not covered by a test.
   \item A contract with a wrong type and the offline build are not checked.
   \item \code{selvage accept} was not run for the ten rules of Invoice and Filing as a pair.

@@ -21,11 +21,11 @@ internal static class Witness
         var input = !bound.Target.IsScalar
             ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token)).FirstOrDefault()?.Input
             : values is null ? null : new ObjectProber.Input([], [.. values]);
-        if (input is null)
-        {
-            return null;
-        }
+        return input is null ? null : $"Selvage.Program.Start.satisfies {Start(bound, program, input)} (by decide +kernel)";
+    }
 
+    public static string Start(IrRule bound, ProgramImage program, ObjectProber.Input input)
+    {
         var fields = program.Fields.GroupBy(f => f.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var classes = program.Classes.GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Token, StringComparer.Ordinal);
         // No class has this number: an object about which nothing else is known.
@@ -60,7 +60,7 @@ internal static class Witness
             : ObjectProber.Heap(input.Objects, input.Arguments, input.Texts));
         IEnumerable<string> texts = !program.HasTexts ? [] : input.Objects.Where(o => o.Type == ProgramStrings.Name).Select(o => input.Texts![o.Fields[ProgramStrings.Content.Name]]).Concat(program.Texts.Values).Concat(program.RuleTexts.Values)
             .Concat(bound.Observed.SelectMany(o => o.Text?.All ?? []).Where(t => t.Left is not null).Select(t => call.TryJoin(t, out var joined) ? joined : "").Where(t => t.Length > 0));
-        return $"Selvage.Program.Start.satisfies ⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}],\n    {ProgramText.Texts(texts.Select(t => KeyValuePair.Create(IrText.Number(t), t)))}⟩ (by decide +kernel)";
+        return $"⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}],\n    {ProgramText.Texts(texts.Select(t => KeyValuePair.Create(IrText.Number(t), t)))}⟩";
     }
 
     private static string Value(ProgramKind kind, string text) => kind.Shape switch
@@ -69,6 +69,7 @@ internal static class Witness
         ProgramShape.Single => $".single {Prober.ToValue(IrType.Single, text).Number.ToString(CultureInfo.InvariantCulture)}",
         ProgramShape.Double => $".double {Prober.ToValue(IrType.Double, text).Number.ToString(CultureInfo.InvariantCulture)}",
         ProgramShape.BigInteger => $".big ({text})",
+        ProgramShape.Decimal => $".big ({Prober.ToValue(IrType.Decimal, text).Number.ToString(CultureInfo.InvariantCulture)})",
         _ when kind.IsInteger => $".num (.{(kind.IsWide ? "i64" : "i32")} ({text}))",
         _ => text[0] == '#' ? $".ref (some {text[1..]})" : ".ref none",
     };
