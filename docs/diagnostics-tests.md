@@ -41,7 +41,7 @@ structured result, where the build places the message at the method.
 | SEL3000 | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | run |
 | SEL3001 | `VerifyTests.MethodOutsideTheAutomationWithoutACounterexampleStaysOpen` | `VerifyTests.WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees` | method |
 | SEL3002 | `EvaluatorTests.ResourceLimitIsUnknown` | `EvaluatorTests.ValidEvidenceIsProven` | result |
-| SEL3003 | `EvaluatorTests.WhatStartsFromTheRuleOfAClassHoldsOnlyIfAllKeepIt` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL3004 | `EvaluatorTests.WhatStartsFromTheRuleOfAClassHoldsOnlyIfAllKeepIt` | `EvaluatorTests.ValidEvidenceIsProven` | result |
 | SEL4000 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4001 | `VerifyTests.MissingProverIsReportedAsMissingComponent` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
 | SEL4002 | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | run |

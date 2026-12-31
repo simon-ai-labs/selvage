@@ -1327,7 +1327,7 @@ public sealed class ProgramModelTests
         Assert.Contains("At: threw argumentOutOfRange", expected);
     }
 
-    /// <summary>The same behind <c>IReadOnlyList</c>, with a list and with an array there (issue 117, ADR-49). Which exception an index outside ends in the model does not say.</summary>
+    /// <summary>The same behind <c>IReadOnlyList</c>, with a list and with an array there (issue 117, ADR-58). Which exception an index outside ends in the model does not say.</summary>
     [TestMethod]
     [DataRow(OptimizationLevel.Release)]
     [DataRow(OptimizationLevel.Debug)]
@@ -1386,7 +1386,7 @@ public sealed class ProgramModelTests
         """;
 
     /// <summary>
-    /// The text of an int and that of an enum (ADR-52): every number of digits, zero, both signs, both ends of the range, and values with and without a name. The number the model makes has to be the one the
+    /// The text of an int and that of an enum (ADR-61): every number of digits, zero, both signs, both ends of the range, and values with and without a name. The number the model makes has to be the one the
     /// text of the runtime has.
     /// </summary>
     [TestMethod]
@@ -1464,7 +1464,7 @@ public sealed class ProgramModelTests
         """;
 
     /// <summary>
-    /// <c>Any</c> and <c>All</c> with a condition, over lists and arrays (ADR-51): null in the place of both, no entry, how often the condition runs, and one that throws.
+    /// <c>Any</c> and <c>All</c> with a condition, over lists and arrays (ADR-60): null in the place of both, no entry, how often the condition runs, and one that throws.
     /// </summary>
     [TestMethod]
     [DataRow(OptimizationLevel.Release)]
@@ -1516,7 +1516,7 @@ public sealed class ProgramModelTests
         """;
 
     /// <summary>
-    /// The questions for a key (ADR-50). The model gets the answers of every set and dictionary as functions; the runtime decides whether what stands around them is stated right: null in the
+    /// The questions for a key (ADR-59). The model gets the answers of every set and dictionary as functions; the runtime decides whether what stands around them is stated right: null in the
     /// place of the object and of the key, a key that is not there, and what the variable of <c>TryGetValue</c> holds then.
     /// </summary>
     [TestMethod]

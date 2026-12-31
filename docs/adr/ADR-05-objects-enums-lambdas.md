@@ -95,7 +95,7 @@ with every method, constructor, override and lambda it can reach in the same ass
   access to objects runs the same on every heap. Measured with Lean 4.37.1: 11 ms and 2 MB for a case of 15 instructions, hence
   the limit; where the paths could be followed as well, cases times instructions stay below 16384. Everything else gets the
   strategy `program`, chosen by signature and body. It follows at most 512 paths; since
-  [ADR-38](ADR-38-joined-calls.md) those of a called method that answers yes or no and only reads meet again after the call, and since [ADR-47](ADR-47-branches-that-meet.md) a branch whose sides only move and compute numbers counts once. The third strategy of ADR-04, `paths`, was
+  [ADR-38](ADR-38-joined-calls.md) those of a called method that answers yes or no and only reads meet again after the call, and since [ADR-56](ADR-56-branches-that-meet.md) a branch whose sides only move and compute numbers counts once. The third strategy of ADR-04, `paths`, was
   removed after 1.0.0: it left rules with negative constants open, reached the limit of Lean depending on the order of
   conditions, and its memory grew with the value of a constant. `program` proves these rules.
 - **Enums of other assemblies.** Added after 1.0.0. The metadata of the verified DLL names such an enum but not its

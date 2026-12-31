@@ -16,7 +16,7 @@ namespace Selvage.CodeFixes
 {
     /// <summary>
     /// Offers the one correction a contract error has. The binder says in the property <c>fix</c> of the diagnostic which case it is; a message is never read.
-    /// No correction adds or changes a precondition, or removes a clause or <c>[Verify]</c>: that would make the rule say less (ADR-46).
+    /// No correction adds or changes a precondition, or removes a clause or <c>[Verify]</c>: that would make the rule say less (ADR-55).
     /// Every correction is a list of changes to the text, so everything around it stays as the user wrote it.
     /// </summary>
     public abstract class ContractFix : CodeFixProvider

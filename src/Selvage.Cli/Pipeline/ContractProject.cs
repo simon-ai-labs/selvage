@@ -35,7 +35,7 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     public bool OwnCompilation { get; init; }
 }
 
-/// <summary>The rule of a class (ADR-54).</summary>
+/// <summary>The rule of a class (ADR-63).</summary>
 /// <param name="Fields">The fields it names.</param>
 /// <param name="Keepers">The rules of the constructors and methods that keep it, by their IDs.</param>
 public sealed record KeptClass(IReadOnlyList<string> Fields, IReadOnlyList<Keeper> Keepers);

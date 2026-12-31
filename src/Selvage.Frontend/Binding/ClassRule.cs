@@ -1,7 +1,7 @@
 namespace Selvage.Frontend.Binding
 {
     /// <summary>
-    /// What holds for every object of a class: the <c>Spec.Always</c> of the class (ADR-54). Every method that writes one of the fields it names, and
+    /// What holds for every object of a class: the <c>Spec.Always</c> of the class (ADR-63). Every method that writes one of the fields it names, and
     /// every constructor, has to keep it; the others can then rely on it.
     /// </summary>
     public sealed class ClassRule

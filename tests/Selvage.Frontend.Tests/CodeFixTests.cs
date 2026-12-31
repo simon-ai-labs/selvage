@@ -6,7 +6,7 @@ using Selvage.CodeFixes;
 
 namespace Selvage.Frontend.Tests;
 
-/// <summary>What the editor offers for a contract error, on a real document (issue 213). The decisions are in docs/adr/ADR-46-code-fixes.md.</summary>
+/// <summary>What the editor offers for a contract error, on a real document (issue 213). The decisions are in docs/adr/ADR-55-code-fixes.md.</summary>
 [TestClass]
 public sealed class CodeFixTests
 {

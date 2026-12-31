@@ -1,6 +1,6 @@
-# ADR-54 - A rule that holds for every object of a class
+# ADR-63 - A rule that holds for every object of a class
 
-**Status:** accepted and implemented (2026-12-31). **What is trusted grows by one check in C#**, `ClassWrites` in the extractor, by the frontend that puts the rule of the class into the rules of the methods, and by assumption A45. `Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`, the axioms and the lock do not change.
+**Status:** accepted and implemented (2026-12-31). **What is trusted grows by one check in C#**, `ClassWrites` in the extractor, by the frontend that puts the rule of the class into the rules of the methods, and by assumption A47. `Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`, the axioms and the lock do not change.
 
 ## Context
 
@@ -17,7 +17,7 @@ That a balance is never negative had to be repeated as `Spec.Requires(_balance >
    The name is free. The calls are left out by the compiler like those of every clause, so the method is empty in the DLL. An attribute could not hold the condition, and the place says that it belongs to no single method.
 2. **Every constructor and every method that writes one of the named fields has to keep it,** with or without `[Verify]`. Each has a rule of its own: a method starts from the condition, a constructor from an object whose fields are zero, false or null, and both end with it. A failure is reported at the method that breaks it.
 3. **The other methods of the object that carry `[Verify]` start from it,** if code outside the class can call them. A private method that writes none of the fields does not: it can be called while the condition does not hold.
-4. **A fact that one method breaks is no fact for any other.** If one constructor or writer is not proven, every rule that started from the condition is open (`SEL3003`), also one of another writer. This is decided with the evidence of all rules, not when a rule is proven. A changed writer changes the DLL, and with it every proof file is made anew.
+4. **A fact that one method breaks is no fact for any other.** If one constructor or writer is not proven, every rule that started from the condition is open (`SEL3004`), also one of another writer. This is decided with the evidence of all rules, not when a rule is proven. A changed writer changes the DLL, and with it every proof file is made anew.
 5. **A writer has no `Spec.Requires`.** Nobody checks a precondition at the caller, so the condition would hold only if all callers are right. An input that would break it is refused with an exception and `Spec.Throws`.
 6. **A constructor can carry `[Verify]`** and clauses of its own, also in a class without `Spec.Always`.
 7. **The proofs say nothing about an object after an exception.** So the DLL is read for that: in a writer whose rule names an exception nothing that can throw may follow a write to one of the fields, and if a constructor names one, no constructor of the class may give `this` to other code. The check knows few instructions that do not throw and refuses all others.

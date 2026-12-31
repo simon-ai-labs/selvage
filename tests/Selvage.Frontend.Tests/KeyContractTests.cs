@@ -2,7 +2,7 @@ using Selvage.Frontend.Emit;
 
 namespace Selvage.Frontend.Tests;
 
-/// <summary>Clauses that ask a set, a list or a dictionary for a key (ADR-50).</summary>
+/// <summary>Clauses that ask a set, a list or a dictionary for a key (ADR-59).</summary>
 [TestClass]
 public class KeyContractTests // issue 117
 {

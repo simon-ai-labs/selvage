@@ -220,7 +220,7 @@ public sealed class ProgramExtractorTests
     }
 
     /// <summary>
-    /// Ten branches one after the other. If both sides of each only move or compute numbers and meet again, the proof goes on once behind it (ADR-47), and the method has one path. Otherwise each doubles them.
+    /// Ten branches one after the other. If both sides of each only move or compute numbers and meet again, the proof goes on once behind it (ADR-56), and the method has one path. Otherwise each doubles them.
     /// </summary>
     // issue 172
     [TestMethod]
@@ -1076,7 +1076,7 @@ public sealed class ProgramExtractorTests
     public void MethodsOfDotNetWhoseMeaningTheModelStatesAreNamed(string body, ExternalKind kind)
         => Assert.Contains(e => e.Kind == kind, Program("static bool Alike(Loner a, Loner b) => a == b; " + Using + body).Externals);
 
-    /// <summary>A list in a field, and one behind the interfaces that read it (issue 117, ADR-49).</summary>
+    /// <summary>A list in a field, and one behind the interfaces that read it (issue 117, ADR-58).</summary>
     [TestMethod]
     [DataRow("public static int M(IReadOnlyCollection<int> a) => a.Count;", ExternalKind.ListCount)]
     [DataRow("public static int M(IReadOnlyList<int> a) => a.Count;", ExternalKind.ListCount)]
@@ -1110,7 +1110,7 @@ public sealed class ProgramExtractorTests
 
     private const string OwnSet = " sealed class Own : IReadOnlySet<int> { public int Count => 0; public bool Contains(int i) => false; public bool IsProperSubsetOf(IEnumerable<int> o) => false; public bool IsProperSupersetOf(IEnumerable<int> o) => false; public bool IsSubsetOf(IEnumerable<int> o) => false; public bool IsSupersetOf(IEnumerable<int> o) => false; public bool Overlaps(IEnumerable<int> o) => false; public bool SetEquals(IEnumerable<int> o) => false; public IEnumerator<int> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }";
 
-    /// <summary>Any and All with a condition (ADR-51).</summary>
+    /// <summary>Any and All with a condition (ADR-60).</summary>
     [TestMethod]
     [DataRow("public static bool M(int[] a) => a.All(x => x > 0);", 1)]
     [DataRow("public static bool M(List<long> a) => a.Any(x => x > 0);", 1)]
@@ -1146,7 +1146,7 @@ public sealed class ProgramExtractorTests
         public class Holder { public Tone T; public int V; } public struct Point { public int X; public override string ToString() => null; }
         """;
 
-    /// <summary>The text of an int and of an enum (ADR-52).</summary>
+    /// <summary>The text of an int and of an enum (ADR-61).</summary>
     [TestMethod]
     [DataRow("public static string M(int a) => a.ToString(CultureInfo.InvariantCulture);", "", true)]
     [DataRow("public static string M(Holder a) => a.V.ToString(CultureInfo.InvariantCulture);", "", true)]
@@ -1202,7 +1202,7 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
     }
 
-    /// <summary>The questions for a key (ADR-50).</summary>
+    /// <summary>The questions for a key (ADR-59).</summary>
     [TestMethod]
     [DataRow("public static bool M(HashSet<int> a) => a.Contains(1);", 1, false)]
     [DataRow("public static bool M(List<char> a) => a.Contains('x');", 1, false)]
@@ -1896,7 +1896,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(string a) => a.IndexOf('x');", "System.String::IndexOf")]
     public void OtherMethodsOfStringStayOutside(string members, string name) => StringAssert.Contains(Texts(members).Unsupported, name + ", which is not part of the assembly");
 
-    /// <summary>A search at the start or the end of a string (issue 116, ADR-48).</summary>
+    /// <summary>A search at the start or the end of a string (issue 116, ADR-57).</summary>
     [TestMethod]
     [DataRow("public static bool M(string a) => a.StartsWith(\"xyz\", System.StringComparison.Ordinal);", "StartsWith", new[] { 1, 2 })]
     [DataRow("public static bool M(string a) => a.EndsWith(\"xyz\", System.StringComparison.Ordinal);", "EndsWith", new[] { 0x1000, 0x1001, 0x1002 })]

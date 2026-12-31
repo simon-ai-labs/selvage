@@ -1,4 +1,4 @@
-# ADR-47 - Two sides of a branch that only compute meet again
+# ADR-56 - Two sides of a branch that only compute meet again
 
 **Status:** accepted and implemented (2026-12-30, issue 172). Extends [ADR-05](ADR-05-objects-enums-lambdas.md), [ADR-15](ADR-15-build-time.md) and [ADR-38](ADR-38-joined-calls.md). The trusted model, the statements, the axioms and the lock are unchanged.
 The digest of the proof library changes, so evidence of an earlier version is not kept.

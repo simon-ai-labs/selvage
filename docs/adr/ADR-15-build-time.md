@@ -66,7 +66,7 @@ one `PackageReference` has to serve a project on Windows and on Linux.
   earlier run it is the time of the run that proved the rule ([ADR-19](ADR-19-reuse-per-method.md)), so it says nothing about the build that kept it.
 - Projects that MSBuild builds in parallel do not know of each other; each runs as many rules at once as if it were alone. `LEAN_NUM_THREADS` limits it.
 - A method with many independent branches takes exponential time where its proof goes through every path. Exceptions are the branches of a called method that answers yes or no and only reads
-  ([ADR-38](ADR-38-joined-calls.md)), and those whose sides only move and compute numbers and meet again ([ADR-47](ADR-47-branches-that-meet.md)).
+  ([ADR-38](ADR-38-joined-calls.md)), and those whose sides only move and compute numbers and meet again ([ADR-56](ADR-56-branches-that-meet.md)).
 - The native code of Roslyn is not compared with its IL, neither when it is packed nor when it runs (assumption A37).
 - The packages are larger: each of the three has about 29.0 MB, of which 24.4 MB are the four precompiled files, so 4.6 MB without them.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake

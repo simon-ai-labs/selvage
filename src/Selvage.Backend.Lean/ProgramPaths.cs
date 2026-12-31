@@ -833,7 +833,7 @@ public static class ProgramPaths
     private const int SideLength = 16;
 
     /// <summary>
-    /// Where the proof goes on once behind this branch: its two sides only move and compute numbers and meet there again (ADR-47). <c>fuse</c> in <c>proofs/Selvage/Program/Symbolic.lean</c> joins them in each
+    /// Where the proof goes on once behind this branch: its two sides only move and compute numbers and meet there again (ADR-56). <c>fuse</c> in <c>proofs/Selvage/Program/Symbolic.lean</c> joins them in each
     /// such case, and in more: it also knows the values.
     /// </summary>
     private static int? Behind(Flow flow, ProgramInstruction i)

@@ -59,7 +59,7 @@ public sealed record ReleaseExpectations
     /// <summary>The assemblies whose DLL is the optimised form of a build without Optimize (ADR-41). The messages say so, because another DLL of that name lies in the output directory.</summary>
     public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
 
-    /// <summary>The rules that start from the rule of a class, each with those of the constructors and methods that have to keep it (ADR-54).</summary>
+    /// <summary>The rules that start from the rule of a class, each with those of the constructors and methods that have to keep it (ADR-63).</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> RestsOn { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
     /// <summary>Digest of the proof tree that is to be released. Null: not checked.</summary>

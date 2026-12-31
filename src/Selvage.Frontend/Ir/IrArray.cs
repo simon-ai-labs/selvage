@@ -1,7 +1,7 @@
 namespace Selvage.Frontend.Ir
 {
     /// <summary>
-    /// The steps of a place into an array (ADR-29) or a list (ADR-49): its length, and the entry at a constant index. They stand among the fields of a place. No type has the name they carry, and
+    /// The steps of a place into an array (ADR-29) or a list (ADR-58): its length, and the entry at a constant index. They stand among the fields of a place. No type has the name they carry, and
     /// an entry beyond the end does not exist, like a field of null.
     /// </summary>
     public static class IrArray

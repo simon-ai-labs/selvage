@@ -16,7 +16,7 @@ of the earlier run is still there, and `selvage check` already decides whether e
    directory exactly as `selvage check` does: contract, DLL and referenced enum DLLs by hash, the proof file generated anew, the
    original report of Lean decoded again, axioms, lock and proof library. A rule that is `Proven` there, and whose evidence names the
    same tools as this run, keeps its proof. Every other rule is proven, or refuted, as if nothing had been stored.
-3. **No second cache.** There is no store besides the evidence and no key of its own that could forget an input. [ADR-55](ADR-55-no-stored-binding.md) asked this again for the bound contracts and confirms it.
+3. **No second cache.** There is no store besides the evidence and no key of its own that could forget an input. [ADR-64](ADR-64-no-stored-binding.md) asked this again for the bound contracts and confirms it.
 4. **It is said.** The evidence carries `freshProof: false` and `provenIn`, the name of the run that proved it; a chain of builds keeps
    the name of the first. The run prints how many proofs it did not run again. Evidence that claims to be fresh and names an
    earlier run, or the reverse, is rejected (`SEL4017`).

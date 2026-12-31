@@ -28,7 +28,7 @@ and the symbolic run went on after the call once for each of them. So every ques
 
 ## Limits
 
-- Branches of the method itself (except those of [ADR-47](ADR-47-branches-that-meet.md)), and those in a called method that returns a number or an object, stores something or can throw, still multiply the paths.
+- Branches of the method itself (except those of [ADR-56](ADR-56-branches-that-meet.md)), and those in a called method that returns a number or an object, stores something or can throw, still multiply the paths.
 - A string literal is an object that the method makes. So the comparison with a literal is joined, but a method that contains literals is not: each of its answers adds a path to the caller, and calling several such methods one after the other multiplies them.
 - A question four calls deep is not joined, and neither is one that handles an exception itself.
 - The ways in which the references of a precondition can be `null` are not paths of the method and not counted. They end early, but `b.F1 != null && ... && b.F10 != null` still has 1024 of them, and Lean goes through each.

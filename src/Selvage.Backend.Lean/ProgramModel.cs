@@ -275,20 +275,20 @@ public enum ExternalKind
     /// <summary>A member of the builder of an interpolated text (ADR-40); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     Builder,
 
-    /// <summary>Reading an entry through <c>IReadOnlyList</c>: which exception an index outside ends in is not said (ADR-49).</summary>
+    /// <summary>Reading an entry through <c>IReadOnlyList</c>: which exception an index outside ends in is not said (ADR-58).</summary>
     ReadOnlyItem,
 
-    /// <summary>What an object answers to the question <see cref="ProgramExternal.Index"/> about a key (ADR-50). It is in no assembly; the described <c>Contains</c>, <c>ContainsKey</c> and indexer call it.</summary>
+    /// <summary>What an object answers to the question <see cref="ProgramExternal.Index"/> about a key (ADR-59). It is in no assembly; the described <c>Contains</c>, <c>ContainsKey</c> and indexer call it.</summary>
     Ask,
 
-    /// <summary><c>TryGetValue</c> of a dictionary (ADR-50). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
+    /// <summary><c>TryGetValue</c> of a dictionary (ADR-59). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
     TryGet,
 
-    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-52).</summary>
+    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-61).</summary>
     Decimal,
     Invariant,
 
-    /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-52).</summary>
+    /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-61).</summary>
     NameOf,
 }
 

@@ -108,7 +108,7 @@ public void Deposit(long amount)
 More of this is in [samples/Programs](../samples/Programs).
 
 What holds for every object of a class is said once, with `Spec.Always`. Each constructor and each method that writes the fields is then proven to keep it, and the others can rely on it
-([ADR-54](adr/ADR-54-rules-of-a-class.md)):
+([ADR-63](adr/ADR-63-rules-of-a-class.md)):
 
 ```csharp
 public sealed class Wallet

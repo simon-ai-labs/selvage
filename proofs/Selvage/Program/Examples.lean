@@ -33,7 +33,7 @@ example : answer (.assume (.eq (.arg 0) (.lit 1)) (.need (.eq (.arg 1) (.lit 1))
     some (.or (.not (.eq (.arg 0) (.lit 1))) (.eq (.arg 1) (.lit 1)), .eq (.arg 0) (.lit 1), .tt) := by decide +kernel
 example : answer .fail (.done .tt) = none := by decide +kernel
 
--- One value for both sides of a branch (ADR-47): `if (arg0) local0 = side;` with these instructions as the side. The frame behind the branch, or none if the sides stay apart.
+-- One value for both sides of a branch (ADR-56): `if (arg0) local0 = side;` with these instructions as the side. The frame behind the branch, or none if the sides stay apart.
 private def besides (side : List Instr) (path : List (Term × Bool) := []) (regions : List Region := []) : Option (List SVal × List SVal × Nat) :=
   let jump := (List.range side.length).map fun n => (n + 1, side[n]?.getD .ldnull, n + 2)
   let code : List (Nat × Instr × Nat) := (0, .core (.brfalse 90), 1) :: jump ++ [(side.length + 1, .core (.br 90), 80), (90, .core .ret, 91)]
@@ -888,7 +888,7 @@ example : meetsWith 0x0079000000000009 [(7, [0]), (0x0078000000000001, [120]), (
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0078000000000004, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 example : meetsWith 0x0079000000000002 [(0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 
-/-! ## Numbers and names as texts (ADR-52) -/
+/-! ## Numbers and names as texts (ADR-61) -/
 
 example : decimalUnits 0 = [48] := by decide +kernel
 example : decimalUnits (-2147483648) = [45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56] := by decide +kernel
@@ -958,7 +958,7 @@ example : (sameRule .eq).Obligation anything := by sel_program 20
 example : True := by fail_if_success (refine refused ((sameRule .ne).Obligation anything) ?_; sel_program 20; done)
                      trivial
 
-/-! ## What sets, lists and dictionaries answer (ADR-50) -/
+/-! ## What sets, lists and dictionaries answer (ADR-59) -/
 
 /-- Whether an object has a key, as `Contains` of a set: 60 is the question 0. The answer goes through a comparison with 0, and with `other` the key asked for is one more. -/
 def holdsKey (other : Bool) : Image where

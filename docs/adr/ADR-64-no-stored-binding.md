@@ -1,4 +1,4 @@
-# ADR-55 - The bound contracts are not kept between runs
+# ADR-64 - The bound contracts are not kept between runs
 
 **Status:** accepted (2026-12-31). Confirms point 3 of [ADR-09](ADR-09-reuse-of-proofs.md), "no second cache". Nothing changes in the code.
 

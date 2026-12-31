@@ -36,7 +36,7 @@ structure Start where
   arrays : List (Bool × Kind × List Value)
   /-- The texts that occur, each with its number and its UTF-16 code units: those of the objects, those the program and the rule name, and those the rule joins (ADR-31). -/
   texts : List (Nat × List Nat) := []
-  /-- What sets, lists and dictionaries answer: the question, the address, the key and the answer (ADR-50). -/
+  /-- What sets, lists and dictionaries answer: the question, the address, the key and the answer (ADR-59). -/
   asks : List (Nat × Nat × Int × Int) := []
 
 def Start.object (i : Image) (o : Nat × List (Nat × Value)) : Obj :=

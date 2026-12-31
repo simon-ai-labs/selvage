@@ -33,8 +33,8 @@ Small arrays are everywhere: `new[] { a, b }` as an argument or a result, `[]` f
 | First byte | For |
 |---|---|
 | `0x70` | literals of the assembly (this is their real table) |
-| `0x77` | what asks a condition for every entry ([ADR-51](ADR-51-any-and-all.md)) |
-| `0x78` | questions for a key ([ADR-50](ADR-50-questions-for-a-key.md)) |
+| `0x77` | what asks a condition for every entry ([ADR-60](ADR-60-any-and-all.md)) |
+| `0x78` | questions for a key ([ADR-59](ADR-59-questions-for-a-key.md)) |
 | `0x79` | steps into an array: `0x79000000` the length, `0x79010000` + k the entry k |
 | `0x7A` | `initobj` of a struct ([ADR-23](ADR-23-structs.md)) |
 | `0x7B` | `string`, its fields and its constructor ([ADR-21](ADR-21-strings-by-content.md)), and its characters from index 1 on ([ADR-28](ADR-28-length-and-characters.md)) |
@@ -63,7 +63,7 @@ Until now nothing changed an array, so it did not matter when .NET reads it. Now
 - As a parameter, a result or a field that a clause names an array has entries of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly. `sbyte`, `short`, `char` and open classes stay outside there (`SEL1009`).
 - A comparison of a length with 0 by `==`, `!=` or `>` in the code of a method stays `SEL1101`: the compiler compares the length without converting it to `int`, and the model lets only a conversion read it (ADR-10). `xs.Length < 1` and `xs.Length >= 1` are within, and the
   message says so. In a clause all of them work.
-- **An exception of an instruction that writes an entry is never proven.** The model says when an index lies outside or an array is null, but the automation goes on only where it can show that this does not happen. For reading an entry this limit is gone ([ADR-49](ADR-49-lists-in-fields-and-interfaces.md)). `Spec.Throws<IndexOutOfRangeException>(...)` and
+- **An exception of an instruction that writes an entry is never proven.** The model says when an index lies outside or an array is null, but the automation goes on only where it can show that this does not happen. For reading an entry this limit is gone ([ADR-58](ADR-58-lists-in-fields-and-interfaces.md)). `Spec.Throws<IndexOutOfRangeException>(...)` and
   `Spec.Throws<NullReferenceException>(...)` about a store stay open (`SEL3001`), also if they are true. That `x.Length` of a null array throws is proven. A rule that such an exception breaks is refuted.
 - `Enumerable.SequenceEqual` with a comparer is proven only for two parameters that a rule compares with `Spec.SameValues` (ADR-14). With a new array, or with an array of strings, it stays open (`SEL3001`).
 - A store into an array of the caller stays open (`SEL3001`).

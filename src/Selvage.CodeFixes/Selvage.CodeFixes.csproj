@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Corrections the editor offers for contract errors (docs/adr/ADR-46-code-fixes.md). A DLL of its own: the compiler loads the
+    Corrections the editor offers for contract errors (docs/adr/ADR-55-code-fixes.md). A DLL of its own: the compiler loads the
     analyzer on the command line, where there are no workspaces. It knows the codes and what the diagnostic says about itself,
     and references nothing of Selvage. No build uses it.
   -->

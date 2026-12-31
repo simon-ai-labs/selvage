@@ -7,7 +7,7 @@ public static partial class ProgramExtractor
         private const int PredicateMembers = 8;
 
         /// <summary>
-        /// <c>Enumerable.All</c> and <c>Enumerable.Any</c> with a condition (ADR-51). The model knows how <c>SequenceEqual</c> goes through two sequences: from the front, one call of the comparer for each pair,
+        /// <c>Enumerable.All</c> and <c>Enumerable.Any</c> with a condition (ADR-60). The model knows how <c>SequenceEqual</c> goes through two sequences: from the front, one call of the comparer for each pair,
         /// until the first one that says false. With the sequence twice and a comparer that asks the condition for the first of its two entries, that is what <c>All</c> does (sources of the runtime:
         /// AnyAll.cs and SequenceEqual.cs). <c>Any</c> is false exactly if all entries miss the condition, and stops at the first that meets it.
         /// </summary>

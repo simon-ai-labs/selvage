@@ -1,6 +1,6 @@
-# ADR-51 - `Any` and `All` with a condition
+# ADR-60 - `Any` and `All` with a condition
 
-**Status:** accepted and implemented (2026-12-31). Extends [ADR-14](ADR-14-lists-comparers-any-order.md). **What is trusted grows by one description** of two methods of .NET in the extractor and by assumption A43. `Model.lean`, `Decode.lean`, `Paths.lean` and `Rule.lean`, the axioms and the lock do not change. The proof search in `Symbolic.lean` keeps more facts;
+**Status:** accepted and implemented (2026-12-31). Extends [ADR-14](ADR-14-lists-comparers-any-order.md). **What is trusted grows by one description** of two methods of .NET in the extractor and by assumption A45. `Model.lean`, `Decode.lean`, `Paths.lean` and `Rule.lean`, the axioms and the lock do not change. The proof search in `Symbolic.lean` keeps more facts;
 its correctness is proven in `Correct.lean`.
 
 ## Context

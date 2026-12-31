@@ -56,11 +56,11 @@ inductive Term where
   /-- The number of two joined texts, each given by its number and its length, and a character of a text (ADR-31). -/
   | join (a la b lb : Term)
   | char (a : Term) (index : Nat)
-  /-- What the object at the address answers about the key (ADR-50). -/
+  /-- What the object at the address answers about the key (ADR-59). -/
   | ask (question : Nat) (object key : Term)
   /-- The number, or 2147483647 if it is greater: the length of a joined text. -/
   | cap (a : Term)
-  /-- The first character of the decimal text of an `int`, or the length of that text (ADR-52). -/
+  /-- The first character of the decimal text of an `int`, or the length of that text (ADR-61). -/
   | dec (length : Bool) (a : Term)
   | wrap32 (a : Term)
   | wrap64 (a : Term)

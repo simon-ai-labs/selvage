@@ -1,4 +1,4 @@
-# ADR-46. Code fixes for contract errors with one correction
+# ADR-55. Code fixes for contract errors with one correction
 
 Accepted. Issue 213. Adds a project under `src/`.
 

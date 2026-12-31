@@ -342,7 +342,7 @@ public sealed class ProgramRuleTests
         StringAssert.Contains(run.Out.Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal)), "o = null");
     }
 
-    /// <summary>Rules about the start and the end of a string (ADR-48): what follows from an answer, texts of the rule that the code does not name, and what the model does not connect.</summary>
+    /// <summary>Rules about the start and the end of a string (ADR-57): what follows from an answer, texts of the rule that the code does not name, and what the model does not connect.</summary>
     [TestMethod]
     public async Task StartAndEndOfAStringAreProvenAndRefuted() // issue 116
     {
@@ -383,7 +383,7 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Unsupported, "AlsoChosen");
     }
 
-    /// <summary>Lists in fields and behind an interface, and the exceptions of reading an entry (ADR-49).</summary>
+    /// <summary>Lists in fields and behind an interface, and the exceptions of reading an entry (ADR-58).</summary>
     [TestMethod]
     public async Task ListsInFieldsAndBehindAnInterfaceAreProvenAndRefuted() // issue 117
     {
@@ -441,7 +441,7 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Unsupported, "Writable");
     }
 
-    /// <summary>The text of an int and of an enum, in the code and in the rule (ADR-52).</summary>
+    /// <summary>The text of an int and of an enum, in the code and in the rule (ADR-61).</summary>
     [TestMethod]
     public async Task NumbersAndNamesAsTextsAreProvenAndRefuted() // issue 115
     {
@@ -503,7 +503,7 @@ public sealed class ProgramRuleTests
         Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason!);
     }
 
-    /// <summary><c>Any</c> and <c>All</c> over an array and a list, in the code and in the rule (ADR-51).</summary>
+    /// <summary><c>Any</c> and <c>All</c> over an array and a list, in the code and in the rule (ADR-60).</summary>
     [TestMethod]
     public async Task ConditionsForAllEntriesAreProvenAndRefuted() // issue 118
     {
@@ -551,7 +551,7 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Unsupported, "Empty", "First");
     }
 
-    /// <summary>Questions to a set, a list and a dictionary for a key, in the code and in the rule (ADR-50).</summary>
+    /// <summary>Questions to a set, a list and a dictionary for a key, in the code and in the rule (ADR-59).</summary>
     [TestMethod]
     public async Task QuestionsForAKeyAreProvenAndRefuted() // issue 117
     {
@@ -620,7 +620,7 @@ public sealed class ProgramRuleTests
     }
 
     /// <summary>
-    /// Twelve branches one after the other (ADR-47), each in one of the shapes that <c>ProgramPaths</c> counts as one path: a proof that followed them would have 4096. What the sides
+    /// Twelve branches one after the other (ADR-56), each in one of the shapes that <c>ProgramPaths</c> counts as one path: a proof that followed them would have 4096. What the sides
     /// store decides about the rule, so a side that stores the wrong value is refuted, and so is a bound that is one too low.
     /// </summary>
     // issue 172

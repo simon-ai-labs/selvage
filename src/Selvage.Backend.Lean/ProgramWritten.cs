@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// The text of an <c>int</c> with the invariant culture and that of an enum of the assembly (ADR-52). The model makes the decimal text of a number itself; an enum is a method in IL here that compares the value with
+/// The text of an <c>int</c> with the invariant culture and that of an enum of the assembly (ADR-61). The model makes the decimal text of a number itself; an enum is a method in IL here that compares the value with
 /// each constant and otherwise writes the number, as <c>Enum.ToString</c> does for an enum without <c>[Flags]</c> (sources of the runtime: Number.Formatting.cs and Enum.cs).
 /// </summary>
 public static class ProgramWritten

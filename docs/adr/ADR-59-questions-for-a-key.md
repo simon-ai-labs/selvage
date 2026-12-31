@@ -1,7 +1,7 @@
-# ADR-50 - Questions for a key: sets and dictionaries
+# ADR-59 - Questions for a key: sets and dictionaries
 
-**Status:** accepted and implemented (2026-12-31). Extends [ADR-49](ADR-49-lists-in-fields-and-interfaces.md). **The trusted model changes:** `Model.lean` has an unknown function for the answers of a collection and two calls that ask it, `Decode.lean` reads the call that also writes a local variable, `Paths.lean` knows
-the new instruction, and in `Rule.lean` a clause can ask a collection for a key. No axiom and not the lock changes. There is a new assumption, A42.
+**Status:** accepted and implemented (2026-12-31). Extends [ADR-58](ADR-58-lists-in-fields-and-interfaces.md). **The trusted model changes:** `Model.lean` has an unknown function for the answers of a collection and two calls that ask it, `Decode.lean` reads the call that also writes a local variable, `Paths.lean` knows
+the new instruction, and in `Rule.lean` a clause can ask a collection for a key. No axiom and not the lock changes. There is a new assumption, A44.
 
 ## Context
 
@@ -16,7 +16,7 @@ the new instruction, and in `Rule.lean` a clause can ask a collection for a key.
 4. **Values** of a dictionary are `int`, `long` or an enum over them. A dictionary with other values can be asked with `ContainsKey` only.
 5. **`TryGetValue` writes the value into a local variable, and 0 if the key is missing.** The local must not be read through its address elsewhere; otherwise the method stays `SEL1101`.
 6. **Exceptions.** A null reference to the collection ends in `NullReferenceException`. A null key ends in `ArgumentNullException` for a dictionary; what a set or a list says about null is not described, and the rule stays open. A missing key at the indexer ends in an exception without a name in the model: that it does not happen is proven, which one it is is not.
-7. **Behind the two interfaces the model takes a collection of .NET for granted** (A42). If a type of the verified assembly implements the interface, the question is refused, as in ADR-49: `SEL1101` in the code, `SEL1001` in a clause.
+7. **Behind the two interfaces the model takes a collection of .NET for granted** (A44). If a type of the verified assembly implements the interface, the question is refused, as in ADR-58: `SEL1101` in the code, `SEL1001` in a clause.
 
 ## Considered
 

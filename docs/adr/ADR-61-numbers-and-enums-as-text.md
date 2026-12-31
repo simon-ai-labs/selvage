@@ -1,7 +1,7 @@
-# ADR-52 - Numbers and enums as text
+# ADR-61 - Numbers and enums as text
 
 **Status:** accepted and implemented (2026-12-31). Extends [ADR-21](ADR-21-strings-by-content.md) and [ADR-31](ADR-31-joined-texts.md). **The trusted model changes:** `Model.lean` says what the decimal text of an `int` is and which number it has, `Decode.lean` reads the calls and checks the numbers of the literals, `Paths.lean` knows
-the new call, and in `Rule.lean` a clause can name such a text. No axiom and not the lock changes. There is a new assumption, A44.
+the new call, and in `Rule.lean` a clause can name such a text. No axiom and not the lock changes. There is a new assumption, A46.
 
 ## Context
 

@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// Whether a set, a list or a dictionary has a key, and the value a dictionary has for it (ADR-50). The model knows one thing about the answer: the same object says the same about the same key. What
+/// Whether a set, a list or a dictionary has a key, and the value a dictionary has for it (ADR-59). The model knows one thing about the answer: the same object says the same about the same key. What
 /// <c>Contains</c>, <c>ContainsKey</c> and the indexer do around the question is IL here (sources of the runtime: Dictionary.cs, HashSet.cs and List.cs).
 /// </summary>
 public static class ProgramQuestions

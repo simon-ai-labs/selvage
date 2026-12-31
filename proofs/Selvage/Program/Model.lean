@@ -213,7 +213,7 @@ inductive Instr where
   | unset (place : Address)
   /-- The address of a local variable that builds a text; `markPlaces` puts it in place of `address` (ADR-40). -/
   | place (index : Nat)
-  /-- `TryGetValue` of a dictionary with the address of this local variable, of this kind; `markTries` puts it in place of the call (ADR-50). It takes the key and the dictionary. -/
+  /-- `TryGetValue` of a dictionary with the address of this local variable, of this kind; `markTries` puts it in place of the call (ADR-59). It takes the key and the dictionary. -/
   | tryGet (index : Nat) (kind : Kind)
   /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
   | nothing
@@ -296,10 +296,10 @@ inductive External where
   | delegateInvoke (params : List Kind) (returns : Option Kind)
   /-- The constructor of an exception of .NET that takes this many references. -/
   | exception (exn : Exn) (params : Nat)
-  /-- `Count` of `List<T>`, and of `IReadOnlyCollection<T>` for a list behind it (ADR-49). -/
+  /-- `Count` of `List<T>`, and of `IReadOnlyCollection<T>` for a list behind it (ADR-58). -/
   | listCount
   /-- The indexer of `List<T>`, reading, or that of `IReadOnlyList<T>`. An index outside ends in `outside`: `List<T>` throws `ArgumentOutOfRangeException`, and behind the interface
-  it is `other`, because the classes C# makes for `[a, b]` throw another exception (ADR-49). -/
+  it is `other`, because the classes C# makes for `[a, b]` throw another exception (ADR-58). -/
   | listItem (elem : Kind) (outside : Exn)
   /-- `EqualityComparer<T>.Create(equals, getHashCode)`. -/
   | comparerNew
@@ -316,12 +316,12 @@ inductive External where
   | joinAll
   /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
   | character (index : Nat)
-  /-- What the object answers to the question about the key (`Texts.ask`, ADR-50). It is not in the assembly; what stands for `Contains`, `ContainsKey` and the indexer of a dictionary calls it. No instruction changes the
+  /-- What the object answers to the question about the key (`Texts.ask`, ADR-59). It is not in the assembly; what stands for `Contains`, `ContainsKey` and the indexer of a dictionary calls it. No instruction changes the
   objects it is called with: that is up to the extractor. -/
   | ask (question : Nat)
-  /-- `TryGetValue` of a dictionary with values of this kind (ADR-50). It has a meaning only as C# uses it for a local variable; see `markTries` in `Decode.lean`. -/
+  /-- `TryGetValue` of a dictionary with values of this kind (ADR-59). It has a meaning only as C# uses it for a local variable; see `markTries` in `Decode.lean`. -/
   | tryGet (kind : Kind)
-  /-- `int.ToString(IFormatProvider)`, and `CultureInfo.InvariantCulture`, which has a meaning only directly before it (ADR-52); see `markNames` in `Decode.lean`. The first makes the
+  /-- `int.ToString(IFormatProvider)`, and `CultureInfo.InvariantCulture`, which has a meaning only directly before it (ADR-61); see `markNames` in `Decode.lean`. The first makes the
   decimal text of the number. -/
   | decimal
   | invariant
@@ -488,9 +488,9 @@ inductive Obj where
 structure Texts where
   /-- The lower 48 bits of the number of two joined texts. The upper 16 bits are the first character. -/
   join : BitVec 64 → BitVec 64 → BitVec 48
-  /-- The character at an index from 1 on; the index `0x1000 + n` is the place `n` characters before the last one (ADR-48). -/
+  /-- The character at an index from 1 on; the index `0x1000 + n` is the place `n` characters before the last one (ADR-57). -/
   char : BitVec 64 → Nat → BitVec 16
-  /-- What a set, a list or a dictionary answers (ADR-50): for question 0 not 0 if the object at the address has the key, for question 1 the value it has for the key. -/
+  /-- What a set, a list or a dictionary answers (ADR-59): for question 0 not 0 if the object at the address has the key, for question 1 the value it has for the key. -/
   ask : Nat → Nat → BitVec 64 → BitVec 64 := fun _ _ _ => 0
 
 /-- Two such functions, where nothing depends on them. -/
@@ -832,7 +832,7 @@ def digitUnits : Nat → Nat → List Nat
   | 0, n => [48 + n % 10]
   | fuel + 1, n => if n < 10 then [48 + n] else digitUnits fuel (n / 10) ++ [48 + n % 10]
 
-/-- What `int.ToString` makes of a number with the invariant culture: a minus sign for a negative one, then its digits (ADR-52). -/
+/-- What `int.ToString` makes of a number with the invariant culture: a minus sign for a negative one, then its digits (ADR-61). -/
 def decimalUnits (n : Int) : List Nat := (if n < 0 then [45] else []) ++ digitUnits 9 n.natAbs
 
 /-- The number of the text of an `int`: its first character, 16 bits no other text has below it, and the `int` itself. So two of them are the same text exactly if the numbers are the same.

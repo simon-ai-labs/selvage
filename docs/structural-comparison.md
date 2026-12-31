@@ -123,7 +123,7 @@ return true;
 `Occurrences` is an ordinary method with one loop that takes the list and the entry, in this order, and returns an `int`. It needs no contract. If the code only asks whether
 every line is there at all, it is refuted with lists that contain a line unequally often. The run time grows with the square of the length.
 
-A `foreach` over a list, LINQ with a condition other than `Any` and `All` ([ADR-51](adr/ADR-51-any-and-all.md)), sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
+A `foreach` over a list, LINQ with a condition other than `Any` and `All` ([ADR-60](adr/ADR-60-any-and-all.md)), sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
 [ADR-14](adr/ADR-14-lists-comparers-any-order.md).
 
 ## Run the application

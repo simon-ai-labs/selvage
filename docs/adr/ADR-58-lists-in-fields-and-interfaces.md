@@ -1,7 +1,7 @@
-# ADR-49 - Lists in fields and behind an interface
+# ADR-58 - Lists in fields and behind an interface
 
 **Status:** accepted and implemented (2026-12-31). Extends [ADR-14](ADR-14-lists-comparers-any-order.md) and [ADR-29](ADR-29-new-arrays.md). **The trusted model changes:** the extractor takes `IReadOnlyList<T>` and `IReadOnlyCollection<T>` for a list,
-the indexer in `Model.lean` says which exception an index outside ends in, and in `Rule.lean` a step to the length or to an entry works for a list as for an array. No axiom and not the lock changes. There is a new assumption, A41.
+the indexer in `Model.lean` says which exception an index outside ends in, and in `Rule.lean` a step to the length or to an entry works for a list as for an array. No axiom and not the lock changes. There is a new assumption, A43.
 
 ## Context
 
@@ -12,7 +12,7 @@ the indexer in `Model.lean` says which exception an index outside ends in, and i
 
 1. **A list is read like an array, everywhere.** `Count` and `list[0]` with a constant index from 0 to 255 are the steps of ADR-29 in a clause, for a parameter and for a field, in `Spec.Requires`, `Spec.Ensures`, `Spec.Throws` and in `Spec.Old`.
    The entries are `int`, `long`, an enum over them, `string` or a sealed class of the assembly.
-2. **Behind `IReadOnlyList<T>` and `IReadOnlyCollection<T>` the model takes a list for granted.** Any class can implement these interfaces, and one could count differently at every call. So this is an assumption about the caller (A41): the object answers like a list. It has a number of entries that is not negative,
+2. **Behind `IReadOnlyList<T>` and `IReadOnlyCollection<T>` the model takes a list for granted.** Any class can implement these interfaces, and one could count differently at every call. So this is an assumption about the caller (A43): the object answers like a list. It has a number of entries that is not negative,
    and each question is answered the same way during the call. A `List<T>`, an array, an `ImmutableArray<T>`, a `ReadOnlyCollection<T>` over one of them and what C# makes for `[a, b]` do so.
 3. **If a type of the verified assembly names one of the two interfaces as its own, no such call is described** (`SEL1101`). Then the object can be one of the assembly, and its code would have to be looked at. The classes C# writes for collection expressions do not count.
 4. **The exception behind the interface has no name.** For an index outside, `List<T>` and an array throw `ArgumentOutOfRangeException`, and the class C# makes for `IReadOnlyList<int> x = [1]` throws `IndexOutOfRangeException`. Lean says `other` there, as for an exception the model does not follow: a rule cannot prove with
@@ -24,8 +24,8 @@ the indexer in `Model.lean` says which exception an index outside ends in, and i
 
 - An index in a clause that is no constant, `foreach`, a list as a result, and changing a list stay outside.
 - An array that is handed on as `IReadOnlyList<T>` inside of the verified code goes on as an object, but nothing is known about its entries through the interface: the rule stays open (`SEL3001`).
-- **An array behind the interface counts as an object of its own.** If the caller passes the same array also as `int[]`, the model says that these are two objects. A41 excludes that. No rule is proven today that would need it: a store into an array of the caller stays open, and so does a comparison of the two references.
-- `IList<T>`, `ICollection<T>` and lists of `object`, open classes, structs or other numbers stay outside. `Contains` of a list, sets and dictionaries came with [ADR-50](ADR-50-questions-for-a-key.md).
+- **An array behind the interface counts as an object of its own.** If the caller passes the same array also as `int[]`, the model says that these are two objects. A43 excludes that. No rule is proven today that would need it: a store into an array of the caller stays open, and so does a comparison of the two references.
+- `IList<T>`, `ICollection<T>` and lists of `object`, open classes, structs or other numbers stay outside. `Contains` of a list, sets and dictionaries came with [ADR-59](ADR-59-questions-for-a-key.md).
 - The search for counterexamples puts a `List<T>` behind the interface, with up to three entries.
 
 ## How it is checked
