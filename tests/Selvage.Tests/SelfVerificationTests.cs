@@ -39,6 +39,7 @@ public sealed class SelfVerificationTests
         ["IrExpr.Widen/1"] = MakesAnArray,
         ["IrExpr.WidenUn/1"] = MakesAnArray,
         ["IrExpr.WidenBig/1"] = MakesAnArray,
+        ["IrExpr.WidenDec/1"] = MakesAnArray,
         ["IrObservation.Value/2"] = MakesAnArray,
         ["IrObservation.IsNull/1"] = MakesAnArray,
         ["IrObservation.Same/2"] = MakesAnArray,

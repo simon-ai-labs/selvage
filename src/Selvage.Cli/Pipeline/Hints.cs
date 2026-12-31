@@ -195,6 +195,22 @@ public static class Hints
     public static string Statement(string rule, int method, int offset)
         => string.Create(CultureInfo.InvariantCulture, $"Program.NeverReached {Space(rule)}.contract {Space(rule)}.Extracted.body {method} {offset}");
 
+    /// <summary>The message about a field that is read twice (ADR-47), if the place is known. The field stands without the namespace of its type.</summary>
+    public static Hint? Of(SecondRead second, Func<int, Block?> places)
+    {
+        ArgumentNullException.ThrowIfNull(second);
+        ArgumentNullException.ThrowIfNull(places);
+        return places(second.Offset) is { } at
+            ? new Hint(Codes.ReadTwice, at.Place, $"The method may read {FieldName(second.Field)} here a second time. The rule holds only if no other thread changes the field between the two reads (A14); with one read into a local variable it would not need that.") : null;
+    }
+
+    /// <summary>The name in the source text: that of a property for the field behind it.</summary>
+    private static string FieldName(string field)
+    {
+        var name = field[(field.LastIndexOf(':') + 1)..];
+        return name.StartsWith('<') && name.IndexOf('>', StringComparison.Ordinal) is > 1 and var end ? name[1..end] : name;
+    }
+
     /// <summary>The messages, one per place, and one for all checked operations of the method.</summary>
     public static List<Hint> Of(ProgramMethod method, IReadOnlyCollection<int> unreached, Func<int, Block?> places, bool restricted)
     {

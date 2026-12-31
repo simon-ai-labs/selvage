@@ -51,6 +51,9 @@ public static class ExpectedProofs
             ? new ExpectedProof(LeanEmitter.HullTheorem(rule.Rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
             {
                 Throws = LeanEmitter.Asks(rule.Bound),
+                Calls = plan.Calls.Count > 0,
+                Independent = plan.Threads?.Order is not null,
+                WithoutMemory = plan.Threads is null,
                 References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
             }
             : null;

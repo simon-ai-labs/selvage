@@ -64,14 +64,14 @@ namespace Selvage.Frontend.Emit
         public static string BeforeTheorem(string hull) => hull.Substring(0, hull.IndexOf(Required, StringComparison.Ordinal));
 
         /// <summary>
-        /// What the proof has to show, without the proof (ADR-50): contract, bytes and statements of the proof file, and <c>sorry</c> in place of each proof. It is compiled against the library of
+        /// What the proof has to show, without the proof (ADR-53): contract, bytes and statements of the proof file, and <c>sorry</c> in place of each proof. It is compiled against the library of
         /// this version and compared with what was proven. It is no proof, and nothing takes it for one.
         /// </summary>
         public static string Challenge(string hull)
         {
             var required = hull.IndexOf(Required, StringComparison.Ordinal);
             var sb = new StringBuilder(hull, 0, required, hull.Length);
-            foreach (var name in new[] { "theorem required ", "theorem satisfiable " })
+            foreach (var name in new[] { "theorem required ", "theorem satisfiable ", "theorem independent " })
             {
                 var start = hull.IndexOf(name, required, StringComparison.Ordinal);
                 if (start >= 0)
@@ -117,7 +117,7 @@ namespace Selvage.Frontend.Emit
             for (var i = 0; i < parts.Count; i++)
             {
                 var own = space + "." + PartName(i);
-                sb.Append(asking(Part(ruleId, i), own + ".contract." + (parts[i].Throws ? "Throwing " + own + ".asked " : "Obligation ") + (parts[i].Extracted == shared ? space : own) + ".Extracted.body"));
+                sb.Append(asking(Part(ruleId, i), own + ".contract." + (parts[i].Throws ? "Throwing" : "Obligation") + (parts[i].Calls ? "WithCalls " : " ") + (parts[i].Throws ? own + ".asked " : "") + (parts[i].Calls ? own + ".calls " : "") + (parts[i].Extracted == shared ? space : own) + ".Extracted.body"));
             }
 
             return sb.ToString();
@@ -140,9 +140,10 @@ namespace Selvage.Frontend.Emit
                 var after = hull.IndexOf(end, StringComparison.Ordinal) + end.Length;
                 Extracted = hull.Substring(start, after - start);
                 var theorem = hull.IndexOf(Required, StringComparison.Ordinal);
-                var stop = hull.IndexOf("\ntheorem satisfiable ", theorem, StringComparison.Ordinal);
+                var stop = new[] { "satisfiable", "independent" }.Select(n => hull.IndexOf("\ntheorem " + n + " ", theorem, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
                 Theorem = hull.Substring(after, (stop < 0 ? hull.IndexOf("\nend " + GeneratedNamespace, theorem, StringComparison.Ordinal) : stop) + 1 - after).TrimStart('\n');
-                Throws = hull.IndexOf(Required + ": contract.Throwing ", StringComparison.Ordinal) >= 0;
+                Throws = hull.IndexOf(Required + ": contract.Throwing", StringComparison.Ordinal) >= 0;
+                Calls = hull.IndexOf("WithCalls ", theorem, StringComparison.Ordinal) >= 0;
             }
 
             public IReadOnlyList<string> Imports { get; }
@@ -151,9 +152,10 @@ namespace Selvage.Frontend.Emit
             /// <summary>The contract and the theorem.</summary>
             public string Theorem { get; }
             public bool Throws { get; }
+            public bool Calls { get; }
         }
 
-        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement)
+        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement, bool calls = false, IReadOnlyList<int>? independent = null)
         {
             if (!SelvageRuleId.IsValid(rule.Id))
             {
@@ -171,22 +173,35 @@ namespace Selvage.Frontend.Emit
             sb.Append("\"\n\n");
             sb.Append(extracted).Append('\n');
             sb.Append(contract);
-            var (relation, asked) = Asks(rule) ? (".contract.Throwing ", space + ".asked ") : (".contract.Obligation ", "");
-            sb.Append(Required).Append(": ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append("Extracted.body := by\n");
+            var relation = (Asks(rule) ? ".contract.Throwing" : ".contract.Obligation") + (calls ? "WithCalls " : " ");
+            var asked = Asks(rule) ? space + ".asked " : "";
+            sb.Append(Required).Append(": ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append(calls ? "calls " : "").Append("Extracted.body := by\n");
             sb.Append(proof);
             if (satisfiable is not null)
             {
                 sb.Append("theorem satisfiable : ").Append(statement).Append(" :=\n  ").Append(satisfiable).Append('\n');
             }
 
+            const string Threads = "Selvage.Program.Independent ";
+            if (independent is not null)
+            {
+                sb.Append("theorem independent : ").Append(Threads).Append("Extracted.body :=\n  .of_check [").Append(string.Join(", ", independent.Select(t => "0x" + t.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)))).Append("] (by decide +kernel)\n");
+            }
+
             sb.Append("end ").Append(space).Append("\n\n");
-            sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(space).Append(".Extracted.body)\n");
+            sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(calls ? space + ".calls " : "").Append(space).Append(".Extracted.body)\n");
             sb.Append("#print ").Append(space).Append(".proofSha256\n");
             sb.Append("#print axioms ").Append(space).Append(".required\n");
             if (satisfiable is not null)
             {
                 sb.Append("#check (").Append(space).Append(".satisfiable : ").Append(space).Append('.').Append(statement.Replace(" Extracted", " " + space + ".Extracted")).Append(")\n");
                 sb.Append("#print axioms ").Append(space).Append(".satisfiable\n");
+            }
+
+            if (independent is not null)
+            {
+                sb.Append("#check (").Append(space).Append(".independent : ").Append(Threads).Append(space).Append(".Extracted.body)\n");
+                sb.Append("#print axioms ").Append(space).Append(".independent\n");
             }
 
             using (var sha = System.Security.Cryptography.SHA256.Create())
@@ -204,12 +219,14 @@ namespace Selvage.Frontend.Emit
         /// <summary>
         /// The definition <c>contract</c> for the model of programs. A place is a path of field tokens; what they are in this
         /// assembly comes from <paramref name="classToken"/> and <paramref name="fieldToken"/>.
+        /// With <paramref name="inputs"/> it also says what C# guarantees about its input: a <c>decimal</c> is a number that rounding leaves alone (ADR-48). A
+        /// rule about a called method goes without it, since the caller has to show only what the user wrote.
         /// </summary>
-        public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken, IReadOnlyList<(IrLoop Loop, int Head, IReadOnlyList<int> Slots)>? loops = null)
+        public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken, IReadOnlyList<(IrLoop Loop, int Head, IReadOnlyList<int> Slots)>? loops = null, bool inputs = true)
         {
             string Kind(IrSlot slot) => slot.Element is { } element ? (slot.IsList ? ".list (" + Kind(element) : ".array (" + (element.Number is { } entry ? Number(IrArray.Stored(entry), IrArray.Stored(entry).Type()) : Kind(element))) + ")" : slot.Scalar is { } scalar ? Number(slot.Number, scalar) : ".ref (some " + classToken(slot.Name) + ")";
             string Number(IrNumber? number, IrType scalar)
-                => scalar == IrType.BigInteger ? ".big" : number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
+                => scalar == IrType.BigInteger ? ".big" : scalar == IrType.Decimal ? ".dec" : number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
                     ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)
                     : "." + scalar.ToString().ToLowerInvariant();
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
@@ -254,8 +271,18 @@ namespace Selvage.Frontend.Emit
                 sb.Append("  items := [").Append(string.Join(",\n    ", arrays.Select(Items))).Append("]\n");
             }
 
+            // Only what can be read for every input: behind another object the condition would take those with null out of the rule.
+            var decimals = !inputs ? new List<int>() : Enumerable.Range(0, observed.Count).Where(i => observed[i] is { Kind: IrObservationKind.Value, Type: IrType.Decimal, Place: var at } && at.Root != IrPlace.ResultRoot
+                && (at.Fields.Count == 0 || (at.Fields.Count == 1 && at.Root == 0 && rule.Target.IsInstance))).ToList();
             sb.Append("  requires :=\n");
+            sb.Append(string.Concat(decimals.Select(_ => "    (Selvage.Expr.binary Selvage.Op2.and false\n")));
             Expr(sb, rule.Requires ?? IrExpr.Bool(true), 2, position);
+            foreach (var i in decimals)
+            {
+                var number = "(Selvage.Expr.param " + position[i].ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Read(IrType.Decimal) + ")";
+                sb.Append("\n    (Selvage.Expr.binary Selvage.Op2.eq false (Selvage.Expr.unary Selvage.Op1.round false ").Append(number).Append(") ").Append(number).Append("))");
+            }
+
             sb.Append("\n  ensures :=\n");
             Expr(sb, rule.Ensures, 2, position);
             sb.Append('\n');
@@ -295,19 +322,33 @@ namespace Selvage.Frontend.Emit
         /// <summary>
         /// Hull theorem about a program (ADR-05). Floating-point parameters use the IEEE comparison tactic. Other proofs run over all paths or with <paramref name="cases"/>
         /// over all inputs. A rule that names exceptions, one about a program with a <c>catch</c> and one with clauses at its <paramref name="loops"/> have a tactic of their own. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
+        /// With <paramref name="independent"/>, the methods of the program with each before the ones it calls, the file also proves that the rule holds although other threads write (ADR-47).
         /// </summary>
-        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false)
+        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false, IReadOnlyList<int>? independent = null)
         {
             var outcomes = Asks(rule) || loops || catches;
+            var limit = fuel.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string Complete(string imports, string proof)
+            {
+                if (calls)
+                {
+                    imports += cases ? "import Selvage.Program.Calls\n" : "import Selvage.Program.CallPaths\n";
+                    var checkCalls = (cases ? "sel_call_cases " : "sel_call_paths ") + limit + (outcomes ? " throws" : "");
+                    proof = "  constructor\n  · " + proof.TrimStart() + "  · " + checkCalls + "\n";
+                }
+
+                imports += independent is null ? "" : "import Selvage.Program.Threads\n";
+                return Hull(rule, imports + "\n", extracted, contract + "\n", proof, satisfiable, "contract.Satisfiable Extracted.body", calls, independent);
+            }
+
             if (!outcomes && !cases && rule.Target.IsScalar && rule.Target.Parameters.Count > 0 &&
                 rule.Target.Parameters.All(t => t is IrType.Single or IrType.Double))
             {
-                return Hull(rule, "import Selvage.Program\nimport Selvage.Program.Floats\n\n", extracted, contract + "\n",
-                    "  sel_float_program contract\n", satisfiable, "contract.Satisfiable Extracted.body");
+                return Complete("import Selvage.Program\nimport Selvage.Program.Floats\n", "  sel_float_program contract\n");
             }
 
-            return Hull(rule, "import Selvage.Program\n\n", extracted, contract + "\n",
-                (outcomes ? "  sel_outcomes " : cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + (loops ? " loops" : outcomes ? " []" : "") + "\n", satisfiable, "contract.Satisfiable Extracted.body");
+            return Complete("import Selvage.Program\n",
+                (outcomes ? "  sel_outcomes " : cases ? "  sel_cases " : "  sel_program ") + limit + (loops ? " loops" : outcomes ? " []" : "") + "\n");
         }
 
         /// <summary>The name in <c>Selvage.Program.Exn</c>.</summary>
@@ -339,7 +380,7 @@ namespace Selvage.Frontend.Emit
         /// <summary>Program contracts can read additional scalar types outside the single-method profile.</summary>
         private static string Read(IrType type) => type switch
         {
-            IrType.BigInteger => "Selvage.Ty.big",
+            IrType.BigInteger or IrType.Decimal => "Selvage.Ty.big",
             IrType.Single => "Selvage.Ty.single",
             IrType.Double => "Selvage.Ty.double",
             _ => Ty(type),
@@ -363,6 +404,10 @@ namespace Selvage.Frontend.Emit
                 case IrKind.Unary:
                     sb.Append("(Selvage.Expr.unary Selvage.Op1.").Append(e.Op == IrOp.IsNaN ? "isNaN" : IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
+                // A sum of decimals is the exact one, rounded (ADR-48).
+                case IrKind.Binary when e.Type == IrType.Decimal:
+                    sb.Append("(Selvage.Expr.unary Selvage.Op1.round false\n").Append(' ', depth * 2).Append(" (Selvage.Expr.binary Selvage.Op2.").Append(BinaryName(e.Op)).Append(" false\n");
+                    break;
                 case IrKind.Binary:
                     sb.Append("(Selvage.Expr.binary Selvage.Op2.").Append(BinaryName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
@@ -378,6 +423,9 @@ namespace Selvage.Frontend.Emit
                 case IrKind.WidenBig:
                     sb.Append("(Selvage.Expr.widenBig\n");
                     break;
+                case IrKind.WidenDec:
+                    sb.Append("(Selvage.Expr.binary Selvage.Op2.mul false (Selvage.Expr.const (Selvage.Val.big ").Append(IrDecimal.One.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(")) (Selvage.Expr.widenBig\n");
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(e));
             }
@@ -386,6 +434,11 @@ namespace Selvage.Frontend.Emit
             {
                 Expr(sb, e.Children[i], depth + 1, position);
                 sb.Append(i == e.Children.Count - 1 ? ")" : "\n");
+            }
+
+            if (e.Kind == IrKind.WidenDec || (e.Kind == IrKind.Binary && e.Type == IrType.Decimal))
+            {
+                sb.Append(')');
             }
         }
 
@@ -406,7 +459,7 @@ namespace Selvage.Frontend.Emit
 
             var number = BigInteger.Parse(e.Value!, System.Globalization.CultureInfo.InvariantCulture);
             // Literals in the width of the type: non-negative ones directly, negative ones as a negation.
-            var ctor = e.Type == IrType.BigInteger ? "big" : e.Type.ToString().ToLowerInvariant();
+            var ctor = e.Type is IrType.BigInteger or IrType.Decimal ? "big" : e.Type.ToString().ToLowerInvariant();
             var literal = number.Sign < 0
                 ? "(-" + BigInteger.Negate(number).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
                 : number.ToString(System.Globalization.CultureInfo.InvariantCulture);

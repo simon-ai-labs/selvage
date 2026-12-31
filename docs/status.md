@@ -5,6 +5,18 @@ what is missing.
 
 ## In development for 1.1.2
 
+**Build compatibility change for [#293](https://github.com/simon-ai-labs/selvage/issues/293).**
+Previously green builds can fail even with unchanged DLLs. A proven `[Verify]` method satisfies the preconditions of the methods it calls in the same assembly,
+including calls through unmarked helpers. The check uses the arguments and field values at each call.
+A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
+and callers in other assemblies remain responsible for meeting the preconditions.
+Fix a build that turns red by adding the missing `Spec.Requires` to the caller or by guarding the call with an `if`.
+The check follows normal returns, exceptions and handlers. In a method with a loop, a call to a method with a precondition
+stays open (`SEL3003`) unless Selvage can run all admitted inputs one by one ([ADR-46](adr/ADR-46-call-preconditions.md)).
+See the [draft of the release notes](release-notes-1.1.2.md).
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `CallPreconditionTests`, the unit tests of `Selvage.Tests` and `Selvage.Frontend.Tests`, both conformance libraries, and the acceptance of all samples
+(`samples/Programs` with 65 of 65 proven, `samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
 Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use
 `ArgumentNullException.ThrowIfNull(object, string)`. Clauses can use the three Math calls.
 [ADR-44](adr/ADR-44-integer-math-and-null-guard.md) records the runtime assumption.
@@ -27,21 +39,21 @@ What only elapsed time triggers is not tested.
 decides nothing: only the digests in `selvage.proofs.json` keep a proof.
 
 **A new method no longer costs the proofs of rules it has nothing to do with ([issue 199](https://github.com/simon-ai-labs/selvage/issues/199)):** Metadata tokens that no body names are numbered in the proof file independently of their
-place in the DLL ([ADR-46](adr/ADR-46-token-labels.md)). Rules whose IL names a member that moved are still proven again.
+place in the DLL ([ADR-49](adr/ADR-49-token-labels.md)). Rules whose IL names a member that moved are still proven again.
 
 **A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4032`. Without it nothing changes.
 
 **Lean only when a rule has to be proven ([issue 265](https://github.com/simon-ai-labs/selvage/issues/265)):** The run reads the project and generates the proof files first. If all of them are listed in `selvage.proofs.json`, neither Lean nor the proof directory is installed,
 created, compared or read, and the evidence of a kept rule names no proof directory. Otherwise the build names the rule and prepares Lean as before. `accept` installs Lean and compiles the library itself. The download of Lean by `accept` was not run in a test.
 
-**A release compares what the proven statement means ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)):** In `accept` and with `--second-kernel`, `con-leche` compares every definition behind the statement with the library of this version. A difference is `SEL4033` ([ADR-50](adr/ADR-50-definitions-behind-the-statement.md)). A tool from a checkout has nothing to compare with.
+**A release compares what the proven statement means ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)):** In `accept` and with `--second-kernel`, `con-leche` compares every definition behind the statement with the library of this version. A difference is `SEL4033` ([ADR-53](adr/ADR-53-definitions-behind-the-statement.md)). A tool from a checkout has nothing to compare with.
 
-**One compiled library for all projects ([issue 210](https://github.com/simon-ai-labs/selvage/issues/210)):** Proofs are checked against `~/.selvage/library` where it lies, and projects have no Lean package any more. Before each run that starts Lean its modules are compared with the list in the packages; a difference that stays after a new compilation is `SEL4010` ([ADR-49](adr/ADR-49-one-library-for-the-machine.md)).
+**One compiled library for all projects ([issue 210](https://github.com/simon-ai-labs/selvage/issues/210)):** Proofs are checked against `~/.selvage/library` where it lies, and projects have no Lean package any more. Before each run that starts Lean its modules are compared with the list in the packages; a difference that stays after a new compilation is `SEL4010` ([ADR-52](adr/ADR-52-one-library-for-the-machine.md)).
 A `proofs/` of an earlier version is not used and not deleted. The new default place from [issue 209](https://github.com/simon-ai-labs/selvage/issues/209) was never published.
 
-**A build in which nothing changed does not start the verifier ([issue 264](https://github.com/simon-ai-labs/selvage/issues/264)):** The build compares the digests of all inputs of the last run that proved every rule ([ADR-48](adr/ADR-48-unchanged-builds.md)). `SelvageReuseProofs=false`, a second kernel and `SelvageProject` always verify. `Selvage.Sdk` starts the tool with the `dotnet` of the build, as `Selvage.Build` does.
+**A build in which nothing changed does not start the verifier ([issue 264](https://github.com/simon-ai-labs/selvage/issues/264)):** The build compares the digests of all inputs of the last run that proved every rule ([ADR-51](adr/ADR-51-unchanged-builds.md)). `SelvageReuseProofs=false`, a second kernel and `SelvageProject` always verify. `Selvage.Sdk` starts the tool with the `dotnet` of the build, as `Selvage.Build` does.
 
-**Several rules share the processes of the search for counterexamples ([issue 185](https://github.com/simon-ai-labs/selvage/issues/185)):** Only an answer without any finding counts; everything else is observed again in a process of its own ([ADR-47](adr/ADR-47-shared-search-processes.md)). `accept` shares none. A build that keeps 40 proofs after a change took 6.2 s to 7.2 s instead of 8.8 s to 10.6 s. That a used-up time limit stops a shared process is not tested.
+**Several rules share the processes of the search for counterexamples ([issue 185](https://github.com/simon-ai-labs/selvage/issues/185)):** Only an answer without any finding counts; everything else is observed again in a process of its own ([ADR-50](adr/ADR-50-shared-search-processes.md)). `accept` shares none. A build that keeps 40 proofs after a change took 6.2 s to 7.2 s instead of 8.8 s to 10.6 s. That a used-up time limit stops a shared process is not tested.
 
 **`selvage prove <method>` proves one method ([issue 207](https://github.com/simon-ai-labs/selvage/issues/207)):** The method is named as in the code, and the answer is about it alone, with an exit code of its own. It writes to `obj/selvage/prove`, no result and no receipt, and is no release.
 
@@ -64,6 +76,24 @@ compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbe
 **What was run on the state of 2026-12-31:** [CI run 52883724796](https://github.com/simon-ai-labs/selvage/actions/runs/52883724796) for `65cf5bc`, with the SDK 11.0.100 and Lean 4.37.1: 4,785 unit tests and 751 end-to-end tests passed; together they cover 97.9 % of the lines and
 94.7 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 124 broken variants refuted in Release and Debug, the packages on Linux, Windows and a Mac. By hand on Linux x64: the build container was built with its library (the Starter is proven
 while it is built), and Invoice was proven in it as the user of the image, 3 of 3. Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+
+**Rules about `decimal` ([issue 350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).**
+Constants, comparisons, `+`, `-` and the conversions from `int` and `long` are covered in methods and clauses, with the rounding and the overflow of .NET. `*`, `/`, `%`, `Math.Round`, `decimal?`, arrays, lists and static fields of `decimal` are not.
+A sum keeps the order and the limits of the exact one (`paid + amount >= paid` for an amount that is not negative). The new assumption is A41.
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `DecimalRuleTests`, both conformance libraries, the unit tests, and the acceptance of all samples (`samples/Programs` with 68 of 68 proven,
+`samples/Refuted` with 134 of 134 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
+**Each proven rule says whether it needs that no other thread writes ([issue 352](https://github.com/simon-ai-labs/selvage/issues/352), [ADR-47](adr/ADR-47-other-threads.md)).**
+`needsA14: false` in `result.json` is a theorem that Lean checks (`proofs/Selvage/Program/Threads.lean`), or follows from a model without memory. A second read of a field is named at its line (`SEL5003`).
+Methods with an entry of an array or a list, a string literal, a virtual call, a write, a field together with a loop or a handler, or an exception filter that names a type are always said to need A14, also where they do not. The new assumption is A40.
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `ThreadTests` and `HintTests`, both conformance libraries, the unit tests, and the acceptance of all samples (`samples/Programs` with 65 of 65 proven,
+`samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
+`samples/Programs` has seven more methods: two loops with `Spec.Invariant` and `Spec.Decreases` (`Loops.cs`), and unsigned and narrow
+integers, bits and a division that rounds up (`Numbers.cs`). Nothing in the product changes. Run on Linux x64 with the SDK 11.0.100 and
+Lean 4.37.1 (2026-12-30): all acceptance scripts, among them `samples/Programs` (64 of 64 proven) and `samples/Refuted` (130 of 130
+refuted, in Release and in Debug), and the unit tests (3366 of 3366 in `Selvage.Tests`, 1189 of 1189 in `Selvage.Frontend.Tests`).
+The end-to-end tests and the coverage were left to the CI.
 
 ## False proofs of published versions
 
@@ -762,7 +792,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 57 of 57 methods proven |
+| `samples/Programs` | 68 of 68 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

@@ -1,7 +1,7 @@
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>
-/// The compiled Lean library, one for each toolchain and content on a machine (ADR-49). Every proof is checked against it where it lies; a project has no copy. Before Lean loads it, every
+/// The compiled Lean library, one for each toolchain and content on a machine (ADR-52). Every proof is checked against it where it lies; a project has no copy. Before Lean loads it, every
 /// compiled file is compared with the list that came with the release (<see cref="ReleaseList"/>). What differs is compiled again, and what still differs then is never used.
 /// </summary>
 /// <param name="build">Compiles the library in the directory it is given.</param>

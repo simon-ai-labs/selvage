@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// The numbers a proof file uses for metadata tokens (ADR-46). A token is the number of a row and moves when a member in front is added. One that the bytes of a body hold stays, because
+/// The numbers a proof file uses for metadata tokens (ADR-49). A token is the number of a row and moves when a member in front is added. One that the bytes of a body hold stays, because
 /// Lean reads these bytes. Every other one only ties the entries of the tables together, so it gets the next free number in the order in which the file names them, and the file
 /// stays the same wherever the method and its types stand in the DLL. The numbers depend on nothing but the program. Whatever writes a token into a proof file asks for it here.
 /// </summary>

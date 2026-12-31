@@ -22,7 +22,7 @@ packages are put together by `pack/Contents.targets` and share their build targe
 `selvage setup` for exactly the pinned version; the toolchain of exactly this version that elan installed. If
 none is there, the archive is fetched. An empty `SELVAGE_LAKE` counts as not set. Another version is never taken, and whatever is used, the
 verification compares the version Lean reports with the lock (`SEL4009`). `selvage init` follows the same order and compares before it compiles the library, because
-all projects of the machine share the result ([ADR-49](ADR-49-one-library-for-the-machine.md)).
+all projects of the machine share the result ([ADR-52](ADR-52-one-library-for-the-machine.md)).
 
 **Consequences.**
 - The project keeps its own SDK, so web projects work with the package.

@@ -197,7 +197,7 @@
       <_SelvageArgument Include="--configuration &quot;$(Configuration)&quot;" />
       <_SelvageArgument Include="--lock &quot;$(SelvageLock)&quot;" />
       <_SelvageArgument Include="--profile &quot;$(SelvageProfile)&quot;" />
-      <!-- Only a project that names a Lean package of its own, as those of this repository do. The others take the library of the machine (ADR-49). -->
+      <!-- Only a project that names a Lean package of its own, as those of this repository do. The others take the library of the machine (ADR-52). -->
       <_SelvageArgument Condition="'$(SelvageProofs)' != ''" Include="--proofs &quot;$(SelvageProofs)&quot;" />
       <_SelvageArgument Include="--out &quot;$(SelvageOutput)&quot;" />
       <_SelvageArgument Include="--timeout $(SelvageTimeoutSeconds)" />

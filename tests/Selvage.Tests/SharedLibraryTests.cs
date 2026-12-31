@@ -2,7 +2,7 @@ using Selvage.Cli.Pipeline;
 
 namespace Selvage.Tests;
 
-/// <summary>The compiled Lean library of a machine (issue 210, ADR-49). The build of it is a stand-in; the real one runs in the end-to-end tests.</summary>
+/// <summary>The compiled Lean library of a machine (issue 210, ADR-52). The build of it is a stand-in; the real one runs in the end-to-end tests.</summary>
 [TestClass]
 public sealed class SharedLibraryTests
 {

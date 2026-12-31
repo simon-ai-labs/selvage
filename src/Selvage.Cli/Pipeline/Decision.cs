@@ -295,6 +295,7 @@ public static class Decision
         ProofSha256 = report.ProofSha256,
         FailureKind = report.FailureKind,
         Satisfiable = report.Satisfiable,
+        Independent = report.Independent,
         FailureMessage = report.FailureMessage,
         FailureFile = report.FailureFile,
         FailureLine = report.FailureLine,

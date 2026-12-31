@@ -143,6 +143,18 @@ public sealed class LeanEmitterTests
         Assert.AreEqual("(Selvage.Val.int64 (-3))", LeanEmitter.Value(IrType.Int64, "-3"));
     }
 
+    // issue 352
+    [TestMethod]
+    public void ProgramHullProvesThatOtherThreadsDoNotMatterOnlyWithTheOrderOfItsMethods()
+    {
+        var text = LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w", independent: [0x06000002, 0x06000001]);
+        StringAssert.Contains(text, "import Selvage.Program.Threads\n");
+        StringAssert.Contains(text, "  w\ntheorem independent : Selvage.Program.Independent Extracted.body :=\n  .of_check [0x06000002, 0x06000001] (by decide +kernel)\nend SelvageGenerated.R01\n");
+        StringAssert.EndsWith(text, "#print axioms SelvageGenerated.R01.satisfiable\n#check (SelvageGenerated.R01.independent : Selvage.Program.Independent SelvageGenerated.R01.Extracted.body)\n#print axioms SelvageGenerated.R01.independent\n");
+        Assert.DoesNotContain("independent", LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w"));
+        StringAssert.Contains(LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w", independent: []), "  .of_check [] ");
+    }
+
     [TestMethod]
     public void AutoHullWithoutPreambleStartsTheTheoremDirectlyAndRejectsInvalidRuleIds()
     {
@@ -169,6 +181,11 @@ public sealed class LeanEmitterTests
 
         var asks = LeanEmitter.ProgramHull(new IrRule("R01", Sample.Target, null, Ir.True, null, [new IrThrow("System.ArgumentException", Ir.True)]), Section, "def contract := 0\n", 9, "w");
         StringAssert.Contains(LeanEmitter.Challenge(asks), "\ntheorem required : contract.Throwing asked Extracted.body := sorry\n");
+
+        // What is said about other threads (issue 352) is stated as well, and a statement about calls (issue 293) is the one that is compared.
+        var threads = LeanEmitter.Challenge(LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w", calls: true, independent: [0x06000001]));
+        StringAssert.Contains(threads, "\ntheorem required : contract.ObligationWithCalls calls Extracted.body := sorry\n");
+        StringAssert.Contains(threads, "\ntheorem independent : Selvage.Program.Independent Extracted.body := sorry\nend SelvageGenerated.R01\n");
     }
 
     private static string Asked(string theorem, string statement) => $"#check ({theorem} : {statement})\n#print axioms {theorem}\n";
@@ -207,5 +224,13 @@ public sealed class LeanEmitterTests
         StringAssert.Contains(text, "?_⟩\n  omega\nend part1\n");
         StringAssert.Contains(text, "theorem required : contract.Throwing asked Extracted.body := by\n  sel_outcomes 9 []\nend part2\n");
         StringAssert.EndsWith(text, Asked("SelvageGenerated.R01.part2.required", "SelvageGenerated.R01.part2.contract.Throwing SelvageGenerated.R01.part2.asked SelvageGenerated.R01.Extracted.body"));
+
+        // A question about a method whose calls have preconditions (issue 293) asks for them too, and never for what is said about other threads (issue 352).
+        foreach (var satisfiable in new[] { null, "w" })
+        {
+            var calling = LeanEmitter.Parts("R01", [LeanEmitter.ProgramHull(asks, Section, "def contract := 0\n", 9, satisfiable, calls: true, independent: [0x06000001])], Asked);
+            StringAssert.EndsWith(calling, Asked("SelvageGenerated.R01.part1.required", "SelvageGenerated.R01.part1.contract.ThrowingWithCalls SelvageGenerated.R01.part1.asked SelvageGenerated.R01.part1.calls SelvageGenerated.R01.Extracted.body"));
+            Assert.IsFalse(calling.Contains("independent", StringComparison.Ordinal));
+        }
     }
 }

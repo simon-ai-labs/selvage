@@ -1,7 +1,7 @@
 namespace Selvage.E2E.Tests;
 
 /// <summary>
-/// A build in which nothing changed does not start the verifier (issue 264, ADR-48). The measure is a log that the dotnet of these projects writes: it stands where
+/// A build in which nothing changed does not start the verifier (issue 264, ADR-51). The measure is a log that the dotnet of these projects writes: it stands where
 /// SelvageCommand looks for one, with a directory of runtimes beside it, and hands over to the real one.
 /// </summary>
 [TestClass]

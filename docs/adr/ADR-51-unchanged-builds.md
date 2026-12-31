@@ -1,4 +1,4 @@
-# ADR-48. A build in which nothing changed does not start the verifier
+# ADR-51. A build in which nothing changed does not start the verifier
 
 Accepted (2026-12-30). It adds to [ADR-41](ADR-41-every-build.md) and [ADR-43](ADR-43-proof-digests.md) ([issue 264](https://github.com/simon-ai-labs/selvage/issues/264)).
 

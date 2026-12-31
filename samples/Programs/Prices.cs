@@ -99,4 +99,16 @@ public static class Prices
         return (known ? price : 7L) * count;
 #endif
     }
+
+    // A negative coupon is ignored. Discounted requires both arguments to be nonnegative.
+    [Verify]
+    public static long WithCoupon(long coupon)
+    {
+        Spec.Requires(coupon >= -1L && coupon <= 100L);
+        Spec.Ensures((long r) => r >= 0L);
+#if !REFUTED
+        if (coupon < 0L) return 100L;
+#endif
+        return Discounted(100L, coupon);
+    }
 }

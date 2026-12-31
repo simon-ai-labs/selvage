@@ -39,6 +39,11 @@ public static class ProgramText
             sb.Append(BaseLibrary(typeof(System.Numerics.BigInteger).Assembly));
         }
 
+        if (image.Externals.Any(e => e.Kind == ExternalKind.Decimal))
+        {
+            sb.Append(BaseLibrary(typeof(decimal).Assembly));
+        }
+
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
         sb.Append("def signature : String := ").Append(ExtractedText.Quote(signature)).Append("\n\n");
         sb.Append("/-- The method and everything it can reach: the bodies with their headers, unchanged, and what the tokens in them name. -/\n");
@@ -62,7 +67,7 @@ public static class ProgramText
             ExternalKind.Join => $".join {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.JoinAll => ".joinAll",
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
-            ExternalKind.BigInteger => $".big ({e.Operation})",
+            ExternalKind.BigInteger or ExternalKind.Decimal => $".big ({e.Operation})",
             ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
@@ -161,6 +166,7 @@ public static class ProgramText
         ProgramShape.Single => ".single",
         ProgramShape.Double => ".double",
         ProgramShape.BigInteger => ".big",
+        ProgramShape.Decimal => ".dec",
         ProgramShape.Builder => ".builder",
         _ => ".other",
     };

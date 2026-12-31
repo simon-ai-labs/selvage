@@ -1,4 +1,4 @@
-# ADR-49. Proofs are checked against the one compiled library of the machine
+# ADR-52. Proofs are checked against the one compiled library of the machine
 
 Accepted (2026-12-30). It replaces points 3, 4 and 6 and the limits of [ADR-17](ADR-17-shared-library.md), and the place of the package from its addition ([issue 210](https://github.com/simon-ai-labs/selvage/issues/210)). The proof library, the pinned Lean and the axioms are unchanged.
 

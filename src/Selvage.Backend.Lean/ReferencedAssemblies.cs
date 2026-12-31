@@ -423,10 +423,10 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
     /// asks only at the call itself whether the calling class derives from the other one, and the model has no next step there.
     /// </summary>
     /// <param name="op">The instruction with the reference; null for a row that ties a method of the DLL to the one named, which has to be one that can be overridden.</param>
-    /// <param name="isBuilder">Whether the type is the builder of interpolated texts, which the model describes also as a new one on the stack (ADR-40).</param>
-    public string? Lacks(MemberReferenceHandle handle, ProgramOp? op, bool isBuilder = false) => Ask(r => r.Member(handle, op, isBuilder));
+    /// <param name="isDescribed">Whether the model describes the constructor of this struct also for a new value on the stack: the builder of interpolated texts (ADR-40) and decimal (ADR-48).</param>
+    public string? Lacks(MemberReferenceHandle handle, ProgramOp? op, bool isDescribed = false) => Ask(r => r.Member(handle, op, isDescribed));
 
-    private string? Member(MemberReferenceHandle handle, ProgramOp? op, bool isBuilder)
+    private string? Member(MemberReferenceHandle handle, ProgramOp? op, bool isDescribed)
     {
         var member = md.GetMemberReference(handle);
         var name = md.GetString(member.Name);
@@ -452,7 +452,7 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
 
         var first = Owner(own, member.Parent);
         // Nothing but a signature says that a type is a struct, and here is none. The model takes the new value, or the one that is called on, for an object. Nullable is described; its parent has a signature.
-        if (first.Problem is null && op is ProgramOp.Newobj or ProgramOp.Callvirt && !(isBuilder && op == ProgramOp.Newobj) && IsValue(first) && !(member.Parent.Kind == HandleKind.TypeSpecification && first.Module.Md.StringComparer.Equals(first.Definition.Name, "Nullable`1") && first.Module.Md.StringComparer.Equals(first.Definition.Namespace, "System")))
+        if (first.Problem is null && op is ProgramOp.Newobj or ProgramOp.Callvirt && !(isDescribed && op == ProgramOp.Newobj) && IsValue(first) && !(member.Parent.Kind == HandleKind.TypeSpecification && first.Module.Md.StringComparer.Equals(first.Definition.Name, "Nullable`1") && first.Module.Md.StringComparer.Equals(first.Definition.Namespace, "System")))
         {
             return $", but its type is a struct in {first.Module.Where}";
         }

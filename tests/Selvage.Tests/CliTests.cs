@@ -398,7 +398,7 @@ public sealed class ProberDetailTests
     [TestMethod]
     public void ChildRejectsWhatItCannotLoadOrBind()
     {
-        AssertChildFails("probe: FormatException: Unknown type Decimal", Child("Probe.Subject", "Add", "Int64,Decimal", "1 2"));
+        AssertChildFails("probe: FormatException: Unknown type Half", Child("Probe.Subject", "Add", "Int64,Half", "1 2"));
         AssertChildFails("probe: TypeLoadException: ", Child("Probe.Missing", "Add", "Int64,Int64", "1 2"));
         AssertChildFails("probe: MissingMethodException: ", Child("Probe.Subject", "Missing", "Int64,Int64", "1 2"));
         AssertChildFails("probe: MissingMethodException: ", Child("Probe.Subject", "Add", "Bool,Bool", "true true"));

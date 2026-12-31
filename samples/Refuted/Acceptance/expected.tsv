@@ -81,6 +81,7 @@ Programs	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	pro
 Programs	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	proven	-	-
 Programs	System.Boolean Programs.Account::TryWithdraw(System.Int64)	proven	-	-
 Programs	System.Int32 Programs.Prices::Twice(System.Int32)	proven	-	-
+Programs	System.Int64 Programs.Prices::WithCoupon(System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	proven	-	-
 Programs	System.Int32 Programs.Parcels::Days(Programs.Parcel)	proven	-	-
 Programs	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	proven	-	-
@@ -120,6 +121,16 @@ Programs	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boo
 Programs	Programs.Zone Programs.Consignment::get_Zone()	proven	-	-
 Programs	System.Boolean Programs.Trip::Equals(Programs.Trip)	proven	-	-
 Programs	System.Boolean Programs.Trip::SameRide(Programs.Trip)	proven	-	-
+Programs	System.Int64 Programs.Loops::Points(System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Loops::Packets(System.Int32)	proven	-	-
+Programs	System.Byte Programs.Numbers::LowNibble(System.Byte)	proven	-	-
+Programs	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	proven	-	-
+Programs	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	proven	-	-
+Programs	System.UInt16 Programs.Numbers::Next(System.UInt16)	proven	-	-
+Programs	System.Byte Programs.Numbers::Distance(System.SByte,System.SByte)	proven	-	-
+Programs	System.Boolean Programs.Bill::MayPay(System.Decimal,System.Decimal,System.Decimal)	proven	-	-
+Programs	System.Decimal Programs.Bill::Reduced(System.Decimal,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Bill::Pay(System.Decimal)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -205,6 +216,7 @@ Refuted	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	refu
 Refuted	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	refuted	Locals.cs:25	net = 0, shipping = 1, express = true
 Refuted	System.Boolean Programs.Account::TryWithdraw(System.Int64)	refuted	Account.cs:47	this = new, this._balance = 1, amount = 1
 Refuted	System.Int32 Programs.Prices::Twice(System.Int32)	refuted	Prices.cs:82	value = -1000
+Refuted	System.Int64 Programs.Prices::WithCoupon(System.Int64)	refuted	Prices.cs:112	coupon = -1
 Refuted	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	refuted	Prices.cs:69	net = 0, reduced = true
 Refuted	System.Int32 Programs.Parcels::Days(Programs.Parcel)	refuted	Parcels.cs:45	parcel = new Programs.Crate, parcel.Weight = 4611686018427387903
 Refuted	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	refuted	Parcels.cs:33	parcel = new Programs.Crate, parcel.Deposit = -1
@@ -252,3 +264,13 @@ Refuted	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Bool
 Refuted	Programs.Zone Programs.Consignment::get_Zone()	refuted	Carriers.cs:38	this = new, this.Tariff = new, this.Tariff.Name = null, this.Tariff.Zone = Near (0)
 Refuted	System.Boolean Programs.Trip::Equals(Programs.Trip)	refuted	Trips.cs:21	this = new, this.From = null, this.To = null, other = new, other.From = null, other.To = "b"
 Refuted	System.Boolean Programs.Trip::SameRide(Programs.Trip)	refuted	Trips.cs:35	this = new, this.From = null, this.To = null, this.Stops = -2147483648, other = new, other.From = null, other.To = null, other.Stops = 2147483646
+Refuted	System.Int64 Programs.Loops::Points(System.Int32)	refuted	Loops.cs:32	visits = 1
+Refuted	System.Int32 Programs.Loops::Packets(System.Int32)	refuted	Loops.cs:55	items = 0
+Refuted	System.Byte Programs.Numbers::LowNibble(System.Byte)	refuted	Numbers.cs:17	value = 16
+Refuted	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	refuted	Numbers.cs:31	high = 0, low = 1
+Refuted	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	refuted	Numbers.cs:46	items = 1, size = 2
+Refuted	System.UInt16 Programs.Numbers::Next(System.UInt16)	refuted	Numbers.cs:61	number = 65535
+Refuted	System.Byte Programs.Numbers::Distance(System.SByte,System.SByte)	refuted	Numbers.cs:75	a = -128, b = -127
+Refuted	System.Boolean Programs.Bill::MayPay(System.Decimal,System.Decimal,System.Decimal)	refuted	Bill.cs:23	total = 2m, paid = 0m, amount = 2m
+Refuted	System.Decimal Programs.Bill::Reduced(System.Decimal,System.Int32)	refuted	Bill.cs:39	price = 0m, euros = 1
+Refuted	System.Boolean Programs.Bill::Pay(System.Decimal)	refuted	Bill.cs:65	this = new, this._paid = 0m, amount = 10000m

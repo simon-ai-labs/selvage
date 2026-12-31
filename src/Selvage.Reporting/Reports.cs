@@ -183,6 +183,12 @@ public static class Reports
                 sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
             }
 
+            if (r.NeedsA14 is { } needed)
+            {
+                sb.Append(needed ? "- Other threads: the rule holds only if none of them changes during the call what the method reads (assumption A14).\n"
+                    : "- Other threads: assumption A14 is not needed. The rule holds for the values that the method read, whatever other threads write during the call.\n");
+            }
+
             if (r.Counterexample is { } c)
             {
                 sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, ").Append(Counterexample.Subject(r.OptimisedForm)).Append(' ').Append(Counterexample.Does(c.Actual).Replace(c.Actual.Split(' ')[^1], "`" + c.Actual.Split(' ')[^1] + "`"));

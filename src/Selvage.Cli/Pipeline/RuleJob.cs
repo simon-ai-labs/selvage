@@ -32,6 +32,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     // The admitted inputs the method was run with.
     private IReadOnlyList<ObjectProber.Input> _admitted = [];
 
+    // The same with what the DLL answered, if a call of the method has a precondition.
+    private List<(ObjectProber.Input Input, List<string> Args, string Actual)> _starts = [];
+
     private int Token => MethodSignature.Token(_subject);
     private string Called => Counterexample.Subject(_inputs.OptimisedForms.Contains(rule.Target.Assembly));
     private PlannedRule Planned => new(_bound!, _source!, _plan, _image, Token, directory) { AssemblyPath = _assemblyPath, Beside = _beside, Enums = _facts.Enums };
@@ -144,7 +147,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var (parameters, returns, _, _) = MethodSignature.Parse(rule.Target.Signature, _facts.Enums);
         if (values && parameters is null)
         {
-            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, BigInteger, and enums that the DLL or one next to it declares).");
+            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, decimal, BigInteger, and enums that the DLL or one next to it declares).");
         }
 
         if (values && (returns != _bound!.Target.Returns || !parameters!.SequenceEqual(_bound.Target.Parameters)))
@@ -264,8 +267,61 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return Fail(ResultStatus.Error, Codes.RuntimeDiverges, divergence);
         }
 
+        if (observations.ExampleConflict is null && await CallViolationAsync(ct).ConfigureAwait(false) is { } violated)
+        {
+            return _evidence with { Observations = observations with { Counterexample = violated } };
+        }
+
         // A refuted rule needs no proof attempt.
         return observations.Counterexample is not null || observations.ExampleConflict is not null ? _evidence : null;
+    }
+
+    /// <summary>
+    /// An input tried with which a call violates its precondition (ADR-46). The prover finds and confirms it. A listed proof says that there is none, and such a rule starts no Lean.
+    /// </summary>
+    private async Task<Counterexample?> CallViolationAsync(CancellationToken ct)
+    {
+        if (_listed || _starts.Count == 0 || _plan.Hull is not { } hull)
+        {
+            return null;
+        }
+
+        using var asked = times.Phase(PhaseName.Question);
+        var labels = new TokenLabels(_plan.Program!);
+        var candidates = _starts.Take(SmallRanges.MaxCases).Select(s => Witness.Start(_bound!, _plan.Program!, s.Input, labels)).ToList();
+        var bad = await run.Runner.FindCallAsync(_o.ProofRoot, Path.Combine(directory, JobFile.Call), LeanEmitter.BeforeTheorem(hull), _bound!.Id, _plan.Fuel, candidates, ct).ConfigureAwait(false);
+        if (bad is null || _plan.Calls.FirstOrDefault(c => labels.Of(c.Token) == bad.Target).Rule is not { } called)
+        {
+            return null;
+        }
+
+        var input = _starts[bad.Index];
+        var caller = _plan.Program!.Methods.First(m => labels.Of(m.Token) == bad.Caller).Token;
+        var place = Hints.Places(_image, _assemblyPath, caller)(bad.Offset)?.Place;
+        if (place is not null && caller == Token)
+        {
+            place = _source!.Invocations.FirstOrDefault(at => at.Line == place.Line && at.Column >= place.Column &&
+                (at.Text == called.Target.Method || at.Text.EndsWith("." + called.Target.Method, StringComparison.Ordinal))) ?? place;
+        }
+
+        return new Counterexample { Args = input.Args, Actual = input.Actual, Source = "call-precondition", Leaves = place, FailedPrecondition = DescribeCall(called) };
+    }
+
+    private string DescribeCall(IrRule called)
+    {
+        var clauses = _inputs.Sources.TryGetValue(called.Id, out var source)
+            ? source.Clauses.Where(s => s.Contains("Requires(", StringComparison.Ordinal) || s.Contains("State(", StringComparison.Ordinal))
+            : [];
+        return $"{called.Target.Method} ({string.Join(" and ", clauses)})";
+    }
+
+    private PipelineFailure OpenCalls(string detail = "")
+    {
+        var methods = _plan.Calls.Select(c => c.Rule.Target.Method).ToHashSet(StringComparer.Ordinal);
+        var sites = _source!.Invocations.Where(at => methods.Contains(at.Text.Split('.').Last())).Take(2).ToList();
+        var message = "Preconditions at calls remain open for " + string.Join(", ", _plan.Calls.Select(c => DescribeCall(c.Rule))) + "." + detail;
+        // Do not attribute an unresolved path to a particular invocation when several could be reached.
+        return new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, message) { CallSite = sites.Count == 1 ? sites[0] : null };
     }
 
     /// <summary>What the search saw, or the evidence with which the job ends without it.</summary>
@@ -307,6 +363,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
 
         var observations = Prober.Judge(_bound, _bound.Target.Parameters, _bound.Target.Returns, rule.Examples, candidates, outcomes, _source?.Throws);
+        _starts = _plan.Calls.Count == 0 ? [] : [.. candidates.Zip(outcomes, (args, outcome) => (new ObjectProber.Input([], [.. args]), args.ToList(), outcome.Text))];
         if (_plan.Hull is null || observations is not { Counterexample: null, ExampleConflict: null })
         {
             return new(observations, null, null);
@@ -340,6 +397,8 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
 
         var observations = ObjectProber.Judge(_bound, names, _source.Postconditions, _source.Trace, candidates, outputs, _source.Throws);
+        _starts = _plan.Calls.Count == 0 ? [] : [.. candidates.Zip(outputs).Where(pair => pair.Second.Built)
+            .Select(pair => (pair.First.Input, new List<string> { ObjectProber.Shown(pair.First) }, ObjectProber.Shown(pair.Second)))];
         if (_plan.Hull is null || observations.Counterexample is not null)
         {
             return new(observations, null, null);
@@ -355,6 +414,12 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     {
         if (_plan.Hull is null)
         {
+            // Where the method only calls itself, nothing but the missing proof of the method stands in the way.
+            if (_plan.Unsupported is null && _plan.Calls.Any(c => c.Rule.Id != rule.Id))
+            {
+                return _evidence with { Failure = OpenCalls(" " + _uncovered) };
+            }
+
             return _plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, _uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered);
         }
 
@@ -363,7 +428,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         {
             Unreached = known?.Unreached,
             Searched = known?.Searched,
-            Hints = Explains ? OpenQuestions.HintsOf(_plan.Program!, known?.Unreached ?? [], _image, _assemblyPath, _bound!) : null,
+            Hints = _o.Hints && _plan.Program is { } program ? OpenQuestions.HintsOf(program, _plan.Threads?.Second, known?.Unreached ?? [], _image, _assemblyPath, _bound!) : null,
             FreshProof = false,
             ProvenIn = ProofIndex.FileName,
             CacheKey = CacheKey(),
@@ -469,7 +534,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     {
         // A tool from a checkout brings no library to compare with, and the result says that nothing was compared.
         var challenge = run.Library is { } library ? new Challenge(LeanEmitter.Challenge(_plan.Hull!), library) : null;
-        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(run.Runner, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), _inputs.Lock.AllowedAxioms, challenge, ct)).ConfigureAwait(false);
+        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(run.Runner, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id), _plan.Threads?.Order is not null), _inputs.Lock.AllowedAxioms, challenge, ct)).ConfigureAwait(false);
         if (second.Value is not { } answer)
         {
             return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);
@@ -488,17 +553,24 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     {
         if (report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
+            if (_plan.Calls.Count > 0 && report.FailureMessage?.Contains("CallsHold", StringComparison.Ordinal) == true)
+            {
+                _evidence = _evidence with { Failure = OpenCalls() };
+            }
+
             SayOpen();
             _evidence = _evidence with { Open = await times.InAsync(PhaseName.OpenParts, () => new OpenQuestions(run, Planned).OpenPartsAsync(budget, ct)).ConfigureAwait(false) };
         }
 
-        if (report.Verified && _plan.Program is not null && OpenQuestions.Explains(_bound!))
+        if (report.Verified && _plan.Program is { } program)
         {
-            _evidence = _evidence with { Searched = new OpenQuestions(run, Planned).Branches().Count == 0, Hints = Explains ? OpenQuestions.HintsOf(_plan.Program, [], _image, _assemblyPath, _bound!) : null };
+            _evidence = _evidence with
+            {
+                Searched = OpenQuestions.Explains(_bound!) ? new OpenQuestions(run, Planned).Branches().Count == 0 : null,
+                Hints = _o.Hints ? OpenQuestions.HintsOf(program, _plan.Threads?.Second, [], _image, _assemblyPath, _bound!) : null,
+            };
         }
     }
-
-    private bool Explains => _o.Hints && _plan.Program is not null && OpenQuestions.Explains(_bound!);
 
     /// <summary>Asks after all proofs which branches of this proven method are never taken.</summary>
     /// <param name="evidence">What <see cref="RunAsync"/> returned, with <c>Searched</c> false.</param>
@@ -510,7 +582,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var unreached = await search.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_bound!, _admitted, own, ct)).ConfigureAwait(false);
         return own.Left == 0 ? evidence : evidence with
         {
-            Searched = true, Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(_plan.Program!, unreached, _image, _assemblyPath, _bound!),
+            Searched = true, Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
         };
     }
 

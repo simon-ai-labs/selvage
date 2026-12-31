@@ -41,7 +41,21 @@ internal static class BuildMessages
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Selvage";
             var reason = r.Reason.ReplaceLineEndings(" ");
-            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
+            if (r.Code is Codes.CallRefuted or Codes.CallOpen)
+            {
+                if (r.Counterexample is { FailedPrecondition: { } failed } violation)
+                {
+                    var names = source?.Trace?.ParameterNames;
+                    var arguments = violation.Args.Select((a, i) => names is not null && i < names.Count ? names[i] + " = " + a : a);
+                    reason = $"Input ({string.Join(", ", arguments)}): {Counterexample.Subject(r.OptimisedForm)} violates the precondition of {failed}.";
+                }
+
+                if (r.CallSite is { } at)
+                {
+                    origin = $"{at.File}({at.Line},{at.Column})";
+                }
+            }
+            else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
             {
                 reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
                 if (known.Violated is { } clause)

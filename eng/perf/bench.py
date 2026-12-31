@@ -157,7 +157,7 @@ def counters(directory):
         if phase["processes"] and phase["name"] not in ("rules", "search"):
             name = "processes " + phase["name"]
             result[name] = result.get(name, 0) + phase["processes"]
-    # Rules share the processes of the search, and how many there are depends on the cores and on which rule is done first (ADR-47).
+    # Rules share the processes of the search, and how many there are depends on the cores and on which rule is done first (ADR-50).
     for name in ("probe", "probe-optimised"):
         result.pop("processes " + name, None)
     probed = sum(any(phase["name"] == "probe" for phase in rule["phases"]) for rule in timings["rules"])

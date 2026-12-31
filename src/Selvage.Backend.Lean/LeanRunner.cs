@@ -25,6 +25,9 @@ public sealed record VerifyReport
 
     /// <summary>The file also proves that the precondition can be met.</summary>
     public bool Satisfiable { get; init; }
+
+    /// <summary>The file also proves that the rule holds although other threads write (ADR-47).</summary>
+    public bool Independent { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
@@ -339,6 +342,46 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
     }
 
+    public sealed record FailedCall(int Index, int Caller, int Offset, int Target);
+
+    /// <summary>Search on closed inputs, then check the selected input and prefix independently in the kernel.</summary>
+    public async Task<FailedCall?> FindCallAsync(string proofRoot, string file, string declarations, string id, int fuel,
+        IReadOnlyList<string> starts, CancellationToken ct)
+    {
+        if (starts.Count == 0)
+        {
+            return null;
+        }
+
+        var end = $"\nend SelvageGenerated.{id}\n";
+        async Task<ProcessResult?> Check(string text)
+        {
+            await File.WriteAllTextAsync(file, declarations + text + end, ct).ConfigureAwait(false);
+            return (await RunLarge([Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false)).Value;
+        }
+
+        var bound = fuel.ToString(CultureInfo.InvariantCulture);
+        var search = await Check($"#eval IO.println (Selvage.Program.findViolation contract calls Extracted.body {bound} [{string.Join(",\n", starts)}])").ConfigureAwait(false);
+        if (search is not { Outcome: ToolOutcome.Ok })
+        {
+            return null;
+        }
+
+        var answer = Messages(search.StandardOutput).Select(m => Text(m, "data")?.Trim()).FirstOrDefault(t => t?.StartsWith("call ", StringComparison.Ordinal) == true);
+        if (answer?.Split(' ') is not ["call", var at, var from, var pc, var to]
+            || !int.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index < 0 || index >= starts.Count
+            || !int.TryParse(from, NumberStyles.None, CultureInfo.InvariantCulture, out var caller)
+            || !int.TryParse(pc, NumberStyles.None, CultureInfo.InvariantCulture, out var offset)
+            || !int.TryParse(to, NumberStyles.None, CultureInfo.InvariantCulture, out var target))
+        {
+            return null;
+        }
+
+        var proof = FormattableString.Invariant($"set_option maxHeartbeats 1000000 in\ntheorem failedCall : contract.ViolatesCall calls Extracted.body {starts[index]} ⟨{caller}, {offset}, {target}⟩ :=\n  Selvage.Program.confirms {fuel} (by decide +kernel)\n");
+        var confirmed = await Check(proof).ConfigureAwait(false);
+        return confirmed is { Outcome: ToolOutcome.Ok } ? new FailedCall(index, caller, offset, target) : null;
+    }
+
     [GeneratedRegex(@"^input(\d{1,3}) = (\d{1,20})#64$", RegexOptions.Multiline)]
     private static partial Regex AssignedInput();
 
@@ -382,8 +425,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// obligation of the contract about the extracted body, both from the namespace of the theorem.
     /// </summary>
     /// <param name="throws">Whether the rule names exceptions.</param>
-    public static string RequiredStatement(string theorem, bool throws = false)
-        => $"{theorem} : {Space(theorem)}.contract.{(throws ? $"Throwing {Space(theorem)}.asked" : "Obligation")} {Space(theorem)}.Extracted.body";
+    public static string RequiredStatement(string theorem, bool throws = false, bool calls = false)
+        => $"{theorem} : {Space(theorem)}.contract.{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")}{(throws ? $" {Space(theorem)}.asked" : "")}{(calls ? $" {Space(theorem)}.calls" : "")} {Space(theorem)}.Extracted.body";
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
 
@@ -449,8 +492,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var statement = At(0, "statements");
-        // Which of the two the rule needs is decided where the rule is known.
-        if (Whitespace().Replace(statement, " ") is var stated && stated != RequiredStatement(theorem) && stated != RequiredStatement(theorem, throws: true))
+        // Which statement the rule needs is decided where the rule is known.
+        if (Whitespace().Replace(statement, " ") is var stated && stated != RequiredStatement(theorem) && stated != RequiredStatement(theorem, throws: true)
+            && stated != RequiredStatement(theorem, calls: true) && stated != RequiredStatement(theorem, throws: true, calls: true))
         {
             throw new FormatException("The statement checked is not the required one.");
         }
@@ -469,19 +513,34 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
                 : throw new FormatException("The axiom list has an unknown format or names a different theorem.");
         }
 
-        // Without these two messages the file does not claim that the precondition can be met.
+        // Two messages each say that the precondition can be met and that the rule holds although other threads write. Without them the file does not claim it.
         var axioms = Axioms(2, theorem);
-        var satisfiable = messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") > checkLine + 2);
-        if (satisfiable)
+        var next = 3;
+        bool Claims(string name, string what, params string[] statements)
         {
-            var witness = Space(theorem) + ".satisfiable";
-            var shown = Whitespace().Replace(At(3, "statements about the precondition"), " ");
-            if (shown != $"{witness} : {Space(theorem)}.contract.Satisfiable" && shown != $"{witness} : {Space(theorem)}.contract.Satisfiable {Space(theorem)}.Extracted.body")
+            var about = $"{Space(theorem)}.{name}";
+            if (!messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") == checkLine + next
+                && (Text(m, "data") ?? "").StartsWith(about + " :", StringComparison.Ordinal)))
             {
-                throw new FormatException("The statement about the precondition is not the required one.");
+                return false;
             }
 
-            axioms.AddRange(Axioms(4, witness));
+            if (!statements.Contains(Whitespace().Replace(At(next, "statements about " + what), " "), StringComparer.Ordinal))
+            {
+                throw new FormatException($"The statement about {what} is not the required one.");
+            }
+
+            axioms.AddRange(Axioms(next + 1, about));
+            next += 2;
+            return true;
+        }
+
+        var space = Space(theorem);
+        var satisfiable = Claims("satisfiable", "the precondition", $"{space}.satisfiable : {space}.contract.Satisfiable", $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body");
+        var independent = Claims("independent", "other threads", $"{space}.independent : Selvage.Program.Independent {space}.Extracted.body", $"{space}.independent : Program.Independent {space}.Extracted.body");
+        if (messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") >= checkLine + next))
+        {
+            throw new FormatException("Lean's output says something behind the statements that are required.");
         }
 
         return new VerifyReport
@@ -492,6 +551,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             Statement = statement,
             ProofSha256 = digest.Groups[2].Value,
             Satisfiable = satisfiable,
+            Independent = independent,
             Axioms = axioms.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(),
         };
     }

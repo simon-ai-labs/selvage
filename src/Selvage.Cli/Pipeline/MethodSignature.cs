@@ -24,6 +24,7 @@ public static class MethodSignature
             "System.Single" => IrType.Single,
             "System.Double" => IrType.Double,
             "System.Numerics.BigInteger" => IrType.BigInteger,
+            "System.Decimal" => IrType.Decimal,
             var integer => IrNumbers.Parse(integer)?.Type(),
         };
         var returns = Map(signature[..space]);

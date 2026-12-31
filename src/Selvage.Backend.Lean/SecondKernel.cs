@@ -7,7 +7,7 @@ public sealed record KernelReport(string Name, string Version, string Exporter, 
 /// <summary>What the comparison of the definitions printed, unchanged.</summary>
 public sealed record DefinitionsReport(string Name, int ExitCode, string Output);
 
-/// <summary>What was to be proven, for a comparison with what was proven (ADR-50).</summary>
+/// <summary>What was to be proven, for a comparison with what was proven (ADR-53).</summary>
 /// <param name="Text">The proof file with <c>sorry</c> in place of the proofs.</param>
 /// <param name="Library">The Lean package with the library of this version. The text is compiled against it and not against the library of the proof.</param>
 public sealed record Challenge(string Text, string Library);
@@ -15,7 +15,7 @@ public sealed record Challenge(string Text, string Library);
 /// <summary>
 /// Has a finished proof checked once more by a kernel that shares no code with Lean's (ADR-11): <c>leanexport</c> writes the theorem
 /// with everything it rests on, down to the first definition of Lean itself, as text, and <c>nanoda</c> checks that text from
-/// scratch. The same text is then compared with what was to be proven (ADR-50): <c>con-leche</c> accepts the statement, compiled without a proof against the library of this version, only if every
+/// scratch. The same text is then compared with what was to be proven (ADR-53): <c>con-leche</c> accepts the statement, compiled without a proof against the library of this version, only if every
 /// definition behind it is the same in both. All of them are part of the pinned Lean and are started from its directory, never from the search path.
 /// </summary>
 /// <param name="lean">Names the Lean whose directory is meant.</param>

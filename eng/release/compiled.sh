@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # compiled.sh <file>: compiles the proof library twice, each time as a user's machine does, in a directory of its own, and writes the list of what Lean loads:
-# SHA-256 and path of every compiled module (ADR-49). The two compilations have to be the same byte for byte, or there is no list.
+# SHA-256 and path of every compiled module (ADR-52). The two compilations have to be the same byte for byte, or there is no list.
 # Without Lean on the search path 'selvage setup' installs the pinned one, as for a user.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

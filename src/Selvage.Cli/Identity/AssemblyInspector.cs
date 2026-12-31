@@ -109,6 +109,12 @@ public static class AssemblyInspector
         return ReadMethods(md, new NameProvider(md));
     }
 
+    public static IReadOnlyList<MethodFact> Methods(AssemblyImage image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        return ReadMethods(image.Metadata, new NameProvider(image.Metadata));
+    }
+
     private static List<MethodFact> ReadMethods(MetadataReader md, NameProvider provider)
     {
         var methods = new List<MethodFact>();

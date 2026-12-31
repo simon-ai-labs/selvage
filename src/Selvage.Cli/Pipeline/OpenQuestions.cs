@@ -27,8 +27,17 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
     /// <summary>With an overflow among its named exceptions a proof does not say that the method never overflows.</summary>
     public static bool Explains(IrRule bound) => !bound.Throws.Any(t => t.Exception == "System.OverflowException");
 
-    public static List<Hint>? HintsOf(ProgramImage program, IReadOnlyCollection<int> unreached, AssemblyImage image, string assembly, IrRule bound)
-        => Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(image, assembly, program.Entry), bound.Requires is not null) is { Count: > 0 } hints ? hints : null;
+    /// <param name="second">The first second read of a field (ADR-47).</param>
+    public static List<Hint>? HintsOf(ProgramImage program, SecondRead? second, IReadOnlyCollection<int> unreached, AssemblyImage image, string assembly, IrRule bound)
+    {
+        var hints = Explains(bound) ? Hints.Of(program.Methods.First(m => m.Token == program.Entry), unreached, Hints.Places(image, assembly, program.Entry), bound.Requires is not null) : [];
+        if (second is not null && Hints.Of(second, Hints.Places(image, assembly, second.Method)) is { } read)
+        {
+            hints.Add(read);
+        }
+
+        return hints.Count > 0 ? hints : null;
+    }
 
     /// <summary>The branches of the method to ask about: those with a line in the source.</summary>
     public List<int> Branches()
@@ -56,7 +65,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
             var path = Path.Combine(planned.Directory, JobFile.Hints);
             try
             {
-                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, plan.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy,
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, plan.Entry, blocks, plan.Fuel, plan.EnumeratesInputs,
                     Hints.Inputs(program, admitted.Select(i => i.Arguments).ToList()), Hints.Starts(bound, program, admitted)), ct).ConfigureAwait(false);
                 var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))).ToList(), run.Inputs.Lock.AllowedAxioms, ct, budget).ConfigureAwait(false);
                 unreached = blocks.Where((_, i) => shown[i]).ToList();
