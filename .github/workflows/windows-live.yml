@@ -87,8 +87,7 @@ jobs:
           New-Item -ItemType Directory logs | Out-Null
           Copy-Item "$env:APPDATA\Microsoft\VisualStudio\*\ActivityLog.xml" logs -ErrorAction SilentlyContinue
           Copy-Item "$env:TEMP\VSLogs", "$env:TEMP\dd_*.log" logs -Recurse -ErrorAction SilentlyContinue
-          Copy-Item C:\relay logs -Recurse -ErrorAction SilentlyContinue
-          Copy-Item visualstudio.png logs -ErrorAction SilentlyContinue
+          Copy-Item visualstudio*.png logs -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

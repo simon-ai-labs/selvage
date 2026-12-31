@@ -32,7 +32,7 @@ if (-not (Find-Extension)) {
 }
 Write-Output "Installed: $((Find-Extension).FullName)"
 
-$env:SELVAGE_LSP_COMMAND = "node $PSScriptRoot\relay.js $Tool"
+$env:SELVAGE_LSP_COMMAND = "dotnet $Tool"
 $env:SELVAGE_LSP_TRUST = '1'
 $studio = Start-Process "$path\Common7\IDE\devenv.exe" -ArgumentList "`"$solution`"" -PassThru
 
@@ -72,11 +72,13 @@ function Invoke-Studio([scriptblock]$call, [int]$attempts = 300) {
   }
 }
 
+# The list that automation offers does not hold what a language server reports, so the test reads the one on the screen.
 function Find-Refutation {
-  $items = $dte.ToolWindows.ErrorList.ErrorItems
-  for ($i = 1; $i -le $items.Count; $i++) {
-    $item = $items.Item($i)
-    if ($item.Description -match 'is refuted') { return "$($item.FileName)($($item.Line),$($item.Column)): $($item.Description)" }
+  $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $studio.Id
+  foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $mine)) {
+    foreach ($part in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+      if ($part.Current.Name -match 'Outstanding is refuted') { return $part.Current.Name }
+    }
   }
   return ''
 }
@@ -126,6 +128,7 @@ try {
   Set-Text $broken $right
   Wait-For 'the end of the refutation' { -not (Find-Refutation) } | Out-Null
   if ((Get-Content $source -Raw) -ne $saved) { throw 'The file on the disk was written.' }
+  if ($Screenshot) { $Screenshot = $Screenshot -replace '\.png$', '-repaired.png'; Save-Screen }
   Write-Output 'The extension showed the input of the mistake and took it back after the repair. Nothing was saved.'
 }
 catch {
