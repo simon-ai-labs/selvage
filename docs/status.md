@@ -53,9 +53,10 @@ proven now. After a proof the model also runs inputs with objects, so that Lean 
 **The proof library changes:** the executor and its soundness proof, and the tactics. The model, the statements of the rules, the axioms and the lock do not. Its digest is a new one, so every kept proof is made again once. The self-tests of the library are no longer part of what a project
 compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbers are in [ADR-15](adr/ADR-15-build-time.md).
 
-**What was run on the state of 2026-12-31:** [CI run 52883724796](https://github.com/simon-ai-labs/selvage/actions/runs/52883724796) for `65cf5bc`, with the SDK 11.0.100 and Lean 4.37.1: 4,785 unit tests and 751 end-to-end tests passed; together they cover 97.9 % of the lines and
-94.7 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 124 broken variants refuted in Release and Debug, the packages on Linux, Windows and a Mac. By hand on Linux x64: the build container was built with its library (the Starter is proven
-while it is built), and Invoice was proven in it as the user of the image, 3 of 3. Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+**What was run on the state of 2026-12-31, with what is in development for `1.1.2` merged:** [CI run 52892933268](https://github.com/simon-ai-labs/selvage/actions/runs/52892933268) for `1f0b9c9`, with the SDK 11.0.100 and Lean 4.37.1:
+4,941 unit tests and 778 end-to-end tests passed; together they cover 97.9 % of the lines and 94.6 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 135 broken variants refuted in Release and Debug,
+the packages on Linux, Windows and a Mac. By hand on Linux x64, before that merge (`65cf5bc`): the build container was built with its library (the Starter is proven while it is built), and Invoice was proven in it as the user of the image, 3 of 3.
+Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
 
 ## In development for 1.1.2
 
