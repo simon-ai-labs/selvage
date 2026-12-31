@@ -68,6 +68,7 @@ public static class EvidenceStore
             {
                 if (File.Exists(file))
                 {
+                    // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the directory of a rule, whose id the catalog has checked
                     known[rule] = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)).DurationMs;
                 }
             }

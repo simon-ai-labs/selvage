@@ -101,6 +101,7 @@ public sealed class SharedLibraryTests
             }
             else
             {
+                // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - names given by the rows of the test
                 File.WriteAllText(path, content);
             }
 

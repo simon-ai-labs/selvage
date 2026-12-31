@@ -162,6 +162,7 @@ public static partial class ProofWorkspace
         """;
 
     /// <summary>The Lean version for which the library was made. The package of Selvage says it beside the sources.</summary>
+    // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the library
     public static string LeanToolchain(string library) => Path.Combine(library, "lean-toolchain") is var file && File.Exists(file) ? File.ReadAllText(file).Trim() : "";
 
     /// <summary>Where the library of this machine is or will be (<see cref="SharedLibrary.Place"/>).</summary>

@@ -148,6 +148,7 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Task<Proces
         }
 
         var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - one of two fixed names
         foreach (var line in File.ReadAllLines(list))
         {
             var relative = line.Length > 65 ? line[65..] : "";
@@ -219,6 +220,7 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Task<Proces
         {
             var target = Path.Combine(proofs, Path.GetRelativePath(directory, file));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the compiled library
             await File.WriteAllBytesAsync(target, await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         }
     }

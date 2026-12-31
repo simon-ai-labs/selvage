@@ -3119,7 +3119,9 @@ public sealed class BuildTests
         var fixture = CreateWithPackage(TwoRules(OtherRule) + "\npublic static class Start { public static void Main() { } }\n", "Microsoft.NET.Sdk.Web");
         var package = Path.Combine(fixture.Directory, place);
         Directory.CreateDirectory(package);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names in the directory of the test
         File.WriteAllText(Path.Combine(package, "lakefile.toml"), "name = \"x\"\n");
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names in the directory of the test
         File.WriteAllText(Path.Combine(package, "lake-manifest.json"), "{}");
         var target = E2E.NewDirectory("published");
         var publish = await DotnetAsync("publish", fixture, "-c", "Release", "-o", target);
