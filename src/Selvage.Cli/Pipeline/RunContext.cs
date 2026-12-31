@@ -4,7 +4,7 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Version">What Lean answered about its version, or why it cannot be used.</param>
 /// <param name="Tool">Null if Lean or its library cannot be used; then no rule is proven.</param>
 /// <param name="ProofTree">The digest of the proof directory.</param>
-internal sealed record PreparedLean(LeanRunner Runner, ToolCall<string> Version, ToolIdentity? Tool, string ProofTree);
+internal sealed record LeanOfRun(LeanRunner Runner, ToolCall<string> Version, ToolIdentity? Tool, string ProofTree);
 
 /// <summary>What all rules of a run share. Only the two dictionaries change while the rules run.</summary>
 /// <param name="Identity">The tools as the lock and this version name them. A kept proof rests on them; what Lean itself answers is in <see cref="Lean"/>.</param>
@@ -12,13 +12,25 @@ internal sealed record PreparedLean(LeanRunner Runner, ToolCall<string> Version,
 internal sealed record RunContext(VerifyOptions Options, Inputs Inputs, ToolIdentity Identity, Timings Times) : IDisposable
 {
     /// <summary>Null as long as no rule needs Lean.</summary>
-    public PreparedLean? Lean { get; set; }
+    public LeanOfRun? Lean { get; set; }
 
     /// <summary>The compiled library of this version, compared by this run. Null if the tool brings none, or if the run neither uses it nor compares with it.</summary>
     public string? Library { get; set; }
 
     /// <summary>Only for a rule that is asked about, so after Lean was prepared.</summary>
     public LeanRunner Runner => Lean!.Runner;
+
+    /// <summary>The proofs of this user, or null if none of them may be used. Opened after the library was compared, because an entry names it.</summary>
+    public ProofStore? Store { get; set; }
+
+    /// <summary>Why entries of <see cref="Store"/> were not used.</summary>
+    public ConcurrentBag<string> Refused { get; } = [];
+
+    /// <summary>
+    /// Not null if the snapshot of an editor is judged: Lean does not wait for the search then. It holds what the search saw for the proof files that selvage.proofs.json names, by their digest,
+    /// and is kept for the next edit.
+    /// </summary>
+    public ConcurrentDictionary<string, Observations>? Seen { get; init; }
 
     private readonly ConcurrentDictionary<string, Lazy<AssemblyImage>> _images = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<AssemblyFacts>> _inspected = new(StringComparer.Ordinal);

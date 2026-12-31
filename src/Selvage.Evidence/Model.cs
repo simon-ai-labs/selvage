@@ -84,6 +84,14 @@ public static class Codes
     public const string DefinitionsDiffer = "SEL4033";
     public const string NotApproved = "SEL4034";
     public const string LibraryMismatch = "SEL4029";
+    /// <summary>Only the editor and builds without Optimize ask the store.</summary>
+    public const string StoreUnusable = "SEL1105";
+
+    /// <summary>selvage.config cannot be read.</summary>
+    public const string BuildConfiguration = "SEL4031";
+
+    /// <summary>The service for the verification of edits cannot be used.</summary>
+    public const string LiveUnavailable = "SEL4032";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";
     public const string ReadTwice = "SEL5003";

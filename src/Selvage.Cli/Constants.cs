@@ -18,10 +18,13 @@ public static class Constants
         public const string EmitLean = "emit-lean";
         public const string Init = "init";
         public const string Inspect = "inspect";
+        public const string Live = "live";
+        public const string Lsp = "lsp";
         public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
         public const string Prove = "prove";
         public const string Setup = "setup";
+        public const string Start = "start";
         public const string Verify = "verify";
         public const string Help = "help";
         public const string Version = "--version";
@@ -38,11 +41,14 @@ public static class Constants
         public const string Configuration = "configuration";
         public const string Contracts = "contracts";
         public const string Delivered = "delivered";
+        public const string Editor = "editor";
+        public const string Extension = "extension";
         public const string Format = "format";
         public const string Framework = "framework";
         public const string IfPrepared = "if-prepared";
         public const string Lake = "lake";
         public const string Library = "library";
+        public const string LocalProofs = "local-proofs";
         public const string Lock = "lock";
         public const string Method = "method";
         public const string Name = "name";
@@ -63,6 +69,8 @@ public static class Constants
         public const string Run = "run";
         public const string Timeout = "timeout";
         public const string Timings = "timings";
+        public const string Trust = "trust";
+        public const string Yes = "yes";
     }
 
     /// <summary>Values of <c>--format</c>.</summary>

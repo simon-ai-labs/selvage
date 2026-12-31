@@ -5,7 +5,7 @@ what is missing.
 
 ## In development for 1.2.0
 
-This state also contains the release candidate `1.1.2` below.
+This state also contains what is in development for `1.1.3` and the release candidate `1.1.2`, both below.
 
 **Fewer processes for the questions about an open rule ([issue 202](https://github.com/simon-ai-labs/selvage/issues/202)):** Whether the method returns and whether each postcondition holds are asked in one Lean process, and
 each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
@@ -57,6 +57,25 @@ compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbe
 4,941 unit tests and 778 end-to-end tests passed; together they cover 97.9 % of the lines and 94.6 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 135 broken variants refuted in Release and Debug,
 the packages on Linux, Windows and a Mac. By hand on Linux x64, before that merge (`65cf5bc`): the build container was built with its library (the Starter is proven while it is built), and Invoice was proven in it as the user of the image, 3 of 3.
 Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+
+## In development for 1.1.3
+
+**Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-49](adr/ADR-49-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-50](adr/ADR-50-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-51](adr/ADR-51-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).
+
+| What | State |
+|---|---|
+| Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux and Windows |
+| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux (2026-12-30) and Windows (2026-12-31): mistake, input, repair, pause and resume in unsaved text with the real prover |
+| Rider | `editors/rider/test` passed in Rider 2026.3.2.1 on Linux on 2026-12-31 in 6 of 6 runs, and later, longer forms of it in 4 of 5, with the test framework of JetBrains, the built plugin and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven. Since then the test also covers text that does not compile, `liveVerification` false, wrong and left out again, trust that is taken and given while the solution is open, and a saved mistake that stops the build. The test starts the highlighting itself. In the fifth run every step passed too, but the framework counts an exception that Rider threw in its own code while it opened the solution. The same steps worked in Rider 2025.2, which reports, however, that it does not know the MSBuild of .NET 11. Not tried by hand in the window of Rider, and not on Windows. The runs found three defects, all repaired: the server went on after the trust was taken back, the plugin asked for a module that Rider does not have and was not loaded, and Rider could lose the message that takes a mark back |
+| Visual Studio | `editors/visualstudio/test/run.ps1` passed in Visual Studio 2026 18.13 on Windows on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52961902311/job/163979270932)): the VSIX was built and installed, a mistake was made in unsaved text, the error list showed `SEL2001` with its input and was empty for text that does not compile, after the repair and with `liveVerification` false, and a build stopped at the saved mistake. Not tried in Visual Studio 2022 |
+| Guided setup | `selvage start` ran through on Linux on 2026-12-31 with the packages of this checkout, in a terminal, from an empty class library to a proven build; `eng/release/try.ps1` starts it on Windows. `editors/vscode/test/journey.js` passed on Linux and Windows on the same day: from an empty class library through `selvage start` and the built extension to a mistake marked in VS Code 1.151.1 before it was saved, its repair and the build that confirmed it. Its download of an extension was tested with a stand-in only, because no release has one yet |
+| Windows | on Windows Server 2025 on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52897212016)): the 128 unit tests of the service, the language server and the store, the 9 end-to-end tests `LiveTests` with the real Lean, `eng/release/try.ps1` with an edit judged by the packages, and VS Code. These runs found four defects, all repaired: a store entry that was read while it was written, a working directory that was still open at the end of the service, the spelling of paths in the addresses of an editor, and a caller of `selvage live` that waited for the service. The other tests were not run on Windows for this change, and no times were measured there |
+
+The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). On the state that was merged (`0aeb20a`) the CI ran all unit tests, all end-to-end tests, the acceptance runs and the packages on Windows, all of them green, with a coverage of 97.7 % of the lines and 94.2 % of the branches.
+
+After the merge with 1.1.2-dev the store also refuses a proof that says something else about preconditions at calls or about other threads than the proof file of the build. On that state all unit tests, the 10 `LiveTests` and the acceptance runs of Invoice, Filing and Refuted passed with the real Lean on Linux; the other end-to-end tests and the coverage are left to the CI.
+
+Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
 
 ## Release candidate 1.1.2
 
