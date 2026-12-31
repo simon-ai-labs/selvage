@@ -84,34 +84,7 @@ jobs:
           dotnet-version: 11.0.x
       - name: A project with the package, built once
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $files = (Resolve-Path packages-to-try).Path
-          $tool = Get-ChildItem $files -Filter 'Selvage.*.nupkg' | Where-Object Name -match '^Selvage\.\d'
-          $version = $tool.Name -replace '^Selvage\.(\d.*)\.nupkg$', '$1'
-          Expand-Archive $tool.FullName C:\tool
-          New-Item -ItemType Directory C:\Delivery | Out-Null
-          Set-Location C:\Delivery
-          Set-Content nuget.config "<configuration><packageSources><clear /><add key=`"files`" value=`"$files`" /><add key=`"nuget.org`" value=`"https://api.nuget.org/v3/index.json`" /></packageSources></configuration>"
-          Set-Content Delivery.csproj "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup><ItemGroup><PackageReference Include=`"Selvage.Build`" Version=`"$version`" /></ItemGroup></Project>"
-          Set-Content Code.cs @'
-          using Selvage;
-
-          namespace Delivery;
-
-          public static class Amounts
-          {
-              [Verify]
-              public static long Outstanding(long total, long paid)
-              {
-                  Spec.Requires(total >= 0L && paid >= 0L);
-                  Spec.Ensures((long result) => result >= 0L);
-                  return total > paid ? checked(total - paid) : 0L;
-              }
-          }
-          '@
-          dotnet build
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+        run: editors\visualstudio\test\project.ps1 -Packages packages-to-try -Tool C:\tool -Project C:\Delivery
       - name: The extension in Visual Studio
         timeout-minutes: 40
         shell: powershell
