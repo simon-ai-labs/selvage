@@ -125,6 +125,15 @@ Programs	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boo
 Programs	System.Boolean Programs.Deliveries::IsLabel(System.String)	proven	-	-
 Programs	System.Int32 Programs.Basket::Shipping()	proven	-	-
 Programs	System.Int32 Programs.Basket::PriceOfSecond(System.Collections.Generic.List`1<Programs.Article>)	proven	-	-
+Programs	System.Int32 Programs.Tariffs::PriceFor(System.String)	proven	-	-
+Programs	System.Int32 Programs.Tariffs::Seat(System.Collections.Generic.IReadOnlySet`1<System.Int32>,System.Int32,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.List`1<Programs.CartLine>)	proven	-	-
+Programs	System.Int32 Programs.Checkout::HeavyFee(System.Int32[],System.Int32)	proven	-	-
+Programs	System.String Programs.Orders::Reference(System.Int32)	proven	-	-
+Programs	System.String Programs.Orders::Label(Programs.OrderState)	proven	-	-
+Programs	System.Void Programs.Wallet::.ctor(System.Int64)	proven	-	-
+Programs	System.Boolean Programs.Wallet::Pay(System.Int64)	proven	-	-
+Programs	System.Int64 Programs.Wallet::Available(System.Int64)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -242,8 +251,8 @@ Refuted	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	re
 Refuted	System.Boolean Programs.Levels::SameHome(System.Boolean)	refuted	Levels.cs:65	reset = true
 Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	refuted	Weights.cs:17	goods = new, goods.Grams = 0, goods.Fragile = false, boxes = 2
 Refuted	System.Boolean Programs.Deliveries::CanTrack(System.String)	refuted	Deliveries.cs:57	carrier = "gls"
-Refuted	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	refuted	Retries.cs:27	seats = 1073741823, free = 1073741823
-Refuted	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	refuted	Retries.cs:49	seats = 251, free = 0, attempt = 3
+Refuted	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	refuted	Retries.cs:30	seats = 1073741823, free = 1073741823
+Refuted	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	refuted	Retries.cs:52	seats = 251, free = 0, attempt = 3
 Refuted	System.Int32 Programs.Retries::Left(System.Int32,System.Int32)	refuted	Retries.cs:95	seats = 0, free = 0
 Refuted	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.Numerics.BigInteger,System.Numerics.BigInteger)	refuted	Ledger.cs:22	amount = 0, lowest = 0, highest = 0
 Refuted	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	refuted	Ledger.cs:39	price = -9223372036854775808, count = -9223372036854775808, refund = false
