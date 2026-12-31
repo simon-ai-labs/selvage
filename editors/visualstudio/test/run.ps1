@@ -1,0 +1,99 @@
+<#
+  Runs the extension in a real Visual Studio with the real tool, in the way issue 379 describes: a mistake that is never saved, its input
+  in the error list, and the repair. Needs Windows, Visual Studio and a project that was built once.
+
+    powershell -ExecutionPolicy Bypass -File run.ps1 -Tool <selvage.dll> -Project <Delivery.csproj> -Vsix <file>
+
+  The project has the method Outstanding of the quickstart in Code.cs. Visual Studio cannot be told to wait for a diagnostic, so its error list is
+  asked until it says what is expected.
+#>
+param([Parameter(Mandatory)][string]$Tool, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Vsix, [string]$Screenshot = '')
+$ErrorActionPreference = 'Stop'
+$Project = (Resolve-Path $Project).Path
+$source = Join-Path (Split-Path $Project) 'Code.cs'
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$path = & $vswhere -latest -prerelease -property installationPath
+$major = (& $vswhere -latest -prerelease -property installationVersion).Split('.')[0]
+Write-Output "Visual Studio $(& $vswhere -latest -prerelease -property catalog_productDisplayVersion)"
+
+$installer = Start-Process "$path\Common7\IDE\VSIXInstaller.exe" -ArgumentList '/quiet', "`"$((Resolve-Path $Vsix).Path)`"" -Wait -PassThru
+if ($installer.ExitCode -notin 0, 1001) { throw "VSIXInstaller ended with $($installer.ExitCode)." }
+
+$env:SELVAGE_LSP_COMMAND = "dotnet $Tool"
+$env:SELVAGE_LSP_TRUST = '1'
+$studio = Start-Process "$path\Common7\IDE\devenv.exe" -ArgumentList '/nosplash', "`"$Project`"" -PassThru
+
+# Visual Studio refuses calls while it is busy. The same call is made again then.
+function Invoke-Studio([scriptblock]$call, [int]$attempts = 300) {
+  for ($i = 1; ; $i++) {
+    try { return & $call }
+    catch [System.Runtime.InteropServices.COMException], [System.Management.Automation.RuntimeException] {
+      if ($i -ge $attempts -or $studio.HasExited) { throw }
+      Start-Sleep -Seconds 1
+    }
+  }
+}
+
+function Find-Refutation {
+  $items = $dte.ToolWindows.ErrorList.ErrorItems
+  for ($i = 1; $i -le $items.Count; $i++) {
+    $item = $items.Item($i)
+    if ($item.Description -match 'is refuted') { return "$($item.FileName)($($item.Line),$($item.Column)): $($item.Description)" }
+  }
+  return ''
+}
+
+function Wait-For([string]$what, [scriptblock]$test) {
+  for ($i = 0; $i -lt 180; $i++) {
+    $value = Invoke-Studio $test
+    if ($value) { return $value }
+    Start-Sleep -Seconds 1
+  }
+  throw "Visual Studio does not show: $what"
+}
+
+function Save-Screen {
+  if (-not $Screenshot) { return }
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+  [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+  $image.Save($Screenshot)
+}
+
+try {
+  $dte = Invoke-Studio { [System.Runtime.InteropServices.Marshal]::GetActiveObject("VisualStudio.DTE.$major.0") }
+  Invoke-Studio { $dte.ItemOperations.OpenFile($source) | Out-Null }
+  $saved = Get-Content $source -Raw
+  $document = Invoke-Studio { $dte.ActiveDocument.Object('TextDocument') }
+  $right = 'return total > paid ? checked(total - paid) : 0L;'
+  $broken = 'return checked(total - paid);'
+
+  function Set-Text([string]$from, [string]$to) {
+    Invoke-Studio {
+      $start = $document.StartPoint.CreateEditPoint()
+      $text = $start.GetText($document.EndPoint)
+      if (-not $text.Contains($from)) { throw "The editor does not hold '$from'." }
+      $start.ReplaceText($document.EndPoint, $text.Replace($from, $to), 0)
+    }
+  }
+
+  Invoke-Studio { $dte.ExecuteCommand('View.ErrorList') }
+  Set-Text $right $broken
+  $shown = Wait-For 'the refutation' { Find-Refutation }
+  Write-Output $shown
+  if ($shown -notmatch 'total = 0, paid = 1') { throw 'The input is missing.' }
+  Save-Screen
+  Set-Text $broken $right
+  Wait-For 'the end of the refutation' { -not (Find-Refutation) } | Out-Null
+  if ((Get-Content $source -Raw) -ne $saved) { throw 'The file on the disk was written.' }
+  Write-Output 'The extension showed the input of the mistake and took it back after the repair. Nothing was saved.'
+}
+catch {
+  Save-Screen
+  throw
+}
+finally {
+  if (-not $studio.HasExited) { Stop-Process -Id $studio.Id -Force }
+  & dotnet $Tool live stop
+}

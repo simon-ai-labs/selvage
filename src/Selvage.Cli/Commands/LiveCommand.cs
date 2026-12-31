@@ -166,6 +166,8 @@ public static class LiveCommand
         var start = new ProcessStartInfo(host, [own, CommandNames.Live, Serve])
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Toolchain.Home,
+            // On Windows the service would otherwise hold the output of its caller open, and whoever reads that to its end would wait until the service ends.
+            InheritedHandles = [],
         };
         try
         {

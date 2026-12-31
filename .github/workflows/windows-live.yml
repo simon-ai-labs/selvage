@@ -107,18 +107,67 @@ jobs:
           exit $LASTEXITCODE
 
   visualstudio-windows:
-    runs-on: windows-2025
-    timeout-minutes: 30
+    needs: packages
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2025, windows-2025-vs2026]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages-to-try
+          path: packages-to-try
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 11.0.x
-      - shell: pwsh
+      - name: A project with the package, built once
+        shell: pwsh
         run: |
-          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -format value -property catalog_productDisplayVersion
+          $ErrorActionPreference = 'Stop'
+          $files = (Resolve-Path packages-to-try).Path
+          $tool = Get-ChildItem $files -Filter 'Selvage.*.nupkg' | Where-Object Name -match '^Selvage\.\d'
+          $version = $tool.Name -replace '^Selvage\.(\d.*)\.nupkg$', '$1'
+          Expand-Archive $tool.FullName C:\tool
+          New-Item -ItemType Directory C:\Delivery | Out-Null
+          Set-Location C:\Delivery
+          Set-Content nuget.config "<configuration><packageSources><clear /><add key=`"files`" value=`"$files`" /><add key=`"nuget.org`" value=`"https://api.nuget.org/v3/index.json`" /></packageSources></configuration>"
+          Set-Content Delivery.csproj "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup><ItemGroup><PackageReference Include=`"Selvage.Build`" Version=`"$version`" /></ItemGroup></Project>"
+          Set-Content Code.cs @'
+          using Selvage;
+
+          namespace Delivery;
+
+          public static class Amounts
+          {
+              [Verify]
+              public static long Outstanding(long total, long paid)
+              {
+                  Spec.Requires(total >= 0L && paid >= 0L);
+                  Spec.Ensures((long result) => result >= 0L);
+                  return total > paid ? checked(total - paid) : 0L;
+              }
+          }
+          '@
+          dotnet build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The extension in Visual Studio
+        timeout-minutes: 30
+        shell: powershell
+        run: |
           dotnet build editors/visualstudio -c Release
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $vsix = @(Get-ChildItem editors/visualstudio, artifacts -Recurse -Filter *.vsix -ErrorAction SilentlyContinue)
+          $vsix = @(Get-ChildItem editors/visualstudio -Recurse -Filter *.vsix)
           $vsix | ForEach-Object { "$($_.FullName) $($_.Length)" }
           if ($vsix.Count -eq 0) { throw 'No VSIX was built.' }
+          editors\visualstudio\test\run.ps1 -Tool C:\tool\tools\net11.0\any\selvage.dll -Project C:\Delivery\Delivery.csproj -Vsix $vsix[0].FullName -Screenshot "$pwd\visualstudio.png"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: visualstudio-${{ matrix.image }}
+          path: |
+            visualstudio.png
+            C:\Users\runneradmin\AppData\Roaming\Microsoft\VisualStudio\*\ActivityLog.xml
+            C:\Users\runneradmin\AppData\Local\Temp\VSLogs\**
