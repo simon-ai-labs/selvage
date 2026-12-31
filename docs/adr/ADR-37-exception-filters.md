@@ -36,7 +36,7 @@ ends in an exception of its own. The model knows one search, which runs every `f
 
 ## How it is checked
 
-The soundness proofs of the symbolic execution cover the filters (`Correct.lean`, `Outcomes.lean`). `Examples.lean` runs filters that answer yes, no and with an exception, and shows some that Lean refuses. `ProgramModelTests` runs methods
+The soundness proofs of the symbolic execution cover the filters (`Correct.lean`, `Outcomes.lean`). `ConformanceExamples.lean` runs filters that answer yes, no and with an exception, and shows some that Lean refuses. `ProgramModelTests` runs methods
 with filters in the model and on the .NET runtime, with and without optimization: several clauses, a `finally` further in that changes other variables or throws, also in a called method, `throw;`, and exceptions in filter and handler, also of another type than the one the filter was asked about.
 Random methods with nested `try`, `catch`, `when` and `finally` were compared once in the same way (2026-12-24, no part of the test suite); this found that the model let the exception of a filter go on, which is repaired.
 `TheRuntimeRunsAFilterBeforeTheFinallyAndTwice` there shows on the runtime that both traps are real. Extractor tests have every refused case with its message. `samples/Programs/Retries.cs` has two methods, proven, and with one defect each refuted.

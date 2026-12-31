@@ -1,7 +1,65 @@
 # State of the pilot against the implementation plan
 
-As of 2026-12-28, the published version is [1.1.1](release-notes-1.1.1.md). The previous release was `1.1.0`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
+
+## In development for 1.2.0
+
+This state also contains the release candidate `1.1.3` and the published `1.1.2`, both below.
+
+**Fewer processes for the questions about an open rule ([issue 202](https://github.com/simon-ai-labs/selvage/issues/202)):** Whether the method returns and whether each postcondition holds are asked in one Lean process, and
+each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
+without an answer to some of its questions, each of these is asked once more on its own.
+
+**One time limit for these questions ([issue 203](https://github.com/simon-ai-labs/selvage/issues/203)):** They share a quarter of `SelvageTimeoutSeconds`, at least 60 seconds and never more than the limit of the proof; the default gives 225 seconds.
+A proof that reaches its limit is asked about as well, clause by clause and without paths, and the message names what was not decided. The build says at once when it asks about an open rule, and every 30 seconds which rules are being proven.
+What only elapsed time triggers is not tested.
+
+**Why a proof was run ([issue 198](https://github.com/simon-ai-labs/selvage/issues/198)):** Where proofs are kept, the build names the reason for each proof it runs ([quickstart](quickstart.md#reusing-proofs)). The reason
+decides nothing: only the digests in `selvage.proofs.json` keep a proof.
+
+**A new method no longer costs the proofs of rules it has nothing to do with ([issue 199](https://github.com/simon-ai-labs/selvage/issues/199)):** Metadata tokens that no body names are numbered in the proof file independently of their
+place in the DLL ([ADR-52](adr/ADR-52-token-labels.md)). Rules whose IL names a member that moved are still proven again.
+
+**A project can demand that every rule is approved ([issue 164](https://github.com/simon-ai-labs/selvage/issues/164)):** With `SelvageRequireApproval=true` or `--require-approval` a proven rule whose contract is not in `selvage.required.json` is the error `SEL4034`. Without it nothing changes.
+
+**Lean only when a rule has to be proven ([issue 265](https://github.com/simon-ai-labs/selvage/issues/265)):** The run reads the project and generates the proof files first. If all of them are listed in `selvage.proofs.json`, neither Lean nor the proof directory is installed,
+created, compared or read, and the evidence of a kept rule names no proof directory. Otherwise the build names the rule and prepares Lean as before. `accept` installs Lean and compiles the library itself. The download of Lean by `accept` was not run in a test.
+
+**A release compares what the proven statement means ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)):** In `accept` and with `--second-kernel`, `con-leche` compares every definition behind the statement with the library of this version. A difference is `SEL4033` ([ADR-56](adr/ADR-56-definitions-behind-the-statement.md)). A tool from a checkout has nothing to compare with.
+
+**One compiled library for all projects ([issue 210](https://github.com/simon-ai-labs/selvage/issues/210)):** Proofs are checked against `~/.selvage/library` where it lies, and projects have no Lean package any more. Before each run that starts Lean its modules are compared with the list in the packages; a difference that stays after a new compilation is `SEL4010` ([ADR-55](adr/ADR-55-one-library-for-the-machine.md)).
+A `proofs/` of an earlier version is not used and not deleted. The new default place from [issue 209](https://github.com/simon-ai-labs/selvage/issues/209) was never published.
+
+**A build in which nothing changed does not start the verifier ([issue 264](https://github.com/simon-ai-labs/selvage/issues/264)):** The build compares the digests of all inputs of the last run that proved every rule ([ADR-54](adr/ADR-54-unchanged-builds.md)). `SelvageReuseProofs=false`, a second kernel and `SelvageProject` always verify. `Selvage.Sdk` starts the tool with the `dotnet` of the build, as `Selvage.Build` does.
+
+**Several rules share the processes of the search for counterexamples ([issue 185](https://github.com/simon-ai-labs/selvage/issues/185)):** Only an answer without any finding counts; everything else is observed again in a process of its own ([ADR-53](adr/ADR-53-shared-search-processes.md)). `accept` shares none. A build that keeps 40 proofs after a change took 6.2 s to 7.2 s instead of 8.8 s to 10.6 s. That a used-up time limit stops a shared process is not tested.
+
+**`selvage prove <method>` proves one method ([issue 207](https://github.com/simon-ai-labs/selvage/issues/207)):** The method is named as in the code, and the answer is about it alone, with an exit code of its own. It writes to `obj/selvage/prove`, no result and no receipt, and is no release.
+
+**The search for branches that are never taken no longer holds up the proofs ([issue 168](https://github.com/simon-ai-labs/selvage/issues/168)):** It runs after all proofs, only if every rule was proven, and has 20 seconds for the whole run instead of 900 for each rule
+(`SelvageHintSeconds`, `--hint-seconds`). A rule gets at most half of what is left. Evidence is `selvage.evidence/8`: it says whether the search was made, and a run that keeps the proof makes up for one that was left out.
+
+On a Mac with an Apple processor the build installs Lean by itself ([issue 339](https://github.com/simon-ai-labs/selvage/issues/339)). Up to `1.1.1` the toolchain lock names no archive for it, and `selvage setup`
+ends with `SEL4001`. **The lock is part of the trust base:** it now names a third archive of the same Lean version, bound by its SHA-256. What a rule means, the proof library and the axioms are unchanged.
+Every pull request runs this on `macos-15` in the job `macos`: the packages in an ordinary project and in one from the template, proven in Debug and Release and refuted with one defect, `selvage accept` with the second
+kernel, and the sample Starter. Not run on a Mac: the unit and end-to-end tests, the other samples, and anything on an Intel processor.
+With the changed lock, on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 (2026-12-30): the acceptance runs of Invoice and Filing, nine samples proven and all 124 broken variants refuted in Release and Debug, and
+`eng/release/try.ps1` in PowerShell 7.7.1. Left to the CI: the end-to-end tests except the one about the content of the packages, the coverage, Windows and the Mac.
+
+**Proofs of rules with many paths take less time ([issues 360](https://github.com/simon-ai-labs/selvage/issues/360), [170](https://github.com/simon-ai-labs/selvage/issues/170), [362](https://github.com/simon-ai-labs/selvage/issues/362), [171](https://github.com/simon-ai-labs/selvage/issues/171), 2026-12-30).**
+A path that the conditions before it rule out by the bounds of a number is no longer followed, the kernel finds an instruction with less work, and a sum of many choices is compared by its bounds. A clause with 16 independent `cond ? k : 0`, for which Lean ran out of memory, is
+proven now. After a proof the model also runs inputs with objects, so that Lean is asked about fewer branches for `SEL5001` ([166](https://github.com/simon-ai-labs/selvage/issues/166), [169](https://github.com/simon-ai-labs/selvage/issues/169)); the hints of all samples but `Refuted` are the same as before.
+**The proof library changes:** the executor and its soundness proof, and the tactics. The model, the statements of the rules, the axioms and the lock do not. Its digest is a new one, so every kept proof is made again once. The self-tests of the library are no longer part of what a project
+compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbers are in [ADR-15](adr/ADR-15-build-time.md).
+
+**What was run on the state of 2026-12-31, with what is in development for `1.1.2` merged:** [CI run 52892933268](https://github.com/simon-ai-labs/selvage/actions/runs/52892933268) for `1f0b9c9`, with the SDK 11.0.100 and Lean 4.37.1:
+4,941 unit tests and 778 end-to-end tests passed; together they cover 97.9 % of the lines and 94.6 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 135 broken variants refuted in Release and Debug,
+the packages on Linux, Windows and a Mac. By hand on Linux x64, before that merge (`65cf5bc`): the build container was built with its library (the Starter is proven while it is built), and Invoice was proven in it as the user of the image, 3 of 3.
+Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+
+**With the verification of edits of `1.1.3` merged** (`d973f8b`, 2026-12-31, on Linux x64 with the real Lean): 5,068 unit tests, the 11 `LiveTests`, the five projects of the self-verification proven, and the acceptance runs of Invoice, Filing and Refuted passed.
+The extensions for the editors were not run again on this state; the other end-to-end tests and the coverage are left to the CI.
 
 ## Release candidate 1.1.3
 
@@ -26,9 +84,9 @@ After the merge with 1.1.2-dev the store also refuses a proof that says somethin
 
 Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
 
-## Release candidate 1.1.2
+## Changes in 1.1.2
 
-Version `1.1.2` is prepared and not published. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
+Version `1.1.2` was published on 2026-12-31. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
 this checkout 134 of 134 methods of the samples were proven and 134 of 134 of `samples/Refuted` refuted, in Release and in Debug; `Invoice` and `Filing` with their broken variants; and the unit tests (3475 of 3475 in `Selvage.Tests`,
 1245 of 1245 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows and the coverage were left to the CI.
 
@@ -621,7 +679,7 @@ acceptance scripts and the coverage were left to the job `proofs` in CI, which h
 rebuilt, with its code in Liberation Mono.
 
 **Path of an open rule (issue 28, 2026-12-23), published in `1.0.1`:** `SEL3001` names for each open part a path on which it is open. For
-this Lean is asked again: once whether the method returns, once for each postcondition if there are several, and at most 32 times more to find the paths; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
+this Lean was asked again in that version, in a process for each question: once whether the method returns, once for each postcondition if there are several, and at most 32 times more to find the paths; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
 tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tests, coverage of these runs 97.1 % lines (5949/6129) and 93.6 % branches
 (5977/6389), and the acceptance scripts of Invoice, Filing and Refuted. One further end-to-end test, about the path of a rule about objects, was added after
@@ -759,14 +817,14 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | Unit tests | 1067 of 1067 passed (657 + 347 + 47, and 16 for `samples/Payments`), 2026-12-23 on Windows |
 | End-to-end tests with the real Lean | 185 of 185 passed (2026-12-23, on Windows with Lean 4.37.1) |
 | Coverage of both together | 96.9 % lines (5728/5912), 93.2 % branches (5660/6073), measured on Windows with `eng/coverage/run.sh` |
-| Self-tests of the CIL model (`proofs/Selvage/Cil/Examples.lean`) | checked by `lake build Selvage` |
+| Self-tests of the CIL model (`proofs/Selvage/Cil/ConformanceExamples.lean`) | checked by `lake build Selvage.Cil.Conformance`, no longer by `lake build Selvage` (issue 176) |
 | Conformance of the CIL model (`proofs/Selvage/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | Conformance of the model of programs (`proofs/Selvage/Program/Conformance.lean`) | 1178 of 1178 cases of unsigned numbers, division, shifts and conversions agree between model and .NET runtime 11.0.0, optimised and not (975 from the runtime's IL tests, 203 own). For the smallest number modulo -1 (2 cases) the runtime throws and the model is stuck, so nothing is provable about it (2026-12-23) |
 | Whole programs in the CIL model (`ConformanceRuns.lean`) | 160 valid programs: 1280 of 1280 runs agree between model, independent interpreter and .NET runtime (10.0.16 and 11.0.0). 240 damaged programs: 960 of 960 runs agree between model and interpreter; 71 of these programs are still valid code, and their runs agree with the runtime as well. 80 of 80 bodies outside the profile are refused by both decoders |
 | Every path is valid code ([ADR-08](adr/ADR-08-valid-paths.md)) | Lean, C# and the generator script agree on all 400 programs; `valid_never_stuck` is proven; a DLL with one changed byte on a path the precondition excludes is `SEL1101` and not proven (end-to-end test). 21 changes to `Paths.lean` and the obligation, one at a time in copies, were all noticed (2026-12-22, not in the repository) |
 | Laws of the CIL model (`ConformanceLaws.lean`) | checked by `lake build Selvage.Cil.Conformance`: arithmetic, overflow, comparison, refusals and header for all values or all bytes, and rules that must not be provable. 55 changes were put into copies of `Semantics.lean` and `Decode.lean` one at a time: one changes nothing (a condition stated twice), the other 54 were all noticed; the self-tests before these files noticed 36 of them (2026-12-22, not in the repository) |
 | Program model against the runtime (`ProgramModelTests`) | generated and handwritten C# methods with objects, calls, `new`, `switch` and lambdas, compiled in Release and Debug, give the same result in the model and on the .NET runtime for every tried input (2026-12-23) |
-| Self-tests of the program model (`proofs/Selvage/Program/Examples.lean`) | checked by `lake build Selvage` |
+| Self-tests of the program model (`proofs/Selvage/Program/ConformanceExamples.lean`, `ConformanceFloatExamples.lean`) | checked by `lake build Selvage.Program.Conformance`, no longer by `lake build Selvage` (issue 176) |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `dotnet build` with properties on the command line | end-to-end tests with the files of `Selvage.Sdk`: a symbol, a conditional source file and checked arithmetic apply to the contract as to the DLL; both return values with and without the symbol |

@@ -6,7 +6,8 @@ namespace Selvage.Cli.Live;
 /// </summary>
 /// <param name="home">The home of Selvage, with the proof store.</param>
 /// <param name="work">A directory of this process alone.</param>
-public sealed class LiveVerifier(string home, string work)
+/// <param name="library">The Lean library that came with the tool; null for the one beside it.</param>
+public sealed class LiveVerifier(string home, string work, string? library = null)
 {
     /// <summary>How many projects keep their compiler. The one that was not used for the longest time goes first.</summary>
     public const int KeptProjects = 4;
@@ -90,10 +91,11 @@ public sealed class LiveVerifier(string home, string work)
             }
 
             Phase("tools");
-            var options = new VerifyOptions
+            var options = PipelineOptions.WithLibrary(new VerifyOptions
             {
-                LockPath = project.Lock, Profile = project.Profile, ProofRoot = project.Proofs, OutDir = directory, Projects = [project.Path], ProofFile = project.Known, Out = TextWriter.Null, Timeout = TimeSpan.FromMinutes(2),
-            };
+                LockPath = project.Lock, Profile = project.Profile, ProofRoot = project.Proofs ?? "", OutDir = directory, Projects = [project.Path], ProofFile = project.Known, Out = TextWriter.Null, Timeout = TimeSpan.FromMinutes(2),
+                Library = library ?? ProofWorkspace.DefaultLibrary,
+            });
             var (tools, missing) = await ToolsAsync(options, ct).ConfigureAwait(false);
             if (tools is null)
             {

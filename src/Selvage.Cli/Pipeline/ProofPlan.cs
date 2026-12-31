@@ -14,6 +14,9 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
+    /// <summary>The number the proof file of a program has for the method (<see cref="TokenLabels"/>).</summary>
+    public int Entry { get; init; }
+
     /// <summary>Whether the program proof executes all admitted inputs, including finite transition and Boolean domains.</summary>
     public bool EnumeratesInputs { get; init; }
 
@@ -40,7 +43,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// model of a single method (ADR-04). Everything else is a program.
     /// </summary>
     /// <param name="beside">The directory of the DLL. The libraries in it must have the types and members the method names.</param>
-    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, string? beside, IReadOnlyList<CatalogExample>? examples = null,
+    public static ProofPlan For(IrRule bound, CodeRule? source, AssemblyImage image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, string? beside, IReadOnlyList<CatalogExample>? examples = null,
         Func<ProgramMethod, (IReadOnlyList<LoopPlace>? Places, string? Problem)>? places = null)
     {
         if (source is null)
@@ -155,7 +158,8 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         }
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
-        var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]), loops);
+        var labels = new TokenLabels(read);
+        var contract = LeanEmitter.ProgramContract(bound, name => labels.Text(classes[name]), field => labels.Text(program.Named[named[field]]), loops);
         if (calls.Count > 0)
         {
             var definitions = new StringBuilder();
@@ -169,9 +173,9 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
                     .Where(s => s.Item1.IsReference).GroupBy(s => s.Item1.Element?.Name ?? s.Item1.Name, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.First().Item2.Class, StringComparer.Ordinal);
                 definitions.Append("\nnamespace ").Append(name).Append('\n')
-                    .Append(LeanEmitter.ProgramContract(rule, type => ProgramText.Token(types[type]), field => ProgramText.Token(program.Named[named[field]]), inputs: false))
+                    .Append(LeanEmitter.ProgramContract(rule, type => labels.Text(types[type]), field => labels.Text(program.Named[named[field]]), inputs: false))
                     .Append("end ").Append(name).Append('\n');
-                entries.Add($"({ProgramText.Token(token)}, {name}.contract)");
+                entries.Add($"({labels.Text(token)}, {name}.contract)");
             }
 
             contract += definitions.Append("\ndef calls : Selvage.Program.Calls := [").Append(string.Join(", ", entries)).Append("]\n").ToString();
@@ -186,10 +190,11 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         }
 
         var threads = ThreadReads.Of(read);
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0, threads.Order), strategy, null, null, read)
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature, labels), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken, labels), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0, threads.Order?.Select(labels.Of).ToList()), strategy, null, null, read)
         {
             EnumeratesInputs = small,
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
+            Entry = labels.Of(read.Entry),
             Calls = calls,
             Threads = threads,
             Loops = found,
@@ -197,7 +202,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         };
     }
 
-    private static List<(int Token, IrRule Rule)> Callees(byte[] image, ProgramImage program, CodeRule source)
+    private static List<(int Token, IrRule Rule)> Callees(AssemblyImage image, ProgramImage program, CodeRule source)
     {
         if (source.Preconditions.Count == 0)
         {
@@ -218,11 +223,10 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             return [];
         }
 
-        using var stream = new MemoryStream(image, writable: false);
         var preconditions = source.Preconditions.Where(r => r.Target.Assembly == source.Assembly)
             .ToLookup(r => (r.Target.Signature, r.Target.IsInstance));
         var result = new List<(int Token, IrRule Rule)>();
-        foreach (var method in AssemblyInspector.Methods(stream))
+        foreach (var method in AssemblyInspector.Methods(image))
         {
             var token = int.Parse(method.Token.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
             if (tokens.Contains(token))

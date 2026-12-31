@@ -170,6 +170,7 @@ public static class E2E
     {
         var library = NewDirectory("library");
         File.Copy(Path.Combine(RepoProofs, "Selvage.lean"), Path.Combine(library, "Selvage.lean"));
+        File.Copy(Path.Combine(RepoProofs, "lean-toolchain"), Path.Combine(library, "lean-toolchain"));
         CopyTree(Path.Combine(RepoProofs, "Selvage"), Path.Combine(library, "Selvage"), _ => true);
         return library;
     }
@@ -316,7 +317,17 @@ internal sealed class Fixture
     public string[] Args(string command, string outDir, params string[] extra)
         => [command, "--project", ProjectPath, "--lock", E2E.LockPath, "--proofs", E2E.ProofRoot, "--out", outDir, .. extra];
 
-    public Task<CliResult> RunAsync(string command, string outDir, params string[] extra) => Cli.RunAsync(Args(command, outDir, extra));
+    public async Task<CliResult> RunAsync(string command, string outDir, params string[] extra)
+    {
+        var result = await Cli.RunAsync(Args(command, outDir, extra));
+        // issue 199: in every proof file of every test, with its tables, its contract and its input.
+        foreach (var file in System.IO.Directory.Exists(outDir) ? System.IO.Directory.GetFiles(outDir, JobFile.Hull, SearchOption.AllDirectories) : [])
+        {
+            Assert.IsEmpty(Selvage.Fixtures.RawTokens.Forgotten(await File.ReadAllTextAsync(file)), file);
+        }
+
+        return result;
+    }
 }
 
 /// <summary>Sources of the fixture projects.</summary>

@@ -102,7 +102,9 @@ public sealed class HintTests
         Assert.IsTrue(inputs.TrueForAll(i => i is >= 1 and <= 6), "Only inputs that the precondition admits. " + question);
     }
 
-    /// <summary>In place of Lake: the real one gets every call, and the file with the questions for the hints stays under the second path.</summary>
+    /// <summary>
+    /// In place of Lake: the real one gets every call, but the Lean it names is one of the test. That passes every call on as well, and the file with the questions for the hints stays under the second path.
+    /// </summary>
     private static (string Lake, string Asked) LakeThatKeepsTheQuestions()
     {
         var directory = E2E.NewDirectory("asked");
@@ -110,19 +112,69 @@ public sealed class HintTests
         if (OperatingSystem.IsWindows())
         {
             var command = Path.Combine(directory, "keep.cmd");
-            File.WriteAllText(command, "@echo off\r\necho %*| findstr /e hints.lean >nul || goto lake\r\nfor %%a in (%*) do set last=%%~a\r\ncopy /y \"%last%\" \"%~dp0asked.lean\" >nul\r\n:lake\r\nlake %*\r\n");
+            File.WriteAllText(Path.Combine(directory, "lean.cmd"), "@echo off\r\nset /p real=<\"%~dp0real\"\r\necho %*| findstr hints.lean >nul || goto lean\r\nfor %%a in (%*) do set last=%%~a\r\ncopy /y \"%last%\" \"%~dp0asked.lean\" >nul\r\n:lean\r\n\"%real%\" %*\r\n");
+            File.WriteAllText(command, "@echo off\r\nif not \"%*\"==\"env\" (lake %* & exit /b)\r\nfor /f \"tokens=1* delims==\" %%a in ('lake env') do if \"%%a\"==\"LEAN\" (>\"%~dp0real\" echo %%b& echo LEAN=%~dp0lean.cmd) else echo %%a=%%b\r\n");
             return (command, asked);
         }
 
-        var script = Path.Combine(directory, "keep");
-        File.WriteAllText(script, "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in\n*hints.lean) cp \"$last\" \"$(dirname \"$0\")/asked.lean\" ;;\nesac\nexec lake \"$@\"\n");
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var (script, lean) = (Path.Combine(directory, "keep"), Path.Combine(directory, "lean"));
+        File.WriteAllText(lean, "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in\n*hints.lean) cp \"$last\" \"$(dirname \"$0\")/asked.lean\" ;;\nesac\nexec \"$(cat \"$(dirname \"$0\")/real\")\" \"$@\"\n");
+        File.WriteAllText(script, "#!/bin/sh\n[ \"$*\" = env ] || exec lake \"$@\"\nhere=$(dirname \"$0\")\nlake env > \"$here/env\" || exit\nsed -n 's/^LEAN=//p' \"$here/env\" > \"$here/real\"\nsed \"s|^LEAN=.*|LEAN=$here/lean|\" \"$here/env\"\n");
+        foreach (var file in new[] { script, lean })
+        {
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
         return (script, asked);
     }
 
+    // issue 166
+    [TestMethod]
+    public async Task OnlyTheBranchThatNoObjectTakesIsAskedAbout()
+    {
+        var fixture = Fixture.Create("Parcels", """
+            using Selvage;
+            namespace Parcels;
+            public sealed class Parcel { public int Weight; public Parcel Next; }
+            public static class Fees
+            {
+                [Verify]
+                public static int Of(Parcel p, int? discount, int[] sides)
+                {
+                    Spec.Requires(p != null && p.Weight <= 20);
+                    Spec.Ensures((int r) => r >= 0 && r <= 3);
+                    if (p.Weight > 30)
+                    {
+                        return 3;
+                    }
+
+                    if (p.Weight > 10 && p.Next == p)
+                    {
+                        return 2;
+                    }
+
+                    return discount == null && sides != null && sides.Length > 1 ? 1 : 0;
+                }
+            }
+            """);
+        var (lake, asked) = LakeThatKeepsTheQuestions();
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild", "--lake", lake);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, fixture.SourcePath + "(13,13): message SEL5001: This statement is never reached under Spec.Requires.");
+        Assert.AreEqual(1, run.Out.Split("message SEL5001").Length - 1, "The branches behind it are taken. " + run);
+
+        // Lean is asked about this one branch and about no other: a theorem about another one was never stated.
+        var text = await File.ReadAllTextAsync(asked);
+        StringAssert.Contains(text, " from [⟨[");
+        Assert.IsGreaterThanOrEqualTo(4, text.Split("\n#print axioms ").Length - 1, "All branches are named. " + text);
+        var answers = await AnswersAsync(asked);
+        Assert.AreEqual(1, answers.Split("' depends on axioms").Length - 1, answers);
+        Assert.IsFalse(answers.Contains("a path stays open", StringComparison.Ordinal), answers);
+    }
+
     /// <summary>
-    /// <c>sel_never</c> starts with null in every static field, and no input finds that in one that always holds an object. Its runs would take the first branch and hide the hint,
-    /// both for a result that is a number and for one that is none.
+    /// <c>sel_never</c> starts with null in every static field where it gets only numbers, and no input finds that in one that always holds an object. Such a run would take the first branch
+    /// and hide the hint, both for a result that is a number and for one that is none. So it gets the object here (issue 166).
     /// </summary>
     [TestMethod]
     public async Task BranchForNullInAStaticFieldWithAnObjectIsNamed()
@@ -167,11 +219,39 @@ public sealed class HintTests
     }
 
     /// <summary>
-    /// The jump to the last arm is taken, for example for the kind 0, and Lean gives up on the question whether it is. The method takes an object, so no input is run in the model
-    /// and the question is asked.
+    /// The branch for 1 is taken, for example for the kind 5777, but by none of the inputs that are run in the model. So the question about it is asked, and Lean finds no proof.
     /// </summary>
     [TestMethod]
-    public async Task BranchOnWhichTheProverGivesUpIsNotCalledUnreached()
+    public async Task BranchThatNoTriedInputTakesIsNotCalledUnreached()
+    {
+        var fixture = Fixture.Create("Rare", """
+            using Selvage;
+            namespace Rare;
+            public sealed class Node { public int Kind; }
+            public static class Map
+            {
+                [Verify]
+                public static int Of(Node n)
+                {
+                    Spec.Requires(n != null && n.Kind >= 0);
+                    Spec.Ensures((int r) => r >= 0 && r <= 1);
+                    return n.Kind % 1000 == 777 && n.Kind > 5000 ? 1 : 0;
+                }
+            }
+            """);
+        var (lake, asked) = LakeThatKeepsTheQuestions();
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild", "--lake", lake);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.IsFalse(run.Out.Contains("SEL5001", StringComparison.Ordinal), run.Out);
+        StringAssert.Contains(await AnswersAsync(asked), "a path stays open");
+    }
+
+    private static async Task<string> AnswersAsync(string asked)
+        => (await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("lake", ["env", "lean", "--json", asked], E2E.ProofRoot, TimeSpan.FromMinutes(10)))).StandardOutput;
+
+    /// <summary>The jump to the last arm is taken, for example for the kind 0. An object with this kind is among the starts of the model (issue 166), so nothing has to be proven for it.</summary>
+    [TestMethod]
+    public async Task ArmsOfASwitchOverAFieldAreNotCalledUnreached()
     {
         var fixture = Fixture.Create("Mapping", """
             using Selvage;
@@ -244,8 +324,8 @@ public sealed class HintTests
     [TestMethod]
     public async Task RulesSideBySideGiveTheSameAsOneAfterTheOther()
     {
-        // Two proven rules with hints, and between them in the catalog one that is refuted.
-        var source = Source("amount > 0L && amount < 1000L").Replace("return month > 3 ? 2 : 1;", """
+        // issue 168: two proven rules with hints, and later between them in the catalog one that is refuted.
+        string With(string half) => Source("amount > 0L && amount < 1000L").Replace("return month > 3 ? 2 : 1;", $$"""
             return month > 3 ? 2 : 1;
                 }
 
@@ -254,19 +334,53 @@ public sealed class HintTests
                 {
                     Spec.Requires(month >= 1 && month <= 12);
                     Spec.Ensures((int r) => r >= 1 && r <= 2);
-                    return month > 6 ? 3 : 1;
+                    return month > 6 ? {{half}} : 1;
             """, StringComparison.Ordinal);
-        var fixture = Fixture.Create("Fees", source);
-        async Task<string> Run(string workers, string name)
+        var fixture = Fixture.Create("Fees", With("2"));
+        async Task<string> Run(string workers, string name, int code)
         {
-            var run = await Cli.RunAsync(new Dictionary<string, string?> { ["LEAN_NUM_THREADS"] = workers }, fixture.Args("verify", fixture.NewOut(name)));
-            Assert.AreEqual(2, run.ExitCode, run.ToString());
+            var outDir = fixture.NewOut(name);
+            var run = await Cli.RunAsync(new Dictionary<string, string?> { ["LEAN_NUM_THREADS"] = workers }, fixture.Args("verify", outDir));
+            Assert.AreEqual(code, run.ExitCode, run.ToString());
+            var rules = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray()
+                .SelectMany(r => r!["phases"]!.AsArray()).Select(p => (Name: (string)p!["name"]!, Start: (long)p["startMs"]!, End: (long)p["startMs"]! + (long)p["ms"]!)).ToList();
+            var hints = rules.Where(p => p.Name == PhaseName.Hints).ToList();
+            Assert.AreEqual(code == 0, hints.Count > 0);
+            Assert.IsTrue(hints.All(h => rules.Where(p => p.Name == PhaseName.Lean).All(p => p.End <= h.Start)), "No search starts before the last proof has ended.");
             return run.Out.Replace(name, "", StringComparison.Ordinal);
         }
 
-        var single = await Run("1", "single");
-        StringAssert.Contains(single, "SEL2001");
+        var single = await Run("1", "single", 0);
         StringAssert.Contains(single, "SEL5001");
-        Assert.AreEqual(single, await Run("3", "beside"));
+        Assert.AreEqual(single, await Run("3", "beside", 0));
+
+        fixture.WriteSource(With("3"));
+        var refuted = await Run("1", "refused", 2);
+        StringAssert.Contains(refuted, "SEL2001");
+        Assert.DoesNotContain("SEL5001", refuted);
+        Assert.AreEqual(refuted, await Run("3", "together", 2));
+    }
+
+    // issue 168
+    [TestMethod]
+    public async Task SearchThatWasLeftOutIsMadeUpForWithAKeptProof()
+    {
+        var fixture = Fixture.Create("Fees", Source("amount > 0L && amount < 1000L"));
+        var (outDir, file) = (fixture.NewOut(), Path.Combine(fixture.Directory, ProofIndex.FileName));
+        async Task<string> Run(params string[] extra)
+        {
+            var run = await fixture.RunAsync("verify", outDir, ["--reuse", file, .. extra]);
+            Assert.AreEqual(0, run.ExitCode, run.ToString());
+            return run.Out;
+        }
+
+        bool Asked() => E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().SelectMany(r => r!["phases"]!.AsArray()).Any(p => (string)p!["name"]! == PhaseName.Hints);
+        Assert.DoesNotContain("SEL5001", await Run("--no-hints"));
+        Assert.IsFalse(Asked());
+        StringAssert.Contains(await Run(), "SEL5001");
+        Assert.IsTrue(Asked());
+        Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.FreshProof == false));
+        StringAssert.Contains(await Run(), "SEL5001");
+        Assert.IsFalse(Asked(), "The search was complete.");
     }
 }

@@ -11,8 +11,22 @@ public sealed class ReuseTests
         var result = E2E.ReadResult(outDir);
         Assert.AreEqual(kept, result.Results.Count(r => r.FreshProof == false), run.ToString());
         Assert.AreEqual(kept > 0, result.Notes.Any(n => n.StartsWith($"{kept} of {result.Results.Count} proofs were kept (selvage.proofs.json)", StringComparison.Ordinal)), run.ToString());
+        // issue 198: every proof that was run although proofs are kept has a reason, and the line about them names each.
+        var reasons = Reasons(outDir);
+        var fresh = extra.Contains("--second-kernel") ? 0 : result.Results.Count - kept;
+        Assert.HasCount(fresh, reasons, run.ToString());
+        Assert.AreEqual(reasons.Values.Any(r => r != Rerun.New), result.Notes.Any(n => n.StartsWith($"{fresh} proof", StringComparison.Ordinal) && n.Contains(" run: ", StringComparison.Ordinal)), run.ToString());
+        foreach (var (rule, reason) in reasons)
+        {
+            Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith($"[{rule}] ", StringComparison.Ordinal) && l.TrimEnd().EndsWith($"({Rerun.Text(reason)})", StringComparison.Ordinal)), run.ToString());
+        }
+
         return result.Results;
     }
+
+    /// <summary>Why which proofs were run, by the ID of the rule.</summary>
+    private static Dictionary<string, string> Reasons(string outDir)
+        => E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().Where(r => r!["why"] is not null).ToDictionary(r => (string)r!["rule"]!, r => (string)r!["why"]!);
 
     [TestMethod]
     public async Task UnchangedRulesKeepTheirProofAndNameTheRunItComesFrom()
@@ -271,15 +285,47 @@ public sealed class ReuseTests
     /// <summary>The name of the method starts the rule ID, in capitals.</summary>
     private static string Names(IEnumerable<RuleResult> rules) => string.Join(' ', new[] { "Clamp", "Called", "Field", "Virtual", "Member" }.Where(n => rules.Any(r => r.Rule.StartsWith(n.ToUpperInvariant(), StringComparison.Ordinal))));
 
+    /// <summary>A kept proof is worth nothing if its rule starts the same processes as before.</summary>
+    // issue 193
     [TestMethod]
-    [DataRow("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", "Clamp", DisplayName = "body")]
-    [DataRow("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", "Called", DisplayName = "body of a called method")]
-    [DataRow("public int Open;", "public long Open;", "Field", DisplayName = "type of a field")]
-    [DataRow("public override long Of() => 4L;", "public override long Of() => 5L;", "Virtual", DisplayName = "override")]
-    [DataRow("Large = 2", "Large = 3", "Member", DisplayName = "value of an enum member")]
-    [DataRow("r >= 0L && r <= 100L", "r >= 0L && r <= 101L", "Clamp", DisplayName = "contract")]
-    [DataRow("namespace Parts;", "namespace Parts;\n\n", "", DisplayName = "lines only")]
-    public async Task OnlyWhatTheChangeReachesIsProvenAgain(string line, string changed, string again)
+    public async Task KeptProofStartsNoProver()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        var rules = (await VerifyAsync(fixture, outDir, kept: 0)).Count;
+        async Task StartedAsync(int kept, int lean, int probe)
+        {
+            await VerifyAsync(fixture, outDir, kept);
+            var timings = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName));
+            int With(params string[] names) => timings["rules"]!.AsArray().Count(r => r!["phases"]!.AsArray().Any(p => names.Contains((string)p!["name"]!)));
+            Assert.AreEqual((lean, 0, probe), (With(PhaseName.Lean), With(PhaseName.Question, PhaseName.OpenParts, PhaseName.SecondKernel), With(PhaseName.Probe)), timings.ToJsonString());
+            if (lean == 0)
+            {
+                Assert.AreEqual(0, With(PhaseName.Hints), timings.ToJsonString());
+            }
+
+            if (probe == 0)
+            {
+                Assert.AreEqual(0, timings["rules"]!.AsArray().Concat(timings["phases"]!.AsArray().Where(p => (string)p!["name"]! != PhaseName.Load)).Sum(p => (int?)p!["processes"] ?? 0), timings.ToJsonString());
+            }
+        }
+
+        await StartedAsync(kept: rules, lean: 0, probe: 0);
+        fixture.WriteSource(Parts.Replace("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", StringComparison.Ordinal));
+        await StartedAsync(kept: rules - 1, lean: 1, probe: rules);
+        fixture.WriteSource("// A remark.\n" + Parts.Replace("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", StringComparison.Ordinal));
+        await StartedAsync(kept: rules, lean: 0, probe: rules);
+    }
+
+    [TestMethod]
+    [DataRow("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", "Clamp", Rerun.Program, DisplayName = "body")]
+    [DataRow("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", "Called", Rerun.Program, DisplayName = "body of a called method")]
+    [DataRow("public int Open;", "public long Open;", "Field", Rerun.Contract, DisplayName = "type of a field")]
+    [DataRow("public override long Of() => 4L;", "public override long Of() => 5L;", "Virtual", Rerun.Program, DisplayName = "override")]
+    [DataRow("Large = 2", "Large = 3", "Member", Rerun.Contract, DisplayName = "value of an enum member")]
+    [DataRow("r >= 0L && r <= 100L", "r >= 0L && r <= 101L", "Clamp", Rerun.Contract, DisplayName = "contract")]
+    [DataRow("namespace Parts;", "namespace Parts;\n\n", "", "", DisplayName = "lines only")]
+    public async Task OnlyWhatTheChangeReachesIsProvenAgain(string line, string changed, string again, string why)
     {
         var fixture = Fixture.Create("Parts", Parts);
         var outDir = fixture.NewOut();
@@ -295,6 +341,7 @@ public sealed class ReuseTests
 
         Assert.AreEqual(expected, original.Except(File.ReadAllLines(path)).Count());
         Assert.AreEqual(again, Names(results.Where(r => r.FreshProof == true)));
+        Assert.AreEqual(why, string.Join(' ', Reasons(outDir).Values));
         var delivered = Hashing.Sha256File(fixture.AssemblyPath);
         Assert.AreNotEqual(before, delivered);
         Assert.IsTrue(results.All(r => r.Subject!.AssemblySha256 == delivered), "Every rule names the DLL of this run.");
@@ -307,18 +354,74 @@ public sealed class ReuseTests
         Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 5)).All(r => r.ProvenFor is null && r.ProvenIn == ProofIndex.FileName));
     }
 
+    // issue 199
     [TestMethod]
     public async Task NewMethodInFrontMovesTheTokensAndOnlyProofsThatNameThemRunAgain()
     {
         var fixture = Fixture.Create("Parts", Parts);
         var outDir = fixture.NewOut();
         await VerifyAsync(fixture, outDir, kept: 0);
-        var small = Directory.GetDirectories(E2E.ProfileDirectory(outDir)).Where(d => !File.ReadAllText(Path.Combine(d, "hull.lean")).Contains("0x06", StringComparison.Ordinal)).Select(d => Path.GetFileName(d)!).ToList();
 
+        // The new class has no field, so the token of the field in the IL does not move. The IL of the other two calls a method that does.
         fixture.WriteSource(Parts.Replace("public enum Kind", "public static class Added { public static int One() => 1; }\npublic enum Kind", StringComparison.Ordinal));
-        var results = await VerifyAsync(fixture, outDir, small.Count);
+        var results = await VerifyAsync(fixture, outDir, kept: 3);
+        Assert.AreEqual("Clamp Field Member", Names(results.Where(r => r.FreshProof == false)));
+        Assert.AreEqual("Called Virtual", Names(results.Where(r => r.FreshProof == true)));
+        Assert.IsTrue(Reasons(outDir).Values.All(r => r == Rerun.Tokens));
 
-        CollectionAssert.AreEquivalent(small, results.Where(r => r.FreshProof == false).Select(r => r.Rule).ToList());
+        // Another class in front and a changed body in one step.
+        fixture.WriteSource(Parts.Replace("public enum Kind", "public static class First { public static int One() => 1; }\npublic static class Second { public static int Two() => 2; }\npublic enum Kind", StringComparison.Ordinal)
+            .Replace("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", StringComparison.Ordinal));
+        await VerifyAsync(fixture, outDir, kept: 3);
+        var reasons = Reasons(outDir);
+        Assert.AreEqual(Rerun.Program, reasons.Single(r => r.Key.StartsWith("CALLED", StringComparison.Ordinal)).Value);
+        Assert.AreEqual(Rerun.Tokens, reasons.Single(r => r.Key.StartsWith("VIRTUAL", StringComparison.Ordinal)).Value);
+    }
+
+    // issue 199
+    [TestMethod]
+    public async Task NewMethodInFrontOfTheExamplesKeepsAllTheirProofs()
+    {
+        var lines = Directory.GetFiles(Path.Combine(E2E.RepoRoot, "samples", "Examples"), "*.cs").Order(StringComparer.Ordinal).SelectMany(File.ReadAllLines);
+        var (usings, members) = (lines.Where(l => l.StartsWith("using ", StringComparison.Ordinal)).Distinct(), lines.Where(l => !l.StartsWith("using ", StringComparison.Ordinal) && !l.StartsWith("namespace ", StringComparison.Ordinal)));
+        string With(string front) => string.Join('\n', usings.Append("namespace Examples;").Append(front).Concat(members));
+        var fixture = Fixture.Create("Examples", With(""));
+        var outDir = fixture.NewOut();
+        var count = (await VerifyAsync(fixture, outDir, kept: 0)).Count;
+        Assert.AreEqual(10, count);
+        fixture.WriteSource(With("public static class Added { public static int One() => 1; }"));
+        await VerifyAsync(fixture, outDir, kept: count);
+    }
+
+    // issue 198
+    [TestMethod]
+    public async Task ReasonIsReadFromWhatTheEarlierRunLeft()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+        Assert.AreEqual(Rerun.New, Reasons(outDir).Values.Single());
+        var job = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule);
+        var (evidence, lines) = (Path.Combine(job, JobFile.Evidence), Path.Join(outDir, ProofIndex.FileName));
+
+        foreach (var (reason, change) in new (string, Action<JsonObject>)[]
+        {
+            (Rerun.Unlisted, _ => { }), (Rerun.Format, e => e["schema"] = "selvage.evidence/1"), (Rerun.NotProven, e => e.Remove("freshProof")),
+            (Rerun.Contract, e => e["contractSha256"] = new string('0', 64)), (Rerun.Library, e => e["proofTreeSha256"] = new string('0', 64)), (Rerun.Tools, e => e["tool"]!["leanToolchain"] = "leanprover/lean4:v4.0.0"),
+        })
+        {
+            var document = E2E.ReadJson(evidence);
+            change(document);
+            File.WriteAllText(evidence, document.ToJsonString());
+            File.Delete(lines);
+            await VerifyAsync(fixture, outDir, kept: 0);
+            Assert.AreEqual(reason, Reasons(outDir).Values.Single());
+        }
+
+        await VerifyAsync(fixture, outDir, kept: 1);
+        Assert.IsEmpty(Reasons(outDir));
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        Assert.IsEmpty(Reasons(outDir), "Without --reuse nothing is kept, and there is nothing to explain.");
     }
 
     [TestMethod]

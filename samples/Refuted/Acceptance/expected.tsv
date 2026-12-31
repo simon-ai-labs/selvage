@@ -23,6 +23,7 @@ Examples	System.Int64 Examples.Checks::Pick(System.Boolean,System.Int64,System.I
 Examples	System.Int32 Examples.Checks::Remaining(System.Int32,System.Int32)	proven	-	-
 Examples	System.Int32 Examples.Checks::Sign(System.Int64)	proven	-	-
 Examples	System.Int64 Examples.Fees::Twice(System.Int64)	proven	-	-
+Discounts	System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)	proven	-	-
 Objects	System.Int64 Objects.Types.Money::Add(System.Int64,System.Int64)	proven	-	-
 Objects	System.Int32 Objects.Collections.Ring::Advance(System.Int32,System.Int32)	proven	-	-
 Objects	System.Int32 Objects.Decisions.Hero::AfterHit(System.Int32,System.Int32)	proven	-	-
@@ -153,6 +154,7 @@ Refuted	System.Boolean Objects.Functions.Thermostat::Crosses(System.Int32,System
 Refuted	System.Int32 Workflow::Decide(System.Int32,System.Int32)	refuted	Workflow.cs:66	state = 0, action = 0
 Refuted	System.Int32 Objects.Machines.Order::Decide(System.Int32,System.Int32)	refuted	Order.cs:35	state = 0, action = 1
 Refuted	System.Int32 Objects.Collections.Node::Deeper(System.Int32)	refuted	Node.cs:20	depth = 1000
+Refuted	System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)	refuted	Discounts.cs:25	totalCents = 999999, isMember = true
 Refuted	System.Int64 Examples.Limits::Distance(System.Int64,System.Int64)	refuted	Limits.cs:41	a = 0, b = 1
 Refuted	System.Int64 Objects.Types.IShipping::FreeAbove(System.Int64,System.Int64,System.Int64)	refuted	IShipping.cs:18	orderValue = -9223372036854775808, limit = -9223372036854775808, fee = 1
 Refuted	Enums.HttpStatus Enums.Rules::FromCode(System.Int32)	refuted	Rules.cs:69	code = -2147483648

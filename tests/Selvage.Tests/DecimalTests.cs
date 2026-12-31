@@ -221,9 +221,9 @@ public sealed class DecimalTests
     [TestMethod]
     public void SignatureOfTheDllNamesTheType()
     {
-        var (parameters, returns, _, method) = VerifyPipeline.ParseSignature("System.Decimal T::M(System.Decimal,System.Int32)");
+        var (parameters, returns, _, method) = MethodSignature.Parse("System.Decimal T::M(System.Decimal,System.Int32)");
         CollectionAssert.AreEqual(new[] { IrType.Decimal, IrType.Int32 }, parameters!.ToArray());
         Assert.AreEqual((IrType.Decimal, "M"), (returns, method));
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Boolean T::M(System.DateTime)").Parameters);
+        Assert.IsNull(MethodSignature.Parse("System.Boolean T::M(System.DateTime)").Parameters);
     }
 }

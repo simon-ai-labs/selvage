@@ -781,19 +781,24 @@ private partial def partsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : A
   e.getAppArgs.foldl (fun found a => partsOf a found) found
 
 /-- Decides the parts of the question that the path has answered in other words. After a joined call (ADR-38) the path knows one statement about all
-    comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, so `omega`
-    gets only what the path says about the unknowns of the answer. -/
+    comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, or about some
+    of them if the path has already removed the others from the question (issue 171), so `omega` gets only what the path says about the unknowns of the
+    answer. What stands in an answered part is not asked again. -/
 elab "sel_answered" : tactic => withMainContext do
   let goal ← getMainGoal
   let known := (← assumptions).map fun (d, type) => (d.fvarId, unknownsOf type, choicesOf type)
   let mut facts ← connectives
   let mut answered := 0
+  let mut done : Array Lean.Expr := #[]
   for part in partsOf (← instantiateMVars (← goal.getType)) do
+    if done.any fun whole => (whole.find? (· == part)).isSome then continue
     let mine := unknownsOf part
-    let some (_, about, _) := known.find? fun (_, _, choices) => choices.any fun c => within c mine && within mine c | continue
+    let answers (exactly : Bool) := known.find? fun (_, _, choices) => choices.any fun c => within mine c && (!exactly || within c mine)
+    let some (_, about, _) := answers true <|> answers false | continue
     if let some proof ← decided? part (known.filterMap fun (h, unknowns, _) => if within unknowns about then none else some h) then
       facts ← facts.add (.other (.num `answered answered)) #[] proof
       answered := answered + 1
+      done := done.push part
   if answered = 0 then throwError "the path answers no part"
   let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
   replaceMainGoal (← simpTarget goal context).1.toList
@@ -848,13 +853,19 @@ private def manyComparisons := 6
 
 /-- Decides the comparisons of a goal one by one, by what the path says, and removes the choices they stand in. `omega` alone would go
     through the combinations of them. A question that is denied is not touched: `omega` assumes it and looks for one contradiction, which is
-    faster than an answer for each comparison. Fails if there are only a few or none can be decided. -/
+    faster than an answer for each comparison. A path that cannot be taken is closed. Fails if there are only a few or none can be decided. -/
 elab "sel_decided" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
   if target.isAppOfArity ``Not 1 then throwError "a denied question"
   let comparisons ← comparisonsOf target
   if comparisons.size < manyComparisons then throwError "only a few comparisons"
+  -- On a path that cannot be taken every comparison can be decided, one way as well as the other. One question closes it. It is asked only here: on a
+  -- possible path `omega` fails only after it has tried everything, which costs more than it saves where there are few comparisons (issue 170).
+  if let some no ← byOmega (mkConst ``False) then
+    goal.assign (← mkFalseElim target no)
+    replaceMainGoal []
+    return
   let mut facts ← connectives
   let mut decided := 0
   for c in comparisons do
@@ -924,6 +935,7 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_bounds
   all_goals try sel_decided
   all_goals try sel_omega
   all_goals first
@@ -936,6 +948,7 @@ macro "sel_all_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_bounds
   all_goals try sel_decided
   first
     | (all_goals first

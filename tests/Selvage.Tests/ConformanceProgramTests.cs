@@ -211,6 +211,32 @@ public sealed partial class ConformanceProgramTests
         Assert.AreEqual(@"$(RepoRoot)proofs\Selvage\**\Conformance*.lean", library.Attribute("Exclude")?.Value);
     }
 
+    /// <summary>A build compiles what <c>Selvage.lean</c> imports. The proof of a rule on numbers with a point imports a module that nothing else in the library needs.</summary>
+    // issue 176
+    [TestMethod]
+    public void EveryShippedModuleIsCompiledWithTheLibrary()
+    {
+        var root = Path.Combine(Repo.Root, "proofs");
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var open = new Stack<string>(["Selvage"]);
+        while (open.TryPop(out var module))
+        {
+            var file = Path.Combine([root, .. module.Split('.')]) + ".lean";
+            if (reached.Add(module))
+            {
+                foreach (var line in File.ReadLines(file).Where(l => l.StartsWith("import Selvage", StringComparison.Ordinal)))
+                {
+                    open.Push(line["import ".Length..].Trim());
+                }
+            }
+        }
+
+        var shipped = Directory.EnumerateFiles(Path.Combine(root, "Selvage"), "*.lean", SearchOption.AllDirectories)
+            .Where(f => !Path.GetFileName(f).StartsWith("Conformance", StringComparison.Ordinal))
+            .Select(f => Path.ChangeExtension(Path.GetRelativePath(root, f), null).Replace(Path.DirectorySeparatorChar, '.')).Prepend("Selvage");
+        CollectionAssert.AreEquivalent(shipped.ToList(), reached.ToList());
+    }
+
     /// <summary>The samples prove against the copy that 'selvage init' wrote; an old copy would leave every rule open.</summary>
     [TestMethod]
     public void SamplesHoldTheLibraryThatIsShipped()

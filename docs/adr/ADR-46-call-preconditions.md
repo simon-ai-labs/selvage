@@ -81,3 +81,6 @@ for an unresolved call obligation without a confirmed violation, but SEL3001 for
 a method without a proof attempt whose only such call is one to itself. Include the
 callee and clause at the call site. Do not convert an unavailable proof into
 a counterexample. Infrastructure errors remain technical errors.
+
+A rule whose proof is kept by `selvage.proofs.json` is not searched for such an input: the search needs Lean, and
+the kept proof is one of the statement with `CallsHold`. `-p:SelvageReuseProofs=false` proves and searches again.

@@ -111,7 +111,7 @@ public sealed class ProgramRuleTests
         var outDir = sample.CopyEvidence("tables");
         var job = Path.Combine(E2E.ProfileDirectory(outDir), Result(outDir, "Add").Rule);
         var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
-        var altered = hull.Replace("(some 0x02", "(some 0x12", StringComparison.Ordinal);
+        var altered = hull.Replace("(some 0x71000003", "(some 0x71000002", StringComparison.Ordinal);
         Assert.AreNotEqual(hull, altered);
         var evidence = E2E.ReadJson(Path.Combine(job, "evidence.json"));
         evidence["hullSha256"] = Hashing.Sha256Hex(altered);

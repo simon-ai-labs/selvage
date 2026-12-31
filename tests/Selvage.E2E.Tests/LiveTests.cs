@@ -26,14 +26,14 @@ public sealed class LiveTests
     {
         private readonly string? _saved = Environment.GetEnvironmentVariable("SELVAGE_HOME");
 
-        public Home()
+        public Home(bool ownLibrary = false)
         {
             Directory = E2E.NewDirectory("home");
             Lean = Toolchain.Home;
             foreach (var entry in System.IO.Directory.Exists(Lean) ? System.IO.Directory.GetDirectories(Lean) : [])
             {
                 // The installed tools stay where they are. The proof store and the service are new.
-                if (Path.GetFileName(entry) is not ("live" or "proof-store" or "proof-store-key"))
+                if (Path.GetFileName(entry) is not ("live" or "proof-store" or "proof-store-key") && !(ownLibrary && Path.GetFileName(entry) == "library"))
                 {
                     System.IO.Directory.CreateSymbolicLink(Path.Combine(Directory, Path.GetFileName(entry)), entry);
                 }
@@ -298,6 +298,56 @@ public sealed class LiveTests
         Assert.AreEqual(1, verifier.Projects);
     }
 
+    /// <summary>
+    /// The compiled library of the machine decides what a proof means, and a build relies on what an edit stored. So nothing is stored beside a library that differs, and a service
+    /// that starts then judges nothing (issues 210 and 378).
+    /// </summary>
+    [TestMethod]
+    public async Task ALibraryThatDiffersStoresNoProofAndJudgesNoEdit()
+    {
+        using var home = new Home(ownLibrary: true);
+        var fixture = Create(Text());
+        var package = File.ReadAllText(fixture.ProjectPath).Split("<Import Project=\"")[2].Split("/build/Selvage.Build.props")[0];
+        E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
+        var brought = Path.Combine(package, "lean");
+        E2E.CopyTree(E2E.NewLibrary(), brought, _ => true);
+        File.WriteAllText(fixture.ProjectPath, Regex.Replace(File.ReadAllText(fixture.ProjectPath), "<SelvageProofs>.*?</SelvageProofs>", "", RegexOptions.None, TimeSpan.FromSeconds(10))
+            .Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal));
+        LiveVerifier Service() => new(home.Directory, E2E.NewDirectory("live"), brought);
+
+        // The modules that the other tests compiled anyway, in the place where a machine has them.
+        var toolchain = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(E2E.LockPath)).LeanToolchain;
+        var compiled = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(30)).BuildLibraryAsync(E2E.ProofRoot));
+        Assert.IsTrue(compiled.Value, compiled.Diagnostic);
+        var library = SharedLibrary.Place(home.Directory, null, brought, toolchain);
+        Assert.IsNull(await new SharedLibrary(toolchain, to =>
+        {
+            E2E.CopyTree(Path.Combine(E2E.ProofRoot, ".lake"), Path.Combine(to, ".lake"), _ => true);
+            return Task.FromResult(new ProcessResult(0, "", "", false, TimeSpan.Zero, "copy"));
+        }, TextWriter.Null).ProvideAsync(library, brought));
+
+        Assert.DoesNotContain("compiling the Lean library", await BuildAsync(fixture, true));
+        var verifier = Service();
+        var judged = await VerifyAsync(verifier, fixture);
+        Assert.AreEqual(LiveOutcome.Judged, judged.End.Outcome, judged.End.Text);
+        var stored = Directory.GetFiles(ProofStore.DirectoryIn(home.Directory)).Length;
+
+        var foreign = Path.Combine(library, SharedLibrary.Loaded, "Foreign.olean");
+        File.WriteAllText(foreign, "");
+        var edited = await VerifyAsync(verifier, fixture, Edit(fixture, Text(Sources.LedgerCorrectOtherBody)));
+        Assert.AreEqual((LiveOutcome.Judged, ResultStatus.Proven, 0), (edited.End.Outcome, edited.Rules.Single().Status, edited.End.Prepared!.Value), edited.End.Text);
+        Assert.HasCount(stored, Directory.GetFiles(ProofStore.DirectoryIn(home.Directory)));
+
+        var late = await VerifyAsync(Service(), fixture);
+        Assert.AreEqual(LiveOutcome.Unavailable, late.End.Outcome);
+        StringAssert.Contains(late.End.Text, "Foreign.olean");
+
+        // The neighbour: with the library as it was, the same edit is stored.
+        File.Delete(foreign);
+        Assert.AreEqual(1, (await VerifyAsync(verifier, fixture, Edit(fixture, Text(Sources.LedgerCorrectOtherBody)))).End.Prepared!.Value);
+        Assert.HasCount(stored + 1, Directory.GetFiles(ProofStore.DirectoryIn(home.Directory)));
+    }
+
     /// <summary>Lean with the state of its imports kept in a file is a process per proof. Its answers are those of the ordinary call to the byte, also after a wrong proof (issue 377).</summary>
     [TestMethod]
     public async Task PreparedImportsGiveTheAnswersOfTheOrdinaryCall()
@@ -311,10 +361,9 @@ public sealed class LiveTests
         await Cli.InToolEnvironmentAsync(async () =>
         {
             var lake = Path.Combine(Toolchain.FindLean(EvidenceJson.Read<ToolchainLock>(File.ReadAllText(E2E.LockPath)).LeanToolchain)!, "bin", OperatingSystem.IsWindows() ? "lake.exe" : "lake");
-            var prepared = await PreparedLean.ResolveAsync(lake, E2E.ProofRoot, E2E.NewDirectory("state"), TimeSpan.FromMinutes(5), null, CancellationToken.None);
-            Assert.IsNotNull(prepared);
             var ordinary = new LeanRunner(lake, TimeSpan.FromMinutes(5));
-            var fast = new LeanRunner(lake, TimeSpan.FromMinutes(5), null, prepared);
+            var state = E2E.NewDirectory("state");
+            var fast = new LeanRunner(lake, TimeSpan.FromMinutes(5), prepared: new PreparedLean((await ordinary.EnvironmentAsync(E2E.ProofRoot)).Value!, null, state));
             foreach (var hull in new[] { hulls[0], hulls[1], wrong, hulls[0], hulls[1] })
             {
                 var theorem = Regex.Match(File.ReadAllText(hull), @"theorem (SelvageGenerated\.\S+)", RegexOptions.None, TimeSpan.FromSeconds(10)).Groups[1].Value;
@@ -322,6 +371,8 @@ public sealed class LiveTests
                 var two = await fast.CheckAsync(E2E.ProofRoot, hull, theorem, CancellationToken.None);
                 Assert.AreEqual((one.Outcome, one.Value?.Raw), (two.Outcome, two.Value?.Raw), hull);
             }
+
+            Assert.IsNotEmpty(Directory.GetFiles(state, "*.state"), "The state of the imports was used.");
 
             return 0;
         });

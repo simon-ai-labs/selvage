@@ -97,14 +97,14 @@ theorem branch_sound {p : Term} {w : SWorld} {k : Bool → SWorld → VC} (hw : 
   · rename_i q
     split at h
     · rename_i b hb
-      have := lookup_sound hw hb
+      have := verdict_sound hw hb
       exact ⟨!b, w, .refl w, hw, by simp only [Env.prop, ← this]; cases b <;> simp, h⟩
     · by_cases hq : E.prop q
       · exact ⟨false, { w with path := learn w.path q true }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [Env.prop, hq], h.1 hq⟩
       · exact ⟨true, { w with path := learn w.path q false }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [Env.prop, hq], h.2 hq⟩
   · split at h
     · rename_i b hb
-      exact ⟨b, w, .refl w, hw, lookup_sound hw hb, h⟩
+      exact ⟨b, w, .refl w, hw, verdict_sound hw hb, h⟩
     · by_cases hq : E.prop p
       · exact ⟨true, { w with path := learn w.path p true }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [hq], h.1 hq⟩
       · exact ⟨false, { w with path := learn w.path p false }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [hq], h.2 hq⟩
@@ -152,14 +152,20 @@ theorem VC.holds.first {w : SWorld} {l : Loc} {f : Nat} {p : Term} {rest : VC} (
 theorem readBase_slot {l : Loc} {f : Nat} {fd : Field} {value : Value} {w : SWorld} {k : SVal → SWorld → VC} (ht : fd.token = f)
     (hs : E.slot (E.loc l) f = value) (hk : HasKind E.image E.world.heap fd.kind value)
     (hn : ∀ r, value = .ref r → E.loc (.field l f) = r → E.Knows (.field l f)) (h : (readBase l fd w k).holds E) :
-    ∃ v w', w.Same w' ∧ w'.path = w.path ∧ v.den E = value ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
+    ∃ v w', w.Same w' ∧ (PathOk E w.path → PathOk E w'.path) ∧ v.den E = value ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
   unfold readBase at h
   simp only [ht] at h
   generalize hw' : (if w.reads.contains (l, f) = true then w else { w with reads := (l, f) :: w.reads }) = w' at h
-  have same : w.Same w' ∧ w'.path = w.path := by
+  have same : w.Same w' ∧ (PathOk E w.path → PathOk E w'.path) := by
     subst hw'; split
-    · exact ⟨.refl w, rfl⟩
-    · exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+    · exact ⟨.refl w, id⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl⟩, id⟩
+  have typed {p : Term} (ht : E.prop p) :
+      let w' := if w.reads.contains (l, f) = true then w else { w with reads := (l, f) :: w.reads, path := learn w.path p true }
+      w.Same w' ∧ (PathOk E w.path → PathOk E w'.path) := by
+    dsimp only; split
+    · exact ⟨.refl w, id⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl⟩, fun hp => learn_sound hp (by simpa using ht)⟩
   have cong1 : E.prop (congruence w.reads l f (.field · f)) :=
     congruence_holds fun l' e => by simp only [Env.int, e]
   have cong2 : E.prop (congruence w.reads l f (fun l => .addr (.field l f))) :=
@@ -178,23 +184,26 @@ theorem readBase_slot {l : Loc} {f : Nat} {fd : Field} {value : Value} {w : SWor
   · rename_i hkind; rw [hkind] at hk; obtain ⟨b, hb⟩ := hk
     have hr : E.int (.field l f) = b.toInt := by simp only [Env.int, hs, hb, Value.int]
     have hr' : In32 (E.int (.field l f)) := by rw [hr]; exact in32_toInt b
-    exact ⟨.i32 (.field l f), w', same.1, same.2, by rw [den_i32 hr, hb], fun _ => hr', (h.first cong1).first (by simpa using hr')⟩
+    have ht := (prop_fits32 E _).mpr hr'
+    exact ⟨.i32 (.field l f), _, (typed ht).1, (typed ht).2, by rw [den_i32 hr, hb], fun _ => hr', (h.first cong1).first ht⟩
   · rename_i hkind; rw [hkind] at hk; obtain ⟨b, hb⟩ := hk
     have hr : E.int (.field l f) = b.toInt := by simp only [Env.int, hs, hb, Value.int]
     have hr' : In64 (E.int (.field l f)) := by rw [hr]; exact in64_toInt b
-    exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => hr', (h.first cong1).first (by simpa using hr')⟩
+    have ht := (prop_fits64 E _).mpr hr'
+    exact ⟨.i64 (.field l f), _, (typed ht).1, (typed ht).2, by rw [den_i64 hr, hb], fun _ => hr', (h.first cong1).first ht⟩
   · rename_i t hkind; rw [hkind] at hk; obtain ⟨b, hb, hw, hlo, hhi⟩ := hk
     have hr : E.int (.field l f) = signed b := by simp only [Env.int, hs, hb]; cases b <;> rfl
-    have h := (h.first cong1).first (by rw [prop_between, hr]; exact ⟨hlo, hhi⟩)
+    have ht : E.prop (Term.between (.field l f) t.slot) := by rw [prop_between, hr]; exact ⟨hlo, hhi⟩
+    have h := (h.first cong1).first ht
     cases b with
     | i32 b =>
       have hw : t.wide = false := hw.symm
       simp only [hw, Bool.false_eq_true, ite_false] at h
-      exact ⟨.i32 (.field l f), w', same.1, same.2, by rw [den_i32 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in32_toInt b, h⟩
+      exact ⟨.i32 (.field l f), _, (typed ht).1, (typed ht).2, by rw [den_i32 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in32_toInt b, h⟩
     | i64 b =>
       have hw : t.wide = true := hw.symm
       simp only [hw, ite_true] at h
-      exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in64_toInt b, h⟩
+      exact ⟨.i64 (.field l f), _, (typed ht).1, (typed ht).2, by rw [den_i64 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in64_toInt b, h⟩
   · rename_i c hkind; rw [hkind] at hk; obtain ⟨r, hr, href⟩ := hk
     have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
     refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => hn r hr hloc, (h.first cong2).first ?_⟩
@@ -215,7 +224,7 @@ theorem readBase_slot {l : Loc} {f : Nat} {fd : Field} {value : Value} {w : SWor
 theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
     {values : Nat → Value} {w : SWorld} {k : SVal → SWorld → VC} (hf : E.image.field f = some fd) (hl : E.loc l = some a)
     (ho : E.world.heap[a]? = some (.inst exact types values)) (h : (readBase l fd w k).holds E) :
-    ∃ v w', w.Same w' ∧ w'.path = w.path ∧ v.den E = values f ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
+    ∃ v w', w.Same w' ∧ (PathOk E w.path → PathOk E w'.path) ∧ v.den E = values f ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
   obtain ⟨hm, ht⟩ := field_mem hf
   have hk := hE.fields a exact types values ho fd hm
   rw [ht] at hk
@@ -262,7 +271,7 @@ theorem entryOf_entryStep {n : Nat} (h : n < 256) : entryOf (entryStep n) = some
 theorem readEntry_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {elem : Kind} {vs : List Value} {w : SWorld} {k : SVal → SWorld → VC}
     (hl : E.loc l = some a) (hk : locItems E.image E.params l = some (false, elem)) (ho : E.world.heap[a]? = some (.items false elem vs))
     (hfd : E.image.field f = none) (hf : entryOf f = some n) (hn : n < vs.length) (h : (readBase l ⟨f, 0, elem⟩ w k).holds E) :
-    ∃ v w', w.Same w' ∧ w'.path = w.path ∧ vs[n]? = some (v.den E) ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
+    ∃ v w', w.Same w' ∧ (PathOk E w.path → PathOk E w'.path) ∧ vs[n]? = some (v.den E) ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
   have hget : vs[n]? = some vs[n] := List.getElem?_eq_getElem hn
   have hkind := (hE.arrays a false elem vs ho).2 _ (List.getElem_mem hn)
   have hs : E.slot (E.loc l) f = vs[n] := by simp only [Env.slot, hl, ho, hf, Option.bind_some, hget, Option.getD_some]
@@ -297,7 +306,7 @@ theorem readOld_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {fd : Fi
   induction writes generalizing w with
   | nil =>
     obtain ⟨v, w', h1, h2, h3, h4, h5⟩ := readBase_sound hE hf hl ho h
-    exact ⟨v, w', h1, h2 ▸ hp, h3, h4 n, h5⟩
+    exact ⟨v, w', h1, h2 hp, h3, h4 n, h5⟩
   | cons e rest ih =>
     obtain ⟨l', f', v⟩ := e
     have hrest : ∀ e ∈ rest, e.2.2.Ok E n := fun e he => hwr e (List.mem_cons_of_mem _ he)
@@ -595,7 +604,7 @@ theorem stepVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
             exact List.getElem?_eq_none_iff.mpr this
           · simp only [ite_true] at h
             obtain ⟨u, w3, h1, h2, h3, h4, h5⟩ := readEntry_sound hE ha hli hvs hfd hn (by have := hb2.mp rfl; omega) h
-            refine ⟨some u, w3, (hs.trans hs2).trans h1, hr2.same h1 (h2 ▸ hp2), h5, (by intro u' hu'; cases hu'; exact h4 _), .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩
+            refine ⟨some u, w3, (hs.trans hs2).trans h1, hr2.same h1 (h2 hp2), h5, (by intro u' hu'; cases hu'; exact h4 _), .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩
             simp only [Image.step, hheap, ite_eq_right hf, hn, Option.bind_some, h3, Option.map_some]
         · rename_i hn
           refine ⟨none, w1, hs, hr1, h, (by intro u hu; cases hu), .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩

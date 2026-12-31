@@ -36,15 +36,14 @@ public static partial class ProgramExtractor
     /// <param name="throws">Whether the contract names exceptions, so that it matters how the method comes to one (ADR-12).</param>
     /// <param name="beside">The directory of the DLL, in which the libraries it refers to are. Without it none of them is there.</param>
     /// <param name="floatingPoint">Include Single and Double for concrete model execution. Symbolic verification leaves this off.</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false)
+    public static ProgramExtraction Extract(AssemblyImage image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
-        var empty = new ProgramExtraction(Convert.ToHexStringLower(SHA256.HashData(image)), methodToken, null, 0, null, null);
+        var empty = new ProgramExtraction(image.Sha256, methodToken, null, 0, null, null);
         try
         {
-            using var pe = new PEReader(new MemoryStream(image, writable: false));
-            var referenced = new ReferencedAssemblies(pe, beside);
+            var referenced = new ReferencedAssemblies(image, beside);
             if (referenced.Disorder() is { } disorder)
             {
                 return empty with { Unsupported = disorder };
@@ -53,7 +52,7 @@ public static partial class ProgramExtractor
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
             {
-                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced, floatingPoint);
+                var reader = new Reader(image, foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced, floatingPoint);
                 var (program, tokens) = reader.Read(methodToken, fields);
                 return (reader, program, tokens, ProgramPaths.Analyze(program, loops, counts));
             }
@@ -122,9 +121,11 @@ public static partial class ProgramExtractor
         return false;
     }
 
-    private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced, bool floatingPoint = false)
+    private sealed partial class Reader(AssemblyImage image, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced, bool floatingPoint = false)
     {
-        private readonly KindProvider kinds = new(md, foreign, texts is not null, new ProgramTypes(), floatingPoint);
+        private readonly PEReader pe = image.Pe;
+        private readonly MetadataReader md = image.Metadata;
+        private readonly KindProvider kinds = new(image.Metadata, foreign, texts is not null, new ProgramTypes(), floatingPoint);
         private readonly Dictionary<long, string> literals = [];
         private int entry;
         private readonly Dictionary<int, IReadOnlyList<string>> caught = [];
@@ -167,7 +168,7 @@ public static partial class ProgramExtractor
             RequireDistinctNames();
 
             // The class that stands for a string has this name, in the contract and in the inputs of the search too.
-            if (md.TypeDefinitions.Any(t => kinds.NameOf(t) == ProgramStrings.Name))
+            if (image.Types.Contains(ProgramStrings.Name))
             {
                 throw new Refused($"The assembly has a type {ProgramStrings.Name} of its own; it could not be told from the string of .NET.");
             }
@@ -1514,7 +1515,7 @@ public static partial class ProgramExtractor
                 return name == ProgramStrings.Length ? ProgramStrings.Measure.Token : ProgramStrings.Field;
             }
 
-            foreach (var type in md.TypeDefinitions.Where(t => kinds.NameOf(t) == name.Class))
+            foreach (var type in image.Types[name.Class])
             {
                 foreach (var field in md.GetTypeDefinition(type).GetFields().Where(f => md.StringComparer.Equals(md.GetFieldDefinition(f).Name, name.Name)
                     && MetadataFlags.IsInstanceField((int)md.GetFieldDefinition(f).Attributes)))
@@ -1993,12 +1994,7 @@ public static partial class ProgramExtractor
                 : throw new Refused($"{NameOf(handle)} derives from {name}, which is not that of the core library; that is outside the profile.");
         }
 
-        public string NameOf(TypeDefinitionHandle handle)
-        {
-            var type = md.GetTypeDefinition(handle);
-            var name = md.GetString(type.Name);
-            return type.GetDeclaringType() is { IsNil: false } outer ? NameOf(outer) + "/" + name : Qualified(md.GetString(type.Namespace), name);
-        }
+        public string NameOf(TypeDefinitionHandle handle) => AssemblyImage.NameOf(md, handle);
 
         /// <summary>
         /// The runtime looks for the namespace and the name one by one, and so <c>Runtime.X</c> in <c>System</c> is not <c>X</c> in <c>System.Runtime</c>. No compiler writes a dot or a slash into a name;

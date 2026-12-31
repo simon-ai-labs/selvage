@@ -2467,7 +2467,7 @@
       "id": "LEANWORKEC876E57",
       "signature": "System.Int32 Selvage.Cli.Toolchain::LeanWorkers(System.Int32,System.Int64)",
       "title": "LeanWorkers",
-      "contractSha256": "726e19e59436af174ea1d08efabce5006f1596fa9422264ccfd1924f43305888",
+      "contractSha256": "9df73c79f7985ad6e5d7da1afb94f91b7b407c8b913c6a53fb714e3b0885a2ff",
       "contract": {
         "rule": "APPROVED",
         "target": {
@@ -2583,23 +2583,49 @@
                         {
                           "k": "binary",
                           "t": "Int64",
-                          "op": "mul",
+                          "op": "add",
                           "checked": false,
                           "a": [
-                            {
-                              "k": "widen",
-                              "t": "Int64",
-                              "a": [
-                                {
-                                  "k": "result",
-                                  "t": "Int32"
-                                }
-                              ]
-                            },
                             {
                               "k": "const",
                               "t": "Int64",
                               "v": "4294967296"
+                            },
+                            {
+                              "k": "binary",
+                              "t": "Int64",
+                              "op": "mul",
+                              "checked": false,
+                              "a": [
+                                {
+                                  "k": "binary",
+                                  "t": "Int64",
+                                  "op": "sub",
+                                  "checked": false,
+                                  "a": [
+                                    {
+                                      "k": "widen",
+                                      "t": "Int64",
+                                      "a": [
+                                        {
+                                          "k": "result",
+                                          "t": "Int32"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "k": "const",
+                                      "t": "Int64",
+                                      "v": "1"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int64",
+                                  "v": "2147483648"
+                                }
+                              ]
                             }
                           ]
                         },
@@ -2643,13 +2669,18 @@
                     {
                       "k": "binary",
                       "t": "Int64",
-                      "op": "mul",
+                      "op": "add",
                       "checked": false,
                       "a": [
                         {
+                          "k": "const",
+                          "t": "Int64",
+                          "v": "4294967296"
+                        },
+                        {
                           "k": "binary",
                           "t": "Int64",
-                          "op": "add",
+                          "op": "mul",
                           "checked": false,
                           "a": [
                             {
@@ -2665,14 +2696,9 @@
                             {
                               "k": "const",
                               "t": "Int64",
-                              "v": "1"
+                              "v": "2147483648"
                             }
                           ]
-                        },
-                        {
-                          "k": "const",
-                          "t": "Int64",
-                          "v": "4294967296"
                         }
                       ]
                     },
@@ -2690,8 +2716,8 @@
       },
       "clauses": [
         "Spec.Ensures((int r) => r >= 1 && (r == 1 || r <= processors))",
-        "Spec.Ensures((int r) => r == 1 || r * 4_294_967_296L <= memoryBytes)",
-        "Spec.Ensures((int r) => r >= processors || (r + 1L) * 4_294_967_296L > memoryBytes)"
+        "Spec.Ensures((int r) => r == 1 || 4_294_967_296L + (r - 1L) * 2_147_483_648L <= memoryBytes)",
+        "Spec.Ensures((int r) => r >= processors || 4_294_967_296L + r * 2_147_483_648L > memoryBytes)"
       ]
     },
     {
@@ -2940,7 +2966,7 @@
       "id": "WORKERS8D567620",
       "signature": "System.Int32 Selvage.Cli.Toolchain::Workers(System.Nullable`1<System.Int32>,System.Int32,System.Int64)",
       "title": "Workers",
-      "contractSha256": "705df8357dfb4955a6636436a480f04c66ce8372561ab52f794d8ebbf6c17790",
+      "contractSha256": "a9da9229684acf407d533931e17bb3e3c99684fae68f649b32319b4a376a56ff",
       "contract": {
         "rule": "APPROVED",
         "target": {
@@ -3275,23 +3301,49 @@
                         {
                           "k": "binary",
                           "t": "Int64",
-                          "op": "mul",
+                          "op": "add",
                           "checked": false,
                           "a": [
-                            {
-                              "k": "widen",
-                              "t": "Int64",
-                              "a": [
-                                {
-                                  "k": "result",
-                                  "t": "Int32"
-                                }
-                              ]
-                            },
                             {
                               "k": "const",
                               "t": "Int64",
                               "v": "4294967296"
+                            },
+                            {
+                              "k": "binary",
+                              "t": "Int64",
+                              "op": "mul",
+                              "checked": false,
+                              "a": [
+                                {
+                                  "k": "binary",
+                                  "t": "Int64",
+                                  "op": "sub",
+                                  "checked": false,
+                                  "a": [
+                                    {
+                                      "k": "widen",
+                                      "t": "Int64",
+                                      "a": [
+                                        {
+                                          "k": "result",
+                                          "t": "Int32"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "k": "const",
+                                      "t": "Int64",
+                                      "v": "1"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int64",
+                                  "v": "2147483648"
+                                }
+                              ]
                             }
                           ]
                         },
@@ -3354,13 +3406,18 @@
                     {
                       "k": "binary",
                       "t": "Int64",
-                      "op": "mul",
+                      "op": "add",
                       "checked": false,
                       "a": [
                         {
+                          "k": "const",
+                          "t": "Int64",
+                          "v": "4294967296"
+                        },
+                        {
                           "k": "binary",
                           "t": "Int64",
-                          "op": "add",
+                          "op": "mul",
                           "checked": false,
                           "a": [
                             {
@@ -3376,14 +3433,9 @@
                             {
                               "k": "const",
                               "t": "Int64",
-                              "v": "1"
+                              "v": "2147483648"
                             }
                           ]
-                        },
-                        {
-                          "k": "const",
-                          "t": "Int64",
-                          "v": "4294967296"
                         }
                       ]
                     },
@@ -3402,8 +3454,8 @@
       "clauses": [
         "Spec.Ensures((int r) => r >= 1 && (r == 1 || r <= processors))",
         "Spec.Ensures((int r) => !set.HasValue || ((r == 1 || r <= set.GetValueOrDefault()) && (r >= set.GetValueOrDefault() || r >= processors)))",
-        "Spec.Ensures((int r) => set.HasValue || r == 1 || r * 4_294_967_296L <= memoryBytes)",
-        "Spec.Ensures((int r) => set.HasValue || r >= processors || (r + 1L) * 4_294_967_296L > memoryBytes)"
+        "Spec.Ensures((int r) => set.HasValue || r == 1 || 4_294_967_296L + (r - 1L) * 2_147_483_648L <= memoryBytes)",
+        "Spec.Ensures((int r) => set.HasValue || r >= processors || 4_294_967_296L + r * 2_147_483_648L > memoryBytes)"
       ]
     }
   ]

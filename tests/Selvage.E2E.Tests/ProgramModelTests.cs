@@ -566,7 +566,7 @@ public sealed class ProgramModelTests
     {
         var lean = new StringBuilder("""
             import Selvage.Program.Floats
-            import Selvage.Program.FloatExamples
+            import Selvage.Program.ConformanceFloatExamples
             open Selvage.Program
 
             def check (name : String) (bytes tail : List Nat) (values : List Float.Model.UnpackedFloat)
@@ -593,7 +593,7 @@ public sealed class ProgramModelTests
         Compare("Float", new double[] { double.NaN, BitConverter.UInt64BitsToDouble(0x7ff0000000000001), double.NegativeInfinity,
             double.MinValue, -1, -double.Epsilon, -0d, 0d, double.Epsilon, 1, double.MaxValue, double.PositiveInfinity },
             BitConverter.DoubleToUInt64Bits);
-        await AgreeAsync(lean.ToString(), expected);
+        await AgreeAsync(lean.ToString(), expected, selfTests: "Selvage.Program.ConformanceFloatExamples");
 
         void Compare<T>(string format, T[] values, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
         {
@@ -793,7 +793,8 @@ public sealed class ProgramModelTests
         }
     }
 
-    private static async Task AgreeAsync(string lean, List<string> expected)
+    /// <param name="selfTests">A module of self-tests that the text imports. It is no part of the library, so it is built here (issue 176).</param>
+    private static async Task AgreeAsync(string lean, List<string> expected, string? selfTests = null)
     {
         var file = Path.Combine(E2E.NewDirectory("model"), "Programs.lean");
         await File.WriteAllTextAsync(file, lean);
@@ -801,6 +802,12 @@ public sealed class ProgramModelTests
         {
             var library = await new LeanRunner("lake", TimeSpan.FromMinutes(10)).BuildLibraryAsync(E2E.ProofRoot);
             Assert.AreEqual(ToolOutcome.Ok, library.Outcome, library.Diagnostic);
+            if (selfTests is not null)
+            {
+                var built = await ProcessRunner.RunAsync("lake", ["build", selfTests], E2E.ProofRoot, TimeSpan.FromMinutes(10));
+                Assert.AreEqual(0, built.ExitCode, built.StandardOutput + built.StandardError);
+            }
+
             return await ProcessRunner.RunAsync("lake", ["env", "lean", file], E2E.ProofRoot, TimeSpan.FromMinutes(10));
         });
         var actual = run.StandardOutput.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -1573,6 +1580,7 @@ public sealed class ProgramModelTests
             }
 
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
+            var labels = new TokenLabels(program);
             List<string> inputs = [];
             long?[]?[] contents = [null, [], [0], [5, -3], [5, null], [-3, 5, 2147483647]];
             foreach (var (left, right) in contents.SelectMany(l => contents.Append(l).Select((r, n) => (l, n == contents.Length ? "same" : (object?)r))))
@@ -1592,14 +1600,14 @@ public sealed class ProgramModelTests
                     {
                         if (element == item && value is not null)
                         {
-                            heap.Add($"thing Extracted.body {kind.Class} {program.Fields.Single(f => f.Name == "Item::V").Token} ({Lean(item.GetField("V")!.GetValue(value)!)})");
+                            heap.Add($"thing Extracted.body {labels.Of(kind.Class)} {labels.Of(program.Fields.Single(f => f.Name == "Item::V").Token)} ({Lean(item.GetField("V")!.GetValue(value)!)})");
                         }
 
                         entries.Add(element == item ? value is null ? ".ref none" : $".ref (some {heap.Count - 1})" : kind.Element.Shape == ProgramShape.Int64
                             ? Lean(Convert.ToInt64(value, CultureInfo.InvariantCulture)) : Lean(value!));
                     }
 
-                    heap.Add($".{(shape == ProgramShape.List ? "list" : "array")} ({ProgramText.Kind(kind.Element)}) [{string.Join(", ", entries)}]");
+                    heap.Add($".{(shape == ProgramShape.List ? "list" : "array")} ({ProgramText.Kind(kind.Element, labels.Text)}) [{string.Join(", ", entries)}]");
                     return $".ref (some {heap.Count - 1})";
                 }
 

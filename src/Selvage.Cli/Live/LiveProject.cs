@@ -17,7 +17,8 @@ public sealed record LiveProject
     public required string Path { get; init; }
     public required string Compilation { get; init; }
     public required string Lock { get; init; }
-    public required string Proofs { get; init; }
+    /// <summary>The Lean package of the project, or null for the library of this machine (ADR-55).</summary>
+    public string? Proofs { get; init; }
     public required string Profile { get; init; }
 
     /// <summary>The committed proofs, or null if the build does not reuse any.</summary>
@@ -49,7 +50,7 @@ public sealed record LiveProject
 
         var pairs = lines.Skip(1).Where(l => l.Length > 0).Select(l => l.Split('=', 2)).ToList();
         var values = pairs.Where(p => p.Length == 2).ToLookup(p => p[0], p => p[1], StringComparer.Ordinal);
-        string[] once = ["project", "compilation", "lock", "proofs", "profile"];
+        string[] once = ["project", "compilation", "lock", "profile"];
         if (lines.FirstOrDefault() != Header || pairs.Exists(p => p.Length != 2) || once.Any(k => values[k].Count() != 1)
             || values["input"].Any(i => !i.Contains('|', StringComparison.Ordinal))
             || !string.Equals(System.IO.Path.GetFullPath(values["project"].First()), System.IO.Path.GetFullPath(project), StringComparison.OrdinalIgnoreCase))
@@ -65,7 +66,7 @@ public sealed record LiveProject
         string One(string key) => System.IO.Path.GetFullPath(values[key].Single());
         return (new LiveProject
         {
-            Path = System.IO.Path.GetFullPath(project), Compilation = One("compilation"), Lock = One("lock"), Proofs = One("proofs"), Profile = values["profile"].Single(),
+            Path = System.IO.Path.GetFullPath(project), Compilation = One("compilation"), Lock = One("lock"), Proofs = values["proofs"].Select(System.IO.Path.GetFullPath).FirstOrDefault(), Profile = values["profile"].Single(),
             Known = values["known"].Select(System.IO.Path.GetFullPath).FirstOrDefault(),
             Inputs = [.. values["input"].Select(i => i.Split('|', 2)).Select(i => (i[1], i[0].ToLowerInvariant()))],
         }, null);

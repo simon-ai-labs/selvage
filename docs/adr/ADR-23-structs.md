@@ -75,7 +75,7 @@ would have been a second analysis over paths and handlers in the trusted part, a
 ## How it is checked
 
 The soundness proof of the execution covers the new instructions like all others. `ProgramModelTests` runs methods with structs in the model and on the .NET runtime, compiled
-with and without optimization, and compares every result and every exception. `Examples.lean` shows images that Lean refuses, among them a write outside
+with and without optimization, and compares every result and every exception. `ConformanceExamples.lean` shows images that Lean refuses, among them a write outside
 the constructor and a store under an address in use, and some that get stuck because a constructor in place has thrown or nothing has been stored to the variable yet.
 `ProgramModelTests` takes the constructor out of compiled methods and shows that Lean accepts what is left and the run gets stuck, where .NET returns 0. What the model leaves to C# is assumption A24. `samples/Programs/Amounts.cs` has two methods, proven, and with one defect
 each refuted, `samples/Programs/Weights.cs` one in the struct itself. `OrdinaryRuleTests` proves and refutes static methods and getters of a readonly struct and of one that is not, and shows

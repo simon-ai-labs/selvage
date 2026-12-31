@@ -62,12 +62,12 @@ public static class Hints
     }
 
     /// <summary>The statements of the method as the PDB of the DLL records them, or none without a PDB that belongs to it.</summary>
-    public static Func<int, Block?> Places(string dll, int token)
+    public static Func<int, Block?> Places(AssemblyImage image, string dll, int token)
     {
         var points = new List<SequencePoint>();
         var files = new Dictionary<DocumentHandle, string>();
         // Whether the PDB belongs to the sources is judged elsewhere (SEL4027). Without places there is nothing to say here.
-        if (!Symbols(dll, pdb =>
+        if (!Symbols(image, dll, pdb =>
             {
                 points.AddRange(pdb.GetMethodDebugInformation((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).GetSequencePoints());
                 foreach (var document in points.Select(p => p.Document).Distinct())
@@ -83,13 +83,12 @@ public static class Hints
             ? new Block(offset, new SourcePlace(files[at.Document], at.StartLine, at.StartColumn, ""), at.Offset == offset) : null;
     }
 
-    /// <summary>Reads the PDB of the DLL. False if there is none that belongs to it or it cannot be read.</summary>
-    internal static bool Symbols(string dll, Action<MetadataReader> read)
+    /// <summary>Reads the PDB of the DLL, which lies at <paramref name="dll"/>. False if there is none that belongs to it or it cannot be read.</summary>
+    internal static bool Symbols(AssemblyImage image, string dll, Action<MetadataReader> read)
     {
         try
         {
-            using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(dll), writable: false));
-            if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
+            if (!image.Pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
             {
                 return false;
             }
@@ -113,32 +112,73 @@ public static class Hints
     /// The inputs that the model can run for a hint: those of a method that takes only numbers and truth values, whatever it returns. A reference, also <c>this</c> or a
     /// <c>Nullable</c>, is written as a place among the objects, which <c>sel_never</c> does not read; it would stop at the first such input.
     /// It also starts every run with null in every static field. Only the compiler's cache of a delegate can hold that. With a field that always holds an object, such a run is
-    /// none of the program, may take a branch that no input takes, and would hide the hint.
+    /// none of the program, may take a branch that no input takes, and would hide the hint. For all other methods there are <see cref="Starts"/>.
     /// </summary>
     /// <param name="program">The method of the rule with everything it calls.</param>
     /// <param name="admitted">The arguments of the inputs that the precondition admits, as the search writes them.</param>
     public static IReadOnlyList<IReadOnlyList<string>> Inputs(ProgramImage program, IReadOnlyList<IReadOnlyList<string>> admitted)
     {
         ArgumentNullException.ThrowIfNull(program);
-        var entry = program.Methods.First(m => m.Token == program.Entry);
-        return entry.Parameters.All(k => k.IsInteger || k == ProgramKind.Bool) && program.Statics.All(s => s.Method != 0) ? admitted : [];
+        return OnNumbers(program) ? admitted : [];
     }
+
+    private static bool OnNumbers(ProgramImage program)
+        => program.Methods.First(m => m.Token == program.Entry).Parameters.All(k => k.IsInteger || k == ProgramKind.Bool) && program.Statics.All(s => s.Method != 0);
+
+    /// <summary>More starts than this are not run in the model. One is longer than a line of numbers, and Lean has to read all of them.</summary>
+    private const int MaxStarts = 64;
+
+    /// <summary>The inputs of a method that <see cref="Inputs"/> does not cover, with their objects, static fields and texts as in the proof that the precondition can be met.</summary>
+    /// <param name="admitted">The inputs that the precondition admits, as the search builds them.</param>
+    public static IReadOnlyList<string> Starts(IrRule bound, ProgramImage program, IReadOnlyList<ObjectProber.Input> admitted)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(admitted);
+        if (OnNumbers(program))
+        {
+            return [];
+        }
+
+        // The question stands in the proof file, so it names its classes and fields by the same numbers.
+        var labels = new TokenLabels(program);
+        return Spread(admitted).Select(i => Witness.Start(bound, program, i, labels)).ToList();
+    }
+
+    /// <summary>
+    /// First one input of every shape, then a second one of each, and so on. The shape is everything but the numbers: what is null, how long an array is, which references name one object.
+    /// Most inputs of the search differ only in a number, and a branch for null would hardly ever be among a few of them. The inputs of one shape are taken evenly.
+    /// </summary>
+    private static IEnumerable<ObjectProber.Input> Spread(IReadOnlyList<ObjectProber.Input> all)
+    {
+        static string Shape(ObjectProber.Input input)
+            => string.Join(' ', input.Arguments.Concat(input.Objects.SelectMany(o => o.Fields.Values.Prepend(o.Type))).Select(v => v[0] == '-' || char.IsAsciiDigit(v[0]) ? "0" : v));
+        // In the order of the fractional parts of the multiples of the golden ratio every beginning is spread over the whole.
+        static uint Scattered(int index) => unchecked((uint)index * 2654435761u);
+        return all.Count <= MaxStarts ? all : all.GroupBy(Shape, StringComparer.Ordinal)
+            .SelectMany((shape, s) => shape.Select((input, i) => (Input: input, Order: Scattered(i))).OrderBy(i => i.Order).Select((i, rank) => (i.Input, Rank: rank, Shape: Scattered(s))))
+            .OrderBy(i => i.Rank).ThenBy(i => i.Shape).Take(MaxStarts).Select(i => i.Input);
+    }
+
+    /// <summary>Taken evenly: the inputs with the constants of the code are the last ones.</summary>
+    private static IEnumerable<T> Evenly<T>(IReadOnlyList<T> all, int limit)
+        => all.Count <= limit ? all : Enumerable.Range(0, limit).Select(i => all[(int)((long)i * all.Count / limit)]);
 
     /// <summary>
     /// The proof file of the rule with one question per block in place of the required theorem. A block that the model reaches with one of the
     /// inputs is not asked about (<c>sel_never</c>): the answer is known, and the prover would search for it in vain. The questions keep the limit of Lean, 200000 heartbeats
     /// each, and not the higher one of the proof: a question given up costs a hint and nothing else.
     /// </summary>
+    /// <param name="method">The number of the method in the proof file (<see cref="ProofPlan.Entry"/>).</param>
     /// <param name="inputs">Admitted inputs that the model can run (<see cref="Inputs"/>).</param>
-    public static string Questions(string hull, string rule, int method, IReadOnlyList<int> offsets, int fuel, bool cases, IReadOnlyList<IReadOnlyList<string>> inputs)
+    /// <param name="starts">What it runs instead if there are any (<see cref="Starts"/>).</param>
+    public static string Questions(string hull, string rule, int method, IReadOnlyList<int> offsets, int fuel, bool cases, IReadOnlyList<IReadOnlyList<string>> inputs, IReadOnlyList<string>? starts = null)
     {
         ArgumentNullException.ThrowIfNull(hull);
         ArgumentNullException.ThrowIfNull(offsets);
         ArgumentNullException.ThrowIfNull(inputs);
         var sb = new StringBuilder(Frontend.Emit.LeanEmitter.BeforeTheorem(hull));
-        // Taken evenly: the inputs with the constants of the code are the last ones.
-        var tried = inputs.Count <= MaxInputs ? inputs : Enumerable.Range(0, MaxInputs).Select(i => inputs[(int)((long)i * inputs.Count / MaxInputs)]);
-        sb.Append(CultureInfo.InvariantCulture, $"sel_never {method} {fuel} \"{string.Join(';', tried.Select(i => string.Join(' ', i)))}\"{(cases ? " cases" : "")} [{string.Join(", ", offsets)}]\n");
+        var tried = starts is { Count: > 0 } ? $"from [{string.Join(",\n  ", starts)}]" : $"\"{string.Join(';', Evenly(inputs, MaxInputs).Select(i => string.Join(' ', i)))}\"";
+        sb.Append(CultureInfo.InvariantCulture, $"sel_never {method} {fuel} {tried}{(cases ? " cases" : "")} [{string.Join(", ", offsets)}]\n");
         sb.Append("end ").Append(Space(rule)).Append("\n\n");
         foreach (var offset in offsets)
         {

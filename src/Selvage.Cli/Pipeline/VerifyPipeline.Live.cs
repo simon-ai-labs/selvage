@@ -32,15 +32,22 @@ public sealed record LiveRule(string Method, SourcePlace Declared, ResultStatus 
 public static partial class VerifyPipeline
 {
     /// <summary>The proofs of this user, if this run may use them. Without them every proof is made anew, so a store that cannot be opened is a warning.</summary>
-    private static ProofStore? Store(VerifyOptions o, Inputs inputs)
+    private static ProofStore? OpenStore(RunContext run)
     {
-        if (!MayUseStore(o, inputs))
+        var (o, inputs) = (run.Options, run.Inputs);
+        if (!MayUseStore(o, inputs) || run.Lean is { Tool: null })
         {
             return null;
         }
 
         var root = ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot;
-        var (library, problem) = AskProofs(root, ProofContext.LibraryDigest);
+        if (!Directory.Exists(root))
+        {
+            // Every proof was kept, so no directory of proofs was needed.
+            return null;
+        }
+
+        var (library, problem) = ProofDirectory.AskProofs(root, ProofContext.LibraryDigest);
         var store = library is null ? null : Open(new ProofContext(ToolVersion, inputs.Lock.LeanToolchain, library, inputs.LockDigest), inputs.Lock, out problem);
         if (store is null)
         {
@@ -57,16 +64,16 @@ public static partial class VerifyPipeline
     }
 
     /// <summary>The proof has to be about the optimised form of every DLL of the run: what is delivered never rests on the store.</summary>
-    private static bool MayUseStore(VerifyOptions o, Inputs inputs)
+    internal static bool MayUseStore(VerifyOptions o, Inputs inputs)
         => o.LocalProofs && !o.SecondKernel && inputs.Catalog.Rules.All(r => inputs.OptimisedForms.Contains(r.Target.Assembly));
 
     /// <summary>The stored proof of exactly this file. An entry that is refused is deleted and named once, and Lean checks the proof as if there were none.</summary>
-    private static StoredProof? Stored(Inputs inputs, ProofStore store, ExpectedProof expected)
+    internal static StoredProof? Stored(RunContext run, ProofStore store, ExpectedProof expected)
     {
         var (outcome, entry, problem) = store.Find(expected);
         if (outcome is StoreOutcome.Rejected or StoreOutcome.Unavailable)
         {
-            inputs.Refused.Add(problem!);
+            run.Refused.Add(problem!);
         }
 
         return entry;
@@ -83,7 +90,7 @@ public static partial class VerifyPipeline
     public static async Task<(LiveTools? Tools, string? Problem)> PrepareAsync(VerifyOptions o, string directory, CancellationToken ct)
     {
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
-        if ((read.Lock is null ? read.Message : LockProblem(read.Lock)) is { } unusable)
+        if ((read.Lock is null ? read.Message : InputLoader.LockProblem(read.Lock)) is { } unusable)
         {
             return (null, $"{Codes.ToolchainMismatch}: {unusable}");
         }
@@ -94,8 +101,8 @@ public static partial class VerifyPipeline
         }
 
         var toolLock = read.Lock!;
-        var (state, unreadable) = AskProofs<(string Tree, string? Foreign, IReadOnlyList<PolicyViolation> Forbidden)>(o.ProofRoot,
-            root => (ProofTreeDigest(root), ProofWorkspace.LibraryProblem(root, o.Library, ToolVersion, mayLack: false), ProofPolicy.Check(root)));
+        var (state, unreadable) = ProofDirectory.AskProofs<(string Tree, string? Foreign, IReadOnlyList<PolicyViolation> Forbidden)>(o.ProofRoot,
+            root => (ProofDirectory.ProofTreeDigest(root), ProofWorkspace.LibraryProblem(root, o.Library, ToolVersion, mayLack: false), ProofPolicy.Check(root)));
         if (unreadable is not null)
         {
             return (null, $"{Codes.ToolFailure}: {unreadable}");
@@ -124,30 +131,40 @@ public static partial class VerifyPipeline
                 : $"{Codes.ToolchainMismatch}: The proof directory uses {version.Value}, the toolchain lock pins {toolLock.LeanToolchain}.");
         }
 
-        var library = await ordinary.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false);
-        if (!library.Value)
+        if (o.Shares)
+        {
+            if ((SharedLibraryProblem(o) ?? await LoadsElsewhereAsync(ordinary, o.ProofRoot, ct).ConfigureAwait(false)) is { } wrong)
+            {
+                return (null, $"{Codes.ToolFailure}: {wrong}");
+            }
+        }
+        else if (await ordinary.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false) is { Value: not true } library)
         {
             return (null, $"{Codes.ToolFailure}: {library.Diagnostic}");
         }
 
-        var (digest, unknown) = AskProofs(ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot, ProofContext.LibraryDigest);
+        var (digest, unknown) = ProofDirectory.AskProofs(ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot, ProofContext.LibraryDigest);
         if (digest is null)
         {
             return (null, $"{Codes.ToolFailure}: {unknown}");
         }
 
-        // Without it every call goes through Lake, as in a build. That is slower and says the same.
-        var prepared = await PreparedLean.ResolveAsync(lake, o.ProofRoot, directory, o.Timeout, environment, ct).ConfigureAwait(false);
-        return (new LiveTools(toolLock, read.Digest, ProofTreeDigest(o.ProofRoot), version.Value, new LeanRunner(lake, o.Timeout, environment, prepared), ordinary,
+        // Without it Lean imports the modules itself, as in a build. That is slower and says the same.
+        var prepared = (await ordinary.EnvironmentAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value is { } known ? new PreparedLean(known, environment, directory) : null;
+        return (new LiveTools(toolLock, read.Digest, ProofDirectory.ProofTreeDigest(o.ProofRoot), version.Value, new LeanRunner(lake, o.Timeout, environment, prepared: prepared), ordinary,
             new ProofContext(ToolVersion, toolLock.LeanToolchain, digest, read.Digest)), null);
     }
+
+    /// <summary>What is wrong with the compiled library of this machine (ADR-55). An edit never compiles it.</summary>
+    private static string? SharedLibraryProblem(VerifyOptions o)
+        => SharedLibrary.Difference(o.ProofRoot, o.Library) is { } file ? $"'{file}' in the compiled Lean library {o.ProofRoot} is not the file that belongs there. 'selvage init' compiles it again." : null;
 
     /// <summary>Whether tools that were checked before are still those of the lock and the proof directory. Every other state is checked anew.</summary>
     public static bool StillFit(LiveTools tools, VerifyOptions o)
     {
         try
         {
-            return Hashing.Sha256Hex(File.ReadAllText(o.LockPath).ReplaceLineEndings("\n")) == tools.LockDigest && ProofTreeDigest(o.ProofRoot) == tools.ProofTree;
+            return Hashing.Sha256Hex(File.ReadAllText(o.LockPath).ReplaceLineEndings("\n")) == tools.LockDigest && ProofDirectory.ProofTreeDigest(o.ProofRoot) == tools.ProofTree;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -172,7 +189,7 @@ public static partial class VerifyPipeline
             return Nothing(code.NoRule ? [] : code.Errors);
         }
 
-        if (code.Sdks.Values.Select(s => SdkProblem(tools.Lock, s)).FirstOrDefault(p => p is not null) is { } sdk)
+        if (code.Sdks.Values.Select(s => InputLoader.SdkProblem(tools.Lock, s)).FirstOrDefault(p => p is not null) is { } sdk)
         {
             return Nothing([$"{Codes.ToolchainMismatch}: {sdk}"]);
         }
@@ -181,41 +198,49 @@ public static partial class VerifyPipeline
         var inputs = new Inputs(catalog, tools.Lock, code.Contracts)
         {
             Sources = code.Sources, Sdks = code.Sdks, Compared = code.Compared, Besides = code.Besides, OptimisedForms = code.OptimisedForms, LockDigest = tools.LockDigest,
-            Live = true, Store = Open(tools.Context, tools.Lock, out _), Seen = tools.Seen,
         };
         if (o.ProofFile is { } proofs)
         {
             // The committed proofs count here as they do in a build of Debug.
-            inputs = WithIndex(o, inputs, proofs, reuse: true);
+            inputs = InputLoader.WithIndex(o, inputs, proofs, reuse: true);
         }
 
-        var directory = Directory.CreateDirectory(ProfileDirectory(o)).FullName;
-        var inspected = new ConcurrentDictionary<string, Lazy<AssemblyFacts>>(StringComparer.Ordinal);
-        var adapted = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        var directory = Directory.CreateDirectory(EvidenceStore.ProfileDirectory(o)).FullName;
         var tool = new ToolIdentity { LeanToolchain = tools.Lean, SelvageVersion = ToolVersion };
+        var store = Open(tools.Context, tools.Lock, out _);
+        using var run = new RunContext(o, inputs, tool, new Timings())
+        {
+            Seen = tools.Seen, Store = store, Lean = new LeanOfRun(tools.Fast, new ToolCall<string>(ToolOutcome.Ok, tools.Lean, "", null), tool, tools.ProofTree),
+        };
         phase("jobs");
         await Parallel.ForEachAsync(CatalogLoader.RequiredSet(catalog, o.Profile), new ParallelOptions { MaxDegreeOfParallelism = LiveWorkers(), CancellationToken = ct }, async (required, token) =>
         {
             var watch = Stopwatch.StartNew();
             var job = Directory.CreateDirectory(Path.Combine(directory, required.Rule.Id)).FullName;
-            var evidence = await RunJobAsync(o, inputs, required.Rule, required.Profile, tools.Fast, new ToolCall<string>(ToolOutcome.Ok, tools.Lean, "", null), tool, tools.ProofTree, inspected, adapted, job, null, token).ConfigureAwait(false);
+            var evidence = await new RuleJob(run, required.Rule, required.Profile, job, null, run.Times.Rule()).RunAsync(token).ConfigureAwait(false);
             evidence = evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : watch.ElapsedMilliseconds };
             await File.WriteAllTextAsync(Path.Combine(job, JobFile.Evidence), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
         }).ConfigureAwait(false);
 
         phase("decision");
-        var (result, bundles, expected) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        var (result, bundles, expected) = await Decision.EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
         var rules = result.Results.Select(r => (Result: r, Source: inputs.Sources[r.Rule])).Select(r => new LiveRule(r.Source.Title ?? r.Result.Title ?? r.Result.Rule,
-            new SourcePlace(r.Source.File, r.Source.Line, r.Source.Column, ""), r.Result.Status, r.Result.FreshProof == false, [.. MessagesOf(inputs, r.Result)])).ToList();
+            new SourcePlace(r.Source.File, r.Source.Line, r.Source.Column, ""), r.Result.Status, r.Result.FreshProof == false, [.. BuildMessages.MessagesOf(inputs, r.Result)])).ToList();
         return new LiveVerdict(result, rules, result.Problems, StoreAsync);
 
         async Task<int> StoreAsync(CancellationToken token)
         {
+            // A build relies on what is stored, so the library is compared again as before every build that proves.
+            if (o.Shares && SharedLibraryProblem(o) is not null)
+            {
+                return 0;
+            }
+
             var count = 0;
             await Parallel.ForEachAsync(result.Results.Where(r => r.Status == ResultStatus.Proven), new ParallelOptions { MaxDegreeOfParallelism = LiveWorkers(), CancellationToken = token }, async (rule, stop) =>
             {
                 var evidence = bundles.Single(b => b.Evidence.Rule == rule.Rule).Evidence;
-                if (evidence.ProvenIn != ProofStore.Origin && inputs.Store is { } store)
+                if (evidence.ProvenIn != ProofStore.Origin && store is not null)
                 {
                     // What the prepared Lean says is for the editor. A build takes only what the call it would make itself has said.
                     var proof = Path.Combine(directory, rule.Rule, JobFile.Hull);

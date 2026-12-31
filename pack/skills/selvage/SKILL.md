@@ -7,7 +7,7 @@ description: How to write C# in a project that uses Selvage, where rules at meth
 
 Selvage proves in the build that a compiled C# method fulfils the rule written at its start, for every input the
 rule admits. You write the rule and the code. Selvage writes the proof. Never write Lean, and never edit anything
-under `proofs/` or `obj/`.
+under `obj/` or in a Lean package that `SelvageProofs` names.
 
 **The way you work:** write the rule and the code, run `dotnet build`, read the message, correct the code, build again. A plain `dotnet build`
 or `dotnet test` is enough. If it succeeds, every rule is proven. If a rule does not hold, it fails and names the file, the line, the rule and the inputs that break it.
@@ -220,7 +220,7 @@ Read it from left to right: the `return` the input reaches, the input, what the 
 
 The proof is done when the output says `all rules of <project> are proven`; a terminal shows `(Selvage: all rules proven…)` behind the DLL instead, and
 every line with `-tl:off`. With `-v q` a proven build prints nothing, like one that proved nothing, so do not use it to check a rule. Say "proven" only then, and only about methods with `[Verify]`. `dotnet build --no-restore` proves as well; `dotnet test --no-build` and
-`dotnet run --no-build` prove nothing, so build before them. The first build on a machine downloads the prover (about 1 GB) and takes minutes: let it finish.
+`dotnet run --no-build` prove nothing, so build before them. The first build on a machine that has to prove a rule downloads the prover (about 1 GB) and takes minutes: let it finish. If every proof is kept (`selvage.proofs.json`), the build needs no prover.
 
 Reference the package only in projects with rules, never in a `Directory.Build.props` for the whole repository: a project without any `[Verify]`, such as a test project, stops with `SEL4019`.
 
@@ -248,7 +248,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
-| `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs proofs --name MyAssembly` with the assembly name. |
+| `SEL4029` | Proof library or Lake configuration differs | Only a project that sets `SelvageProofs`, or a command with `--proofs`, can have it. If a custom lakefile is named, ask its owner to move it out of that directory. Then run `selvage init --proofs <directory> --name MyAssembly` with the assembly name, or drop the setting. |
 | `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
 | `SEL1105` | Warning: the local proof store or an entry of it was refused. The rules were proven again | Nothing. If it comes back, run `dotnet selvage live purge` |
 | `SEL4032` | Only from `selvage live` or an editor: no verdict about unsaved text | Not about your code. Run `dotnet build` |
@@ -258,10 +258,14 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL1012`, `SEL1013` | `Spec` call in the wrong place, or `[Verify]` missing | Move it to the start of the body; add `[Verify]` |
 | `SEL1017` | A rule written as `Verify.For(...)`, which is not checked here | Write it in the method, with `[Verify]` and `Spec.Ensures` |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
+| `SEL4034` | The rule is proven, but this build demands that a person approved it | Not your decision. Tell the user which rule it is and what it says; they approve it with `selvage approve` |
 | `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
 | `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded or unpacked | Not your code. Tell the user what the message names: network access, or the archive with `-p:SelvageLeanArchive=<file>`; or about 5 GB of free space, elsewhere with the environment variable `SELVAGE_HOME` |
 | `SEL4019`, "No method ... carries a [Verify] attribute" | The package is referenced, but the project has no rule | Write the rule. In a project that is to have none, such as a test project, tell the user that the reference to `Selvage.Build` does not belong there |
+| `SEL5001`, `SEL5002` | Information about a proven method: a branch no admitted input takes, checked arithmetic that never overflows | Remove the dead branch or widen `Spec.Requires` if that was not intended. Nothing has to be done. If a line says that hints were left out, that is no failure; `-p:SelvageHintSeconds=<seconds>` gives the search more than its 20 seconds |
 | other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |
+
+While you work on one contract and the command-line tool is installed (`dotnet selvage --version`), `dotnet selvage prove <method>` checks that method alone. It is no release: finish with a build of the whole project.
 
 If a rule stays open after a real attempt, tell the user and leave the choice to them. Do not hide it.
 
@@ -270,7 +274,7 @@ If a rule stays open after a real attempt, tell the user and leave the choice to
 Tell the user which methods are proven, what their rules say in plain words, what you assumed in `Spec.Requires`, and
 which code around them is not proven. Whether a rule says what the business means is for a person to decide.
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing changed at all, the build prints `Selvage: nothing changed since the last verification of <Project>.` and does not verify again; warnings of the earlier run do not appear again. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
 
 All diagnostics and limits: https://github.com/simon-ai-labs/selvage
 
@@ -280,4 +284,4 @@ Check the nearest `selvage.config` above or beside the project. With `warning`, 
 
 `dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
-Skill revision: 4
+Skill revision: 6

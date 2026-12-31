@@ -3,45 +3,17 @@ using System.Collections.Concurrent;
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// Lean for the verification of an edit (ADR-51). The environment of Lake is resolved once, and the state behind the imports of a proof file is written once and read by
+/// Lean for the verification of an edit (ADR-51). The state behind the imports of a proof file is written once and read by
 /// every later process. Each proof still has a process of its own, so no job sees a declaration, an option or a message of another one.
 /// The files lie in a directory of this process alone and are compared with their digests before each use. What a proof checked in this way says is shown in the
 /// editor. A build never relies on it: the proof store takes only reports of the ordinary call.
 /// </summary>
-public sealed class PreparedLean
+/// <param name="lean">The Lean of the proof package and its search path, as Lake names them.</param>
+/// <param name="environment">Further variables for the process, or null.</param>
+/// <param name="directory">A directory of this process alone, for the states.</param>
+public sealed class PreparedLean(LeanEnvironment lean, IReadOnlyDictionary<string, string?>? environment, string directory)
 {
-    private readonly string _directory;
     private readonly ConcurrentDictionary<string, Lazy<Task<(string Path, string Digest)?>>> _imports = new(StringComparer.Ordinal);
-
-    private PreparedLean(string lean, IReadOnlyDictionary<string, string?> environment, string directory)
-    {
-        Lean = lean;
-        Environment = environment;
-        _directory = directory;
-    }
-
-    /// <summary>The Lean executable that Lake starts in the proof package.</summary>
-    public string Lean { get; }
-
-    /// <summary>The variables that Lake sets for it.</summary>
-    public IReadOnlyDictionary<string, string?> Environment { get; }
-
-    /// <summary>Asks Lake which Lean it starts in the proof package, and with which search path. Null if it does not say so; then every call goes through Lake.</summary>
-    public static async Task<PreparedLean?> ResolveAsync(string lake, string proofRoot, string directory, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment, CancellationToken ct)
-    {
-        async Task<string?> Ask(params string[] question)
-        {
-            var answer = await ProcessRunner.RunAsync(lake, ["env", .. question], proofRoot, timeout, environment, ct).ConfigureAwait(false);
-            return answer.Outcome == ToolOutcome.Ok && answer.StandardOutput.Trim() is { Length: > 0 } text ? text : null;
-        }
-
-        // Lean itself names its place and the path it searches. A program such as 'which' is not on every system.
-        var file = Path.Combine(Directory.CreateDirectory(directory).FullName, "where.lean");
-        await File.WriteAllTextAsync(file, "def main : IO Unit := do\n  IO.println (← IO.appPath)\n  IO.println ((← IO.getEnv \"LEAN_PATH\").getD \"\")\n", ct).ConfigureAwait(false);
-        return (await Ask("lean", "--run", file).ConfigureAwait(false))?.Split('\n', StringSplitOptions.TrimEntries) is [var lean, { Length: > 0 } path] && File.Exists(lean)
-            ? new PreparedLean(lean, new Dictionary<string, string?>(environment ?? new Dictionary<string, string?>()) { ["LEAN_PATH"] = path }, directory)
-            : null;
-    }
 
     /// <summary>
     /// The beginning of a proof file up to its first command, with every comment and line end; empty if it imports nothing. Lean compares the text to the letter, and for another one it
@@ -87,9 +59,10 @@ public sealed class PreparedLean
 
     private async Task<(string Path, string Digest)?> WriteAsync(string proofRoot, string header, TimeSpan timeout)
     {
-        var name = Path.Combine(_directory, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(header)))[..16]);
+        var name = Path.Combine(Directory.CreateDirectory(directory).FullName, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(header)))[..16]);
         await File.WriteAllTextAsync(name + ".lean", header).ConfigureAwait(false);
-        var run = await ProcessRunner.RunAsync(Lean, ["--incr-header-save=" + name + ".state", name + ".lean"], proofRoot, timeout, Environment).ConfigureAwait(false);
+        var run = await ProcessRunner.RunAsync(lean.Lean, ["--incr-header-save=" + name + ".state", name + ".lean"], proofRoot, timeout,
+            new Dictionary<string, string?>([.. environment ?? new Dictionary<string, string?>(), .. lean.Variables])).ConfigureAwait(false);
         return run.Outcome == ToolOutcome.Ok && await DigestAsync(name + ".state", CancellationToken.None).ConfigureAwait(false) is { } digest ? (name + ".state", digest) : null;
     }
 

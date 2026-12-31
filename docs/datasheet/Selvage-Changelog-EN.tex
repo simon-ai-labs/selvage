@@ -14,7 +14,7 @@
 \docsubtitle{What came with each version, and why}
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
-\docversion{1.1.3}
+\docversion{1.2.0-dev}
 \docdate{31\,Dec\,2026}
 \docclassification{Public}
 
@@ -40,10 +40,143 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.1.3}{Date}{31 December 2026}
+  {\covermeta{State}{Toolchain 1.2.0-dev}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
+
+% =============================================================================
+\section{Version 1.2.0 (in development)}
+
+Not published yet. This version makes builds faster: what did not change is not proven again, and a build without any
+change does not start the verifier. A release also compares what a proven statement means.
+
+\subsection{Safety of the verification}
+
+\change{363}{A release compares what the proven statement means}
+{\code{selvage accept} and \code{--second-kernel} have \code{con-leche} compare every definition behind a statement with the library that came with Selvage. A library in which a rule means something weaker is refused with \code{SEL4033}, even if both kernels accept the proof.}
+
+\change{164}{A project can demand that every rule is approved}
+{With \code{SelvageRequireApproval} or \code{--require-approval} a proven rule whose contract is not in \code{selvage.required.json} is the error \code{SEL4034}. A rule that was added or changed together with its code no longer passes unnoticed.}
+
+\subsection{Faster builds}
+
+\change{264}{A build in which nothing changed does not start the verifier}
+{If every input of the last fully proven build is the same byte for byte, the build ends without the verifier. Builds without a change cost almost nothing any more.}
+
+\change{265}{Lean is needed only when a rule has to be proven}
+{The build decides first which proofs it can keep, and installs and starts Lean only for the others. A machine that keeps every proof needs no Lean at all.}
+
+\change{210}{One compiled proof library for the whole machine}
+{The library is compiled once per machine and compared with the list in the package before it is used. Projects no longer carry and compile a copy of their own.}
+
+\change{209}{No Lean package next to the sources}
+{What Lean needs no longer lies beside the source files of a project. With the shared library there is nothing left to put there.}
+
+\change{199}{A new method keeps the proofs of the others}
+{Numbers in a proof file no longer depend on where a type or method stands in the DLL if no code names them. Adding a method now costs only the proofs it has something to do with.}
+
+\change{180}{One process for setup, comparison and verification}
+{Looking for Lean, comparing the library and verifying happen in one process of the tool. That saves process starts in every build.}
+
+\change{181}{Lean is started directly}
+{Lake is asked once for the environment, and Lean is then started without it. Each proof saves the start of another program.}
+
+\change{182}{The libraries of .NET are hashed once per run}
+{The digests of the .NET libraries in the proof files are computed once instead of once for each rule. The files themselves are unchanged.}
+
+\change{183}{The decision generates its proof files on all cores}
+{The proof files that the decision expects are generated side by side. Projects with many rules wait less at the end of a build.}
+
+\change{184}{The DLL under test is read once per run}
+{Reading, hashing and parsing happen once for all rules of a run, and once more for the decision, which still sees a DLL that was replaced in between.}
+
+\change{185}{Several rules share the processes of the search}
+{The search for counterexamples runs many rules in one child process. Only an answer without a finding counts there; every finding is confirmed in a process of its own.}
+
+\change{194}{The limit for Lean processes holds for the whole machine}
+{Builds of several projects at the same time share one limit. They no longer start more Lean processes together than the memory can hold.}
+
+\change{195}{The number of Lean processes follows from measured memory}
+{The limit is derived from what a proof was measured to need, and running the DLL no longer takes one of the places.}
+
+\change{196}{The longest proofs start first}
+{If an earlier run knows how long each rule took, the longest one starts first. The last core has less to wait for.}
+
+\change{168}{The search for unreachable branches no longer delays the proofs}
+{It runs after all proofs and has 20 seconds for the whole run instead of 900 for each rule. \code{SelvageHintSeconds} and \code{--hint-seconds} change the limit.}
+
+\change{166}{Fewer questions about branches that an input reaches}
+{Inputs with objects are run in the model before Lean is asked whether a branch is unreachable. Questions with a known answer are no longer asked.}
+
+\change{169}{The program is loaded once for all questions about branches}
+{A file with several questions decodes and checks the program once. That makes the information about unreachable branches cheaper.}
+
+\change{170}{Impossible paths are closed with one question}
+{A path that no input can take is closed at once instead of comparison by comparison. Rules with long chains of conditions are proven faster.}
+
+\change{171}{Paths that earlier conditions rule out are not followed}
+{The proof uses the bounds a path already knows about a number and leaves out the branches they exclude. Methods with many conditions on the same value have fewer paths to prove.}
+
+\change{360}{The kernel finds the next instruction with less work}
+{Looking up an instruction took most of the time for methods with many paths. It now takes fewer steps, with the same model and the same statement.}
+
+\change{362}{Many independent conditions in one clause}
+{A sum of many choices is compared by the bounds of each choice instead of every combination. A clause with 16 independent conditions, for which Lean ran out of memory, is proven now.}
+
+\change{176}{The self-tests of the library are not compiled on user machines}
+{The examples with which the proof library tests itself run only in the repository of Selvage. The first build on a machine has less to compile.}
+
+\change{177}{The longest step of the library build is shorter}
+{One proof of the library took longer than all others. It is divided, and what it shows is unchanged.}
+
+\subsection{Build and delivery}
+
+\change{207}{selvage prove proves one method}
+{\code{selvage prove <method>} answers for a single method with an exit code of its own while a contract is being written. It says that this is no release and writes no receipt.}
+
+\change{339}{Lean is installed on a Mac by itself}
+{On a Mac with an Apple processor the build downloads Lean and compares its SHA-256, as on Windows and Linux. Before that the setup ended with \code{SEL4001}.}
+
+\change{191}{The build says where its time goes}
+{\code{timings.json} lies next to every result, and \code{selvage verify --timings} prints the phases and the slowest rules. A slow build can be explained without guessing.}
+
+\change{198}{The build says why a proof was run again}
+{For each rule that is proven although proofs are kept, the build names the reason, such as a changed contract or body. That makes unexpected waiting understandable.}
+
+\change{202}{Open rules are explained with few Lean processes}
+{Which postcondition is open, and on which path, is asked in a few processes instead of one for each question. The explanation comes sooner.}
+
+\change{203}{One time limit for the questions about an open rule}
+{All questions about an open rule share one limit, and the clause is named also after a proof ran out of time. An open rule no longer holds up a build many times over.}
+
+\change{217}{A smaller verifier image}
+{.NET and Lean are no longer stored twice in the layers of the container image. The image takes less space and less time to load.}
+
+\subsection{Documentation}
+
+\change{366}{Why unit tests are not enough, and what Selvage is not for}
+{The README explains what a proof adds to unit tests and names the methods for which Selvage is the wrong tool. A reader can decide sooner whether to try it.}
+
+\change{367}{The README opens with a rule that is simpler than its code}
+{The first example has a short rule and a method that is easy to get wrong. It shows why the rule is worth writing.}
+
+\change{201}{Why a project waits for the proofs of its references}
+{A decision record explains why a project is compiled only after the rules of the project it refers to are proven, and what the alternative would cost.}
+
+\change{224}{Which ways to a faster build are not worth it}
+{The record about build times lists what was considered and rejected, with the reasons. Nobody has to look into the same ideas again.}
+
+\subsection{For contributors}
+
+\change{188}{The pipeline of a run is divided into classes}
+{The class that contained the whole run is now one class for each phase. The behaviour is unchanged, and each part can be read and tested alone.}
+
+\change{193}{A repeatable benchmark of builds}
+{\code{eng/perf/bench.py} measures five typical builds and counts processes and proofs exactly. A slower build is noticed before a release.}
+
+\change{218}{Shorter waiting for the checks of a pull request}
+{Acceptance and end-to-end tests start at once, and the end-to-end tests run in parts side by side. No test was left out.}
 
 % =============================================================================
 \section{Version 1.1.3 (release candidate)}
@@ -78,8 +211,10 @@ saved. What the editor shows is no evidence: only a build confirms a proof.
 \change{374}{What verification costs is measured in a repeatable way}
 {A program replays the same edits and builds for up to 500 methods and refuses a report with a missing rule or an unexpected verdict. The page on performance names the numbers, the raw data and the targets that are missed.}
 
-% ======================================================================
-Not published yet. This version extends what can be proven to calls into .NET and to floating point,
+% =============================================================================
+\section{Version 1.1.2 (31 December 2026)}
+
+This version extends what can be proven to calls into .NET and to floating point,
 and closes gaps around the build. The chapter lists everything that belongs to it.
 
 \subsection{What can be proven}

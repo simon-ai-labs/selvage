@@ -365,7 +365,7 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
   | _, _, _, _, _, 0, _, _, _ => .fail
   | wanted, thrown, head, cut, first, fuel + 1, f, w, k =>
     if !first && head f.pc then cut f w else
-    match fetch f.code.instrs f.pc with
+    match seek f.code f.pc with
     | none => .fail
     | some (instr, next) =>
       let wants (e : Exn) : Bool := match f.code.land p.image f.pc e with
@@ -413,7 +413,7 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
   induction fuel generalizing wanted thrown head cut first f w W k with
   | zero => simp only [runX] at h; exact h.elim
   | succ fuel ih =>
-    simp only [runX] at h
+    simp only [runX, seek_eq] at h
     split at h
     · exact .cut f w W (fun _ hr => hr) hr hf (Nat.le_refl _) h
     split at h

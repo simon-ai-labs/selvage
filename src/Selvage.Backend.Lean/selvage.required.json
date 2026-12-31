@@ -1616,6 +1616,130 @@
       ]
     },
     {
+      "id": "FORQUEST0A356A9E",
+      "signature": "System.Int32 Selvage.Backend.Lean.LeanBudget::ForQuestions(System.Int32)",
+      "title": "ForQuestions",
+      "contractSha256": "b9c274e23f59061656f20493d83e684a7660332ad80990fd0607d57b33485907",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.LeanBudget",
+          "method": "ForQuestions",
+          "parameters": [
+            "Int32"
+          ],
+          "returns": "Int32",
+          "signature": "System.Int32 Selvage.Backend.Lean.LeanBudget::ForQuestions(System.Int32)"
+        },
+        "requires": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "ge",
+          "a": [
+            {
+              "k": "param",
+              "t": "Int32",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Int32",
+              "v": "0"
+            }
+          ]
+        },
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "eq",
+          "a": [
+            {
+              "k": "result",
+              "t": "Int32"
+            },
+            {
+              "k": "cond",
+              "t": "Int32",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "le",
+                  "a": [
+                    {
+                      "k": "param",
+                      "t": "Int32",
+                      "i": 0
+                    },
+                    {
+                      "k": "const",
+                      "t": "Int32",
+                      "v": "60"
+                    }
+                  ]
+                },
+                {
+                  "k": "param",
+                  "t": "Int32",
+                  "i": 0
+                },
+                {
+                  "k": "cond",
+                  "t": "Int32",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "le",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 0
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int32",
+                          "v": "240"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Int32",
+                      "v": "60"
+                    },
+                    {
+                      "k": "binary",
+                      "t": "Int32",
+                      "op": "div",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 0
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int32",
+                          "v": "4"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Requires(timeout >= 0)",
+        "Spec.Ensures((int r) => r == (timeout <= 60 ? timeout : timeout <= 240 ? 60 : timeout / 4))"
+      ]
+    },
+    {
       "id": "GETBYREF82732F58",
       "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetByReferenceType(Selvage.Backend.Lean.ProgramKind)",
       "title": "GetByReferenceType",
@@ -7086,6 +7210,128 @@
       },
       "clauses": [
         "Spec.Ensures((bool r) => r == ((operand == CilOperand.ShortBranch || operand == CilOperand.LongBranch) && target < 0L))"
+      ]
+    },
+    {
+      "id": "LIMIT56FBC82A",
+      "signature": "System.Int64 Selvage.Backend.Lean.LeanBudget::Limit(System.Int64,System.Int64)",
+      "title": "Limit",
+      "contractSha256": "ea2f1bb6589805e90c7247d696bdf53abd65faed576ddcf837d8a83c6c4c8760",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.LeanBudget",
+          "method": "Limit",
+          "parameters": [
+            "Int64",
+            "Int64"
+          ],
+          "returns": "Int64",
+          "signature": "System.Int64 Selvage.Backend.Lean.LeanBudget::Limit(System.Int64,System.Int64)"
+        },
+        "requires": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "and",
+          "a": [
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "ge",
+              "a": [
+                {
+                  "k": "param",
+                  "t": "Int64",
+                  "i": 0
+                },
+                {
+                  "k": "const",
+                  "t": "Int64",
+                  "v": "0"
+                }
+              ]
+            },
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "ge",
+              "a": [
+                {
+                  "k": "param",
+                  "t": "Int64",
+                  "i": 1
+                },
+                {
+                  "k": "const",
+                  "t": "Int64",
+                  "v": "0"
+                }
+              ]
+            }
+          ]
+        },
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "eq",
+          "a": [
+            {
+              "k": "result",
+              "t": "Int64"
+            },
+            {
+              "k": "cond",
+              "t": "Int64",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "lt",
+                  "a": [
+                    {
+                      "k": "param",
+                      "t": "Int64",
+                      "i": 1
+                    },
+                    {
+                      "k": "param",
+                      "t": "Int64",
+                      "i": 0
+                    }
+                  ]
+                },
+                {
+                  "k": "binary",
+                  "t": "Int64",
+                  "op": "sub",
+                  "checked": false,
+                  "a": [
+                    {
+                      "k": "param",
+                      "t": "Int64",
+                      "i": 0
+                    },
+                    {
+                      "k": "param",
+                      "t": "Int64",
+                      "i": 1
+                    }
+                  ]
+                },
+                {
+                  "k": "const",
+                  "t": "Int64",
+                  "v": "0"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Requires(budget >= 0 && spent >= 0)",
+        "Spec.Ensures((long r) => r == (spent < budget ? budget - spent : 0))"
       ]
     },
     {

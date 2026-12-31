@@ -51,12 +51,12 @@ public sealed class EnumFactTests
     public void SignatureUsesTheUnderlyingTypeOfTheDll()
     {
         const string signature = "N.Wide N.T::Same(N.Wide,N.Outer/Inner)";
-        var parsed = VerifyPipeline.ParseSignature(signature, AssemblyInspector.Inspect(_dll).Enums);
+        var parsed = MethodSignature.Parse(signature, AssemblyInspector.Inspect(_dll).Enums);
 
         CollectionAssert.AreEqual(new[] { IrType.Int64, IrType.Int32 }, parsed.Parameters!.ToArray());
         Assert.AreEqual(IrType.Int64, parsed.Returns);
-        Assert.IsNull(VerifyPipeline.ParseSignature(signature).Parameters, "Without the DLL an enum name is no known type.");
-        Assert.AreEqual(IrType.Int32, VerifyPipeline.ParseSignature("System.Boolean N.T::M(N.Small)", AssemblyInspector.Inspect(_dll).Enums).Parameters!.Single(), "A contract computes with a byte as int.");
+        Assert.IsNull(MethodSignature.Parse(signature).Parameters, "Without the DLL an enum name is no known type.");
+        Assert.AreEqual(IrType.Int32, MethodSignature.Parse("System.Boolean N.T::M(N.Small)", AssemblyInspector.Inspect(_dll).Enums).Parameters!.Single(), "A contract computes with a byte as int.");
     }
 
     private static async Task<string> ProbeAsync(string method, string[] types, params string[][] inputs)

@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{31\,Dec\,2026, revision 73}
+\docdate{31\,Dec\,2026, revision 74}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.3}{Date}{31 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.2.0-dev}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the candidate \code{1.1.3}, ahead of the published version \code{1.1.1}. New in \code{1.1.3} are the verification of edits in VS Code, Visual Studio and Rider (\repodoc{adr/ADR-49-verification-of-edits.md}), a store of proofs on the machine for Debug builds (\repodoc{adr/ADR-50-local-proof-store.md}) and the guided setup. New in \code{1.1.2}, which is prepared and not published either, are the check of the precondition of a called method at the call (\repodoc{adr/ADR-46-call-preconditions.md}), which can turn a green build red without a change to the code, calls of \code{Math.Min}, \code{Math.Max}, \code{Math.Clamp} and \code{ArgumentNullException.ThrowIfNull}, comparisons of \code{float} and \code{double}, \code{decimal} with \code{+} and \code{-}, and for each proven rule whether it needs that no other thread writes (\repodoc{adr/ADR-47-other-threads.md}). Changes from \code{1.1.0} to \code{1.1.1} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
+This document describes the development of \code{1.2.0}, ahead of the published version \code{1.1.2} and the candidate \code{1.1.3}. What \code{1.2.0} changes is listed in the change log. New in \code{1.1.3} are the verification of edits in VS Code, Visual Studio and Rider (\repodoc{adr/ADR-49-verification-of-edits.md}), a store of proofs on the machine for Debug builds (\repodoc{adr/ADR-50-local-proof-store.md}) and the guided setup. New in \code{1.1.2} are the check of the precondition of a called method at the call (\repodoc{adr/ADR-46-call-preconditions.md}), which can turn a green build red without a change to the code, calls of \code{Math.Min}, \code{Math.Max}, \code{Math.Clamp} and \code{ArgumentNullException.ThrowIfNull}, comparisons of \code{float} and \code{double}, \code{decimal} with \code{+} and \code{-}, and for each proven rule whether it needs that no other thread writes (\repodoc{adr/ADR-47-other-threads.md}). Changes from \code{1.1.0} to \code{1.1.1} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -178,9 +178,9 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 
 \begin{labstable}{P{38mm}P{48mm}L}
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
-  Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched by the first build and compared with the pinned SHA-256.\\
+  Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched when the first rule is proven and compared with the pinned SHA-256.\\
   .NET SDK      & 11.0.1xx, from 11.0.100 on & Precondition, installed by the user. Another feature band is refused before Lean is fetched (\code{SEL4009}). Only \code{net11.0} is verified.\\
-  Platform      & Windows or Linux on x64; Linux also in a container & See the setups below.\\
+  Platform      & Windows or Linux on x64, Linux also in a container; after \code{1.1.1} a Mac with an Apple processor & See the setups below. Elsewhere Lean has to be installed with elan.\\
 \end{labstable}
 
 \subsection{Package}
@@ -190,9 +190,9 @@ dotnet add package Selvage.Build
 \end{codeblockt}
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the
-Lean library. It has about 29 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first build on a machine
-downloads the pinned archive (about 1\,GB: Windows 992 MB, Linux 1,018 MB), compares its SHA-256 with the toolchain lock and
-unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.8 GB on Windows, 3.7 GB on Linux). Another file than
+Lean library. It has about 29 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first build on a machine that proves a rule
+downloads the pinned archive (about 1\,GB: Windows 992 MB, Linux 1,018 MB, Mac 973 MB), compares its SHA-256 with the toolchain lock and
+unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.8 GB on Windows, 3.7 GB on Linux, 3.5 GB on a Mac). Another file than
 the pinned one is rejected (\code{SEL4009}). Without network access,
 \code{-p:SelvageLeanArchive=<file>} names an archive fetched elsewhere; the same digest is required.
 
@@ -233,8 +233,8 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 \code{SEL4001}.
 
 \begin{labsnote}[First run]
-The first build on a machine also fetches Lean; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first build compiles the Lean library as well; measured on
-4 cores with Lean 4.37.1, this took 1 minute 42 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
+The first build that has to prove a rule also fetches Lean, and one that keeps every proof needs none; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first build compiles the Lean library as well; measured on
+4 cores with Lean 4.37.1, this took 1 minute 35 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and all projects check their proofs against it there. Before each run that proves a rule its files are compared with the list in the package; a difference that a new compilation does not remove is \code{SEL4010}.
 \end{labsnote}
 
 % =============================================================================
@@ -265,8 +265,8 @@ dotnet build
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
 \code{obj/selvage/net11-release/} for Release and \code{obj/selvage-Debug/net11-release/} for Debug, with a runtime identifier or a platform one directory deeper for each
-(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in format \code{selvage.result/7}, \code{report.md} and the
-evidence per rule. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, such as Debug, is verified in its \term{optimised form}: the compiler compiles the same sources once more with the command line of the build, but with optimisation, without the symbol \code{DEBUG} and with \code{RELEASE} in its place, and the rules are proven for this second DLL. The DLL in the output directory stays, byte for byte, the one of the compiler. Code that does not compile without \code{DEBUG} stops the build (\code{SEL4030}). A source generator that fails stops every build, because the rules in its files would be missing. If nothing changed, neither compiler runs (\repodoc{adr/ADR-41-every-build.md}). As long as no required rules are recorded with
+(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in format \code{selvage.result/7}, \code{report.md}, \code{timings.json} with the time of every step and the
+evidence per rule. \code{-p:SelvageTimings=true} or \code{verify --timings} prints a summary with the slowest rules. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, such as Debug, is verified in its \term{optimised form}: the compiler compiles the same sources once more with the command line of the build, but with optimisation, without the symbol \code{DEBUG} and with \code{RELEASE} in its place, and the rules are proven for this second DLL. The DLL in the output directory stays, byte for byte, the one of the compiler. Code that does not compile without \code{DEBUG} stops the build (\code{SEL4030}). A source generator that fails stops every build, because the rules in its files would be missing. If nothing changed, neither compiler runs (\repodoc{adr/ADR-41-every-build.md}). As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or, optimised, writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default. An optimised build whose DLL a tool such as Fody rewrites after the compiler is refused in the same way; the optimised form of another build does not contain what such a tool adds.
 By default, \code{dotnet publish} and \code{dotnet pack} deliver only a DLL that the last verification
@@ -274,7 +274,7 @@ proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} 
 
 Debug and Release compare each regenerated proof with \code{selvage.proofs.json} beside the project.
 A matching digest saves the call to Lean. Commit this file and never edit it. Anyone who can write it can
-invent a digest. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
+invent a digest. If no input changed since a run that proved every rule, compared by digest, the build does not start the verifier. For untrusted changes use \code{-p:SelvageReuseProofs=false} to prove every rule and
 refresh the file. A second kernel requires fresh proofs. \code{selvage accept} neither reads nor writes the file.
 The search runs again after a checkout. A change of platform can change the digest of the base library and
 therefore the lines of rules that name it.
@@ -409,7 +409,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
 
 Selvage chooses a strategy by signature and body. The names are the identifiers that appear in
 \code{result.json}. For a method proven with one of the last two, information follows about branches no admitted input takes
-(\code{SEL5001}), checked arithmetic that never overflows (\code{SEL5002}) and a field that is read twice (\code{SEL5003}); \code{--no-hints} switches it off, and no result depends on it.
+(\code{SEL5001}), checked arithmetic that never overflows (\code{SEL5002}) and a field that is read twice (\code{SEL5003}); \code{--no-hints} switches it off, and no result depends on it. The search for branches follows the proofs if all rules are proven, and takes at most 20 seconds (\code{--hint-seconds}, \code{SelvageHintSeconds}).
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
@@ -457,8 +457,8 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 \subsection{Samples}
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
-in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (64), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
+(six), \code{samples/Programs} (68), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -524,9 +524,11 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build, or that it compared the approved rules.\\
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
   \code{SEL4032} & No verdict about unsaved text; only from \code{selvage live} or an editor, never from a build.\\
+  \code{SEL4033} & In a run with the second kernel: the definitions behind the proven statement are not those of this version of Selvage, or could not be compared.\\
+  \code{SEL4034} & A proven rule is not approved, and \code{SelvageRequireApproval=true} or \code{--require-approval} demands that.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
-  \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Move custom lakefiles aside and run \code{selvage init}.\\
+  \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Only a Lean package named with \code{--proofs} or \code{SelvageProofs} can cause it. Move custom lakefiles aside and run \code{selvage init --proofs}.\\
   \code{SEL4030} & A build without \code{Optimize}: its optimised form does not compile, usually because the code needs the symbol \code{DEBUG}.\\
 \end{labstable}
 
@@ -538,14 +540,15 @@ different meaning.
 
 \begin{labstable}{P{24mm}L}
   \labsheadrow\thc{Command} & \thc{Effect}\\
+  \code{selvage prove}   & Proves the one method it is given, by name, signature or rule ID, for whoever writes its contract. The exit code is about this method. It is no release: it writes no result and no receipt.\\
   \code{selvage approve} & Records the required rules and their contracts in \code{selvage.required.json}. With the file in the project, every build reports \code{SEL4003} as soon as one of these rules disappears and \code{SEL4004} as soon as its contract changes. \code{verify}, \code{accept} and \code{check} find the file next to the project as well.\\
-  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
+  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, has \code{con-leche} compare the definitions behind the statement with those of this version (\code{SEL4033}), and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
   \code{selvage check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SEL4002}). Evidence from an SDK the lock does not admit is rejected (\code{SEL4009}). Nothing is verified again.\\
 \end{labstable}
 
 \begin{codeblockt}{shell}{Commands}
-selvage approve --project <Project.csproj> --proofs proofs --out obj/selvage --required selvage.required.json
-selvage accept  --project <Project.csproj> --proofs proofs --out obj/selvage-accept --required selvage.required.json
+selvage approve --project <Project.csproj> --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --out obj/selvage-accept --required selvage.required.json
 selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 \end{codeblockt}
 
@@ -667,7 +670,7 @@ The full list with its consequences is in \repodoc{assumptions.md}.
 The rule is read from the source text and bound to a contract representation (IR v1). From it
 Selvage generates the statement the proof must have, and the proof. It reads the bytes of the
 method from the built DLL, Lean checks the proof, and the comparison of required and actual decides
-the status. Examples and the counterexample search run the DLL in a separate child process.
+the status. Examples and the counterexample search run the DLL in a separate child process. Several rules share one; a finding counts only if a process of its own confirms it, and \code{accept} shares none.
 Its managed heap limit is 256 MiB. This limit excludes native memory. A call that throws
 \code{OutOfMemoryException}, even explicitly, is inconclusive. The search continues with the next input.
 A DLL built for arm64 is searched on x64 with its own architecture in the header, in memory only, and

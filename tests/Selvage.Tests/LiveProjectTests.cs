@@ -94,8 +94,18 @@ public sealed class LiveProjectTests
         var project = built.Read();
         Assert.AreEqual((built.Project, built.Compilation, built.Lock, "p", null), (project.Path, project.Compilation, project.Lock, project.Profile, project.Known));
         Assert.IsNull(project.Outdated());
+        Assert.IsNotNull(project.Proofs);
         built.Leave("known=" + Path.Combine(built.Home, "selvage.proofs.json"));
         Assert.AreEqual(Path.Combine(built.Home, "selvage.proofs.json"), built.Read().Known);
+    }
+
+    /// <summary>A project without a Lean package of its own is verified against the library of the machine (issue 210), so the build names none.</summary>
+    [TestMethod]
+    public void AProjectWithoutAPackageOfItsOwnNamesNone()
+    {
+        using var built = new BuiltProject();
+        File.WriteAllLines(built.LiveFile, File.ReadAllLines(built.LiveFile).Where(l => !l.StartsWith("proofs=", StringComparison.Ordinal)));
+        Assert.IsNull(built.Read().Proofs);
     }
 
     [TestMethod]

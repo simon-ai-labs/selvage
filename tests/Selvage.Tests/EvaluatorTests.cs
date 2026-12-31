@@ -110,7 +110,7 @@ public sealed class EvaluatorTests
             ProofTheorem = "Invoice.Outstanding.obligation",
             ProofTreeSha256 = new string('b', 64),
             Tool = new ToolIdentity { LeanToolchain = "leanprover/lean4:v4.35.0", SelvageVersion = "0.1.0", SdkVersion = "11.0.100" },
-            Verifier = VerifyPipeline.DecodeRaw(raw),
+            Verifier = Decision.DecodeRaw(raw),
             RawReport = "lean.raw.json",
             RawReportSha256 = Hashing.Sha256Hex(raw),
             Observations = new Observations { CandidatesTried = 10, InDomain = 4, ExamplesConfirmed = 1 },
@@ -135,7 +135,7 @@ public sealed class EvaluatorTests
     };
 
     private static ResultDocument Evaluate(EvidenceBundle bundle, ReleaseExpectations? expectations = null, Catalog? catalog = null)
-        => ReleaseEvaluator.Evaluate(catalog ?? Catalog("I01"), "p", expectations ?? Expectations(), [bundle], VerifyPipeline.DecodeRaw);
+        => ReleaseEvaluator.Evaluate(catalog ?? Catalog("I01"), "p", expectations ?? Expectations(), [bundle], Decision.DecodeRaw);
 
     private static void AssertRejected(ResultDocument doc, ResultStatus status, string code, int exit)
     {
@@ -170,6 +170,40 @@ public sealed class EvaluatorTests
         AssertRejected(published, ResultStatus.Error, Codes.NativeCode, ExitCodes.TechnicalError);
 
         Assert.IsTrue(Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Other" } }).Released, "Another assembly does not concern the rule.");
+    }
+
+    // issue 363
+    [TestMethod]
+    public void DefinitionsBehindTheStatementHaveToBeThoseOfThisVersion()
+    {
+        const string same = "con-leche: accepted 4185 declarations, 2 axioms justified by the solution x (7676 declarations accepted) (--verified)\n"
+            + "con-leche: theorem SelvageGenerated.I01.required justified by the solution\ncon-leche: theorem SelvageGenerated.I01.satisfiable justified by the solution\n";
+        static DefinitionsCheck Answer(string output, int exit = 0) => new() { Name = "con-leche", ExitCode = exit, Output = output };
+        var demanded = Expectations() with { Definitions = true };
+        Assert.IsTrue(Evaluate(Bundle(change: e => e with { Definitions = Answer(same) }), demanded).Released);
+        Assert.IsTrue(Evaluate(Bundle(change: e => e with { Definitions = Answer(same.Replace("\n", "\r\n")) }), demanded).Released);
+
+        AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
+        foreach (var (refused, says) in new[]
+        {
+            (Answer("reads Lib.limit", 1), "are not those of this version of Selvage (con-leche): reads Lib.limit"),
+            (Answer("unknown", 2), "could not be compared"),
+            (Answer("panicked", 3), "failed with code 3"),
+            (Answer(same, 134), "failed with code 134"),
+            (Answer("con-leche: accepted 0 declarations, 0 axioms justified by the solution x"), "does not name required"),
+            (Answer(same.Replace("I01.satisfiable", "I02.satisfiable")), "does not name satisfiable"),
+        })
+        {
+            // It counts also where nobody asked for it.
+            var result = Evaluate(Bundle(change: e => e with { Definitions = refused }));
+            AssertRejected(result, ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
+            StringAssert.Contains(result.Results[0].Reason, says);
+        }
+
+        // Where the proof file also speaks of other threads (issue 352), that statement was compared as well.
+        Assert.IsNull(Answer(same).Problem("SelvageGenerated.I01.required"));
+        StringAssert.EndsWith(Answer(same).Problem("SelvageGenerated.I01.required", independent: true), "does not name independent.");
+        Assert.IsNull(Answer(same + "con-leche: theorem SelvageGenerated.I01.independent justified by the solution\n").Problem("SelvageGenerated.I01.required", independent: true));
     }
 
     // issue 352
@@ -224,6 +258,30 @@ public sealed class EvaluatorTests
         }
     }
 
+    // issue 164
+    [TestMethod]
+    public void DemandedApprovalRefusesOnlyAProvenRuleThatNobodyApproved()
+    {
+        var signature = Catalog("I01").Rules.Single().Target.Signature;
+        foreach (var none in new[] { new HashSet<string>(), new HashSet<string> { "another" } })
+        {
+            var demanded = Expectations() with { ApprovedSignatures = none };
+            AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.NotApproved, ExitCodes.TechnicalError);
+            foreach (var change in new Func<JobEvidence, JobEvidence>[] { Refuted, Open })
+            {
+                var (plain, still) = (Evaluate(Bundle(change: change)), Evaluate(Bundle(change: change), demanded));
+                Assert.AreEqual((plain.Results[0].Code, plain.ExitCode), (still.Results[0].Code, still.ExitCode), "It has to be corrected before anybody approves it.");
+                Assert.AreNotEqual(Codes.NotApproved, still.Results[0].Code);
+            }
+        }
+
+        Assert.IsTrue(Evaluate(Bundle(), Expectations() with { ApprovedSignatures = new HashSet<string> { signature } }).Released);
+        Assert.IsTrue(Evaluate(Bundle(), Expectations() with { ApprovedSignatures = null }).Released, "It is not demanded.");
+
+        static JobEvidence Refuted(JobEvidence e) => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Observations = new Observations { InDomain = 1, Counterexample = new Counterexample { Args = ["1"], Actual = "0", Source = "search" } } };
+        static JobEvidence Open(JobEvidence e) => e with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "m") };
+    }
+
     [TestMethod]
     public void EvidenceNeedsTheSdkTheLockAdmits()
     {
@@ -266,7 +324,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void MissingResultIsAnError()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", Expectations(ids: ["I01", "I02"]), [Bundle()], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", Expectations(ids: ["I01", "I02"]), [Bundle()], Decision.DecodeRaw);
         Assert.AreEqual(ResultStatus.Proven, doc.Results[0].Status);
         Assert.AreEqual(Codes.MissingResult, doc.Results[1].Code);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
@@ -276,14 +334,14 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void DuplicateResultIsAmbiguous()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "p", Expectations(), [Bundle(), Bundle()], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "p", Expectations(), [Bundle(), Bundle()], Decision.DecodeRaw);
         AssertRejected(doc, ResultStatus.Error, Codes.MissingResult, 4);
     }
 
     [TestMethod]
     public void EmptyRequiredSetIsNeverARelease()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "other", Expectations(), [Bundle()], VerifyPipeline.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "other", Expectations(), [Bundle()], Decision.DecodeRaw);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
         Assert.AreEqual(0, doc.Results.Count);
@@ -344,7 +402,7 @@ public sealed class EvaluatorTests
     public void NormalizedFieldsMustMatchRawReport()
     {
         var failed = Raw(failureKind: "unsolved-goal");
-        var forged = Bundle(raw: failed, change: e => e with { Verifier = VerifyPipeline.DecodeRaw(Raw()) });
+        var forged = Bundle(raw: failed, change: e => e with { Verifier = Decision.DecodeRaw(Raw()) });
         AssertRejected(Evaluate(forged), ResultStatus.Error, Codes.EvidenceTampered, 4);
     }
 
@@ -587,7 +645,7 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(old), ResultStatus.Error, Codes.EvidenceTampered, 4);
         var listed = Bundle(change: e => e with
         {
-            FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null,
+            FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null, ProofTreeSha256 = null,
         }) with { RawReportText = null };
         var proof = Expectations().ExpectedProofs["I01"] with { Listed = true };
         var current = Expectations() with
@@ -597,7 +655,11 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(listed, current with { SelvageVersion = "next" }), ResultStatus.Error, Codes.StatementMismatch, 4);
         AssertRejected(Evaluate(listed, Expectations() with { SelvageVersion = "0.1.0" }), ResultStatus.Error, Codes.StatementMismatch, 4);
         AssertRejected(Evaluate(listed with { RawReportText = Raw("I01") }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        // issue 265: it used no proof directory, and none has to be there.
+        AssertRejected(Evaluate(listed with { Evidence = listed.Evidence with { ProofTreeSha256 = Sha } }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Assert.IsTrue(Evaluate(listed, current with { ProofTreeSha256 = Sha }).Released);
         AssertRejected(Evaluate(listed, current with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, 4);
+        AssertRejected(Evaluate(listed with { Evidence = listed.Evidence with { Definitions = new() } }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
         var doc = Evaluate(listed, current);
         Assert.IsTrue(doc.Released);
         Assert.IsFalse(doc.Results[0].FreshProof);

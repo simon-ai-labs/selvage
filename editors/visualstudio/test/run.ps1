@@ -56,7 +56,8 @@ function Skip-Welcome {
 function Connect-Studio {
   for ($i = 0; $i -lt 150; $i++) {
     try { return [System.Runtime.InteropServices.Marshal]::GetActiveObject("VisualStudio.DTE.$major.0") }
-    catch [System.Runtime.InteropServices.COMException] { Start-Sleep -Seconds 2 }
+    # After a window of the first start was closed, this call can also fail with the error of automation. It means the same: not ready yet.
+    catch [System.Runtime.InteropServices.COMException], [System.Windows.Automation.ElementNotAvailableException] { Start-Sleep -Seconds 2 }
     try { Skip-Welcome | Write-Host } catch [System.Windows.Automation.ElementNotAvailableException] { Write-Host 'The window has changed meanwhile.' }
   }
   throw 'Visual Studio did not get ready.'

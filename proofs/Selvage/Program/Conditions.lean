@@ -152,8 +152,8 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
         simp [SVal.den, hl] at this
     · simp [Env.prop]
   replace h := prune_sound (h htrue)
-  have hp0 : PathOk E (learn [] (thisTerm m.isStatic vs) true) :=
-    learn_sound (by intro e he; cases he) (by simpa using htrue)
+  have hp0 : PathOk E (learn (learn [] known true) (thisTerm m.isStatic vs) true) :=
+    learn_sound (learn_sound (by intro e he; cases he) (by simpa using hknown)) (by simpa using htrue)
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact hW
   rw [hparams] at h
   obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) (initial_rep hp0 (by intro r h; cases h)) (hok _) (by intro u hu; cases hu) h
@@ -180,7 +180,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
   have hs2 : w1.Same { w1 with path := learn w1.path (d.mkAnd v) true } := ⟨rfl, rfl, rfl, rfl⟩
   have hr2 := hr1.same hs2 (learn_sound hr1.path (by simpa using hdv))
   obtain ⟨n, r, w3, W3, hrun, hr3, hrok, _, h⟩ := run_sound fuel hi hE (by intro r h; rw [← hEdef] at h; cases h) hr2 hfok h
-  obtain ⟨env', w4, _, _, h, henv'⟩ := observeAll_sound hi hE hr3 (hok _) hrok h
+  obtain ⟨env', w4, _, hr4, h, henv'⟩ := observeAll_sound hi hE hr3 (hok _) hrok h
   rw [hview, ← hi] at henv'
   refine ⟨f.den E, n, r.map (SVal.den E), W3, by rw [hargs, ← hden]; exact hf, by rw [hworld]; exact hrun, ?_⟩
   rw [hread]
@@ -191,7 +191,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
   case h_2 => exact h.elim
   rename_i d' v' htr'
   have hmeans' := translate_sound henv' (scalar_sound hrok ht) c.ensures htr'
-  have hfin := (prop_mkAnd E _ _).mp h
+  have hfin := (prop_mkAnd E _ _).mp ((under_sound hr4.path _).mp h)
   obtain ⟨x, hx, b, rfl, hb⟩ := hmeans'.1 hfin.1
   unfold Selvage.Holds
   rw [hx, hb.mpr hfin.2]

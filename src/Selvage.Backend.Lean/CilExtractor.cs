@@ -18,10 +18,9 @@ public static class CilExtractor
     /// definition, the method has no body, or the body does not fit into its section.
     /// </summary>
     /// <param name="beside">The directory of the DLL, in which the libraries it refers to are.</param>
-    public static (CilExtraction? Extraction, string? Reason) Extract(byte[] image, int methodToken, string? beside = null)
+    public static (CilExtraction? Extraction, string? Reason) Extract(AssemblyImage image, int methodToken, string? beside = null)
     {
         ArgumentNullException.ThrowIfNull(image);
-        var sha = Convert.ToHexStringLower(SHA256.HashData(image));
         if (!MethodFormat.IsMethodToken(methodToken))
         {
             return (null, $"0x{methodToken:X8} is not the token of a method definition.");
@@ -29,13 +28,13 @@ public static class CilExtractor
 
         try
         {
-            using var pe = new PEReader(new MemoryStream(image, writable: false));
+            var pe = image.Pe;
             if (!pe.HasMetadata)
             {
                 return (null, "The file contains no .NET metadata.");
             }
 
-            var md = pe.GetMetadataReader();
+            var md = image.Metadata;
             var row = methodToken & 0xFFFFFF;
             if (row > md.MethodDefinitions.Count)
             {
@@ -57,11 +56,11 @@ public static class CilExtractor
 
             // An abstract method has no body.
             var unknown = MetadataFlags.UnknownOfMethod((int)method.Attributes) | (int)(method.Attributes & MethodAttributes.Abstract);
-            var reason = RunsOnlyItsIl(md, method) ? new ReferencedAssemblies(pe, beside).Disorder() ?? Unknown("method", unknown) ?? Unknown("type", UnknownOfPlace(md.GetTypeDefinition(method.GetDeclaringType())))
-                    ?? (ProgramExtractor.UnknownRow(md, method) is { } other ? $"{other.Name} has metadata flags the model does not know (0x{other.Flags.ToString("X", CultureInfo.InvariantCulture)})." : null) ?? CodeBefore(md, method) ?? NotLoaded(pe, md, method, beside)
+            var reason = RunsOnlyItsIl(md, method) ? new ReferencedAssemblies(image, beside).Disorder() ?? Unknown("method", unknown) ?? Unknown("type", UnknownOfPlace(md.GetTypeDefinition(method.GetDeclaringType())))
+                    ?? (ProgramExtractor.UnknownRow(md, method) is { } other ? $"{other.Name} has metadata flags the model does not know (0x{other.Flags.ToString("X", CultureInfo.InvariantCulture)})." : null) ?? CodeBefore(md, method) ?? NotLoaded(image, method, beside)
                 : "The method is synchronized or has another special form; the runtime does more than its IL says.";
             var decoding = reason is null ? CilDecoder.Decode(body) : new CilDecoding(null, reason);
-            return (new CilExtraction(sha, methodToken, body, decoding), null);
+            return (new CilExtraction(image.Sha256, methodToken, body, decoding), null);
         }
         catch (BadImageFormatException e)
         {
@@ -118,8 +117,8 @@ public static class CilExtractor
         return md.GetString(within) is { Length: > 0 } inside ? $"{inside}.{md.GetString(found)}" == $"{space}.{name}" : md.StringComparer.Equals(found, $"{space}.{name}");
     }
 
-    private static string? NotLoaded(PEReader pe, MetadataReader md, MethodDefinition method, string? beside)
-        => ProgramExtractor.MayNotLoad(pe, md, method.GetDeclaringType(), beside);
+    private static string? NotLoaded(AssemblyImage image, MethodDefinition method, string? beside)
+        => ProgramExtractor.MayNotLoad(image, method.GetDeclaringType(), beside);
 
     /// <summary>
     /// Code that the runtime runs before the first instruction of the method and that can throw: the
