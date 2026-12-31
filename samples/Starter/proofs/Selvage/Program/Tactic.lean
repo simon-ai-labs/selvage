@@ -42,6 +42,7 @@ theorem int_wrap64 (a : Term) : E.int (.wrap64 a) = (E.int a + 92233720368547758
   simp only [Env.int]
 theorem int_uns32 (a : Term) : E.int (.uns32 a) = E.int a % 4294967296 := by simp only [Env.int]
 theorem int_uns64 (a : Term) : E.int (.uns64 a) = E.int a % 18446744073709551616 := by simp only [Env.int]
+theorem int_dec (a : Term) : E.int (.dec a) = Dec.round (E.int a) := by simp only [Env.int]
 open Classical in
 theorem int_flag (p : Term) : E.int (.flag p) = if E.prop p then 1 else 0 := by simp only [Env.int]
 open Classical in
@@ -314,6 +315,7 @@ partial def getKind : Data → Option Kind
   | .node ``Kind.single _ => some .single
   | .node ``Kind.double _ => some .double
   | .node ``Kind.big _ => some .big
+  | .node ``Kind.dec _ => some .dec
   | .node ``Kind.builder _ => some .builder
   | _ => none
 instance : FromData Kind := ⟨getKind⟩
@@ -346,6 +348,14 @@ instance : FromData BigOp := ⟨fun
   | .node ``BigOp.mul _ => some .mul
   | .node ``BigOp.compare [c, l, r] => return .compare (← get c) (← get l) (← get r)
   | .node ``BigOp.is [n] => return .is (← get n)
+  | .node ``BigOp.decConst [n] => return .decConst (← get n)
+  | .node ``BigOp.decOf [w] => return .decOf (← get w)
+  | .node ``BigOp.decNew [w, u] => return .decNew (← get w) (← get u)
+  | .node ``BigOp.decParts _ => some .decParts
+  | .node ``BigOp.decNeg _ => some .decNeg
+  | .node ``BigOp.decAdd _ => some .decAdd
+  | .node ``BigOp.decSub _ => some .decSub
+  | .node ``BigOp.decCompare [c] => return .decCompare (← get c)
   | _ => none⟩
 instance : FromData BuilderOp := ⟨fun
   | .node n _ => [(``BuilderOp.start, BuilderOp.start), (``BuilderOp.literal, .literal), (``BuilderOp.part, .part), (``BuilderOp.finish, .finish)].lookup n
@@ -398,6 +408,7 @@ instance : FromData Val := ⟨fun
 instance : FromData Op1 := ⟨fun
   | .node ``Op1.not _ => some .not
   | .node ``Op1.neg _ => some .neg
+  | .node ``Op1.round _ => some .round
   | _ => none⟩
 instance : FromData Op2 := ⟨fun
   | .node n _ => [(``Op2.add, Op2.add), (``Op2.sub, .sub), (``Op2.mul, .mul), (``Op2.div, .div), (``Op2.rem, .rem), (``Op2.bitAnd, .bitAnd),
@@ -661,7 +672,7 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
 macro "sel_split" : tactic => `(tactic| (
   -- The conditions of a long method are nested deeper than the 512 levels Lean allows by default.
   set_option maxRecDepth 4096 in
-  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_cap,
+  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_dec, int_flag, int_ite, int_join, int_char, int_cap,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns

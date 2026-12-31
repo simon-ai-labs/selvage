@@ -6,6 +6,9 @@ public static class HelpText
     public const string Usage = """
         selvage - formal evidence for existing C# projects
 
+          selvage start     [--project <project.csproj>] [--editor vscode|rider|visualstudio|none]... [--extension <file>] [--yes]
+                              Sets everything up and asks first: package, tool, Lean, the extension of the editor, an example, one build.
+                              --yes takes the suggested answers and writes no example. --extension takes the extension of the one editor from a file fetched beforehand.
           selvage setup     [--lock <file>] [--archive <lean.zip>] [--sdk <version>]
                               Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
                               --sdk names the .NET SDK of the build; nothing is installed if the lock does not admit it.
@@ -32,7 +35,7 @@ public static class HelpText
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
                               [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse <selvage.proofs.json> | --refresh <selvage.proofs.json>] [--lake <path>]
                               [--second-kernel]   every finished proof is also checked by nanoda, a kernel independent of Lean; accept always does
-                              [--no-hints]   no information about branches that are never taken and checks that never fail (SEL5001, SEL5002)
+                              [--no-hints]   no information about branches that are never taken and checks that never fail (SEL5001, SEL5002) and about a field that is read twice (SEL5003)
                               The catalog names the required rules. --contracts names the project with their [Verify] methods;
                               without it there is no source code to generate a proof from, and no contract rule is checked.
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]

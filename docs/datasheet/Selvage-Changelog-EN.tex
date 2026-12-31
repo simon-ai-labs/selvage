@@ -1,0 +1,646 @@
+% =============================================================================
+%  Selvage - Change log
+%  Simon AI Labs document template (simonailabs.cls)
+%  Build:  latexmk   (LuaLaTeX, see latexmkrc)
+%
+%  One chapter for each version, the newest first. One entry for each completed issue:
+%    \change{number}{header, one line}
+%    {what changed for the user, and why: about two sentences}
+%  An issue stands under the version that contains its change.
+% =============================================================================
+\documentclass[english]{simonailabs}
+
+\doctitle{Selvage \textcolor{labscopperlight}{Change Log}}
+\docsubtitle{What came with each version, and why}
+\doceyebrow{C\# contracts proved with Lean 4}
+\docshort{Selvage Change Log}
+\docversion{1.1.3-dev}
+\docdate{31\,Dec\,2026}
+\docclassification{Public}
+
+\renewcommand\labsdisclaimer{%
+  \begin{labsnote}[About this document]
+  One entry stands for one completed issue, under the version that contains its change. Each entry
+  says what changed for the user and why; the number links to the issue with all details. The current
+  state of the toolchain is described in the data sheet and in the
+  \href{https://github.com/simon-ai-labs/selvage/tree/main/docs}{documentation}, which are authoritative.
+  \end{labsnote}}
+
+\makeatletter
+\newcommand\change[3]{%
+  \par\vspace{2.6mm}\begin{minipage}{\linewidth}%
+  {\labs@semibold\fontsize{9.8}{13}\selectfont\color{labsnavy}#2}\hfill
+  \href{https://github.com/simon-ai-labs/selvage/issues/#1}{\ttfamily\fontsize{8.4}{13}\selectfont\color{labscopperdark}\##1}\par
+  \vspace{.4mm}{\fontsize{9.2}{13.4}\selectfont\color{labsink}#3\par}%
+  \end{minipage}\par}
+\makeatother
+
+\begin{document}
+
+\labscover
+  {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
+   names the change in one line and explains in a few words what it does and why it was made.}
+  {\covermeta{State}{Toolchain 1.1.3-dev}{Date}{31 December 2026}
+   \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
+
+\tableofcontents
+
+% =============================================================================
+\section{Version 1.1.3 (in development)}
+
+Not published yet. This version verifies methods while they are being edited, before the file is
+saved. What the editor shows is no evidence: only a build confirms a proof.
+
+\subsection{Verification while you type}
+
+\change{375}{A local service verifies in the background}
+{One service for each user verifies changed methods with a limited number of jobs and stops work on a text that is no longer current. It starts by itself for an editor, ends when nobody needs it, and is switched off for a project with \code{liveVerification} in \code{selvage.config}. A build never needs it.}
+
+\change{376}{Text that is not saved is verified}
+{The service compiles the text in the editor together with the other files of the project, so a changed method called from another file counts as well. Where only a build knows the answer, for example after a change of the project file, it says so instead of guessing.}
+
+\change{379}{VS Code, Visual Studio and Rider mark a broken rule while you type}
+{An extension for each of the three marks a refuted rule at its \code{return} with the input that breaks it, and takes the mark back after the repair. The release on GitHub has them as files, and \code{dotnet tool exec selvage start} sets up project, tool, Lean and editor with questions.}
+
+\change{377}{Lean starts faster for an edit}
+{For what the editor shows, Lean reads the state of its imports from a file instead of loading them again. Each proof still has a process of its own; a process for many proofs was measured and not adopted. Builds call Lean as before.}
+
+\subsection{Build}
+
+\change{378}{Proofs are kept on the machine for the next Debug build}
+{A proof that Lean accepted for an edit or a build is kept in the directory of the user, and the next Debug build takes it if the proof file generated anew is the same. A changed entry is refused with \code{SEL1105} and proven again. Release builds, \code{selvage accept} and the second kernel never use it.}
+
+\change{380}{A build after an edit has less left to prove}
+{A Debug build after an edit that the editor has verified no longer starts Lean for it. With 40 methods it took 3.7 seconds instead of 6.6, measured on one machine with Linux; the target of half a second more than plain C\# is missed, and the documentation says why.}
+
+\subsection{Documentation}
+
+\change{374}{What verification costs is measured in a repeatable way}
+{A program replays the same edits and builds for up to 500 methods and refuses a report with a missing rule or an unexpected verdict. The page on performance names the numbers, the raw data and the targets that are missed.}
+
+% ======================================================================
+Not published yet. This version extends what can be proven to calls into .NET and to floating point,
+and closes gaps around the build. The chapter lists everything that belongs to it.
+
+\subsection{What can be proven}
+
+\change{351}{Comparisons of float and double}
+{Static methods that compare \code{float} or \code{double} values can carry a rule, with constants, branches, unary minus and \code{IsNaN}. Limits on measured values can now be proven, and a clamp that lets NaN through is refuted; floating-point arithmetic stays outside.}
+
+\change{361}{Order laws for floating-point numbers in the proof library}
+{The proof library contains the laws of comparison for both IEEE formats, including NaN, infinities and both zeros. They are the foundation for every rule about bounds of \code{float} and \code{double}.}
+
+\change{353}{Math.Min, Math.Max, Math.Clamp and ArgumentNullException.ThrowIfNull}
+{Methods may call these functions of .NET, the first three on all eight integer types and also in a clause. Such a single line used to put an otherwise simple method outside the verification.}
+
+\subsection{Safety of the verification}
+
+\change{293}{The precondition of a called method is checked at the call}
+{A method with \code{[Verify]} has to satisfy the \code{Spec.Requires} of every method it calls, also through helpers without a rule; a violation is \code{SEL2003} with an input, an open call \code{SEL3003}. Before, a proven caller could pass values that the rule of the called method excludes. A green build can therefore become red without a change to the code.}
+
+\change{163}{Every rule Selvage proves about itself is approved}
+{The approved contracts of all five projects are recorded, so a clause of Selvage that is weakened together with its code stops the Release build with \code{SEL4004}, and a dropped rule with \code{SEL4003}. A test keeps the lists complete. Your own project does not change.}
+
+\change{350}{Rules about \code{decimal}}
+{Methods and rules can use \code{decimal} with constants, comparisons, \code{+}, \code{-} and conversions from \code{int} and \code{long}, with the rounding and the overflow of .NET, so amounts of money no longer need a detour over \code{long}. Multiplication, division and rounding are still refused.}
+
+\change{352}{Each proven rule says whether it needs that no other thread writes}
+{\code{needsA14} in \code{result.json} and a line in \code{report.md} are \code{false} where Lean checked that the method reads one fixed state of the memory, whatever other threads do. A second read of a field, the usual mistake of a check followed by a use, is named at its line by \code{SEL5003}. This says nothing about races in general.}
+
+\change{281}{A changed Lake configuration is refused}
+{Selvage compares the build configuration of the Lean package with the known templates and stops with \code{SEL4029} if it differs. Until now an edited file could replace the proof library or switch off the kernel without a message.}
+
+\change{294}{The search for counterexamples has a memory limit}
+{Each process that tries inputs may use at most 256 MiB of managed memory. A method that makes large arrays no longer exhausts the machine, and running out of memory no longer counts as a counterexample.}
+
+\subsection{Build and delivery}
+
+\change{158}{Frameworks that are not verified are named}
+{A project that builds other frameworks next to \code{net11.0} gets the warning \code{SEL1102} for each of them, also when it is packed or published. Before, a package could contain an unverified DLL without any hint.}
+
+\change{157}{A supported place for signing or rewriting the DLL}
+{The documentation shows where in the build a DLL may be signed or rewritten so that the proof is about the delivered bytes. If it is changed too late, \code{SEL4024} now says how to correct that.}
+
+\subsection{Documentation}
+
+\change{414}{Change log for all versions}
+{This document lists what each version brought, with one entry for each issue. It is updated in the same change as the function, as the data sheet is, so that an update can be judged without reading the issues.}
+
+\change{221}{Every statement of the AI skill is tested against the verifier}
+{Each entry of the table ``What can be proven'' in the skill for AI assistants has examples that run through the real prover. An assistant therefore no longer leaves out rules that work, or writes rules that cannot be proven.}
+
+\change{147}{The specification of the contract format is up to date}
+{The description of the contract format now covers strings, \code{Nullable<T>}, structs and text constants, and a test compares it with the code. A reviewer can check in it what a proven rule means.}
+
+\change{161}{The documentation names the result format that is written}
+{All documents name the schema of \code{result.json} that the tool writes, and a test keeps it that way. Programs that evaluate the file can rely on the description.}
+
+% =============================================================================
+\section{Version 1.1.1 (28 December 2026)}
+
+The corrective release for the false proofs known in 1.0.0, 1.0.1 and 1.1.0, and the first version that
+verifies every build, Debug included. Three entries (\hex{197}, \hex{222} and \hex{340}) were planned for later
+milestones and were already delivered with this version.
+
+\subsection{What can be proven}
+
+\change{108}{Objects that are compared by several strings}
+{An \code{Equals} that compares two or three strings of two objects is proven, also with numbers between them. Such comparisons are ordinary code and used to exceed the limit of the prover.}
+
+\change{109}{Exceptions whose text comes from the input}
+{A rule with \code{Spec.Throws} can be proven when the message of the exception is taken from the input, as in \code{Zone ?? throw new InvalidOperationException(Name)}. This makes the usual handling of missing values provable.}
+
+\change{110}{Long chains of string comparisons}
+{Conditions such as \code{name == "a" || name == "b" || IsOther(name)} no longer fail at the limit of 512 paths. The paths of a called yes-or-no method are joined instead of multiplied.}
+
+\change{111}{Rules at static getters, also in structs}
+{A static getter in a class, struct or interface can carry \code{[Verify]}. For instance members of a struct, which C\# does not allow a clause to read, the message now gives the reason and suggests a static method.}
+
+\change{112}{Methods that create and fill small arrays}
+{Arrays with a constant length of up to 256 can be created, filled and read at constant positions. A clause can name the length and single entries of an array.}
+
+\change{113}{Objects in static readonly fields}
+{A constant in a \code{static readonly} field also counts if other fields of the type hold objects, and a field with a new object is known to be the same and not null. One table in a class no longer puts all its constants outside.}
+
+\change{114}{Joining strings with + and interpolation}
+{Texts joined from two to four strings can be proven, and a clause can name the expected text in the same way. Most methods that build a message or a key need this.}
+
+\change{247}{Joined texts from five or more strings}
+{Texts joined with \code{+} from any number of strings are described, also as the message of an exception. C\# compiles them differently from short ones, so they were outside before.}
+
+\change{248}{Interpolated texts with five or more parts}
+{Longer interpolations such as \code{$"{a}-{b}-{c}"} are proven like short ones if every hole is a string without a format. The length of a text no longer decides whether a rule is possible.}
+
+\change{119}{Calculating with BigInteger}
+{Sums, differences, products, comparisons and conversions from and to \code{int} and \code{long} can be proven. A clause can use \code{BigInteger} to state a sum without an overflow of its own.}
+
+\change{120}{Exception filters}
+{\code{catch ... when} is covered if the filter asks for the type of the exception or for local values. Handling several kinds of exceptions in one place no longer excludes a method.}
+
+\subsection{Verification in every build}
+
+\change{197}{Debug builds verify as well}
+{Every build proves the rules and stops at a violated one like a compiler error, with line, rule and input. A defect shows at the first build and no longer only in Release; the Debug DLL itself stays unchanged.}
+
+\change{263}{Proven rules are kept in a committed file}
+{The digests of proven rules are stored in \code{selvage.proofs.json} beside the project and used by every build. After a checkout or on a new build machine only changed rules are proven again.}
+
+\change{340}{selvage.config decides between error and warning}
+{A team can choose for Debug, optimised builds and delivery whether an unproven rule stops the build or only warns. This allows work in progress without changing the status of a rule; the default stays strict.}
+
+\change{152}{Every optimised configuration is verified, whatever its name}
+{A configuration such as \code{Production} or \code{Staging} is verified like Release, and only proven bytes are published or packed. Before, only the literal name \code{Release} counted, and other configurations shipped unverified.}
+
+\change{365}{Early and helpful stops in new projects}
+{A project without any rule stops before Lean is downloaded, and messages name cause and remedy. This was needed because every build now verifies and more projects meet the verification for the first time.}
+
+\change{186}{Unchanged builds skip the C\# compiler}
+{A verified build in which nothing changed checks the DLL that is already there instead of compiling it again. The verification itself still runs every time.}
+
+\change{178}{Rules are found faster}
+{Selvage asks the compiler only about calls that can be a rule at all. This shortens the time before the first proof and relieves the editor.}
+
+\change{179}{The C\# compiler comes precompiled}
+{The packages bring the compiler that reads the rules as native code for Windows and Linux on x64. Every run starts faster, which adds up in solutions with many projects.}
+
+\subsection{False proofs closed: ordinary projects}
+
+\change{122}{Structs with the extended layout of .NET 11}
+{Methods with such structs are refused, because their fields can share the same bytes. The model treated the fields as independent and could prove a rule that does not hold.}
+
+\change{130}{Types that .NET cannot load}
+{A method that uses a type the runtime refuses to load is reported as not covered. Its first use throws, although the rule was reported as proven.}
+
+\change{131}{Constants of type short and sbyte in clauses}
+{Such constants keep their type, so that a clause computes exactly as C\# does. Next to a \code{uint} they led to different arithmetic and to a false proof.}
+
+\change{132}{Conditional code inside a clause}
+{Selvage takes over exactly the parts of a clause that the compiler chose. With \hex{define} in the file, a condition could disappear from the rule unnoticed.}
+
+\change{133}{Partial properties}
+{A clause reads a partial property as its getter defines it, or refuses it. Before, the stored value was used even if the getter returned something else.}
+
+\change{134}{User-defined conversions of null}
+{A conversion of \code{null} that the user wrote is no longer read as \code{null}. It can return an object, so a comparison in the rule had another meaning than in the program.}
+
+\change{135}{Errors in the operands of Nullable expressions}
+{A clause does not hold where C\# throws while it evaluates an operand, for example a division by zero in \code{GetValueOrDefault(1 / d)}. The rule used to ignore such an error.}
+
+\change{136}{Thread-static fields by an attribute of the project}
+{A field counts as thread-static as soon as the attribute has the name the runtime looks for, whoever declares it. Before, the value of the first thread was taken for all threads.}
+
+\change{137}{A second VerifyAttribute in a library}
+{Rules are found even if a referenced DLL contains a type of the same name. They used to disappear, and a run over several projects was released without them.}
+
+\change{225}{Aliases of references}
+{A name in a clause leads to the same library as for the compiler, also with \code{extern alias}. A limit could be read from the wrong library before.}
+
+\change{226}{Compiler symbols are read as in the build}
+{\code{DefineConstants} is split exactly as MSBuild does it, also over several lines. A difference could remove a clause from the rule that belongs to the shipped version.}
+
+\change{237}{The contract is read with the full compiler command line}
+{Every option of the compiler now also applies when the rule is read, including response files, signing and code page. Selvage used a selection before, so a clause could mean something else than in the DLL.}
+
+\change{238}{Only the files that were compiled count}
+{The source files that were read have to be exactly those from which the DLL was compiled. An additional or missing file could change the meaning of a constant in the rule.}
+
+\change{239}{A portable PDB is required}
+{A DLL without a portable PDB is refused, because nothing else shows that it was made from the sources that were read. The SDK writes this file by default.}
+
+\change{240}{Source files with another encoding}
+{Selvage reads characters with the same encoding as the compiler, or stops. In files that are not UTF-8, a text in the rule could differ from the one in the DLL.}
+
+\change{250}{Rules in the older form are not skipped}
+{A rule written as \code{Verify.For} in an ordinary project is now an error at its line. It was read and then silently ignored, next to a green build.}
+
+\change{341}{Clauses with their name in parentheses}
+{A clause such as \code{(Spec.Ensures)(...)} counts like any other or is reported. It used to be dropped, and the rule was proven without it.}
+
+\change{364}{A failing source generator stops the build}
+{If a source generator fails, the build stops instead of only warning. The rules it would have written were missing, and the build still reported everything as proven.}
+
+\change{288}{Missing members of libraries}
+{Selvage checks that every library member a method names exists with the right signature. If it is missing, the runtime throws at every call, although the rule was reported as proven.}
+
+\change{295}{Later versions of a library}
+{A method is refused if the library next to the DLL keeps one of its types from loading. Exchanging a library could invalidate a proof without a change to the project's own DLL.}
+
+\change{320}{Further types and calls that .NET does not run}
+{Rarer cases in which the runtime cannot load a type or compile a call are recognised as well. They complete the checks of \hex{130} and \hex{295}.}
+
+\subsection{False proofs closed: rewritten DLLs}
+
+These cases do not come from the C\# compiler. They need another compiler or a tool that changes the
+DLL after the compilation.
+
+\change{138}{Static fields accessed like fields of an object}
+{Instructions that address a static field through an object are refused. The model read a field of the object, while the runtime uses the shared one.}
+
+\change{139}{Readonly fields that are written elsewhere}
+{A \code{static readonly} field counts as a constant only if nothing but its initializer can write it. Otherwise its value could differ from the one in the proof.}
+
+\change{140}{Struct constructors that stop halfway}
+{After a constructor has thrown, nothing can be proven any more about the unfinished struct. The model kept the old value, while .NET keeps what was written so far.}
+
+\change{141}{Explicitly replaced methods}
+{Calls to a method that another one replaces by an explicit override are refused. The proof could be about a different method than the one that runs.}
+
+\change{142}{Libraries with the name of a .NET library}
+{Types count as part of .NET only if version and key of the library fit as well. A library of the same name could bring its own exception types and make a rule false.}
+
+\change{227}{References to the wrong kind of member}
+{Every reference in the code is checked for the kind of thing it names. A text reference that named a method could replace that method in the proof.}
+
+\change{228}{Mixed-up Nullable and struct types}
+{The types are compared at every assignment and call, so that an \code{int?} is not taken for a \code{long?}. Resetting with the wrong type could leave old data that the model did not see.}
+
+\change{261}{Comparisons of sequences with the wrong type}
+{A call of \code{SequenceEqual} is accepted only if arrays, lists and comparer have the type it names. Otherwise the runtime behaves differently from the proof.}
+
+\change{280}{Objects of an unexpected class}
+{Selvage follows the classes of objects through the whole program and refuses contradictions. The runtime could call another method than the one that was proven.}
+
+\change{292}{Type names that only look alike}
+{Namespace, name and enclosing type are compared separately, as the runtime does it. A type that does not exist could be taken for a known one.}
+
+\change{149}{Unknown metadata flags are refused}
+{Types, fields and methods are accepted only with flags whose meaning is known. New or unusual properties can so no longer be overlooked in a proof.}
+
+\change{324}{Contradictory metadata}
+{Selvage checks whether the flags and tables of a DLL fit together. The runtime does not load a contradictory type, so every call throws despite the proof.}
+
+\subsection{Release and evidence}
+
+\change{143}{Corrective release 1.1.1}
+{All corrections of known false proofs are published together, with upgrade notes. A correction in the repository alone does not help those who use the package.}
+
+\change{144}{Known false proofs are documented by version}
+{The documentation lists for each published version which patterns could be proven wrongly. Users can check whether older results of their projects are affected.}
+
+\change{316}{A DLL replaced during the verification}
+{The DLL that is released must have the same bytes as the one compared with its sources. If a second build replaces it in between, the release is refused.}
+
+\change{329}{Runs by hand with other library versions}
+{Selvage compares the libraries of the build with those of the run. A manual run with another version could release a DLL that the build had refuted.}
+
+\change{330}{Every verified DLL is delivered only with its proven bytes}
+{Publishing and packing also check the DLLs of further projects. Other properties on the command line could deliver a version that nobody had verified.}
+
+\change{331}{Catalogs cannot leave out a rule}
+{Every marked method has to be required by the profile of the run. Assigning a rule to another profile used to hide it, and the DLL was released.}
+
+\change{332}{Approved rules also apply in runs by hand}
+{\code{verify}, \code{accept} and \code{check} find \code{selvage.required.json} next to the project on their own, as the build does. Before, a DLL whose approved rule had been removed could be released by hand.}
+
+\change{153}{The proof library must match the tool}
+{Before every decision, the library in the project is compared with that of the installed version. A changed or outdated copy ends in \code{SEL4029}, because it defines what a rule means.}
+
+\change{154}{Forbidden constructs are also found in the proof library}
+{Unproven assumptions and switched-off checks are refused in every Lean file of the project. In the library itself such a finding used to have no effect.}
+
+\change{148}{Struct variables without a start value}
+{The model now makes no statement about a struct variable that is read before it is set. This protection no longer rests on a check outside the prover alone.}
+
+\change{151}{No identity comparison for reversed sequences}
+{The result of \code{Enumerable.Reverse} can only be used directly in a sequence comparison. For empty arrays .NET returns a shared object, which the model described differently.}
+
+\change{317}{Correct DLLs with split attributes are accepted}
+{A DLL of another commit is no longer refused because the same attribute stands in two files. The comparison now follows the order of the compiler.}
+
+\change{318}{The compiler version is always compared}
+{The check of the compiler version works however Selvage was started. Run through its own executable, it was left out without a message.}
+
+\change{162}{The result names the run that decided}
+{\code{result.json} names in its head the run that made the decision. After partial runs and later checks it is now clear where the result comes from.}
+
+\change{192}{The proof time of kept rules is preserved}
+{A rule whose proof is kept shows the time of its real proof and no longer 0 ms. Slow rules can so still be found after an unchanged build.}
+
+\subsection{Projects, platforms and delivery}
+
+\change{155}{Separate evidence for each platform}
+{Builds for several runtime identifiers keep their evidence in directories of their own. They used to overwrite each other, so packing failed at random.}
+
+\change{156}{Builds for the other processor architecture}
+{A build for arm64 on an x64 machine, and the reverse, can be verified. Libraries and containers for both platforms can so come from one build machine.}
+
+\change{159}{Several target frameworks with Selvage.Sdk}
+{Projects with \code{Selvage.Sdk} build all frameworks they name. Until now only \code{net11.0} was built, without a message, and packing failed.}
+
+\change{297}{A single framework cannot hide the list}
+{If a single framework replaces a list that contains \code{net11.0}, the build stops. It used to be green although no rule had been checked.}
+
+\change{205}{Project and method names with special characters}
+{Projects such as \code{my-app} and methods with letters outside ASCII can be verified. A usual name is no longer an obstacle to using Selvage.}
+
+\change{208}{An unsuitable SDK is reported at once}
+{Selvage checks the version of the .NET SDK before it downloads Lean and proves rules. The refusal used to come at the very end, once for each rule.}
+
+\change{230}{Delivery after a confirming check}
+{After a successful \code{selvage check}, the same DLL can still be published without a new build. The check used to delete the receipt that delivery needs.}
+
+\change{231}{The proof directory may be a symbolic link}
+{Lean finds the generated proofs even if \code{proofs} is a link. Before, every rule failed in such a project.}
+
+\change{241}{Checksums with SHA-384 and SHA-512}
+{Projects that use these algorithms for the checksums of their sources can be verified. They used to be refused with a message that named a wrong cause.}
+
+\change{160}{SELVAGE\_LAKE is read in the same way everywhere}
+{All commands treat the setting for an own Lean installation alike, and an empty value counts as not set. An empty variable in a build system used to stop the build.}
+
+\change{190}{Interrupted runs leave nothing behind}
+{The next run clears away all files of a rule that no longer exists, also after an interruption. The evidence directory contains only what belongs to the current rules.}
+
+\subsection{Messages}
+
+\change{204}{Proof result and Lean download are shown in the terminal}
+{The result line of \code{dotnet build} says that all rules are proven, and the first download is shown as a step of its own. A proven build used to look like one without Selvage.}
+
+\change{174}{Difficult products end quickly as open}
+{A rule about products of variables that the automation cannot decide is reported as open with its clause. Before, the prover could work until the time limit and then name no cause.}
+
+\change{167}{No wrong hints about unreachable branches}
+{Hints are given only for what the kernel has really confirmed. If Lean gave up, a branch in use could be called unreachable, and working code could have been removed.}
+
+\change{165}{Fewer needless questions for hints}
+{The search for unreachable branches uses the tried inputs for every rule on numbers, whatever the method returns. This saves many questions whose answer is already known.}
+
+\change{251}{Counterexamples with an empty Nullable are shown}
+{The search for the violated line handles missing values as C\# does. The tool used to end with a crash instead of showing the counterexample.}
+
+\change{232}{The reason of a Lean failure is in the message}
+{If Lean stops unexpectedly, \code{SEL4010} repeats what it wrote. The reason was only in a file that nobody pointed to and that was lost on a build server.}
+
+\change{242}{A missing proof directory is explained}
+{The commands name the missing directory and the \code{selvage init} command that creates it. A fresh checkout used to end in a crash.}
+
+\change{189}{Internal errors no longer look like wrong arguments}
+{Only an unusable argument is reported as one. Defects of the tool stay visible as such, so that nobody looks for the mistake in the own command.}
+
+\change{211}{Help links lead to the explanation}
+{A click on a diagnostic in the editor opens the explanation of exactly this code. The links pointed to places that did not exist.}
+
+\change{229}{The order of types has no influence}
+{Whether a method can be proven no longer depends on the order of the types in the DLL. A collision of internal numbers refused correct methods.}
+
+\subsection{AI assistants and documentation}
+
+\change{222}{The AI skill is renewed with the package}
+{An update of the package replaces an older copy of the skill in the project. AI assistants so always work with the abilities of the installed version.}
+
+\change{220}{The AI skill describes the current abilities}
+{The skill names what can be proven today, checked with the real prover. It called \code{catch}, \code{using}, \code{lock} and \code{Length} impossible, so assistants left out useful rules.}
+
+\change{223}{Documents corrected throughout}
+{READMEs, guides and data sheet describe the actual behaviour, with measured download sizes and times. Several passages contradicted each other or described an earlier state.}
+
+\subsection{Selvage verifies itself}
+
+\change{104}{Survey of the methods that could not be proven}
+{All methods of Selvage that version 1.1.0 could not prove are listed by reason. The survey decided which abilities this version extends first.}
+
+\change{105}{Decisions about types and operators are proven}
+{The decisions that translate a C\# clause into a rule are methods with rules of their own. An error there would change the meaning of every rule.}
+
+\change{106}{Decisions about access and initializers are proven}
+{The decisions by which Selvage judges the DLL have rules of their own. They matter for the reliability of a proof and were only tested before.}
+
+\change{107}{Decisions of the command-line tool are proven}
+{Among others, the number of parallel proofs and the comparison of types have rules of their own. Selvage so uses its own method on its own code.}
+
+\change{216}{Lean in the containers is checked by its checksum}
+{The images install exactly the pinned Lean version and compare its SHA-256. Every proof of the build server depends on this program.}
+
+\change{284}{Reliable end-to-end tests with coverage}
+{Tests that load a DLL no longer disturb later tests of the same run. Red results without a cause in the change delayed the development.}
+
+% =============================================================================
+\section{Version 1.1.0 (24 December 2026)}
+
+More everyday C\# can be proven, and Selvage verifies its own code for the first time. Without an issue
+of their own, this version also checks rules side by side and can keep the proofs of methods that did not
+change. \textbf{Do not rely on proofs of this version;} see version 1.1.1.
+
+\subsection{What can be proven}
+
+\change{78}{Structs and Nullable values}
+{Structs of the project and \code{Nullable<T>} of numbers, \code{bool} and enums can be parameters, results and local variables. Optional values and small value types are part of nearly every domain model.}
+
+\change{79}{String comparisons, class tests and fixed values}
+{Methods can compare strings, ask an object for its class and read constants from \code{static readonly} fields. These were the most frequent reasons after structs why a method stayed outside.}
+
+\change{99}{catch, using, lock and more about strings}
+{Exception handling, \code{using} and \code{lock} are covered, and of a string its length and single characters. Methods with cleanup and error handling can so carry a rule without being rewritten.}
+
+\change{80}{Rules at properties}
+{\code{[Verify]} works at \code{get}, \code{set} and \code{init} of a property or indexer. In places without support a message now says so, instead of ignoring the attribute.}
+
+\change{81}{Larger decisions over enums}
+{The prover may take five times as many steps for one rule. Decisions that combine two enums are proven instead of ending at the resource limit.}
+
+\change{93}{Products with a conditional factor}
+{Expressions such as \code{(known ? price : 7) * count} are proven. A price with a fallback value is common in calculations and stayed open before.}
+
+\subsection{Build and approval}
+
+\change{85}{The Lean library is compiled once per machine}
+{All projects of a machine share the compiled proof library. The first build of a solution with several projects no longer repeats the same work for each of them.}
+
+\change{94}{Rules without approval are named}
+{The build lists each new rule that is missing in \code{selvage.required.json}. Before, it reported ``all approved'' although new rules were not yet protected against removal.}
+
+\change{76}{Projects named Selvage.* can be set up}
+{\code{selvage init} works for assemblies whose name begins like the proof library. This was the condition for Selvage to verify itself with the published package.}
+
+\change{83}{One check for rule identifiers}
+{Catalog and contracts accept exactly the same identifiers. An identifier becomes part of file paths and proof names, so a difference was a risk.}
+
+\change{84}{One limit for the number of parameters}
+{The limit of five parameters is defined in one place and applies equally everywhere. A second value of six in the code suggested a possibility that did not exist.}
+
+\subsection{Documentation and development}
+
+\change{82}{The exit code of accept is documented}
+{The documentation says that \code{selvage accept} ends with 4 whenever nothing is released. Scripts that expected 2 or 3 as from other commands were misled.}
+
+\change{86}{Published functions are described as published}
+{The documents name from which version on a function is available. Several functions of 1.0.1 were still called unpublished.}
+
+\change{77}{Development builds have a version of their own}
+{The version is raised right after a release. A locally built package can so no longer be mistaken for the published one.}
+
+\change{95}{Acceptance runs always use the current package}
+{The runs have a package directory of their own. An older package from the cache could make a faulty change look correct.}
+
+% =============================================================================
+\section{Version 1.0.1 (23 December 2026)}
+
+The step from single functions to rules at objects, loops and collections, and the findings of the first
+trial of 1.0.0. Without an issue of their own, this version also brought the command-line tool as a .NET tool
+and the skill for AI assistants. \textbf{Do not rely on proofs of this version;} see version 1.1.1.
+
+\subsection{What can be proven}
+
+\change{25}{Rules at objects}
+{Instance methods, records, local variables, \code{switch}, calls within the assembly, \code{new} and lambdas can be proven. A rule can so stand where the data is, and \code{Spec.Old} names the value before the call.}
+
+\change{44}{Loops with an invariant}
+{With \code{Spec.Invariant} and \code{Spec.Decreases}, written in C\#, a loop can be proven for any number of passes. Before, every loop beyond small ranges stayed open.}
+
+\change{47}{Rules about exceptions}
+{\code{Spec.Throws} states under which condition a method throws which exception. The check of an input is often the business rule itself and can now be proven.}
+
+\change{45}{All integer types, division and bit operations}
+{The unsigned and small integer types can be used, with division, remainder, shifts and bit operations. In the libraries of .NET, the missing types excluded more methods than any other reason.}
+
+\change{46}{Small ranges are checked completely}
+{If at most 256 inputs are possible, the prover evaluates every one of them. This proves bit tricks and calculations, for example over the months of a year, that resist a general proof.}
+
+\change{33}{Multiplication in clauses}
+{A clause may multiply, as the method itself already could. Rules such as ``twice the amount'' no longer need repeated addition.}
+
+\change{24}{Enums of other projects}
+{A rule can use enums that another project of the solution declares. In layered applications the enums of the domain are needed in every layer.}
+
+\change{21}{Negative constants in clauses}
+{True rules with negative limits, such as \code{a >= -5}, are proven. They stayed open, although the same rules with positive limits worked.}
+
+\change{22}{Conditions that mix bool and numbers}
+{Simple conditions of truth values and numbers are proven. Depending on their order they ran into the resource limit before.}
+
+\change{30}{Large constants without high memory use}
+{The effort of a proof no longer depends on the size of a constant, and Lean runs with a memory limit. A period of 30 days in seconds needed more than 6 GB before.}
+
+\subsection{Comparing objects and collections}
+
+\change{63}{Comparisons cover every stored field}
+{\code{Spec.SameValues} is compared with the fields in the compiled type. A field that the comparison forgets can so not go unnoticed.}
+
+\change{64}{Lists of any length}
+{Two lists that are compared entry by entry can be proven for every length. Before, this worked for arrays only.}
+
+\change{65}{SequenceEqual with the actual comparer}
+{The proof covers which comparer a call of \code{Enumerable.SequenceEqual} really uses. A proven comparison of single entries alone does not say that it is applied.}
+
+\change{66}{Traversal of reversed sequences}
+{The comparison of two reversed \code{int} arrays is proven with all steps, early end and cleanup. It is the first case in which the model runs an enumerator.}
+
+\change{67}{Comparison without regard to order}
+{\code{Spec.SameValuesInAnyOrder} states that two collections have the same content in any order, with the right number of duplicates. Reconciliations need exactly this statement.}
+
+\subsection{Safety of the verification}
+
+\change{39}{DLLs with native code are refused}
+{A DLL with precompiled native code ends in \code{SEL4025}. The runtime would run this code and not the verified one.}
+
+\change{40}{Synchronized methods are refused}
+{Methods with \code{MethodImplOptions.Synchronized} are not covered. They can block or throw while waiting for a lock, which the proof did not see.}
+
+\change{41}{A second, independent proof check}
+{\code{selvage accept} has every proof checked by a second kernel. An error in a single checker is then no longer enough for a false release.}
+
+\change{43}{A supplied DLL is compared with its sources}
+{Through its PDB, Selvage checks whether a DLL that is handed over fits the sources and the compiler. Before, this was only an assumption.}
+
+\change{49}{Preconditions are proven to be satisfiable}
+{For every rule Lean proves that at least one input is admitted. A contradictory precondition would make any rule true and worthless.}
+
+\change{52}{The search also runs optimised code}
+{Inputs are tried a second time with fully optimised code, as it runs in production. If the results differ, that is an error of its own.}
+
+\change{53}{Tests against the collections of .NET}
+{Decoder and model are checked with the test collections of ILVerify and Roslyn. Two defects in the handling of invalid code were found and corrected.}
+
+\change{42}{Code replaced at run time is named as a limit}
+{The assumptions name startup hooks, profilers and Hot Reload. They change what runs without changing the verified file.}
+
+\change{34}{Workflows are checked for their states}
+{Selvage reports an invalid initial state and a step that leaves the allowed states. Before, such a workflow was proven without a hint.}
+
+\subsection{Build and approval}
+
+\change{23}{Applications cannot ship a refuted library}
+{Publishing also stops if the refuted DLL belongs to a referenced project. In the usual structure of domain library and web project, the defect was delivered before.}
+
+\change{29}{Proofs can be kept on request}
+{Unchanged rules can keep the proof of an earlier build. Every Release build used to prove everything again, even if nothing had changed.}
+
+\change{32}{Hint when no approved rules are recorded}
+{The build says when \code{selvage.required.json} is missing. Without this file, a rule can be removed or weakened unnoticed.}
+
+\change{50}{Changed contracts are assessed}
+{If an approved rule changes, Selvage says whether the new one is stronger, equivalent or weaker, for a weaker one with an example. Reviewers see at once whether protection is lost.}
+
+\subsection{Counterexamples and messages}
+
+\change{26}{The search uses the constants of the code}
+{Limits that stand only in the method body are tried as well. Defects at such values are refuted with an input instead of staying open.}
+
+\change{48}{A solver looks for counterexamples}
+{If a proof stays open, a SAT solver looks for a violating input, which the DLL then has to confirm. This finds defects that need a relation between several inputs.}
+
+\change{51}{Hints about dead branches and needless checks}
+{Selvage reports branches that no admitted input takes and overflow checks that never fail. The first often shows that a precondition is stricter than intended.}
+
+\change{28}{Open rules name the clause and the path}
+{\code{SEL3001} says which clause stayed open and on which path through the method. Before, the message showed a truncated text of the prover.}
+
+\change{31}{Overflows are named in the counterexample}
+{The message says whether the clause or the method overflows for the input. Without this reason a correct refutation looked like an error of the tool.}
+
+\change{27}{Clear reasons for unsupported methods}
+{\code{SEL1009} names the actual reason, and the limits for methods are documented. The message used to point to the number of parameters when something else was the cause.}
+
+\change{35}{Advice on limits in rules}
+{The documentation recommends writing business limits as numbers in the rule. If rule and code share a constant, a wrong value stays unnoticed in both.}
+
+% =============================================================================
+\section{Version 1.0.0 (22 December 2026)}
+
+The first stable version was made before the work was organised in issues, so it has no single entries. It
+brought the core of Selvage: rules in C\# at the method with \code{[Verify]}, \code{Spec.Requires} and
+\code{Spec.Ensures}, automatic proofs for methods on numbers, \code{bool} and enums and for finite workflows, a
+counterexample at the source line for a violated rule, the installation as a NuGet package, and the release
+decision with approved rules. \textbf{Do not rely on proofs of this version;} see version 1.1.1.
+
+\end{document}

@@ -27,7 +27,7 @@ public sealed class BigIntegerTests
         Assert.AreEqual(IrType.BigInteger, rule.Target.Declared[0].Scalar);
         Assert.IsNull(rule.Target.Declared[0].Number);
         Assert.AreEqual("System.Numerics.BigInteger T::M(System.Numerics.BigInteger,System.Int64)", rule.Target.Signature);
-        Assert.IsTrue(rule.Ensures.HasBigInteger && rule.Requires!.HasBigInteger);
+        Assert.IsTrue(rule.Ensures.HasExact && rule.Requires!.HasExact);
         var lean = LeanEmitter.ProgramContract(rule, _ => "0", _ => "0");
         foreach (var text in new[] { "params := [.big, .int64]", "(Selvage.Expr.param 0 Selvage.Ty.big)", "(Selvage.Val.big (-3))", "(Selvage.Val.big 1)", "(Selvage.Expr.widenBig\n", "Selvage.Op2.mul false" })
         {
@@ -116,7 +116,7 @@ public sealed class BigIntegerTests
     {
         var diagnostic = Bind("public static bool M(" + parameter + ") { Spec.Ensures((bool r) => r); return true; }").Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
-        StringAssert.Contains(diagnostic.GetMessage(), $"parameter type {type} is outside the profile (bool, an integer type, BigInteger, enum");
+        StringAssert.Contains(diagnostic.GetMessage(), $"parameter type {type} is outside the profile (bool, an integer type, decimal, BigInteger, enum");
     }
 
     [TestMethod]

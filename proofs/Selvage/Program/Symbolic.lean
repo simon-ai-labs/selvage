@@ -45,7 +45,7 @@ def Term.fixed : Term → Bool
   | .lit _ | .arg _ | .tt | .ff | .same => true
   | .index | .item _ | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
-  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
+  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
   | .char a _ | .cap a => a.fixed
   | .join a la b lb => a.fixed && la.fixed && b.fixed && lb.fixed
   | .quot a b | .band a b | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
@@ -317,7 +317,7 @@ def acceptTerm : Kind → SVal → Option Term
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
   | .items _ _, .null | .items _ _, .loc _ | .items _ _, .new _ => some .tt
   | .single, .single _ | .double, .double _ => some .tt
-  | .big, .big _ => some .tt
+  | .big, .big _ | .dec, .big _ => some .tt
   | .builder, .built _ _ => some .tt
   | _, _ => none
 
@@ -336,7 +336,7 @@ def szero : Kind → SVal
   | .other => .code 0
   | .single => .single 0
   | .double => .double 0
-  | .big => .big (.lit 0)
+  | .big | .dec => .big (.lit 0)
   | .builder => .built (.lit 0) (.lit 0)
 
 /-- `Image.unset`. -/
@@ -350,7 +350,10 @@ def SVal.operand (isLong : Bool) : SVal → Option Term
   | .big t => if isLong then none else some t
   | _ => none
 
-/-- The members compute exactly, so no term needs a range. -/
+/-- A sum of two `decimal`. -/
+def sumVC (t : Term) (k : SVal → VC) : VC := need t.fitsDec (k (.big t.mkDec))
+
+/-- The members of `BigInteger` compute exactly, so no term needs a range. -/
 def bigVC (op : BigOp) (stack : List SVal) (k : SVal → List SVal → VC) : VC :=
   match op, stack with
   | .const n, s => k (.big (.lit n)) s
@@ -364,6 +367,16 @@ def bigVC (op : BigOp) (stack : List SVal) (k : SVal → List SVal → VC) : VC 
     | some a, some b => k (.i32 (orderTerm c a b).mkFlag) s
     | _, _ => .fail
   | .is n, .big a :: s => k (.i32 (a.mkEq (.lit n)).mkFlag) s
+  | .decConst n, s => k (.big (.lit n)) s
+  | .decOf false, .i32 a :: s | .decNew false false, .i32 a :: s | .decOf true, .i64 a :: s | .decNew true false, .i64 a :: s => k (.big (a.mkMul (.lit Dec.one))) s
+  | .decNew false true, .i32 a :: s => k (.big (a.mkUns32.mkMul (.lit Dec.one))) s
+  | .decNew true true, .i64 a :: s => k (.big (a.mkUns64.mkMul (.lit Dec.one))) s
+  | .decParts, .i32 (.lit scale) :: .i32 (.lit negative) :: .i32 (.lit hi) :: .i32 (.lit mid) :: .i32 (.lit lo) :: s =>
+    if 0 ≤ scale ∧ scale ≤ 28 ∧ (negative = 0 ∨ negative = 1) then k (.big (.lit (Dec.ofParts lo mid hi negative scale))) s else .fail
+  | .decNeg, .big a :: s => k (.big (Term.mkSub (.lit 0) a)) s
+  | .decAdd, .big b :: .big a :: s => sumVC (a.mkAdd b) (k · s)
+  | .decSub, .big b :: .big a :: s => sumVC (a.mkSub b) (k · s)
+  | .decCompare c, .big b :: .big a :: s => k (.i32 (orderTerm c a b).mkFlag) s
   | _, _ => .fail
 
 /-! ## Objects -/
@@ -429,7 +442,7 @@ def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : V
       (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) w'))
   | .ref _ | .items _ _ => knows (same fun l => .addr (.field l f.token)) (knows (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
   | .single | .double | .other | .builder => .fail
-  | .big => .assume (same (.field · f.token)) (k (.big (.field l f.token)) w')
+  | .big | .dec => .assume (same (.field · f.token)) (k (.big (.field l f.token)) w')
 
 /-- The value after these stores. -/
 def readOld (l : Loc) (f : Field) (writes : List (Loc × Nat × SVal)) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
@@ -782,6 +795,9 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
   | .unary .not _ e => match translate env result e with
     | some (.bool, d, v) => some (.bool, d, v.mkNot)
     | _ => none
+  | .unary .round _ e => match translate env result e with
+    | some (.big, d, v) => some (.big, d.mkAnd v.fitsDec, v.mkDec)
+    | _ => none
   | .unary .neg c e => match translate env result e with
     | some (.uint32, _, _) | some (.uint64, _, _) | none => none
     | some (ty, d, v) => arith c ty d (Term.mkSub (.lit 0) v)
@@ -1106,6 +1122,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | .null => make none w
         | target => nonNull target w (make (some 0))
       | some (.builder .start), .i32 holes :: .i32 length :: s => if asksFor length holes then go next (.built (.lit 0) (.lit 0) :: s) w else .fail
+      | some (.big op), stack => if op.makes then bigVC op stack fun v s => go next (v :: s) w else .fail
       | _, _ => .fail
   | .call t => match p.image.method t with
     | some m => if isCounter w t then countVC params p m f.stack w fun s w => go next s w else match spop m.params.length f.stack with
@@ -1282,14 +1299,14 @@ def start : List Kind → Nat → Option (List SVal × Term)
       | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
       | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
       | .single | .double | .other | .builder => none
-      | .big => some (.big (.arg n) :: vs, known)
+      | .big | .dec => some (.big (.arg n) :: vs, known)
 
 def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))
   | some .bool, some v => (valueTerm .bool v).map fun t => some (.bool, t)
   | some .int32, some v => (valueTerm .int32 v).map fun t => some (.int32, t)
   | some .int64, some v => (valueTerm .int64 v).map fun t => some (.int64, t)
   | some (.num n), some v => (valueTerm n.ty v).map fun t => some (n.ty, t)
-  | some .big, some v => (valueTerm .big v).map fun t => some (.big, t)
+  | some .big, some v | some .dec, some v => (valueTerm .big v).map fun t => some (.big, t)
   | _, _ => some none
 
 /-- `this` is not null. -/

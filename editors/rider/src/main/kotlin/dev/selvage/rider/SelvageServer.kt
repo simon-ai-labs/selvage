@@ -2,10 +2,12 @@ package dev.selvage.rider
 
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.ide.trustedProjects.TrustedProjectsListener
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.Lsp4jClient
 import com.intellij.platform.lsp.api.LspServer
+import com.intellij.platform.lsp.api.LspServerManager
 import com.intellij.platform.lsp.api.LspServerNotificationsHandler
 import com.intellij.platform.lsp.api.LspServerSupportProvider
 import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
@@ -38,6 +40,13 @@ internal class SelvageServerSupport : LspServerSupportProvider {
             override val versionPostfix: String
                 get() = (lspServer.descriptor as SelvageServerDescriptor).states.values.joinToString("", limit = 1) { ": " + it.describe() }
         }
+}
+
+/** Follows the trust while the project is open: the server runs with it and ends without it. */
+internal class SelvageTrust : TrustedProjectsListener {
+    override fun onProjectTrusted(project: Project) = LspServerManager.getInstance(project).startServersIfNeeded(SelvageServerSupport::class.java)
+
+    override fun onProjectUntrusted(project: Project) = LspServerManager.getInstance(project).stopServers(SelvageServerSupport::class.java)
 }
 
 internal class SelvageServerDescriptor(project: Project) : ProjectWideLspServerDescriptor(project, "Selvage") {

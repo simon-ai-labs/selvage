@@ -47,7 +47,8 @@ public static class ProgramBigInteger
     /// <summary><c>initobj</c> for the type: the zero, under the token of the type.</summary>
     public static ProgramExternal Empty(int type) => new(type, ExternalKind.BigInteger, [], Big, Name + "::initobj") { Operation = Zero };
 
-    private static string? Comparison(string name) => name switch
+    /// <summary>The condition an operator asks for, or null for any other member.</summary>
+    internal static string? Comparison(string name) => name switch
     {
         "op_Equality" => "eq",
         "op_Inequality" => "ne",

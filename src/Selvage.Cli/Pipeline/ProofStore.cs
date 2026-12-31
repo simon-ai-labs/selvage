@@ -228,7 +228,7 @@ public sealed class ProofStore
         }
 
         return !report.Verified ? "has a report that does not say that Lean accepted the proof"
-            : report.Theorem != expected.Theorem || report.ProofSha256 != expected.ProofSha256 || !report.Satisfiable
+            : report.Theorem != expected.Theorem || report.ProofSha256 != expected.ProofSha256 || !report.Satisfiable || report.Independent != expected.Independent
                 || string.Join(' ', report.Statement!.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expected.Statement ? "has a report about another theorem or proof file"
             : report.Axioms.FirstOrDefault(a => !_axioms.Contains(a, StringComparer.Ordinal)) is { } axiom ? $"rests on the axiom {axiom}, which is not allowed"
             : null;

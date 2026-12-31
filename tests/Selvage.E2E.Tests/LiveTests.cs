@@ -223,6 +223,54 @@ public sealed class LiveTests
         }
     }
 
+    /// <summary>The precondition of a called method: the editor names the call and the input like the build, and the kept proof says that it holds (issues 293 and 379).</summary>
+    [TestMethod]
+    public async Task ACallIsJudgedWithThePreconditionOfItsMethod()
+    {
+        static string Calling(string argument) => $$"""
+            using Selvage;
+            namespace Delivery;
+            public static class Calls
+            {
+                [Verify]
+                public static long Half(long whole)
+                {
+                    Spec.Requires(whole >= 0L);
+                    Spec.Ensures((long result) => result >= 0L);
+                    return whole > 1L ? 1L : 0L;
+                }
+
+                [Verify]
+                public static long Use(long total)
+                {
+                    Spec.Ensures((long result) => result >= 0L);
+                    return Half({{argument}});
+                }
+            }
+            """;
+        using var home = new Home();
+        var fixture = Create(Calling("total > 0L ? total : 0L"));
+        await BuildAsync(fixture, true);
+        var verifier = Verifier(home);
+        var same = await VerifyAsync(verifier, fixture);
+        Assert.IsTrue(same.Rules.Count == 2 && same.Rules.All(r => r is { Status: ResultStatus.Proven, Kept: true }), same.End.Text);
+
+        var live = await VerifyAsync(verifier, fixture, Edit(fixture, Calling("total")));
+        var refuted = live.Rules.Single(r => r.Status == ResultStatus.Refuted);
+        var message = refuted.Messages.Single(m => m.Code == Codes.CallRefuted);
+        StringAssert.Contains(message.Text, "violates the precondition of Half");
+        Assert.AreEqual((fixture.SourcePath, 17), (message.Place!.File, message.Place.Line));
+
+        fixture.WriteSource(Calling("total"));
+        var build = await BuildAsync(fixture, false, "-p:SelvageReuseProofs=false");
+        StringAssert.Contains(build, $"{message.Place.File}({message.Place.Line},{message.Place.Column}): error {Codes.CallRefuted}: {message.Text}");
+
+        // Without the project file the store alone has the proofs, and they say all that this build asks.
+        fixture.WriteSource(Calling("total > 0L ? total : 0L") + "\n");
+        File.Delete(Path.Join(fixture.Directory, ProofIndex.FileName));
+        StringAssert.Contains(await BuildAsync(fixture, true), "2 of 2 proofs were accepted by Lean before this build (local proof store)");
+    }
+
     /// <summary>What a build has to answer is not guessed: text with an error, a new file, a changed project file, a contract project of its own and the output of a generator.</summary>
     [TestMethod]
     public async Task WhatOnlyABuildKnowsIsIncomplete()

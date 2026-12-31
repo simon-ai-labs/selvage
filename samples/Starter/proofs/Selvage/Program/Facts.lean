@@ -4,7 +4,7 @@ import Selvage.Program.Bounded
 /-!
 # Facts about products, quotients and common digits
 
-`omega` treats a product of two unknowns, a quotient with an unknown divisor and `bitAnd` of two unknowns as names without a meaning.
+`omega` treats a product of two unknowns, a quotient with an unknown divisor, `bitAnd` of two unknowns and a rounded sum of `decimal` as names without a meaning.
 `sel_facts` looks for them in the goal and in what is known on the path, and adds what the ranges of their operands say about them. Every
 fact is a theorem below, its conditions are proven by `sel_linear`, which is `omega` with an end; which facts are tried proves nothing.
 -/
@@ -118,6 +118,7 @@ private partial def opaqueTerms (e : Lean.Expr) (found : Array Lean.Expr) : Arra
     | (``HMul.hMul, #[.const ``Int _, _, _, _, a, b]) => (int? a).isNone && (int? b).isNone
     | (``Int.tdiv, #[_, b]) => (int? b).isNone
     | (``Selvage.bitAnd, #[_, _]) => true
+    | (``Dec.round, #[_]) => true
     | _ => false
   if new && !found.contains e then found.push e else found
 
@@ -259,6 +260,25 @@ elab "sel_facts" : tactic => withMainContext do
             let some hlt ← byOmega (← mkAppM ``LT.lt #[y, p]) | return
             fact (← mkAppM law #[toExpr k, ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr 64]), p,
               ← mkDecideProof (← mkEq p (← mkAppM ``HPow.hPow #[toExpr (2 : Int), toExpr k])), hm, hy, hlt])
+      | (``Dec.round, #[n]) =>
+        -- What a sum does not go beyond, its rounded value does not go beyond either, if a `decimal` holds it.
+        let limit := toExpr (Dec.limit : Int)
+        let least := toExpr (-(Dec.limit : Int))
+        let some below ← byOmega (← mkAppM ``LT.lt #[n, limit]) | return
+        let some above ← byOmega (← mkAppM ``LT.lt #[least, n]) | return
+        for k in all.foldl (fun f h => limits h e f) #[0] do
+          if k.natAbs < Dec.limit && Dec.round k == k then
+            let k := toExpr k
+            let held ← mkDecideProof (← mkAppM ``And #[← mkAppM ``LT.lt #[least, k], ← mkAppM ``And #[← mkAppM ``LT.lt #[k, limit], ← mkEq (← mkAppM ``Dec.round #[k]) k]])
+            if let some h ← byOmega (← mkAppM ``LE.le #[n, k]) then fact (← mkAppM ``Dec.round_le #[held, h, above])
+            else if let some h ← byOmega (← mkAppM ``LE.le #[k, n]) then fact (← mkAppM ``Dec.le_round #[held, h, below])
+        for m in done.filterMap fun d => match d.getAppFnArgs with | (``Dec.round, #[m]) => some m | _ => none do
+          withMainContext do
+            if m == n then return
+            for (x, y) in [(m, n), (n, m)] do
+              if let some h ← byOmega (← mkAppM ``LE.le #[x, y]) then
+                if let (some hx, some hy) := (← byOmega (← mkAppM ``LT.lt #[least, x]), ← byOmega (← mkAppM ``LT.lt #[y, limit])) then
+                  fact (← mkAppM ``Dec.round_mono #[h, hx, hy])
       | _ => pure ()
 
 /-- Fails if nothing on the path divides by an unknown number or takes the bits of one. -/

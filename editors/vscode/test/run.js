@@ -1,5 +1,6 @@
 // Runs the extension in a real VS Code with the real tool:
 //   node test/run.js <selvage.dll> <project directory with a built Delivery.csproj and Code.cs>
+// With thread.js as a third argument it measures the work on the thread of the extensions instead.
 // On a machine without a screen: xvfb-run -a node test/run.js ...
 "use strict";
 const fs = require("fs");
@@ -9,7 +10,7 @@ const { runTests } = require("@vscode/test-electron");
 
 async function main() {
   // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal - the caller of this test names its own files
-  const [tool, project] = process.argv.slice(2).map(p => path.resolve(p));
+  const [tool, project] = process.argv.slice(2, 4).map(p => path.resolve(p));
   if (!project) {
     throw new Error("Usage: node test/run.js <selvage.dll> <project directory>");
   }
@@ -24,7 +25,7 @@ async function main() {
   const root = process.getuid?.() === 0 ? ["--no-sandbox"] : [];
   await runTests({
     extensionDevelopmentPath: path.resolve(__dirname, ".."),
-    extensionTestsPath: path.join(__dirname, "suite.js"),
+    extensionTestsPath: path.join(__dirname, process.argv[4] === "thread.js" ? "thread.js" : "suite.js"),
     launchArgs: [project, "--user-data-dir", data, "--disable-extensions", "--disable-gpu", ...root],
   });
 }

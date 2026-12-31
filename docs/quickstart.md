@@ -4,6 +4,15 @@
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) is not admitted by the toolchain lock: the build stops with `SEL4009` before it fetches Lean. Where such an SDK is installed as well, a `global.json` at the root of the repository selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
+**From 1.1.3 on, one command does all of this** and asks before it changes anything. Start it in the directory of the project or of the repository:
+
+```powershell
+dotnet tool exec selvage start
+```
+
+It references the package, installs the tool for the repository, fetches Lean, fetches the extension of your editor from the release and compares it with its checksum, writes an example if you like, and builds once if there is a rule. In VS Code it installs the extension; for Rider and Visual Studio it names the file and the way.
+Trusting the project stays with you, in the editor. Without a terminal, `dotnet tool exec --yes selvage -- start --yes` takes the suggested answers and writes no example (the first `--yes` is for dotnet; in PowerShell write `'--'`); `--project` and `--editor vscode|rider|visualstudio|none` answer two of the questions. Without network access to GitHub, `--extension <file>` takes the extension of one editor from a file. What it does can also be done by hand:
+
 ```powershell
 dotnet add package Selvage.Build
 ```
@@ -171,7 +180,7 @@ In a terminal the line with the result of the project says that everything is pr
 ```
 
 The terminal display of `dotnet build` shows errors and warnings and no other message, so everything else Selvage says is missing there: the number of proven and of kept proofs, rules that
-are not approved, `SEL5001` and `SEL5002`. `dotnet build -tl:off` shows every line, and so does `-tlp:v=d`, which keeps the display. Output that goes to a file or another program has all
+are not approved, `SEL5001`, `SEL5002` and `SEL5003`. `dotnet build -tl:off` shows every line, and so does `-tlp:v=d`, which keeps the display. Output that goes to a file or another program has all
 lines anyway, among them `Selvage: all rules of MyProject are proven for the optimised form of this build, <DLL>.`, and in Release `... are proven for <DLL>.` After `dotnet publish` the text stands behind the directory, if the same command
 verified the rules (not with `--no-build`) and the DLL there has the proven bytes; a DLL changed by trimming or ReadyToRun, or packed into a single file, gets no such line. Where the text is missing after a build, `-tl:off` tells why.
 
@@ -287,7 +296,7 @@ All three read the project in the configuration Release; `--configuration Produc
 
 ## 6. Verify while you type
 
-An editor can verify the text you have not saved yet. It needs three things: the tool of section 1 in the same version as `Selvage.Build`, a client from [editors](../editors/README.md), and one build of the project.
+An editor can verify the text you have not saved yet. It needs three things: the tool of section 1 in the same version as `Selvage.Build`, the extension for VS Code, Rider or Visual Studio of the same version, which is a file of the [release on GitHub](https://github.com/simon-ai-labs/selvage/releases) ([how to install it](../editors/README.md)), and one build of the project.
 From then on every change of a C# file is verified 400 ms after the last key. Take the method of section 3 and remove the clamp:
 
 ```csharp

@@ -172,6 +172,32 @@ public sealed class EvaluatorTests
         Assert.IsTrue(Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Other" } }).Released, "Another assembly does not concern the rule.");
     }
 
+    // issue 352
+    [TestMethod]
+    public void VerdictAboutOtherThreadsComesFromTheReportAndTheRequiredProofFile()
+    {
+        const string space = "SelvageGenerated.I01";
+        var raw = JsonNode.Parse(Raw("I01"))!.AsObject();
+        raw["output"] = raw["output"]!.GetValue<string>() + Message("information", 45, $"{space}.independent : Selvage.Program.Independent {space}.Extracted.body") + "\n"
+            + Message("information", 46, $"'{space}.independent' does not depend on any axioms") + "\n";
+        var said = Bundle(raw: raw.ToJsonString());
+        ReleaseExpectations Expected(Func<ExpectedProof, ExpectedProof> change) => Expectations() with { ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = change(Expectations().ExpectedProofs["I01"]) } };
+
+        Assert.IsTrue(Evaluate(Bundle()).Results[0].NeedsA14, "Needed is the default.");
+        var free = Evaluate(said, Expected(p => p with { Independent = true }));
+        Assert.IsTrue(free.Released, free.Results[0].Reason);
+        Assert.IsFalse(free.Results[0].NeedsA14);
+        Assert.IsFalse(Evaluate(Bundle(), Expected(p => p with { WithoutMemory = true })).Results[0].NeedsA14);
+
+        AssertRejected(Evaluate(said), ResultStatus.Error, Codes.StatementMismatch, ExitCodes.TechnicalError);
+        AssertRejected(Evaluate(Bundle(), Expected(p => p with { Independent = true })), ResultStatus.Error, Codes.StatementMismatch, ExitCodes.TechnicalError);
+        AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = e.Verifier! with { Independent = true } })), ResultStatus.Error, Codes.EvidenceTampered, ExitCodes.TechnicalError);
+        Assert.IsNull(Evaluate(Bundle(raw: Raw("I01", failureKind: "unsolved-goal"))).Results[0].NeedsA14, "An open rule has no verdict.");
+
+        StringAssert.Contains(Reports.Markdown(free), "- Other threads: assumption A14 is not needed.");
+        StringAssert.Contains(Reports.Markdown(Evaluate(Bundle())), "- Other threads: the rule holds only if none of them changes during the call what the method reads (assumption A14).");
+    }
+
     private const string KernelAnswer = "theorem SelvageGenerated.I01.required :\n  Selvage.Program.Contract.Obligation SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
         + "theorem SelvageGenerated.I01.satisfiable :\n  Selvage.Program.Contract.Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
         + "def SelvageGenerated.I01.proofSha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
@@ -403,6 +429,38 @@ public sealed class EvaluatorTests
         }));
         AssertRejected(doc, ResultStatus.Refuted, Codes.ExampleViolated, 2);
         Assert.IsNotNull(doc.Results[0].Counterexample);
+    }
+
+    // issue 293
+    [TestMethod]
+    public void CallDiagnosticsKeepTheInvocationAndDistinguishOpenFromRefuted()
+    {
+        var site = new SourcePlace("Rates.cs", 16, 23, "Percent");
+        var raw = Raw(failureKind: "unsolved-goal");
+        var failure = new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, "Percent remains open.") { CallSite = site };
+        var open = Bundle(raw: raw, change: e => e with { Failure = failure });
+        var unresolved = Evaluate(open);
+        AssertRejected(unresolved, ResultStatus.Unknown, Codes.CallOpen, 3);
+        Assert.AreEqual(site, unresolved.Results.Single().CallSite);
+        Assert.IsNull(unresolved.Results.Single().Counterexample);
+
+        var violation = new Counterexample
+        {
+            Args = ["101"], Actual = "101", Source = "call-precondition",
+            FailedPrecondition = "Percent (Spec.Requires(x <= 100))", Leaves = site,
+        };
+        var refuted = Evaluate(Bundle(raw: raw, change: e => e with { Observations = new Observations { Counterexample = violation } }));
+        AssertRejected(refuted, ResultStatus.Refuted, Codes.CallRefuted, 2);
+        Assert.AreEqual(site, refuted.Results.Single().CallSite);
+        StringAssert.Contains(refuted.Results.Single().Reason, "101");
+        StringAssert.Contains(refuted.Results.Single().Reason, "Percent");
+
+        var ordinary = Evaluate(Bundle(raw: raw));
+        AssertRejected(ordinary, ResultStatus.Unknown, Codes.ProofOpen, 3);
+        Assert.IsNull(ordinary.Results.Single().CallSite);
+        var proven = Evaluate(Bundle());
+        Assert.IsTrue(proven.Released);
+        Assert.IsNull(proven.Results.Single().CallSite);
     }
 
     [TestMethod]

@@ -1,6 +1,6 @@
 <#
   Runs the extension in a real Visual Studio with the real tool, in the way issue 379 describes: a mistake that is never saved, its input
-  in the error list, and the repair. Needs Windows, Visual Studio and a project that was built once.
+  in the error list, text that is no C#, the repair, the setting of the project, and at last a saved mistake that stops the build. Needs Windows, Visual Studio and a project that was built once.
 
     powershell -ExecutionPolicy Bypass -File run.ps1 -Tool <selvage.dll> -Project <Delivery.csproj> -Vsix <file>
 
@@ -11,6 +11,7 @@ param([Parameter(Mandatory)][string]$Tool, [Parameter(Mandatory)][string]$Projec
 $ErrorActionPreference = 'Stop'
 $Project = (Resolve-Path $Project).Path
 $source = Join-Path (Split-Path $Project) 'Code.cs'
+$config = Join-Path (Split-Path $Project) 'selvage.config'
 $solution = Join-Path (Split-Path $Project) 'Try.sln'
 dotnet new sln --name Try --output (Split-Path $Project) --format sln --force | Out-Null
 dotnet sln $solution add $Project | Out-Null
@@ -125,11 +126,33 @@ try {
   Write-Output $shown
   if ($shown -notmatch 'total = 0, paid = 1') { throw 'The input is missing.' }
   Save-Screen
+  $invalid = 'return checked(total - ;'
+  Set-Text $broken $invalid
+  Wait-For 'that nothing is said about text that does not compile' { -not (Find-Refutation) } | Out-Null
+  Set-Text $invalid $broken
+  Wait-For 'the refutation after the text that did not compile' { Find-Refutation } | Out-Null
   Set-Text $broken $right
   Wait-For 'the end of the refutation' { -not (Find-Refutation) } | Out-Null
+
+  # The project says no while a mistake is shown, and yes again.
+  Set-Text $right $broken
+  Wait-For 'the second refutation' { Find-Refutation } | Out-Null
+  Set-Content $config '{"liveVerification":false}'
+  Wait-For 'that the project switched it off' { -not (Find-Refutation) } | Out-Null
+  Remove-Item $config
+  Wait-For 'the refutation of the text at hand' { Find-Refutation } | Out-Null
   if ((Get-Content $source -Raw) -ne $saved) { throw 'The file on the disk was written.' }
   if ($Screenshot) { $Screenshot = $Screenshot -replace '\.png$', '-repaired.png'; Save-Screen }
-  Write-Output 'The extension showed the input of the mistake and took it back after the repair. Nothing was saved.'
+
+  # Only the build decides: it stops at the saved mistake with the same input, and passes after the repair.
+  Invoke-Studio { $dte.ActiveDocument.Save() | Out-Null }
+  $output = & dotnet build $Project -tl:off --disable-build-servers
+  if ($LASTEXITCODE -eq 0 -or -not ($output -match 'Code\.cs\(\d+,\d+\): error SEL2001: .*total = 0, paid = 1')) { $output | ForEach-Object { "  $_" }; throw 'The build did not stop at the saved mistake.' }
+  Set-Text $broken $right
+  Invoke-Studio { $dte.ActiveDocument.Save() | Out-Null }
+  $output = & dotnet build $Project -tl:off --disable-build-servers
+  if ($LASTEXITCODE -ne 0) { $output; throw 'The build did not pass after the repair.' }
+  Write-Output 'The extension showed the input of the mistake, took it back after the repair and followed the setting of the project, and the build decided the same.'
 }
 catch {
   Save-Screen

@@ -318,6 +318,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
                     Show(view, file.Key, [.. file.Select(m => Diagnostic(file.Key, m.Message, m.Message.Place ?? m.Rule.Declared))]);
                 }
 
+                Settle(project, view);
                 Say(project, view, LiveState.Judged, null);
                 RefreshLenses();
             }
@@ -358,8 +359,21 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         }
     }
 
+    /// <summary>
+    /// Says of the open files without a message that they have none. The marks were taken back with the change already, but an editor can lose what arrives together with its
+    /// own change: Rider 2025.2 did, and a refutation stayed on text that was proven.
+    /// </summary>
+    private void Settle(string project, View view)
+    {
+        foreach (var file in _documents.Keys.Where(d => !view.Shown.Contains(d) && _finder.Of(d).Contains(project, LiveProject.Paths)).ToList())
+        {
+            Show(view, file, []);
+        }
+    }
+
     private void End(string project, View view, LiveOutcome outcome, string? text)
     {
+        Settle(project, view);
         Say(project, view, outcome switch
         {
             LiveOutcome.Incomplete => LiveState.Incomplete,
@@ -479,7 +493,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         ["severity"] = message.IsHint ? 3 : 1, ["code"] = message.Code, ["source"] = "Selvage", ["message"] = message.Text,
     };
 
-    private JsonArray Lenses(string? path) => new([.. _projects.Values.SelectMany(v => v.Rules).Where(r => r.Declared.File == path)
+    private JsonArray Lenses(string? path) => new([.. _projects.Values.SelectMany(v => v.Rules).Where(r => LiveProject.Paths.Equals(r.Declared.File, path))
         .GroupBy(r => (r.Declared.Line, r.Declared.Column)).Select(rules => new JsonObject
         {
             ["range"] = LspText.Range(null, rules.Key.Line, rules.Key.Column),

@@ -10,7 +10,7 @@ Lean and the library were there before; neither restore nor their setup is in an
 
 ```bash
 bash eng/release/pack.sh
-unzip -q artifacts/release/Selvage.1.1.2-dev.nupkg -d artifacts/benchmark-tool
+unzip -q artifacts/release/Selvage.1.1.3-dev.nupkg -d artifacts/benchmark-tool
 python3 eng/benchmark/live.py --tool artifacts/benchmark-tool/tools/net11.0/any --samples 7
 ```
 
@@ -82,10 +82,21 @@ An edit that the editor has proven costs 0.8 s less than one it has not, and 2.9
 | simple refutation after the pause: 95 % below 200 ms | 414 ms | **missed** |
 | simple proof after the pause: 95 % below 1 s | 1 574 ms, median 708 ms | **missed** for the slowest |
 | pause after typing: 300 to 500 ms | 400 ms, fixed | met |
-| work on the thread of the editor: 95 % below 5 ms | not measured | open |
+| work on the thread of the editor: 95 % below 5 ms | VS Code: none on the thread that draws; Rider and Visual Studio not measured | [below](#the-thread-of-the-editor) |
 
 The time of the build does not go to Lean, which does not run at all in an unchanged build. A project with a single method already costs 1.8 s more than plain C#. This is the start of a new process that asks MSBuild for the project, compiles it again with Roslyn to compare the source with the DLL, looks at the methods, generates every proof file and checks every kept proof. In one exploratory run with 40 methods, reading the project and Roslyn took 1.4 s, the methods 0.5 s, the library 0.2 s, the proof files 0.2 s, the version of Lean 0.1 s and the decision 0.1 s.
 
 To reach the targets, a build would have to believe something that another process has said: that the source and the DLL belong together, or that a rule is still the same. The service must not be that process, because then a mistake in it could release a rule ([ADR-49](adr/ADR-49-verification-of-edits.md)). Compiling the parts of Selvage ahead of time was tried and gained about 0.1 s, so it was not adopted.
+
+### The thread of the editor
+
+In VS Code the extension runs in the process for extensions, so it does nothing on the thread that draws and takes the keys. All extensions share one thread there. Measured on 2026-12-31 in VS Code 1.151.1 on Linux, on a virtual machine with four cores: the longest time that this thread answered nobody, for each of 40 edits until the service had said its last word, and for the same text without Selvage. Both numbers contain the work of VS Code itself, and of the measurement.
+
+| Run | with Selvage, median / 95th percentile | without |
+|---|---:|---:|
+| 1 | 1.2 / 5.0 ms | 1.5 / 8.4 ms |
+| 2 | 1.3 / 6.1 ms | 1.5 / 6.8 ms |
+
+So no work of Selvage can be told from that of VS Code. Raw samples: [vscode-thread.json](benchmarks/2026-12-31/vscode-thread.json). To repeat it: `node test/run.js <selvage.dll> <directory> thread.js` in `editors/vscode`. The clients never compile, wait for the service or prove anything themselves; they start `selvage lsp` and show its messages. For Rider and Visual Studio this follows from the code and was not measured.
 
 What is left is known work: keeping the bound contracts of an unchanged project ([#187](https://github.com/simon-ai-labs/selvage/issues/187)), one process for the search of many rules ([#185](https://github.com/simon-ai-labs/selvage/issues/185)), sharing the Lean processes of a machine ([#194](https://github.com/simon-ai-labs/selvage/issues/194)) and their number ([#195](https://github.com/simon-ai-labs/selvage/issues/195)). [#224](https://github.com/simon-ai-labs/selvage/issues/224) collects what was looked at and is not worth it.
