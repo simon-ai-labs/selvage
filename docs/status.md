@@ -47,6 +47,10 @@ Compared before and after: the contracts of 269 rules of `samples/` and `src/` a
 **Generated IL runs in the model and on the runtime (issue 150).** `GeneratedIlEndsInTheModelAsOnTheRuntime` builds 100 programs from a fixed seed, and 29 fixed ones, out of shapes of which Roslyn does not write all. 60 of the 129 are accepted, each of these runs with seven inputs, and all ends agree; the other 69 are refused.
 With the corrections of issue 138, 139, 140 or 141 taken back, the random programs alone find each of the four errors. For 138 and 141 two checks had to be taken back: a second one refuses the code as well. A sample, no proof.
 
+**Branches that only compute meet again (issue 172, [ADR-47](adr/ADR-47-branches-that-meet.md)).** If both sides of an `if` only move, add, subtract or multiply numbers without a check, the proof goes on once behind it, and the limit of 512 paths counts it once. Nine independent branches took 55.1 s and take 2.6 s;
+twelve were refused and take 3.9 s. The library also decides more comparisons before the arithmetic starts, and a goal with more than 2000 cases ends as open instead of using up the memory. The search for proofs in the library changed; model, statements, axioms and lock are unchanged.
+Not covered: sides with checked arithmetic, a call, a field or a `return`, and rules that depend on many choices together.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.

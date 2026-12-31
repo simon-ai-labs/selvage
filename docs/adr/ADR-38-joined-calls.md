@@ -28,7 +28,7 @@ and the symbolic run went on after the call once for each of them. So every ques
 
 ## Limits
 
-- Branches of the method itself, and those in a called method that returns a number or an object, stores something or can throw, still multiply the paths.
+- Branches of the method itself (except those of [ADR-47](ADR-47-branches-that-meet.md)), and those in a called method that returns a number or an object, stores something or can throw, still multiply the paths.
 - A string literal is an object that the method makes. So the comparison with a literal is joined, but a method that contains literals is not: each of its answers adds a path to the caller, and calling several such methods one after the other multiplies them.
 - A question four calls deep is not joined, and neither is one that handles an exception itself.
 - The ways in which the references of a precondition can be `null` are not paths of the method and not counted. They end early, but `b.F1 != null && ... && b.F10 != null` still has 1024 of them, and Lean goes through each.
@@ -36,7 +36,7 @@ and the symbolic run went on after the call once for each of them. So every ques
 
 ## How it is checked
 
-- Unit tests of the count: a question asked ten times is covered, and the same caller is refused if the called method returns a number, stores, makes an object, can throw because of a number, handles an exception, is virtual or goes four calls deep. Branches of the caller stay apart, and so do the paths of a handler for each question in its `try`.
+- Unit tests of the count: a question asked ten times is covered, and the same caller is refused if the called method returns a number, stores, makes an object, can throw because of a number, handles an exception, is virtual or goes four calls deep. Branches of the caller stay apart if their sides do more than compute, and so do the paths of a handler for each question in its `try`.
 - `Examples.lean` folds a path that fails and one that leaves something to show.
 - `ProgramRuleTests` proves a chain of eight texts, three of them in a called method, as the answer and as the condition of an exception, and a chain of numbers in a loop, and finds the missing text. It proves six questions about objects that could be `null`, and questions whose `NullReferenceException` the rule names or the method handles, and refutes a rule that does not name it.
 - `samples/Programs/Deliveries.cs` has such a chain, proven, and refuted if one text is missing.

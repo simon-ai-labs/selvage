@@ -208,8 +208,8 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int n) { var s = 0; for (var i = 0; i < n; i++) s += i; return s; }", "T::M contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them")]
     [DataRow("public static int M(int n) => n <= 0 ? 0 : M(n - 1);", "T::M calls T::M again before that ends; recursion is not covered")]
     [DataRow("static int A(int n) => M(n); public static int M(int n) => n <= 0 ? 0 : A(n - 1);", "T::A calls T::M again before that ends; recursion is not covered")]
-    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s++; if (n > 2) s++; if (n > 3) s++; if (n > 4) s++; if (n > 5) s++; if (n > 6) s++; if (n > 7) s++; if (n > 8) s++; if (n > 9) s++; return s; }", null, DisplayName = "512 paths")]
-    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s++; if (n > 2) s++; if (n > 3) s++; if (n > 4) s++; if (n > 5) s++; if (n > 6) s++; if (n > 7) s++; if (n > 8) s++; if (n > 9) s++; if (n > 10) s++; return s; }", "the method has more than 512 paths")]
+    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s = checked(s + 1); if (n > 2) s = checked(s + 1); if (n > 3) s = checked(s + 1); if (n > 4) s = checked(s + 1); if (n > 5) s = checked(s + 1); if (n > 6) s = checked(s + 1); if (n > 7) s = checked(s + 1); if (n > 8) s = checked(s + 1); if (n > 9) s = checked(s + 1); return s; }", null, DisplayName = "512 paths")]
+    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s = checked(s + 1); if (n > 2) s = checked(s + 1); if (n > 3) s = checked(s + 1); if (n > 4) s = checked(s + 1); if (n > 5) s = checked(s + 1); if (n > 6) s = checked(s + 1); if (n > 7) s = checked(s + 1); if (n > 8) s = checked(s + 1); if (n > 9) s = checked(s + 1); if (n > 10) s = checked(s + 1); return s; }", "the method has more than 512 paths")]
     public void WhatTheAutomationDoesNotCoverKeepsTheTables(string members, string? reason)
     {
         var extraction = Extract(members);
@@ -217,6 +217,49 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(extraction.Image, "The search for counterexamples needs them.");
         Assert.AreEqual(reason, extraction.Uncovered);
         Assert.AreEqual(reason is null, extraction.Fuel > 0);
+    }
+
+    /// <summary>
+    /// Ten branches one after the other. If both sides of each only move or compute numbers and meet again, the proof goes on once behind it (ADR-47), and the method has one path. Otherwise each doubles them.
+    /// </summary>
+    // issue 172
+    [TestMethod]
+    [DataRow("if (n > {0}) s += {0};", true, DisplayName = "no else")]
+    [DataRow("if (n > {0}) s += {0}; else s = n - 3;", true, DisplayName = "two sides")]
+    [DataRow("s += n > {0} ? n * 2 : 7;", true, DisplayName = "a choice on the stack")]
+    [DataRow("if ((uint)n > {0}u) {{ k = s; s = k + 1; }}", true, DisplayName = "an unsigned comparison and two local variables")]
+    [DataRow("if (n > {0}) l += {0}L;", true, DisplayName = "a long")]
+    [DataRow("if (n > {0}) n = s;", true, DisplayName = "a parameter")]
+    [DataRow("if (n > {0}) s = checked(s + 1);", false, DisplayName = "checked arithmetic")]
+    [DataRow("if (n > {0}) s = checked((byte)k);", false, DisplayName = "a checked conversion")]
+    [DataRow("if (n > {0}) b.A = s;", false, DisplayName = "a field that is stored")]
+    [DataRow("if (n > {0}) s = b.A;", false, DisplayName = "a field that is read")]
+    [DataRow("if (n > {0}) s = 5 / k;", false, DisplayName = "a division")]
+    [DataRow("if (n > {0}) s = Twice(s);", false, DisplayName = "a call")]
+    [DataRow("if (n > {0}) b = c;", false, DisplayName = "a reference")]
+    [DataRow("if (n > {0}) return s;", null, DisplayName = "a side that returns")]
+    [DataRow("if (n > {0}) s = s + 1 + k + 2 + k + 3 + k + 4 + k + 5 + k;", false, DisplayName = "a side that is too long")]
+    public void SidesThatOnlyComputeMeetAgain(string branch, bool? meet)
+    {
+        var steps = string.Concat(Enumerable.Range(1, 10).Select(k => string.Format(CultureInfo.InvariantCulture, branch, k) + "\n"));
+        var image = Compile($"static int Twice(int a) => a * 2; public static long M(int n, int k, Box b, Box c) {{ var s = 0; var l = 0L; {steps} return s + l + n + b.A; }}", "public class Box { public int A; }");
+
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        // Behind a side that returns only the other one goes on: eleven paths, none of them joined.
+        Assert.AreEqual(meet == false ? "the method has more than 512 paths" : null, extraction.Uncovered);
+    }
+
+    /// <summary>In a method that handles an exception the sides stay apart.</summary>
+    // issue 172
+    [TestMethod]
+    [DataRow("try {{ {0} }} catch (System.OverflowException) {{ s = 1; }} return s;", DisplayName = "in a try")]
+    public void SidesInATryStayApart(string body)
+    {
+        var steps = string.Concat(Enumerable.Range(1, 10).Select(k => $"if (n > {k}) s += {k}; "));
+
+        Assert.AreEqual("the method has more than 512 paths", Extract($"public static int M(int n) {{ var s = 0; {string.Format(CultureInfo.InvariantCulture, body, steps)} }}").Uncovered);
     }
 
     /// <summary>
@@ -260,12 +303,13 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(reason, extraction.Uncovered);
     }
 
-    /// <summary>A method that returns a number stays on its paths, and so does the caller that does something else on each of them.</summary>
+    /// <summary>A method that returns a number stays on its paths, and so does the caller whose sides do more than move and compute numbers.</summary>
     [TestMethod]
     [DataRow("static int Is(int n, int k) => n > k ? 2 : 0;", " == 2", " || ", "the method has more than 512 paths", DisplayName = "a number")]
     [DataRow("static bool Is(int n, int k) => n > k && n < 50;", "", " || ", null, DisplayName = "or")]
     [DataRow("static bool Is(int n, int k) => n > k && n < 50;", "", " && ", null, DisplayName = "and")]
-    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", " ? 2 : 0", " + ", "the method has more than 512 paths", DisplayName = "a sum of what each answer counts")]
+    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", " ? 2 : 0", " + ", null, DisplayName = "a sum of what each answer counts, whose sides meet again")]
+    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", " ? checked(n + 1) : 0", " + ", "the method has more than 512 paths", DisplayName = "a sum of what each answer computes with a check")]
     public void PathsOfTheCallerStayApart(string method, string use, string between, string? reason)
     {
         var questions = string.Join(between, Enumerable.Range(1, 10).Select(k => $"(Is(n, {k}){use})"));
@@ -278,7 +322,7 @@ public sealed class ProgramExtractorTests
     [DataRow(10, "the method has more than 512 paths", DisplayName = "1024 paths")]
     public void PathsInsideAJoinedCallCountAsWell(int conditions, string? reason)
     {
-        var steps = string.Concat(Enumerable.Range(1, conditions).Select(k => $"if (n > {k}) s++; "));
+        var steps = string.Concat(Enumerable.Range(1, conditions).Select(k => $"if (n > {k}) s = 3 - s / 2; "));
 
         Assert.AreEqual(reason, Extract($"static bool Is(int n) {{ var s = 0; {steps}return s == 3; }} public static bool M(int n) => Is(n);").Uncovered);
     }
@@ -295,7 +339,7 @@ public sealed class ProgramExtractorTests
     public void QuestionThatCanMeetNullIsJoinedAndItsHandlerCounts(string body, int count, string? reason)
     {
         var questions = string.Join(" || ", Enumerable.Range(1, count).Select(k => $"Is(o, {k})"));
-        var steps = string.Concat(Enumerable.Range(1, 6).Select(k => $"if (k > {k}) n++; "));
+        var steps = string.Concat(Enumerable.Range(1, 6).Select(k => $"if (k > {k}) n = checked(n + 1); "));
         var image = Compile($"static bool Is(Item o, int k) => o.Size > k && o.Size < k + 5; public static bool M(Item o, int k) {{ var n = 0; {string.Format(CultureInfo.InvariantCulture, body, questions, steps)} }}",
             "public sealed class Item { public int Size; }");
 

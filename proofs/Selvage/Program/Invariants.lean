@@ -89,7 +89,7 @@ def outcomeVC (env : List (Ty × Option Term)) (k : Option Exn → SWorld → VC
 def opening (c : Contract) (asked : Asked) (p : Program) (m : Method) (kinds : List Kind) (args : List SVal) (known : Term)
     (k : Option Exn → SWorld → VC) : VC :=
   if !c.items.isEmpty then .fail else
-  .assume known (.assume (thisTerm m.isStatic args) (VC.prune (
+  VC.prune (.assume known (.assume (thisTerm m.isStatic args) (
     observeAll kinds p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
       match translate env none c.requires with
       | some (.bool, d, v) => given w (d.mkAnd v) fun _ => outcomeVC env k asked none { w with path := learn w.path (d.mkAnd v) true }
@@ -258,7 +258,7 @@ theorem opening_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
   rename_i hitems
   have hread := read_plain (by simpa using hitems : c.items.isEmpty = true)
   rw [hread] at hreq ⊢
-  replace h := prune_sound (h hknown htrue)
+  replace h := prune_sound h hknown htrue
   have hp0 : PathOk E (learn [] (thisTerm m.isStatic args) true) := learn_sound (by intro e he; cases he) (by simpa using htrue)
   obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) (initial_rep hp0 (by intro r h; cases h)) (hok _) (by intro u hu; cases hu) h
   simp only [viewOf, Option.map_none] at henv

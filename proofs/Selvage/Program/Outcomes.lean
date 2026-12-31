@@ -349,7 +349,9 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
     if !first && head f.pc then cut f w else
     match fetch f.code.instrs f.pc with
     | none => .fail
-    | some (instr, next) =>
+    | some (instr, next) => match fuse head f w next instr with
+      | some g => runX params p wanted thrown head cut false fuel g w k
+      | none =>
       let wants (e : Exn) : Bool := match f.code.land p.image f.pc e with
         | .out e => wanted e
         | .handler .. => true
@@ -358,7 +360,7 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
         | .out e => thrown e w
         | .handler code pc x => runX params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
         | .unknown => .fail
-      let go (w : SWorld) : VC := execVC params p f w next instr
+      let go (w : SWorld) : VC := constantVC instr f w fun f w => execVC params p f w next instr
         (fun f w => runX params p wanted thrown head cut false fuel f w k)
         (fun callee w resume made =>
           let goOn := fun v w => runX params p wanted thrown head cut false fuel (resume.push (made.or v)) w k
@@ -388,6 +390,11 @@ theorem Ran.before {thrown : Exn → SWorld → VC} {cut : SFrame → SWorld →
   | threw e w' W' h1 h2 h3 h4 => exact .threw e w' W' (h _ h1) h2 (by omega) h4
   | cut f' w' W' h1 h2 h3 h4 h5 => exact .cut f' w' W' (fun r hr => h r (h1 r hr)) h2 h3 (by omega) h5
 
+theorem Steps.ends {p : Program} {f g : Frame} {W U : World} (h : Steps p f W g U) {r : Res} (he : Ends p g U r) : Ends p f W r := by
+  induction h with
+  | refl => exact he
+  | next hs _ ih => exact (ih he).next hs
+
 theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.RuleOk p) (fuel : Nat) {wanted : Exn → Bool} {thrown : Exn → SWorld → VC} {head : Nat → Bool}
     {cut : SFrame → SWorld → VC} {first : Bool} {f : SFrame} {w : SWorld} {W : World} {k : Option SVal → SWorld → VC} (hr : Rep E w W)
     (hf : f.Ok E w.news.length) (h : (runX E.params p wanted thrown head cut first fuel f w k).holds E) :
@@ -401,6 +408,10 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
     split at h
     · exact h.elim
     rename_i instr next hfetch
+    split at h
+    · rename_i g hg
+      obtain ⟨hok, hreach⟩ := fuse_sound (p := p) hf hfetch hg W
+      exact (ih hr hok h).before (Nat.le_refl _) fun _ he => hreach.ends he
     have hstep : step p (f.den E) W = exec p (f.den E) W next instr := by simp only [step, SFrame.den, hfetch]
     -- An exception of this instruction or of the method it calls.
     have land : ∀ e w1 W1, Throws p (f.den E) W e W1 → Rep E w1 W1 → w.news.length ≤ w1.news.length →
@@ -418,7 +429,7 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
           · exact AllOk.cons (v := .code 0) trivial (by intro v hv; cases hv)
         · cases x <;> exact he
       · exact h.elim
-    have main : ∀ (wants : Exn → Bool) w1, w.Same w1 → Rep E w1 W → (execVC E.params p f w1 next instr
+    have main : ∀ (wants : Exn → Bool) w1, w.Same w1 → Rep E w1 W → (constantVC instr f w1 fun g w1 => execVC E.params p g w1 next instr
         (fun f w => runX E.params p wanted thrown head cut false fuel f w k)
         (fun callee w resume made => joinVC p callee w (runVC E.params p fuel callee w)
           (fun w => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
@@ -433,10 +444,15 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
           runX E.params p wanted thrown head cut false fuel (resume.push (made.or v)) w k) k (fun _ _ _ => .fail)).holds E →
         Ran E p thrown cut k w.news.length (f.den E) W := by
       intro wants w1 hs1 hr1 h
+      obtain ⟨g, w2, hs2, hr1, hg, hden, _, _, h⟩ := constantVC_sound hr1 (by rw [hs1.news]; exact hf) h
+      replace hs1 := hs1.trans hs2
+      rw [← hs2.news] at hg
+      clear hr
+      generalize w2 = w1 at *
       rw [← hs1.news] at hf land
-      have := exec_sound (m := f.method) (code := f.code) (pc := f.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hf.args hf.locals hf.stack h
-      change Outcome p E _ _ _ _ (exec p (f.den E) W next instr) at this
-      rw [← hstep] at this
+      have := exec_sound (m := g.method) (code := g.code) (pc := g.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hg.args hg.locals hg.stack h
+      change Outcome p E _ _ _ _ (exec p (g.den E) W next instr) at this
+      rw [hden, ← hstep] at this
       rw [← hs1.news]
       generalize hst : step p (f.den E) W = s at this
       cases this with

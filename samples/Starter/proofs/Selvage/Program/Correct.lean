@@ -1792,6 +1792,373 @@ theorem joinVC_sound {p : Program} {c : SFrame} {w : SWorld} {W : World} {run : 
   · obtain ⟨n, W', h3, h4⟩ := value false (h2 ht)
     exact .inr (.inr ⟨n, _, w1, W', by rw [h3, Option.map_some, den_flag t false (by simp [ht])], h4, ok, hn, h hk⟩)
 
+/-! ## Both sides of a branch at once (ADR-47) -/
+
+theorem beyond_sound {x t y : Term} (h : x.beyond t = some y) : E.int t = E.int x + E.int y := by
+  induction t generalizing y with
+  | add u v ih =>
+    simp only [Term.beyond] at h
+    split at h
+    · rename_i hx; cases h; subst hx; simp [Env.int]
+    · simp only [Option.map_eq_some_iff] at h
+      obtain ⟨z, hz, rfl⟩ := h
+      rw [int_mkAdd, Env.int, ih hz]; omega
+  | _ =>
+    simp only [Term.beyond] at h
+    split at h <;> cases h
+    rename_i hx; subst hx; simp [Env.int]
+
+open Classical in
+theorem truthValue_sound {t p : Term} (h : t.truthValue = some p) : E.int t = if E.prop p then 1 else 0 := by
+  unfold Term.truthValue at h
+  split at h
+  · split at h
+    · rename_i hn; cases h; simp [Env.int, Env.prop, hn]
+    · split at h
+      · rename_i hn; cases h; simp [Env.int, Env.prop, hn]
+      · cases h
+  · cases h; simp only [Env.int]
+  · cases h
+
+open Classical in
+@[simp] theorem int_mkIte (c a b : Term) : E.int (Term.mkIte c a b) = if E.prop c then E.int a else E.int b := by
+  unfold Term.mkIte
+  split
+  · rename_i h; subst h; split <;> rfl
+  split
+  · rename_i p q hp hq
+    rw [truthValue_sound hp, truthValue_sound hq]
+    simp only [Env.int, prop_mkOr, prop_mkAnd, prop_mkNot]
+    by_cases hc : E.prop c <;> simp [hc]
+  split
+  · rename_i h; have := beyond_sound (E := E) h; simp only [Env.int]; split <;> omega
+  · rename_i h; have := beyond_sound (E := E) h; simp only [Env.int]; split <;> omega
+  · split
+    · split
+      · rename_i h; subst h; simp only [Env.int]; split <;> rfl
+      · simp only [Env.int]
+    · simp only [Env.int]
+
+theorem pick_sound {n : Nat} {c : Term} {a b v : SVal} (ha : E.prop c → a.Ok E n) (hb : ¬ E.prop c → b.Ok E n) (h : a.pick c b = some v) :
+    (E.prop c → v.den E = a.den E) ∧ (¬ E.prop c → v.den E = b.den E) ∧ v.Ok E n := by
+  unfold SVal.pick at h
+  split at h
+  · rename_i hab; subst hab; cases h
+    exact ⟨fun _ => rfl, fun _ => rfl, Classical.byCases ha hb⟩
+  split at h
+  · cases h
+    refine ⟨fun hc => by simp [SVal.den, hc], fun hc => by simp [SVal.den, hc], ?_⟩
+    by_cases hc : E.prop c
+    · simpa [SVal.Ok, hc] using ha hc
+    · simpa [SVal.Ok, hc] using hb hc
+  · cases h
+    refine ⟨fun hc => by simp [SVal.den, hc], fun hc => by simp [SVal.den, hc], ?_⟩
+    by_cases hc : E.prop c
+    · simpa [SVal.Ok, hc] using ha hc
+    · simpa [SVal.Ok, hc] using hb hc
+  · cases h
+
+theorem pickAll_sound {n : Nat} {c : Term} {as bs vs : List SVal} (ha : E.prop c → AllOk E n as) (hb : ¬ E.prop c → AllOk E n bs) (h : pickAll c as bs = some vs) :
+    (E.prop c → vs.map (SVal.den E) = as.map (SVal.den E)) ∧ (¬ E.prop c → vs.map (SVal.den E) = bs.map (SVal.den E)) ∧ AllOk E n vs := by
+  induction as generalizing bs vs with
+  | nil => cases bs with
+    | nil => cases h; exact ⟨fun _ => rfl, fun _ => rfl, fun _ h => by cases h⟩
+    | cons => cases h
+  | cons a as ih => cases bs with
+    | nil => cases h
+    | cons b bs =>
+      simp only [pickAll] at h
+      split at h
+      · rename_i v us hv hus
+        cases h
+        obtain ⟨h1, h2, h3⟩ := pick_sound (fun hc => (ha hc).head) (fun hc => (hb hc).head) hv
+        obtain ⟨h4, h5, h6⟩ := ih (fun hc => (ha hc).tail) (fun hc => (hb hc).tail) hus
+        exact ⟨fun hc => by simp [h1 hc, h4 hc], fun hc => by simp [h2 hc, h5 hc], .cons h3 h6⟩
+      · cases h
+
+theorem easyBinop_eq {op : Cil.BinOp} {a b v : SVal} (h : easyBinop op a b = some v) (k : SVal → VC) : binopVC op a b k = k v := by
+  unfold easyBinop at h
+  split at h <;> first | (cases h; rfl) | cases h
+
+/-- What `easy` says is what the model does. -/
+theorem easy_sound {p : Program} {n : Nat} {f g : SFrame} (hf : f.Ok E n) (h : easy f = some g) (W : World) :
+    step p (f.den E) W = .next (g.den E) W ∧ g.Ok E n ∧ g.method = f.method ∧ g.code = f.code := by
+  obtain ⟨m, code, args, locals, stack, pc⟩ := f
+  unfold easy at h
+  split at h
+  · cases h
+  rename_i instr next hfetch
+  have hstep : step p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W = exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next instr := by
+    simp only [step, SFrame.den]; simp only at hfetch; rw [hfetch]
+  rw [hstep]
+  obtain ⟨ha, hl, hs⟩ := hf
+  simp only at h ha hl hs
+  split at h
+  · cases h; exact ⟨rfl, ⟨ha, hl, hs⟩, rfl, rfl⟩
+  · rename_i i
+    cases hv : args[i]? with
+    | none => rw [hv] at h; cases h
+    | some v =>
+      rw [hv] at h; cases h
+      exact ⟨by simp only [exec, SFrame.den, List.getElem?_map, hv, Option.map_some, List.map_cons], ⟨ha, hl, .cons (ha.get hv) hs⟩, rfl, rfl⟩
+  · rename_i v; cases h
+    exact ⟨by simp [exec, SFrame.den, SVal.den, Env.int], ⟨ha, hl, .cons (by simp only [SVal.Ok, Env.int]; exact in32_toInt v) hs⟩, rfl, rfl⟩
+  · rename_i v; cases h
+    exact ⟨by simp [exec, SFrame.den, SVal.den, Env.int], ⟨ha, hl, .cons (by simp only [SVal.Ok, Env.int]; exact in64_toInt v) hs⟩, rfl, rfl⟩
+  · cases h; exact ⟨rfl, ⟨ha, hl, .cons hs.head hs⟩, rfl, rfl⟩
+  · cases h; exact ⟨rfl, ⟨ha, hl, hs.tail⟩, rfl, rfl⟩
+  · cases h; exact ⟨by simp [exec, SFrame.den, SVal.den, signExtend_ofInt hs.head], ⟨ha, hl, .cons (v := .i64 _) (In32.wide hs.head) hs.tail⟩, rfl, rfl⟩
+  · cases h; exact ⟨rfl, ⟨ha, hl, hs⟩, rfl, rfl⟩
+  · rename_i op b a s
+    cases hv : easyBinop op a b with
+    | none => rw [hv] at h; cases h
+    | some v =>
+      rw [hv] at h; cases h
+      obtain ⟨u, h1, h2, h3⟩ := binop_sound (E := E) (k := fun u => if u = v then .done .tt else .fail) hs.tail.head hs.head (by rw [easyBinop_eq hv, ite_eq_left rfl]; trivial)
+      split at h3
+      · rename_i huv; subst huv
+        exact ⟨by simp only [exec, SFrame.den, List.map_cons, h1], ⟨ha, hl, .cons h2 hs.tail.tail⟩, rfl, rfl⟩
+      · exact h3.elim
+  · cases h; exact ⟨rfl, ⟨ha, hl, hs⟩, rfl, rfl⟩
+  · rename_i i
+    cases hv : locals[i]? with
+    | none => rw [hv] at h; cases h
+    | some v =>
+      rw [hv] at h; cases h
+      exact ⟨by simp only [exec, SFrame.den, List.getElem?_map, hv, Option.map_some, List.map_cons], ⟨ha, hl, .cons (hl.get hv) hs⟩, rfl, rfl⟩
+  · rename_i i v s
+    split at h
+    · rename_i k hk
+      split at h
+      · rename_i hok; cases h
+        exact ⟨by simp only [exec, SFrame.den, hk, List.map_cons, accept_sound (E := E) hok trivial, ite_true, ← List.map_set], ⟨ha, hl.set hs.head, hs.tail⟩, rfl, rfl⟩
+      · cases h
+    · cases h
+  · rename_i i v s
+    split at h
+    · rename_i k hk
+      split at h
+      · rename_i hok; cases h
+        exact ⟨by simp only [exec, SFrame.den, hk, List.map_cons, accept_sound (E := E) hok trivial, ite_true, ← List.map_set], ⟨ha.set hs.head, hl, hs.tail⟩, rfl, rfl⟩
+      · cases h
+    · cases h
+  · cases h
+
+/-- The model comes from one frame to the other without a call. -/
+inductive Steps (p : Program) : Frame → World → Frame → World → Prop where
+  | refl {f W} : Steps p f W f W
+  | next {f W f' W' g U} : step p f W = .next f' W' → Steps p f' W' g U → Steps p f W g U
+
+theorem Steps.run {p : Program} {f g : Frame} {W U : World} (h : Steps p f W g U) : ∃ m, ∀ n, Program.run p (n + m) f W = Program.run p n g U := by
+  induction h with
+  | refl => exact ⟨0, fun _ => rfl⟩
+  | next hs _ ih => obtain ⟨m, hm⟩ := ih; exact ⟨m + 1, fun n => by rw [← Nat.add_assoc]; simp only [Program.run, hs]; exact hm n⟩
+
+theorem trail_sound {p : Program} {head : Nat → Bool} {n : Nat} (W : World) : ∀ (m : Nat) {f g : SFrame}, f.Ok E n → g ∈ trail head m f →
+    Steps p (f.den E) W (g.den E) W ∧ g.Ok E n ∧ g.method = f.method ∧ g.code = f.code
+  | 0, f, g, hf, hg => by
+    simp only [trail, List.mem_singleton] at hg; subst hg
+    exact ⟨.refl, hf, rfl, rfl⟩
+  | m + 1, f, g, hf, hg => by
+    simp only [trail, List.mem_cons] at hg
+    rcases hg with rfl | hg
+    · exact ⟨.refl, hf, rfl, rfl⟩
+    split at hg
+    · cases hg
+    split at hg
+    · rename_i f' he
+      obtain ⟨h1, h2, h3, h4⟩ := easy_sound (p := p) hf he W
+      obtain ⟨h5, h6, h7, h8⟩ := trail_sound W m h2 hg
+      exact ⟨.next h1 h5, h6, h7.trans h3, h8.trans h4⟩
+    · cases hg
+
+theorem meet_sound {n : Nat} {c : Term} {as bs : List SFrame} {g : SFrame} (h : meet c as bs = some g)
+    (hs : ∀ a ∈ as, ∀ b ∈ bs, a.method = b.method ∧ a.code = b.code) (ha : E.prop c → ∀ a ∈ as, a.Ok E n) (hb : ¬ E.prop c → ∀ b ∈ bs, b.Ok E n) :
+    g.Ok E n ∧ (E.prop c → ∃ a ∈ as, g.den E = a.den E) ∧ (¬ E.prop c → ∃ b ∈ bs, g.den E = b.den E) := by
+  unfold meet at h
+  obtain ⟨a, haa, h⟩ := List.exists_of_findSome?_eq_some h
+  cases hfind : bs.find? (·.pc == a.pc) with
+  | none => rw [hfind] at h; cases h
+  | some b =>
+    rw [hfind] at h
+    have hbb := List.mem_of_find?_eq_some hfind
+    have hpc : b.pc = a.pc := by simpa using List.find?_some hfind
+    simp only [Option.bind_some] at h
+    split at h
+    · rename_i args locals stack h1 h2 h3
+      cases h
+      obtain ⟨h1, h1', h1''⟩ := pickAll_sound (fun hc => (ha hc a haa).args) (fun hc => (hb hc b hbb).args) h1
+      obtain ⟨h2, h2', h2''⟩ := pickAll_sound (fun hc => (ha hc a haa).locals) (fun hc => (hb hc b hbb).locals) h2
+      obtain ⟨h3, h3', h3''⟩ := pickAll_sound (fun hc => (ha hc a haa).stack) (fun hc => (hb hc b hbb).stack) h3
+      obtain ⟨hm, hc⟩ := hs a haa b hbb
+      exact ⟨⟨h1'', h2'', h3''⟩, fun hc' => ⟨a, haa, by simp only [SFrame.den, h1 hc', h2 hc', h3 hc']⟩,
+        fun hc' => ⟨b, hbb, by simp only [SFrame.den, h1' hc', h2' hc', h3' hc', hm, hc, hpc]⟩⟩
+    · cases h
+
+theorem fork_sound {p : Program} {n : Nat} {f : SFrame} {next : Nat} {instr : Instr} {c : Term} {yes no : Nat} {s : List SVal} (hf : f.Ok E n)
+    (h : forkOf f next instr = some (c, yes, no, s)) (W : World) : AllOk E n s ∧
+      (E.prop c → exec p (f.den E) W next instr = .next (SFrame.den E { f with pc := yes, stack := s }) W) ∧
+      (¬ E.prop c → exec p (f.den E) W next instr = .next (SFrame.den E { f with pc := no, stack := s }) W) := by
+  obtain ⟨m, code, args, locals, stack, pc⟩ := f
+  have hs := hf.stack
+  unfold forkOf at h
+  split at h
+  all_goals simp only at h hs
+  · split at h
+    · rename_i v s
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨z, hz, h⟩ := h
+      cases h
+      obtain ⟨b, hb, hbz⟩ := zero_sound hs.head hz
+      refine ⟨hs.tail, fun hc => ?_, fun hc => ?_⟩
+      · obtain rfl : b = true := hbz.mpr hc
+        simp only [exec, SFrame.den, List.map_cons, hb, ite_true]
+      · obtain rfl : b = false := by cases b <;> simp_all
+        simp [exec, SFrame.den, hb]
+    · cases h
+  · split at h
+    · rename_i v s
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨z, hz, h⟩ := h
+      cases h
+      obtain ⟨b, hb, hbz⟩ := zero_sound hs.head hz
+      refine ⟨hs.tail, fun hc => ?_, fun hc => ?_⟩
+      · obtain rfl : b = true := hbz.mpr hc
+        simp only [exec, SFrame.den, List.map_cons, hb, ite_true]
+      · obtain rfl : b = false := by cases b <;> simp_all
+        simp [exec, SFrame.den, hb]
+    · cases h
+  · split at h
+    · rename_i b a s
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨z, hz, h⟩ := h
+      cases h
+      obtain ⟨b, hb, hbz⟩ := compare_sound hs.tail.head hs.head hz
+      refine ⟨hs.tail.tail, fun hc => ?_, fun hc => ?_⟩
+      · obtain rfl : b = true := hbz.mpr hc
+        simp only [exec, SFrame.den, List.map_cons, hb, ite_true]
+      · obtain rfl : b = false := by cases b <;> simp_all
+        simp [exec, SFrame.den, hb]
+    · cases h
+  · split at h
+    · rename_i b a s
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨z, hz, h⟩ := h
+      cases h
+      obtain ⟨b, hb, hbz⟩ := compareUn_sound hs.tail.head hz
+      refine ⟨hs.tail.tail, fun hc => ?_, fun hc => ?_⟩
+      · obtain rfl : b = true := hbz.mpr hc
+        simp only [exec, SFrame.den, List.map_cons, hb, ite_true]
+      · obtain rfl : b = false := by cases b <;> simp_all
+        simp [exec, SFrame.den, hb]
+    · cases h
+  · cases h
+
+/-- The model takes one of the two sides, and either one leads to the frame in which they meet. -/
+theorem fuse_sound {p : Program} {n : Nat} {head : Nat → Bool} {f g : SFrame} {w : SWorld} {next : Nat} {instr : Instr} (hf : f.Ok E n)
+    (hfetch : fetch f.code.instrs f.pc = some (instr, next)) (h : fuse head f w next instr = some g) (W : World) :
+    g.Ok E n ∧ Steps p (f.den E) W (g.den E) W := by
+  have hstep : step p (f.den E) W = exec p (f.den E) W next instr := by simp only [step, SFrame.den, hfetch]
+  unfold fuse at h
+  split at h
+  · cases h
+  split at h
+  case h_2 => cases h
+  rename_i c yes no s hfork
+  split at h
+  · cases h
+  obtain ⟨hs, h1, h2⟩ := fork_sound (p := p) hf hfork W
+  have hy : SFrame.Ok E n { f with pc := yes, stack := s } := ⟨hf.args, hf.locals, hs⟩
+  have hn : SFrame.Ok E n { f with pc := no, stack := s } := ⟨hf.args, hf.locals, hs⟩
+  obtain ⟨h3, h4, h5⟩ := meet_sound (E := E) (n := n) h
+    (fun a ha b hb => ⟨(trail_sound (p := p) W _ hy ha).2.2.1.trans (trail_sound (p := p) W _ hn hb).2.2.1.symm, (trail_sound (p := p) W _ hy ha).2.2.2.trans (trail_sound (p := p) W _ hn hb).2.2.2.symm⟩)
+    (fun _ a ha => (trail_sound (p := p) W _ hy ha).2.1) (fun _ b hb => (trail_sound (p := p) W _ hn hb).2.1)
+  refine ⟨h3, ?_⟩
+  by_cases hc : E.prop c
+  · obtain ⟨a, ha, h⟩ := h4 hc
+    rw [h]; exact .next (hstep.trans (h1 hc)) (trail_sound W _ hy ha).1
+  · obtain ⟨b, hb, h⟩ := h5 hc
+    rw [h]; exact .next (hstep.trans (h2 hc)) (trail_sound W _ hn hb).1
+
+open Classical in
+theorem choice_sound {t c a b : Term} (h : t.choice = some (c, a, b)) : E.int t = if E.prop c then E.int a else E.int b := by
+  induction t generalizing c a b with
+  | ite c a b => cases h; simp only [Env.int]
+  | flag p => cases h; simp only [Env.int]
+  | add x y hx hy =>
+    simp only [Term.choice] at h
+    split at h
+    · rename_i hc; cases h
+      simp only [Env.int, hy hc, int_mkAdd]; split <;> rfl
+    · rename_i hc; cases h
+      simp only [Env.int, hx hc, int_mkAdd]; split <;> rfl
+    · cases h
+  | _ => cases h
+
+theorem SVal.choice_sound {n : Nat} {v a b : SVal} {c : Term} (hv : v.Ok E n) (h : v.choice = some (c, a, b)) (yes : Bool) (hc : yes = true ↔ E.prop c) :
+    (if yes then a else b).den E = v.den E ∧ (if yes then a else b).Ok E n := by
+  unfold SVal.choice at h
+  split at h
+  · simp only [Option.map_eq_some_iff] at h
+    obtain ⟨⟨c, a, b⟩, h, h'⟩ := h
+    cases h'
+    have := Program.choice_sound (E := E) h
+    cases yes
+    · have hc : ¬ E.prop c := fun h => by simp [h] at hc
+      simp only [hc, ite_false] at this
+      simp only [SVal.Ok, SVal.den, this, Bool.false_eq_true, ite_false] at hv ⊢; exact ⟨trivial, hv⟩
+    · have hc : E.prop c := hc.mp rfl
+      simp only [hc, ite_true] at this
+      simp only [SVal.Ok, SVal.den, this, ite_true] at hv ⊢; exact ⟨trivial, hv⟩
+  · simp only [Option.map_eq_some_iff] at h
+    obtain ⟨⟨c, a, b⟩, h, h'⟩ := h
+    cases h'
+    have := Program.choice_sound (E := E) h
+    cases yes
+    · have hc : ¬ E.prop c := fun h => by simp [h] at hc
+      simp only [hc, ite_false] at this
+      simp only [SVal.Ok, SVal.den, this, Bool.false_eq_true, ite_false] at hv ⊢; exact ⟨trivial, hv⟩
+    · have hc : E.prop c := hc.mp rfl
+      simp only [hc, ite_true] at this
+      simp only [SVal.Ok, SVal.den, this, ite_true] at hv ⊢; exact ⟨trivial, hv⟩
+  · cases h
+
+theorem apartVC_sound {at_ : Nat} : ∀ (n : Nat) {f : SFrame} {w : SWorld} {W : World} {k : SFrame → SWorld → VC}, Rep E w W → f.Ok E w.news.length →
+    (apartVC at_ n f w k).holds E → ∃ f' w', w.Same w' ∧ Rep E w' W ∧ f'.Ok E w.news.length ∧ f'.den E = f.den E ∧ f'.pc = f.pc ∧ f'.code = f.code ∧ (k f' w').holds E
+  | 0, f, w, W, k, hr, hf, h => ⟨f, w, .refl w, hr, hf, rfl, rfl, rfl, h⟩
+  | n + 1, f, w, W, k, hr, hf, h => by
+    have same (h : (k f w).holds E) : ∃ f' w', w.Same w' ∧ Rep E w' W ∧ f'.Ok E w.news.length ∧ f'.den E = f.den E ∧ f'.pc = f.pc ∧ f'.code = f.code ∧ (k f' w').holds E :=
+      ⟨f, w, .refl w, hr, hf, rfl, rfl, rfl, h⟩
+    simp only [apartVC] at h
+    split at h
+    case h_2 => exact same h
+    rename_i v ht
+    split at h
+    case h_2 => exact same h
+    rename_i c a b hc
+    obtain ⟨yes, w', h1, h2, h3, h⟩ := branch_sound hr.path h
+    obtain ⟨hv, hok⟩ := SVal.choice_sound (hf.stack.get ht) hc yes h3
+    obtain ⟨f', w'', g1, g2, g3, g4, g5, g6, g7⟩ := apartVC_sound n (hr.same h1 h2) (f := { f with stack := f.stack.set at_ (if yes = true then a else b) })
+      ⟨by rw [h1.news]; exact hf.args, by rw [h1.news]; exact hf.locals, by rw [h1.news]; exact hf.stack.set hok⟩ h
+    refine ⟨f', w'', h1.trans g1, g2, by rw [← h1.news]; exact g3, g4.trans ?_, g5, g6, g7⟩
+    have : (f.stack.set at_ (if yes = true then a else b)).map (SVal.den E) = f.stack.map (SVal.den E) := by
+      rw [List.map_set, hv]
+      apply List.ext_getElem?; intro i
+      rw [List.getElem?_set]
+      split
+      · rename_i hi; subst hi
+        obtain ⟨hlt, he⟩ := List.getElem?_eq_some_iff.mp ht
+        simp [hlt, he]
+      · rfl
+    simp only [SFrame.den, this]
+
+theorem constantVC_sound {instr : Instr} {f : SFrame} {w : SWorld} {W : World} {k : SFrame → SWorld → VC} (hr : Rep E w W) (hf : f.Ok E w.news.length)
+    (h : (constantVC instr f w k).holds E) : ∃ f' w', w.Same w' ∧ Rep E w' W ∧ f'.Ok E w.news.length ∧ f'.den E = f.den E ∧ f'.pc = f.pc ∧ f'.code = f.code ∧ (k f' w').holds E := by
+  unfold constantVC at h
+  split at h
+  · exact apartVC_sound _ hr hf h
+  · exact ⟨f, w, .refl w, hr, hf, rfl, rfl, rfl, h⟩
+
 theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image → E.world.Ok E.image → E.RuleOk p →
     ∀ {f : SFrame} {w : SWorld} {W : World} {k : Option SVal → SWorld → VC}, Rep E w W → f.Ok E w.news.length →
     (runVC E.params p fuel f w k).holds E →
@@ -1805,6 +2172,19 @@ theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image 
     split at h
     · exact h.elim
     rename_i instr next hfetch
+    split at h
+    · rename_i g hg
+      obtain ⟨hok, hreach⟩ := fuse_sound (p := p) hf hfetch hg W
+      obtain ⟨n, v, w', W', h1, h2⟩ := ih hi hE hR hr hok h
+      obtain ⟨m, hm⟩ := hreach.run
+      exact ⟨n + m, v, w', W', by rw [hm]; exact h1, h2⟩
+    obtain ⟨g, w1, hs1, hr1, hf1, hden, hpc, hcode, h⟩ := constantVC_sound hr hf h
+    rw [← hpc, ← hcode] at hfetch
+    rw [← hs1.news] at hf1 ⊢
+    rw [← hden]
+    clear hs1 hr hf hpc hcode hden
+    revert g w1
+    intro f hfetch w hr hf h
     have hstep : step p (f.den E) W = exec p (f.den E) W next instr := by simp only [step, SFrame.den, hfetch]
     have := exec_sound (m := f.method) (code := f.code) (pc := f.pc) hi hE hR instr
       (fun i junk _ _ _ _ hr hf h => by

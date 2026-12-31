@@ -136,19 +136,128 @@ def Term.decided (path : List (Term × Bool)) : Term → Option Bool
     that they are not null comes after a thousand ways in which some of them are. -/
 def given (w : SWorld) (p : Term) (rest : Unit → VC) : VC := if p.decided w.path = some false then .done .tt else .assume p (rest ())
 
-/-- Without the paths on which nothing is left to show. -/
-def VC.prune : VC → VC
-  | .need p v => .need p v.prune
-  | .assume p v => match v.prune with
+/-- What a comparison with a constant says about the other number, if it has this truth value: it is at least (`true`) or at most the constant. -/
+def Term.limit : Term → Bool → Option (Term × Bool × Int)
+  | .lt a (.lit n), true => some (a, false, n - 1)
+  | .lt a (.lit n), false => some (a, true, n)
+  | .le a (.lit n), true => some (a, false, n)
+  | .le a (.lit n), false => some (a, true, n + 1)
+  | .lt (.lit n) a, true => some (a, true, n + 1)
+  | .lt (.lit n) a, false => some (a, false, n)
+  | .le (.lit n) a, true => some (a, true, n)
+  | .le (.lit n) a, false => some (a, false, n - 1)
+  | _, _ => none
+
+/-- Whether one limit of a number shows another one (`some true`) or excludes it. -/
+def implies : Term × Bool × Int → Term × Bool × Int → Option Bool
+  | (a, true, m), (b, true, n) => if n ≤ m && a == b then some true else none
+  | (a, false, m), (b, false, n) => if m ≤ n && a == b then some true else none
+  | (a, true, m), (b, false, n) => if n < m && a == b then some false else none
+  | (a, false, m), (b, true, n) => if m < n && a == b then some false else none
+
+/-- What the path says about a condition, also where it compares with another constant. -/
+def Term.known (path : List (Term × Bool)) (p : Term) : Option Bool := match p.decided path with
+  | some b => some b
+  | none => (p.limit true).bind fun l => path.findSome? fun e => (e.1.limit e.2).bind (implies · l)
+
+/-- A choice whose condition has one of the ways to write it, so that the code and the rule make the same choice in the same words. -/
+def Term.choose (c a b : Term) : Term := match c with
+  | .not (.le x y) => .ite (.lt y x) a b
+  | .not (.lt x y) => .ite (.lt x y) b a
+  | .not c => .ite c b a
+  | .le x y => .ite (.lt y x) b a
+  | c => .ite c a b
+
+/-- The number without the choices that the path has made. -/
+def Term.under (path : List (Term × Bool)) : Term → Term
+  | .ite c a b => match c.known path with
+    | some true => a.under path
+    | some false => b.under path
+    | none => c.choose (a.under path) (b.under path)
+  | .flag p => match p.known path with
+    | some b => .lit (if b then 1 else 0)
+    | none => p.choose (.lit 1) (.lit 0)
+  | .add a b => (a.under path).mkAdd (b.under path)
+  | .sub a b => .sub (a.under path) (b.under path)
+  | .mul a b => .mul (a.under path) (b.under path)
+  | .wrap32 a => (a.under path).mkWrap32
+  | .wrap64 a => (a.under path).mkWrap64
+  | t => t
+
+/-- The least and the greatest value that the path allows for this number. -/
+def leastAndMost (t : Term) : List (Term × Bool) → Option Int × Option Int
+  | [] => (none, none)
+  | e :: rest => match e.1.limit e.2 with
+    | some (u, low, n) => if u = t then
+        let (l, h) := leastAndMost t rest
+        if low then (some (l.elim n (max n)), h) else (l, some (h.elim n (min n)))
+      else leastAndMost t rest
+    | none => leastAndMost t rest
+
+/-- `Term.bounds`, where the path bounds what the term leaves open. -/
+def Term.range (path : List (Term × Bool)) (t : Term) : Option (Int × Int) := match t with
+  | .add a b => match a.range path, b.range path with
+    | some (lo, hi), some (lo', hi') => some (lo + lo', hi + hi')
+    | _, _ => none
+  | .sub a b => match a.range path, b.range path with
+    | some (lo, hi), some (lo', hi') => some (lo - hi', hi - lo')
+    | _, _ => none
+  | .mul a (.lit k) => match a.range path with
+    | some (lo, hi) => if 0 ≤ k then some (lo * k, hi * k) else none
+    | none => none
+  | .div a k => match a.range path with
+    | some (lo, hi) => if 0 < k then some (lo / k, hi / k) else none
+    | none => none
+  | .ite _ a b => match a.range path, b.range path with
+    | some (lo, hi), some (lo', hi') => some (min lo lo', max hi hi')
+    | _, _ => none
+  | t => match t.bounds with
+    | some b => some b
+    | none => match leastAndMost t path with
+      | (some l, some h) => some (l, h)
+      | _ => none
+
+/-- Without the comparisons that the path and the terms themselves decide, whatever the unknowns are: a sum of many choices has a least and a greatest
+    value (ADR-47). The second of two parts only counts where the first one does not hold. -/
+def Term.settle (path : List (Term × Bool)) : Term → Term
+  | .and p q => (p.settle path).mkAnd (q.settle path)
+  | .or p q => (p.settle path).mkOr (q.settle (learn path p false))
+  | .le a b =>
+    let a := a.under path
+    let b := b.under path
+    match a.range path, b.range path with
+    | some (_, h), some (l, _) => if h ≤ l then .tt else .le a b
+    | _, _ => .le a b
+  | .lt a b =>
+    let a := a.under path
+    let b := b.under path
+    match a.range path, b.range path with
+    | some (_, h), some (l, _) => if h < l then .tt else .lt a b
+    | _, _ => .lt a b
+  | .eq a b =>
+    let a := a.under path
+    let b := b.under path
+    if a = b then .tt else .eq a b
+  | p => if p.decided path = some true then .tt else p
+
+/-- Without the paths on which nothing is left to show. What stands under `all` is about other positions, so it knows nothing of the path. -/
+def VC.pruned (path : List (Term × Bool)) : VC → VC
+  | .done p => .done (p.settle path)
+  | .need p v => match p.settle path with
+    | .tt => v.pruned (learn path p true)
+    | q => .need q (v.pruned (learn path p true))
+  | .assume p v => match v.pruned (learn path p true) with
     | .done .tt => .done .tt
     | v => .assume p v
-  | .fork p a b => match a.prune, b.prune with
+  | .fork p a b => match a.pruned (learn path p true), b.pruned (learn path p false) with
     | .done .tt, .done .tt => .done .tt
     | .done .tt, b => .assume p.mkNot b
     | a, .done .tt => .assume p a
     | a, b => .fork p a b
-  | .all b v => .all b v.prune
+  | .all b v => .all (b.pruned []) (v.pruned path)
   | v => v
+
+def VC.prune (v : VC) : VC := v.pruned []
 
 /-- Goes on with the truth value of `p`, on both paths if it is not known. -/
 def branch (p : Term) (w : SWorld) (k : Bool → SWorld → VC) : VC :=
@@ -1247,6 +1356,161 @@ def quietDepth : Nat := 3
 def SFrame.joins (f : SFrame) : Bool :=
   f.method.returns == some .bool && f.code.instrs.any (·.2.1.forks) && quiet p quietDepth f.method.token
 
+/-! ### One value for both sides of a branch that only computes (ADR-47) -/
+
+/-- What the number `t` adds to `x`, if it is a sum that starts with it. -/
+def Term.beyond (x t : Term) : Option Term := if t = x then some (.lit 0) else match t with
+  | .add u v => (x.beyond u).map (·.mkAdd v)
+  | _ => none
+
+/-- The condition that a truth value on the stack stands for. -/
+def Term.truthValue : Term → Option Term
+  | .lit n => if n = 0 then some .ff else if n = 1 then some .tt else none
+  | .flag p => some p
+  | _ => none
+
+/-- The one number or the other. Of two truth values it is a truth value. What both have in common stands once, in front of the choice: a sum over many choices stays as long as the code. -/
+def Term.mkIte (c a b : Term) : Term :=
+  if a = b then a else match a.truthValue, b.truthValue with
+  | some p, some q => .flag ((c.mkAnd p).mkOr (c.mkNot.mkAnd q))
+  | _, _ => match a.beyond b, b.beyond a with
+  | some y, _ => .add a (.ite c (.lit 0) y)
+  | none, some x => .add b (.ite c x (.lit 0))
+  | none, none => match a, b with
+    | .add x y, .add x' y' => if x = x' then .add x (.ite c y y') else .ite c a b
+    | a, b => .ite c a b
+
+def SVal.pick (c : Term) (a b : SVal) : Option SVal :=
+  if a = b then some a else match a, b with
+  | .i32 a, .i32 b => some (.i32 (Term.mkIte c a b))
+  | .i64 a, .i64 b => some (.i64 (Term.mkIte c a b))
+  | _, _ => none
+
+def pickAll (c : Term) : List SVal → List SVal → Option (List SVal)
+  | [], [] => some []
+  | a :: as, b :: bs => match a.pick c b, pickAll c as bs with
+    | some v, some vs => some (v :: vs)
+    | _, _ => none
+  | _, _ => none
+
+/-- The value of an operation that yields one for all operands. -/
+def easyBinop (op : Cil.BinOp) (a b : SVal) : Option SVal :=
+  match op, a, b with
+  | .add, .i32 a, .i32 b => some (.i32 (a.mkAdd b).mkWrap32)
+  | .add, .i64 a, .i64 b => some (.i64 (a.mkAdd b).mkWrap64)
+  | .sub, .i32 a, .i32 b => some (.i32 (a.mkSub b).mkWrap32)
+  | .sub, .i64 a, .i64 b => some (.i64 (a.mkSub b).mkWrap64)
+  | .mul, .i32 a, .i32 b => some (.i32 (a.mkMul b).mkWrap32)
+  | .mul, .i64 a, .i64 b => some (.i64 (a.mkMul b).mkWrap64)
+  | _, _, _ => none
+
+/-- One instruction that only moves or computes numbers. -/
+def easy (f : SFrame) : Option SFrame := match fetch f.code.instrs f.pc with
+  | none => none
+  | some (instr, next) => match instr, f.stack with
+    | .core .nop, s => some { f with pc := next, stack := s }
+    | .core (.ldarg n), s => (f.args[n]?).map fun v => { f with pc := next, stack := v :: s }
+    | .core (.ldcI4 v), s => some { f with pc := next, stack := .i32 (.lit v.toInt) :: s }
+    | .core (.ldcI8 v), s => some { f with pc := next, stack := .i64 (.lit v.toInt) :: s }
+    | .core .dup, v :: s => some { f with pc := next, stack := v :: v :: s }
+    | .core .pop, _ :: s => some { f with pc := next, stack := s }
+    | .core .convI8, .i32 a :: s => some { f with pc := next, stack := .i64 a :: s }
+    | .core .convI8, .i64 a :: s => some { f with pc := next, stack := .i64 a :: s }
+    | .core (.binop op), b :: a :: s => (easyBinop op a b).map fun v => { f with pc := next, stack := v :: s }
+    | .core (.br t), s => some { f with pc := t, stack := s }
+    | .ldloc n, s => (f.locals[n]?).map fun v => { f with pc := next, stack := v :: s }
+    | .stloc n, v :: s => match f.method.locals[n]? with
+      | some k => if acceptTerm k v = some .tt then some { f with pc := next, stack := s, locals := f.locals.set n v } else none
+      | none => none
+    | .starg n, v :: s => match f.method.params[n]? with
+      | some k => if acceptTerm k v = some .tt then some { f with pc := next, stack := s, args := f.args.set n v } else none
+      | none => none
+    | _, _ => none
+
+/-- How many instructions a side may have. -/
+def sideLength : Nat := 16
+
+/-- The frame before each of these instructions and behind the last one. A side may end where a loop starts, but it does not run on from there. -/
+def trail (head : Nat → Bool) : Nat → SFrame → List SFrame
+  | 0, f => [f]
+  | n + 1, f => f :: if head f.pc then [] else match easy f with
+    | some g => trail head n g
+    | none => []
+
+/-- The frame in which both sides meet. -/
+def meet (c : Term) (as bs : List SFrame) : Option SFrame :=
+  as.findSome? fun a => (bs.find? (·.pc == a.pc)).bind fun b =>
+    match pickAll c a.args b.args, pickAll c a.locals b.locals, pickAll c a.stack b.stack with
+    | some args, some locals, some stack => some { a with args, locals, stack }
+    | _, _, _ => none
+
+/-- What the branch asks, where it goes if that holds and where otherwise, and the rest of the stack. -/
+def forkOf (f : SFrame) (next : Nat) : Instr → Option (Term × Nat × Nat × List SVal)
+  | .core (.brfalse t) => match f.stack with
+    | v :: s => (zeroTerm v).map (·, t, next, s)
+    | _ => none
+  | .core (.brtrue t) => match f.stack with
+    | v :: s => (zeroTerm v).map (·, next, t, s)
+    | _ => none
+  | .core (.bcmp c t) => match f.stack with
+    | b :: a :: s => (compareTerm c a b).map (·, t, next, s)
+    | _ => none
+  | .bcmpUn c t => match f.stack with
+    | b :: a :: s => (compareUnTerm c a b).map (·, t, next, s)
+    | _ => none
+  | _ => none
+
+/-- The frame behind a branch whose sides only compute and meet again. -/
+def fuse (head : Nat → Bool) (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) : Option SFrame :=
+  if !f.code.regions.isEmpty then none else match forkOf f next instr with
+  | some (c, yes, no, s) => if (c.decided w.path).isSome then none else
+    meet c (trail head sideLength { f with pc := yes, stack := s }) (trail head sideLength { f with pc := no, stack := s })
+  | none => none
+
+/-- A choice in this number: its condition, and the number on each side. -/
+def Term.choice : Term → Option (Term × Term × Term)
+  | .ite c a b => some (c, a, b)
+  | .flag p => some (p, .lit 1, .lit 0)
+  | .add x y => match y.choice, x.choice with
+    | some (c, a, b), _ => some (c, x.mkAdd a, x.mkAdd b)
+    | none, some (c, a, b) => some (c, a.mkAdd y, b.mkAdd y)
+    | none, none => none
+  | _ => none
+
+/-- The same for a number on the stack. -/
+def SVal.choice : SVal → Option (Term × SVal × SVal)
+  | .i32 t => t.choice.map fun (c, a, b) => (c, .i32 a, .i32 b)
+  | .i64 t => t.choice.map fun (c, a, b) => (c, .i64 a, .i64 b)
+  | _ => none
+
+/-- The place on the stack of a number that has to be a constant: the index or the length of an array. One factor of a product, a divisor and the
+    amount of a shift need not be one, but only with a constant the result is linear. -/
+def Instr.constantAt (stack : List SVal) : Instr → Option Nat
+  | .ldelem _ | .ldelemI4 | .ldelemI8 | .ldelemRef | .newarr _ | .num .div | .num .rem | .num .divUn | .num .remUn | .shift _ => some 0
+  | .stelem _ | .stelemRef => some 1
+  | .core (.binop .mul) | .core (.binop .mulOvf) => match stack with
+    | .i32 (.lit _) :: _ | _ :: .i32 (.lit _) :: _ | .i64 (.lit _) :: _ | _ :: .i64 (.lit _) :: _ => none
+    | v :: _ => if v.choice.isSome then some 0 else some 1
+    | _ => none
+  | _ => none
+
+/-- How many choices are taken apart at one instruction. -/
+def mostApart : Nat := 9
+
+/-- Goes on once for each side of the choices in the number at this place of the stack. -/
+def apartVC (at_ : Nat) : Nat → SFrame → SWorld → (SFrame → SWorld → VC) → VC
+  | 0, f, w, k => k f w
+  | n + 1, f, w, k => match f.stack[at_]? with
+    | some v => match v.choice with
+      | some (c, a, b) => branch c w fun yes w => apartVC at_ n { f with stack := f.stack.set at_ (if yes then a else b) } w k
+      | none => k f w
+    | none => k f w
+
+/-- The instruction finds a constant where it needs one: numbers that two sides of a branch have left differ from path to path again. -/
+def constantVC (instr : Instr) (f : SFrame) (w : SWorld) (k : SFrame → SWorld → VC) : VC := match instr.constantAt f.stack with
+  | some n => apartVC n mostApart f w k
+  | none => k f w
+
 /-- A call: if its paths can be joined, it goes on with `k` once where the call returns, and with `never` where it does not. Otherwise it goes on with `split`,
     once for each path. That is a function so that it is not computed for nothing. -/
 def joinVC (callee : SFrame) (w : SWorld) (run : (Option SVal → SWorld → VC) → VC) (never : SWorld → VC) (split : Unit → VC)
@@ -1260,7 +1524,9 @@ def runVC : Nat → SFrame → SWorld → (Option SVal → SWorld → VC) → VC
   | 0, _, _, _ => .fail
   | fuel + 1, f, w, k => match fetch f.code.instrs f.pc with
     | none => .fail
-    | some (instr, next) => execVC params p f w next instr
+    | some (instr, next) => match fuse (fun _ => false) f w next instr with
+      | some g => runVC fuel g w k
+      | none => constantVC instr f w fun f w => execVC params p f w next instr
         (fun f w => runVC fuel f w k)
         (fun callee w resume made =>
           let goOn := fun v w => runVC fuel (resume.push (made.or v)) w k
@@ -1301,7 +1567,7 @@ def thisTerm (isStatic : Bool) : List SVal → Term
 def conditions (c : Contract) (p : Program) (fuel : Nat) : VC :=
   match start c.params 0, p.image.method p.image.entry with
   | some (args, known), some m => if c.items.isEmpty = false then .fail else
-    .assume known (.assume (thisTerm m.isStatic args) (VC.prune (
+    VC.prune (.assume known (.assume (thisTerm m.isStatic args) (
       observeAll c.params p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
         match translate env none c.requires with
         | some (.bool, d, v) => given w (d.mkAnd v) fun _ => (

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Selvage.E2E.Tests;
 
 /// <summary>
@@ -338,5 +340,129 @@ public sealed class ProgramRuleTests
 
         Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "Unsaid").Status);
         StringAssert.Contains(run.Out.Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal)), "o = null");
+    }
+
+    /// <summary>
+    /// Twelve branches one after the other (ADR-47), each in one of the shapes that <c>ProgramPaths</c> counts as one path: a proof that followed them would have 4096. What the sides
+    /// store decides about the rule, so a side that stores the wrong value is refuted, and so is a bound that is one too low.
+    /// </summary>
+    // issue 172
+    [TestMethod]
+    public async Task SidesOfABranchThatOnlyComputeMeetAgain()
+    {
+        static string Steps(string step) => string.Concat(Enumerable.Range(1, 12).Select(k => string.Format(CultureInfo.InvariantCulture, step, k, 1 << (k - 1)) + " "));
+        const string Points = """
+            if (a > 0) r += 1;
+            if (b > 0) r += 2;
+            if (a > 10) r += 4;
+            if (b > 10) r += 8;
+            if (a > 20) r += 16;
+            if (b > 20) r += {0};
+            if (a > 30) r += 64;
+            return r;
+            """;
+        var fixture = Fixture.Create("Book", $$"""
+            using Selvage;
+
+            namespace Book;
+
+            public static class Points
+            {
+                [Verify]
+                public static int Seven(int a, int b)
+                {
+                    Spec.Ensures((int r) => r >= 0 && r <= 127);
+                    var r = 0;
+                    {{Points.Replace("{0}", "32", StringComparison.Ordinal)}}
+                }
+
+                [Verify]
+                public static int Low(int a, int b)
+                {
+                    Spec.Ensures((int r) => r >= 0 && r <= 126);
+                    var r = 0;
+                    {{Points.Replace("{0}", "32", StringComparison.Ordinal)}}
+                }
+
+                [Verify]
+                public static int Wrong(int a, int b)
+                {
+                    Spec.Ensures((int r) => r >= 0 && r <= 127);
+                    var r = 0;
+                    {{Points.Replace("{0}", "33", StringComparison.Ordinal)}}
+                }
+
+                [Verify]
+                public static int NoElse(int a, int b)
+                {
+                    Spec.Ensures((int r) => r >= 0 && r <= 4095);
+                    var r = 0;
+                    {{Steps("if ((a + b) % ({0} + 1) == 0) r += {1};")}}
+                    return r;
+                }
+
+                [Verify]
+                public static int TwoSides(int a, int b)
+                {
+                    Spec.Requires(a >= 0 && a <= 50);
+                    Spec.Ensures((int r) => r >= 0 && r <= 50);
+                    var r = 0;
+                    {{Steps("if (b > {0}) r = a; else r = {0};")}}
+                    return r;
+                }
+
+                [Verify]
+                public static long Chosen(int a, long b)
+                {
+                    Spec.Ensures((long r) => r >= 12 && r <= 24);
+                    var r = 0L;
+                    {{Steps("r += b > {0} ? 2 : 1;")}}
+                    return r;
+                }
+
+                [Verify]
+                public static int Unsigned(uint a, int b)
+                {
+                    Spec.Ensures((int r) => r >= 0 && r <= 4095);
+                    var r = 0;
+                    {{Steps("if (a > {0}u) r += {1};")}}
+                    return r;
+                }
+
+                [Verify]
+                public static int Exact(int a, int b)
+                {
+                    Spec.Ensures((int r) => r == {{string.Join(" + ", Enumerable.Range(1, 12).Select(k => $"(b > {k} ? {k} : 0)"))}});
+                    var r = 0;
+                    {{Steps("if (b > {0}) r += {0};")}}
+                    return r;
+                }
+
+                [Verify]
+                public static int Index(bool a, bool b)
+                {
+                    Spec.Ensures((int r) => r == (a ? 4 : 7));
+                    var all = new int[3];
+                    all[0] = 4;
+                    all[2] = 7;
+                    var at = a ? 0 : 2;
+                    return all[at];
+                }
+            }
+            """);
+
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var title in new[] { "Seven", "NoElse", "TwoSides", "Chosen", "Unsigned", "Exact", "Index" })
+        {
+            var result = Result(outDir, title);
+            Assert.AreEqual(ResultStatus.Proven, result.Status, title + ": " + result.Reason);
+        }
+
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "Low").Status);
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "Wrong").Status);
+        Assert.IsTrue(run.Out.Split('\n').Where(l => l.Contains("SEL2001", StringComparison.Ordinal)).All(l => l.Contains("a = ", StringComparison.Ordinal) && l.Contains("b = ", StringComparison.Ordinal)), run.Out);
     }
 }

@@ -792,6 +792,12 @@ public static class ProgramPaths
         foreach (var offset in InOrder(flow, loops))
         {
             var i = flow.Code[offset];
+            if (!loops && Behind(flow, i) is { } meeting)
+            {
+                paths[offset] = paths[meeting];
+                continue;
+            }
+
             // After a jump back the next pass starts; the proof looks at one.
             var after = Math.Max(After(flow, i).Sum(o => paths.GetValueOrDefault(o, 1)), 1);
             var called = Called(image, i).Select(c =>
@@ -813,14 +819,71 @@ public static class ProgramPaths
         return known[method] = paths[0];
     }
 
+    /// <summary>How many instructions a side of a branch may have, <c>sideLength</c> in <c>proofs/Selvage/Program/Symbolic.lean</c>.</summary>
+    private const int SideLength = 16;
+
+    /// <summary>
+    /// Where the proof goes on once behind this branch: its two sides only move and compute numbers and meet there again (ADR-47). <c>fuse</c> in <c>proofs/Selvage/Program/Symbolic.lean</c> joins them in each
+    /// such case, and in more: it also knows the values.
+    /// </summary>
+    private static int? Behind(Flow flow, ProgramInstruction i)
+    {
+        if (flow.Method.Code.Regions.Count > 0 || !IsQuestion(i))
+        {
+            return null;
+        }
+
+        var other = Side(flow, i.Next).ToHashSet();
+        return Side(flow, (int)i.Operand).Select(o => (int?)o).FirstOrDefault(o => other.Contains(o!.Value));
+    }
+
+    [Verify]
+    private static bool IsQuestion(ProgramInstruction i)
+    {
+        Spec.Requires(i != null);
+        // The enum lists together: Brfalse, Brtrue and the six comparisons up to Blt.
+        Spec.Ensures((bool r) => r == (i.Op == ProgramOp.BgeUn || i.Op == ProgramOp.BgtUn || i.Op == ProgramOp.BleUn || i.Op == ProgramOp.BltUn
+            || (i.Op == ProgramOp.Core && i.Core >= CilOp.Brfalse && i.Core <= CilOp.Blt)));
+
+        return i is { Op: ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn }
+            or { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue or CilOp.Beq or CilOp.Bne or CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt };
+    }
+
+    /// <summary>The offsets on this side, up to the first instruction that does something else than to move or compute numbers.</summary>
+    private static IEnumerable<int> Side(Flow flow, int offset)
+    {
+        for (var left = SideLength; ; left--)
+        {
+            yield return offset;
+            var i = flow.Code[offset];
+            if (left == 0 || !OnlyComputes(flow.Method, i))
+            {
+                yield break;
+            }
+
+            offset = i is { Op: ProgramOp.Core, Core: CilOp.Br } ? (int)i.Operand : i.Next;
+        }
+    }
+
+    private static bool OnlyComputes(ProgramMethod method, ProgramInstruction i)
+    {
+        bool IsNumber(IReadOnlyList<ProgramKind> kinds) => kinds[(int)i.Operand].Shape is ProgramShape.Int32 or ProgramShape.Int64 or ProgramShape.UInt32 or ProgramShape.UInt64;
+        return i.Op switch
+        {
+            ProgramOp.Core => i.Core is CilOp.Nop or CilOp.LdcI4 or CilOp.LdcI8 or CilOp.Dup or CilOp.Pop or CilOp.ConvI8 or CilOp.Add or CilOp.Sub or CilOp.Mul or CilOp.Br || (i.Core == CilOp.Ldarg && IsNumber(method.Parameters)),
+            ProgramOp.Ldloc or ProgramOp.Stloc => IsNumber(method.Locals),
+            ProgramOp.Starg => IsNumber(method.Parameters),
+            _ => false,
+        };
+    }
+
     /// <summary>
     /// Whether the proof goes on once after this call: the method answers yes or no and only reads (ADR-38). <c>SFrame.joins</c> in
     /// <c>proofs/Selvage/Program/Symbolic.lean</c> holds for each such call.
     /// </summary>
     private static bool Joined(ProgramImage image, int token)
         => image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false, Returns: { Shape: ProgramShape.Bool } } called
-            && called.Code.Instructions.Any(i => i is { Op: ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn or ProgramOp.Switch }
-                or { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue or CilOp.Beq or CilOp.Bne or CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt })
+            && called.Code.Instructions.Any(i => i.Op == ProgramOp.Switch || IsQuestion(i))
             && Quiet(image, token, 3);
 
     /// <summary>

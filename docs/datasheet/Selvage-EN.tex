@@ -401,7 +401,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
   \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -805,8 +805,8 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or lists, or the precondition leaves only a small range. Every branch multiplies the paths of the proof, also in a called
-        method, unless that method returns \code{bool} and only reads: the paths of such a question meet again after the call (versions after 1.1.0).
+  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or lists, or the precondition leaves only a small range. A branch multiplies the paths of the proof, also in a called
+        method. Two kinds do not: those in a method that returns \code{bool} and only reads (versions after 1.1.0), and those whose two sides only move, add, subtract or multiply numbers without a check (versions after 1.1.1).
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
         then a case the proof has to exclude instead of a silent wrap-around.

@@ -121,6 +121,7 @@ Programs	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boo
 Programs	Programs.Zone Programs.Consignment::get_Zone()	proven	-	-
 Programs	System.Boolean Programs.Trip::Equals(Programs.Trip)	proven	-	-
 Programs	System.Boolean Programs.Trip::SameRide(Programs.Trip)	proven	-	-
+Programs	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boolean,System.Boolean)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -254,3 +255,4 @@ Refuted	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Bool
 Refuted	Programs.Zone Programs.Consignment::get_Zone()	refuted	Carriers.cs:38	this = new, this.Tariff = new, this.Tariff.Name = null, this.Tariff.Zone = Near (0)
 Refuted	System.Boolean Programs.Trip::Equals(Programs.Trip)	refuted	Trips.cs:21	this = new, this.From = null, this.To = null, other = new, other.From = null, other.To = "b"
 Refuted	System.Boolean Programs.Trip::SameRide(Programs.Trip)	refuted	Trips.cs:35	this = new, this.From = null, this.To = null, this.Stops = -2147483648, other = new, other.From = null, other.To = null, other.Stops = 2147483646
+Refuted	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boolean,System.Boolean)	refuted	Scores.cs:34	orders = 2170, years = 1073741826, company = true, insured = true

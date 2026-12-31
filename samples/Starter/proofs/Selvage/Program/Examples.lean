@@ -33,6 +33,36 @@ example : answer (.assume (.eq (.arg 0) (.lit 1)) (.need (.eq (.arg 1) (.lit 1))
     some (.or (.not (.eq (.arg 0) (.lit 1))) (.eq (.arg 1) (.lit 1)), .eq (.arg 0) (.lit 1), .tt) := by decide +kernel
 example : answer .fail (.done .tt) = none := by decide +kernel
 
+-- One value for both sides of a branch (ADR-47): `if (arg0) local0 = side;` with these instructions as the side. The frame behind the branch, or none if the sides stay apart.
+private def besides (side : List Instr) (path : List (Term × Bool) := []) (regions : List Region := []) : Option (List SVal × List SVal × Nat) :=
+  let jump := (List.range side.length).map fun n => (n + 1, side[n]?.getD .ldnull, n + 2)
+  let code : List (Nat × Instr × Nat) := (0, .core (.brfalse 90), 1) :: jump ++ [(side.length + 1, .core (.br 90), 80), (90, .core .ret, 91)]
+  let frame : SFrame := ⟨⟨1, 1, true, false, [.int32, .int32], some .int32, 0, [.int32], []⟩, ⟨2, code, regions, none⟩, [.i32 (.arg 0), .i32 (.arg 1)], [.i32 (.arg 1)], [.i32 (.arg 0)], 0⟩
+  (fuse (fun _ => false) frame ⟨[], [], [], path, [], none⟩ 1 (.core (.brfalse 90))).map fun f => (f.locals, f.stack, f.pc)
+
+private def zero : Term := .eq (.arg 0) (.lit 0)
+
+-- An empty side, and one that leaves the same number: the slot is kept.
+example : besides [] = some ([.i32 (.arg 1)], [], 90) := by decide +kernel
+example : besides [.core (.ldarg 1), .stloc 0] = some ([.i32 (.arg 1)], [], 90) := by decide +kernel
+-- Another number: the slot holds the choice, and what both sides have in common stands in front of it.
+example : besides [.core (.ldcI4 5), .stloc 0] = some ([.i32 (.ite zero (.arg 1) (.lit 5))], [], 90) := by decide +kernel
+example : besides [.ldloc 0, .core (.ldcI4 5), .core (.binop .sub), .core .pop] = some ([.i32 (.arg 1)], [], 90) := by decide +kernel
+-- Neighbours that stay apart: checked arithmetic, a call, a side that returns, a protected region, and a path that already knows the condition.
+example : besides [.ldloc 0, .core (.ldcI4 5), .core (.binop .addOvf), .stloc 0] = none := by decide +kernel
+example : besides [.core (.ldcI4 5), .call 20, .stloc 0] = none := by decide +kernel
+example : besides [.core (.ldcI4 5), .core .ret] = none := by decide +kernel
+example : besides [] [(zero, true)] = none := by decide +kernel
+-- Two truth values become a truth value, and a sum grows by one choice.
+example : Term.mkIte zero (.lit 1) (.lit 0) = .flag zero := by decide +kernel
+example : Term.mkIte zero (.add (.arg 1) (.lit 2)) (.arg 1) = .add (.arg 1) (.ite zero (.lit 2) (.lit 0)) := by decide +kernel
+-- What the terms and the path decide is not left to show: a sum of choices lies between its least and its greatest value, and a condition that is known makes its choice.
+private def points : Term := .add (.ite (.lt (.lit 3) (.arg 0)) (.lit 1) (.lit 0)) (.ite (.lt (.lit 5) (.arg 1)) (.lit 2) (.lit 0))
+example : Term.settle [] (.le points (.lit 3)) = .tt := by decide +kernel
+example : Term.settle [] (.le points (.lit 2)) = .le points (.lit 2) := by decide +kernel
+example : Term.settle [(.lt (.lit 7) (.arg 0), true)] (.le (.lit 1) points) = .tt := by decide +kernel
+example : Term.settle [(.lt (.lit 2) (.arg 0), true)] (.le (.lit 1) points) ≠ .tt := by decide +kernel
+
 def cell : Kind := .ref (some 1)
 
 /-- 20 `Pair(a, b) { a.N = 1; b.N = 2; return a.N; }`, 21 `Sub()`, 22 `virtual Id()`, 23 its override in Sub, 24 `new Sub().Id()`,
@@ -1137,6 +1167,11 @@ example (a b : Int) (_ : 0 ≤ a) (_ : 0 ≤ a ∨ 1 ≤ a) (_ : a = b ∨ a = b
 #guard_msgs in example (a b : Int) (_ : a ≤ b) : b ≤ a := by sel_linear
 /-- error: the linear constraints have no contradiction -/
 #guard_msgs in example (a b : Int) (_ : a = b ∨ a = b + 1) : a = b := by sel_linear
+
+-- Three choices that no one of them decides are eight cases, so three may be too few for them.
+example (a b c n : Int) (_ : n = (if 0 < a then 2 else 0) + (if 0 < b then 2 else 0) + (if 0 < c then 2 else 0)) : n % 2 = 0 := by sel_linear
+/-- error: too many cases -/
+#guard_msgs in example (a b c n : Int) (_ : n = (if 0 < a then 2 else 0) + (if 0 < b then 2 else 0) + (if 0 < c then 2 else 0)) : n % 2 = 0 := by sel_linear 3
 
 /-- What a method knows that returns `x * x - 2 * x * y + y * y` for two numbers from -1000 to 1000, with what `sel_facts` adds about the three products. -/
 private def products (x y : Int) : Prop :=
