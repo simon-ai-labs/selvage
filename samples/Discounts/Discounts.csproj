@@ -1,0 +1,6 @@
+<Project Sdk="Selvage.Sdk">
+  <PropertyGroup>
+    <!-- Shares the Lean workspace with samples/Starter; each copy takes about 0.5 GB. -->
+    <SelvageProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SelvageProofs>
+  </PropertyGroup>
+</Project>

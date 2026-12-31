@@ -33,7 +33,6 @@ public static class CommandLine
     {
         CommandNames.Probe => Prober.RunChild(rest),
         CommandNames.OptimisedForm => await OptimisedFormCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
-        CommandNames.AnyRule => await VerifyPipeline.AnyRuleAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Doctor => await DoctorCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.Inspect => InspectCommand.Run(Arguments.Parse(rest)),
         CommandNames.Bind => await BindCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
@@ -41,7 +40,8 @@ public static class CommandLine
         "build-verify" when rest is ["debug" or "release", ..] => await BuildPolicy.RunAsync(rest[0], rest[1..]).ConfigureAwait(false),
         "publish-open" => await BuildPolicy.RunAsync("publish", rest).ConfigureAwait(false),
         CommandNames.Verify => await VerifyPipeline.RunAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
-        CommandNames.Check => await VerifyPipeline.DecideAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
+        CommandNames.Prove => await ProveCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Check => await Decision.DecideAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Accept => await VerifyPipeline.AcceptAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Approve => await VerifyPipeline.ApproveAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Catalog => await CatalogCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),

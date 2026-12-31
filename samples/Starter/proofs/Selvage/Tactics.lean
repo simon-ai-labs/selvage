@@ -219,7 +219,7 @@ theorem truth_or_error (e : Expr) (h : e.truth = true) :
       cases eval ps r x with
       | error => simp
       | ok v => cases v <;> simp [unop]
-    | neg => simp [Expr.truth] at h
+    | neg | round => simp [Expr.truth] at h
   | binary op c x y _ _ =>
     simp only [Holds, Fails]
     cases op <;> simp only [Expr.truth, Bool.false_eq_true] at h <;> simp only [eval] <;>

@@ -1,3 +1,5 @@
+import Selvage.Decimal
+
 /-!
 # Contract representation version 1 (LS-12, LS-17)
 
@@ -64,6 +66,8 @@ inductive Op1 where
   | not
   | neg
   | isNaN
+  /-- An exact sum in units of `10^-28` brought to a `decimal` (ADR-48), or `overflow` where there is none. -/
+  | round
   deriving DecidableEq, Repr
 
 inductive Op2 where
@@ -138,24 +142,27 @@ def fitU64 (checked : Bool) (exact : Int) : Except Err Val :=
 def unop (op : Op1) (checked : Bool) : Val → Except Err Val
   | .bool b => match op with
     | .not => .ok (.bool (!b))
-    | .neg | .isNaN => .error .illTyped
+    | .neg | .isNaN | .round => .error .illTyped
   | .int32 a => match op with
     | .neg => fit32 checked (-a.toInt)
-    | .not | .isNaN => .error .illTyped
+    | .not | .isNaN | .round => .error .illTyped
   | .int64 a => match op with
     | .neg => fit64 checked (-a.toInt)
-    | .not | .isNaN => .error .illTyped
+    | .not | .isNaN | .round => .error .illTyped
   | .single a => match op with
     | .neg => .ok (.single (a ^^^ 0x80000000))
     | .isNaN => .ok (.bool (Float32.Model.ofBits a).isNaN)
-    | .not => .error .illTyped
+    | .not | .round => .error .illTyped
   | .double a => match op with
     | .neg => .ok (.double (a ^^^ 0x8000000000000000))
     | .isNaN => .ok (.bool (Float.Model.ofBits a).isNaN)
-    | .not => .error .illTyped
+    | .not | .round => .error .illTyped
   | .uint32 _ | .uint64 _ => .error .illTyped
   | .big a => match op with
     | .neg => .ok (.big (-a))
+    | .round => match Dec.round? a with
+      | some n => .ok (.big n)
+      | none => .error .overflow
     | .not | .isNaN => .error .illTyped
 
 /-- Bitwise operations on numbers in two's complement. 65 bits hold every signed and every unsigned 64-bit number, so the result is the

@@ -4,7 +4,7 @@ import Selvage.Program.Bounded
 /-!
 # Facts about products, quotients and common digits
 
-`omega` treats a product of two unknowns, a quotient with an unknown divisor and `bitAnd` of two unknowns as names without a meaning.
+`omega` treats a product of two unknowns, a quotient with an unknown divisor, `bitAnd` of two unknowns and a rounded sum of `decimal` as names without a meaning.
 `sel_facts` looks for them in the goal and in what is known on the path, and adds what the ranges of their operands say about them. Every
 fact is a theorem below, its conditions are proven by `sel_linear`, which is `omega` with an end; which facts are tried proves nothing.
 -/
@@ -118,6 +118,7 @@ private partial def opaqueTerms (e : Lean.Expr) (found : Array Lean.Expr) : Arra
     | (``HMul.hMul, #[.const ``Int _, _, _, _, a, b]) => (int? a).isNone && (int? b).isNone
     | (``Int.tdiv, #[_, b]) => (int? b).isNone
     | (``Selvage.bitAnd, #[_, _]) => true
+    | (``Dec.round, #[_]) => true
     | _ => false
   if new && !found.contains e then found.push e else found
 
@@ -259,6 +260,25 @@ elab "sel_facts" : tactic => withMainContext do
             let some hlt ← byOmega (← mkAppM ``LT.lt #[y, p]) | return
             fact (← mkAppM law #[toExpr k, ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr 64]), p,
               ← mkDecideProof (← mkEq p (← mkAppM ``HPow.hPow #[toExpr (2 : Int), toExpr k])), hm, hy, hlt])
+      | (``Dec.round, #[n]) =>
+        -- What a sum does not go beyond, its rounded value does not go beyond either, if a `decimal` holds it.
+        let limit := toExpr (Dec.limit : Int)
+        let least := toExpr (-(Dec.limit : Int))
+        let some below ← byOmega (← mkAppM ``LT.lt #[n, limit]) | return
+        let some above ← byOmega (← mkAppM ``LT.lt #[least, n]) | return
+        for k in all.foldl (fun f h => limits h e f) #[0] do
+          if k.natAbs < Dec.limit && Dec.round k == k then
+            let k := toExpr k
+            let held ← mkDecideProof (← mkAppM ``And #[← mkAppM ``LT.lt #[least, k], ← mkAppM ``And #[← mkAppM ``LT.lt #[k, limit], ← mkEq (← mkAppM ``Dec.round #[k]) k]])
+            if let some h ← byOmega (← mkAppM ``LE.le #[n, k]) then fact (← mkAppM ``Dec.round_le #[held, h, above])
+            else if let some h ← byOmega (← mkAppM ``LE.le #[k, n]) then fact (← mkAppM ``Dec.le_round #[held, h, below])
+        for m in done.filterMap fun d => match d.getAppFnArgs with | (``Dec.round, #[m]) => some m | _ => none do
+          withMainContext do
+            if m == n then return
+            for (x, y) in [(m, n), (n, m)] do
+              if let some h ← byOmega (← mkAppM ``LE.le #[x, y]) then
+                if let (some hx, some hy) := (← byOmega (← mkAppM ``LT.lt #[least, x]), ← byOmega (← mkAppM ``LT.lt #[y, limit])) then
+                  fact (← mkAppM ``Dec.round_mono #[h, hx, hy])
       | _ => pure ()
 
 /-- Fails if nothing on the path divides by an unknown number or takes the bits of one. -/
@@ -275,6 +295,65 @@ private partial def choice? (e : Lean.Expr) : Option Lean.Expr :=
 /-- The condition of a choice that `omega` does not see, because it stands in a term without a meaning for it. -/
 def openChoice : TacticM (Option Lean.Expr) := do
   return ((← known).foldl (fun f h => opaqueTerms h f) #[]).findSome? choice?
+
+/-! ### Many independent choices (issue 362)
+
+`omega` splits every `if` in a sum, so each one doubles its work. Often only the bounds of a choice matter. -/
+
+theorem choice_bounds (p : Prop) [Decidable p] (a b l u : Int) (ha : l ≤ a ∧ a ≤ u) (hb : l ≤ b ∧ b ≤ u) :
+    l ≤ (if p then a else b) ∧ (if p then a else b) ≤ u := by
+  split <;> assumption
+
+/-- The choices between numbers that `omega` would split, each once. What stands inside another choice belongs to that one. -/
+private partial def numberChoices (e : Lean.Expr) (found : Array Lean.Expr) : Array Lean.Expr :=
+  if e.isAppOfArity ``ite 5 && e.appFn!.appFn!.appFn!.appFn!.appArg!.isConstOf ``Int && !e.hasLooseBVars then
+    if found.contains e then found else found.push e
+  else match e with
+    | .app f a => numberChoices a (numberChoices f found)
+    | .mdata _ e => numberChoices e found
+    | .lam _ t b _ | .forallE _ t b _ => numberChoices b (numberChoices t found)
+    | _ => found
+
+/-- The smallest and the largest number a choice between literals can be, also through choices inside it. -/
+private partial def ends (e : Lean.Expr) : Option (Int × Int) := match e.getAppFnArgs with
+  | (``ite, #[_, _, _, a, b]) => do
+    let (l, u) ← ends a
+    let (l', u') ← ends b
+    return (min l l', max u u')
+  | _ => (int? e).map fun n => (n, n)
+
+private partial def conditionsOf (e : Lean.Expr) : List Lean.Expr := match e.getAppFnArgs with
+  | (``ite, #[_, c, _, a, b]) => c :: (conditionsOf a ++ conditionsOf b)
+  | _ => []
+
+private partial def proveEnds (l u : Lean.Expr) (e : Lean.Expr) : MetaM Lean.Expr := match e.getAppFnArgs with
+  | (``ite, #[_, c, d, a, b]) => return mkAppN (mkConst ``choice_bounds) #[c, d, a, b, l, u, ← proveEnds l u a, ← proveEnds l u b]
+  | _ => do mkDecideProof (mkAnd (← mkAppM ``LE.le #[l, e]) (← mkAppM ``LE.le #[e, u]))
+
+/-- Fewer choices than this in one goal are left to `omega`. -/
+private def manyChoices := 6
+
+/-- Replaces each choice between literals by an unknown of which only the bounds are known, if there are many, and asks `omega` then. A condition that
+    several choices ask stays where it is, because the rule may need that they are answered alike, unless there are many of those too. The bounds forget
+    which side was taken, so that this fails says nothing: whoever calls it goes on with the goal as it was. -/
+elab "sel_bounds" : tactic => do
+  let choices := (← known).foldl (fun f h => numberChoices h f) #[]
+  if choices.size < manyChoices then throwError "only a few choices"
+  let bounded := choices.filter fun e => (ends e).isSome
+  let asked := choices.map fun e => (conditionsOf e).eraseDups
+  let alone := bounded.filter fun e => (conditionsOf e).all fun c => (asked.filter (·.contains c)).size < 2
+  let replaced := if choices.size - alone.size < manyChoices then alone else bounded
+  if choices.size - replaced.size ≥ manyChoices then throwError "too many choices without bounds"
+  -- An outer one goes before a choice that stands inside it and elsewhere too.
+  for e in replaced.qsort fun a b => b.sizeWithoutSharing < a.sizeWithoutSharing do
+    withMainContext do
+      let some (l, u) := ends e | return
+      fact (← proveEnds (toExpr l) (toExpr u) e)
+      withMainContext do
+        let all := (← getLCtx).foldl (fun all d => if d.isImplementationDetail then all else all.push d.fvarId) #[]
+        let (_, _, goal) ← (← getMainGoal).generalizeHyp #[{ expr := e, xName? := `choice }] all
+        replaceMainGoal [goal]
+  evalTactic (← `(tactic| sel_linear))
 
 /-- The variables of which a remainder is taken. -/
 private partial def reduced (e : Lean.Expr) (found : Array (Lean.Expr × Lean.Expr)) : Array (Lean.Expr × Lean.Expr) :=

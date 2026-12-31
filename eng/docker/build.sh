@@ -15,10 +15,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$project" ] && [ -f "$project" ] || { echo "Error: project file is missing. Usage: selvage-build <project.csproj>" >&2; exit 4; }
-dir=$(cd "$(dirname "$project")" && pwd); name=$(basename "$project" .csproj)
-if [ -z "$proofs" ]; then
-  if [ -f "$dir/proofs/lakefile.toml" ] || [ ! -f "proofs/lakefile.toml" ]; then proofs="$dir/proofs"; else proofs="proofs"; fi
-fi
+name=$(basename "$project" .csproj)
 out=${out:-artifacts/selvage/$name}
 lock=${SELVAGE_LOCK:-/opt/selvage/toolchain.lock.json}
 cli="dotnet /opt/selvage/cli/selvage.dll"
@@ -42,14 +39,19 @@ for r in json.load(open(sys.argv[1], encoding="utf-8"))["rules"]:
 PY
 
 step 4 "Check proofs with Lean against the DLL"
-if [ ! -f "$proofs/lakefile.toml" ]; then
-  $cli init --proofs "$proofs" --name "$assembly" --lock "$lock" --library /opt/selvage/lean || exit 4
+# The proofs are checked against the library of the image. Only a Lean package that is named takes its place.
+package=()
+if [ -n "$proofs" ]; then
+  package=(--proofs "$proofs")
+  [ -f "$proofs/lakefile.toml" ] || $cli init --proofs "$proofs" --name "$assembly" --lock "$lock" --library /opt/selvage/lean || exit 4
+else
+  $cli init --lock "$lock" --library /opt/selvage/lean --out "$out" || exit 4
 fi
-$cli verify --project "$project" --assembly "$assembly=$target" --lock "$lock" --proofs "$proofs" --out "$out"
+$cli verify --project "$project" --assembly "$assembly=$target" --lock "$lock" "${package[@]}" --out "$out"
 code=$?
 
 step 5 "Decide the release"
-$cli check --project "$project" --assembly "$assembly=$target" --lock "$lock" --proofs "$proofs" --out "$out" > /dev/null
+$cli check --project "$project" --assembly "$assembly=$target" --lock "$lock" "${package[@]}" --out "$out" > /dev/null
 decided=$?
 echo "  Report: $out/net11-release/report.md"
 if [ "$decided" -eq 0 ]; then echo "  Released: all rules of $assembly are proven for $target."

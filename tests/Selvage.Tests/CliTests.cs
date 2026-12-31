@@ -398,7 +398,7 @@ public sealed class ProberDetailTests
     [TestMethod]
     public void ChildRejectsWhatItCannotLoadOrBind()
     {
-        AssertChildFails("probe: FormatException: Unknown type Decimal", Child("Probe.Subject", "Add", "Int64,Decimal", "1 2"));
+        AssertChildFails("probe: FormatException: Unknown type Half", Child("Probe.Subject", "Add", "Int64,Half", "1 2"));
         AssertChildFails("probe: TypeLoadException: ", Child("Probe.Missing", "Add", "Int64,Int64", "1 2"));
         AssertChildFails("probe: MissingMethodException: ", Child("Probe.Subject", "Missing", "Int64,Int64", "1 2"));
         AssertChildFails("probe: MissingMethodException: ", Child("Probe.Subject", "Add", "Bool,Bool", "true true"));
@@ -546,12 +546,12 @@ public sealed class ProberDetailTests
     [TestMethod]
     public void FloatingSignatureKeepsBothWidths()
     {
-        var parsed = VerifyPipeline.ParseSignature("System.Single Probe.Subject::First(System.Single,System.Double)");
+        var parsed = MethodSignature.Parse("System.Single Probe.Subject::First(System.Single,System.Double)");
         Assert.IsNotNull(parsed.Parameters);
         CollectionAssert.AreEqual(new[] { IrType.Single, IrType.Double }, parsed.Parameters.ToArray());
         Assert.AreEqual(IrType.Single, parsed.Returns);
-        Assert.AreEqual(IrType.Double, VerifyPipeline.ParseSignature("System.Double Probe.Subject::Clamp(System.Double)").Returns);
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Single Probe.Subject::Other(System.Half)").Parameters);
+        Assert.AreEqual(IrType.Double, MethodSignature.Parse("System.Double Probe.Subject::Clamp(System.Double)").Returns);
+        Assert.IsNull(MethodSignature.Parse("System.Single Probe.Subject::Other(System.Half)").Parameters);
     }
 
     // issue 351
@@ -892,6 +892,13 @@ public sealed class CommandLineTests
     public void TimeoutOutsideItsBoundsIsAUsageError(string value)
         => AssertUsageError($"--timeout expects whole seconds from 1 to 86400: '{value}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--timeout", value);
 
+    // issue 168
+    [TestMethod]
+    [DataRow("0")]
+    [DataRow("86401")]
+    public void HintSecondsOutsideTheirBoundsAreAUsageError(string value)
+        => AssertUsageError($"--hint-seconds expects whole seconds from 1 to 86400: '{value}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--hint-seconds", value);
+
     [TestMethod]
     [DataRow("1")]
     [DataRow("86400")]
@@ -1037,7 +1044,7 @@ public sealed class CommandLineTests
         [
             "verify", "--catalog", "c.json", "--project", "a.csproj", "--project", "b.csproj", "--format", "msbuild", "--lock", "l.json", "--profile", "p",
             "--proofs", "proofs", "--out", "out", "--contracts", "k.csproj", "--framework", "net10.0", "--configuration", "Production", "--assembly", "A=a.dll", "--delivered", "A=b.dll",
-            "--required", "r.json", "--no-probe", "--rule", "I01", "--rule", "I02", "--timeout", "30", "--lake", "lake",
+            "--required", "r.json", "--no-probe", "--rule", "I01", "--rule", "I02", "--timeout", "30", "--hint-seconds", "7", "--lake", "lake",
         ];
         AssertUsageError("Unknown option: --bogus", [.. complete, "--bogus", "1"]);
         AssertUsageError("Unknown option: --fresh", [.. complete, "--fresh", "1"]);
@@ -1434,7 +1441,7 @@ public sealed class DoctorTests
         StringAssert.StartsWith(lines[2], "  ok       ");
         Assert.AreEqual(0, exit);
         Assert.AreEqual("Environment complete.", lines[3]);
-        Assert.AreEqual("env lean --version", tool.Arguments);
+        Assert.AreEqual("--version", tool.Arguments);
     }
 
     [TestMethod]
@@ -2225,7 +2232,7 @@ public sealed class ProofDirectoryTests
     }
 
     private static string NotFound
-        => $"The proof directory '{Proofs("gone")}' was not found. Create it with 'selvage init --proofs \"{Proofs("gone")}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project.";
+        => $"The proof directory '{Proofs("gone")}' was not found. Create it with 'selvage init --proofs \"{Proofs("gone")}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project when it has to prove a rule.";
 
     private static string NoDirectory => $"--proofs names the file '{Proofs("file")}', not a directory. Name the directory that 'selvage init' created.";
 

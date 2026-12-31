@@ -8,7 +8,7 @@ internal static partial class ToolText
 {
     private const int MaxLines = 4;
     private const int MaxLength = 400;
-    private const string ProofFile = "the generated proof file";
+    internal const string ProofFile = "the generated proof file";
 
     [GeneratedRegex(@"[^\s'""`()<>]+")]
     private static partial Regex Word();

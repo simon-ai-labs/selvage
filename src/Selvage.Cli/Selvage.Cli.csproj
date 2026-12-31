@@ -42,11 +42,12 @@
     <None Include="$(RepoRoot)pack\README.md" Pack="true" PackagePath="" Visible="false" />
     <None Include="$(RepoRoot)eng\toolchain.lock.json" Pack="true" PackagePath="$(ToolContent)/any" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="$(ToolContent)/lean" Visible="false" />
+    <None Include="$(ArtifactsPath)\compiled.sha256" Condition="Exists('$(ArtifactsPath)\compiled.sha256')" Pack="true" PackagePath="$(ToolContent)/lean" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\**\Conformance*.lean" Pack="true" PackagePath="$(ToolContent)/lean/Selvage" Visible="false" />
     <None Include="$(RepoRoot)pack\Selvage.Templates\content\**\*" Exclude="$(RepoRoot)pack\Selvage.Templates\content\**\bin\**;$(RepoRoot)pack\Selvage.Templates\content\**\obj\**" Pack="true" PackagePath="content" Visible="false" />
   </ItemGroup>
   <!--
-    Publishing is what the three packages with the tool are made of. It adds Roslyn with native code for the platforms of the toolchain lock, below
+    Publishing is what the three packages with the tool are made of. It adds Roslyn with native code for Windows and Linux on x64, below
     runtimes/, and names the files in selvage.deps.json: the .NET host takes the one of its platform, and the IL next to selvage.dll where none is
     named. An ordinary build does not get here. The host does not look for another file if a named one is missing, so both come from one list.
   -->

@@ -216,11 +216,10 @@ public static partial class ProgramExtractor
         {
             if (derivedOf is null)
             {
-                var named = md.TypeDefinitions.ToLookup(kinds.NameOf);
                 derivedOf = md.TypeDefinitions.SelectMany(t => Instance(md.GetTypeDefinition(t).BaseType, []).Type switch
                 {
                     { Kind: HandleKind.TypeDefinition, IsNil: false } own => [(TypeDefinitionHandle)own],
-                    { Kind: HandleKind.TypeReference } other => named[kinds.Parent(other).Name],
+                    { Kind: HandleKind.TypeReference } other => image.Types[kinds.Parent(other).Name],
                     _ => [],
                 }, (t, above) => (Type: t, Above: above)).ToLookup(t => t.Above, t => t.Type);
             }

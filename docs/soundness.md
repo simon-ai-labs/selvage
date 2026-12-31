@@ -60,7 +60,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   person (LS-52). This is open.
 - **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong
   without Lean noticing. Countermeasures: the model is small; its opcode table is compared with
-  `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/Examples.lean` cover
+  `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/ConformanceExamples.lean` (`lake build Selvage.Cil.Conformance`) cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
   .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `Program/Conformance.lean` does the same for the instructions only the model of programs knows: 975 cases from the IL tests and 203 own ones about unsigned numbers, division, shifts and conversions. `ConformanceRuns.lean` runs 160 valid whole programs
@@ -72,13 +72,14 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
   References, fields, arrays, lists, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
-  `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
+  `Program/ConformanceExamples.lean` holds self-tests and refused programs (`lake build Selvage.Program.Conformance`; the library alone does not run them). The IL tests of ILVerify (513 methods in 40 files of
   `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 290 are refused, and
   `IlVerificationTests` gives a reason for each of the other 20. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check calls an invalid path,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
+  The numbers that stand there for tokens no body names are part of these tables ([ADR-49](adr/ADR-49-token-labels.md)).
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
   The metadata keeps the namespace, the name and the type around a nested one apart, and the runtime looks for exactly these, but the extractor compares one text, such as `N.T/C`. So it refuses an assembly in which that text could stand for two types,
   or in which a name of a type, method, field or referenced assembly holds U+FFFD, as every byte reads that is no UTF-8 (`ProgramNames.cs`), and the text by which a rule finds its method marks a type that no contract can name ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). For an attribute it is the other way round: there the runtime joins the two itself, and so does the extractor.
@@ -131,20 +132,27 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not run, whatever their arguments are (A19).
 - **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
   contain them, and the theorem that a loop with them ends and keeps the rule is proven in `Invariants.lean`.
+- **Preconditions at calls.** [ADR-46](adr/ADR-46-call-preconditions.md) adds `Contract.CallsHold` to the theorem.
+  The kernel checks the audit of the actual dispatched bodies for all admitted starts. Both reads of the pre-state
+  and ordinary field reads use the heap at entry. The binding of source predicates to method tokens depends on
+  extraction. A caller without `[Verify]` has no independent guarantee, even when a verified path passes through it.
+
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
-  would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
+  would refuse. Use `Spec.Requires` to restrict the admitted states. A field that no clause mentions may change.
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
   and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
   ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
+  `con-leche` then compares every definition behind the statement with the library that came with the tool (`SEL4033`, [ADR-53](adr/ADR-53-definitions-behind-the-statement.md)), so a release does not rest on a library that somebody replaced. An ordinary `verify` does not compare
+  the compiled files of a Lean package named with `--proofs`, and a tool from a checkout has nothing to compare with.
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
   Whoever can write there can replace the prover. The images of `eng/docker` take the same archive and compare the same digest while they are built
   (`eng/docker/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
-- **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it there or in `~/.selvage/library`, from where it is copied
-  after a comparison of digests that lie next to it ([ADR-17](adr/ADR-17-shared-library.md)). Whoever can
-  write there can change what the names mean without changing the hashed sources. For a release,
-  verify from a clean checkout and without a `library` directory below the home of Selvage.
+- **Compiled library.** Lean loads the library from `~/.selvage/library`. Before each run that starts Lean, every module there is compared with the list of digests that came with the packages, and a module that is changed, missing or
+  additional is never used ([ADR-52](adr/ADR-52-one-library-for-the-machine.md), `SEL4010`). Whoever can write there can still change a file between the comparison and the moment when Lean opens it. A tool without that list (from a checkout), and a Lean package named with
+  `--proofs` or `SelvageProofs`, are compared only with what this machine compiled: whoever can write there can change what the names mean without changing the hashed sources. For a release with one of these, verify from a clean checkout and without a `library` directory below the home of Selvage.
+- **An unchanged build trusts its own record.** The verifier is not started if a list with the digests of all inputs equals that of the last run which proved every rule, and the receipt names this DLL ([ADR-51](adr/ADR-51-unchanged-builds.md)). Both lie below `obj/selvage`. Whoever can write there can forge them, as with the receipt that `publish --no-build` reads.
 - **The committed digests require a trusted writer.** Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
   A matching line binds the regenerated theorem to the versions of Selvage and Lean, the proof library and the lock.
   It cannot attest that Lean ran. A counterexample still refutes the rule, but the search can miss one.
@@ -251,6 +259,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   This includes an exception thrown explicitly by the method. Such a run supplies no counterexample,
   confirmed example, witness for the precondition or evidence of a difference between the runtime modes.
   If the child process itself fails, the search reports a technical failure.
+  Outside of `accept` one child runs several rules one after the other. Whatever it finds is reported only after a process of its own confirmed it. State that an earlier rule left in the base library could hide a violation; that weakens the search and no proof ([ADR-50](adr/ADR-50-shared-search-processes.md)).
 - **The search runs on the build machine, also for a DLL of another architecture.** If the DLL, or one next to it, is built for arm64 and the search runs on x64, or
   the other way round, the child process loads the same IL with its own architecture in the header, in memory only ([ADR-39](adr/ADR-39-other-architectures.md)). The result says so in a note if that is the verified DLL; for one next to it there is no note. Digest, proof
   and receipt are about the file. What the runtime of the target does differently is not observed (assumption A3). In such an image `Assembly.Location` is empty. A DLL with native
@@ -260,7 +269,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   to the DLL or is built for an architecture that cannot run here, and a native library that is not found, are reported as a failed search (`SEL4010`), not as a
   counterexample, unless the method itself catches the exception.
 - **Coverage.** The models contain integer arithmetic, bits, shifts and conversions of every width and sign, comparisons, branches, local variables, classes with their
-  fields, calls within the assembly, `new` and lambdas made in the method, new arrays of a constant length ([ADR-29](adr/ADR-29-new-arrays.md)), the arrays and lists of [ADR-10](adr/ADR-10-arrays-and-loops.md) and [ADR-14](adr/ADR-14-lists-comparers-any-order.md), `Nullable<T>` of numbers, `bool` and enums, structs of the assembly that no code changes in place ([ADR-23](adr/ADR-23-structs.md)), the comparisons, the length and characters of strings, strings joined, two to four at once or those of an array made in the method ([ADR-31](adr/ADR-31-joined-texts.md)), interpolation of strings ([ADR-40](adr/ADR-40-built-texts.md)), constants, sums, products, comparisons and conversions of `BigInteger` ([ADR-36](adr/ADR-36-biginteger-values.md)), `catch`, `finally`, `using` ([ADR-26](adr/ADR-26-protected-regions.md)), exception filters over the type of the exception and local values ([ADR-37](adr/ADR-37-exception-filters.md)) and `lock` in a single thread ([ADR-27](adr/ADR-27-lock.md)). Exceptions are covered as the end of the marked method. Other exception filters, other structs of .NET, everything else about strings and `BigInteger`, other collections,
+  fields, calls within the assembly, `new` and lambdas made in the method, new arrays of a constant length ([ADR-29](adr/ADR-29-new-arrays.md)), the arrays and lists of [ADR-10](adr/ADR-10-arrays-and-loops.md) and [ADR-14](adr/ADR-14-lists-comparers-any-order.md), `Nullable<T>` of numbers, `bool` and enums, structs of the assembly that no code changes in place ([ADR-23](adr/ADR-23-structs.md)), the comparisons, the length and characters of strings, strings joined, two to four at once or those of an array made in the method ([ADR-31](adr/ADR-31-joined-texts.md)), interpolation of strings ([ADR-40](adr/ADR-40-built-texts.md)), constants, sums, products, comparisons and conversions of `BigInteger` ([ADR-36](adr/ADR-36-biginteger-values.md)), constants, sums, comparisons and conversions of `decimal` ([ADR-48](adr/ADR-48-decimal-values.md)), `catch`, `finally`, `using` ([ADR-26](adr/ADR-26-protected-regions.md)), exception filters over the type of the exception and local values ([ADR-37](adr/ADR-37-exception-filters.md)) and `lock` in a single thread ([ADR-27](adr/ADR-27-lock.md)). Exceptions are covered as the end of the marked method. Other exception filters, other structs of .NET, everything else about strings, `BigInteger` and `decimal`, other collections,
   other calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
   [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.

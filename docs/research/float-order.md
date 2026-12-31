@@ -32,11 +32,11 @@ to bit order for each format.
 Instead, [Floats.lean](../../proofs/Selvage/Program/Floats.lean) proves that the comparison in
 Lean's [unpacked model](https://github.com/leanprover/lean4/blob/v4.37.1/src/Init/Data/Float/Model/Unpacked/Operations/Compare.lean)
 agrees with a lexicographic comparison after excluding NaN. This lets both formats use the
-same transitivity proof. In [FloatExamples.lean](../../proofs/Selvage/Program/FloatExamples.lean)
+same transitivity proof. In [ConformanceFloatExamples.lean](../../proofs/Selvage/Program/ConformanceFloatExamples.lean)
 two applications of `total` prove the remaining branch of the clamp in each format.
 The NaN counterexample is checked there too.
 
-On the Linux development machine a first `lake build Selvage.Program.FloatExamples` took
+On the Linux development machine a first `lake build Selvage.Program.ConformanceFloatExamples` took
 1.07 s elapsed. Lake reported 619 ms for the order lemmas and 333 ms for their self-tests.
 These are the times for the two added modules. A full parallel build can overlap them
 with unrelated modules.
@@ -117,7 +117,7 @@ inequality rules out NaN for both operands and is transitive. For a pair of
 operands at least one of the two weak inequalities holds or one operand is NaN.
 These facts allow equal zeros with different sign bits.
 
-The examples in `FloatExamples.lean` use the decisions of `bge.un` and `ble.un`
+The examples in `ConformanceFloatExamples.lean` use the decisions of `bge.un` and `ble.un`
 to select a result for each precision. For arbitrary bounds satisfying
 `lo.le hi` and an input satisfying `x.isNaN = false`, the tactic proves both
 bounds on the result, including the branches that select an endpoint.
@@ -161,7 +161,7 @@ names or predetermined bounds.
 The end-to-end test checks the generated files for both widths and
 build configurations. Removing the precondition leaves an unproved
 obligation. The separate concrete NaN proof identifies why. A kernel
-example in `FloatExamples.lean` checks the minimum of two variable inputs.
+example in `ConformanceFloatExamples.lean` checks the minimum of two variable inputs.
 
 ## Source binding
 

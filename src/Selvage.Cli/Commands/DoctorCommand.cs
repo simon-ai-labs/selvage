@@ -23,7 +23,7 @@ public static class DoctorCommand
         if (toolLock is not null)
         {
             Line(true, $"Toolchain lock read: {toolLock.LeanToolchain}, .NET SDK {toolLock.VerifierSdk.Version}");
-            if (VerifyPipeline.LockProblem(toolLock) is { } problem)
+            if (InputLoader.LockProblem(toolLock) is { } problem)
             {
                 Line(false, problem);
             }
@@ -66,7 +66,7 @@ public static class DoctorCommand
         if (toolLock is not null)
         {
             Line(!refused, $".NET SDK {toolLock.VerifierSdk.Version} for the verifier, rollForward {toolLock.VerifierSdk.RollForward} (selected here: {selected ?? "none"})"
-                + (refused ? ". " + VerifyPipeline.SdkAdvice(toolLock) : ""));
+                + (refused ? ". " + InputLoader.SdkAdvice(toolLock) : ""));
         }
 
         if (proofRoot is not null && !package)
@@ -76,7 +76,7 @@ public static class DoctorCommand
         else if (proofRoot is { } proofs)
         {
             Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
-            var ((hasLibrary, violations), unreadable) = VerifyPipeline.AskProofs(proofs, root => (ProofWorkspace.HasLibrary(root, ProofWorkspace.DefaultLibrary), ProofPolicy.Check(root)));
+            var ((hasLibrary, violations), unreadable) = ProofDirectory.AskProofs(proofs, root => (ProofWorkspace.HasLibrary(root, ProofWorkspace.DefaultLibrary), ProofPolicy.Check(root)));
             if (unreadable is not null)
             {
                 Line(false, unreadable);
@@ -86,6 +86,14 @@ public static class DoctorCommand
                 Line(hasLibrary, ProofWorkspace.Description(ProofWorkspace.DefaultLibrary));
                 Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
             }
+        }
+
+        // Compiled when the first rule is proven; until then nothing is missing.
+        var library = ProofWorkspace.DefaultLibrary;
+        if (proofRoot is null && ProofWorkspace.Brings(library) && ProofWorkspace.SharedRoot(library, null) is var shared && Directory.Exists(shared))
+        {
+            var (other, unreadable) = ProofDirectory.AskProofs(shared, root => SharedLibrary.Difference(root, library));
+            Line(other is null && unreadable is null, unreadable ?? (other is null ? $"Compiled proof library of this version in {shared}" : $"'{other}' in {shared} is not the file that belongs there; the next proof compiles the library again, or 'selvage init' does it now"));
         }
 
         Console.Out.WriteLine(ok ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.");

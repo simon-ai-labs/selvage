@@ -124,7 +124,7 @@ def hasKind (i : Image) (heap : List Obj) : Kind → Value → Bool
     | _ => false
   | .other, _ => true
   | .single, .single _ | .double, .double _ => true
-  | .big, .big _ => true
+  | .big, .big _ | .dec, .big _ => true
   | .builder, .built _ => true
   | _, _ => false
 
@@ -192,6 +192,7 @@ theorem hasKind_sound {i heap k v} (h : hasKind i heap k v = true) : HasKind i h
       exact ⟨items, at'⟩
     · cases h
   · trivial
+  · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
@@ -346,10 +347,10 @@ theorem Start.real {c : Contract} {body : Image} (s : Start) (h : s.check c body
     obtain ⟨x, h2, h3⟩ := Joined.real_read hr.1.1.1.1 rfl hu
     exact .inr ⟨u, x, hu, h2, h3⟩
 
-theorem Start.satisfies {c : Contract} {body : Image} (s : Start) (h : s.check c body = true) : c.Satisfiable body := by
+theorem Start.admits {c : Contract} {body : Image} (s : Start) (h : s.check c body = true) : Admits c body s.args (s.world body) := by
   simp only [check, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨heap, statics⟩, args⟩, this⟩, _⟩, requires⟩ := h
-  refine ⟨s.args, s.world body, ⟨?_, ?_, ?_⟩, argsOk_sound args, ?_, requires⟩
+  refine ⟨⟨?_, ?_, ?_⟩, argsOk_sound args, ?_, requires⟩
   · intro a exact types values at' f hf
     have := heap _ (List.mem_of_getElem? at')
     simp only [List.all_eq_true] at this
@@ -362,5 +363,8 @@ theorem Start.satisfies {c : Contract} {body : Image} (s : Start) (h : s.check c
     exact staticOk_sound (statics _ (assoc_mem found))
   · intro isInst
     simpa [isInst] using this
+
+theorem Start.satisfies {c : Contract} {body : Image} (s : Start) (h : s.check c body = true) : c.Satisfiable body :=
+  ⟨s.args, s.world body, s.admits h⟩
 
 end Selvage.Program

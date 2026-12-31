@@ -22,7 +22,7 @@ internal sealed partial class ReferencedAssemblies
     private static readonly HashSet<int> OfAnEnum = [.. Enumerable.Range((int)SignatureTypeCode.Boolean, SignatureTypeCode.UInt64 - SignatureTypeCode.Boolean + 1), (int)SignatureTypeCode.IntPtr, (int)SignatureTypeCode.UIntPtr];
 
     /// <summary>Why nothing of the DLL can be proven at all; null if nothing speaks against it.</summary>
-    public string? Disorder() => IsOutOfOrder(pe) ? "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it." : null;
+    public string? Disorder() => IsOutOfOrder(image.Pe) ? "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it." : null;
 
     /// <summary>
     /// Whether a table that has to be sorted is not (ECMA-335 II.22), or has two rows for what can have only one. The runtime and this tool search such tables by halves and could each find another row. Also whether a type is nested in one

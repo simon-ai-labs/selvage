@@ -495,10 +495,10 @@ namespace Selvage.Frontend.Binding
             var throws = false;
             var written = SpecCalls(model, syntax).ToList();
             var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(model, c))).ToList();
-            // Bind BigInteger and Math directly where possible. Copying clauses into expression trees
+            // Bind BigInteger, decimal and Math directly where possible. Copying clauses into expression trees
             // loses names and cannot preserve out-of-order named arguments.
             objects |= calls.Exists(c => CalledName(model, c) == "Throws" || (transition is null && model.GetOperation(c)?.DescendantsAndSelf().Any(o =>
-                ContractBinder.IsBigInteger(o.Type) || o is IInvocationOperation math && ExpressionTranslator.IsIntegerMath(math.TargetMethod)) == true));
+                ContractBinder.IsBigInteger(o.Type) || ContractBinder.IsDecimal(o.Type) || o is IInvocationOperation math && ExpressionTranslator.IsIntegerMath(math.TargetMethod)) == true));
             var contractBlock = ContractBlock(model, syntax);
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
             foreach (var call in misplaced)

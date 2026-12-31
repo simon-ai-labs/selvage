@@ -316,9 +316,18 @@ public sealed class ProgramModelTests
     {
         bool b => b ? ".num (.i32 1)" : ".num (.i32 0)",
         BigInteger n => $".big ({n.ToString(CultureInfo.InvariantCulture)})",
+        decimal d => $".big ({Units(d).ToString(CultureInfo.InvariantCulture)})",
         long l => $".num (.i64 (BitVec.ofInt 64 ({l.ToString(CultureInfo.InvariantCulture)})))",
         _ => $".num (.i32 (BitVec.ofInt 32 ({Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)})))",
     };
+
+    /// <summary>How many units of 10^-28 the number is, from the parts .NET keeps of it (ADR-48).</summary>
+    private static BigInteger Units(decimal value)
+    {
+        var parts = decimal.GetBits(value);
+        var number = new BigInteger((uint)parts[2]) << 64 | new BigInteger((uint)parts[1]) << 32 | (uint)parts[0];
+        return number * BigInteger.Pow(10, 28 - (parts[3] >> 16 & 0xFF)) * (parts[3] < 0 ? -1 : 1);
+    }
 
     private static string Run(MethodInfo method, object[] arguments)
     {
@@ -328,6 +337,7 @@ public sealed class ProgramModelTests
             {
                 null => "void",
                 bool b => b ? "1" : "0",
+                decimal d => Units(d).ToString(CultureInfo.InvariantCulture),
                 var number => Convert.ToString(number, CultureInfo.InvariantCulture)!,
             };
         }
@@ -556,7 +566,7 @@ public sealed class ProgramModelTests
     {
         var lean = new StringBuilder("""
             import Selvage.Program.Floats
-            import Selvage.Program.FloatExamples
+            import Selvage.Program.ConformanceFloatExamples
             open Selvage.Program
 
             def check (name : String) (bytes tail : List Nat) (values : List Float.Model.UnpackedFloat)
@@ -583,7 +593,7 @@ public sealed class ProgramModelTests
         Compare("Float", new double[] { double.NaN, BitConverter.UInt64BitsToDouble(0x7ff0000000000001), double.NegativeInfinity,
             double.MinValue, -1, -double.Epsilon, -0d, 0d, double.Epsilon, 1, double.MaxValue, double.PositiveInfinity },
             BitConverter.DoubleToUInt64Bits);
-        await AgreeAsync(lean.ToString(), expected);
+        await AgreeAsync(lean.ToString(), expected, selfTests: "Selvage.Program.ConformanceFloatExamples");
 
         void Compare<T>(string format, T[] values, Func<T, ulong> bits) where T : IFloatingPointIeee754<T>
         {
@@ -783,7 +793,8 @@ public sealed class ProgramModelTests
         }
     }
 
-    private static async Task AgreeAsync(string lean, List<string> expected)
+    /// <param name="selfTests">A module of self-tests that the text imports. It is no part of the library, so it is built here (issue 176).</param>
+    private static async Task AgreeAsync(string lean, List<string> expected, string? selfTests = null)
     {
         var file = Path.Combine(E2E.NewDirectory("model"), "Programs.lean");
         await File.WriteAllTextAsync(file, lean);
@@ -791,6 +802,12 @@ public sealed class ProgramModelTests
         {
             var library = await new LeanRunner("lake", TimeSpan.FromMinutes(10)).BuildLibraryAsync(E2E.ProofRoot);
             Assert.AreEqual(ToolOutcome.Ok, library.Outcome, library.Diagnostic);
+            if (selfTests is not null)
+            {
+                var built = await ProcessRunner.RunAsync("lake", ["build", selfTests], E2E.ProofRoot, TimeSpan.FromMinutes(10));
+                Assert.AreEqual(0, built.ExitCode, built.StandardOutput + built.StandardError);
+            }
+
             return await ProcessRunner.RunAsync("lake", ["env", "lean", file], E2E.ProofRoot, TimeSpan.FromMinutes(10));
         });
         var actual = run.StandardOutput.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -1400,6 +1417,103 @@ public sealed class ProgramModelTests
         Assert.Contains($"Multiply: {-far * far}", expected);
     }
 
+    private const string DecimalMethods = """
+        using System;
+        public class Cell { public decimal N; public Cell(decimal n) { N = n; } public decimal Twice => N + N; }
+        public static class T
+        {
+            const decimal Rate = 0.19m;
+            public static decimal Zero() => 0m;
+            public static decimal One() => 1.0m;
+            public static decimal MinusOne() => decimal.MinusOne;
+            public static decimal Nothing() => default;
+            public static decimal Whole() => 100m;
+            public static decimal Long() => -5000000000000m;
+            public static decimal Uint() => 4000000000m;
+            public static decimal Ulong() => 18446744073709551615m;
+            public static decimal Digits() => 1234567890123456789.0123456789m;
+            public static decimal Negative() => -0.0000000000000000000000000001m;
+            public static decimal Largest() => decimal.MaxValue;
+            public static decimal Smallest() => decimal.MinValue;
+            public static decimal FromInt(int a) => a;
+            public static decimal FromLong(long a) => a;
+            public static decimal Exact(int a, int b) => (decimal)a + b;
+            public static decimal Same(decimal a) => a;
+            public static decimal Minus(decimal a) => -a;
+            public static decimal Magnitude(decimal a) => a < 0 ? -a : a;
+            public static decimal Unchecked(decimal a) => unchecked(a + 1m);
+            public static decimal Clear(decimal a) { var b = a; a = default; return a - b; }
+            public static decimal ClearField(decimal a) { var c = new Cell(a); c.N = default; return c.N - a; }
+            public static decimal Twice(decimal a) => new Cell(a).Twice;
+            public static decimal Mapped(decimal a) { Func<decimal, decimal> f = x => x - Rate; return f(a); }
+            public static decimal Raised(decimal a) { decimal limit = 99.5m; var n = a + Rate; if (n > limit) { n = limit; } return n; }
+            public static int Caught(decimal a) { try { return a + a > 0 ? 1 : 2; } catch (OverflowException) { return 3; } }
+            public static decimal Add(decimal a, decimal b) => a + b;
+            public static decimal Subtract(decimal a, decimal b) => a - b;
+            public static decimal Chain(decimal a, decimal b) => a + b - a;
+            public static bool Eq(decimal a, decimal b) => a == b;
+            public static bool Ne(decimal a, decimal b) => a != b;
+            public static bool Lt(decimal a, decimal b) => a < b;
+            public static bool Le(decimal a, decimal b) => a <= b;
+            public static bool Gt(decimal a, decimal b) => a > b;
+            public static bool Ge(decimal a, decimal b) => a >= b;
+            public static decimal Larger(decimal a, decimal b) => a > b ? a : b;
+        }
+        """;
+
+    /// <summary>
+    /// <c>decimal</c> (ADR-48): every described member on every pair of numbers with different scales, with the largest and the smallest one, negative zero, and
+    /// sums that are rounded, that are halfway between two numbers and that overflow. The runtime decides whether the members are stated right.
+    /// </summary>
+    // issue 350
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task DecimalsBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var random = new Random(350);
+        List<decimal> numbers = [0m, 0.00m, new(0, 0, 0, true, 3), 1m, 1.00m, -1m, 0.1m, 0.4m, 0.5m, 0.6m, -0.5m, 1.5m, 2.50m, -7.25m, 0.05m, 19.99m, new(1, 0, 0, false, 28), new(5, 0, 0, false, 28), new(1, 0, 0, true, 28),
+            decimal.MaxValue, decimal.MinValue, decimal.MaxValue - 1m, new(-1, -1, -1, false, 1), new(-1, -1, -1, true, 1), new(-1, -1, -1, false, 28), new(-2, -1, -1, false, 28), new(-1, -1, -1, true, 14),
+            new(-1, -1, 0x7FFFFFFF, false, 0), new(0, 0, int.MinValue, false, 0), new(0, 0, int.MinValue, false, 5), 4294967296m, 18446744073709551616m, 1000000000000.01m];
+        numbers.AddRange(Enumerable.Range(0, 27).Select(i => new decimal(random.Next(int.MinValue, int.MaxValue), random.Next(int.MinValue, int.MaxValue), i % 3 == 0 ? 0 : random.Next(int.MinValue, int.MaxValue), i % 2 == 0, (byte)random.Next(0, 29))));
+        object[] Values(Type type) => type == typeof(decimal) ? [.. numbers] : type == typeof(long) ? [0L, 1L, -1L, int.MinValue - 1L, long.MaxValue, long.MinValue] : [0, 1, -1, int.MaxValue, int.MinValue];
+
+        var image = Compile(DecimalMethods, optimization);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, []);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var inputs = method.GetParameters().Aggregate((IEnumerable<object[]>)[[]], (rows, p) => rows.SelectMany(r => Values(p.ParameterType).Select(v => (object[])[.. r, v]))).ToList();
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
+            foreach (var part in inputs.Chunk(500))
+            {
+                lean.Append(CultureInfo.InvariantCulture, $"#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", part.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\n");
+            }
+
+            lean.Append(CultureInfo.InvariantCulture, $"end {method.Name}\n\n");
+            expected.AddRange(inputs.Select(i => $"{method.Name}: {Run(method, i)}"));
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        var pairs = numbers.SelectMany(a => numbers.Select(b => (a, b))).ToList();
+        Assert.IsTrue(expected.Contains("Add: threw overflow") && expected.Contains("Caught: 3"), "Some sums are too large.");
+        Assert.IsGreaterThan(100, pairs.Count(p => Rounds(p.a, p.b)), "Many sums are rounded.");
+
+        static bool Rounds(decimal a, decimal b)
+        {
+            try
+            {
+                return Units(a + b) != Units(a) + Units(b);
+            }
+            catch (OverflowException)
+            {
+                return false;
+            }
+        }
+    }
+
     private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape)
     {
         var image = Compile(source, optimization);
@@ -1466,6 +1580,7 @@ public sealed class ProgramModelTests
             }
 
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
+            var labels = new TokenLabels(program);
             List<string> inputs = [];
             long?[]?[] contents = [null, [], [0], [5, -3], [5, null], [-3, 5, 2147483647]];
             foreach (var (left, right) in contents.SelectMany(l => contents.Append(l).Select((r, n) => (l, n == contents.Length ? "same" : (object?)r))))
@@ -1485,14 +1600,14 @@ public sealed class ProgramModelTests
                     {
                         if (element == item && value is not null)
                         {
-                            heap.Add($"thing Extracted.body {kind.Class} {program.Fields.Single(f => f.Name == "Item::V").Token} ({Lean(item.GetField("V")!.GetValue(value)!)})");
+                            heap.Add($"thing Extracted.body {labels.Of(kind.Class)} {labels.Of(program.Fields.Single(f => f.Name == "Item::V").Token)} ({Lean(item.GetField("V")!.GetValue(value)!)})");
                         }
 
                         entries.Add(element == item ? value is null ? ".ref none" : $".ref (some {heap.Count - 1})" : kind.Element.Shape == ProgramShape.Int64
                             ? Lean(Convert.ToInt64(value, CultureInfo.InvariantCulture)) : Lean(value!));
                     }
 
-                    heap.Add($".{(shape == ProgramShape.List ? "list" : "array")} ({ProgramText.Kind(kind.Element)}) [{string.Join(", ", entries)}]");
+                    heap.Add($".{(shape == ProgramShape.List ? "list" : "array")} ({ProgramText.Kind(kind.Element, labels.Text)}) [{string.Join(", ", entries)}]");
                     return $".ref (some {heap.Count - 1})";
                 }
 

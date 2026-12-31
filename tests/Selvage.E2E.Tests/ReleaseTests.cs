@@ -6,6 +6,44 @@ public sealed class ReleaseTests
 {
     private static JsonObject Acceptance(string outDir) => E2E.ReadJson(Path.Combine(outDir, "acceptance.json"));
 
+    // issue 164
+    [TestMethod]
+    public async Task DemandedApprovalStopsVerifyAcceptAndCheckAtEveryRuleNobodyApproved()
+    {
+        var both = Sources.Ledger().TrimEnd()[..^1] + "    [Verify]\n    public static int One(int a)\n    {\n        Spec.Ensures((int r) => r == 1);\n        return 1;\n    }\n}\n";
+        var fixture = Fixture.Create("Ledger", both);
+        var file = Path.Combine(Path.GetDirectoryName(fixture.ProjectPath)!, "selvage.required.json");
+        async Task<string> Run(string command, string outDir, int code, params string[] extra)
+        {
+            var run = await fixture.RunAsync(command, outDir, extra);
+            Assert.AreEqual(code, run.ExitCode, run.ToString());
+            return run.Out;
+        }
+
+        static int Missing(string text) => text.Split(Codes.NotApproved).Length - 1;
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(2, Missing(await Run("verify", outDir, ExitCodes.TechnicalError, "--require-approval")), "without a file");
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), EvidenceStore.ReceiptFile)));
+        StringAssert.Contains(await Run("check", outDir, 0), "No approved rules are recorded", "Not demanded, it is a note.");
+        Assert.AreEqual(2, Missing(await Run("check", outDir, ExitCodes.TechnicalError, "--require-approval")));
+        Assert.AreEqual(4, Missing(await Run("accept", fixture.NewOut("accept"), ExitCodes.TechnicalError, "--require-approval")), "in both runs");
+
+        fixture.WriteSource(Sources.Ledger());
+        await Run("approve", fixture.NewOut("approve"), 0, "--required", file);
+        fixture.WriteSource(both);
+        Assert.AreEqual(1, Missing(await Run("verify", outDir, ExitCodes.TechnicalError, "--require-approval")));
+        StringAssert.Contains(await Run("verify", outDir, 0), "Not approved yet");
+        await Run("approve", fixture.NewOut("approve"), 0, "--required", file);
+        await Run("verify", outDir, 0, "--require-approval");
+
+        // Neighbouring case: a refuted rule keeps its own code.
+        File.Delete(file);
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken));
+        var refuted = await Run("verify", outDir, ExitCodes.Refuted, "--require-approval");
+        Assert.AreEqual(0, Missing(refuted));
+        StringAssert.Contains(refuted, "SEL2001");
+    }
+
     [TestMethod]
     public async Task ApprovedRequiredSetRejectsALaterRunWithoutOneOfItsRules()
     {
@@ -314,7 +352,7 @@ public sealed class ReleaseTests
         var release = await Tool(Args("accept", outDir));
         Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
         Assert.IsTrue(Acceptance(outDir)["accepted"]!.GetValue<bool>());
-        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), VerifyPipeline.ReceiptFile)));
+        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), EvidenceStore.ReceiptFile)));
         var check = await Tool(Args("check", firstRun));
         Assert.AreEqual(0, check.ExitCode, check.StandardOutput);
         Assert.DoesNotContain(ProofWorkspace.NotCompared, E2E.ReadResult(firstRun).Notes, "It was compared.");
@@ -328,7 +366,7 @@ public sealed class ReleaseTests
             Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.StandardOutput);
             StringAssert.Contains(refused.StandardOutput, $"Error: {Codes.LibraryMismatch}: ");
             Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), "result.json")), command);
-            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), VerifyPipeline.ReceiptFile)), command);
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), EvidenceStore.ReceiptFile)), command);
         }
 
         Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());

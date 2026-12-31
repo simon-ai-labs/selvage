@@ -7,7 +7,7 @@ named here exists. It also checks that every code has its anchor in `diagnostics
 to these anchors; `DocumentationLinkTests` does the same for the links between the documents. That GitHub shows the page at
 the anchor is not tested. That the tests pass is shown by a run, not by this table.
 
-*Method* means the name of the marked method, *line* the source line of the `return` or clause, *run* a
+*Method* means the name of the marked method, *line* the source line of the `return` or clause, *call* the name of the called method at the call, *run* a
 message without a source position because it concerns the whole run, *result* an assertion on the
 structured result, where the build places the message at the method.
 
@@ -37,9 +37,11 @@ structured result, where the build places the message at the method.
 | SEL2000 | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
 | SEL2001 | `VerifyTests.BrokenVariantIsRefutedWithNamedInputsAtTheReturnStatement` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | line |
 | SEL2002 | `ReleaseDecisionTests.CatalogExampleCounterexampleNamesTheExpectedValue` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL2003 | `CallPreconditionTests.BookMustEnterRemainingInsideItsDomain` | `CallPreconditionTests.BookMustEnterRemainingInsideItsDomain` | call |
 | SEL3000 | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | run |
 | SEL3001 | `VerifyTests.MethodOutsideTheAutomationWithoutACounterexampleStaysOpen` | `VerifyTests.WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees` | method |
 | SEL3002 | `EvaluatorTests.ResourceLimitIsUnknown` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL3003 | `CallPreconditionTests.WithoutAConfirmedCounterexampleTheCallStaysOpen` | `CallPreconditionTests.BookMustEnterRemainingInsideItsDomain` | call |
 | SEL4000 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4001 | `VerifyTests.MissingProverIsReportedAsMissingComponent` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
 | SEL4002 | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | run |
@@ -72,8 +74,11 @@ structured result, where the build places the message at the method.
 | SEL4029 | `ProofLibraryTests.AnotherLibraryStopsEveryCommandThatRestsOnIt` | `ProofLibraryTests.LineEndingsAndFurtherFilesMakeNoOtherLibrary` | run |
 | SEL4030 | `EveryBuildTests.CodeThatNeedsDebugStopsTheBuildAndIsNotProvenLater` | `EveryBuildTests.SymbolsAreThoseOfARelease` | run |
 | SEL4031 | `EveryBuildTests.WarningBuildKeepsTheRefutationAndDeliveryChecksTheBytes` | `BuildPolicyTests.NearestFileReplacesAllSettings` | run |
+| SEL4032 | `BuildTests.DemandedApprovalStopsTheBuildAtTheMethod` | `ReleaseTests.DemandedApprovalStopsVerifyAcceptAndCheckAtEveryRuleNobodyApproved` | method |
+| SEL4033 | `BuildTests.ReleaseIsRefusedIfADefinitionBehindTheStatementIsAnotherOne` | `ToolTests.ProofOfAnotherStatementIsFoundByItsDefinitions` | result |
 | SEL5001 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | line |
 | SEL5002 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintsTests.MessageNamesThePlaceAndTheReason` | line |
+| SEL5003 | `ThreadTests.EachRuleSaysWhetherItNeedsThatNoOtherThreadWrites` | `ThreadReadsTests.EachFieldReadOnceNeedsNoAssumption` | line |
 
 A test that stands in both columns contains both cases.
 
@@ -81,7 +86,10 @@ A test that stands in both columns contains both cases.
 
 Only what an elapsed time budget triggers, because no test runs into one (AGENTS.md, section 7): `SEL3001`
 for a used-up budget of Lean, `SEL4010` for a used-up budget of the probe process, and the stopping of the
-process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.PipelineTimeoutIsUnknown`).
+process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.PipelineTimeoutIsUnknown`,
+`EvidenceDetailTests.ProofWithoutAnEndNamesTheClausesThatWereNotDecidedEither`). For the same reason no test shows that the questions about an open rule stop
+when their time is used up, that the clauses are asked on their own after a proof that reached its limit, that a run says every 30 seconds which rules are at work, and that the search for `SEL5001` ends when its time is used up, with the line that says so;
+what is left of the time and the text of that line are tested with given values.
 
 `SEL2002`, `SEL3002`, `SEL4013`, `SEL4014`, `SEL4016` and `SEL4026` are produced from prepared evidence in component
 tests, not by a run of the real prover. `SEL4016` is also produced by a build: `BuildTests.ReleaseBuildWithoutOptimizeStops`.

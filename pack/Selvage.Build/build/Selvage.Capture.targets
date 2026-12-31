@@ -16,6 +16,12 @@
     <AfterMicrosoftNETSdkTargets Condition="Exists('$(MSBuildThisFileDirectory)Selvage.Compile.targets')">$(AfterMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)Selvage.Compile.targets</AfterMicrosoftNETSdkTargets>
   </PropertyGroup>
 
+  <!-- Asked by 'selvage prove': after this target the places of the verification are known, also the one that a target computes. Without the package there is no such target. -->
+  <PropertyGroup>
+    <_SelvageComputesPlaces Condition="'$(SelvageCommand)' != ''">_SelvageReceiptPath</_SelvageComputesPlaces>
+  </PropertyGroup>
+  <Target Name="_SelvagePlaces" DependsOnTargets="$(_SelvageComputesPlaces)" />
+
   <!-- Computed when it is needed: a project may import this file before the SDK has set IntermediateOutputPath. -->
   <Target Name="_SelvageCapturePaths">
     <Error Condition="'$(IntermediateOutputPath)' == ''" Code="SEL4001" Text="Selvage: IntermediateOutputPath is empty; the compiler inputs cannot be recorded." />
