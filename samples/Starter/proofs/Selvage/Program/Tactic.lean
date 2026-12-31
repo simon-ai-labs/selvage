@@ -770,19 +770,24 @@ private partial def partsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : A
   e.getAppArgs.foldl (fun found a => partsOf a found) found
 
 /-- Decides the parts of the question that the path has answered in other words. After a joined call (ADR-38) the path knows one statement about all
-    comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, so `omega`
-    gets only what the path says about the unknowns of the answer. -/
+    comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, or about some
+    of them if the path has already removed the others from the question (issue 171), so `omega` gets only what the path says about the unknowns of the
+    answer. What stands in an answered part is not asked again. -/
 elab "sel_answered" : tactic => withMainContext do
   let goal ← getMainGoal
   let known := (← assumptions).map fun (d, type) => (d.fvarId, unknownsOf type, choicesOf type)
   let mut facts ← connectives
   let mut answered := 0
+  let mut done : Array Lean.Expr := #[]
   for part in partsOf (← instantiateMVars (← goal.getType)) do
+    if done.any fun whole => (whole.find? (· == part)).isSome then continue
     let mine := unknownsOf part
-    let some (_, about, _) := known.find? fun (_, _, choices) => choices.any fun c => within c mine && within mine c | continue
+    let answers (exactly : Bool) := known.find? fun (_, _, choices) => choices.any fun c => within mine c && (!exactly || within c mine)
+    let some (_, about, _) := answers true <|> answers false | continue
     if let some proof ← decided? part (known.filterMap fun (h, unknowns, _) => if within unknowns about then none else some h) then
       facts ← facts.add (.other (.num `answered answered)) #[] proof
       answered := answered + 1
+      done := done.push part
   if answered = 0 then throwError "the path answers no part"
   let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
   replaceMainGoal (← simpTarget goal context).1.toList
