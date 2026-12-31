@@ -604,6 +604,20 @@ public sealed class LspServerTests
         Assert.IsFalse(plain.Sent.Exists(m => (string?)m["method"] == "client/registerCapability"));
     }
 
+    /// <summary>Issue 379: a build that VS Code starts on Windows writes c:\\ where the server reads C:\\. Elsewhere another case is another file.</summary>
+    [TestMethod]
+    public async Task TheTitleIsShownHoweverTheBuildWroteThePath()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var request = await bench.PausedAsync();
+        var rule = bench.Rule(ResultStatus.Proven);
+        bench.Verdict(request, rule with { Declared = rule.Declared with { File = bench.Built.Source.ToUpperInvariant() } });
+        CollectionAssert.AreEqual(OperatingSystem.IsWindows() ? new[] { "Selvage: proven for this text, only a build confirms it" } : [], bench.Lenses());
+        bench.Verdict(request, rule);
+        Assert.HasCount(1, bench.Lenses());
+    }
+
     [TestMethod]
     public async Task EveryStatusHasATitleAndAHintIsNoError()
     {

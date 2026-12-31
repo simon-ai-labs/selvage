@@ -493,7 +493,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         ["severity"] = message.IsHint ? 3 : 1, ["code"] = message.Code, ["source"] = "Selvage", ["message"] = message.Text,
     };
 
-    private JsonArray Lenses(string? path) => new([.. _projects.Values.SelectMany(v => v.Rules).Where(r => r.Declared.File == path)
+    private JsonArray Lenses(string? path) => new([.. _projects.Values.SelectMany(v => v.Rules).Where(r => LiveProject.Paths.Equals(r.Declared.File, path))
         .GroupBy(r => (r.Declared.Line, r.Declared.Column)).Select(rules => new JsonObject
         {
             ["range"] = LspText.Range(null, rules.Key.Line, rules.Key.Column),
