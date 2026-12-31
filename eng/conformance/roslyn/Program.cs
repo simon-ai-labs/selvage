@@ -69,12 +69,12 @@ IEnumerable<string> Verdicts(string name, string source)
             continue;
         }
 
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
+        using var assembly = new AssemblyImage(image);
+        var md = assembly.Metadata;
         foreach (var handle in md.MethodDefinitions.Where(h => md.GetMethodDefinition(h).RelativeVirtualAddress != 0))
         {
             var method = md.GetMethodDefinition(handle);
-            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), []);
+            var extraction = ProgramExtractor.Extract(assembly, MetadataTokens.GetToken(handle), []);
             var (verdict, reason) = extraction.Unsupported is { } unsupported ? ("refused", unsupported) : extraction.Uncovered is { } uncovered ? ("open", uncovered) : ("accepted", "");
             // The token tells overloads apart.
             yield return $"{name}\t{optimization} {md.GetString(md.GetTypeDefinition(method.GetDeclaringType()).Name)}::{md.GetString(method.Name)} {MetadataTokens.GetToken(handle):x8}\t{verdict}\t{reason.ReplaceLineEndings(" ")}";

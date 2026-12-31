@@ -5,9 +5,11 @@ They read the text, because the runner has no parser for YAML in the standard li
 """
 import pathlib
 import re
+import subprocess
 import unittest
 
-WORKFLOWS = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows"
+REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
+WORKFLOWS = REPOSITORY / ".github/workflows"
 
 
 def text(name):
@@ -47,6 +49,52 @@ class ConcurrencyTests(unittest.TestCase):
     def test_a_release_is_never_cancelled(self):
         for name in ("release", "publish"):
             self.assertNotIn("cancel-in-progress", text(name))
+
+
+class SelfVerificationTests(unittest.TestCase):
+    SWITCH = "SelvageSelfVerification"
+
+    # issue 444: the rules of Selvage itself are proven once per run, by a build that says nothing about it
+    def test_one_job_proves_the_rules_of_selvage(self):
+        job = jobs(text("verify"))["self-verification"]
+        self.assertIn("dotnet build Selvage.slnx -c Release", job)
+        self.assertNotIn(self.SWITCH, job)
+
+    # issue 444
+    def test_the_proof_is_left_out_only_where_another_job_does_it(self):
+        off = {(path.stem, name) for path in WORKFLOWS.glob("*.yml") for name, job in jobs(path.read_text(encoding="utf-8")).items() if self.SWITCH in job}
+        self.assertEqual({("verify", "tests"), ("verify", "acceptance"), ("verify", "e2e"), ("verify", "packages"), ("editors", "packages")}, off)
+        for workflow, name in off:
+            self.assertIn(f"      {self.SWITCH}: 'false'\n", block(jobs(text(workflow))[name], "env", 4), f"{workflow}: {name}")
+
+    # issue 444: a script or a project that turns it off would do so in a release and on the machine of a developer, too
+    def test_nothing_but_a_workflow_leaves_the_proof_out(self):
+        listed = subprocess.run(["git", "ls-files", "*.sh", "*.ps1", "*.csproj", "*.props", "*.targets", "*Dockerfile*", "*.slnx"], cwd=REPOSITORY, capture_output=True, text=True, check=True).stdout.split("\n")
+        naming = [name for name in listed if name and self.SWITCH in (REPOSITORY / name).read_text(encoding="utf-8")]
+        self.assertEqual(["eng/build/SelfVerification.props"], naming)
+
+    # issue 444
+    def test_the_packages_hold_what_was_proven(self):
+        below = jobs(text("verify"))
+        self.assertIn("eng/ci/proven.py evidence artifacts/self-verification > proven.sha256", below["self-verification"])
+        self.assertIn("eng/ci/proven.py compare", below["proofs"])
+
+
+class ProofsTests(unittest.TestCase):
+    # issue 444: the ruleset of main asks for the job proofs, so it has to wait for every other job and to look at each result
+    def test_proofs_needs_every_other_job(self):
+        below = jobs(text("verify"))
+        needs = re.search(r"^    needs: \[(.*)\]$", below["proofs"], re.MULTILINE)[1].split(", ")
+        self.assertEqual(sorted(set(below) - {"proofs"}), sorted(needs))
+        self.assertIn("    if: always()\n", below["proofs"])
+
+    # issue 444
+    def test_proofs_fails_unless_every_job_succeeded(self):
+        script = re.search(r"RESULTS: \$\{\{ join\(needs\.\*\.result, ' '\) \}\}\n +run: \|\n((?: {10}.*\n)+)", jobs(text("verify"))["proofs"])[1]
+        for results, passes in (("success success", True), ("success failure", False), ("skipped success", False), ("success cancelled", False), ("", False)):
+            with self.subTest(results=results):
+                run = subprocess.run(["bash", "-e", "-c", script], env={"PATH": "/usr/bin:/bin", "RESULTS": results}, capture_output=True)
+                self.assertEqual(passes, run.returncode == 0)
 
 
 class PermissionTests(unittest.TestCase):

@@ -1,6 +1,6 @@
 # ADR-16 - Selvage proves its own decisions with its last published version
 
-**Status:** accepted and implemented (2026-12-24). It adds a dependency to five projects. The proof library, the lock and the axioms are unchanged.
+**Status:** accepted and implemented (2026-12-24, once per run of the workflow since 2026-12-31). It adds a dependency to five projects. The proof library, the lock and the axioms are unchanged.
 
 The [comparison recorded in #144](https://github.com/simon-ai-labs/selvage/issues/144) found identical translations for the 112 contracts then on main with and without the five clause translation fixes.
 
@@ -9,7 +9,7 @@ The [comparison recorded in #144](https://github.com/simon-ai-labs/selvage/issue
 `Selvage.Frontend`, `Selvage.Evidence`, `Selvage.Backend.Lean`, `Selvage.Reporting` and `Selvage.Cli` reference the package `Selvage.Build` `1.1.0` from nuget.org
 ([SelfVerification.props](../../eng/build/SelfVerification.props)). A Release build of them proves their `[Verify]` methods against the DLL that
 was just compiled, and an open or refuted rule stops it, as in any other project. That includes every build that makes the command-line tool or
-the packages.
+the packages, except in the jobs of a workflow that say otherwise (next section).
 
 **The verifier is a release, never this checkout.** A defect introduced in the code here can therefore not approve itself. A defect that `1.1.0`
 already has can. `packages.lock.json` pins the digest of the package, because `eng/release/pack.sh` gives a package from this checkout the same
@@ -23,6 +23,22 @@ attributes and `Spec` calls are conditional and are in none of the DLLs.
 
 Rules about enums of Roslyn need its DLL next to `Selvage.Frontend.dll`, because the verifier reads their integer type from there. The project therefore copies
 the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies`).
+
+## Once per run of the workflow (issue 444)
+
+Until 1.2.0 every job of `verify` that builds Release proved the same bytes again, seven times per run, before its first test. Now the job `self-verification` does it once, with an empty directory of proofs, for the whole
+solution. The others set the environment variable `SelvageSelfVerification` to `false`. It takes the targets of the package out of the build and leaves the attributes in, and nothing else changes: the package stays referenced, so the
+digest in `packages.lock.json` holds.
+
+- **The default is on.** A build that says nothing proves, on the machine of a developer and in a script. Only the five jobs that `eng/ci/test_workflows.py` names turn it off, no script and no project file does, and a value other than `true`
+  and `false` is an error. The comparison is one of texts, because a condition of MSBuild takes `no` and `off` for `false`.
+- **The packages hold what was proven.** The job `self-verification` writes the digest of each of the five DLLs as the evidence names it, after it has seen the evidence of every approved rule. The job `packages` writes the digests of these
+  DLLs in the archives. `proofs` fails unless they are the same (`eng/ci/proven.py`). Before, nothing compared them; the same command had built both.
+- **Why the bytes are the same.** The compiler is deterministic, and the source, the references and the options are the same. One thing was not: the targets of the package have the compiler write the generated sources to a directory, and the
+  generator of regular expressions names its types with a digest of that path. `SelfVerification.props` gives the same path without the targets. The path of the checkout is part of the DLL as well, so both jobs work in the same directory.
+- **Not taken:** to hand the proofs of one job to the others. A proof that comes from another machine is no evidence without a decision of its own, and the others would wait for it.
+
+The next version proves every build, also Debug. The condition that this needs in `SelfVerification.props` is this property.
 
 ## What is proven
 
@@ -97,8 +113,8 @@ callers and is not checked at run time. The rules were written together with the
 ## Consequences
 
 - A Release build needs Lean, which the package fetches on the first build, and nuget.org. A Debug build proves nothing and needs neither, because the version used here is 1.1.0, which
-  verifies only builds that optimise. From the next version on every build proves its rules ([ADR-41](ADR-41-every-build.md)). Whoever raises the reference to it has to leave the package out of the Debug builds of this repository, with a condition on the `PackageReference` in `SelfVerification.props`: its unit tests run without the prover (AGENTS.md, section 7). The
-  unit tests in CI run in Debug; the job `acceptance` builds Release and so proves the rules.
+  verifies only builds that optimise. From the next version on every build proves its rules ([ADR-41](ADR-41-every-build.md)). Whoever raises the reference to it has to leave the package out of the Debug builds of this repository, by setting `SelvageSelfVerification` to `false` for them in `SelfVerification.props`: its unit tests run without the prover (AGENTS.md, section 7). The
+  unit tests in CI run in Debug; the job `self-verification` builds Release and so proves the rules.
 - The first Release build on a machine also builds the proof library, once for all five projects ([ADR-17](ADR-17-shared-library.md)). Later builds keep
   proofs of methods that did not change ([ADR-19](ADR-19-reuse-per-method.md)).
 - After a release the version of this checkout is raised to the next one with the suffix `-dev`, so that no package made here carries a published number,

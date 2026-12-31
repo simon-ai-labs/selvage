@@ -1,6 +1,6 @@
-# Side by side: the tests without the verifier, the acceptance runs and five parts of the end-to-end tests in the verifier
-# image, and the packages of this commit, which are then used on Windows and on a Mac as a user does. The job proofs passes
-# only if every one of them did.
+# Side by side: the tests without the verifier, the proofs of the rules of Selvage itself, the acceptance runs and five parts of the
+# end-to-end tests in the verifier image, and the packages of this commit, which are then used on Windows and on a Mac as a user does.
+# The job proofs passes only if every one of them did.
 name: verify
 
 on:
@@ -25,6 +25,9 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    # The job self-verification proves the rules of Selvage itself, about the same bytes (ADR-16).
+    env:
+      SelvageSelfVerification: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
@@ -34,13 +37,14 @@ jobs:
       - run: python3 eng/acceptance/test_check.py
       - run: python3 eng/ci/test_check_tests.py
       - run: python3 eng/ci/test_parts.py
+      - run: python3 eng/ci/test_proven.py
       - run: python3 eng/ci/test_times.py
       - run: python3 eng/ci/test_workflows.py
       - run: python3 eng/perf/test_bench.py
       - run: python3 eng/benchmark/test_report.py
       - run: python3 eng/docker/test_install_lean.py
       - run: python3 eng/docker/test_dockerfiles.py
-      # Debug, because a Release build of Selvage proves its own rules (ADR-16) and these tests run without the prover. The job acceptance builds Release.
+      # Debug, as on the machine of a developer, where a Release build of Selvage proves its own rules (ADR-16) and these tests run without the prover.
       - run: dotnet test tests/Selvage.Tests -c Debug --logger trx --results-directory artifacts/tests
       - run: dotnet test tests/Selvage.Frontend.Tests -c Debug --logger trx --results-directory artifacts/tests
       - run: dotnet test tests/Filing/Selvage.Filing.Tests -c Debug --logger trx --results-directory artifacts/tests
@@ -56,19 +60,41 @@ jobs:
           path: artifacts/tests/**/*.trx
           if-no-files-found: error
 
+  # Selvage proves its own rules with its last published version (ADR-16), once per run and with an empty directory of proofs. No other job does it again:
+  # the packages hold the same bytes, and the job proofs compares them.
+  self-verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 11.0.x
+      - name: Release build of everything; an open or refuted rule or a warning stops it
+        run: dotnet build Selvage.slnx -c Release
+      - name: The DLLs that the proofs are about
+        run: python3 eng/ci/proven.py evidence artifacts/self-verification > proven.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: proven
+          path: proven.sha256
+          if-no-files-found: error
+
   acceptance:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The job self-verification proves the rules of Selvage itself, about the same bytes (ADR-16).
+    env:
+      SelvageSelfVerification: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the verifier image
         run: docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
       - name: Acceptance runs and cross-checks
         run: |
-          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work selvage-verifier bash -c '
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -e SelvageSelfVerification -v "$PWD:/work" -w /work selvage-verifier bash -c '
             set -e
-            # The samples invoke the CLI from artifacts/bin, which a fresh checkout does not have. This build also
-            # proves the rules of Selvage itself with its published version (ADR-16) and stops if one is open.
+            # The samples invoke the CLI from artifacts/bin, which a fresh checkout does not have.
             dotnet build src/Selvage.Cli -c Release -v q -nologo
             # The library with the CIL model and its self-tests: ConformanceExamples.lean, and the cases from the
             # IL tests of the .NET runtime in Conformance.lean. No apostrophes here: the script is quoted.
@@ -80,7 +106,7 @@ jobs:
             bash samples/Refuted/Acceptance/run.sh'
       - name: Coverage of the unit tests
         run: |
-          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work selvage-verifier \
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -e SelvageSelfVerification -v "$PWD:/work" -w /work selvage-verifier \
             bash eng/coverage/run.sh --part unit
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -99,6 +125,9 @@ jobs:
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The job self-verification proves the rules of Selvage itself, about the same bytes (ADR-16).
+    env:
+      SelvageSelfVerification: 'false'
     strategy:
       # Every part runs to its end, so that one run names all failures.
       fail-fast: false
@@ -112,7 +141,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work selvage-verifier \
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -e SelvageSelfVerification -v "$PWD:/work" -w /work selvage-verifier \
             bash eng/coverage/run.sh --part "$PART"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -127,6 +156,9 @@ jobs:
   packages:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The job self-verification proves the rules of Selvage itself, about the same bytes (ADR-16).
+    env:
+      SelvageSelfVerification: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
@@ -139,6 +171,14 @@ jobs:
         with:
           name: packages-to-try
           path: artifacts/release/
+          if-no-files-found: error
+      # What is in the archives, for the comparison with the proven DLLs in the job proofs.
+      - name: The DLLs of Selvage in the packages
+        run: python3 eng/ci/proven.py packed artifacts/release/*.nupkg > packed.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packed
+          path: packed.sha256
           if-no-files-found: error
 
   windows:
@@ -190,7 +230,7 @@ jobs:
           bash samples/Refuted/Acceptance/run.sh Starter
 
   proofs:
-    needs: [tests, acceptance, e2e, windows, macos]
+    needs: [tests, self-verification, acceptance, e2e, packages, windows, macos]
     # GitHub counts a skipped job as passed for the ruleset. This one always runs and fails unless every job before it succeeded.
     if: always()
     runs-on: ubuntu-24.04
@@ -213,8 +253,16 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "tests, acceptance, e2e, windows, macos: $RESULTS"
-          [ "$RESULTS" = "success success success success success" ]
+          echo "tests, self-verification, acceptance, e2e, packages, windows, macos: $RESULTS"
+          [ -n "$RESULTS" ]
+          for result in $RESULTS; do [ "$result" = success ]; done
+      # The job packages does not prove the rules of Selvage itself. This is what makes their proof one about the packages.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: '{proven,packed}'
+          merge-multiple: true
+      - name: The packages hold the DLLs that were proven
+        run: python3 eng/ci/proven.py compare proven.sha256 packed.sha256
       - name: Coverage of unit and end-to-end tests together (at least 90 % lines and branches)
         run: bash eng/coverage/run.sh --evaluate
       # Also for a run that failed. A budget is a target and the table a service: neither can turn a run red, and nothing here can turn it green.
