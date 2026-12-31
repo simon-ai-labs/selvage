@@ -11,6 +11,10 @@ param([Parameter(Mandatory)][string]$Tool, [Parameter(Mandatory)][string]$Projec
 $ErrorActionPreference = 'Stop'
 $Project = (Resolve-Path $Project).Path
 $source = Join-Path (Split-Path $Project) 'Code.cs'
+# Opened by automation, a project without a solution makes Visual Studio ask for one.
+$solution = Join-Path (Split-Path $Project) 'Try.sln'
+dotnet new sln --name Try --output (Split-Path $Project) --format sln --force | Out-Null
+dotnet sln $solution add $Project | Out-Null
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $path = & $vswhere -latest -prerelease -property installationPath
 $major = (& $vswhere -latest -prerelease -property installationVersion).Split('.')[0]
@@ -74,7 +78,7 @@ function Save-Screen {
 try {
   $dte = New-Object -ComObject "VisualStudio.DTE.$major.0"
   Invoke-Studio { $dte.MainWindow.Visible = $true; $dte.MainWindow.WindowState = 2 }
-  Invoke-Studio { $dte.Solution.Open($Project) }
+  Invoke-Studio { $dte.Solution.Open($solution) } 60
   Invoke-Studio { $dte.ItemOperations.OpenFile($source) | Out-Null }
   $saved = Get-Content $source -Raw
   $document = Invoke-Studio { $dte.ActiveDocument.Object('TextDocument') }
