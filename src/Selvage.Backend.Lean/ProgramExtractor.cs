@@ -43,11 +43,12 @@ public static partial class ProgramExtractor
         var empty = new ProgramExtraction(image.Sha256, methodToken, null, 0, null, null);
         try
         {
-            var referenced = new ReferencedAssemblies(image, beside);
-            if (referenced.Disorder() is { } disorder)
+            if (image.Disorder is { } disorder)
             {
                 return empty with { Unsupported = disorder };
             }
+
+            var referenced = new ReferencedAssemblies(image, beside);
 
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)

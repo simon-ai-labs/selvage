@@ -68,6 +68,66 @@ public sealed class AssemblyImageTests
         }
     }
 
+    private const string OutOfOrder = "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it.";
+    private const string Alike = "The assembly has two types whose namespace and name read Cell. No compiler writes that, and one could be taken for the other; that is outside the profile.";
+
+    /// <summary>The DLL of the source with the nested type in front of the one around it.</summary>
+    private static byte[] Disordered(byte[] bytes) => TestAssemblies.WithRow(bytes, TableIndex.NestedClass, 1, 2, _ => 0x3FF);
+
+    private static byte[] WithTwoCells(byte[] bytes) => TypeNames.RenameDefinition(bytes, "Shelf", "", "Cell");
+
+    private static readonly string Sources = Source + " public class Shelf { } " + TypeNames.Spare("Cell");
+
+    private static int Token(AssemblyImage image, string method)
+        => MetadataTokens.GetToken(image.Metadata.MethodDefinitions.Single(m => image.Metadata.StringComparer.Equals(image.Metadata.GetMethodDefinition(m).Name, method)));
+
+    /// <summary>The whole DLL is looked through for the first rule only. The answer of the second one is the same object, and not another text that reads alike.</summary>
+    // issue 462
+    [TestMethod]
+    public void NamesOfADllAreLookedThroughOnce()
+    {
+        using var image = new AssemblyImage(WithTwoCells(TestAssemblies.Compile("Images", Sources)));
+
+        var first = ProgramExtractor.Extract(image, Token(image, "Add"), []).Unsupported;
+        var second = ProgramExtractor.Extract(image, Token(image, "Name"), []).Unsupported;
+
+        Assert.AreEqual(Alike, first);
+        Assert.AreSame(first, second);
+    }
+
+    /// <summary>Nothing of a DLL can be read after its end. An answer that still comes was kept.</summary>
+    // issue 462
+    [TestMethod]
+    public void TablesOfADllAreLookedThroughOnce()
+    {
+        var image = new AssemblyImage(Disordered(TestAssemblies.Compile("Images", Sources)));
+        var (add, name) = (Token(image, "Add"), Token(image, "Name"));
+        Assert.AreEqual(OutOfOrder, ProgramExtractor.Extract(image, add, []).Unsupported);
+
+        image.Dispose();
+
+        Assert.AreEqual(OutOfOrder, ProgramExtractor.Extract(image, name, []).Unsupported);
+    }
+
+    // issue 462
+    [TestMethod]
+    public void EachDllHasAnAnswerOfItsOwnForEveryRule()
+    {
+        var bytes = TestAssemblies.Compile("Images", Sources);
+        using var clean = new AssemblyImage(bytes);
+        using var disordered = new AssemblyImage(Disordered(bytes));
+        using var alike = new AssemblyImage(WithTwoCells(bytes));
+        var methods = new[] { "Add", "Read", "Deep" };
+
+        var reasons = Enumerable.Range(0, 60).AsParallel().AsOrdered().WithDegreeOfParallelism(8)
+            .Select(i => new[] { clean, disordered, alike }.Select(image => ProgramExtractor.Extract(image, Token(clean, methods[i % 3]), []).Unsupported).ToArray()).ToList();
+
+        foreach (var reason in reasons)
+        {
+            CollectionAssert.AreEqual(new[] { null, OutOfOrder, Alike }, reason);
+        }
+    }
+
     [TestMethod]
     [DataRow("no assembly")]
     [DataRow("")]

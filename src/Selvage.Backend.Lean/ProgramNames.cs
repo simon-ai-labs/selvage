@@ -8,41 +8,49 @@ public static partial class ProgramExtractor
 {
     private sealed partial class Reader
     {
-        /// <summary>
-        /// Refuses an assembly in which the text of a name could stand for two types: a reference with a dot or a slash in its name reads like another one, and so does a nested one with a namespace; the brackets and the
-        /// bar are names <see cref="ProgramTypes"/> has for itself. No compiler writes such a reference. An own type can have any name, as long as no other one reads alike.
-        /// <para>Every byte that is no UTF-8 reads as U+FFFD, in the name of a method, a field or an assembly as well, so an override could be taken for that of another method. No name with this character is let through, also where
-        /// it is written out: a DLL next to this one could have the other name.</para>
-        /// </summary>
+        /// <summary>Refuses an assembly in which the text of a name could stand for two types.</summary>
         public void RequireDistinctNames()
         {
-            if (ComparedNames().Select(md.GetString).FirstOrDefault(n => n.Contains('\uFFFD', StringComparison.Ordinal)) is { } lost)
+            if (image.Likeness is { } likeness)
             {
-                throw new Refused($"The assembly has the name '{lost}' in its metadata. Its character U+FFFD can stand for bytes that are no UTF-8, so the name could be taken for another one; that is outside the profile.");
+                throw new Refused(likeness);
             }
+        }
+    }
 
-            foreach (var type in md.TypeReferences.Select(md.GetTypeReference))
-            {
-                var (space, name) = (md.GetString(type.Namespace), md.GetString(type.Name));
-                if (name.AsSpan().IndexOfAny("./[]|") >= 0 || (space.Length > 0 && type.ResolutionScope.Kind == HandleKind.TypeReference))
-                {
-                    throw new Refused($"The assembly refers to a type with the name '{name}' and the namespace '{space}'. No compiler writes the two like that, and the type could be taken for another one; that is outside the profile.");
-                }
-            }
+    /// <summary>
+    /// Why the text of a name could stand for two types, null if no name can: a reference with a dot or a slash in its name reads like another one, and so does a nested one with a namespace; the brackets and the
+    /// bar are names <see cref="ProgramTypes"/> has for itself. No compiler writes such a reference. An own type can have any name, as long as no other one reads alike.
+    /// <para>Every byte that is no UTF-8 reads as U+FFFD, in the name of a method, a field or an assembly as well, so an override could be taken for that of another method. No name with this character is let through, also where
+    /// it is written out: a DLL next to this one could have the other name.</para>
+    /// </summary>
+    internal static string? LikenessOf(AssemblyImage image)
+    {
+        var md = image.Metadata;
+        if (ComparedNames(md).Select(md.GetString).FirstOrDefault(n => n.Contains('\uFFFD', StringComparison.Ordinal)) is { } lost)
+        {
+            return $"The assembly has the name '{lost}' in its metadata. Its character U+FFFD can stand for bytes that are no UTF-8, so the name could be taken for another one; that is outside the profile.";
+        }
 
-            if (image.Types.FirstOrDefault(g => g.Skip(1).Any()) is { } alike)
+        foreach (var type in md.TypeReferences.Select(md.GetTypeReference))
+        {
+            var (space, name) = (md.GetString(type.Namespace), md.GetString(type.Name));
+            if (name.AsSpan().IndexOfAny("./[]|") >= 0 || (space.Length > 0 && type.ResolutionScope.Kind == HandleKind.TypeReference))
             {
-                throw new Refused($"The assembly has two types whose namespace and name read {alike.Key}. No compiler writes that, and one could be taken for the other; that is outside the profile.");
+                return $"The assembly refers to a type with the name '{name}' and the namespace '{space}'. No compiler writes the two like that, and the type could be taken for another one; that is outside the profile.";
             }
         }
 
-        /// <summary>The names that something here compares: those of types, methods, fields and assemblies.</summary>
-        private IEnumerable<StringHandle> ComparedNames()
-            => md.TypeDefinitions.Select(md.GetTypeDefinition).SelectMany(t => new[] { t.Namespace, t.Name })
-                .Concat(md.TypeReferences.Select(md.GetTypeReference).SelectMany(t => new[] { t.Namespace, t.Name }))
-                .Concat(md.MethodDefinitions.Select(m => md.GetMethodDefinition(m).Name))
-                .Concat(md.FieldDefinitions.Select(f => md.GetFieldDefinition(f).Name))
-                .Concat(md.MemberReferences.Select(m => md.GetMemberReference(m).Name))
-                .Concat(md.AssemblyReferences.Select(a => md.GetAssemblyReference(a).Name));
+        return image.Types.FirstOrDefault(g => g.Skip(1).Any()) is { } alike
+            ? $"The assembly has two types whose namespace and name read {alike.Key}. No compiler writes that, and one could be taken for the other; that is outside the profile." : null;
     }
+
+    /// <summary>The names that something here compares: those of types, methods, fields and assemblies.</summary>
+    private static IEnumerable<StringHandle> ComparedNames(MetadataReader md)
+        => md.TypeDefinitions.Select(md.GetTypeDefinition).SelectMany(t => new[] { t.Namespace, t.Name })
+            .Concat(md.TypeReferences.Select(md.GetTypeReference).SelectMany(t => new[] { t.Namespace, t.Name }))
+            .Concat(md.MethodDefinitions.Select(m => md.GetMethodDefinition(m).Name))
+            .Concat(md.FieldDefinitions.Select(f => md.GetFieldDefinition(f).Name))
+            .Concat(md.MemberReferences.Select(m => md.GetMemberReference(m).Name))
+            .Concat(md.AssemblyReferences.Select(a => md.GetAssemblyReference(a).Name));
 }
