@@ -29,6 +29,8 @@ jobs:
     uses: ./.github/workflows/verify.yml
     permissions:
       contents: read
+      # The last job of verify reads the times of the jobs. A called workflow may not ask for more than its caller grants.
+      actions: read
   package:
     runs-on: ubuntu-24.04
     permissions:

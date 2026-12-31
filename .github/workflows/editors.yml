@@ -8,6 +8,11 @@ on:
     paths: ['editors/**', 'eng/release/editors.sh', '.github/workflows/editors.yml', 'Directory.Build.props']
   workflow_call:
 
+concurrency:
+  # A newer commit of a branch replaces the run of the older one, but never on main, on dev/** or for a tag: there each run is alone in its group.
+  group: editors-${{ (github.ref_type != 'branch' || github.ref_name == 'main' || startsWith(github.ref_name, 'dev/')) && github.run_id || github.ref_name }}
+  cancel-in-progress: ${{ !(github.ref_type != 'branch' || github.ref_name == 'main' || startsWith(github.ref_name, 'dev/')) }}
+
 permissions:
   contents: read
 

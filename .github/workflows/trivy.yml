@@ -12,6 +12,12 @@ on:
     - cron: '47 4 * * *'
   workflow_call:
 
+concurrency:
+  # A newer commit of a pull request replaces the run of the older one. Every other run is alone in its group and goes to its end: on main, on dev/**
+  # and for a tag somebody can build on or publish each commit. A group for a branch would not do: GitHub keeps one waiting run in it and drops the others.
+  group: trivy-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions: {}
 
 jobs:

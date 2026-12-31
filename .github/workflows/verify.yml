@@ -13,6 +13,12 @@ on:
   workflow_dispatch:
   workflow_call:
 
+concurrency:
+  # A newer commit of a pull request replaces the run of the older one. Every other run is alone in its group and goes to its end: on main, on dev/**
+  # and for a tag somebody can build on or publish each commit. A group for a branch would not do: GitHub keeps one waiting run in it and drops the others.
+  group: verify-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -28,6 +34,8 @@ jobs:
       - run: python3 eng/acceptance/test_check.py
       - run: python3 eng/ci/test_check_tests.py
       - run: python3 eng/ci/test_parts.py
+      - run: python3 eng/ci/test_times.py
+      - run: python3 eng/ci/test_workflows.py
       - run: python3 eng/perf/test_bench.py
       - run: python3 eng/benchmark/test_report.py
       - run: python3 eng/docker/test_install_lean.py
@@ -40,6 +48,13 @@ jobs:
       # dotnet test ends with 0 also when it finds no test. The end-to-end tests run in the job e2e.
       - name: Every test project ran and nothing was skipped
         run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests
+      # Also after a failed test: the table of the times in the job proofs reads them.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: results-tests
+          path: artifacts/tests/**/*.trx
+          if-no-files-found: error
 
   acceptance:
     runs-on: ubuntu-24.04
@@ -180,17 +195,35 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # For the times of the jobs, see the last step.
+      actions: read
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: coverage-*
+          path: artifacts/coverage
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: results-*
+          path: artifacts/tests
       - name: Every job before this one succeeded
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "tests, acceptance, e2e, windows, macos: $RESULTS"
           [ "$RESULTS" = "success success success success success" ]
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: coverage-*
-          path: artifacts/coverage
       - name: Coverage of unit and end-to-end tests together (at least 90 % lines and branches)
         run: bash eng/coverage/run.sh --evaluate
+      # Also for a run that failed. A budget is a target and the table a service: neither can turn a run red, and nothing here can turn it green.
+      - name: Times of the jobs and tests against the budgets in eng/ci/budgets.json
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p artifacts/coverage artifacts/tests
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > artifacts/jobs.json
+          python3 eng/ci/times.py run artifacts/jobs.json artifacts/coverage artifacts/tests >> "$GITHUB_STEP_SUMMARY"

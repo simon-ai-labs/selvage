@@ -1,0 +1,12 @@
+{
+  "run": 540,
+  "jobs": {
+    "tests": 420,
+    "acceptance": 420,
+    "e2e": 480,
+    "packages": 210,
+    "windows": 300,
+    "macos": 300,
+    "proofs": 30
+  }
+}
