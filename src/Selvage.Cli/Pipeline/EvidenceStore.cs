@@ -9,6 +9,9 @@ public static class EvidenceStore
     /// <summary>Held open by the run that writes to the directory.</summary>
     private const string LockFile = ".lock";
 
+    /// <summary>Next to the directories of the rules: what the second kernel and the comparison of the definitions printed, each text in a file named after its digest. Rules that were checked together name the same one.</summary>
+    public const string AnswerDirectory = "kernel";
+
     /// <summary>Stands in the receipt behind the run and before the digest of a file with approved rules that the run compared.</summary>
     public const string ApprovedMark = "approved";
 
@@ -46,6 +49,27 @@ public static class EvidenceStore
             JobFile.Delete(stale);
         }
     }
+
+    /// <summary>Writes an answer unchanged.</summary>
+    /// <returns>Its digest, which is the name of the file.</returns>
+    internal static async Task<string> WriteAnswerAsync(string directory, string answer, CancellationToken ct)
+    {
+        var digest = Hashing.Sha256Hex(answer);
+        await File.WriteAllTextAsync(AnswerFile(directory, digest), answer, ct).ConfigureAwait(false);
+        return digest;
+    }
+
+    /// <summary>The answers of earlier runs. Only a run that replaces the evidence of every rule may take them away.</summary>
+    internal static void DeleteAnswers(string directory)
+    {
+        var answers = Path.Join(directory, AnswerDirectory);
+        foreach (var file in Directory.Exists(answers) ? Directory.GetFiles(answers, "*.txt") : [])
+        {
+            File.Delete(file);
+        }
+    }
+
+    private static string AnswerFile(string directory, string digest) => Path.Join(Directory.CreateDirectory(Path.Join(directory, AnswerDirectory)).FullName, digest + ".txt");
 
     internal static async Task WriteAsync(string jobDirectory, JobEvidence evidence, CancellationToken ct)
     {
@@ -87,6 +111,24 @@ public static class EvidenceStore
     {
         var bundles = new List<EvidenceBundle>();
         var problems = new List<string>();
+        var answers = new Dictionary<string, string?>(StringComparer.Ordinal);
+        async Task<string?> AnswerAsync(string? digest)
+        {
+            // The name comes from the evidence, so nothing but a digest becomes a path.
+            if (digest is not { Length: 64 } || !digest.All(char.IsAsciiHexDigitLower))
+            {
+                return null;
+            }
+
+            if (!answers.TryGetValue(digest, out var answer))
+            {
+                var file = Path.Join(directory, AnswerDirectory, digest + ".txt");
+                answers[digest] = answer = File.Exists(file) ? await File.ReadAllTextAsync(file, ct).ConfigureAwait(false) : null;
+            }
+
+            return answer;
+        }
+
         foreach (var jobDirectory in Directory.Exists(directory) ? Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
         {
             var file = Path.Combine(jobDirectory, JobFile.Evidence);
@@ -104,7 +146,11 @@ public static class EvidenceStore
                     raw = await File.ReadAllTextAsync(Path.Combine(jobDirectory, name), ct).ConfigureAwait(false);
                 }
 
-                bundles.Add(new EvidenceBundle(evidence, raw, Path.GetRelativePath(outDir, jobDirectory).Replace('\\', '/')));
+                bundles.Add(new EvidenceBundle(evidence, raw, Path.GetRelativePath(outDir, jobDirectory).Replace('\\', '/'))
+                {
+                    KernelAnswer = await AnswerAsync(evidence.SecondKernel?.AnswerSha256).ConfigureAwait(false),
+                    DefinitionsAnswer = await AnswerAsync(evidence.Definitions?.AnswerSha256).ConfigureAwait(false),
+                });
             }
             catch (JsonException e)
             {

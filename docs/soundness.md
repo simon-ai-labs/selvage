@@ -140,7 +140,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. Use `Spec.Requires` to restrict the admitted states. A field that no clause mentions may change.
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
-  and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
+  and `verify` with `--second-kernel`, has `nanoda` check the finished proofs again in one call, with everything they rest on
   ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
   `con-leche` then compares every definition behind the statement with the library that came with the tool (`SEL4033`, [ADR-56](adr/ADR-56-definitions-behind-the-statement.md)), so a release does not rest on a library that somebody replaced. An ordinary `verify` does not compare
   the compiled files of a Lean package named with `--proofs`, and a tool from a checkout has nothing to compare with.

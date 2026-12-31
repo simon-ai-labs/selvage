@@ -125,34 +125,31 @@ public sealed class ExceptionOutcomeTests
         Assert.AreEqual(LeanRunner.RequiredStatement(theorem), new ExpectedProof(theorem, "", "").Statement);
 
         const string space = "SelvageGenerated.I01";
-        SecondKernelCheck Answer(string statement) => new()
-        {
-            Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = 0,
-            Output = $"theorem {theorem} : Selvage.Program.Contract.{statement} {space}.Extracted.body := _\n\ntheorem {space}.satisfiable : Selvage.Program.Contract.Satisfiable {space}.contract {space}.Extracted.body := _\n\ndef {space}.proofSha256 : String := \"ab\"",
-        };
+        var check = new SecondKernelCheck { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = 0 };
+        string Answer(string statement) => $"theorem {theorem} : Selvage.Program.Contract.{statement} {space}.Extracted.body := _\n\ntheorem {space}.satisfiable : Selvage.Program.Contract.Satisfiable {space}.contract {space}.Extracted.body := _\n\ndef {space}.proofSha256 : String := \"ab\"";
         var throwing = Answer($"Throwing {space}.contract {space}.asked");
         var plain = Answer($"Obligation {space}.contract");
-        Assert.IsNull(throwing.Problem(theorem, "ab", [], throws: true));
-        Assert.IsNull(plain.Problem(theorem, "ab", []));
-        Assert.IsNotNull(plain.Problem(theorem, "ab", [], throws: true), "The rule names exceptions, the answer does not.");
-        Assert.IsNotNull(throwing.Problem(theorem, "ab", []));
+        Assert.IsNull(check.Problem(throwing, theorem, "ab", [], throws: true));
+        Assert.IsNull(check.Problem(plain, theorem, "ab", []));
+        Assert.IsNotNull(check.Problem(plain, theorem, "ab", [], throws: true), "The rule names exceptions, the answer does not.");
+        Assert.IsNotNull(check.Problem(throwing, theorem, "ab", []));
 
         // issue 293
         var calling = Answer($"ObligationWithCalls {space}.contract {space}.calls");
         var both = Answer($"ThrowingWithCalls {space}.contract {space}.asked {space}.calls");
-        Assert.IsNull(calling.Problem(theorem, "ab", [], calls: true));
-        Assert.IsNull(both.Problem(theorem, "ab", [], throws: true, calls: true));
-        Assert.IsNotNull(plain.Problem(theorem, "ab", [], calls: true), "The rule needs the preconditions at its calls, the answer does not name them.");
-        Assert.IsNotNull(throwing.Problem(theorem, "ab", [], throws: true, calls: true));
-        Assert.IsNotNull(calling.Problem(theorem, "ab", []));
+        Assert.IsNull(check.Problem(calling, theorem, "ab", [], calls: true));
+        Assert.IsNull(check.Problem(both, theorem, "ab", [], throws: true, calls: true));
+        Assert.IsNotNull(check.Problem(plain, theorem, "ab", [], calls: true), "The rule needs the preconditions at its calls, the answer does not name them.");
+        Assert.IsNotNull(check.Problem(throwing, theorem, "ab", [], throws: true, calls: true));
+        Assert.IsNotNull(check.Problem(calling, theorem, "ab", []));
 
         // issue 352
         CollectionAssert.AreEqual(new[] { theorem, space + ".satisfiable", space + ".independent", space + ".proofSha256" }, SecondKernelCheck.Shown(theorem, independent: true).ToList());
         CollectionAssert.AreEqual(new[] { theorem, space + ".satisfiable", space + ".proofSha256" }, SecondKernelCheck.Shown(theorem).ToList());
-        var threads = plain with { Output = plain.Output.Replace($"def {space}", $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _\n\ndef {space}") };
-        Assert.IsNull(threads.Problem(theorem, "ab", [], independent: true));
-        Assert.IsNotNull(threads.Problem(theorem, "ab", []), "The proof file does not say that.");
-        Assert.IsNotNull(plain.Problem(theorem, "ab", [], independent: true));
-        Assert.IsNotNull((threads with { Output = threads.Output.Replace("Program.Independent", "Trivial") }).Problem(theorem, "ab", [], independent: true));
+        var threads = plain.Replace($"def {space}", $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _\n\ndef {space}");
+        Assert.IsNull(check.Problem(threads, theorem, "ab", [], independent: true));
+        Assert.IsNotNull(check.Problem(threads, theorem, "ab", []), "The proof file does not say that.");
+        Assert.IsNotNull(check.Problem(plain, theorem, "ab", [], independent: true));
+        Assert.IsNotNull(check.Problem(threads.Replace("Program.Independent", "Trivial"), theorem, "ab", [], independent: true));
     }
 }

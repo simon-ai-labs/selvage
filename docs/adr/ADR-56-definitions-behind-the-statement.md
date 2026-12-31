@@ -1,6 +1,6 @@
 # ADR-56. A release compares the definitions behind a proven statement with those of Selvage
 
-Accepted (2026-12-30). It adds to [ADR-11](ADR-11-second-kernel.md) ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)). The proof library, the pinned Lean and the axioms are unchanged; `con-leche` of the pinned Lean is a new part of a release run.
+Accepted (2026-12-30). Since 2026-12-31 the comparison is made once for all rules of a run (addition below). It adds to [ADR-11](ADR-11-second-kernel.md) ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)). The proof library, the pinned Lean and the axioms are unchanged; `con-leche` of the pinned Lean is a new part of a release run.
 
 ## Context
 
@@ -42,3 +42,10 @@ For one rule alone the comparison takes about 3.5 s: the challenge is compiled i
 - An error must now be in Lean, `nanoda` and `con-leche` alike, or in what they share: the exporter, the generator of the statement, the library that Selvage ships.
 - An ordinary `verify` does not see a replaced compiled file in a package named with `--proofs`. Projects that name none are not concerned.
 - `selvage.evidence/8` has the new field `definitions`.
+
+## Addition of 31 December 2026: once for all rules
+
+[Issue 460](https://github.com/simon-ai-labs/selvage/issues/460) reverses the decision above against one comparison for all rules of a run. The reasons were that the messages would no longer belong to a rule and that `accept` is not run in the daily build. The first does not hold any
+more: a shared answer counts only if it is clean for every rule, otherwise each rule is compared alone and gets its own message. The second is no reason to let a release wait. How it works, what the evidence keeps and what it costs is in the
+[addition to ADR-11](ADR-11-second-kernel.md#addition-of-31-december-2026-one-call-for-all-rules-of-a-run). The challenge of each rule is still compiled on its own, against the library of this version, with no other challenge or proof imported.
+The answer names both theorems of every rule, and each rule looks for its own two.

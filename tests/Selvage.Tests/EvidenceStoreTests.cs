@@ -73,5 +73,37 @@ public sealed class EvidenceStoreTests
         StringAssert.StartsWith(read.Problems[0], $"{Codes.ReportInvalid}: {Gone}/{JobFile.Evidence} is invalid: ");
     }
 
+    /// <summary>The answer of the second kernel lies in a file named after the digest in the evidence. Whether it is the right one is a matter of the decision; here it is only found, or not.</summary>
+    // issue 460
+    [TestMethod]
+    public async Task AnswerOfTheSecondKernelIsReadFromTheFileNamedAfterItsDigest()
+    {
+        var (kernel, definitions) = (Hashing.Sha256Hex("the kernel says"), Hashing.Sha256Hex("the comparison says"));
+        async Task<EvidenceBundle> ReadAsync(string kernelDigest)
+        {
+            var evidence = EvaluatorTests.Bundle(change: e => e with { SecondKernel = new() { AnswerSha256 = kernelDigest }, Definitions = new() { AnswerSha256 = definitions } }).Evidence;
+            File.WriteAllText(Path.Combine(Rule(Current), JobFile.Evidence), EvidenceJson.Write(evidence));
+            var (bundles, problems) = await EvidenceStore.ReadAsync(_directory.Path, _directory.Path);
+            Assert.IsEmpty(problems);
+            return bundles.Single();
+        }
+
+        var none = await ReadAsync(kernel);
+        Assert.AreEqual((null, null), (none.KernelAnswer, none.DefinitionsAnswer));
+
+        var answers = Directory.CreateDirectory(Path.Combine(_directory.Path, EvidenceStore.AnswerDirectory)).FullName;
+        File.WriteAllText(Path.Combine(answers, kernel + ".txt"), "the kernel says");
+        File.WriteAllText(Path.Combine(answers, definitions + ".txt"), "changed");
+        var both = await ReadAsync(kernel);
+        Assert.AreEqual(("the kernel says", "changed"), (both.KernelAnswer, both.DefinitionsAnswer));
+
+        // Only a digest becomes a path.
+        File.WriteAllText(Path.Combine(_directory.Path, "elsewhere.txt"), "x");
+        foreach (var name in new[] { "../elsewhere", kernel.ToUpperInvariant(), kernel[1..], "" })
+        {
+            Assert.IsNull((await ReadAsync(name)).KernelAnswer, name);
+        }
+    }
+
     private static (int, int) Counts((List<EvidenceBundle> Bundles, List<string> Problems) read) => (read.Bundles.Count, read.Problems.Count);
 }

@@ -214,14 +214,38 @@ public sealed class ReuseTests
         Assert.IsTrue((await VerifyAsync(sample.Fixture, outDir, kept: 0, "--second-kernel")).All(r => r.SecondKernel!.StartsWith("nanoda ", StringComparison.Ordinal)));
         var directory = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule);
         Assert.IsFalse(Directory.EnumerateFiles(directory).Any(f => Path.GetFileName(f) is "hull.olean" or "kernel.export" or "kernel.json"));
+        // issue 460: both proofs in one call, so its version, the export and the kernel itself are started once. Nothing is compared, because a tool from a checkout brings no library.
+        var phases = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().SelectMany(r => r!["phases"]!.AsArray()).ToList();
+        CollectionAssert.AreEquivalent(new[] { 3, 0 }, phases.Where(p => (string)p!["name"]! == PhaseName.SecondKernel).Select(p => (int)p!["processes"]!).ToArray());
         var check = await sample.Fixture.RunAsync("check", outDir, "--second-kernel");
         Assert.AreEqual(0, check.ExitCode, check.ToString());
+
+        // The answer lies beside the evidence, once for both.
+        var answer = Directory.GetFiles(Path.Combine(E2E.ProfileDirectory(outDir), EvidenceStore.AnswerDirectory)).Single();
+        var text = File.ReadAllText(answer);
+        foreach (var (change, code) in new (Action Change, string Code)[] { (() => File.WriteAllText(answer, text + "\n"), Codes.EvidenceTampered), (() => File.Delete(answer), Codes.MissingResult) })
+        {
+            change();
+            Assert.AreEqual(4, (await sample.Fixture.RunAsync("check", outDir, "--second-kernel")).ExitCode);
+            Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == code));
+        }
+
+        File.WriteAllText(answer, text);
+        Assert.AreEqual(0, (await sample.Fixture.RunAsync("check", outDir, "--second-kernel")).ExitCode);
 
         var evidence = E2E.ReadJson(Path.Combine(directory, "evidence.json"));
         evidence["secondKernel"]!["exitCode"] = 1;
         File.WriteAllText(Path.Combine(directory, "evidence.json"), evidence.ToJsonString());
         Assert.AreEqual(4, (await sample.Fixture.RunAsync("check", outDir)).ExitCode);
         Assert.AreEqual(Codes.SecondKernel, E2E.ReadResult(outDir).Results[0].Code);
+
+        // A run over one rule leaves the answer that the other one names, a run over all takes away what nobody names.
+        var one = E2E.ReadResult(outDir).Results[0].Rule;
+        await sample.Fixture.RunAsync("verify", outDir, "--second-kernel", "--rule", one);
+        Assert.AreEqual(0, (await sample.Fixture.RunAsync("check", outDir, "--second-kernel")).ExitCode);
+        Assert.HasCount(2, Directory.GetFiles(Path.GetDirectoryName(answer)!));
+        await VerifyAsync(sample.Fixture, outDir, kept: 2);
+        Assert.IsEmpty(Directory.GetFiles(Path.GetDirectoryName(answer)!));
     }
 
     /// <summary>Rules about a value, a call, a field, a virtual call and an enum. Every later test changes one line of it.</summary>

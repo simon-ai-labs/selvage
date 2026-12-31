@@ -208,8 +208,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var file = Path.GetRelativePath(proofRoot, hullPath).Replace('\\', '/');
         // Lean gets the full path: if the package is a link, the system takes ".." from its target, and another project's proof file may lie there.
         var full = Path.GetFullPath(hullPath);
-        // A compiled file needs a module name: its path below the root.
-        string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(full), "-o", Path.GetFullPath(module)];
+        // A compiled file needs a module name: its path below the root. With the directory of the rule in it, the proofs of a run can be read together (SecondKernel).
+        string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(Path.GetDirectoryName(full)), "-o", Path.GetFullPath(module)];
         var call = await RunLarge(compiled, full, proofRoot, ct).ConfigureAwait(false);
         if (call.Value is not { } p)
         {

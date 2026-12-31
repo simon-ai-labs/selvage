@@ -450,6 +450,11 @@ public static partial class VerifyPipeline
         var required = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id)).ToDictionary(r => r.Rule.Id, StringComparer.Ordinal);
         var known = await EvidenceStore.DurationsAsync(directory, required.Keys, ct).ConfigureAwait(false);
         var order = RunDecisions.Order([.. required.Keys], known);
+        if (o.OnlyRules is null)
+        {
+            EvidenceStore.DeleteAnswers(directory);
+        }
+
         ConcurrentDictionary<string, (RuleJob Job, JobEvidence Evidence)> done = new(StringComparer.Ordinal);
         using (run.Times.Phase(PhaseName.Rules))
         await using (run.Proving.Report(run.Say))
@@ -466,11 +471,17 @@ public static partial class VerifyPipeline
                 var evidence = await job.RunAsync(token).ConfigureAwait(false);
                 // A kept proof has the time of the run that proved it, not that of looking at it again.
                 evidence = evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : times.WorkMs };
-                await EvidenceStore.WriteAsync(jobDirectory, evidence, token).ConfigureAwait(false);
+                if (!job.AsksKernel)
+                {
+                    await EvidenceStore.WriteAsync(jobDirectory, evidence, token).ConfigureAwait(false);
+                }
+
                 run.Times.Add(times.End(rule.Id, rule.Title, evidence.FreshProof) with { Why = job.Why });
                 done[rule.Id] = (job, evidence);
             }).ConfigureAwait(false);
         }
+
+        await AskSecondKernelAsync(run, directory, required, done, [.. order.Where(id => done[id].Job.AsksKernel)], ct).ConfigureAwait(false);
 
         // A search that an earlier run left out is made up for, but nothing is installed, renewed or reported for it.
         var asks = o.Hints && done.Values.All(d => RunDecisions.IsClear(d.Evidence)) && done.Values.Any(d => d.Evidence.Searched == false);
@@ -496,6 +507,42 @@ public static partial class VerifyPipeline
 
                 yield return (rule, profile);
             }
+        }
+    }
+
+    /// <summary>Has the second kernel check what Lean accepted, after all proofs, because it can check them together. Until then such a rule has no evidence.</summary>
+    /// <param name="rules">Those that wait for it. Their entries in <paramref name="done"/> are replaced.</param>
+    private static async Task AskSecondKernelAsync(RunContext run, string directory, Dictionary<string, (CatalogRule Rule, string Profile)> required, ConcurrentDictionary<string, (RuleJob Job, JobEvidence Evidence)> done,
+        IReadOnlyList<string> rules, CancellationToken ct)
+    {
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        using var phase = run.Times.Phase(PhaseName.SecondKernel);
+        run.Say($"Selvage: checking {rules.Count} proof{(rules.Count == 1 ? "" : "s")} with the second kernel.");
+        var kernel = new KernelRun(new SecondKernel(run.Runner, run.Options.Timeout), run.Options.ProofRoot, directory, run.Inputs.Lock.AllowedAxioms, run.Library, run.Say);
+        var answers = await kernel.CheckAsync([.. rules.Select(id => done[id].Job.Kernel!)], TimedAsync, ct).ConfigureAwait(false);
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var (job, evidence) = done[rules[i]];
+            evidence = await job.CheckedAsync(evidence, answers[i], directory, ct).ConfigureAwait(false);
+            await EvidenceStore.WriteAsync(Path.Combine(directory, rules[i]), evidence, ct).ConfigureAwait(false);
+            done[rules[i]] = (job, evidence);
+        }
+
+        async Task<ToolCall<KernelReport>> TimedAsync(IReadOnlyList<KernelQuestion> which, Func<Task<ToolCall<KernelReport>>> ask)
+        {
+            var times = run.Times.Rule();
+            var answer = await times.InAsync(PhaseName.SecondKernel, ask).ConfigureAwait(false);
+            for (var i = 0; i < which.Count; i++)
+            {
+                var rule = required[which[i].Proof.Rule].Rule;
+                run.Times.Add(times.End(rule.Id, rule.Title, true).Part(i, which.Count));
+            }
+
+            return answer;
         }
     }
 

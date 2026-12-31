@@ -108,7 +108,7 @@ public sealed class JobSlotsTests
                 runner.CheckAsync(tool.Home, hull, "T", stop.Token),
                 runner.ProvenAsync(tool.Home, hull, [], [], stop.Token),
                 runner.AskAsync(tool.Home, hull, stop.Token),
-                new SecondKernel(runner, TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, hull, [], [], ct: stop.Token),
+                new SecondKernel(runner, TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, tool.Home, [new KernelProof("I01", [], "")], [], ct: stop.Token),
             ];
             await stop.CancelAsync();
             foreach (var task in waiting)

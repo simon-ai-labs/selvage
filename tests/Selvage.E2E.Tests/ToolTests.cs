@@ -239,17 +239,13 @@ public sealed class ToolTests
     [TestMethod]
     public async Task SecondKernelRefusesAProofOverAnAxiomThatIsNotAllowed()
     {
-        var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
-        await File.WriteAllTextAsync(file, await HullAsync("KERNEL01", "", ""));
-        const string theorem = "SelvageGenerated.KERNEL01.required";
+        var directory = E2E.NewDirectory("hull");
+        var proof = await CompileAsync(directory, "KERNEL01", await HullAsync("KERNEL01", "", ""));
         async Task<KernelReport> AskAsync(params string[] axioms)
         {
-            var module = Path.ChangeExtension(file, ".olean");
-            var lean = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, file, theorem, default, module));
-            Assert.IsTrue(lean.Value!.Report.Verified);
-            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), axioms));
+            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, directory, [proof.Proof], axioms));
             Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
-            Assert.IsFalse(File.Exists(module));
+            CollectionAssert.AreEquivalent(new[] { "hull.lean", "hull.olean" }, Directory.GetFiles(Path.Combine(directory, "KERNEL01")).Select(Path.GetFileName).ToArray());
             return call.Value!;
         }
 
@@ -269,37 +265,116 @@ public sealed class ToolTests
         const string theorem = "SelvageGenerated.COMPARE1.required";
         var stated = Frontend.Emit.LeanEmitter.Challenge(hull);
         Assert.DoesNotContain("sel_", stated);
-        async Task<DefinitionsCheck> CompareAsync(string challenge)
+        async Task<DefinitionsReport> CompareAsync(string challenge)
         {
-            var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
-            await File.WriteAllTextAsync(file, hull);
-            var module = Path.ChangeExtension(file, ".olean");
-            return await Cli.InToolEnvironmentAsync(async () =>
-            {
-                var lean = new LeanRunner("lake", TimeSpan.FromMinutes(5));
-                Assert.IsTrue((await lean.CheckAsync(E2E.ProofRoot, file, theorem, default, module)).Value!.Report.Verified);
-                var call = await new SecondKernel(lean, TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), ["propext", "Classical.choice", "Quot.sound"], new Challenge(challenge, E2E.ProofRoot));
-                Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
-                Assert.AreEqual(0, call.Value!.ExitCode, "The kernel sees no difference.");
-                return new DefinitionsCheck { Name = call.Value.Definitions!.Name, ExitCode = call.Value.Definitions.ExitCode, Output = call.Value.Definitions.Output };
-            });
+            var directory = E2E.NewDirectory("hull");
+            var proof = await CompileAsync(directory, "COMPARE1", hull);
+            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(
+                E2E.ProofRoot, directory, [proof.Proof with { Challenge = challenge }], ["propext", "Classical.choice", "Quot.sound"], E2E.ProofRoot));
+            Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
+            Assert.AreEqual(0, call.Value!.ExitCode, "The kernel sees no difference.");
+            return call.Value.Definitions!;
         }
 
-        Assert.IsNull((await CompareAsync(stated)).Problem(theorem));
+        Assert.IsNull(Problem(await CompareAsync(stated), theorem));
         var other = stated.Replace("requires :=", "requires := Selvage.Expr.unary Selvage.Op1.not false <| Selvage.Expr.unary Selvage.Op1.not false <|", StringComparison.Ordinal);
         Assert.AreNotEqual(stated, other);
         var differs = await CompareAsync(other);
         Assert.AreEqual(1, differs.ExitCode, differs.Output);
-        StringAssert.Contains(differs.Problem(theorem), "SelvageGenerated.COMPARE1.contract, which the solution does not declare alike");
+        StringAssert.Contains(Problem(differs, theorem), "SelvageGenerated.COMPARE1.contract, which the solution does not declare alike");
     }
+
+    /// <summary>Three proofs in one call. One of them is a proof the kernel refuses, or shows something else than it has to: the shared answer does not count then, and only that rule is refused.</summary>
+    // issue 460
+    [TestMethod]
+    [DataRow("", DisplayName = "all are right")]
+    [DataRow("kernel", DisplayName = "one proof is refused")]
+    [DataRow("definitions", DisplayName = "one definition is another one")]
+    public async Task OneWrongProofAmongSeveralIsFoundAndTheOthersAreAccepted(string wrong)
+    {
+        var directory = E2E.NewDirectory("hull");
+        var questions = new List<KernelQuestion>();
+        foreach (var rule in new[] { "SHARED01", "SHARED02", "SHARED03" })
+        {
+            var hull = await HullAsync(rule, "", "");
+            questions.Add(await CompileAsync(directory, rule, hull));
+        }
+
+        if (wrong == "kernel")
+        {
+            // Lean compiles this as well. The report about it would name the axiom, and the module is what the second kernel gets to see.
+            var hull = await HullAsync("SHARED02", "", "");
+            var (start, end) = (hull.IndexOf("theorem required", StringComparison.Ordinal), hull.IndexOf("theorem satisfiable", StringComparison.Ordinal));
+            await LeanAsync(directory, "SHARED02", hull[..start] + "axiom cheat : contract.Obligation Extracted.body\n\ntheorem required : contract.Obligation Extracted.body := cheat\n\n" + hull[end..]);
+        }
+        else if (wrong == "definitions")
+        {
+            var stated = questions[1].Proof.Challenge;
+            var other = stated.Replace("requires :=", "requires := Selvage.Expr.unary Selvage.Op1.not false <| Selvage.Expr.unary Selvage.Op1.not false <|", StringComparison.Ordinal);
+            Assert.AreNotEqual(stated, other);
+            questions[1] = questions[1] with { Proof = questions[1].Proof with { Challenge = other } };
+        }
+
+        string[] axioms = ["propext", "Classical.choice", "Quot.sound"];
+        List<int> asked = [];
+        var answers = await Cli.InToolEnvironmentAsync(() => new KernelRun(new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)), E2E.ProofRoot, directory, axioms, E2E.ProofRoot)
+            .CheckAsync(questions, (which, ask) =>
+            {
+                lock (asked)
+                {
+                    asked.Add(which.Count);
+                }
+
+                return ask();
+            }, default));
+
+        CollectionAssert.AreEqual(wrong.Length == 0 ? [3] : new[] { 3, 1, 1, 1 }, asked);
+        for (var i = 0; i < 3; i++)
+        {
+            var (theorem, report) = (questions[i].Expected.Theorem, answers[i].Value!);
+            var refusal = new SecondKernelCheck { ExitCode = report.ExitCode }.Problem(report.Output, theorem, questions[i].Expected.ProofSha256, axioms, others: [.. questions.Select(q => q.Expected.Theorem)]);
+            var difference = report.Definitions is null ? "not compared" : Problem(report.Definitions, theorem);
+            Assert.AreEqual((i != 1 || wrong != "kernel", i != 1 || wrong.Length == 0), (refusal is null, difference is null), $"{i}: {refusal} {difference}");
+        }
+
+        if (wrong == "kernel")
+        {
+            StringAssert.Contains(answers[1].Value!.Output, "SelvageGenerated.SHARED02.cheat");
+        }
+        else if (wrong == "definitions")
+        {
+            StringAssert.Contains(answers[1].Value!.Definitions!.Output, "SelvageGenerated.SHARED02.contract, which the solution does not declare alike");
+        }
+    }
+
+    /// <summary>A proof file that Lean has checked and compiled, as the second kernel is asked about it.</summary>
+    private static async Task<KernelQuestion> CompileAsync(string directory, string rule, string hull)
+    {
+        var theorem = $"SelvageGenerated.{rule}.required";
+        return new KernelQuestion(new KernelProof(rule, SecondKernelCheck.Shown(theorem), Frontend.Emit.LeanEmitter.Challenge(hull)), new ExpectedProof(theorem, "", (await LeanAsync(directory, rule, hull)).ProofSha256!));
+    }
+
+    /// <summary>Has Lean check and compile a proof file, in a directory named after the rule.</summary>
+    private static async Task<VerifyReport> LeanAsync(string directory, string rule, string hull)
+    {
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(directory, rule)).FullName, "hull.lean");
+        await File.WriteAllTextAsync(file, hull);
+        var lean = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, file, $"SelvageGenerated.{rule}.required", default, Path.ChangeExtension(file, ".olean")));
+        Assert.IsTrue(lean.Value!.Report.Verified);
+        return lean.Value.Report;
+    }
+
+    private static string? Problem(DefinitionsReport report, string theorem) => new DefinitionsCheck { Name = report.Name, ExitCode = report.ExitCode }.Problem(report.Output, theorem);
 
     [TestMethod]
     public async Task SecondKernelThatCannotBeRunIsNoAcceptance()
     {
         // Lean is there, but the compiled file is not.
-        var missing = Path.Combine(E2E.NewDirectory("hull"), "hull.olean");
-        var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, missing, ["A"], []));
+        var directory = E2E.NewDirectory("hull");
+        Directory.CreateDirectory(Path.Combine(directory, "MISSING1"));
+        var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel(new LeanRunner("lake", TimeSpan.FromMinutes(5)), TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, directory, [new KernelProof("MISSING1", ["A"], "")], []));
         Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
         StringAssert.Contains(call.Diagnostic, "leanexport");
+        Assert.DoesNotContain("MISSING1", call.Diagnostic);
     }
 }

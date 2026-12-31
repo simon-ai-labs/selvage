@@ -152,9 +152,10 @@ def counters(directory):
         result["proofs " + rule["proof"]] = result.get("proofs " + rule["proof"], 0) + 1
         if rule.get("why"):
             result["why " + rule["why"]] = result.get("why " + rule["why"], 0) + 1
-    for phase in [p for rule in timings["rules"] for p in rule["phases"]] + timings["phases"]:
-        # These two phases of the run contain what the rules started.
-        if phase["processes"] and phase["name"] not in ("rules", "search"):
+    # These phases of the run contain what the rules started.
+    outside = [p for p in timings["phases"] if p["name"] not in ("rules", "second-kernel", "search")]
+    for phase in [p for rule in timings["rules"] for p in rule["phases"]] + outside:
+        if phase["processes"]:
             name = "processes " + phase["name"]
             result[name] = result.get(name, 0) + phase["processes"]
     # Rules share the processes of both searches, and how many there are depends on the cores and on which rule is done first (ADR-15, ADR-53).

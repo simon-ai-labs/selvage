@@ -49,6 +49,16 @@ class CountersTests(unittest.TestCase):
                 rule("fresh", ("lean", 1), ("probe", 1), ("hints", 1)), rule("fresh", ("lean", 1), ("probe", 0), ("hints", 0)), rule("fresh", ("lean", 1))]}), encoding="utf-8")
             self.assertEqual({"bytes of proof files": 0, "processes lean": 3, "proofs fresh": 3, "rules searched": 2, "rules searched for hints": 2, "verifier": 1}, bench.counters(directory))
 
+    # issue 460
+    def test_processes_of_a_call_for_all_rules_are_counted_once(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = pathlib.Path(name)
+            file = directory / bench.PROFILE / "timings.json"
+            file.parent.mkdir(parents=True)
+            file.write_text(json.dumps({"phases": [{"name": "second-kernel", "processes": 7}], "rules": [
+                {"proof": "fresh", "phases": [{"name": "second-kernel", "processes": number}]} for number in (6, 1)]}), encoding="utf-8")
+            self.assertEqual({"bytes of proof files": 0, "processes second-kernel": 7, "proofs fresh": 2, "verifier": 1}, bench.counters(directory))
+
 
 class SubjectTests(unittest.TestCase):
     def setUp(self):

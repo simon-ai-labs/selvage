@@ -10,6 +10,9 @@ public sealed class LeanGate(int places, JobSlots? machine = null)
 {
     private readonly SemaphoreSlim _places = new(places, places);
 
+    /// <summary>How many there are.</summary>
+    public int Places { get; } = places;
+
     /// <summary>Waits for a place. Disposing the result gives it back.</summary>
     public async Task<IDisposable> EnterAsync(CancellationToken ct)
     {
