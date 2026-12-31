@@ -82,8 +82,6 @@ def fitTo : Ty → Bool → Int → Except Err Val
 
 theorem toNat_ofInt_u32 {n : Int} (h : InU32 n) : ((BitVec.ofInt 32 n).toNat : Int) = n := by
   unfold InU32 at h; rw [toNat_ofInt32]; omega
-theorem toNat_ofInt_u64 {n : Int} (h : InU64 n) : ((BitVec.ofInt 64 n).toNat : Int) = n := by
-  unfold InU64 at h; rw [toNat_ofInt64]; omega
 
 theorem fit_sound {c : Bool} {ty ty' : Ty} {d t d' v : Term} (h : translate.arith c ty d t = some (ty', d', v)) :
     ty' = ty ∧ (E.prop d' → E.prop d) ∧ (E.prop d → Means E (fitTo ty c (E.int t)) ty d' v) := by

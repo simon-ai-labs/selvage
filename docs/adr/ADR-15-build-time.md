@@ -131,6 +131,11 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
   The self-tests run with `lake build Selvage.Cil.Conformance Selvage.Program.Conformance`, which the job `acceptance` does. A wrong `example` added to `Program/ConformanceExamples.lean` made this command end with exit code 1.
   `lake build Selvage` alone no longer notices such a mistake.
 
+- **Two modules do not wait for the end of the chain** (issue 447). Lake compiles a module when all its imports are ready, and the modules build on each other almost in a line. `Threads` imported `Correct` and `Cases`, and `Cases` stood behind `Tactic`, although
+  most of their proofs need neither. Three new modules hold what both use: `Common` (more fuel changes no result), `Free` (programs that do not touch the heap) and `Spans` (what a precondition says about a parameter). `lake build Selvage` without the conformance
+  cases, four cores, before and after in turn, two runs each: 65.0 and 66.4 s before, 48.7 and 48.5 s after. No statement and no proof text changed. Lean lists the same 3705 written names with the same types and axioms before and after; only lemmas that Lean makes
+  for itself have other places and numbers. `eng/ci/test_library.py` keeps a later import from undoing it.
+
 ### Proofs of the user
 
 - **The kernel looks up each instruction once** (issue 360). The executor asked `fetch` for the next instruction in every step of every path, and `fetch` goes through the body from its beginning. It asks `seek` now, which is

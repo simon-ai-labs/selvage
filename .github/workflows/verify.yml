@@ -44,12 +44,14 @@ jobs:
       - run: python3 eng/ci/test_check_tests.py
       - run: python3 eng/ci/test_plan.py
       - run: python3 eng/ci/test_weights.py
+      - run: python3 eng/ci/test_library.py
       - run: python3 eng/ci/test_offline.py
       - run: python3 eng/coverage/test_summary.py
       - run: python3 eng/ci/test_proven.py
       - run: python3 eng/ci/test_times.py
       - run: python3 eng/ci/test_workflows.py
       - run: python3 eng/perf/test_bench.py
+      - run: python3 eng/release/test_compiled.py
       - run: python3 eng/benchmark/test_report.py
       - run: python3 eng/ci/test_install_lean.py
       - run: python3 eng/ci/test_toolchain.py
