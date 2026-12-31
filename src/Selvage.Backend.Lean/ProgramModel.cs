@@ -216,7 +216,14 @@ public sealed record ProgramClass(int Token, IReadOnlyList<int> Bases, bool IsSe
 
 /// <summary>A method of the program with its unchanged body and the decoded instructions.</summary>
 public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsVirtual, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns,
-    int LocalsToken, IReadOnlyList<ProgramKind> Locals, byte[] Body, ProgramCode Code, string Name);
+    int LocalsToken, IReadOnlyList<ProgramKind> Locals, byte[] Body, ProgramCode Code, string Name)
+{
+    /// <summary>
+    /// How many paths one call can take at most, for a described method whose parts are chosen by an argument that is a literal at every call. Null: all paths of its code count.
+    /// It decides only whether the proof is tried (ADR-05).
+    /// </summary>
+    public int? PathsOfACall { get; init; }
+}
 
 public enum ExternalKind
 {

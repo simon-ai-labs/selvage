@@ -787,6 +787,11 @@ public static class ProgramPaths
         }
 
         var flow = flows[method];
+        if (flow.Method.PathsOfACall is { } described)
+        {
+            return known[method] = described;
+        }
+
         running.Add(method);
         var paths = new Dictionary<int, long>();
         foreach (var offset in InOrder(flow, loops))
@@ -893,6 +898,7 @@ public static class ProgramPaths
     private static bool Quiet(ProgramImage image, int token, int depth)
         => depth > 0 && image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false } method && method.Code.Regions.Count == 0 && method.Code.Instructions.All(i => i.Op switch
         {
+            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind == ExternalKind.Character) => true,
             ProgramOp.Call or ProgramOp.Callvirt => Quiet(image, (int)i.Operand, depth - 1),
             ProgramOp.Core => i.Core is not (CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf),
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Stfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Castclass

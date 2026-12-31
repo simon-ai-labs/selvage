@@ -1630,6 +1630,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(string a) => a is \"\";", "op_Equality")]
     [DataRow("public static bool M(string a) => a.Length == 3;", "get_Length")]
     [DataRow("public static bool M(string a) => a[2] == 'x';", "get_Chars")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"xy\", System.StringComparison.Ordinal);", "StartsWith")] // issue 116
     [DataRow("public static int M(string a) => a switch { \"x\" => 1, \"\" => 2, _ => 3 };", "get_Length", DisplayName = "a switch with the empty string asks for the length")]
     [DataRow("static string N; public static string M(string a) => a;", null, DisplayName = "only passed on")]
     [DataRow("static string N(int a) { if (a > 1) return \"x\"; return null; } public static bool M(int a) => N(a) == null;", null, DisplayName = "made in the method")]
@@ -1718,8 +1719,54 @@ public sealed class ProgramExtractorTests
     [DataRow("public static string M(string a, object c) => string.Concat((object)a, c);", "System.String::Concat", DisplayName = "objects")]
     [DataRow("public static bool M(string a) => string.IsNullOrWhiteSpace(a);", "System.String::IsNullOrWhiteSpace")]
     [DataRow("public static bool M(string a) => a.Equals((object)\"x\");", "System.Object::Equals")]
-    [DataRow("public static bool M(string a) => a.StartsWith('x');", "System.String::StartsWith")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"x\");", "System.String::StartsWith", DisplayName = "a start by the culture")] // issue 116
+    [DataRow("public static bool M(string a) => a.EndsWith(\"x\", false, null);", "System.String::EndsWith", DisplayName = "an end by a culture")]
+    [DataRow("public static bool M(string a) => a.Contains(\"x\", System.StringComparison.Ordinal);", "System.String::Contains")]
+    [DataRow("public static bool M(string a) => a.Contains('x');", "System.String::Contains", DisplayName = "contains a character")]
+    [DataRow("public static int M(string a) => a.IndexOf('x');", "System.String::IndexOf")]
     public void OtherMethodsOfStringStayOutside(string members, string name) => StringAssert.Contains(Texts(members).Unsupported, name + ", which is not part of the assembly");
+
+    /// <summary>A search at the start or the end of a string (issue 116, ADR-48).</summary>
+    [TestMethod]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"xyz\", System.StringComparison.Ordinal);", "StartsWith", new[] { 1, 2 })]
+    [DataRow("public static bool M(string a) => a.EndsWith(\"xyz\", System.StringComparison.Ordinal);", "EndsWith", new[] { 0x1000, 0x1001, 0x1002 })]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"x\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "one character at the start")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "the empty text at the start")]
+    [DataRow("public static bool M(string a) => a.EndsWith(\"\", System.StringComparison.Ordinal);", "EndsWith", new int[0], DisplayName = "the empty text at the end")]
+    [DataRow("public static bool M(string a, char c) => a.StartsWith(c);", "StartsWith", new int[0], DisplayName = "a character")]
+    [DataRow("public static bool M(string a, char c) => a.EndsWith(c);", "EndsWith", new[] { 0x1000 }, DisplayName = "a character at the end")]
+    public void SearchAtTheStartOrTheEndIsDescribed(string members, string method, int[] characters)
+    {
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsTrue(extraction.Image!.Methods.Any(m => m.Name == "System.String::" + method));
+        CollectionAssert.AreEquivalent(characters, extraction.Image.Externals.Where(e => e.Kind == ExternalKind.Character).Select(e => e.Index).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("a.StartsWith(b, System.StringComparison.Ordinal)", DisplayName = "a text that is no constant")]
+    [DataRow("a.EndsWith(\"x\", System.StringComparison.OrdinalIgnoreCase)", DisplayName = "without the case")]
+    [DataRow("a.EndsWith(\"x\", (System.StringComparison)c)", DisplayName = "a comparison that is no constant")]
+    public void SearchForSomethingElseThanAConstantTextIsRefused(string search) // issue 116
+        => StringAssert.Contains(Texts($"public static bool M(string a, string b, int c) => {search};").Unsupported,
+            "with something else than a constant text of up to 256 characters and StringComparison.Ordinal (IL offset ");
+
+    [TestMethod]
+    public void SearchForATextIsDescribedUpToItsLongestLength() // issue 116
+    {
+        string Code(int length) => $"public static bool M(string a) => a.StartsWith(\"{new string('x', length)}\", System.StringComparison.Ordinal);";
+        Assert.IsNull(Texts(Code(ProgramStrings.MaxSought)).Unsupported);
+        StringAssert.Contains(Texts(Code(ProgramStrings.MaxSought + 1)).Unsupported, "constant text of up to 256 characters");
+    }
+
+    /// <summary>A search asks a question like a comparison does, so its answers meet again (ADR-38).</summary>
+    [TestMethod]
+    public void SearchesOneAfterTheOtherAreCountedOnce() // issue 116
+    {
+        var members = $"public static bool M(string a) => {string.Join(" || ", Enumerable.Range(0, 12).Select(i => $"a.EndsWith(\"x{i}yz\", System.StringComparison.Ordinal)"))};";
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Uncovered, extraction.Uncovered);
+    }
 
     [TestMethod]
     public void AssemblyWithAStringOfItsOwnIsRefusedAndOneWithAnotherNamespaceIsNot()

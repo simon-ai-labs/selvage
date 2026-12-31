@@ -472,7 +472,7 @@ inductive Obj where
 structure Texts where
   /-- The lower 48 bits of the number of two joined texts. The upper 16 bits are the first character. -/
   join : BitVec 64 → BitVec 64 → BitVec 48
-  /-- The character at an index from 1 on. -/
+  /-- The character at an index from 1 on; the index `0x1000 + n` is the place `n` characters before the last one (ADR-48). -/
   char : BitVec 64 → Nat → BitVec 16
 
 /-- Two such functions, where nothing depends on them. -/

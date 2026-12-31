@@ -120,6 +120,11 @@ public sealed class ProgramModelTests
             public static int TextLength(int a) => Long(a).Length;
             public static int TextFirst(int a) => Long(a)[0];
             public static int TextThird(int a) => unchecked(Long(a)[2] * 3 + Long(a)[1]);
+            public static bool TextStarts(int a) => Long(a).StartsWith("no", System.StringComparison.Ordinal);
+            public static bool TextEnds(int a) => Long(a).EndsWith("en", System.StringComparison.Ordinal);
+            public static int TextWhole(int a) => (Long(a).StartsWith("never", System.StringComparison.Ordinal) ? 1 : 0) + (Long(a).EndsWith("today", System.StringComparison.Ordinal) ? 2 : 0) + (Long(a).StartsWith("", System.StringComparison.Ordinal) ? 4 : 0) + (Long(a).EndsWith("", System.StringComparison.Ordinal) ? 8 : 0);
+            public static bool TextStartsWithLetter(int a) => Long(a).StartsWith('n');
+            public static bool TextEndsWithLetter(int a, int b) => Long(a).EndsWith(unchecked((char)b)) || Long(a).EndsWith('w') || Long(a).EndsWith('\0');
             public static bool TextLengths(int a, int b) => Long(a)?.Length == Long(b)?.Length;
             public static bool TextOfLong(int a, int b) => Long(a) == Long(b);
             public static bool TextNull(int a) => Word(a) == null;
@@ -991,6 +996,11 @@ public sealed class ProgramModelTests
         public static int Length(string a, string b) => (a + b).Length;
         public static int First(string a, string b) => (a + b)[0];
         public static int Second(string a, string b) => (a + b)[1];
+        public static int Starts(string a, string b) => (a + b).StartsWith("x\ud83d", System.StringComparison.Ordinal) ? 1 : 0;
+        public static int StartsX(string a, string b) => (a + b).StartsWith('x') ? 1 : 0;
+        public static int Ends(string a, string b) => (a + b).EndsWith("\ude00x", System.StringComparison.Ordinal) ? 1 : 0;
+        public static int EndsX(string a, string b) => (a + b).EndsWith('x') ? 1 : 0;
+        public static int EndsWhole(string a, string b) => (a + b).EndsWith("xx", System.StringComparison.Ordinal) ? 1 : 0;
         public static int Same(string a, string b, string c) => a + b == b + c ? 1 : 0;
         public static string Five(string a, string b, string c) => a + b + c + a + b;
         public static string Path(string a, string b, string c) => a + ": " + b + ": " + c;
@@ -1052,7 +1062,7 @@ public sealed class ProgramModelTests
                       | _ => "stuck"
                   IO.println s!"{name}: {ends (.of known) fun t => toString ((named known t).getD [0, 0, 0])}"
                   -- A character behind the first one, and whether two texts are the same, is what the functions say.
-                  if !["Second", "Same"].contains name then
+                  if !["Second", "Same", "Starts", "Ends", "EndsX", "EndsWhole"].contains name then
                     IO.println s!"{name}: {ends .base fun t => s!"{t.2.toNat} {if t.2 = 0 then 0 else t.1.toNat / 2 ^ 48}"}"
               | _, _, _ => IO.println s!"{name}: does not decode"
 
@@ -1086,7 +1096,7 @@ public sealed class ProgramModelTests
                     _ => Convert.ToString(result, CultureInfo.InvariantCulture),
                 };
                 expected.Add($"{method.Name}: {whole}");
-                if (method.Name is not ("Second" or "Same"))
+                if (method.Name is not ("Second" or "Same" or "Starts" or "Ends" or "EndsX" or "EndsWhole"))
                 {
                     expected.Add($"{method.Name}: {(result is string joinedText ? $"{joinedText.Length} {(joinedText.Length == 0 ? 0 : (int)joinedText[0])}" : whole)}");
                 }

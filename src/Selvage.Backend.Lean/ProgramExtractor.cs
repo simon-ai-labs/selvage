@@ -36,7 +36,8 @@ public static partial class ProgramExtractor
     /// <param name="throws">Whether the contract names exceptions, so that it matters how the method comes to one (ADR-12).</param>
     /// <param name="beside">The directory of the DLL, in which the libraries it refers to are. Without it none of them is there.</param>
     /// <param name="floatingPoint">Include Single and Double for concrete model execution. Symbolic verification leaves this off.</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false)
+    /// <param name="written">The texts the contract names. A search at the start or the end of a string is known for them as for those of the code (ADR-48).</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false, IReadOnlyCollection<string>? written = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -53,7 +54,7 @@ public static partial class ProgramExtractor
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
             {
-                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced, floatingPoint);
+                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced, floatingPoint) { Written = written ?? [] };
                 var (program, tokens) = reader.Read(methodToken, fields);
                 return (reader, program, tokens, ProgramPaths.Analyze(program, loops, counts));
             }
@@ -126,6 +127,10 @@ public static partial class ProgramExtractor
     {
         private readonly KindProvider kinds = new(md, foreign, texts is not null, new ProgramTypes(), floatingPoint);
         private readonly Dictionary<long, string> literals = [];
+
+        /// <summary>The texts the contract names.</summary>
+        public IReadOnlyCollection<string> Written { get; init; } = [];
+
         private int entry;
         private readonly Dictionary<int, IReadOnlyList<string>> caught = [];
         private readonly Dictionary<int, ProgramMethod> methods = [];
@@ -139,6 +144,7 @@ public static partial class ProgramExtractor
         private readonly HashSet<int> virtuals = [];
         private readonly HashSet<int> disposes = [];
         private readonly Dictionary<int, SortedSet<int>> reads = [];
+        private readonly Dictionary<int, (ProgramSearch Search, SortedSet<string> Texts)> searches = [];
         private readonly Queue<int> pending = [];
         private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
 
@@ -210,6 +216,22 @@ public static partial class ProgramExtractor
                 methods[token] = ProgramStrings.Read(token, indices, literals);
                 externals[ProgramStrings.NoCharacter] = new ProgramExternal(ProgramStrings.NoCharacter, ExternalKind.Exception, [], null, "System.IndexOutOfRangeException::.ctor") { Exception = "indexOutOfRange" };
                 foreach (var character in indices.Where(at => at > 0).Select(ProgramStrings.Character))
+                {
+                    externals[character.Token] = character;
+                }
+            }
+
+            // Two texts with one number are refused where those of the contract are compared with those of the code.
+            var known = new Dictionary<long, string>(literals);
+            foreach (var text in searches.Count > 0 ? Written : [])
+            {
+                known.TryAdd(texts!(text), text);
+            }
+
+            foreach (var (token, (search, sought)) in searches)
+            {
+                methods[token] = ProgramStrings.Sought(token, search, sought, known);
+                foreach (var character in ProgramStrings.SoughtCharacters(search, sought))
                 {
                     externals[character.Token] = character;
                 }
@@ -311,6 +333,19 @@ public static partial class ProgramExtractor
             }
         }
 
+        /// <summary>The text an ordinal search looks for, if a literal and the comparison stand in front of the call. If the code comes there with another text, the model stops.</summary>
+        private string? SoughtText(ProgramInstruction? comparison, ProgramInstruction? text)
+        {
+            if (comparison is not { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: (int)StringComparison.Ordinal } || text is not { Op: ProgramOp.Ldstr } || !IsText((int)text.Operand))
+            {
+                return null;
+            }
+
+            var sought = md.GetUserString(MetadataTokens.UserStringHandle((int)text.Operand & 0xFFFFFF));
+            Number(sought);
+            return sought.Length <= ProgramStrings.MaxSought ? sought : null;
+        }
+
         /* Methods */
 
         private void Method(int token)
@@ -409,7 +444,7 @@ public static partial class ProgramExtractor
                 switch (i.Op)
                 {
                     case ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn:
-                        Reference(i, code.Instructions.FirstOrDefault(p => p.Next == i.Offset), name);
+                        Reference(i, code.Instructions, name);
                         break;
                     case ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldflda:
                         Field((int)i.Operand, name);
@@ -692,9 +727,10 @@ public static partial class ProgramExtractor
 
         private static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == KindProvider.Void ? null : signature.ReturnType;
 
-        /// <param name="before">The instruction in front of it.</param>
-        private void Reference(ProgramInstruction i, ProgramInstruction? before, string from)
+        /// <param name="code">The instructions of the method it stands in.</param>
+        private void Reference(ProgramInstruction i, IReadOnlyList<ProgramInstruction> code, string from)
         {
+            var before = code.FirstOrDefault(p => p.Next == i.Offset);
             var token = (int)i.Operand;
             var handle = MetadataTokens.EntityHandle(token);
             if (handle.Kind == HandleKind.MethodDefinition)
@@ -890,6 +926,30 @@ public static partial class ProgramExtractor
                         return;
                     }
                 }
+
+                if (ProgramStrings.Search(name, !strings.Header.IsInstance, strings.ParameterTypes) is { } search)
+                {
+                    AsksForTexts |= texts is null;
+                    if (texts is not null)
+                    {
+                        Class(ProgramStrings.Class);
+                        searches.TryAdd(token, (search, new SortedSet<string>(StringComparer.Ordinal)));
+                        if (search.OfText)
+                        {
+                            searches[token].Texts.Add(SoughtText(before, code.FirstOrDefault(p => p.Next == before?.Offset)) ?? throw new Refused(
+                                $"{from} uses {type}::{name} with something else than a constant text of up to {ProgramStrings.MaxSought.ToString(CultureInfo.InvariantCulture)} characters and StringComparison.Ordinal (IL offset {i.Offset}); that is outside the profile."));
+                        }
+
+                        methods[token] = ProgramStrings.Sought(token, search, [], literals);
+                        return;
+                    }
+                }
+            }
+
+            // A string is no object for the check of the stack, so this would be an invalid path there.
+            if (texts is not null && type == ProgramStrings.Name && kinds.IsCollections(member.Parent) && i.Op != ProgramOp.Newobj && signature.Header.IsInstance)
+            {
+                throw new Refused($"The method {from} uses {type}::{name}, which is not part of the assembly (IL offset {i.Offset}).");
             }
 
             ProgramKind[] self = signature.Header.IsInstance && i.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];

@@ -60,7 +60,7 @@ def Texts.of (known : List (Nat × List Nat)) : Texts where
       | none => Texts.base.join a b
     | _, _ => Texts.base.join a b
   char a index := match unitsOf known a.toNat with
-    | some u => .ofNat 16 (u[index]?.getD 0)
+    | some u => .ofNat 16 ((if index < 0x1000 then u[index]? else u.reverse[index - 0x1000]?).getD 0)
     | none => Texts.base.char a index
 
 /-- The code units of a text with this number and this length, if the start names it. The number of an empty text says nothing. -/

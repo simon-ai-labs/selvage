@@ -342,6 +342,47 @@ public sealed class ProgramRuleTests
         StringAssert.Contains(run.Out.Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal)), "o = null");
     }
 
+    /// <summary>Rules about the start and the end of a string (ADR-48): what follows from an answer, texts of the rule that the code does not name, and what the model does not connect.</summary>
+    [TestMethod]
+    public async Task StartAndEndOfAStringAreProvenAndRefuted() // issue 116
+    {
+        var fixture = Fixture.Create("Book", """
+            using System;
+            using Selvage;
+
+            namespace Book;
+
+            public static class Codes
+            {
+                [Verify] public static bool Named(string? c) { Spec.Ensures((bool r) => !r || (c != null && c.Length >= 4)); Spec.Ensures((bool r) => c != "PKG-1" || r); Spec.Ensures((bool r) => c != "PK-17" || !r); return c != null && c.StartsWith("PKG-", StringComparison.Ordinal); }
+                [Verify] public static bool Never(string c) { Spec.Requires(c != null); Spec.Ensures((bool r) => !r); return c!.StartsWith("ab", StringComparison.Ordinal) && c.StartsWith("ac", StringComparison.Ordinal); }
+                [Verify] public static bool Whole(string c) { Spec.Requires(c != null && c.Length == 3); Spec.Ensures((bool r) => r == (c == "abc")); return c!.StartsWith("abc", StringComparison.Ordinal); }
+                [Verify] public static bool WholeAtTheEnd(string c) { Spec.Requires(c != null && c.Length == 3); Spec.Ensures((bool r) => r == (c == "abc")); return c!.EndsWith("abc", StringComparison.Ordinal); }
+                [Verify] public static bool Letters(string c) { Spec.Requires(c != null); Spec.Ensures((bool r) => !r || c.Length > 1); return c!.StartsWith('x') && c.EndsWith('y'); }
+                [Verify] public static bool Missing(string c) { Spec.Throws<NullReferenceException>(c == null); return c!.EndsWith(".cs", StringComparison.Ordinal); }
+                [Verify] public static bool Nothing(string c) { Spec.Requires(c != null); Spec.Ensures((bool r) => r); return c!.StartsWith("", StringComparison.Ordinal) && c.EndsWith("", StringComparison.Ordinal); }
+
+                [Verify] public static bool Longer(string c) { Spec.Requires(c != null); Spec.Ensures((bool r) => !r || c.Length > 3); return c!.EndsWith(".cs", StringComparison.Ordinal); }
+                [Verify] public static bool Between(string c) { Spec.Requires(c != null); Spec.Ensures((bool r) => r == (c == "x:")); return c!.EndsWith(':') && c.StartsWith("x", StringComparison.Ordinal); }
+
+                [Verify] public static bool BothWays(string c) { Spec.Requires(c != null && c.Length == 2); Spec.Ensures((bool r) => !r); return c!.StartsWith("ab", StringComparison.Ordinal) && c.EndsWith('c'); }
+                [Verify] public static bool NotConnected(string c) { Spec.Requires(c != null && c.Length == 3); Spec.Ensures((bool r) => !r); return c!.StartsWith("ab", StringComparison.Ordinal) && c.EndsWith("xc", StringComparison.Ordinal); }
+                [Verify] public static bool Chosen(string c, string b) { Spec.Requires(c != null && b != null); Spec.Ensures((bool r) => r || !r); return c!.StartsWith(c.Length > 3 ? "a" : b!, StringComparison.Ordinal); }
+                [Verify] public static bool AlsoChosen(string c, string b) { Spec.Requires(c != null && b != null); Spec.Ensures((bool r) => r || !r); return c!.StartsWith(c.Length > 3 ? b! : "a", StringComparison.Ordinal); }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Named", "Never", "Whole", "WholeAtTheEnd", "Letters", "Missing", "Nothing", "BothWays");
+        Is(ResultStatus.Refuted, "Longer", "Between");
+        // The second character is the last but one, which the model does not know. And with a text that is not the literal in front of the call the model stops.
+        Is(ResultStatus.Unknown, "NotConnected", "Chosen");
+        Is(ResultStatus.Unsupported, "AlsoChosen");
+    }
+
     /// <summary>
     /// Twelve branches one after the other (ADR-47), each in one of the shapes that <c>ProgramPaths</c> counts as one path: a proof that followed them would have 4096. What the sides
     /// store decides about the rule, so a side that stores the wrong value is refuted, and so is a bound that is one too low.

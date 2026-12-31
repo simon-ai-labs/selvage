@@ -457,16 +457,21 @@ public static class ObjectProber
 
     /// <summary>
     /// The texts of the rule and the code, and some that neither of them names. Where the length counts, also texts about as long as the numbers there say, and where a character counts,
-    /// also those made of a character named there.
+    /// also those made of a character named there. Where the code looks for a start or an end, also texts that have it and are longer.
     /// </summary>
     private static IEnumerable<string> Texts(IrRule rule, ProgramImage image, IReadOnlyCollection<System.Numerics.BigInteger> constants)
     {
-        var characters = image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
+        var searches = image.Methods.Where(m => m.Name is ProgramStrings.StartName or ProgramStrings.EndName).ToList();
+        var ofCharacters = searches.Any(m => m.Parameters.Count == 2);
+        var characters = ofCharacters || image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
         var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Places).Any(p => p.Fields.Contains(IrText.Length)) || rule.Observed.Any(o => o.Text is not null)
             ? constants.Where(c => c >= 0 && c <= MaxText).SelectMany(c => new[] { (int)c - 1, (int)c, (int)c + 1 }).Where(n => n > 0).Distinct().Order().ToList() : [];
+        // At most eight, because each is also put together with each other one.
+        var sought = (searches.Any(m => m.Parameters.Count == 3) ? image.Texts.Values.Order(StringComparer.Ordinal) : Enumerable.Empty<string>()).Concat(ofCharacters ? characters.Select(c => c.ToString()) : []).Take(8).ToList();
+        var longer = sought.SelectMany(t => new[] { t, t + "a", "a" + t }).Concat(sought.SelectMany(start => sought.Select(end => start + "a" + end)));
         // A text the rule compares with joined ones is made of its beginnings and ends.
         var pieces = rule.Observed.Any(o => o.Text is not null) ? IrText.In(rule).Where(t => t.Length is > 1 and <= MaxPieces).SelectMany(t => Enumerable.Range(1, t.Length - 1).SelectMany(n => new[] { t[..n], t[n..] })) : [];
-        return IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"]).Concat(pieces)
+        return IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"]).Concat(longer).Concat(pieces)
             .Concat(characters.Prepend('a').SelectMany(c => lengths.Select(n => new string(c, n)))).Distinct(StringComparer.Ordinal).Take(MostTexts);
     }
 

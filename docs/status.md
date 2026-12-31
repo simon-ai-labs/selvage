@@ -56,6 +56,9 @@ makes a path of its own for `null`. **This changes the proof library**, but only
 Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs, 6.3 instead of 66 seconds for four, and 17 seconds for six, where it ran out of memory before, on a machine that did other work at the same time. The rules of `samples/Programs`, `Objects`,
 `Examples` and `Payments` stay proven.
 
+**The start and the end of a string (issue 116, [ADR-48](adr/ADR-48-starts-and-ends-of-strings.md)).** `StartsWith` and `EndsWith` with a literal and `StringComparison.Ordinal`, or with a `char`, were `SEL1101` and are proven now. In a clause they stay `SEL1001`. `Contains` and
+`IndexOf` stay outside; the ADR says why. **This changes the trusted model:** the extractor describes two more methods, and the function for the characters of a text counts places from the end as well. Assumption A22 covers both methods. The axioms and the lock are unchanged.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
@@ -232,7 +235,7 @@ end-to-end tests `CompilerOptionTests`. The other end-to-end tests, the acceptan
 
 **All published versions can prove a false rule if two types have the same full name, or if a reference has `Aliases` ([issue 225](https://github.com/simon-ai-labs/selvage/issues/225), 2026-12-25).** Look for two patterns. First, a reference with `Aliases`: the alias was lost, and a name in a clause could mean a
 constant of the wrong library. `1.0.0`, `1.0.1` and `1.1.0` were run with the packages from nuget.org. Second, also without an alias: the project declares an enum with the full name of an enum in a library, with another underlying type, and a clause about values uses a constant of that library whose
-type is the hidden enum. The rule then computed with the enum of the project. `1.1.0` and `1.0.1` were run with the packages from nuget.org and prove such a rule; `1.0.0` was run as well and does not cover the arithmetic of the example, but reads the clause in the same way. **Published in `1.1.1`:** the aliases count, and a type in a clause that no name leads to is refused (`SEL1001`, [ADR-01](adr/ADR-01-contract-language.md)). Correct projects
+type is the hidden enum. The rule then computed with the enum of the project. `1.1.0` and `1.0.1` were run with the packages from nuget.org and prove such a rule; `1.0.0` was run as well and does not cover the arithmetic of the example, but reads the clause in the same way. **Published in `1.1.1`:** the aliases count, and a type in a clause that no name leads to is refused (`SEL1001`, [ADR-01](adr/ADR-01-contract-language.md)). Since issue 145 a clause is read where it is written, so it needs no such name: the constant counts with the enum of its library (`AliasTests`). Correct projects
 with `extern alias` build now, which stopped with `SEL4010` before. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1562 of 1562 in `Selvage.Tests`,
 988 of 988 in `Selvage.Frontend.Tests`), and the end-to-end tests `AliasTests`. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
