@@ -20,7 +20,7 @@ release is silent; a false alarm is loud.
 
 ## Risk matrix
 
-*Stage*: **PR** = job `tests` (no prover), **Proof** = jobs `acceptance`, `e2e` and `proofs` (real Lean, on every pull request),
+*Stage*: **PR** = job `tests` (no prover), **Proof** = jobs `self-verification`, `acceptance`, `e2e`, `packages`, `windows`, `macos` and `proofs` (real Lean, on every pull request),
 **RC** = release candidate. *Gap* refers to `adfbf6e`; the review says what has changed since.
 
 | ID | Process and risk | Expected behaviour, source | Level and data | Test or gap | Stage | Accepted when |
@@ -42,8 +42,8 @@ release is silent; a false alarm is loud.
 | R10 | Overflow, limits, enum values without a name | Reference value computed by hand or by the runtime | Unit | `AutoProofTests`, `EnumTests` | PR | all pass |
 | R11 | Two verifications at once | Each run judges its own proof file | E2E, two projects with a method of the same signature | Gap | Proof | results as when run alone |
 | R12 | Workflow sends twice | Independent model, 10 states and 60 transitions | Python model, corpus, `Selvage.Filing.Tests` | exists | PR | 6 of 6 broken variants found |
-| R13 | Package lacks files | A project with an empty cache builds and proves | Real package from a clean checkout | `eng/release/pack.sh`, `eng/release/try.ps1` | RC | template proven, defect refuted |
-| R14 | A run without tests counts as success | No tests found is a failure; AGENTS 9 | Test of the check itself | `eng/ci/check_tests.py` | PR, Proof | every project ran, none skipped |
+| R13 | Package lacks files | A project with an empty cache builds and proves | Real package from a clean checkout | `eng/release/pack.sh`, `eng/release/try.ps1` | Proof, RC | template proven, defect refuted |
+| R14 | A run without tests counts as success | No tests found is a failure; AGENTS 9 | Test of the check itself | `eng/ci/check_tests.py`, `eng/ci/test_check_tests.py`, `eng/ci/test_plan.py` | PR, Proof | every project ran, every test that was found ran once in some part, none skipped |
 | R15 | Release from an unchecked commit | The whole workflow `verify` passed for the tag | Workflow | `release.yml`, job `verify` | RC | no draft without it |
 | R16 | Bad version is published | Return to the previous version | Drill with two versions | Gap: never done | RC | previous version proves again |
 | R17 | Known vulnerability in a package | No finding of any severity | Semgrep, Trivy, scope check | exists | PR, daily | no open finding, nothing left out |
@@ -57,15 +57,15 @@ carries the number of the issue. No check in the CI enforces this order. The pul
 
 | Suite | Trigger | Budget | Data and isolation | When it fails |
 |---|---|---|---|---|
-| `Selvage.Tests`, `Selvage.Frontend.Tests` | every PR, local | 1 min | sources in the test, own temporary directory, no prover and no network | PR blocked |
-| `Selvage.Filing.Tests`, `Payments.Tests` | every PR, local | 1 min | corpus in the repository; sample code, not product | PR blocked |
-| `Selvage.E2E.Tests` | every PR, job `e2e` in five parts side by side | 10 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
-| Acceptance scripts | every PR, job `acceptance` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `acceptance-logs`; the SDK package is taken anew from `artifacts/packages` in every run | PR blocked |
-| `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance` | 1 min | recorded cases, bound to the library | PR blocked |
-| The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every Release build of the command-line tool, so every PR in the jobs `acceptance` and `e2e` | not set | the published `Selvage.Build`, pinned by digest | PR blocked |
+| `Selvage.Tests`, `Selvage.Frontend.Tests` | every PR, job `tests`, local | 7 min for the job | sources in the test, own temporary directory, no prover; in the CI the processes have no network (`eng/ci/offline.py`) and no Lean | PR blocked |
+| `Selvage.Filing.Tests`, `Payments.Tests` | every PR, job `tests`, local | in the row above | corpus in the repository; sample code, not product | PR blocked |
+| `Selvage.E2E.Tests` | every PR, job `e2e` in ten parts side by side, each with four processes | 8 min | own projects under the temporary directory, the library compiled once and copied for tests that change it, removed at the end | PR blocked |
+| Acceptance scripts (`eng/acceptance/run.sh`) | every PR, job `acceptance` in the parts `models`, `samples` and `programs` | 7 min | the unchanged samples and their broken variants; logs kept as artifacts `acceptance-logs-*`; the SDK package is taken anew from `artifacts/packages` in every run | PR blocked |
+| `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance`, part `models` | in the row above | recorded cases, bound to the library | PR blocked |
+| The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every PR, job `self-verification`, and every other Release build of the command-line tool that does not say `SelvageSelfVerification=false` | 8 min | the published `Selvage.Build`, pinned by digest; the job `proofs` compares the proven DLLs with those in the packages | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
-| `eng/release/try.ps1` | every PR (jobs `windows` and `macos`) and tag | 60 min limit | fresh Windows machine and fresh Mac with an Apple processor, only the packages of the commit | PR blocked; no draft release |
-| The sample Starter on a Mac | every PR, job `macos` | 60 min limit, with the row above | the SDK package of the commit and the Lean that `try.ps1` installed | PR blocked |
+| `eng/release/try.ps1` | every PR and tag, jobs `windows` in the halves `Builds` and `Tool`, and `macos` | 5 min | fresh Windows machines and a fresh Mac with an Apple processor, only the packages of the commit | PR blocked; no draft release |
+| The sample Starter on a Mac | every PR, job `macos` | in the row above | the SDK package of the commit and the Lean that `try.ps1` installed | PR blocked |
 
 The budgets are targets for the wall time in CI. No test asserts a duration (AGENTS 7).
 
@@ -74,9 +74,15 @@ In `Selvage.E2E.Tests`, `SkillTests.EveryEntryOfTheTableHasACase` matches both c
 checks source diagnostics for rejected clauses and requires an open or unsupported result for every other negative example.
 The examples printed in the skill also run in `EveryRuleTheSkillShowsIsProven`.
 
-**Jobs.** `tests`, `acceptance`, the five parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; `windows` and `macos` use the packages of `packages`. `proofs` runs last, also when a job before it failed,
-passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first four
-parts; the fifth runs every other class, so a new test class cannot be left out. `run.sh` stops if a class it names does not exist or is named for two parts, and `eng/ci/test_parts.py` tests that in the job `tests`.
+**Jobs.** `tests`, `self-verification`, the three parts of `acceptance`, the ten parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; the two halves of `windows` and the job `macos` use the packages of `packages`.
+`proofs` runs last, also when a job before it failed, passes only if all of them succeeded, compares the DLLs in the packages with those that `self-verification` has proven, and checks the coverage of all reports together. A new commit of a pull request cancels
+the run of the one before; a run for `main`, `dev/**` or a tag is never cancelled.
+
+**Tests side by side.** The tests of one process run one after the other, because they call the tool, which changes the console and the environment of its process. So `eng/coverage/run.sh` starts several processes on one machine, three for the unit tests and four for each part of the end-to-end tests.
+`eng/ci/plan.py` distributes the tests of a project over parts and processes, by the weights in `eng/ci/*-weights.tsv`; the cases of one method stay together. A test without a weight gets the median, so a new test runs somewhere and cannot be left out. `proofs` compares the names of all tests that were found
+with those that ran in any part, and fails if one is missing, ran twice or was skipped (`check_tests.py --complete`). The weights change only which machine has more to do. `eng/ci/weights.py` writes them anew from the results of a run.
+
+**Budgets.** `eng/ci/budgets.json` has a target for the whole run and for each job. At the end of a run `eng/ci/times.py` writes a table with the wall time of each job, its budget and the slowest tests into the summary of the run, and marks what is over its target. It is a service and no gate: no time turns a run red.
 
 **Stand-ins.** The prover is never replaced where a result is claimed. `FakeTool` stands in for Lean only
 in tests of process handling and output decoding. What such a test leaves open: whether real Lean prints
@@ -95,16 +101,16 @@ automatic retry.
 dotnet build Selvage.slnx -c Release
 dotnet test tests/Selvage.Tests -c Release --logger trx --results-directory artifacts/tests   # and the other projects
 python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests                   # delete artifacts/tests first
+bash eng/coverage/run.sh --part unit                                                          # the unit tests of the product as in the CI; on Linux with --offline without a network
 python3 reference/check_workflow.py --check
 ```
 
 With the SDK 11 first on the path and Lean installed:
 
 ```bash
-bash samples/Invoice/Acceptance/run.sh
-bash samples/Filing/Acceptance/run.sh
-dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages && bash samples/Refuted/Acceptance/run.sh
-bash eng/coverage/run.sh
+bash eng/acceptance/run.sh               # all samples and broken variants; or one part: models, samples, programs
+bash eng/coverage/run.sh                 # all unit and end-to-end tests, then the thresholds
+bash eng/coverage/run.sh --part e2e-3    # one part of the end-to-end tests, as one machine of the CI runs it
 ```
 
 Two builds of the same checkout at the same time lock each other's files. Use a copy or a worktree each.
@@ -113,13 +119,13 @@ Two builds of the same checkout at the same time lock each other's files. Use a 
 
 | Check | Required value | Evidence | If missed | Enforced by |
 |---|---|---|---|---|
-| Release build | 0 warnings, 0 errors | log of `tests` | no merge | job `tests` |
-| Unit tests | all pass, none skipped, every project ran | TRX, `check_tests.py` | no merge | job `tests` |
-| End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-5` | no merge | job `e2e`, through `proofs` |
-| Acceptance | every method proven, every variant refuted | `acceptance-logs` | no merge | job `acceptance`, through `proofs` |
-| Coverage | at least 90 % lines and 90 % branches | Cobertura in the six artifacts `coverage-*` | no merge | job `proofs` |
+| Release build | 0 warnings, 0 errors, every rule of Selvage itself proven | log and evidence of `self-verification` | no merge | job `self-verification`, through `proofs` |
+| Unit tests | all pass, none skipped, every project ran | TRX in `coverage-unit` and `results-tests`, `check_tests.py` | no merge | jobs `tests` and `proofs` |
+| End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-10` | no merge | job `e2e`, through `proofs` |
+| Acceptance | every method proven, every variant refuted | `acceptance-logs-*` | no merge | job `acceptance`, through `proofs` |
+| Coverage | at least 90 % lines and 90 % branches | Cobertura in the eleven artifacts `coverage-*` | no merge | job `proofs` |
 | SAST, SCA | no finding | code scanning | no merge | jobs `sast`, `sca` |
-| Release files | installed and used on a fresh machine | log of `try` | no draft | `release.yml` |
+| Release files | the packages that were tried are the ones released: installed and used on fresh machines, with the DLLs that were proven | logs of `windows` and `macos`, digests of `self-verification` and `packages` | no draft | `verify.yml` for the tag, called by `release.yml` |
 | Publication | approved by a person | environment `nuget` | no package | protection of the environment |
 
 The repository configures the jobs. That they block is a setting on GitHub: the ruleset of `main` has to
@@ -130,9 +136,9 @@ are read again for every release, because a file in the repository does not show
 
 | When | What |
 |---|---|
-| Pull request | everything except the release files. The proof run takes minutes, so nothing is postponed to a nightly run |
+| Pull request | everything, also the packages on fresh machines. The proof run takes minutes, so nothing is postponed to a nightly run |
 | `main`, `dev/**` and daily | the same on every push to `main`, because the ruleset does not require an up-to-date branch and a merge can so produce a tree that no pull request has tested; `verify` also on every push to a branch `dev/**` and by hand; Semgrep and Trivy daily |
-| Release candidate | tag, `verify` for the tag, packages, trial on a fresh machine, dated review with GO or NO-GO |
+| Release candidate | tag, `verify` for the tag, whose packages become the release files, dated review with GO or NO-GO |
 | After publication | see below |
 
 **After publication** (release owner):

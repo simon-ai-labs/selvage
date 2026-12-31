@@ -46,6 +46,79 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.5.0 (in development)}
+
+Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
+first build on a new one, and for the checks of a pull request. No rule means anything else than before.
+
+\subsection{Faster builds and releases}
+
+\change{460}{A release asks the second kernel once for all rules}
+{\code{selvage accept} and \code{--second-kernel} have all proofs of a run checked in one call after the last of them. The answer counts only if it is clean for every rule; otherwise each is checked alone, so that a refusal still names its rule.}
+
+\change{459}{An unchanged build does not wait when little memory is free}
+{As soon as about 70 \% of the memory were in use, a build without a change took 5 to 9 seconds instead of 2, because .NET held back the threads that hash its inputs. It now takes 1.3 to 1.5 seconds, however much memory is in use.}
+
+\change{461}{The search for branches that are never taken shares its processes}
+{Questions about several rules go to Lean together instead of one process for each rule. A build that proves many rules is done sooner, and the hints \code{SEL5001} and \code{SEL5002} are the same.}
+
+\change{462}{A DLL is looked through once instead of once for each rule}
+{Which names and tables of a DLL Selvage does not support is the same for all of its rules, so it is found once per run. A rule is refused for the same reasons as before.}
+
+\change{455}{Lean is unpacked by several threads}
+{The first build on a new machine unpacks about 20,000 files, which took up to a minute on Windows. They are now written side by side, with the same checks of the digest, the paths and the names.}
+
+\change{447}{The proof library compiles a quarter faster}
+{Two long modules made the others wait, so the lemmas they share are modules of their own now. The library has a new digest, so every kept proof is made again once; the statements, the model and the axioms are unchanged.}
+
+\subsection{For contributors}
+
+\change{442}{The checks of a pull request in under ten minutes}
+{The workflow \code{verify} took 49 minutes in the median. The entries below cut it into parts that run side by side and take out what was done more than once; every check it made before is still made.}
+
+\change{443}{A run shows where its time went}
+{The summary of a run lists every job with its budget and the slowest tests. A job over its budget is marked, and no time ever turns a run red.}
+
+\change{444}{Selvage proves its own rules once per run}
+{Every job that builds the tool proved the same rules again. One job does it now, and the run fails unless the DLLs in the packages are byte for byte the ones that were proven.}
+
+\change{451}{The end-to-end tests are distributed by recorded times}
+{Ten machines with four processes each take the tests, by weights that a script writes anew from a run. The last job compares the tests that were found with those that ran, so none can be lost on the way.}
+
+\change{450}{The longest end-to-end tests are cut into shorter ones}
+{No part of the tests can be shorter than its longest test. The longest are several tests now, or prove no more rules than they need; what they state is unchanged.}
+
+\change{446}{The tests compile the proof library once per machine}
+{Every test process used to begin with a compilation of its own. It now gets the finished library, and only a test about the library itself changes a copy.}
+
+\change{445}{The end-to-end tests need no container image}
+{The pinned Lean is installed on the runner from the same archive, with the same digest, as in the image. That saves building the image in every part.}
+
+\change{448}{Coverage is measured in several processes at a time}
+{Test processes on one machine no longer disturb each other's measurement, because the DLLs on the disk are not changed for it. The floors of 90 \% stay, over all tests together.}
+
+\change{453}{The unit tests run once}
+{They ran twice, with and without coverage. They now run once, in three processes.}
+
+\change{452}{Unit tests run without a network}
+{Some of them downloaded Lean when it was missing. They do not any more, and the job \code{tests} takes the network away from them, so that a new one is found.}
+
+\change{454}{The acceptance runs side by side}
+{The samples and their broken variants are three parts on machines of their own. A script stops if a sample belongs to none of them.}
+
+\change{456}{The packages are tried sooner}
+{The library that the packages need is compiled beside the tool, and the test on Windows is two halves on two machines. What is installed and tried is the same.}
+
+\change{458}{A release publishes the packages that were tried}
+{The release used to build the packages again after the checks. It now takes the files that were installed on fresh machines in the same run, and compares their digests.}
+
+\change{457}{A new commit replaces the running checks of the last}
+{The run for an older commit of a pull request is cancelled. Runs for \code{main}, development branches and tags always go to their end.}
+
+\change{449}{Packing no longer depends on the NuGet cache}
+{\code{pack.sh} failed if the cache held the runtime pack of ASP.NET Core. It now looks only at the packs that it uses.}
+
+% =============================================================================
 \section{Version 1.2.0 (in development)}
 
 Not published yet. This version makes builds faster: what did not change is not proven again, and a build without any

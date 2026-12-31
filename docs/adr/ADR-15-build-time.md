@@ -85,7 +85,7 @@ one `PackageReference` has to serve a project on Windows and on Linux.
 - The packages are larger: each of the three has about 29.0 MB, of which 24.4 MB are the four precompiled files, so 4.6 MB without them.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake
   fell from 8.2 s to 6.3 s (median of five runs each) and the processor time of the tool up to there from 3.2 s to 1.9 s (three runs each). Packing takes longer, because `crossgen2` compiles both files for both platforms.
-- The precompiled files for Windows were made on Linux. That the tool runs with them on Windows is shown only by the job `try` of `release.yml`, which installs the packages there; it does not look which of the files the host took.
+- The precompiled files for Windows were made on Linux. That the tool runs with them on Windows is shown only by the job `windows` of `verify.yml`, which installs the packages there; it does not look which of the files the host took.
 
 ## Addition of 30 December 2026: places for Lean, and the order of the rules
 
