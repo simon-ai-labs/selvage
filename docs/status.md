@@ -27,6 +27,11 @@ NaN through needs a guard to satisfy both bounds. Binary floating-point arithmet
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
+**Every rule of the five projects is approved ([issue 163](https://github.com/simon-ai-labs/selvage/issues/163), [ADR-16](adr/ADR-16-self-verification.md)).**
+80 of the rules were proven, but not recorded in `selvage.required.json`, so a clause could be changed together with its code. An AI assistant read the 80 contracts with their code and decided on them on behalf of the maintainer;
+no second person has read them. Four were made stronger before: `GetByReferenceType`, `GetPointerType` and `GetPinnedType` of `KindProvider`, and `ProgramFilters.Variable`, which now requires a number of 16 bits. `DecisionTableTests` checks the decisions that
+unit tests did not cover completely against tables of what must come out. Not proven, only tested, is that `ReferencedAssemblies.Up` gives a multiple of the boundary. `SelfVerificationTests.EveryRuleIsApproved` keeps the lists complete.
+
 **Rules about `decimal` ([issue 350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).**
 Constants, comparisons, `+`, `-` and the conversions from `int` and `long` are covered in methods and clauses, with the rounding and the overflow of .NET. `*`, `/`, `%`, `Math.Round`, `decimal?`, arrays, lists and static fields of `decimal` are not.
 A sum keeps the order and the limits of the exact one (`paid + amount >= paid` for an amount that is not negative). The new assumption is A41.
@@ -452,30 +457,30 @@ The other end-to-end tests, the other samples and the coverage were left to the 
 **Decisions of the binder (issue 105, 2026-12-24), published in `1.1.1`:** seven decisions that stood next to calls to Roslyn, such as the number type behind a type of .NET and the contract
 operator for one of C#, are now methods of their own in `BindingDecisions` and are proven, so 95 rules about Selvage itself in all ([ADR-16](adr/ADR-16-self-verification.md)). What the binder accepts, the proof library and
 the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the five projects with 95 of 95 rules proven by `Selvage.Build` `1.1.0`; a wrong operator for `<<` was refuted
-with its input at its line; and the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the
+with its input at its line; and the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The end-to-end tests, the
 acceptance scripts and the coverage were left to the CI.
 
 **Access and initializers in the backend (issue 106, 2026-12-24), published in `1.1.1`:** the decisions of both extractors about access, initializers and single flags of the
 metadata are now nine proven methods in `MetadataFlags`, so 104 rules in all ([ADR-16](adr/ADR-16-self-verification.md)). What is accepted and refused is meant to be unchanged; the tests show it, no proof does.
 Which layout of a type gives every field bytes of its own (issue 122) is one of the nine. The proof library and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the five projects with 104 of 104 rules proven by `Selvage.Build` `1.1.0`,
-wrong bodies of `OfNestedType`, `InitializesFirst` and `HasPlainLayout` refuted with inputs at their lines, and the unit tests (1059 of 1059 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+wrong bodies of `OfNestedType`, `InitializesFirst` and `HasPlainLayout` refuted with inputs at their lines, and the unit tests (1059 of 1059 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
 **Decisions of the command-line tool (issue 107, 2026-12-24), published in `1.1.1`:** the number of workers, whether a type of the contract is the one of the DLL, which method can be
 proven and which proof a release run counts are methods on plain values now, each with a rule: eight more, so 112 in all ([ADR-16](adr/ADR-16-self-verification.md)). The behaviour, the proof library
 and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build with 112 of 112 rules proven by `Selvage.Build` `1.1.0`; wrong bodies of `LeanWorkers`, both
 `Fits`, `IsCil`, `HasBodyToProve` and `IsFreshlyGenerated` were refuted with inputs at their lines; and the unit tests (1074 of 1074 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`).
-The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
 **More rules about Selvage itself (2026-12-24), published in `1.1.1`:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
 `Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
 lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 88 of 88 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of
-1042 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+1042 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
 **`Selvage.Build` `1.1.0` as the verifier of Selvage (issue 76, 2026-12-24):** the reference is raised from `1.0.1`, and the step that wrote the package definition for
 `selvage init` beforehand is gone, because `1.1.0` sets up a project named `Selvage.*` itself. The proof library, the lock and the rules are unchanged. Run on Linux x64 with
 the SDK 11.0.101 and Lean 4.37.1 and the package from nuget.org, whose content is that of the release file: the Release build of the four projects with 69 of 69 rules proven from an
 empty `artifacts/self-verification`; a wrong rank of an exit code was refuted with inputs at its line; and the unit tests (1042 of 1042 in `Selvage.Tests`, 568 of 568 in
-`Selvage.Frontend.Tests`). Nine of the 34 rules of the backend are proven, but not in the approved list yet. The end-to-end tests and the acceptance scripts were left to the CI.
+`Selvage.Frontend.Tests`). The end-to-end tests and the acceptance scripts were left to the CI.
 
 **`catch`, `using`, `lock`, and more about strings (issue 99, 2026-12-24), published in `1.1.0`:** methods with `catch`, any `finally` and `using`
 ([ADR-26](adr/ADR-26-protected-regions.md)), with `lock` ([ADR-27](adr/ADR-27-lock.md)), with `Length`, single characters or a `switch` over many strings
