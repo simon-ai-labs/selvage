@@ -33,7 +33,7 @@ import java.nio.file.Path
 import java.time.Duration
 
 /**
- * The plugin in Rider with its own backend, a solution and the real tool, in the way issue 379 describes: a mistake that is never saved, its input, and the repair.
+ * The plugin in Rider with its own backend, a solution and the real tool, in the way issue 379 describes: a mistake that is never saved, its input, text that is no C#, the repair, the setting of the project, and at last a saved mistake that stops the build.
  * SELVAGE_TEST_COMMAND starts the tool, SELVAGE_TEST_PROJECT the directory of Delivery.sln, built once, with the method Outstanding of the quickstart in Code.cs.
  */
 // The framework wants to know in which run of JetBrains a test takes part: in none.
@@ -66,6 +66,14 @@ class UnsavedTextTest : IntegrationTestBase(), TestApiScopes.Application {
         throw AssertionError("Rider does not show: $what. ${state()}")
     }
 
+    /** What only a build says: its exit code and all its output. */
+    private fun build(): Pair<Int, String> {
+        val process = ProcessBuilder(System.getenv("SELVAGE_TEST_COMMAND").substringBefore(' '), "build", "-tl:off", "--disable-build-servers", "Delivery.csproj")
+            .directory(directory.toFile()).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        return process.waitFor() to output
+    }
+
     @Test
     fun aMistakeIsShownWithItsInputAndTakenBack() {
         val settings = service("SelvageSettings")
@@ -81,20 +89,54 @@ class UnsavedTextTest : IntegrationTestBase(), TestApiScopes.Application {
             FileEditorManager.getInstance(project).openFile(file, true)
             val servers = { LspServerManager.getInstance(project).getServersForProvider(type("SelvageServerSupport").asSubclass(LspServerSupportProvider::class.java)).map { "${it.state} ${it.descriptor.javaClass.getMethod("getStates").invoke(it.descriptor)}" } }
             val right = "return total > paid ? checked(total - paid) : 0L;"
-            assertTrue(document.text.contains(right))
-            WriteCommandAction.runWriteCommandAction(project) { document.setText(document.text.replace(right, "return checked(total - paid);")) }
+            val broken = "return checked(total - paid);"
+            val replace = { from: String, to: String ->
+                assertTrue(document.text.contains(from))
+                WriteCommandAction.runWriteCommandAction(project) { document.setText(document.text.replace(from, to)) }
+            }
+            // The server watches selvage.config through Rider. A test has to tell Rider that a file was changed by another program.
+            val configure = { text: String? ->
+                val config = directory.resolve("selvage.config")
+                if (text == null) Files.deleteIfExists(config) else Files.writeString(config, text)
+                LocalFileSystem.getInstance().refreshAndFindFileByNioFile(directory)!!.refresh(false, true)
+            }
+            replace(right, broken)
             waitFor("the refutation", servers) { refutation(project, document) != null }
             val shown = refutation(project, document)!!
             println("SHOWN ${shown.severity} ${document.getLineNumber(shown.startOffset) + 1} ${shown.description} ${servers()}")
             assertTrue(shown.description.contains("total = 0, paid = 1"), shown.description)
-            WriteCommandAction.runWriteCommandAction(project) { document.setText(document.text.replace("return checked(total - paid);", right)) }
+
+            val invalid = "return checked(total - ;"
+            replace(broken, invalid)
+            waitFor("that the text does not compile", servers) { refutation(project, document) == null && servers().single().contains("state=Incomplete") }
+            replace(invalid, right)
             waitFor("the proof", { servers() + listOf("REF " + refutation(project, document), document.text.lines().getOrNull(11), "N " + servers().size) }) { refutation(project, document) == null && servers().single().contains("rules=1, proven=1") }
             println("REPAIRED ${servers()}")
+
+            replace(right, broken)
+            waitFor("the second refutation", servers) { refutation(project, document) != null }
+            configure("""{"liveVerification":false}""")
+            waitFor("that the project switched it off", servers) { refutation(project, document) == null && servers().single().contains("state=Off") }
+            configure("""{"liveVerification":"no"}""")
+            waitFor("that the setting is wrong", servers) { servers().single().contains("SEL4031") }
+            configure(null)
+            waitFor("the refutation of the text at hand", servers) { refutation(project, document) != null }
+            println("SETTINGS ${servers()}")
             assertEquals(saved, Files.readString(path), "The file on the disk was written.")
+
+            WriteCommandAction.runWriteCommandAction(project) { FileDocumentManager.getInstance().saveDocument(document) }
+            val (stopped, why) = build()
+            assertTrue(stopped != 0 && why.contains(Regex("Code\\.cs\\(\\d+,\\d+\\): error SEL2001: .*total = 0, paid = 1")), why)
+            replace(broken, right)
+            WriteCommandAction.runWriteCommandAction(project) { FileDocumentManager.getInstance().saveDocument(document) }
+            val (passed, output) = build()
+            assertEquals(0, passed, output)
+            println("BUILT")
         } finally {
             solutions.closeSolution()
             // Rider saves what is open when it closes.
             Files.writeString(path, saved)
+            Files.deleteIfExists(directory.resolve("selvage.config"))
         }
     }
 }
