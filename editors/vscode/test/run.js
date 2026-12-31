@@ -8,12 +8,14 @@ const path = require("path");
 const { runTests } = require("@vscode/test-electron");
 
 async function main() {
+  // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal - the caller of this test names its own files
   const [tool, project] = process.argv.slice(2).map(p => path.resolve(p));
   if (!project) {
     throw new Error("Usage: node test/run.js <selvage.dll> <project directory>");
   }
 
   // VS Code takes the search path of the login shell, which can find another .NET than this shell does.
+  // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal - a fixed name in the search path of the caller
   const dotnet = (process.env.PATH ?? "").split(path.delimiter).map(d => path.join(d, process.platform === "win32" ? "dotnet.exe" : "dotnet")).find(f => fs.existsSync(f));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "selvage-vscode-"));
   fs.mkdirSync(path.join(data, "User"), { recursive: true });

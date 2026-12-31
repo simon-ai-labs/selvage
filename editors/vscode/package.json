@@ -38,5 +38,6 @@
   },
   "scripts": { "test": "node test/run.js", "package": "vsce package" },
   "dependencies": { "vscode-languageclient": "9.0.1" },
-  "devDependencies": { "@vscode/test-electron": "2.5.2", "@vscode/vsce": "3.6.0" }
+  "devDependencies": { "@vscode/test-electron": "2.5.2", "@vscode/vsce": "4.1.1" },
+  "overrides": { "@vscode/vsce": { "minimatch": "11.0.31" } }
 }

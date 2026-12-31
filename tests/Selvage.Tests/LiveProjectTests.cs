@@ -48,6 +48,7 @@ internal sealed class BuiltProject : IDisposable
     {
         var path = Path.GetFullPath(Path.Combine(Home, name));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a name written in the test, in its own directory
         File.WriteAllText(path, text);
         return path;
     }

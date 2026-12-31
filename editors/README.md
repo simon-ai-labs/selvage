@@ -26,7 +26,7 @@ npm ci
 npm run package
 ```
 
-Both in `editors/vscode`. Install the `.vsix` with *Extensions, Install from VSIX*. The setting `selvage.command` names the tool, `["dotnet", "selvage"]` without it. It belongs to the user: a workspace cannot set it.
+Both in `editors/vscode`, with Node.js 22 or later. Install the `.vsix` with *Extensions, Install from VSIX*. The setting `selvage.command` names the tool, `["dotnet", "selvage"]` without it. It belongs to the user: a workspace cannot set it.
 In a workspace in restricted mode the extension does not start.
 
 `node test/run.js <selvage.dll> <directory>` runs the test in a real VS Code, on a machine without a screen below `xvfb-run -a`. The directory holds a project that was built once, with the method `Outstanding` of the quickstart in `Code.cs`.

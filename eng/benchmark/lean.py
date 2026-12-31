@@ -68,6 +68,7 @@ def main():
             # The names of the other files and a false theorem: a way that keeps anything of it would answer differently afterwards.
             f.write(text.replace("theorem ", "theorem leaked : False := by decide\ntheorem ", 1))
         begin = time.monotonic()
+        # nosemgrep: python.lang.compatibility.python36.python36-compatibility-Popen2 - the benchmark needs a later Python anyway
         worker = subprocess.Popen([lean, "--run", os.path.join(HERE, "LeanWorker.lean")], cwd=PROOFS, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
 
         def persistent(file):
