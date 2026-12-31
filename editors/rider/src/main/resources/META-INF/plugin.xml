@@ -13,6 +13,10 @@
     <notificationGroup id="Selvage" displayType="BALLOON"/>
   </extensions>
 
+  <applicationListeners>
+    <listener class="dev.selvage.rider.SelvageTrust" topic="com.intellij.ide.trustedProjects.TrustedProjectsListener"/>
+  </applicationListeners>
+
   <actions>
     <group id="Selvage.Actions" text="Selvage" popup="true">
       <add-to-group group-id="ToolsMenu" anchor="last"/>

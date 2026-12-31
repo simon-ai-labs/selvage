@@ -33,7 +33,7 @@ import java.nio.file.Path
 import java.time.Duration
 
 /**
- * The plugin in Rider with its own backend, a solution and the real tool, in the way issue 379 describes: a mistake that is never saved, its input, text that is no C#, the repair, the setting of the project, and at last a saved mistake that stops the build.
+ * The plugin in Rider with its own backend, a solution and the real tool, in the way issue 379 describes: a mistake that is never saved, its input, text that is no C#, the repair, the setting of the project, trust that is taken and given, and at last a saved mistake that stops the build.
  * SELVAGE_TEST_COMMAND starts the tool, SELVAGE_TEST_PROJECT the directory of Delivery.sln, built once, with the method Outstanding of the quickstart in Code.cs.
  */
 // The framework wants to know in which run of JetBrains a test takes part: in none.
@@ -123,6 +123,16 @@ class UnsavedTextTest : IntegrationTestBase(), TestApiScopes.Application {
             waitFor("the refutation of the text at hand", servers) { refutation(project, document) != null }
             println("SETTINGS ${servers()}")
             assertEquals(saved, Files.readString(path), "The file on the disk was written.")
+
+            TrustedProjects.setProjectTrusted(project, false)
+            waitFor("that the trust was taken back", servers) { servers().isEmpty() && refutation(project, document) == null }
+            // Rider saves a file when it is closed.
+            FileEditorManager.getInstance(project).closeFile(file)
+            FileEditorManager.getInstance(project).openFile(file, true)
+            assertTrue(servers().isEmpty(), "A file was opened without trust, and the server started.")
+            TrustedProjects.setProjectTrusted(project, true)
+            waitFor("the refutation after the trust was given", servers) { refutation(project, document) != null }
+            println("TRUST ${servers()}")
 
             WriteCommandAction.runWriteCommandAction(project) { FileDocumentManager.getInstance().saveDocument(document) }
             val (stopped, why) = build()
