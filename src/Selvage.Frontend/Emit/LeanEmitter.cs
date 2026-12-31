@@ -131,12 +131,14 @@ namespace Selvage.Frontend.Emit
         /// <summary>
         /// The definition <c>contract</c> for the model of programs. A place is a path of field tokens; what they are in this
         /// assembly comes from <paramref name="classToken"/> and <paramref name="fieldToken"/>.
+        /// With <paramref name="inputs"/> it also says what C# guarantees about its input: a <c>decimal</c> is a number that rounding leaves alone (ADR-48). A
+        /// rule about a called method goes without it, since the caller has to show only what the user wrote.
         /// </summary>
-        public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken, IReadOnlyList<(IrLoop Loop, int Head, IReadOnlyList<int> Slots)>? loops = null)
+        public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken, IReadOnlyList<(IrLoop Loop, int Head, IReadOnlyList<int> Slots)>? loops = null, bool inputs = true)
         {
             string Kind(IrSlot slot) => slot.Element is { } element ? (slot.IsList ? ".list (" + Kind(element) : ".array (" + (element.Number is { } entry ? Number(IrArray.Stored(entry), IrArray.Stored(entry).Type()) : Kind(element))) + ")" : slot.Scalar is { } scalar ? Number(slot.Number, scalar) : ".ref (some " + classToken(slot.Name) + ")";
             string Number(IrNumber? number, IrType scalar)
-                => scalar == IrType.BigInteger ? ".big" : number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
+                => scalar == IrType.BigInteger ? ".big" : scalar == IrType.Decimal ? ".dec" : number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
                     ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)
                     : "." + scalar.ToString().ToLowerInvariant();
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
@@ -181,8 +183,18 @@ namespace Selvage.Frontend.Emit
                 sb.Append("  items := [").Append(string.Join(",\n    ", arrays.Select(Items))).Append("]\n");
             }
 
+            // Only what can be read for every input: behind another object the condition would take those with null out of the rule.
+            var decimals = !inputs ? new List<int>() : Enumerable.Range(0, observed.Count).Where(i => observed[i] is { Kind: IrObservationKind.Value, Type: IrType.Decimal, Place: var at } && at.Root != IrPlace.ResultRoot
+                && (at.Fields.Count == 0 || (at.Fields.Count == 1 && at.Root == 0 && rule.Target.IsInstance))).ToList();
             sb.Append("  requires :=\n");
+            sb.Append(string.Concat(decimals.Select(_ => "    (Selvage.Expr.binary Selvage.Op2.and false\n")));
             Expr(sb, rule.Requires ?? IrExpr.Bool(true), 2, position);
+            foreach (var i in decimals)
+            {
+                var number = "(Selvage.Expr.param " + position[i].ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Read(IrType.Decimal) + ")";
+                sb.Append("\n    (Selvage.Expr.binary Selvage.Op2.eq false (Selvage.Expr.unary Selvage.Op1.round false ").Append(number).Append(") ").Append(number).Append("))");
+            }
+
             sb.Append("\n  ensures :=\n");
             Expr(sb, rule.Ensures, 2, position);
             sb.Append('\n');
@@ -280,7 +292,7 @@ namespace Selvage.Frontend.Emit
         /// <summary>Program contracts can read additional scalar types outside the single-method profile.</summary>
         private static string Read(IrType type) => type switch
         {
-            IrType.BigInteger => "Selvage.Ty.big",
+            IrType.BigInteger or IrType.Decimal => "Selvage.Ty.big",
             IrType.Single => "Selvage.Ty.single",
             IrType.Double => "Selvage.Ty.double",
             _ => Ty(type),
@@ -304,6 +316,10 @@ namespace Selvage.Frontend.Emit
                 case IrKind.Unary:
                     sb.Append("(Selvage.Expr.unary Selvage.Op1.").Append(e.Op == IrOp.IsNaN ? "isNaN" : IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
+                // A sum of decimals is the exact one, rounded (ADR-48).
+                case IrKind.Binary when e.Type == IrType.Decimal:
+                    sb.Append("(Selvage.Expr.unary Selvage.Op1.round false\n").Append(' ', depth * 2).Append(" (Selvage.Expr.binary Selvage.Op2.").Append(BinaryName(e.Op)).Append(" false\n");
+                    break;
                 case IrKind.Binary:
                     sb.Append("(Selvage.Expr.binary Selvage.Op2.").Append(BinaryName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
@@ -319,6 +335,9 @@ namespace Selvage.Frontend.Emit
                 case IrKind.WidenBig:
                     sb.Append("(Selvage.Expr.widenBig\n");
                     break;
+                case IrKind.WidenDec:
+                    sb.Append("(Selvage.Expr.binary Selvage.Op2.mul false (Selvage.Expr.const (Selvage.Val.big ").Append(IrDecimal.One.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(")) (Selvage.Expr.widenBig\n");
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(e));
             }
@@ -327,6 +346,11 @@ namespace Selvage.Frontend.Emit
             {
                 Expr(sb, e.Children[i], depth + 1, position);
                 sb.Append(i == e.Children.Count - 1 ? ")" : "\n");
+            }
+
+            if (e.Kind == IrKind.WidenDec || (e.Kind == IrKind.Binary && e.Type == IrType.Decimal))
+            {
+                sb.Append(')');
             }
         }
 
@@ -347,7 +371,7 @@ namespace Selvage.Frontend.Emit
 
             var number = BigInteger.Parse(e.Value!, System.Globalization.CultureInfo.InvariantCulture);
             // Literals in the width of the type: non-negative ones directly, negative ones as a negation.
-            var ctor = e.Type == IrType.BigInteger ? "big" : e.Type.ToString().ToLowerInvariant();
+            var ctor = e.Type is IrType.BigInteger or IrType.Decimal ? "big" : e.Type.ToString().ToLowerInvariant();
             var literal = number.Sign < 0
                 ? "(-" + BigInteger.Negate(number).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
                 : number.ToString(System.Globalization.CultureInfo.InvariantCulture);

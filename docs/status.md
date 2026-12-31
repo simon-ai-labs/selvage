@@ -27,6 +27,12 @@ NaN through needs a guard to satisfy both bounds. Binary floating-point arithmet
 and conversions between widths remain outside the model.
 [ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
+**Rules about `decimal` ([issue 350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).**
+Constants, comparisons, `+`, `-` and the conversions from `int` and `long` are covered in methods and clauses, with the rounding and the overflow of .NET. `*`, `/`, `%`, `Math.Round`, `decimal?`, arrays, lists and static fields of `decimal` are not.
+A sum keeps the order and the limits of the exact one (`paid + amount >= paid` for an amount that is not negative). The new assumption is A41.
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `DecimalRuleTests`, both conformance libraries, the unit tests, and the acceptance of all samples (`samples/Programs` with 68 of 68 proven,
+`samples/Refuted` with 134 of 134 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
 **Each proven rule says whether it needs that no other thread writes ([issue 352](https://github.com/simon-ai-labs/selvage/issues/352), [ADR-47](adr/ADR-47-other-threads.md)).**
 `needsA14: false` in `result.json` is a theorem that Lean checks (`proofs/Selvage/Program/Threads.lean`), or follows from a model without memory. A second read of a field is named at its line (`SEL5003`).
 Methods with an entry of an array or a list, a string literal, a virtual call, a write, a field together with a loop or a handler, or an exception filter that names a type are always said to need A14, also where they do not. The new assumption is A40.
@@ -736,7 +742,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 64 of 64 methods proven |
+| `samples/Programs` | 68 of 68 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

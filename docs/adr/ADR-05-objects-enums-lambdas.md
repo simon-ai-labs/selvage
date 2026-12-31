@@ -212,7 +212,7 @@ reproduced with Selvage.
 - **Changed diagnostics.** A static method that used to be open or outside the model because of a local variable, a call or an
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
-  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)), `BigInteger` ([ADR-36](ADR-36-biginteger-values.md)), the one behind an interpolated string ([ADR-40](ADR-40-built-texts.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
+  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)), `BigInteger` ([ADR-36](ADR-36-biginteger-values.md)), `decimal` ([ADR-48](ADR-48-decimal-values.md)), the one behind an interpolated string ([ADR-40](ADR-40-built-texts.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
   - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-14 and ADR-13 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception filters that use more than the type of the exception and local values ([ADR-37](ADR-37-exception-filters.md)) and `fault` blocks ([ADR-26](ADR-26-protected-regions.md)), exceptions other than the twelve of ADR-12 as a result;
   - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the methods of ADR-14, ADR-13 and ADR-36;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
@@ -222,6 +222,6 @@ reproduced with Selvage.
     `is`, `as`, casts and `using` also with such a class, where a value of a type of a library other than the core library of .NET was put into a place of another type:
     `e is Tick` for a parameter `EventArgs e` that gets the content of a field of type `PropertyChangedEventArgs` ([ADR-14](ADR-14-lists-comparers-any-order.md), decision 8);
   - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
-    dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
+    dividend can be negative or whose divisor can be below 1; floating point, `char`;
   - state: static fields other than those of [ADR-22](ADR-22-constants-in-static-fields.md) and [ADR-30](ADR-30-objects-in-static-fields.md), static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
 - **Overrides.** A rule at a virtual method is about its own body, not about an override in a subclass.

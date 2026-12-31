@@ -242,6 +242,26 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
   | unary op c a ih =>
     cases op with
     | isNaN => cases h
+    | round =>
+      simp only [translate] at h
+      split at h
+      · rename_i d' v' ha
+        cases h
+        have := ih ha
+        refine ⟨fun hd => ?_, fun hd => ?_⟩
+        · rw [prop_mkAnd] at hd
+          obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hd.1
+          have hr := round_fits E hd.2
+          rw [hb] at hr
+          exact ⟨.big (Dec.round b), by simp only [eval, hx, unop, hr], _, rfl, by rw [int_mkDec, hb]⟩
+        · rw [prop_mkAnd] at hd
+          by_cases hp : E.prop d'
+          · obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hp
+            have hn : ¬ E.prop v'.fitsDec := fun h => hd ⟨hp, h⟩
+            rw [prop_fitsDec, hb] at hn
+            exact ⟨.overflow, by simp only [eval, hx, unop, Dec.round?_none hn]⟩
+          · obtain ⟨e, hx⟩ := this.2 hp; exact ⟨e, by simp only [eval, hx]⟩
+      · cases h
     | not =>
       simp only [translate] at h
       split at h
@@ -710,7 +730,7 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
     by_cases hp : E.prop a
     · simp [Env.int, hp, this.mpr hp]
     · simp [Env.int, hp, mt this.mp hp]
-  | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
+  | dec a ih | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
     have := ih h; constructor <;> simp [Env.int, Env.prop, this]
   | cap a ih => have := (ih h).1; exact ⟨by simp only [Env.int, this], by simp [Env.prop]⟩
   | char a i ih => have := (ih h).1; exact ⟨by simp only [Env.int, this]; rfl, by simp [Env.prop]⟩
@@ -819,7 +839,7 @@ theorem known_of_kind {k : Kind} {v : Value} (h : HasKind E.image E.world.heap k
   | ref c => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho, _⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | items l e => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | other => exact (hk rfl).elim
-  | single | double | big | builder => obtain ⟨b, h⟩ := h; cases h
+  | single | double | big | dec | builder => obtain ⟨b, h⟩ := h; cases h
 
 section
 variable (hE : E.world.Ok E.image) {w : SWorld} {W : World} (hr : Rep E w W) (hw : w.writes = [])

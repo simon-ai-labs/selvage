@@ -1398,6 +1398,13 @@ theorem exec_sound (instr : Instr)
         simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, asks_sound hasks, ite_true]
         have := go (AllOk.cons (built_ok zero_text _) hs.tail.tail) h
         simp only [SFrame.den, List.map_cons, built_den zero_text] at this; exact this
+      · rename_i op hx
+        split at h
+        case isFalse => exact h.elim
+        obtain ⟨v, s, h1, h2, h3, h4⟩ := bigVC_sound hs h
+        rename_i hmakes
+        simp only [exec, SFrame.den, hm, hx, hmakes, ite_true, h1]
+        exact go (AllOk.cons h2 h3) h4
       · exact h.elim
   | call t =>
     let target := t

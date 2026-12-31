@@ -300,7 +300,7 @@ public sealed class IdentityTests
         Assert.AreEqual("A.B/C", type);
         Assert.AreEqual("M", method);
         Assert.IsNull(VerifyPipeline.ParseSignature("System.String A::M()").Parameters);
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Int32 A::M(System.Decimal)").Parameters);
+        Assert.IsNull(VerifyPipeline.ParseSignature("System.Int32 A::M(System.Half)").Parameters);
     }
 }
 

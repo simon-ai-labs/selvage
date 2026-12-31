@@ -67,6 +67,9 @@ and closes gaps around the build. The chapter lists what is completed so far.
 \change{293}{The precondition of a called method is checked at the call}
 {A method with \code{[Verify]} has to satisfy the \code{Spec.Requires} of every method it calls, also through helpers without a rule; a violation is \code{SEL2003} with an input, an open call \code{SEL3003}. Before, a proven caller could pass values that the rule of the called method excludes. A green build can therefore become red without a change to the code.}
 
+\change{350}{Rules about \code{decimal}}
+{Methods and rules can use \code{decimal} with constants, comparisons, \code{+}, \code{-} and conversions from \code{int} and \code{long}, with the rounding and the overflow of .NET, so amounts of money no longer need a detour over \code{long}. Multiplication, division and rounding are still refused.}
+
 \change{352}{Each proven rule says whether it needs that no other thread writes}
 {\code{needsA14} in \code{result.json} and a line in \code{report.md} are \code{false} where Lean checked that the method reads one fixed state of the memory, whatever other threads do. A second read of a field, the usual mistake of a check followed by a use, is named at its line by \code{SEL5003}. This says nothing about races in general.}
 

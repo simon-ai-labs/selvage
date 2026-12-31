@@ -12,6 +12,7 @@
 
 - Calls of `Math.Min`, `Math.Max`, `Math.Clamp` and `ArgumentNullException.ThrowIfNull` ([ADR-44](adr/ADR-44-integer-math-and-null-guard.md)).
 - Comparisons of `float` and `double` in static methods ([ADR-45](adr/ADR-45-floating-comparisons.md)).
+- `decimal`: constants, comparisons, `+`, `-` and conversions from `int` and `long`, with the rounding and the overflow of .NET ([#350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).
 
 ## What a result says now
 
