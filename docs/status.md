@@ -61,6 +61,10 @@ proven now. After a proof the model also runs inputs with objects, so that Lean 
 **The proof library changes:** the executor and its soundness proof, and the tactics. The model, the statements of the rules, the axioms and the lock do not. Its digest is a new one, so every kept proof is made again once. The self-tests of the library are no longer part of what a project
 compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbers are in [ADR-15](adr/ADR-15-build-time.md).
 
+**What was run on the state of 2026-12-31:** [CI run 52883724796](https://github.com/simon-ai-labs/selvage/actions/runs/52883724796) for `65cf5bc`, with the SDK 11.0.100 and Lean 4.37.1: 4,785 unit tests and 751 end-to-end tests passed; together they cover 97.9 % of the lines and
+94.7 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 124 broken variants refuted in Release and Debug, the packages on Linux, Windows and a Mac. By hand on Linux x64: the build container was built with its library (the Starter is proven
+while it is built), and Invoice was proven in it as the user of the image, 3 of 3. Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+
 ## False proofs of published versions
 
 **Do not rely on a matching proof, even if `result.json` says `proven`.** Inspect clauses, method bodies, dependencies and project files for the patterns below. Upgrade to `1.1.1`, rebuild from clean inputs and verify again with `-p:SelvageReuseProofs=false`. Investigate counterexamples (`SEL2001`), refused clauses (`SEL1001`, `SEL1002`) and unsupported methods (`SEL1101`). If an approved contract changed meaning (`SEL4004`), review the new contract before approving it.
