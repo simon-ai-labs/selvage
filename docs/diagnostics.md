@@ -1,6 +1,6 @@
 # Diagnostics
 
-By default, errors stop the build. SEL1102 to SEL1104 are warnings and SEL5001 and SEL5002 are informational. With [selvage.config](quickstart.md#selvageconfig), only SEL1101, SEL2001, SEL2002, SEL3001 and SEL3002 can become build warnings after a completed check of the DLL. SEL4024 can warn on delivery of those same bytes with open rules when `publish` is `warning`. Tool failures and altered evidence remain errors.
+By default, errors stop the build. SEL1102 to SEL1104 are warnings and SEL5001 and SEL5002 are informational. With [selvage.config](quickstart.md#selvageconfig), only SEL1101, SEL2001, SEL2002, SEL3001, SEL3002 and SEL3003 can become build warnings after a completed check of the DLL. SEL4024 can warn on delivery of those same bytes with open rules when `publish` is `warning`. Tool failures and altered evidence remain errors.
 
 Every code has a section here: what it means, what to do, and for the codes that a user meets in the code also an example that fails and its correction. `selvage explain SEL1013` prints the section without a network.
 Every section has an anchor, for example `#sel1013`. The link behind a message of the analyzer leads to it, on
@@ -466,6 +466,50 @@ A rule is written with `Verify.For` in a project that is verified.
 
 **What to do.** Write the rule in the method, with `[Verify]`, `Spec.Requires` and `Spec.Ensures`.
 
+### SEL1018
+
+The rule of a class, `Spec.Always`, cannot be used.
+
+`Spec.Always` stands at a wrong place, in a class that cannot have such a rule, names something else than private fields of the object, or one of these fields is written where no rule can be proven: for another object, by reference, in a lambda, a local function, an event accessor or a nested type. The message says which, at its place. A constructor or a method that writes one of the fields cannot have a `Spec.Requires`, because nothing checks it at the caller ([ADR-54](adr/ADR-54-rules-of-a-class.md)).
+
+```csharp fails
+public class Wallet
+{
+    private readonly long _cents;
+
+    private void Holds() => Spec.Always(_cents >= 0L);
+
+    [Verify]
+    public Wallet(long cents)
+    {
+        Spec.Throws<ArgumentOutOfRangeException>(cents < 0L);
+
+        if (cents < 0L) throw new ArgumentOutOfRangeException(nameof(cents));
+        _cents = cents;
+    }
+}
+```
+
+**What to do.** Make the class sealed, put `Spec.Always` alone into a private method without parameters, and write the fields only by an assignment in a constructor, a method or an accessor of the object itself. Refuse an input that would break the rule with an exception and `Spec.Throws`.
+
+```csharp works
+public sealed class Wallet
+{
+    private readonly long _cents;
+
+    private void Holds() => Spec.Always(_cents >= 0L);
+
+    [Verify]
+    public Wallet(long cents)
+    {
+        Spec.Throws<ArgumentOutOfRangeException>(cents < 0L);
+
+        if (cents < 0L) throw new ArgumentOutOfRangeException(nameof(cents));
+        _cents = cents;
+    }
+}
+```
+
 ### SEL1101
 
 The method, or one it calls, does something that is outside the model.
@@ -624,6 +668,16 @@ Status: Unknown.
 A fixed limit of Lean was reached: its number of steps, or the 4096 MB it may use for one rule; the message says when it was memory. A larger time budget does not help; fewer branches and fewer clauses in one method do, which is also the next step the message names.
 
 **What to do.** Split the method or the rule: fewer branches and fewer clauses in one method. A larger time budget does not help.
+
+### SEL3003
+
+The proof starts from the rule of the class, and that is not kept everywhere.
+
+Status: Unknown.
+
+The method relies on `Spec.Always` of its class. That is a fact only if every constructor and every method that writes one of its fields is proven to keep it, and the one named in the message is not. The same code says that the DLL writes such a field somewhere without a rule, that a method can throw after it has written one although its rule names an exception, or that a constructor that can throw gives `this` to other code ([ADR-54](adr/ADR-54-rules-of-a-class.md)).
+
+**What to do.** Correct the method that is named; it has a message of its own. Check the input first and write the fields last, and store or hand on `this` only after the constructor has returned.
 
 ## Technical errors (code 4)
 
@@ -909,7 +963,7 @@ Summary of the build: at least one rule is refuted.
 
 Summary of the build: at least one rule is not proven.
 
-**What to do.** Look at the `SEL3001`, `SEL3002` or `SEL1101` before this line. It names what is open and the next step.
+**What to do.** Look at the `SEL3001`, `SEL3002`, `SEL3003` or `SEL1101` before this line. It names what is open and the next step.
 
 ### SEL4000
 

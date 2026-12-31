@@ -86,6 +86,6 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
             && result.Results.All(r => r.Run == run && r.Subject is not null && (r.Status, r.Code) is
                 (ResultStatus.Proven, _) or
                 (ResultStatus.Refuted, Codes.Refuted or Codes.ExampleViolated) or
-                (ResultStatus.Unknown, Codes.ProofOpen or Codes.ProofResourceLimit) or
+                (ResultStatus.Unknown, Codes.ProofOpen or Codes.ProofResourceLimit or Codes.ClassRuleOpen) or
                 (ResultStatus.Unsupported, Codes.UnsupportedExtraction));
 }

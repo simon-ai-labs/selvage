@@ -56,6 +56,8 @@ makes a path of its own for `null`. **This changes the proof library**, but only
 Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs, 6.3 instead of 66 seconds for four, and 17 seconds for six, where it ran out of memory before, on a machine that did other work at the same time. The rules of `samples/Programs`, `Objects`,
 `Examples` and `Payments` stay proven.
 
+**A rule for every object of a class (issue 354, [ADR-54](adr/ADR-54-rules-of-a-class.md)).** `Spec.Always(_balance >= 0L)` in a private method of a sealed class: every constructor and every method that writes the field is proven to keep it, also without `[Verify]`, and the other methods that can be called from outside start from it. A constructor can carry `[Verify]`. New diagnostics: `SEL1018` and `SEL3003`. **What is trusted grows** by the check of the DLL in `ClassWrites` and by assumption A45; the proof library and the lock do not change. Tried with the real prover: `samples/Programs/Wallets.cs` with its three broken variants, and `ProgramRuleTests.TheRuleOfAClassHoldsOnlyIfEveryWriterKeepsIt`.
+
 **Code of another project stays outside (issue 121, [ADR-53](adr/ADR-53-code-of-other-projects.md)).** A method that calls a method or reads a getter of another project of the solution remains `SEL1101`. The ADR gives the reasons and what would reopen the question. Nothing changed in the code.
 
 **Numbers and enums as text (issue 115, [ADR-52](adr/ADR-52-numbers-and-enums-as-text.md)).** `n.ToString(CultureInfo.InvariantCulture)` of an `int` and `ToString()` of an enum of the assembly can stand in a method and in a clause. The text is exact: `7` is `"7"`, a value of an enum without a name is its number, and two numbers have the same text only if they

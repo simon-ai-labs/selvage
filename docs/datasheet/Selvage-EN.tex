@@ -318,6 +318,16 @@ The proof covers every value of the fields, also those a constructor would refus
 every parameter, and two parameters that are the same object. A field that no clause mentions may
 change; \code{_count == Spec.Old(_count)} says that it does not.
 
+What holds for every object of a sealed class is said once:
+
+\begin{codeblockt}{csharp}{The rule of a class}
+private void Holds() => Spec.Always(_balance >= 0L);
+\end{codeblockt}
+
+Every constructor and every method that writes one of the named private fields is then proven to keep it, with or without \code{[Verify]},
+and the other methods with \code{[Verify]} that can be called from outside start from it. If one of them is not proven to keep it, all rules that start from it are open (\code{SEL3003}).
+Limits are in \repodoc{adr/ADR-54-rules-of-a-class.md}.
+
 \subsection{Exceptions and loops}
 
 \begin{codeblockt}{csharp}{An input that is refused, and a loop}
@@ -387,6 +397,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
   \code{SEL1015} & \code{Spec.Step} leads into a state that \code{Spec.State} excludes.\\
   \code{SEL1016} & \code{Spec.Throws} names an exception that the model does not tell apart.\\
   \code{SEL1017} & A rule written as \code{Verify.For} instead of in the method; it would not be checked.\\
+  \code{SEL1018} & \code{Spec.Always} at a wrong place, in a class that cannot have it, or about a field that is written where no rule can be proven.\\
 \end{labstable}
 
 % =============================================================================
@@ -459,7 +470,7 @@ matching exit code. By default every diagnostic blocks the build, except the war
   \labsheadrow\thc{Status} & \thc{Meaning} & \thc{Exit code}\\
   \code{Proven}      & Theorem checked, all bindings match. & 0\\
   \code{Refuted}     & A concrete counterexample on the DLL exists (\code{SEL2001}, \code{SEL2002}). & 2\\
-  \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SEL3001}, \code{SEL3002}). & 3\\
+  \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SEL3001}, \code{SEL3002}), or \code{Spec.Always} is not kept everywhere (\code{SEL3003}). & 3\\
   \code{Unsupported} & The method, or one it calls, is outside the CIL model or has an invalid path (\code{SEL1101}). & 3\\
   \code{Error}       & Evidence is missing, does not match or was altered (\code{SEL40xx}). & 4\\
 \end{labstable}

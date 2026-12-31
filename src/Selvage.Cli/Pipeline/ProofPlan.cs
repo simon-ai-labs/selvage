@@ -14,6 +14,9 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
+    /// <summary>Why no proof can start from the rule of the class.</summary>
+    public string? ClassProblem { get; init; }
+
     /// <summary>Where the loops with clauses are.</summary>
     public IReadOnlyList<LoopPlace>? Loops { get; init; }
 
@@ -45,6 +48,20 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(RunDecisions.Width).ToList(), RunDecisions.Width(bound.Target.Returns)) is null)
         {
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
+        }
+
+        if (source.Class is { } ofClass)
+        {
+            var methods = AssemblyInspector.Methods(new MemoryStream(image, writable: false)).ToLookup(m => m.Signature, StringComparer.Ordinal);
+            if (ofClass.Keepers.FirstOrDefault(k => methods[k.Signature].Take(2).Count() != 1) is { } absent)
+            {
+                return new ProofPlan(null, "", null, null) { ClassProblem = $"the DLL has no single method '{absent.Signature}', which has to keep it." };
+            }
+
+            if (ClassWrites.Problem(image, ofClass.Fields, ofClass.Keepers.ToDictionary(k => Convert.ToInt32(methods[k.Signature].Single().Token, 16), k => k.Throws)) is { } foreign)
+            {
+                return new ProofPlan(null, "", null, null) { ClassProblem = foreign };
+            }
         }
 
         if (AssemblyInspector.StorageMismatch(image, bound.Storage) is { } mismatch)

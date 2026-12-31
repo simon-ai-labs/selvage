@@ -56,6 +56,9 @@ public sealed class CodeFixTests
         ("attribute at an accessor on the line of its property", "SEL1013",
             "using Selvage;\npublic class C\n{\n    public int One { get { Spec.Ensures((int r) => r == 1); return 1; } }\n}\n",
             "using Selvage;\npublic class C\n{\n    public int One { [Verify] get { Spec.Ensures((int r) => r == 1); return 1; } }\n}\n"),
+        ("attribute at a constructor", "SEL1013",
+            "using Selvage;\npublic class C\n{\n    private int _a;\n    public C(int x) { Spec.Ensures(() => _a == x); _a = x; }\n}\n",
+            "using Selvage;\npublic class C\n{\n    private int _a;\n    [Verify]\n    public C(int x) { Spec.Ensures(() => _a == x); _a = x; }\n}\n"),
         ("result type", "SEL1006",
             Class("    [Verify]\n    public static int Same(int x)\n    {\n        Spec.Ensures((long /* cents */ r) => r == x); // exact\n        return x;\n    }"),
             Class("    [Verify]\n    public static int Same(int x)\n    {\n        Spec.Ensures((int /* cents */ r) => r == x); // exact\n        return x;\n    }")),
@@ -98,7 +101,7 @@ public sealed class CodeFixTests
 
     // issue 213
     [TestMethod]
-    [DataRow("SEL1013", "public C(int x) { Spec.Ensures(() => x == x); }", DisplayName = "a constructor cannot carry a rule")]
+    [DataRow("SEL1013", "static C() { Spec.Ensures(() => 1 == 1); }", DisplayName = "a static constructor cannot carry a rule")]
     [DataRow("SEL1013", "public static int M<T>(int x) { Spec.Ensures((int r) => r == x); return x; }", DisplayName = "nor can a generic method")]
     [DataRow("SEL1013", "public static int M(int x) { if (x > 0) return x; Spec.Ensures((int r) => r == x); return x; }", DisplayName = "the attribute alone does not correct a clause at the wrong place")]
     [DataRow("SEL1009", "[Verify] private static int M<T>(int x) { Spec.Ensures((int r) => r == x); return x; }", DisplayName = "private is not what is in the way of a generic method")]

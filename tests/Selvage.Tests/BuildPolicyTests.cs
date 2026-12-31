@@ -37,6 +37,7 @@ public sealed class BuildPolicyTests
     [DataRow(ResultStatus.Unsupported, Codes.UnsupportedExtraction)]
     [DataRow(ResultStatus.Unknown, Codes.ProofOpen)]
     [DataRow(ResultStatus.Unknown, Codes.ProofResourceLimit)]
+    [DataRow(ResultStatus.Unknown, Codes.ClassRuleOpen)]
     public void OnlyCompletedRuleOutcomesCanWarn(ResultStatus status, string code)
     {
         var rule = new RuleResult { Status = status, Code = code, Run = "this", Subject = new() };

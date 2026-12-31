@@ -579,7 +579,7 @@ public static class VerifyPipeline
             }
         }
 
-        var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.Trace?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
             Path.Combine(ProfileDirectory(o), JobFile.ComparisonDirectory), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
@@ -903,6 +903,11 @@ public static class VerifyPipeline
 
         // A method outside the model or the automation gets no proof file, but the search below may still refute it.
         var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, beside, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops, subject));
+        if (plan.ClassProblem is { } foreign)
+        {
+            return Fail(ResultStatus.Unknown, Codes.ClassRuleOpen, "Spec.Always of the class cannot be relied on: " + foreign);
+        }
+
         var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
         var hull = plan.Hull;
@@ -983,7 +988,7 @@ public static class VerifyPipeline
             }
             else if (plan.Program is { } program)
             {
-                var names = (bound.Target.IsInstance ? new[] { "this" } : []).Concat(source!.Trace?.ParameterNames ?? bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+                var names = (bound.Target.IsInstance ? new[] { "this" } : []).Concat(source!.ParameterNames ?? bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
                 var candidates = ObjectProber.Candidates(bound, program, names, code: CodeConstants.Of(image, Token(resolution.Subject)));
                 admitted = candidates.Select(c => c.Input.Arguments).ToList();
                 var (outputs, probeError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
@@ -1608,6 +1613,7 @@ public static class VerifyPipeline
             ExpectedProofs = ExpectedProofs(o, inputs, delivered, bundles),
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
+            RestsOn = inputs.Sources.Where(s => s.Value.Class is not null).ToDictionary(s => s.Key, s => (IReadOnlyList<string>)s.Value.Class!.Keepers.Select(k => k.Rule).ToList(), StringComparer.Ordinal),
             SecondKernel = o.SecondKernel,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,

@@ -53,6 +53,44 @@ namespace Selvage.Frontend.Binding
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
 
+        /// <summary>
+        /// That the fields of the object are as <c>new</c> gives them to a constructor: zero, false or null. Those of a type no clause can read are
+        /// left out, so that the rule holds whatever they are. Null if there is none.
+        /// </summary>
+        public IrExpr? Untouched()
+        {
+            IrExpr? all = null;
+            foreach (var field in _method.ContainingType.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst))
+            {
+                var place = new IrPlace(0, new[] { new IrField(ContractBinder.MetadataName(field.ContainingType), field.MetadataName) }, true);
+                IrExpr one;
+                if (ContractBinder.MapType(field.Type) is { } scalar)
+                {
+                    var value = Observe(IrObservation.Value(place, scalar));
+                    one = scalar == IrType.Bool ? Not(value) : IrExpr.Binary(IrOp.Eq, IrType.Bool, false, value, IrExpr.Const(scalar, "0"));
+                }
+                else if (field.Type.IsReferenceType || ContractBinder.OptionalValue(field.Type) != null)
+                {
+                    one = Observe(IrObservation.IsNull(place));
+                }
+                else
+                {
+                    continue;
+                }
+
+                all = all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one);
+            }
+
+            return all;
+        }
+
+        /// <summary>The condition of a <c>Spec.Always</c>, before the call or after it, or <c>null</c> after a diagnostic.</summary>
+        public IrExpr? TranslateStanding(IInvocationOperation clause, bool atEnd)
+        {
+            (_ensures, _old, _result, _state) = (atEnd, !atEnd, null, null);
+            return Translate(clause.Arguments[0].Value);
+        }
+
         /// <summary>Whether what is being read lies in <c>Spec.Old</c>.</summary>
         protected bool ReadsOld => _old;
 

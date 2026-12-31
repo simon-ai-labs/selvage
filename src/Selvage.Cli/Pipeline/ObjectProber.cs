@@ -58,7 +58,8 @@ public static class ObjectProber
     /// <summary>The first line lists the fields to read afterwards, every other one is an input. False if a library is missing.</summary>
     public static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
     {
-        var method = (MethodInfo)assembly.ManifestModule.ResolveMethod(token)!;
+        var method = assembly.ManifestModule.ResolveMethod(token)!;
+        var returnType = (method as MethodInfo)?.ReturnType ?? typeof(void);
         var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
         // An array in a field has the name of the field in place of that of its type.
         Type? Held(string cell) => fields.GetValueOrDefault(cell[..^2])?.FieldType;
@@ -196,7 +197,7 @@ public static class ObjectProber
                     ? Convert.ToInt64(value is char character ? (int)character : value, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture) : "0";
             }
 
-            var returned = method.ReturnType == typeof(void) ? "void" : Text(result, method.ReturnType);
+            var returned = returnType == typeof(void) ? "void" : Text(result, returnType);
             var after = new List<Cell>();
             for (var i = 0; i < objects.Count; i++)
             {

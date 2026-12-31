@@ -447,7 +447,8 @@ namespace Selvage.Frontend.Binding
         /// in them mean what the user meant and private fields are accessible.
         /// </summary>
         /// <param name="workflow">For a method with <c>[Transition]</c>; its conditions are filled in.</param>
-        internal static BoundRule? BindMethod(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false)
+        /// <param name="ofClass">What holds for every object of the class.</param>
+        internal static BoundRule? BindMethod(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
         {
             if (BindTarget(method, method.Name, location, true, report, floatingPoint) is not { } target)
             {
@@ -468,6 +469,18 @@ namespace Selvage.Frontend.Binding
             var complete = true;
             static IrExpr Both(IrExpr? all, IrExpr one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one);
             var written = clauses.ToList();
+            if (method.MethodKind == MethodKind.Constructor && translator.Untouched() is { } untouched)
+            {
+                requires = requires is null ? untouched : Both(requires, untouched);
+            }
+
+            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            {
+                var condition = translator.TranslateStanding(standing, atEnd: false);
+                complete &= condition != null;
+                requires = condition is null ? requires : Both(requires, condition);
+            }
+
             if (workflow != null)
             {
                 // The bounds of the numbers and Spec.State come first, and what Spec.Step says is returned, wherever the two are written.
@@ -512,6 +525,18 @@ namespace Selvage.Frontend.Binding
                     postconditions.Add((condition, ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
                     ensures = Both(ensures, condition);
                 }
+            }
+
+            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            {
+                if (translator.TranslateStanding(standing, atEnd: true) is not { } condition)
+                {
+                    complete = false;
+                    continue;
+                }
+
+                postconditions.Add((condition, standing.Arguments[0].Syntax.GetLocation()));
+                ensures = Both(ensures, condition);
             }
 
             if (!complete)

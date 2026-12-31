@@ -666,4 +666,38 @@ public sealed class EvaluatorTests
         Assert.AreEqual(4, ExitCodes.From([ResultStatus.Refuted, ResultStatus.Error, ResultStatus.Unknown]));
         Assert.AreEqual(0, ExitCodes.From([]));
     }
+
+    /// <summary>I01 to I03 start from the rule of a class that I01 and I02 have to keep; I04 has nothing to do with it.</summary>
+    // issue 354
+    [TestMethod]
+    [DataRow("", "Proven Proven Proven Proven", DisplayName = "all keep it")]
+    [DataRow("I02", "Unknown Open Unknown Proven", DisplayName = "one is open")]
+    [DataRow("I03", "Proven Proven Open Proven", DisplayName = "one that only relies on it is open")]
+    [DataRow("I04", "Proven Proven Proven Open", DisplayName = "one of another class is open")]
+    [DataRow("-I02", "Unknown Error Unknown Proven", DisplayName = "one has no result")]
+    public void WhatStartsFromTheRuleOfAClassHoldsOnlyIfAllKeepIt(string broken, string expected)
+    {
+        string[] ids = ["I01", "I02", "I03", "I04"];
+        var bundles = ids.Where(i => "-" + i != broken).Select(i => Bundle(i, Raw(i, failureKind: i == broken ? "unsolved-goal" : null))).ToList();
+        IReadOnlyList<string> keepers = ["I01", "I02"];
+        var doc = ReleaseEvaluator.Evaluate(Catalog(ids), "p", Expectations(ids: ids) with { RestsOn = new Dictionary<string, IReadOnlyList<string>> { ["I01"] = keepers, ["I02"] = keepers, ["I03"] = keepers } }, bundles, VerifyPipeline.DecodeRaw);
+        Assert.AreEqual(expected, string.Join(' ', doc.Results.Select(r => r.Code == Codes.ProofOpen ? "Open" : r.Status.ToString())), string.Join('\n', doc.Results.Select(r => r.Reason)));
+        Assert.AreEqual(broken == "", doc.Released);
+        foreach (var result in doc.Results.Where(r => expected.StartsWith("Unknown", StringComparison.Ordinal) && r.Rule is "I01" or "I03" && r.Code != Codes.ProofOpen && r.Status != ResultStatus.Proven))
+        {
+            Assert.AreEqual((Codes.ClassRuleOpen, EvidenceLevel.None), (result.Code, result.Level));
+            StringAssert.Contains(result.Reason, $"'{Signature}' is not proven to keep it");
+            Assert.AreEqual("", Reports.NextStep(result));
+        }
+    }
+
+    /// <summary>What the DLL does with the fields is no question of the automation, so no such step is named.</summary>
+    // issue 354
+    [TestMethod]
+    public void AClassWhoseFieldsOthersWriteIsOpenWithoutAStepOfTheAutomation()
+    {
+        var doc = Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.ClassRuleOpen, "written elsewhere"), Verifier = null, RawReport = null, RawReportSha256 = null, HullSha256 = null, HullTheorem = null }));
+        AssertRejected(doc, ResultStatus.Unknown, Codes.ClassRuleOpen, ExitCodes.Open);
+        Assert.IsNull(doc.Results[0].Cause);
+    }
 }

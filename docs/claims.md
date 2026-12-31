@@ -39,6 +39,8 @@ in addition, at least one admissible input per rule confirmed on the DLL.
   ([soundness.md](soundness.md)).
 - For a rule about objects: nothing about fields that no clause mentions, and nothing about whether callers pass objects
   that satisfy the precondition. A constructor does not guarantee anything about a parameter.
+- For `Spec.Always`: nothing about an object while one of its methods is running, and nothing about one that reflection or a serializer made or changed. It is a fact only
+  because every constructor and every method that writes the fields is proven to keep it; if one is not, the rules that start from it are open ([ADR-54](adr/ADR-54-rules-of-a-class.md)).
 - For `Spec.SameValues`: nothing about `Equals`, `GetHashCode` or `==` of the class, and nothing about whether two objects
   share a child. The CLI compares the declared layout to complete DLL storage. Translation into the rule remains an assumption (A16 in [assumptions.md](assumptions.md)).
 - For `Spec.SameValues` and `Spec.SameValuesInAnyOrder` on two arrays or lists: nothing about a span or an `IEnumerable<T>` with the same content, about
@@ -59,6 +61,6 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 |---|---|---|
 | `Proven` | Theorem checked, all bindings match | 0 |
 | `Refuted` | A concrete counterexample on the DLL exists (SEL2001, SEL2002) | 2 |
-| `Unknown` | Proof open, time or resource limit (SEL3001, SEL3002) | 3 |
+| `Unknown` | Proof open, time or resource limit (SEL3001, SEL3002), or it starts from `Spec.Always` and a method breaks that (SEL3003) | 3 |
 | `Unsupported` | The method, or one it calls, is outside the CIL model (SEL1101) | 3 |
 | `Error` | Evidence is missing, does not match or was altered (SEL40xx) | 4 |

@@ -107,6 +107,36 @@ public void Deposit(long amount)
 
 More of this is in [samples/Programs](../samples/Programs).
 
+What holds for every object of a class is said once, with `Spec.Always`. Each constructor and each method that writes the fields is then proven to keep it, and the others can rely on it
+([ADR-54](adr/ADR-54-rules-of-a-class.md)):
+
+```csharp
+public sealed class Wallet
+{
+    private long _cents;
+
+    private void Holds() => Spec.Always(_cents >= 0L);
+
+    [Verify]
+    public Wallet(long cents)
+    {
+        Spec.Throws<ArgumentOutOfRangeException>(cents < 0L);
+
+        if (cents < 0L) throw new ArgumentOutOfRangeException(nameof(cents));
+        _cents = cents;
+    }
+
+    [Verify]
+    public long Available(long limit)
+    {
+        Spec.Requires(limit >= 0L);
+        Spec.Ensures((long cents) => cents >= 0L && cents <= limit);
+
+        return Math.Min(limit, _cents);
+    }
+}
+```
+
 A method that refuses an input says so with `Spec.Throws`, and a loop says what it keeps and why it ends:
 
 ```csharp

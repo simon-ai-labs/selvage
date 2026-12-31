@@ -30,6 +30,7 @@ structured result, where the build places the message at the method.
 | SEL1015 | `WorkflowStateTests.StepIntoAStateOutsideSpecStateIsReportedAtTheStep` | `WorkflowStateTests.WorkflowThatStaysInsideItsStatesIsAccepted` | step |
 | SEL1016 | `ExceptionClauseTests.WhatTheClauseCannotSayIsReportedAtItsPlace` | `ExceptionClauseTests.RuleOnValuesKeepsItsInputsAndNamesTheExceptionsInOrder` | type argument |
 | SEL1017 | `ContractChainTests.ChainNextToAMarkedMethodIsReportedAtEveryPlace` | `ContractChainTests.ContractProjectOfItsOwnIsBoundWithoutADiagnostic` | `Verify.For` |
+| SEL1018 | `ClassRuleTests.WhatWouldBreakItIsReportedAtItsPlace` | `ClassRuleTests.AcceptedForms` | clause or field |
 | SEL1101 | `VerifyTests.CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | method |
 | SEL1102 | `BuildTests.FrameworkWithoutEvidenceIsStated` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
 | SEL1103 | `ProofIndexTests.InvalidIndexWarnsAndIsReplaced` | `ProofIndexTests.RowsBindEveryHeaderFieldAndSurviveIndependentWrites` | run |
@@ -40,6 +41,7 @@ structured result, where the build places the message at the method.
 | SEL3000 | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | run |
 | SEL3001 | `VerifyTests.MethodOutsideTheAutomationWithoutACounterexampleStaysOpen` | `VerifyTests.WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees` | method |
 | SEL3002 | `EvaluatorTests.ResourceLimitIsUnknown` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL3003 | `EvaluatorTests.WhatStartsFromTheRuleOfAClassHoldsOnlyIfAllKeepIt` | `EvaluatorTests.ValidEvidenceIsProven` | result |
 | SEL4000 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4001 | `VerifyTests.MissingProverIsReportedAsMissingComponent` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
 | SEL4002 | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | run |

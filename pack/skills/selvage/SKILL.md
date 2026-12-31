@@ -58,7 +58,7 @@ public async Task<bool> PayAsync(Guid id, long amount)
 | `Any` and `All` | with a condition over an array or list of `int`, `long`, enums over them or a sealed class of the assembly, in the method and in clauses: `Spec.Ensures((bool r) => r == lines.All(l => l != null && l.Units > 0))`. In a clause the source is a parameter, and the condition is a lambda with one expression about its entry that asks for null before it reads a field. Require that the source is not null | a second, different condition in the same rule, also next to `Spec.SameValues`; a condition in a clause that names another parameter, a field of `this` or the result; `Spec.Throws` or `Spec.Invariant` next to it; strings as entries; a string literal in the condition of the method (`l.Name == "big"`); `Any()` (write `xs.Count > 0`), `Count`, `First`, `FirstOrDefault`, `Where`, `Select`, `Sum` |
 | Sets and dictionaries | asking for a key, in the method and in clauses: `Contains` of a `HashSet<T>`, `IReadOnlySet<T>` or `List<T>`; `ContainsKey` and `map[key]` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>`, and `TryGetValue` in the method only (in a clause write `map.ContainsKey(k) ? r == map[k] : r == -1`). As parameter or field. Keys are integers, `bool`, `char`, enums or strings, values `int`, `long` or enums over them (with other values only `ContainsKey`). Require that the collection, and a string key, is not null | `Add`, `Remove`, `map[key] = value`, `Count` of a set or dictionary, `foreach`, `ISet<T>`, `IDictionary<K, V>`, sorted, frozen and immutable collections; in a clause a computed key (`a + 1`) or one of the type `uint` or `ulong`; the two interfaces in an assembly with a class that implements them; that a list contains its own `list[0]`; `Spec.Throws<KeyNotFoundException>` (require `map.ContainsKey(key)`) |
 | Body | `+ - * / %`, shifts, `& \| ^ ~`, comparisons, `if`, `switch`, `?:`, `??`, local variables, fields, `new`, `is`, `as`, `switch` and casts with a class of the same assembly, lambdas made in the method, calls to methods of the same assembly, integer `Math.Min`, `Math.Max` and `Math.Clamp` (also in clauses), `ArgumentNullException.ThrowIfNull(object, string)`, `throw new` of a common exception of .NET or of an exception class of your own that derives from `Exception` or a common one, `try` with `catch` of such an exception or of `Exception`, `throw;`, `when` that asks for the type of the exception, parameters and local variables, `finally`, also with an `if` or a call, `using` with a class of the same assembly that has a public `Dispose` and is `sealed` or made in the method, `lock` on an `object`, loops over numbers with `Spec.Invariant` and `Spec.Decreases` | `try`, `using` or `lock` directly inside a `finally` (call a method that has it), loops in the places named below, loops inside loops, `foreach`, loops that read an array (except comparing two arrays or lists), recursion, `e.Message` and everything else about a caught exception, a field or a call in `when` (copy it into a local variable before the `try`), `Spec.Throws` or `catch` with an exception class of your own (`catch (Exception)` works), an exception class of your own that derives from another one of .NET such as `ApplicationException`, `using` with a type of .NET, `System.Threading.Lock`, other calls into .NET (including `Math.Abs` and `ArgumentException.ThrowIfNullOrEmpty`), for an `int? a`: `a.GetValueOrDefault(b + 1)` with a calculation in it (write `a ?? b + 1`) and assigning to the parameter `a` (copy it first), static fields other than `static readonly` ones with a constant or a new object, or in a type with a field initializer that calls a method or makes an array, `is` with an interface or a type of .NET, changing a field of a struct in place (make a new one), a struct in a field, `==` of two record structs (compare the fields) |
-| Method | static or instance, at most 5 parameters; `get`, `set` and `init` of a property with a body (`[Verify]` before the accessor) | operator, local function, lambda, generic, `async`, `ref`, `out` and `in` parameters, instance method of a struct (use a static method that takes the struct); static method: without parameters (a static getter works), on values also `private` |
+| Method | static or instance, or a constructor of a class, at most 5 parameters; `get`, `set` and `init` of a property with a body (`[Verify]` before the accessor) | operator, local function, lambda, generic, `async`, `ref`, `out` and `in` parameters, instance method of a struct (use a static method that takes the struct); static method: without parameters (a static getter works), on values also `private` |
 
 **Floating-point bounds.** Use a static method with `float` or `double` arguments. Compare values of the same width.
 Constants, branches, unary minus and `float.IsNaN` or `double.IsNaN` work. Binary arithmetic and conversions between widths are outside this model.
@@ -107,6 +107,7 @@ public static bool MayPay(long total, long paid, long amount)
 | `Spec.Ensures((T result) => condition)` | what must hold afterwards; several are allowed. `T` is exactly the return type |
 | `Spec.Ensures(() => condition)` | the same for `void` |
 | `Spec.Throws<T>(condition)` | where the condition holds, the method throws exactly `T`; otherwise it returns. The condition reads the values before the call |
+| `Spec.Always(condition)` | what holds for every object of a class, see below |
 | `Spec.Invariant(() => condition)` | first in the body of a loop: what holds each time the loop decides whether to go on |
 | `Spec.Decreases(() => number)` | there too, once per loop: a number that is never negative and gets smaller each time |
 | `Spec.Old(value)` | in `Ensures`: the fields named in it as they were before the call |
@@ -164,6 +165,37 @@ public sealed class Account
     }
 }
 ```
+
+**What holds for every object of a class.** Say it once with `Spec.Always` instead of repeating it as `Spec.Requires` in each method:
+
+```csharp
+public sealed class Wallet
+{
+    private long _cents;
+
+    private void Holds() => Spec.Always(_cents >= 0L);     // alone in a private method without parameters
+
+    [Verify]
+    public Wallet(long cents)
+    {
+        Spec.Throws<ArgumentOutOfRangeException>(cents < 0L);
+        if (cents < 0L) throw new ArgumentOutOfRangeException(nameof(cents));
+        _cents = cents;
+    }
+
+    [Verify]
+    public long Available(long limit)
+    {
+        Spec.Requires(limit >= 0L);
+        Spec.Ensures((long cents) => cents >= 0L && cents <= limit);
+        return Math.Min(limit, _cents);
+    }
+}
+```
+
+Every constructor and every method that writes such a field is proven to keep it, also without `[Verify]`; so all of them have to be inside of what can be proven. They have no `Spec.Requires`:
+refuse the input with an exception and `Spec.Throws`, and do that before the first write. The class is sealed, no record, not generic and has no base class. The condition names
+private fields of the object, of a reference only whether it is null, and of an array also `Length`. Write the fields only in methods of the object itself, never through another object, by `ref` or in a lambda.
 
 **A workflow.** States and actions are numbers from 0; the method is `int M(int state, int action)`.
 
@@ -232,6 +264,8 @@ The table names only what matters for you besides that.
 |---|---|---|
 | `SEL2001` | Refuted. The message names an input, what the DLL returns (in Debug: its optimised form) and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
 | `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Follow the next step at the end of the message; it depends on what is open. Read the clause and path in it. For a loop it names the first condition that is not shown: correct that one, build again. For `Spec.Throws`, a text from a call of .NET that is not covered, such as `name.Trim()`, and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
+| `SEL3003` | The rule starts from `Spec.Always`, and the method named in the message does not keep that | Correct that method first; it has a message of its own. Check the input before the first write to a field |
+| `SEL1018` | `Spec.Always` cannot be used as written | The message says what is in the way. Do not drop the rule; write the field in a method of the object itself |
 | `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL4029` | Proof library or Lake configuration differs | Match tool and package versions. If a custom lakefile is named, ask its owner to move it outside the proof directory. Rebuild or run `selvage init --proofs proofs --name MyAssembly` with the assembly name. |

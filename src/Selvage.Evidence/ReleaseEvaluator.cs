@@ -59,6 +59,9 @@ public sealed record ReleaseExpectations
     /// <summary>The assemblies whose DLL is the optimised form of a build without Optimize (ADR-41). The messages say so, because another DLL of that name lies in the output directory.</summary>
     public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
 
+    /// <summary>The rules that start from the rule of a class, each with those of the constructors and methods that have to keep it (ADR-54).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> RestsOn { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+
     /// <summary>Digest of the proof tree that is to be released. Null: not checked.</summary>
     public string? ProofTreeSha256 { get; init; }
 }
@@ -107,6 +110,23 @@ public static class ReleaseEvaluator
                 1 => EvaluateRule(catalog, rule, profile, catalogProfile, expectations, matching[0], decodeRaw),
                 _ => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, $"There are {matching.Count} results for this required rule; the assignment is ambiguous."),
             } with { OptimisedForm = expectations.OptimisedForms.Contains(rule.Target.Assembly) });
+        }
+
+        // A fact that one method breaks is no fact for any other. What was proven from it stays open.
+        var broken = required.Select(r => r.Rule).Zip(results).Where(r => r.Second.Status != ResultStatus.Proven).ToDictionary(r => r.First.Id, r => r.First.Target.Signature, StringComparer.Ordinal);
+        var proven = results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < required.Count; i++)
+        {
+            if (proven.Contains(results[i].Rule) && expectations.RestsOn.TryGetValue(results[i].Rule, out var keepers) && keepers.FirstOrDefault(k => !proven.Contains(k)) is { } open)
+            {
+                results[i] = results[i] with
+                {
+                    Status = ResultStatus.Unknown,
+                    Level = EvidenceLevel.None,
+                    Code = Codes.ClassRuleOpen,
+                    Reason = "The proof starts from Spec.Always of the class, and " + (broken.TryGetValue(open, out var method) ? $"'{method}' is not proven to keep it." : "a method that has to keep it has no result."),
+                };
+            }
         }
 
         var exit = problems.Count > 0 ? ExitCodes.TechnicalError : ExitCodes.From(results.Select(r => r.Status));
@@ -293,7 +313,7 @@ public static class ReleaseEvaluator
                     ? Fail(rule, profile, open.Status, open.Code, open.Message, e, bundle.Location) with
                     {
                         // With a proof file its time was used up, without one the method is not covered. A rule that names a statement has no proof file either, and nothing about the method helps there.
-                        Cause = open.Status != ResultStatus.Unknown ? null : e.HullSha256 is not null ? OpenCause.Budget : e.StatementKind == "contract" ? OpenCause.Uncovered : null,
+                        Cause = open.Status != ResultStatus.Unknown || open.Code == Codes.ClassRuleOpen ? null : e.HullSha256 is not null ? OpenCause.Budget : e.StatementKind == "contract" ? OpenCause.Uncovered : null,
                     }
                     : Error(Codes.MissingResult, "The verifier's original report is missing.");
             }

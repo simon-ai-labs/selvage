@@ -36,6 +36,9 @@ namespace Selvage.Frontend.Binding
         public int Version { get; }
         public IReadOnlyList<DeclaredExample> Examples { get; }
 
+        /// <summary>The rule of the class that the proof of this rule starts from, or that this method has to keep.</summary>
+        public ClassRule? Class { get; set; }
+
         /// <summary>What the source text says about the loops of the method, in their order.</summary>
         public IReadOnlyList<IrLoop> Loops { get; set; } = new IrLoop[0];
 
@@ -160,6 +163,7 @@ namespace Selvage.Frontend.Binding
                 return new AttributeRules(declared.ToImmutable(), bound);
             }
 
+            var classes = ClassRule.Read(compilation, report, cancellationToken);
             foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -175,8 +179,20 @@ namespace Selvage.Frontend.Binding
                     model ??= compilation.GetSemanticModel(tree);
                     if ((node is LambdaExpressionSyntax ? model.GetSymbolInfo(node, cancellationToken).Symbol : model.GetDeclaredSymbol(node, cancellationToken)) is IMethodSymbol method && IsVerified(method))
                     {
-                        ReadVerify(compilation, method, name.GetLocation(), declared, bound, report, floatingPoint);
+                        ReadVerify(compilation, method, name.GetLocation(), classes.FirstOrDefault(c => SymbolEqualityComparer.Default.Equals(c.Type, method.ContainingType)), declared, bound, report, floatingPoint);
                     }
+                }
+            }
+
+            // Whoever writes a field of such a rule has to keep it, also without [Verify].
+            foreach (var one in classes)
+            {
+                foreach (var keeper in one.Keepers.Where(k => !IsVerified(k)))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    // The name of the method or, for a constructor nobody wrote, of the class.
+                    var at = keeper.Locations.Concat(one.Type.Locations).First(l => l.IsInSource);
+                    ReadVerify(compilation, keeper, at, one, declared, bound, report, floatingPoint);
                 }
             }
 
@@ -187,6 +203,7 @@ namespace Selvage.Frontend.Binding
         private static SyntaxToken? Marked(SyntaxNode node) => node switch
         {
             MethodDeclarationSyntax { AttributeLists.Count: > 0 } method => method.Identifier,
+            ConstructorDeclarationSyntax { AttributeLists.Count: > 0 } constructor => constructor.Identifier,
             AccessorDeclarationSyntax { AttributeLists.Count: > 0 } accessor => accessor.Keyword,
             OperatorDeclarationSyntax { AttributeLists.Count: > 0 } binary => binary.OperatorToken,
             ConversionOperatorDeclarationSyntax { AttributeLists.Count: > 0 } conversion => conversion.OperatorKeyword,
@@ -199,8 +216,8 @@ namespace Selvage.Frontend.Binding
         /// <summary>What the light bulb of the editor may offer for this diagnostic (Selvage.CodeFixes); null for nothing.</summary>
         private static ImmutableDictionary<string, string?>? Fix(bool applies, string kind) => applies ? ImmutableDictionary<string, string?>.Empty.Add("fix", kind) : null;
 
-        /// <summary>Whether a rule can speak about this kind of method: an ordinary one, or an accessor of a property or an indexer.</summary>
-        internal static bool CanCarryARule(IMethodSymbol method) => BindingDecisions.CanCarryARule(method.MethodKind);
+        /// <summary>Whether a rule can speak about this kind of method: an ordinary one, an accessor of a property or an indexer, or the constructor of an object.</summary>
+        internal static bool CanCarryARule(IMethodSymbol method) => BindingDecisions.CanCarryARule(method.MethodKind) || method.MethodKind == MethodKind.Constructor;
 
         private static bool IsVerified(IMethodSymbol method)
             => method.GetAttributes().Any(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "VerifyAttribute"
@@ -265,7 +282,7 @@ namespace Selvage.Frontend.Binding
         private static HashSet<SyntaxNode> ContractBlock(SemanticModel model, SyntaxNode method)
         {
             var block = new HashSet<SyntaxNode>();
-            var body = method is AccessorDeclarationSyntax accessor ? accessor.Body : (method as MethodDeclarationSyntax)?.Body;
+            var body = method is AccessorDeclarationSyntax accessor ? accessor.Body : (method as BaseMethodDeclarationSyntax)?.Body;
             foreach (var statement in body?.Statements ?? default)
             {
                 if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax call } && SpecCalls(model, statement).Contains(call))
@@ -284,12 +301,15 @@ namespace Selvage.Frontend.Binding
         /// <summary>The calls to <c>Selvage.Spec</c> in the body of a method, in source order.</summary>
         public static IEnumerable<InvocationExpressionSyntax> SpecCalls(SemanticModel model, SyntaxNode method) => Calls(model, method, IsClauseName);
 
+        /// <summary>The calls of <c>Spec.Always</c>, which belong to a class and not to the method around them.</summary>
+        internal static IEnumerable<InvocationExpressionSyntax> AlwaysCalls(SemanticModel model, SyntaxNode node) => Calls(model, node, name => name == "Always");
+
         /// <summary>Those of them that are the contract. The clauses at loops only help the proof.</summary>
         public static IEnumerable<InvocationExpressionSyntax> ContractCalls(SemanticModel model, SyntaxNode method) => SpecCalls(model, method).Where(c => !LoopTranslator.IsLoopClause(CalledName(model, c)));
 
         private static IEnumerable<InvocationExpressionSyntax> Calls(SemanticModel model, SyntaxNode method, Func<string, bool> named)
         {
-            foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            foreach (var call in method.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
             {
                 // The name is only a cheap filter before the semantic model is asked; the symbol decides. A call without a
                 // readable name is asked about as well: the compiler leaves out a clause however it is written, so one that
@@ -324,14 +344,14 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        private static void ReadVerify(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
+        private static void ReadVerify(Compilation compilation, IMethodSymbol method, Location location, ClassRule? ofClass, ImmutableArray<DeclaredRule>.Builder declared,
             List<BoundRule> bound, System.Action<Diagnostic> report, bool floatingPoint)
         {
             var id = VerifyId(method);
             string? problem = null;
             if (!CanCarryARule(method))
             {
-                problem = "only an ordinary method or an accessor of a property can carry a rule";
+                problem = "only an ordinary method, an accessor of a property or a constructor can carry a rule";
             }
             else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
             {
@@ -351,13 +371,15 @@ namespace Selvage.Frontend.Binding
                 problem = "it is static and has no parameters; there is no input a rule could speak about";
             }
 
-            var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            // A constructor nobody wrote has no text; the class stands for it.
+            var syntax = (method.IsImplicitlyDeclared ? method.ContainingType : (ISymbol)method).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
             if (problem != null || syntax is null)
             {
                 report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, method.Name, problem ?? "the source text of the method is missing"));
                 return;
             }
 
+            var keeps = ofClass?.IsKeptBy(method) == true;
             var model = compilation.GetSemanticModel(syntax.SyntaxTree);
             var transition = method.GetAttributes().FirstOrDefault(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "TransitionAttribute"
                 && t.ContainingNamespace?.ToDisplayString() == "Selvage" && t.ContainingAssembly?.Name == Contracts);
@@ -381,7 +403,8 @@ namespace Selvage.Frontend.Binding
             Location? ensuresLocation = null;
             string? resultName = null;
             var throws = false;
-            var written = SpecCalls(model, syntax).ToList();
+            // A primary constructor, and one that nobody wrote, is declared by the class and has no body.
+            var written = syntax is TypeDeclarationSyntax ? new List<InvocationExpressionSyntax>() : SpecCalls(model, syntax).ToList();
             var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(model, c))).ToList();
             var contractBlock = ContractBlock(model, syntax);
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
@@ -400,6 +423,13 @@ namespace Selvage.Frontend.Binding
             if (invalid.Count > 0)
             {
                 invalid.ForEach(report);
+                return;
+            }
+
+            if (keeps && calls.FirstOrDefault(c => CalledName(model, c) == "Requires") is { } required)
+            {
+                report(Diagnostic.Create(SelDiagnostics.ClassRule, required.GetLocation(), method.ContainingType.Name,
+                    "'" + method.Name + "' has to keep it for every call, and nothing checks a Spec.Requires at the caller; refuse the input with an exception and Spec.Throws"));
                 return;
             }
 
@@ -505,7 +535,7 @@ namespace Selvage.Frontend.Binding
             }
 
             resultName ??= stepClause != null ? "result" : null;
-            if (!ensures && stepClause is null && !throws)
+            if (!ensures && stepClause is null && !throws && !keeps)
             {
                 report(Diagnostic.Create(SelDiagnostics.IncompleteRule, location, method.Name, "the postcondition (Spec.Ensures) is missing"));
                 return;
@@ -523,16 +553,17 @@ namespace Selvage.Frontend.Binding
                 return;
             }
 
-            declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>())
+            declared.Add(new DeclaredRule(id, method, location, method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name + " (constructor)" : method.Name, null, null, null, null, 1, new List<DeclaredExample>())
             {
                 Loops = loops,
+                Class = keeps || ofClass?.HoldsAtStartOf(method) == true ? ofClass : null,
             });
 
             var workflow = transition is null ? null : new Workflow
             {
                 Initial = initial, States = states, Actions = actions, State = stateLocation ?? location, Step = stepClause!.GetLocation(),
             };
-            if (ContractBinder.BindMethod(method, id, location, calls.Select(c => model.GetOperation(c)), workflow, report, floatingPoint) is not { } rule)
+            if (ContractBinder.BindMethod(method, id, location, calls.Select(c => model.GetOperation(c)), workflow, report, floatingPoint, ofClass) is not { } rule)
             {
                 return;
             }

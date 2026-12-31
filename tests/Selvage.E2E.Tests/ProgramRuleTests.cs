@@ -742,4 +742,105 @@ public sealed class ProgramRuleTests
         Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "Wrong").Status);
         Assert.IsTrue(run.Out.Split('\n').Where(l => l.Contains("SEL2001", StringComparison.Ordinal)).All(l => l.Contains("a = ", StringComparison.Ordinal) && l.Contains("b = ", StringComparison.Ordinal)), run.Out);
     }
+
+    /// <summary>What is said once at the class: proven without a repetition in the methods, and of no use to anybody once one method breaks it.</summary>
+    [TestMethod]
+    public async Task TheRuleOfAClassHoldsOnlyIfEveryWriterKeepsIt() // issue 354
+    {
+        static Fixture Of(string name, string more = "", string check = "balance < 0") => Fixture.Create(name, $$"""
+            using System;
+            using Selvage;
+
+            namespace Bank;
+
+            public sealed class Account
+            {
+                private long _balance;
+                private readonly string _owner;
+                private int? _limit;
+
+                private void Holds()
+                {
+                    Spec.Always(_balance >= 0L);
+                    Spec.Always(_owner != null && (!_limit.HasValue || _limit.Value > 0));
+                }
+
+                [Verify]
+                public Account(string owner, long balance)
+                {
+                    Spec.Throws<ArgumentNullException>(owner == null);
+                    Spec.Throws<ArgumentOutOfRangeException>(owner != null && balance < 0);
+                    if (owner == null) throw new ArgumentNullException(nameof(owner));
+                    if ({{check}}) throw new ArgumentOutOfRangeException(nameof(balance));
+                    _owner = owner;
+                    _balance = balance;
+                }
+
+                public Account(string owner) : this(owner ?? "", 0) { }
+
+                public int Limit { init => _limit = value > 0 ? value : null; }
+
+                [Verify]
+                public void Withdraw(long amount)
+                {
+                    Spec.Throws<ArgumentOutOfRangeException>(amount < 0 || amount > _balance);
+                    Spec.Ensures(() => _balance == Spec.Old(_balance) - amount);
+                    if (amount < 0 || amount > _balance) throw new ArgumentOutOfRangeException(nameof(amount));
+                    _balance -= amount;
+                }
+
+                [Verify]
+                public long Available(long most)
+                {
+                    Spec.Requires(most >= 0);
+                    Spec.Ensures((long r) => r >= 0);
+                    return Math.Min(most, _balance);
+                }
+
+                [Verify]
+                private long Hidden() { Spec.Ensures((long r) => r >= {{(more == "" ? "long.MinValue" : "0")}}); return _balance; }
+
+                {{more}}
+            }
+
+            public static class Other { [Verify] public static int Same(int n) { Spec.Ensures((int r) => r == n); return n; } }
+            """);
+
+        const string First = "Account (constructor)";
+        var good = Of("AlwaysGood");
+        var outDir = good.NewOut();
+        var run = await good.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Fulfilled, run.ExitCode, run.ToString());
+        Assert.HasCount(7, E2E.ReadResult(outDir).Results);
+
+        // The constructor lets a debt through. It is refuted where it stands, and what relied on the class is open, but nothing else.
+        var bad = Of("AlwaysBad", check: "balance < -5");
+        outDir = bad.NewOut();
+        run = await bad.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        var broken = results.Single(r => r.Status == ResultStatus.Refuted);
+        Assert.AreEqual(First, broken.Title);
+        CollectionAssert.AreEqual(new[] { "Hidden", "Same" }, results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Title).Order(StringComparer.Ordinal).ToArray());
+        Assert.IsTrue(results.Where(r => r.Title is "Withdraw" or "Available" or "set_Limit").All(r => (r.Status, r.Code) == (ResultStatus.Unknown, Codes.ClassRuleOpen)));
+        Assert.Contains("balance = -", run.Out);
+
+        // A writer outside the model, one that refuses after the write, and a private method, whose rule does not start from the class.
+        foreach (var (name, more, writer) in new[]
+        {
+            ("AlwaysOutside", "public void Tell() { Console.WriteLine(_owner); _balance = 1; }", (ResultStatus?)ResultStatus.Unsupported),
+            ("AlwaysLate", "[Verify] public void Tell(long v) { Spec.Throws<InvalidOperationException>(v < 0); _balance = v; if (v < 0) throw new InvalidOperationException(); }", ResultStatus.Unknown),
+        })
+        {
+            var fixture = Of(name, more);
+            outDir = fixture.NewOut();
+            run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+            Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+            Assert.AreEqual(writer, Result(outDir, "Tell").Status, Result(outDir, "Tell").Reason);
+            Assert.AreEqual((ResultStatus.Unknown, Codes.ClassRuleOpen), (Result(outDir, "Available").Status, Result(outDir, "Available").Code), Result(outDir, "Available").Reason);
+            Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "Hidden").Status);
+            Assert.AreEqual(ResultStatus.Proven, Result(outDir, "Same").Status);
+            Assert.IsFalse(E2E.ReadResult(outDir).Released);
+        }
+    }
 }
