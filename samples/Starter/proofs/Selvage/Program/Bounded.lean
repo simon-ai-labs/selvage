@@ -20,7 +20,7 @@ open Lean.Elab.Tactic.Omega (Problem MetaProblem OmegaM)
     within seconds. The questions that never ended went on to steps of millions. -/
 private def mostPairs := 25000
 
-/-- One goal may be taken apart into at most this many cases. A choice inside a number (`if p then 1 else 0`, ADR-56) is one more case distinction for `omega`, so
+/-- One goal may be taken apart into at most this many cases. A choice inside a number (`if p then 1 else 0`, ADR-59) is one more case distinction for `omega`, so
     twenty of them that a goal needs all together would be a million cases, and Lean runs out of memory before it is through. -/
 private def mostCases := 2000
 

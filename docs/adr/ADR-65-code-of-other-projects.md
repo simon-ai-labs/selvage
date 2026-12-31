@@ -1,4 +1,4 @@
-# ADR-62 - Code of another project of the solution stays outside for now
+# ADR-65 - Code of another project of the solution stays outside for now
 
 **Status:** accepted (2026-12-31). Nothing changes in the code. It answers [issue 121](https://github.com/simon-ai-labs/selvage/issues/121), which asks for this decision first.
 

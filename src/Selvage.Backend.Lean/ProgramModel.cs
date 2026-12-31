@@ -281,20 +281,20 @@ public enum ExternalKind
     /// <summary>A member of <c>decimal</c> the model computes itself (ADR-48); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     Decimal,
 
-    /// <summary>Reading an entry through <c>IReadOnlyList</c>: which exception an index outside ends in is not said (ADR-58).</summary>
+    /// <summary>Reading an entry through <c>IReadOnlyList</c>: which exception an index outside ends in is not said (ADR-61).</summary>
     ReadOnlyItem,
 
-    /// <summary>What an object answers to the question <see cref="ProgramExternal.Index"/> about a key (ADR-59). It is in no assembly; the described <c>Contains</c>, <c>ContainsKey</c> and indexer call it.</summary>
+    /// <summary>What an object answers to the question <see cref="ProgramExternal.Index"/> about a key (ADR-62). It is in no assembly; the described <c>Contains</c>, <c>ContainsKey</c> and indexer call it.</summary>
     Ask,
 
-    /// <summary><c>TryGetValue</c> of a dictionary (ADR-59). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
+    /// <summary><c>TryGetValue</c> of a dictionary (ADR-62). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
     TryGet,
 
-    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-61).</summary>
+    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-64).</summary>
     IntText,
     Invariant,
 
-    /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-61).</summary>
+    /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-64).</summary>
     NameOf,
 }
 

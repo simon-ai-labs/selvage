@@ -26,7 +26,7 @@ language (Rust), which shares no code with Lean's kernel.
 
 - `leanchecker` replays with Lean's own kernel: it finds a declaration that was smuggled in, but no bug of the kernel.
 - `lean4lean` could not check a file of a proof package from the command line of the shipped version.
-- `con-ron` and `con-leche` read the same export. A third opinion was not judged worth its time. [ADR-53](ADR-53-definitions-behind-the-statement.md) uses `con-leche` for something else: it compares what the names in the statement mean.
+- `con-ron` and `con-leche` read the same export. A third opinion was not judged worth its time. [ADR-56](ADR-56-definitions-behind-the-statement.md) uses `con-leche` for something else: it compares what the names in the statement mean.
 
 ## Consequences
 

@@ -1,6 +1,6 @@
 namespace Selvage.Frontend.Tests;
 
-/// <summary>The text of an <c>int</c> and of an enum in a clause (ADR-61).</summary>
+/// <summary>The text of an <c>int</c> and of an enum in a clause (ADR-64).</summary>
 [TestClass]
 public class WrittenContractTests // issue 115
 {

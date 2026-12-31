@@ -40,11 +40,11 @@ inductive Joined where
   | place (place : Place)
   | literal (number : BitVec 64) (length : BitVec 32)
   | join (left right : Joined)
-  /-- The decimal text of the `int` at a place (ADR-61). -/
+  /-- The decimal text of the `int` at a place (ADR-64). -/
   | decimal (place : Place)
   deriving DecidableEq, Repr
 
-/-- The key a rule asks a set, a list or a dictionary for (ADR-59). -/
+/-- The key a rule asks a set, a list or a dictionary for (ADR-62). -/
 inductive Key where
   | place (place : Place)
   | literal (number : BitVec 64)

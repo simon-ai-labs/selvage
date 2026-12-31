@@ -32,7 +32,7 @@ For a `switch` over many strings, and for one with a case for `""`, C# first ask
 
 ## Limits
 
-- An index that is no constant, a character in a clause, `+` and interpolation beyond [ADR-31](ADR-31-joined-texts.md) and [ADR-40](ADR-40-built-texts.md), `Substring`, `Contains`, `ToString`, and every comparison that ignores case or follows a culture stay outside. `StartsWith` and `EndsWith` are described since [ADR-57](ADR-57-starts-and-ends-of-strings.md).
+- An index that is no constant, a character in a clause, `+` and interpolation beyond [ADR-31](ADR-31-joined-texts.md) and [ADR-40](ADR-40-built-texts.md), `Substring`, `Contains`, `ToString`, and every comparison that ignores case or follows a culture stay outside. `StartsWith` and `EndsWith` are described since [ADR-60](ADR-60-starts-and-ends-of-strings.md).
 - A `switch` over many strings that C# sorts by a hash of all characters stays outside. The compiler does so without optimization, where Selvage does not prove, and may do so for texts whose lengths and characters tell them apart badly.
 - **Characters one after another multiply the paths.** Reading one can throw, so the paths do not meet again after it ([ADR-38](ADR-38-joined-calls.md)). Characters at three places in a row are proven if each is compared once and the method decides little else; three that each have to be a
   digit, and four places, have more than 512 paths and stay open (`SEL3001`). So does a `switch` for which C# reads characters at several places, such as one over `"one"` to `"ten"` (one over `"one"` to `"seven"` is proven since 1.3.0, by point 10); the same texts with `==`, one after another, are proven.

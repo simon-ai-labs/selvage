@@ -1,7 +1,7 @@
 namespace Selvage.Tests;
 
 /// <summary>
-/// Whether the DLL writes the fields of a rule of a class only where the rule is proven (ADR-63). The binder refuses some of these sources at their
+/// Whether the DLL writes the fields of a rule of a class only where the rule is proven (ADR-66). The binder refuses some of these sources at their
 /// place already; here only the DLL is read, as it would be if another tool had changed it.
 /// </summary>
 [TestClass]

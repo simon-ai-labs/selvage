@@ -12,7 +12,7 @@ namespace Selvage.Cli.Pipeline;
 public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupported, string? Uncovered, ProgramImage? Program = null)
 {
     /// <summary>
-    /// The proof file without the detour over the program without tokens, if <see cref="Hull"/> has it (ADR-65). It states the same, and every question about the rule starts from it.
+    /// The proof file without the detour over the program without tokens, if <see cref="Hull"/> has it (ADR-68). It states the same, and every question about the rule starts from it.
     /// </summary>
     public string? Direct { get; init; }
 

@@ -1908,7 +1908,7 @@ theorem joinVC_sound {p : Program} {c : SFrame} {w : SWorld} {W : World} {run : 
   · obtain ⟨n, W', h3, h4⟩ := value false (h2 ht)
     exact .inr (.inr ⟨n, _, w1, W', by rw [h3, Option.map_some, den_flag t false (by simp [ht])], h4, ok, hn, h hk⟩)
 
-/-! ## Both sides of a branch at once (ADR-56) -/
+/-! ## Both sides of a branch at once (ADR-59) -/
 
 theorem beyond_sound {x t y : Term} (h : x.beyond t = some y) : E.int t = E.int x + E.int y := by
   induction t generalizing y with

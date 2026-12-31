@@ -24,7 +24,7 @@ public sealed record JobEvidence
     public string? HullTheorem { get; init; }
     public string? HullSha256 { get; init; }
 
-    /// <summary>The digest of the part of the proof file about the program without the tokens of the DLL (ADR-65), if it has one.</summary>
+    /// <summary>The digest of the part of the proof file about the program without the tokens of the DLL (ADR-68), if it has one.</summary>
     public string? PortableSha256 { get; init; }
 
     /// <summary>The digest of the file that carries the kept proof about that program over to the bytes of the DLL. The report is about this file then. Null: no proof was carried over.</summary>
@@ -51,7 +51,7 @@ public sealed record JobEvidence
     /// <summary>What a second kernel said about the finished proof (ADR-11). Null: it was not asked.</summary>
     public SecondKernelCheck? SecondKernel { get; init; }
 
-    /// <summary>What was said about the definitions behind the proven statement (ADR-53). Null: nobody compared them.</summary>
+    /// <summary>What was said about the definitions behind the proven statement (ADR-56). Null: nobody compared them.</summary>
     public DefinitionsCheck? Definitions { get; init; }
 
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>

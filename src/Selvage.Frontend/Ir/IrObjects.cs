@@ -16,7 +16,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>For an array or a list the type of its entries.</summary>
         public IrSlot? Element { get; }
 
-        /// <summary>True for a <c>System.Collections.Generic.List</c> and for the interfaces behind which the model takes one for granted (ADR-58).</summary>
+        /// <summary>True for a <c>System.Collections.Generic.List</c> and for the interfaces behind which the model takes one for granted (ADR-61).</summary>
         public bool IsList { get; }
         /// <summary>The integer type, or null for a truth value, a floating-point value, a <c>decimal</c>, a <c>BigInteger</c>, a reference and <c>void</c>.</summary>
         public IrNumber? Number { get; }
@@ -68,7 +68,7 @@ namespace Selvage.Frontend.Ir
         public static IrSlot List(IrSlot element, string? type = null) => new IrSlot(null, (type ?? Lists[0]) + element.Name + ">", element: element, isList: true);
         public static readonly IrSlot Void = new IrSlot(null, VoidName);
 
-        /// <summary>The types a rule can only ask for a key, as they stand in a signature before the type of the key (ADR-59).</summary>
+        /// <summary>The types a rule can only ask for a key, as they stand in a signature before the type of the key (ADR-62).</summary>
         public static readonly IReadOnlyList<string> Keyed = new[] { "System.Collections.Generic.HashSet`1<", "System.Collections.Generic.IReadOnlySet`1<", "System.Collections.Generic.Dictionary`2<", "System.Collections.Generic.IReadOnlyDictionary`2<" };
 
         /// <summary>True for a set and a dictionary.</summary>
@@ -142,7 +142,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>The number of a joined text, or its length (ADR-31).</summary>
         Joined,
 
-        /// <summary>Whether a set, a list or a dictionary has a key, or the value a dictionary has for it (ADR-59).</summary>
+        /// <summary>Whether a set, a list or a dictionary has a key, or the value a dictionary has for it (ADR-62).</summary>
         Asked,
     }
 
@@ -186,7 +186,7 @@ namespace Selvage.Frontend.Ir
 
         public IrPlace? Place { get; }
 
-        /// <summary>Whether an <c>int</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-61).</summary>
+        /// <summary>Whether an <c>int</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-64).</summary>
         public bool IsNumber { get; }
 
         /// <summary>The text the rule names. Null is the null reference; see <see cref="IsLiteral"/>.</summary>
@@ -302,7 +302,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>As a Bool whether <paramref name="place"/> has the key, otherwise the value it has for it; without the key there is none.</summary>
         public static IrObservation Asked(IrPlace place, IrKey key, IrType type) => new IrObservation(IrObservationKind.Asked, type, place, null, key: key);
 
-        // The same two arrays can be compared in different ways: All and Any bring a condition of their own (ADR-60).
+        // The same two arrays can be compared in different ways: All and Any bring a condition of their own (ADR-63).
         private bool ComparesAs(IrObservation other) => Equal is null || other.Equal is null ? Equal == other.Equal : Equal.IsSame(other.Equal) && Entries.SequenceEqual(other.Entries);
 
         public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key);

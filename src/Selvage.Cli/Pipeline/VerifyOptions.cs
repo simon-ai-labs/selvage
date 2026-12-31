@@ -61,7 +61,7 @@ public sealed record VerifyOptions
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
 
-    /// <summary>One child process may run the methods of several rules (ADR-50). A release run observes each rule alone.</summary>
+    /// <summary>One child process may run the methods of several rules (ADR-53). A release run observes each rule alone.</summary>
     public bool SharesProbes { get; init; } = true;
 
     /// <summary>The build provides Lean and the library itself. If a proof has to be run and one of them is missing, the run ends with an exit code of <see cref="Preparation"/> and nothing is changed.</summary>

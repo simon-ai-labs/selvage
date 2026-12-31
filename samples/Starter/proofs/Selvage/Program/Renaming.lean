@@ -1,7 +1,7 @@
 import Selvage.Program.Calls
 
 /-!
-# A proof about a program does not depend on its tokens (ADR-65)
+# A proof about a program does not depend on its tokens (ADR-68)
 
 A metadata token is the number of a row and moves when a member in front is added. The model only looks tokens up and compares them, so a run does the same
 under any other numbers, as long as different tokens stay different. `Renaming` is a permutation of the tokens that leaves alone the numbers the model computes with.

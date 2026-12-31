@@ -320,13 +320,13 @@ namespace Selvage.Frontend.Binding
         internal static ITypeSymbol? EntryType(ITypeSymbol? type)
             => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
 
-        /// <summary>True for the <c>List</c> of .NET and the two interfaces that read one (ADR-58). An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
+        /// <summary>True for the <c>List</c> of .NET and the two interfaces that read one (ADR-61). An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
         internal static bool IsList(ITypeSymbol? type)
             => type is INamedTypeSymbol { MetadataName: "List`1" or "IReadOnlyList`1" or "IReadOnlyCollection`1", ContainingType: null } list
                 && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
 
         /// <summary>
-        /// True for the <c>HashSet</c> and the <c>Dictionary</c> of .NET and the two interfaces that read them (ADR-59). A rule can only ask for a key.
+        /// True for the <c>HashSet</c> and the <c>Dictionary</c> of .NET and the two interfaces that read them (ADR-62). A rule can only ask for a key.
         /// </summary>
         internal static bool IsKeyed(ITypeSymbol? type)
             => type is INamedTypeSymbol { MetadataName: "HashSet`1" or "IReadOnlySet`1" or "Dictionary`2" or "IReadOnlyDictionary`2", ContainingType: null } keyed
@@ -429,7 +429,7 @@ namespace Selvage.Frontend.Binding
             => EntryType(type) is { } element
                 && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
 
-        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-58). A list has entries of int, long, an enum over them, string or a sealed class of the assembly.</summary>
+        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-61). A list has entries of int, long, an enum over them, string or a sealed class of the assembly.</summary>
         internal static bool HasEntries(ITypeSymbol? type, IMethodSymbol method)
             => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method)));
 

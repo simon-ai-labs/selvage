@@ -354,7 +354,7 @@ public static class VerifyPipeline
             return problems;
         }
 
-        // A run with the second kernel compares what was proven with this library, also where the proofs are checked against another one (ADR-53).
+        // A run with the second kernel compares what was proven with this library, also where the proofs are checked against another one (ADR-56).
         if (o.Shares || (o.SecondKernel && ProofWorkspace.Brings(o.Library)))
         {
             run.Library = o.Shares ? o.ProofRoot : ProofWorkspace.SharedRoot(o.Library, o.OutDir);

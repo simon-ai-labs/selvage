@@ -1,6 +1,6 @@
 namespace Selvage.Frontend.Tests;
 
-/// <summary><c>Spec.Always</c>: what is said once at a class and holds for every object of it (ADR-63).</summary>
+/// <summary><c>Spec.Always</c>: what is said once at a class and holds for every object of it (ADR-66).</summary>
 [TestClass]
 public class ClassRuleTests // issue 354
 {

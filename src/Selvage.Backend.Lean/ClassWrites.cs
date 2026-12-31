@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// Whether the DLL writes the fields of a rule of a class only where the rule is proven (ADR-63). The proofs of the methods that write them say
+/// Whether the DLL writes the fields of a rule of a class only where the rule is proven (ADR-66). The proofs of the methods that write them say
 /// what holds when a method returns. This reads the rest from the IL: that nobody else writes them, that no method throws after a write, and that
 /// no constructor gives its object away before it throws. What it does not understand it refuses.
 /// </summary>

@@ -15,7 +15,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>The bits of <see cref="Length"/> that count.</summary>
         public const int LengthMask = int.MaxValue;
 
-        /// <summary>16 bits below the first character that only the decimal texts of an <c>int</c> have; the <c>int</c> itself stands below them (ADR-61).</summary>
+        /// <summary>16 bits below the first character that only the decimal texts of an <c>int</c> have; the <c>int</c> itself stands below them (ADR-64).</summary>
         private const long DecimalMark = 0xDEC1;
 
         public static long Number(string text)

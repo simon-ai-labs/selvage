@@ -8,7 +8,7 @@ public sealed record ExpectedProof(string Theorem, string HullSha256, string Pro
 {
     public bool Listed { get; init; }
 
-    /// <summary>The digest of the part about the program without the tokens of the DLL (ADR-65), if the file has one.</summary>
+    /// <summary>The digest of the part about the program without the tokens of the DLL (ADR-68), if the file has one.</summary>
     public string? PortableSha256 { get; init; }
 
     /// <summary>The file that carries a kept proof about this program over to the bytes of the DLL. It counts only if the digest of the part is listed.</summary>
@@ -72,7 +72,7 @@ public sealed record ReleaseExpectations
     /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-11).</summary>
     public bool SecondKernel { get; init; }
 
-    /// <summary>True: a proof counts only if the definitions behind its statement were compared with those of this version (ADR-53).</summary>
+    /// <summary>True: a proof counts only if the definitions behind its statement were compared with those of this version (ADR-56).</summary>
     public bool Definitions { get; init; }
 
     /// <summary>The signatures whose contract a person has approved, if every rule needs that; without any approval it is empty. Null: it is not demanded.</summary>
@@ -84,7 +84,7 @@ public sealed record ReleaseExpectations
     /// <summary>The assemblies whose DLL is the optimised form of a build without Optimize (ADR-41). The messages say so, because another DLL of that name lies in the output directory.</summary>
     public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
 
-    /// <summary>The rules that start from the rule of a class, each with those of the constructors and methods that have to keep it (ADR-63).</summary>
+    /// <summary>The rules that start from the rule of a class, each with those of the constructors and methods that have to keep it (ADR-66).</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> RestsOn { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
     /// <summary>Digest of the proof tree that is to be released, compared for every rule with a report of Lean. Null: not checked.</summary>

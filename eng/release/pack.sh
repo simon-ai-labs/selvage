@@ -21,7 +21,7 @@ grep -q "Include=\"Selvage.Build\" Version=\"$version\"" pack/Selvage.Templates/
 out=artifacts/release
 rm -rf "$out"
 mkdir -p "$out"
-# What this machine compiles is what every other one has to compile (ADR-52). The packages carry the list.
+# What this machine compiles is what every other one has to compile (ADR-55). The packages carry the list.
 eng/release/compiled.sh artifacts/compiled.sha256
 for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
   project="pack/$id"

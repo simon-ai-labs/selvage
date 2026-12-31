@@ -12,7 +12,7 @@ public static class JobFile
     /// <summary>The proof file.</summary>
     public const string Hull = "hull.lean";
 
-    /// <summary>What carries a kept proof about the program without tokens over to the bytes of the DLL (ADR-65).</summary>
+    /// <summary>What carries a kept proof about the program without tokens over to the bytes of the DLL (ADR-68).</summary>
     public const string Carried = "carried.lean";
 
     /// <summary>The compiled proof file for the second kernel. Lean writes it as <see cref="UnfinishedModule"/> first and then renames it.</summary>

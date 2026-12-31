@@ -54,7 +54,7 @@ def lengthOf (params : List Kind) (p : Program) (w : SWorld) (list : Bool) : SVa
     | _ => none
   | _ => none
 
-/-- Reading an entry (ADR-58): null comes before the index. -/
+/-- Reading an entry (ADR-61): null comes before the index. -/
 def entryRaises (params : List Kind) (p : Program) (w : SWorld) (list : Bool) (outside : Exn) (k : Kind) : List SVal → List Raise
   | .i32 t :: v :: _ => nullAt v ++ match lengthOf params p w list v with
     | some (n, e) => if k.size = e.size then [⟨(Term.mkLe (.lit 0) t).mkAnd (t.mkLt n), false, outside⟩] else []

@@ -476,7 +476,7 @@ def Term.extent (path : List (Term × Bool)) (t : Term) : Option (Int × Int) :=
       | _ => none
 
 /-- Without the comparisons that the path and the terms themselves decide, whatever the unknowns are: a sum of many choices has a least and a greatest
-    value (ADR-56). The second of two parts only counts where the first one does not hold. -/
+    value (ADR-59). The second of two parts only counts where the first one does not hold. -/
 def Term.settle (path : List (Term × Bool)) : Term → Term
   | .and p q => (p.settle path).mkAnd (q.settle path)
   | .or p q => (p.settle path).mkOr (q.settle (learn path p false))
@@ -954,7 +954,7 @@ def builderVC (op : BuilderOp) (locals stack : List SVal) (w : SWorld) (k : List
     | _ => .fail
   | _, _ => .fail
 
-/-! ### Keys (ADR-59) -/
+/-! ### Keys (ADR-62) -/
 
 /-- `Image.keyOf`: the number of the key, or nothing for null. -/
 def keyValueVC (v : SVal) (old : Bool) (w : SWorld) (k : Option Term → SWorld → VC) : VC :=
@@ -1733,7 +1733,7 @@ def quietDepth : Nat := 3
 def SFrame.joins (f : SFrame) : Bool :=
   f.method.returns == some .bool && f.code.instrs.any (·.2.1.forks) && quiet p quietDepth f.method.token
 
-/-! ### One value for both sides of a branch that only computes (ADR-56) -/
+/-! ### One value for both sides of a branch that only computes (ADR-59) -/
 
 /-- What the number `t` adds to `x`, if it is a sum that starts with it. -/
 def Term.beyond (x t : Term) : Option Term := if t = x then some (.lit 0) else match t with

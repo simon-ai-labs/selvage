@@ -1,10 +1,10 @@
-# ADR-65. Prove the program without its tokens, and let Lean carry the proof over
+# ADR-68. Prove the program without its tokens, and let Lean carry the proof over
 
-Accepted (2026-12-31). The second stage after [ADR-49](ADR-49-token-labels.md), and it amends point 2 of [ADR-19](ADR-19-reuse-per-method.md) and point 2 of [ADR-43](ADR-43-proof-digests.md) ([issue 200](https://github.com/simon-ai-labs/selvage/issues/200)).
+Accepted (2026-12-31). The second stage after [ADR-52](ADR-52-token-labels.md), and it amends point 2 of [ADR-19](ADR-19-reuse-per-method.md) and point 2 of [ADR-43](ADR-43-proof-digests.md) ([issue 200](https://github.com/simon-ai-labs/selvage/issues/200)).
 
 ## Context
 
-Since ADR-49 a new method costs only the proofs of rules whose IL names a member that moved. These are the rules with calls, fields, objects, strings and local variables. Their bytes are others, so the theorem about them is another one, although the method does the same.
+Since ADR-52 a new method costs only the proofs of rules whose IL names a member that moved. These are the rules with calls, fields, objects, strings and local variables. Their bytes are others, so the theorem about them is another one, although the method does the same.
 
 The issue left the choice between a `load` that translates tokens (A) and a theorem that renaming changes nothing (B).
 

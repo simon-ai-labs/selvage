@@ -1,6 +1,6 @@
-# ADR-63 - A rule that holds for every object of a class
+# ADR-66 - A rule that holds for every object of a class
 
-**Status:** accepted and implemented (2026-12-31). **What is trusted grows by one check in C#**, `ClassWrites` in the extractor, by the frontend that puts the rule of the class into the rules of the methods, and by assumption A47. `Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`, the axioms and the lock do not change.
+**Status:** accepted and implemented (2026-12-31). **What is trusted grows by one check in C#**, `ClassWrites` in the extractor, by the frontend that puts the rule of the class into the rules of the methods, and by assumption A48. `Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`, the axioms and the lock do not change.
 
 ## Context
 

@@ -1,4 +1,4 @@
-# ADR-50. One search process for several rules
+# ADR-53. One search process for several rules
 
 Accepted (2026-12-30). Amends [ADR-19](ADR-19-reuse-per-method.md), which left open that every rule starts processes of its own ([issue 185](https://github.com/simon-ai-labs/selvage/issues/185)).
 

@@ -429,7 +429,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     {
         var space = Space(theorem);
         string Rule(string of) => $"{of}.contract.{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")}{(throws ? $" {of}.asked" : "")}{(calls ? $" {of}.calls" : "")} {of}.Extracted.body";
-        // This one carries a kept proof about the program without tokens over to the bytes of the DLL (ADR-65).
+        // This one carries a kept proof about the program without tokens over to the bytes of the DLL (ADR-68).
         return $"{theorem} : {(theorem.EndsWith(".carried", StringComparison.Ordinal) ? Rule(space + ".Portable") + " → " : "")}{Rule(space)}";
     }
 

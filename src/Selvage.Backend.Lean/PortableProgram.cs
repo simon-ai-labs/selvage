@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// A program without the metadata tokens of its DLL (ADR-65): every token is replaced by a number that depends on nothing but the program, also in the bytes of the bodies. A proof about it holds
+/// A program without the metadata tokens of its DLL (ADR-68): every token is replaced by a number that depends on nothing but the program, also in the bytes of the bodies. A proof about it holds
 /// wherever the method and its types stand in the DLL. That the bytes of the DLL are the same program is a theorem of its own in the proof file, and Lean checks it
 /// (<c>proofs/Selvage/Program/Renaming.lean</c>). So nothing here is trusted: a token forgotten or given to two things costs the proof.
 /// </summary>

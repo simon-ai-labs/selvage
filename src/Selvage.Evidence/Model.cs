@@ -84,7 +84,7 @@ public static class Codes
     public const string RuntimeDiverges = "SEL4026";
     public const string SourceMismatch = "SEL4027";
     public const string SecondKernel = "SEL4028";
-    public const string NotApproved = "SEL4032";
+    public const string NotApproved = "SEL4034";
     public const string DefinitionsDiffer = "SEL4033";
     public const string LibraryMismatch = "SEL4029";
     public const string NeverReached = "SEL5001";

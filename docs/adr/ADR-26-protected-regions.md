@@ -19,7 +19,7 @@ exception, and `using` calls a method in its `finally` ([issue 99](https://githu
    alone: a library called `mscorlib` can declare a `System.OverflowException` of its own, and the runtime then catches that one ([A13](../assumptions.md)). A `throw` of an exception class of the assembly is `other`.
    The method may make that object if its class derives, directly or through other classes of the assembly, from `Exception` or one of the twelve exceptions of ADR-12
    ([issue 234](https://github.com/simon-ai-labs/selvage/issues/234)): the constructor of that base class, called with references as arguments, is a small body in the image. It throws `NullReferenceException`
-   for no object and otherwise casts it to the base class and returns ([A42](../assumptions.md)). Where the object is of another class, the cast has no result, so nothing is proven about such a call, which only other IL than that of C# makes.
+   for no object and otherwise casts it to the base class and returns ([A43](../assumptions.md)). Where the object is of another class, the cast has no result, so nothing is proven about such a call, which only other IL than that of C# makes.
    An own class that derives from another exception of .NET, such as `ApplicationException`, stays outside (`SEL1101`). `Spec.Throws` cannot name an own class (`SEL1016`), and a rule about a method in which a `catch` for another type than
    `Exception` or `object` meets one stays open, also a `catch` for that very class.
 5. **`using` calls `Dispose` of a class of the assembly.** The call through `IDisposable` is a virtual call: the class must be sealed or made in the method, and implement `Dispose` as a public method. An explicit implementation is refused.

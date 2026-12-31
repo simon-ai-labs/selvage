@@ -343,7 +343,7 @@ namespace Selvage.Frontend.Binding
             return null;
         }
 
-        /* Keys (ADR-59) */
+        /* Keys (ADR-62) */
 
         /// <summary>The members of a set, a list and a dictionary that say whether they have a key.</summary>
         private static bool IsQuestion(IMethodSymbol method) => method is { IsStatic: false, Parameters: { Length: 1 } }
@@ -809,7 +809,7 @@ namespace Selvage.Frontend.Binding
             return constant.HasValue && (constant.Value is null || text != null);
         }
 
-        /* Numbers and enums as texts (ADR-61) */
+        /* Numbers and enums as texts (ADR-64) */
 
         private static bool IsWritten(IInvocationOperation call) => call is { Instance: { Type: { } type } } && call.TargetMethod.Name == "ToString" && (type.TypeKind == TypeKind.Enum || ContractBinder.MapNumber(type) != null);
 
@@ -1121,7 +1121,7 @@ namespace Selvage.Frontend.Binding
             return Into(op, owner, IrArray.Entry(index));
         }
 
-        /// <summary>The length or an entry of the array or the list that <paramref name="owner"/> names (ADR-29, ADR-58).</summary>
+        /// <summary>The length or an entry of the array or the list that <paramref name="owner"/> names (ADR-29, ADR-61).</summary>
         private IrPlace? Into(IOperation op, IOperation owner, IrField step)
         {
             while (owner is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } })

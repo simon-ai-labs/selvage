@@ -1,6 +1,6 @@
 namespace Selvage.Frontend.Tests;
 
-/// <summary><c>Any</c> and <c>All</c> over an array or a list in a clause (ADR-60).</summary>
+/// <summary><c>Any</c> and <c>All</c> over an array or a list in a clause (ADR-63).</summary>
 [TestClass]
 public class PredicateContractTests // issue 118
 {

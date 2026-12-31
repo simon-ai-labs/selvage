@@ -36,7 +36,7 @@ public static partial class ProgramExtractor
     /// <param name="throws">Whether the contract names exceptions, so that it matters how the method comes to one (ADR-12).</param>
     /// <param name="beside">The directory of the DLL, in which the libraries it refers to are. Without it none of them is there.</param>
     /// <param name="floatingPoint">Include Single and Double for concrete model execution. Symbolic verification leaves this off.</param>
-    /// <param name="written">The texts the contract names. A search at the start or the end of a string is known for them as for those of the code (ADR-57).</param>
+    /// <param name="written">The texts the contract names. A search at the start or the end of a string is known for them as for those of the code (ADR-60).</param>
     public static ProgramExtraction Extract(AssemblyImage image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false, IReadOnlyCollection<string>? written = null)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -1073,7 +1073,7 @@ public static partial class ProgramExtractor
             };
         }
 
-        /* Numbers and enums as texts (ADR-61) */
+        /* Numbers and enums as texts (ADR-64) */
 
         private readonly Dictionary<string, int> names = new(StringComparer.Ordinal);
 
@@ -1217,7 +1217,7 @@ public static partial class ProgramExtractor
             methods[(int)i.Operand] = ProgramWritten.Method((int)i.Operand, kind, [.. constants.Select(c => (c.Value, names[c.Name]))], full);
         }
 
-        /// <summary>A question about a key (ADR-59): the members of a set, a list and a dictionary that ask it, with their open signatures (ECMA-335 II.23.2.2).</summary>
+        /// <summary>A question about a key (ADR-62): the members of a set, a list and a dictionary that ask it, with their open signatures (ECMA-335 II.23.2.2).</summary>
         private bool Asked(int token, MemberReference member, string type, string name, ImmutableArray<ProgramKind> arguments)
         {
             var dictionary = ProgramQuestions.IsDictionary(type);
@@ -2037,7 +2037,7 @@ public static partial class ProgramExtractor
         /// <summary>The result of a method without one; no slot has this kind.</summary>
         public static ProgramKind Void => new(ProgramShape.Other, -1);
 
-        /// <summary>The two interfaces behind which the model takes a list for granted (ADR-58).</summary>
+        /// <summary>The two interfaces behind which the model takes a list for granted (ADR-61).</summary>
         [Verify]
         public static bool IsReadOnlyList(string type)
         {
@@ -2296,7 +2296,7 @@ public static partial class ProgramExtractor
         public ProgramKind GetGenericTypeParameter(ImmutableArray<ProgramKind> genericContext, int index) => index < genericContext.Length ? genericContext[index] : ProgramKind.Other;
 
         // A generic class of the assembly has no token of its own here, so its objects are of an unknown class.
-        /// <summary>The sets and dictionaries that a signature names, by the number of the type (ADR-59).</summary>
+        /// <summary>The sets and dictionaries that a signature names, by the number of the type (ADR-62).</summary>
         public Dictionary<int, string> Keyed { get; } = [];
 
         private readonly Dictionary<int, string> asked = [];

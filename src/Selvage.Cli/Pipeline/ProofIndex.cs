@@ -16,7 +16,7 @@ public sealed record ProofContext(string SelvageVersion, string LeanToolchain, s
 
 /// <summary>The digests by which the proof of a rule is found again.</summary>
 /// <param name="Proof">Of the whole proof file.</param>
-/// <param name="Portable">Of its part about the program without the tokens of the DLL (ADR-65), if it has one.</param>
+/// <param name="Portable">Of its part about the program without the tokens of the DLL (ADR-68), if it has one.</param>
 public sealed record ProofDigests(string Proof, string? Portable = null);
 
 /// <summary>A snapshot for one verification. Only the release decision changes the committed file.</summary>

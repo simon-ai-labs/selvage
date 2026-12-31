@@ -1,4 +1,4 @@
-# ADR-57 - The start and the end of a string
+# ADR-60 - The start and the end of a string
 
 **Status:** accepted and implemented (2026-12-31). Extends [ADR-28](ADR-28-length-and-characters.md) and [ADR-31](ADR-31-joined-texts.md). **The trusted model changes:** the extractor describes `StartsWith` and `EndsWith`, and the unknown
 function for the characters of a text also names places counted from the end. In the proof library that is a comment at `Texts.char` and the function a start uses (`Texts.of`); no instruction, no rule, no axiom and not the lock changes.

@@ -1,7 +1,7 @@
 namespace Selvage.Frontend.Binding
 {
     /// <summary>
-    /// <c>xs.All(x => …)</c> and <c>xs.Any(x => …)</c> in a clause (ADR-60). The comparison of ADR-10 has the meaning already: <c>xs</c> compared with itself, where two entries count as the same if the first one
+    /// <c>xs.All(x => …)</c> and <c>xs.Any(x => …)</c> in a clause (ADR-63). The comparison of ADR-10 has the meaning already: <c>xs</c> compared with itself, where two entries count as the same if the first one
     /// meets the condition, is true exactly if all entries meet it.
     /// </summary>
     internal partial class ObjectTranslator

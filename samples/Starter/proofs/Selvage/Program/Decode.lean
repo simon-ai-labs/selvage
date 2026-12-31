@@ -343,7 +343,7 @@ def markPlaces (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × I
     | (o, .address (.loc n), next) => (o, if m.locals[n]? == some .builder then .place n else .address (.loc n), next)
     | e => e
 
-/-- `TryGetValue` with the address of a local variable directly before it (ADR-59): what is left of the address is no instruction, and the call names the variable. Every other
+/-- `TryGetValue` with the address of a local variable directly before it (ADR-62): what is left of the address is no instruction, and the call names the variable. Every other
     use stays unresolved. -/
 def markTries (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: rest => match assoc i.externals t with
@@ -353,7 +353,7 @@ def markTries (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → L
   | e :: rest => e :: markTries i jumped rest
   | [] => []
 
-/-- The text of an `int` or of an enum (ADR-61), without a jump into it. `n.ToString(CultureInfo.InvariantCulture)`: the address, the culture, the call. An enum: the address, its type, and
+/-- The text of an `int` or of an enum (ADR-64), without a jump into it. `n.ToString(CultureInfo.InvariantCulture)`: the address, the culture, the call. An enum: the address, its type, and
     `Object.ToString`; the method that names the values has the token of the type, which no method of the assembly has. In both the value takes the place of the address. A call the
     assembly makes in another way is no valid code. -/
 def markNames (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
@@ -655,7 +655,7 @@ def saidBy (units : List Nat) : Int :=
   let value (digits : List Nat) : Nat := digits.foldl (fun n d => 10 * n + (d - 48)) 0
   if units.headD 0 = 45 then -(value units.tail : Int) else value units
 
-/-- A text that is the decimal one of an `int` has the number `decimal` gives it, and no other text has a number of this form (ADR-61). -/
+/-- A text that is the decimal one of an `int` has the number `decimal` gives it, and no other text has a number of this form (ADR-64). -/
 def marksDecimal (text : Nat × List Nat) : Bool :=
   let n := saidBy text.2
   if text.2.length ≤ 11 ∧ -2147483648 ≤ n ∧ n ≤ 2147483647 ∧ text.2 = decimalUnits n then text.1 == (decimal (.ofInt 32 n)).1.toNat

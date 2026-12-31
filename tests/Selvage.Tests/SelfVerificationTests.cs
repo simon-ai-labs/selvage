@@ -24,11 +24,11 @@ public sealed class SelfVerificationTests
     private const string MakesAnOwnException = "makes an exception of the assembly, which the published verifier refuses (issue 234)";
     private const string IntegerMath = "uses Math.Max, which the published 1.1.0 does not describe (ADR-44)";
     private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
-    private const string ReadsAList = "reads a list in a field or behind an interface; version 1.1.0, which checks this build, does not describe that (ADR-58, issue 117)";
-    private const string AsksASet = "asks a set or a dictionary for a key; version 1.1.0, which checks this build, does not describe that (ADR-59, issue 117)";
-    private const string AsksEveryEntry = "asks a condition for every entry of a list; version 1.1.0, which checks this build, does not describe that (ADR-60, issue 118)";
-    private const string WritesANumber = "makes a text of a number or an enum; version 1.1.0, which checks this build, does not describe that (ADR-61, issue 115)";
-    private const string SearchesStrings = "uses StartsWith or EndsWith; version 1.1.0, which checks this build, does not describe them (ADR-57, issue 116)";
+    private const string ReadsAList = "reads a list in a field or behind an interface; version 1.1.0, which checks this build, does not describe that (ADR-61, issue 117)";
+    private const string AsksASet = "asks a set or a dictionary for a key; version 1.1.0, which checks this build, does not describe that (ADR-62, issue 117)";
+    private const string AsksEveryEntry = "asks a condition for every entry of a list; version 1.1.0, which checks this build, does not describe that (ADR-63, issue 118)";
+    private const string WritesANumber = "makes a text of a number or an enum; version 1.1.0, which checks this build, does not describe that (ADR-64, issue 115)";
+    private const string SearchesStrings = "uses StartsWith or EndsWith; version 1.1.0, which checks this build, does not describe them (ADR-60, issue 116)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)

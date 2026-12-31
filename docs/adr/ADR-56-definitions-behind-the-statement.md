@@ -1,4 +1,4 @@
-# ADR-53. A release compares the definitions behind a proven statement with those of Selvage
+# ADR-56. A release compares the definitions behind a proven statement with those of Selvage
 
 Accepted (2026-12-30). It adds to [ADR-11](ADR-11-second-kernel.md) ([issue 363](https://github.com/simon-ai-labs/selvage/issues/363)). The proof library, the pinned Lean and the axioms are unchanged; `con-leche` of the pinned Lean is a new part of a release run.
 
@@ -6,12 +6,12 @@ Accepted (2026-12-30). It adds to [ADR-11](ADR-11-second-kernel.md) ([issue 363]
 
 Lean and the second kernel say that a theorem **with the text** of the required statement is proven. Neither says what the names in that text mean. If the compiled library is another one, `Contract.Obligation` can say less, and both accept a correct proof of the wrong statement.
 
-[ADR-52](ADR-52-one-library-for-the-machine.md) closes this where the library of the machine is used. A project or a command can still name a Lean package of its own (`SelvageProofs`, `--proofs`). Its sources and its lakefile are compared (`SEL4029`), its compiled files are not. An experiment (2026-12-30) shows what that means: in a copy of the library `Contract.Obligation` says `... ∨ True`, and its compiled modules were put into the `.lake` of a package with untouched sources. `selvage accept` then released a method that does not do what its rule says, with both kernels, in both runs. The search for counterexamples had not found the input. With the original modules the same rule is refuted. Now the release is refused with `SEL4033`, and the message names `Contract.Obligation`.
+[ADR-55](ADR-55-one-library-for-the-machine.md) closes this where the library of the machine is used. A project or a command can still name a Lean package of its own (`SelvageProofs`, `--proofs`). Its sources and its lakefile are compared (`SEL4029`), its compiled files are not. An experiment (2026-12-30) shows what that means: in a copy of the library `Contract.Obligation` says `... ∨ True`, and its compiled modules were put into the `.lake` of a package with untouched sources. `selvage accept` then released a method that does not do what its rule says, with both kernels, in both runs. The search for counterexamples had not found the input. With the original modules the same rule is refuted. Now the release is refused with `SEL4033`, and the message names `Contract.Obligation`.
 
 ## Decision
 
 1. **A run with the second kernel compares.** That is `accept` always, and `verify --second-kernel`.
-2. The tool writes the **challenge**: the proof file it generated itself, with `sorry` in place of each proof. It is compiled against the library of this version (ADR-52), with nothing of the other package on the search path.
+2. The tool writes the **challenge**: the proof file it generated itself, with `sorry` in place of each proof. It is compiled against the library of this version (ADR-55), with nothing of the other package on the search path.
 3. `leanexport` writes it as text, as it did with the proof. `con-leche --compare` then checks the proof, and accepts the challenge only if every definition behind it is the same in both.
 4. **The answer has to name both theorems**, `required` and `satisfiable`. Two empty texts are accepted too, with code 0, so the code alone says nothing. The evidence keeps the answer as it is (`definitions`), and the release decision derives the rest.
 5. **Anything else is `SEL4033`**: a difference (code 1), something the program does not know (2), or a failure (every other code), each with a message of its own. If the program or the compilation of the challenge cannot be run, it is `SEL4010`; a used-up time budget leaves the rule open (`SEL3001`). Nothing is skipped.

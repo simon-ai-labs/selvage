@@ -64,7 +64,7 @@ namespace Selvage.Frontend.Emit
         public static string BeforeTheorem(string hull) => hull.Substring(0, hull.IndexOf(Required, StringComparison.Ordinal));
 
         /// <summary>
-        /// What the proof has to show, without the proof (ADR-53): contract, bytes and statements of the proof file, and <c>sorry</c> in place of each proof. It is compiled against the library of
+        /// What the proof has to show, without the proof (ADR-56): contract, bytes and statements of the proof file, and <c>sorry</c> in place of each proof. It is compiled against the library of
         /// this version and compared with what was proven. It is no proof, and nothing takes it for one.
         /// </summary>
         public static string Challenge(string hull)
@@ -233,7 +233,7 @@ namespace Selvage.Frontend.Emit
             }
         }
 
-        /// <summary>The namespace of the program without the tokens of its DLL (ADR-65).</summary>
+        /// <summary>The namespace of the program without the tokens of its DLL (ADR-68).</summary>
         private const string PortableName = "Portable";
 
         private const string CarriedName = "carried";
@@ -369,7 +369,7 @@ namespace Selvage.Frontend.Emit
         /// Hull theorem about a program (ADR-05). Floating-point parameters use the IEEE comparison tactic. Other proofs run over all paths or with <paramref name="cases"/>
         /// over all inputs. A rule that names exceptions, one about a program with a <c>catch</c> and one with clauses at its <paramref name="loops"/> have a tactic of their own. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
         /// With <paramref name="independent"/>, the methods of the program with each before the ones it calls, the file also proves that the rule holds although other threads write (ADR-47).
-        /// With <paramref name="portable"/> the proof is about the program without the tokens of the DLL, and a second theorem carries it over to the bytes of the DLL (ADR-65). With <paramref name="carried"/>
+        /// With <paramref name="portable"/> the proof is about the program without the tokens of the DLL, and a second theorem carries it over to the bytes of the DLL (ADR-68). With <paramref name="carried"/>
         /// the file has only this second one: if the rule holds for the program without tokens, it holds for the bytes.
         /// </summary>
         public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false, IReadOnlyList<int>? independent = null, PortablePart? portable = null, bool carried = false)
@@ -516,7 +516,7 @@ namespace Selvage.Frontend.Emit
         }
     }
 
-    /// <summary>The program of a proof file without the tokens of its DLL (ADR-65).</summary>
+    /// <summary>The program of a proof file without the tokens of its DLL (ADR-68).</summary>
     public sealed class PortablePart
     {
         public PortablePart(string extracted, string contract, IReadOnlyList<(int From, int To)> exchanges)

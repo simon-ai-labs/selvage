@@ -23,7 +23,7 @@ public static class ProgramStrings
     /// <summary>The highest index at which a character is described.</summary>
     public const int MaxIndex = 255;
 
-    /// <summary>The index of the last character of a text; the one before it has the next index, and so on (ADR-57). No index from the start is this high.</summary>
+    /// <summary>The index of the last character of a text; the one before it has the next index, and so on (ADR-60). No index from the start is this high.</summary>
     public const int FromTheEnd = 0x1000;
 
     /// <summary>The longest text a <c>StartsWith</c> or <c>EndsWith</c> is described for.</summary>
@@ -152,7 +152,7 @@ public static class ProgramStrings
         return Described(token, false, [ProgramKind.Int32], new ProgramKind(ProgramShape.UInt16), "get_Chars", [.. il, 0x72, .. Bytes(Unknown), 0x7A]);
     }
 
-    /// <summary>Whether a method looks for a character or a text, compared by its code units, at the start or at the end of a string (ADR-57); null for any other method.</summary>
+    /// <summary>Whether a method looks for a character or a text, compared by its code units, at the start or at the end of a string (ADR-60); null for any other method.</summary>
     public static ProgramSearch? Search(string name, bool isStatic, IReadOnlyList<ProgramKind> parameters)
     {
         ArgumentNullException.ThrowIfNull(parameters);

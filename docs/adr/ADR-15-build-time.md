@@ -80,7 +80,7 @@ one `PackageReference` has to serve a project on Windows and on Linux.
 - `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build. For a proof kept from an
   earlier run it is the time of the run that proved the rule ([ADR-19](ADR-19-reuse-per-method.md)), so it says nothing about the build that kept it.
 - A method with many independent branches takes exponential time where its proof goes through every path. Exceptions are the branches of a called method that answers yes or no and only reads
-  ([ADR-38](ADR-38-joined-calls.md)), and those whose sides only move and compute numbers and meet again ([ADR-56](ADR-56-branches-that-meet.md)).
+  ([ADR-38](ADR-38-joined-calls.md)), and those whose sides only move and compute numbers and meet again ([ADR-59](ADR-59-branches-that-meet.md)).
 - The native code of Roslyn is not compared with its IL, neither when it is packed nor when it runs (assumption A37).
 - The packages are larger: each of the three has about 29.0 MB, of which 24.4 MB are the four precompiled files, so 4.6 MB without them.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake
@@ -99,7 +99,7 @@ project that MSBuild built beside another counted for itself ([issue 194](https:
 2. **The number.** `1 + (memory - 4 GB) / 2 GB`, at least one, at most one per core (`Toolchain.LeanWorkers`, proven). One process may reach its limit of 4 GB; each further one is counted with 2 GB. `LEAN_NUM_THREADS` takes the place of the
    number and does not limit the search on the DLL any more.
 3. **The places belong to the machine** (`JobSlots`). Each is an empty file in `~/.selvage/slots`, held open by the run that has it. The operating system closes it when the process ends, also after a crash. A run without a Lean process of its own
-   never waits, as in the job server of GNU make, where every process has one place without asking: otherwise a build that hangs would stop all others. A project that references another one is still verified only after it ([ADR-54](ADR-54-a-project-waits-for-the-proofs-of-its-reference.md)). With P projects at once there are at most P - 1 processes more than places. If the
+   never waits, as in the job server of GNU make, where every process has one place without asking: otherwise a build that hangs would stop all others. A project that references another one is still verified only after it ([ADR-57](ADR-57-a-project-waits-for-the-proofs-of-its-reference.md)). With P projects at once there are at most P - 1 processes more than places. If the
    directory cannot be used, the run says so once and looks only at itself.
 4. **The longest rule first.** A rule without a time from an earlier run comes first, then the others by their time, the longest first, equal ones in the order of the catalog (`RunDecisions.Order`). The time is `durationMs` in the evidence, without the
    wait. Results are still decided and reported in the order of the catalog.
