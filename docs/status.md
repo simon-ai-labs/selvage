@@ -3,29 +3,9 @@
 As of 2026-12-28, the published version is [1.1.1](release-notes-1.1.1.md). The previous release was `1.1.0`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
-## In development for 1.1.2
+## In development for 1.2.0
 
-**Build compatibility change for [#293](https://github.com/simon-ai-labs/selvage/issues/293).**
-Previously green builds can fail even with unchanged DLLs. A proven `[Verify]` method satisfies the preconditions of the methods it calls in the same assembly,
-including calls through unmarked helpers. The check uses the arguments and field values at each call.
-A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
-and callers in other assemblies remain responsible for meeting the preconditions.
-Fix a build that turns red by adding the missing `Spec.Requires` to the caller or by guarding the call with an `if`.
-The check follows normal returns, exceptions and handlers. In a method with a loop, a call to a method with a precondition
-stays open (`SEL3003`) unless Selvage can run all admitted inputs one by one ([ADR-46](adr/ADR-46-call-preconditions.md)).
-See the [draft of the release notes](release-notes-1.1.2.md).
-Checked on 2026-12-30 with the real prover: the end-to-end tests of `CallPreconditionTests`, the unit tests of `Selvage.Tests` and `Selvage.Frontend.Tests`, both conformance libraries, and the acceptance of all samples
-(`samples/Programs` with 65 of 65 proven, `samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
-
-Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use
-`ArgumentNullException.ThrowIfNull(object, string)`. Clauses can use the three Math calls.
-[ADR-44](adr/ADR-44-integer-math-and-null-guard.md) records the runtime assumption.
-
-For static methods on `float` and `double`, the program strategy can prove bounds
-using comparisons, constants, branches, unary minus and `IsNaN`. A clamp that lets
-NaN through needs a guard to satisfy both bounds. Binary floating-point arithmetic
-and conversions between widths remain outside the model.
-[ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
+This state also contains what is in development for `1.1.2` below.
 
 **Fewer processes for the questions about an open rule ([issue 202](https://github.com/simon-ai-labs/selvage/issues/202)):** Whether the method returns and whether each postcondition holds are asked in one Lean process, and
 each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
@@ -76,6 +56,30 @@ compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbe
 **What was run on the state of 2026-12-31:** [CI run 52883724796](https://github.com/simon-ai-labs/selvage/actions/runs/52883724796) for `65cf5bc`, with the SDK 11.0.100 and Lean 4.37.1: 4,785 unit tests and 751 end-to-end tests passed; together they cover 97.9 % of the lines and
 94.7 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 124 broken variants refuted in Release and Debug, the packages on Linux, Windows and a Mac. By hand on Linux x64: the build container was built with its library (the Starter is proven
 while it is built), and Invoice was proven in it as the user of the image, 3 of 3. Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+
+## In development for 1.1.2
+
+**Build compatibility change for [#293](https://github.com/simon-ai-labs/selvage/issues/293).**
+Previously green builds can fail even with unchanged DLLs. A proven `[Verify]` method satisfies the preconditions of the methods it calls in the same assembly,
+including calls through unmarked helpers. The check uses the arguments and field values at each call.
+A confirmed violation gives `SEL2003`. An unresolved call gives `SEL3003`. Callers without `[Verify]`
+and callers in other assemblies remain responsible for meeting the preconditions.
+Fix a build that turns red by adding the missing `Spec.Requires` to the caller or by guarding the call with an `if`.
+The check follows normal returns, exceptions and handlers. In a method with a loop, a call to a method with a precondition
+stays open (`SEL3003`) unless Selvage can run all admitted inputs one by one ([ADR-46](adr/ADR-46-call-preconditions.md)).
+See the [draft of the release notes](release-notes-1.1.2.md).
+Checked on 2026-12-30 with the real prover: the end-to-end tests of `CallPreconditionTests`, the unit tests of `Selvage.Tests` and `Selvage.Frontend.Tests`, both conformance libraries, and the acceptance of all samples
+(`samples/Programs` with 65 of 65 proven, `samples/Refuted` with 131 of 131 refuted in both builds, `Invoice` and `Filing` with their broken variants). The other end-to-end tests, Windows and the coverage were left to the CI.
+
+Methods can call `Math.Min`, `Math.Max` and `Math.Clamp` on the eight integer types and use
+`ArgumentNullException.ThrowIfNull(object, string)`. Clauses can use the three Math calls.
+[ADR-44](adr/ADR-44-integer-math-and-null-guard.md) records the runtime assumption.
+
+For static methods on `float` and `double`, the program strategy can prove bounds
+using comparisons, constants, branches, unary minus and `IsNaN`. A clamp that lets
+NaN through needs a guard to satisfy both bounds. Binary floating-point arithmetic
+and conversions between widths remain outside the model.
+[ADR-45](adr/ADR-45-floating-comparisons.md) records the runtime assumption.
 
 **Rules about `decimal` ([issue 350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).**
 Constants, comparisons, `+`, `-` and the conversions from `int` and `long` are covered in methods and clauses, with the rounding and the overflow of .NET. `*`, `/`, `%`, `Math.Round`, `decimal?`, arrays, lists and static fields of `decimal` are not.

@@ -14,7 +14,7 @@
 \docsubtitle{What came with each version, and why}
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
-\docversion{1.1.2-dev}
+\docversion{1.2.0-dev}
 \docdate{31\,Dec\,2026}
 \docclassification{Public}
 
@@ -40,44 +40,18 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.1.2-dev}{Date}{31 December 2026}
+  {\covermeta{State}{Toolchain 1.2.0-dev}{Date}{31 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
 
 % =============================================================================
-\section{Version 1.1.2 (in development)}
+\section{Version 1.2.0 (in development)}
 
-Not published yet. This version extends what can be proven to calls into .NET and to floating point,
-and closes gaps around the build. The chapter lists what is completed so far.
-
-\subsection{What can be proven}
-
-\change{351}{Comparisons of float and double}
-{Static methods that compare \code{float} or \code{double} values can carry a rule, with constants, branches, unary minus and \code{IsNaN}. Limits on measured values can now be proven, and a clamp that lets NaN through is refuted; floating-point arithmetic stays outside.}
-
-\change{361}{Order laws for floating-point numbers in the proof library}
-{The proof library contains the laws of comparison for both IEEE formats, including NaN, infinities and both zeros. They are the foundation for every rule about bounds of \code{float} and \code{double}.}
-
-\change{353}{Math.Min, Math.Max, Math.Clamp and ArgumentNullException.ThrowIfNull}
-{Methods may call these functions of .NET, the first three on all eight integer types and also in a clause. Such a single line used to put an otherwise simple method outside the verification.}
+Not published yet. This version makes builds faster: what did not change is not proven again, and a build without any
+change does not start the verifier. A release also compares what a proven statement means.
 
 \subsection{Safety of the verification}
-
-\change{293}{The precondition of a called method is checked at the call}
-{A method with \code{[Verify]} has to satisfy the \code{Spec.Requires} of every method it calls, also through helpers without a rule; a violation is \code{SEL2003} with an input, an open call \code{SEL3003}. Before, a proven caller could pass values that the rule of the called method excludes. A green build can therefore become red without a change to the code.}
-
-\change{350}{Rules about \code{decimal}}
-{Methods and rules can use \code{decimal} with constants, comparisons, \code{+}, \code{-} and conversions from \code{int} and \code{long}, with the rounding and the overflow of .NET, so amounts of money no longer need a detour over \code{long}. Multiplication, division and rounding are still refused.}
-
-\change{352}{Each proven rule says whether it needs that no other thread writes}
-{\code{needsA14} in \code{result.json} and a line in \code{report.md} are \code{false} where Lean checked that the method reads one fixed state of the memory, whatever other threads do. A second read of a field, the usual mistake of a check followed by a use, is named at its line by \code{SEL5003}. This says nothing about races in general.}
-
-\change{281}{A changed Lake configuration is refused}
-{Selvage compares the build configuration of the Lean package with the known templates and stops with \code{SEL4029} if it differs. Until now an edited file could replace the proof library or switch off the kernel without a message.}
-
-\change{294}{The search for counterexamples has a memory limit}
-{Each process that tries inputs may use at most 256 MiB of managed memory. A method that makes large arrays no longer exhausts the machine, and running out of memory no longer counts as a counterexample.}
 
 \change{363}{A release compares what the proven statement means}
 {\code{selvage accept} and \code{-{}-second-kernel} have \code{con-leche} compare every definition behind a statement with the library that came with Selvage. A library in which a rule means something weaker is refused with \code{SEL4033}, even if both kernels accept the proof.}
@@ -158,12 +132,6 @@ and closes gaps around the build. The chapter lists what is completed so far.
 
 \subsection{Build and delivery}
 
-\change{158}{Frameworks that are not verified are named}
-{A project that builds other frameworks next to \code{net11.0} gets the warning \code{SEL1102} for each of them, also when it is packed or published. Before, a package could contain an unverified DLL without any hint.}
-
-\change{157}{A supported place for signing or rewriting the DLL}
-{The documentation shows where in the build a DLL may be signed or rewritten so that the proof is about the delivered bytes. If it is changed too late, \code{SEL4024} now says how to correct that.}
-
 \change{207}{selvage prove proves one method}
 {\code{selvage prove <method>} answers for a single method with an exit code of its own while a contract is being written. It says that this is no release and writes no receipt.}
 
@@ -185,6 +153,20 @@ and closes gaps around the build. The chapter lists what is completed so far.
 \change{217}{A smaller verifier image}
 {.NET and Lean are no longer stored twice in the layers of the container image. The image takes less space and less time to load.}
 
+\subsection{Documentation}
+
+\change{366}{Why unit tests are not enough, and what Selvage is not for}
+{The README explains what a proof adds to unit tests and names the methods for which Selvage is the wrong tool. A reader can decide sooner whether to try it.}
+
+\change{367}{The README opens with a rule that is simpler than its code}
+{The first example has a short rule and a method that is easy to get wrong. It shows why the rule is worth writing.}
+
+\change{201}{Why a project waits for the proofs of its references}
+{A decision record explains why a project is compiled only after the rules of the project it refers to are proven, and what the alternative would cost.}
+
+\change{224}{Which ways to a faster build are not worth it}
+{The record about build times lists what was considered and rejected, with the reasons. Nobody has to look into the same ideas again.}
+
 \subsection{For contributors}
 
 \change{188}{The pipeline of a run is divided into classes}
@@ -195,6 +177,48 @@ and closes gaps around the build. The chapter lists what is completed so far.
 
 \change{218}{Shorter waiting for the checks of a pull request}
 {Acceptance and end-to-end tests start at once, and the end-to-end tests run in parts side by side. No test was left out.}
+
+% =============================================================================
+\section{Version 1.1.2 (in development)}
+
+Not published yet. This version extends what can be proven to calls into .NET and to floating point,
+and closes gaps around the build. The chapter lists what is completed so far.
+
+\subsection{What can be proven}
+
+\change{351}{Comparisons of float and double}
+{Static methods that compare \code{float} or \code{double} values can carry a rule, with constants, branches, unary minus and \code{IsNaN}. Limits on measured values can now be proven, and a clamp that lets NaN through is refuted; floating-point arithmetic stays outside.}
+
+\change{361}{Order laws for floating-point numbers in the proof library}
+{The proof library contains the laws of comparison for both IEEE formats, including NaN, infinities and both zeros. They are the foundation for every rule about bounds of \code{float} and \code{double}.}
+
+\change{353}{Math.Min, Math.Max, Math.Clamp and ArgumentNullException.ThrowIfNull}
+{Methods may call these functions of .NET, the first three on all eight integer types and also in a clause. Such a single line used to put an otherwise simple method outside the verification.}
+
+\subsection{Safety of the verification}
+
+\change{293}{The precondition of a called method is checked at the call}
+{A method with \code{[Verify]} has to satisfy the \code{Spec.Requires} of every method it calls, also through helpers without a rule; a violation is \code{SEL2003} with an input, an open call \code{SEL3003}. Before, a proven caller could pass values that the rule of the called method excludes. A green build can therefore become red without a change to the code.}
+
+\change{350}{Rules about \code{decimal}}
+{Methods and rules can use \code{decimal} with constants, comparisons, \code{+}, \code{-} and conversions from \code{int} and \code{long}, with the rounding and the overflow of .NET, so amounts of money no longer need a detour over \code{long}. Multiplication, division and rounding are still refused.}
+
+\change{352}{Each proven rule says whether it needs that no other thread writes}
+{\code{needsA14} in \code{result.json} and a line in \code{report.md} are \code{false} where Lean checked that the method reads one fixed state of the memory, whatever other threads do. A second read of a field, the usual mistake of a check followed by a use, is named at its line by \code{SEL5003}. This says nothing about races in general.}
+
+\change{281}{A changed Lake configuration is refused}
+{Selvage compares the build configuration of the Lean package with the known templates and stops with \code{SEL4029} if it differs. Until now an edited file could replace the proof library or switch off the kernel without a message.}
+
+\change{294}{The search for counterexamples has a memory limit}
+{Each process that tries inputs may use at most 256 MiB of managed memory. A method that makes large arrays no longer exhausts the machine, and running out of memory no longer counts as a counterexample.}
+
+\subsection{Build and delivery}
+
+\change{158}{Frameworks that are not verified are named}
+{A project that builds other frameworks next to \code{net11.0} gets the warning \code{SEL1102} for each of them, also when it is packed or published. Before, a package could contain an unverified DLL without any hint.}
+
+\change{157}{A supported place for signing or rewriting the DLL}
+{The documentation shows where in the build a DLL may be signed or rewritten so that the proof is about the delivered bytes. If it is changed too late, \code{SEL4024} now says how to correct that.}
 
 \subsection{Documentation}
 
@@ -209,18 +233,6 @@ and closes gaps around the build. The chapter lists what is completed so far.
 
 \change{161}{The documentation names the result format that is written}
 {All documents name the schema of \code{result.json} that the tool writes, and a test keeps it that way. Programs that evaluate the file can rely on the description.}
-
-\change{366}{Why unit tests are not enough, and what Selvage is not for}
-{The README explains what a proof adds to unit tests and names the methods for which Selvage is the wrong tool. A reader can decide sooner whether to try it.}
-
-\change{367}{The README opens with a rule that is simpler than its code}
-{The first example has a short rule and a method that is easy to get wrong. It shows why the rule is worth writing.}
-
-\change{201}{Why a project waits for the proofs of its references}
-{A decision record explains why a project is compiled only after the rules of the project it refers to are proven, and what the alternative would cost.}
-
-\change{224}{Which ways to a faster build are not worth it}
-{The record about build times lists what was considered and rejected, with the reasons. Nobody has to look into the same ideas again.}
 
 % =============================================================================
 \section{Version 1.1.1 (28 December 2026)}
