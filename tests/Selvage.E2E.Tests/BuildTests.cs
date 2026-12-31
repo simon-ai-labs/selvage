@@ -286,10 +286,10 @@ public sealed class BuildTests
     /// or with all files but another content. The next build brings it up to date, and the one after it has nothing to do.
     /// </summary>
     // issue 450: two methods, because each compiles the library and they can run in different processes
-    [TestMethod(DisplayName = "a module is missing")]
+    [TestMethod]
     public Task LibraryWithoutAModuleIsRenewedByTheBuild() => LibraryOfAnEarlierVersionIsRenewedAsync(complete: false);
 
-    [TestMethod(DisplayName = "a module has another content")]
+    [TestMethod]
     public Task LibraryWithAnotherModuleIsRenewedByTheBuild() => LibraryOfAnEarlierVersionIsRenewedAsync(complete: true);
 
     private static async Task LibraryOfAnEarlierVersionIsRenewedAsync(bool complete)

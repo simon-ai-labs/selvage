@@ -26,6 +26,16 @@ A second build of an unchanged project skips the compiler since [issue 186](http
 4. The run writes two of them itself: the index of the proofs, and a proof package that `SelvageProofs` names, in a new project or after an update. They are taken again after the run, the package only if its library is then the one that the tool brings.
 5. `verified.txt` is set aside at the start of a build as `verified.previous.txt` and gets its name back only in the case of point 2. A build that stops in between leaves no receipt, as before.
 6. **The verifier always starts** with `SelvageReuseProofs=false`, with a second kernel, with an item `SelvageProject`, where the compiler reads something that is not in its digest (a response file, a key container, another compiler), and where `SelvageCommand` is not a full path of `dotnet` followed by that of `selvage.dll`.
+7. **Each file is hashed in a call of its own** ([issue 459](https://github.com/simon-ai-labs/selvage/issues/459)). `GetFileHash` of MSBuild 18 blocks a thread of the pool for each file of a call and waits until another thread has read it. .NET adds threads for that at once only while there is free memory, so the
+   list of about 250 files made an unchanged build wait. The condition `'%(FullPath)' != ''` at the task makes MSBuild call it once for each file; every list that the targets hash has it. The result of the task then speaks only about the last file, so the build compares how many files were listed
+   and how many have a digest: one that vanished in between starts the verifier. Measured with ten and with 40 rules on four cores, `dotnet build -c Release` with nothing changed:
+
+   | Memory in use before the build | One call for the list | One call for each file |
+   |---|---|---|
+   | 5 % | 1.7 to 2.1 s | 1.2 to 1.4 s |
+   | 57 % | 1.7 to 2.1 s | 1.3 to 1.5 s |
+   | 77 % | 5.2 to 7.7 s | 1.3 to 1.5 s |
+   | 92 % | 5.1 to 8.2 s | 1.3 to 1.4 s |
 
 ## Soundness
 

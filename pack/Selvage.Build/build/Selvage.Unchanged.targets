@@ -61,20 +61,20 @@
       <_SelvageLastingArgument Include="@(_SelvageArgument)" />
       <_SelvageLastingArgument Remove="--compilation &quot;$(_SelvageRunDirectory)/compilation.txt&quot;;--receipt &quot;$(_SelvageRunDirectory)/verified.txt&quot;;--run $(_SelvageRun)" />
     </ItemGroup>
-    <PropertyGroup>
-      <_SelvageInputsRead>true</_SelvageInputsRead>
-    </PropertyGroup>
-    <GetFileHash Files="@(_SelvageRunFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+    <!-- One file per call, here and wherever a list of files is hashed: GetFileHash blocks a thread for each file of a call until another one has read it, so a long list
+         waits for seconds as soon as little memory is free (ADR-54). -->
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageRunFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageRunFileHash" />
     </GetFileHash>
-    <PropertyGroup>
-      <_SelvageInputsRead Condition="'$(MSBuildLastTaskResult)' != 'true'">false</_SelvageInputsRead>
-    </PropertyGroup>
-    <GetFileHash Files="@(_SelvageIndexFile);@(_SelvagePackageFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageIndexFile);@(_SelvagePackageFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageOwnFileHash" />
     </GetFileHash>
-    <PropertyGroup>
-      <_SelvageInputsRead Condition="'$(MSBuildLastTaskResult)' != 'true'">false</_SelvageInputsRead>
+    <ItemGroup>
+      <_SelvageOwnFile Include="@(_SelvageIndexFile);@(_SelvagePackageFile)" />
+    </ItemGroup>
+    <!-- A file that vanished since it was listed has no digest. -->
+    <PropertyGroup Condition="'@(_SelvageRunFileHash->Count())' == '@(_SelvageRunFile->Count())' and '@(_SelvageOwnFileHash->Count())' == '@(_SelvageOwnFile->Count())'">
+      <_SelvageInputsRead>true</_SelvageInputsRead>
     </PropertyGroup>
     <ItemGroup>
       <_SelvageInputLine Include="command $(SelvageCommand)" />
@@ -143,13 +143,13 @@
       <_SelvageLibraryAfter Update="@(_SelvageLibraryAfter)" Relative="%(RecursiveDir)%(Filename)%(Extension)" />
       <_SelvageLibraryBrought Update="@(_SelvageLibraryBrought)" Relative="%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageIndexAfter);@(_SelvagePackageAfter)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageIndexAfter);@(_SelvagePackageAfter)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageOwnFileHashAfter" />
     </GetFileHash>
-    <GetFileHash Files="@(_SelvageLibraryAfter)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageLibraryAfter)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageLibraryAfterHash" />
     </GetFileHash>
-    <GetFileHash Files="@(_SelvageLibraryBrought)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageLibraryBrought)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageLibraryBroughtHash" />
     </GetFileHash>
     <ItemGroup>

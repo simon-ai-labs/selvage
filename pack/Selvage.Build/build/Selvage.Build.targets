@@ -114,7 +114,7 @@
       <_SelvageLiveInput Include="$(MSBuildProjectFullPath);$(DirectoryBuildPropsPath);$(DirectoryBuildTargetsPath);$(DirectoryPackagesPropsPath);$(ProjectAssetsFile)" />
       <_SelvageLiveInput Remove="@(_SelvageLiveInput)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageLiveInput)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="true">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageLiveInput)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="true">
       <Output TaskParameter="Items" ItemName="_SelvageLiveHash" />
     </GetFileHash>
     <ItemGroup>
@@ -182,7 +182,7 @@
       <_SelvageApprovedGone Include="@(_SelvageApprovedFile)" Condition="!$([System.IO.File]::Exists('%(FullPath)'))" />
       <_SelvageApprovedFile Remove="@(_SelvageApprovedGone)" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageApprovedFile)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageApprovedFile)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageApproved" />
     </GetFileHash>
     <ItemGroup>
@@ -250,7 +250,7 @@
       <_SelvageShown Include="@(ResolvedFileToPublish->'$(PublishDir)%(RelativePath)')" Condition="'%(ResolvedFileToPublish.RelativePath)' == '$(TargetFileName)'" />
       <_SelvageShown Remove="@(_SelvageShown)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageShown)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageShown)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageShownHash" />
     </GetFileHash>
     <Message Condition="'@(_SelvageShownHash->'%(FileHash)')' == '$(_SelvageProvenHash)'" Importance="high" Text="$(MSBuildProjectName) -> $([System.IO.Path]::GetFullPath('$(PublishDir)')) (Selvage: all rules proven)" />

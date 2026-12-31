@@ -158,6 +158,34 @@ public sealed class UnchangedTests
         await subject.AssertAsync(false, "It fits.");
     }
 
+    /// <summary>
+    /// A file that vanishes after it was listed cannot be compared, so the verifier starts. A directory stands for it here: it exists when the list is made, and has no digest. It is not the last one of its list.
+    /// </summary>
+    // issue 459
+    [TestMethod]
+    public async Task FileThatHasNoDigestStartsTheTool()
+    {
+        var subject = Create(Good);
+        var project = subject.Fixture.ProjectPath;
+        File.WriteAllText(project, File.ReadAllText(project).Replace("</Project>", """
+              <Target Name="ListsWhatHasNoDigest" BeforeTargets="_SelvageListsInputs">
+                <ItemGroup>
+                  <_SelvageRunFile Condition="'$(Vanishes)' == 'input'" Include="$(MSBuildProjectDirectory)" />
+                  <_SelvageIndexFile Condition="'$(Vanishes)' == 'own'" Include="$(MSBuildProjectDirectory)" />
+                </ItemGroup>
+              </Target>
+            </Project>
+            """, StringComparison.Ordinal));
+        await subject.AssertAsync(true, "The first build.");
+        foreach (var list in new[] { "input", "own" })
+        {
+            await subject.AssertAsync(false, "Before: " + list);
+            await subject.AssertAsync(true, list, "-p:Vanishes=" + list);
+            Assert.IsFalse(File.Exists(Path.Combine(subject.Out, "verified.inputs")), "That run leaves no list.");
+            await subject.AssertAsync(true, "The next one makes a list.");
+        }
+    }
+
     [TestMethod]
     public async Task ProjectInSelvageProjectIsAlwaysVerified()
     {

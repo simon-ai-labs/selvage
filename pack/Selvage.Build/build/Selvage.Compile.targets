@@ -115,7 +115,7 @@
       <_SelvageInputToHash Include="@(_SelvageInputFile)" />
       <_SelvageInputToHash Remove="@(_SelvageInputOfDotnet)" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageInputHash" />
     </GetFileHash>
     <PropertyGroup>
@@ -158,10 +158,10 @@
       <_SelvageCopied Include="$(TargetPath);@(_DebugSymbolsOutputPath)" />
       <_SelvageCopied Remove="@(_SelvageCopied)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageOutputNow)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageOutputNow)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageOutputNowHash" />
     </GetFileHash>
-    <GetFileHash Files="@(_SelvageCopied)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageCopied)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageCopiedHash" />
     </GetFileHash>
     <PropertyGroup>
