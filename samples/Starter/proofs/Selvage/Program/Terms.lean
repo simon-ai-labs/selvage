@@ -822,6 +822,12 @@ theorem in64_toInt (b : BitVec 64) : In64 b.toInt := by
   have h1 := BitVec.le_toInt b; have h2 := BitVec.toInt_lt (x := b); unfold In64; omega
 theorem ofInt32_of {b : BitVec 32} {n : Int} (h : b.toInt = n) : BitVec.ofInt 32 n = b := by rw [← h, BitVec.ofInt_toInt]
 theorem ofInt64_of {b : BitVec 64} {n : Int} (h : b.toInt = n) : BitVec.ofInt 64 n = b := by rw [← h, BitVec.ofInt_toInt]
+theorem toNat_ofInt32 (n : Int) : ((BitVec.ofInt 32 n).toNat : Int) = n % 4294967296 := by
+  rw [BitVec.toNat_ofInt]; omega
+theorem toNat_ofInt64 (n : Int) : ((BitVec.ofInt 64 n).toNat : Int) = n % 18446744073709551616 := by
+  rw [BitVec.toNat_ofInt]; omega
+theorem toNat_ofInt_u64 {n : Int} (h : InU64 n) : ((BitVec.ofInt 64 n).toNat : Int) = n := by
+  unfold InU64 at h; rw [toNat_ofInt64]; omega
 end
 
 end Selvage.Program

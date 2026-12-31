@@ -288,6 +288,24 @@ public sealed class LeanInstallerTests
             AssertNothingInstalled(directory);
         });
 
+    /// <summary>What the lock names has the right digest and is no archive: empty, too short to be one, and without its end.</summary>
+    // issue 455
+    [TestMethod]
+    [DataRow(0, "The archive is empty.")]
+    [DataRow(10, "")]
+    [DataRow(200, "")]
+    public void FileThatIsNoArchiveEndsTheInstallation(int length, string expected)
+        => InDirectory(directory =>
+        {
+            var archive = Lean()[..length];
+
+            var (result, _) = Install(directory, Serves(archive), Hashing.Sha256Hex(archive));
+
+            Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
+            StringAssert.Contains(result.Diagnostic, expected);
+            AssertNothingInstalled(directory);
+        });
+
     [TestMethod]
     public void RemainsOfAnInterruptedRunAreReplaced()
         => InDirectory(directory =>

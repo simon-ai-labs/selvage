@@ -1,3 +1,4 @@
+using System.IO.MemoryMappedFiles;
 using Microsoft.Win32.SafeHandles;
 
 namespace Selvage.Backend.Lean;
@@ -13,10 +14,18 @@ internal static class ArchiveUnpacking
     /// <param name="archive">The open file. Its digest was taken from the same handle, so that no other file of that name can take its place.</param>
     public static async Task UnpackAsync(SafeFileHandle archive, string target, CancellationToken ct)
     {
+        var length = RandomAccess.GetLength(archive);
+        if (length == 0)
+        {
+            throw new InvalidDataException("The archive is empty.");
+        }
+
+        // The handle belongs to the caller. Every reader gets a view, and with it a position, of its own.
+        using var file = MemoryMappedFile.CreateFromFile(archive, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true);
         var root = Directory.CreateDirectory(target).FullName + Path.DirectorySeparatorChar;
         var files = new List<(int Index, long Length)>();
         var directories = new HashSet<string>(StringComparer.Ordinal);
-        await using (var zip = Open(archive))
+        await using (var zip = Open(file, length))
         {
             for (var i = 0; i < zip.Entries.Count; i++)
             {
@@ -50,7 +59,7 @@ internal static class ArchiveUnpacking
             try
             {
                 // An archive must not be read by two threads.
-                await using var zip = Open(archive);
+                await using var zip = Open(file, length);
                 while (waiting.TryDequeue(out var index))
                 {
                     // Never over a file that is there: that would be a name that occurs twice.
@@ -69,7 +78,8 @@ internal static class ArchiveUnpacking
         }
     }
 
-    private static ZipArchive Open(SafeFileHandle archive) => new(new BufferedStream(new View(archive), 1 << 16), ZipArchiveMode.Read);
+    /// <param name="length">Without it a view ends with its last page and not with the file.</param>
+    private static ZipArchive Open(MemoryMappedFile file, long length) => new(file.CreateViewStream(0, length, MemoryMappedFileAccess.Read), ZipArchiveMode.Read);
 
     private static string PathOf(ZipArchiveEntry entry, string root)
     {
@@ -81,50 +91,5 @@ internal static class ArchiveUnpacking
 
         var path = Path.GetFullPath(Path.Combine(root, entry.FullName));
         return path.StartsWith(root, StringComparison.Ordinal) ? path : throw new InvalidDataException($"The entry {entry.FullName} of the archive lies outside of it.");
-    }
-
-    /// <summary>Reads an open file from a position of its own, so that several can read the same handle at the same time.</summary>
-    private sealed class View(SafeFileHandle file) : Stream
-    {
-        public override bool CanRead => true;
-
-        public override bool CanSeek => true;
-
-        public override bool CanWrite => false;
-
-        public override long Length => RandomAccess.GetLength(file);
-
-        public override long Position { get; set; }
-
-        public override int Read(Span<byte> buffer)
-        {
-            var read = RandomAccess.Read(file, buffer, Position);
-            Position += read;
-            return read;
-        }
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            var read = await RandomAccess.ReadAsync(file, buffer, Position, cancellationToken).ConfigureAwait(false);
-            Position += read;
-            return read;
-        }
-
-        public override long Seek(long offset, SeekOrigin origin)
-        {
-            var position = offset + origin switch { SeekOrigin.Begin => 0, SeekOrigin.Current => Position, _ => Length };
-            // As for a file. For the reader of the archive this is what a file that is too short to be one looks like.
-            return Position = position >= 0 ? position : throw new IOException("The position lies before the beginning of the file.");
-        }
-
-        public override void Flush()
-        {
-        }
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

@@ -1,4 +1,5 @@
 import Selvage.Program.Values
+import Selvage.Program.Common
 
 /-!
 # Soundness of the symbolic execution (ADR-05)
@@ -46,16 +47,6 @@ structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
   path : PathOk E w.path
   rule : ∀ r, w.rule = some r → E.rule = some r
   texts : W.texts = E.world.texts
-
-theorem assoc_mem {α : Type} {l : List (Nat × α)} {k : Nat} {v : α} (h : assoc l k = some v) : (k, v) ∈ l := by
-  induction l with
-  | nil => simp [assoc] at h
-  | cons e rest ih =>
-    obtain ⟨k', v'⟩ := e
-    simp only [assoc] at h
-    split at h
-    · cases h; subst_vars; exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ (ih h)
 
 /-- The world is the same up to what is known about the path. -/
 structure SWorld.Same (w w' : SWorld) : Prop where
