@@ -1,14 +1,15 @@
 {
-  "schema": "selvage.proofs/1",
-  "selvageVersion": "1.1.2-dev",
+  "schema": "selvage.proofs/2",
+  "selvageVersion": "1.3.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "d8e78d71ff2c65d87f8da393ab483520698ad8f13c232a0cdc1a38037d637d68",
-  "lockSha256": "94a9de800512cabc52cba4c9d8660128b11a32c04e105e0b9fe2fef937ea9214",
+  "proofLibrarySha256": "a40315dd830fd98d9fa426c247b33a329205818e3e6563c7e3e25a37792a9f0f",
+  "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "System.Boolean Filing::MaySend(System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean)": "babe260eb050915ec64b1e060f1ce39d5e7fb4003855a5cae6119f0a3dc05d49",
-    "System.Int32 Workflow::Decide(System.Int32,System.Int32)": "82565c5310a4c646cc6ad9e853717783464d40527650704a56fd4b4355d052f2",
-    "System.Int64 Amounts::Outstanding(System.Int64,System.Int64)": "df72c60ff784b76c14b71f781e055d3660f1222305bc987150e6cc0810b06103",
-    "System.Int64 Discount::ApplyDiscount(System.Int64,System.Int64)": "ab8ed514df401d0965dafe1d11a8d587249b1e4fe6f232ed0eaf9c970d74f9ea",
-    "System.Int64 Totals::Gross(System.Int64,System.Int64)": "3a8f825685a9881a49b6893191f4d14f5d3bd115d474658a3eb23d71015b0e20"
-  }
+    "System.Boolean Filing::MaySend(System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean)": "a67e5ecea8aa0d5e0053a93c32e87c71c0a9994495f780cdc6a9bea8c030dc01",
+    "System.Int32 Workflow::Decide(System.Int32,System.Int32)": "10d7ea40d0b6c5f9c260270c50a129a01ea064e221b4475bdfbbf834728b399f",
+    "System.Int64 Amounts::Outstanding(System.Int64,System.Int64)": "20b86ea8ad55a9d376ad1715696fe4114e74387e33c89ef591c06cb4954beb07",
+    "System.Int64 Discount::ApplyDiscount(System.Int64,System.Int64)": "39cd591a9facbc6b001b7ccd9489410c53fb2cd9baea27dadbb4a617f82f1331",
+    "System.Int64 Totals::Gross(System.Int64,System.Int64)": "69fc5951f207d3408efdbe0b4ea53990e81025e81819af030f28f9c8bd4890ba"
+  },
+  "portable": {}
 }
