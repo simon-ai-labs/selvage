@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Decides whether the verifier has to be started (ADR-51). A run that proved every rule leaves verified.inputs next to its receipt: a list with the digest of
+    Decides whether the verifier has to be started (ADR-54). A run that proved every rule leaves verified.inputs next to its receipt: a list with the digest of
     everything the run depended on. A build that makes the same list, and finds the receipt for this DLL, is not verified again. Everything else starts the verifier:
     no list, one digest that differs, one file more or less.
 

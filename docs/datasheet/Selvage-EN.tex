@@ -508,8 +508,8 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build, or that it compared the approved rules.\\
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
-  \code{SEL4032} & A proven rule is not approved, and \code{SelvageRequireApproval=true} or \code{--require-approval} demands that.\\
   \code{SEL4033} & In a run with the second kernel: the definitions behind the proven statement are not those of this version of Selvage, or could not be compared.\\
+  \code{SEL4034} & A proven rule is not approved, and \code{SelvageRequireApproval=true} or \code{--require-approval} demands that.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
   \code{SEL4029} & The proof library differs from the one supplied by the tool, or the Lake configuration is missing or unsupported. Only a Lean package named with \code{--proofs} or \code{SelvageProofs} can cause it. Move custom lakefiles aside and run \code{selvage init --proofs}.\\

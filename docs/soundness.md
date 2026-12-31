@@ -79,7 +79,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
-  The numbers that stand there for tokens no body names are part of these tables ([ADR-49](adr/ADR-49-token-labels.md)).
+  The numbers that stand there for tokens no body names are part of these tables ([ADR-52](adr/ADR-52-token-labels.md)).
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
   The metadata keeps the namespace, the name and the type around a nested one apart, and the runtime looks for exactly these, but the extractor compares one text, such as `N.T/C`. So it refuses an assembly in which that text could stand for two types,
   or in which a name of a type, method, field or referenced assembly holds U+FFFD, as every byte reads that is no UTF-8 (`ProgramNames.cs`), and the text by which a rule finds its method marks a type that no contract can name ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). For an attribute it is the other way round: there the runtime joins the two itself, and so does the extractor.
@@ -142,7 +142,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
   and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
   ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
-  `con-leche` then compares every definition behind the statement with the library that came with the tool (`SEL4033`, [ADR-53](adr/ADR-53-definitions-behind-the-statement.md)), so a release does not rest on a library that somebody replaced. An ordinary `verify` does not compare
+  `con-leche` then compares every definition behind the statement with the library that came with the tool (`SEL4033`, [ADR-56](adr/ADR-56-definitions-behind-the-statement.md)), so a release does not rest on a library that somebody replaced. An ordinary `verify` does not compare
   the compiled files of a Lean package named with `--proofs`, and a tool from a checkout has nothing to compare with.
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
@@ -150,9 +150,9 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   Whoever can write there can replace the prover. The images of `eng/docker` take the same archive and compare the same digest while they are built
   (`eng/docker/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
 - **Compiled library.** Lean loads the library from `~/.selvage/library`. Before each run that starts Lean, every module there is compared with the list of digests that came with the packages, and a module that is changed, missing or
-  additional is never used ([ADR-52](adr/ADR-52-one-library-for-the-machine.md), `SEL4010`). Whoever can write there can still change a file between the comparison and the moment when Lean opens it. A tool without that list (from a checkout), and a Lean package named with
+  additional is never used ([ADR-55](adr/ADR-55-one-library-for-the-machine.md), `SEL4010`). Whoever can write there can still change a file between the comparison and the moment when Lean opens it. A tool without that list (from a checkout), and a Lean package named with
   `--proofs` or `SelvageProofs`, are compared only with what this machine compiled: whoever can write there can change what the names mean without changing the hashed sources. For a release with one of these, verify from a clean checkout and without a `library` directory below the home of Selvage.
-- **An unchanged build trusts its own record.** The verifier is not started if a list with the digests of all inputs equals that of the last run which proved every rule, and the receipt names this DLL ([ADR-51](adr/ADR-51-unchanged-builds.md)). Both lie below `obj/selvage`. Whoever can write there can forge them, as with the receipt that `publish --no-build` reads.
+- **An unchanged build trusts its own record.** The verifier is not started if a list with the digests of all inputs equals that of the last run which proved every rule, and the receipt names this DLL ([ADR-54](adr/ADR-54-unchanged-builds.md)). Both lie below `obj/selvage`. Whoever can write there can forge them, as with the receipt that `publish --no-build` reads.
 - **The committed digests require a trusted writer.** Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
   A matching line binds the regenerated theorem to the versions of Selvage and Lean, the proof library and the lock.
   It cannot attest that Lean ran. A counterexample still refutes the rule, but the search can miss one.
@@ -259,7 +259,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   This includes an exception thrown explicitly by the method. Such a run supplies no counterexample,
   confirmed example, witness for the precondition or evidence of a difference between the runtime modes.
   If the child process itself fails, the search reports a technical failure.
-  Outside of `accept` one child runs several rules one after the other. Whatever it finds is reported only after a process of its own confirmed it. State that an earlier rule left in the base library could hide a violation; that weakens the search and no proof ([ADR-50](adr/ADR-50-shared-search-processes.md)).
+  Outside of `accept` one child runs several rules one after the other. Whatever it finds is reported only after a process of its own confirmed it. State that an earlier rule left in the base library could hide a violation; that weakens the search and no proof ([ADR-53](adr/ADR-53-shared-search-processes.md)).
 - **The search runs on the build machine, also for a DLL of another architecture.** If the DLL, or one next to it, is built for arm64 and the search runs on x64, or
   the other way round, the child process loads the same IL with its own architecture in the header, in memory only ([ADR-39](adr/ADR-39-other-architectures.md)). The result says so in a note if that is the verified DLL; for one next to it there is no note. Digest, proof
   and receipt are about the file. What the runtime of the target does differently is not observed (assumption A3). In such an image `Assembly.Location` is empty. A DLL with native

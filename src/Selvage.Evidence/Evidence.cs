@@ -45,7 +45,7 @@ public sealed record JobEvidence
     /// <summary>What a second kernel said about the finished proof (ADR-11). Null: it was not asked.</summary>
     public SecondKernelCheck? SecondKernel { get; init; }
 
-    /// <summary>What was said about the definitions behind the proven statement (ADR-53). Null: nobody compared them.</summary>
+    /// <summary>What was said about the definitions behind the proven statement (ADR-56). Null: nobody compared them.</summary>
     public DefinitionsCheck? Definitions { get; init; }
 
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>

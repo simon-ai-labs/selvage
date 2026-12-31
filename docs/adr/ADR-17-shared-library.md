@@ -1,6 +1,6 @@
 # ADR-17 - One compiled Lean library for the projects of a machine
 
-**Status:** accepted and implemented (2026-12-24); points 3, 4 and 6, the limits and the addition are replaced by [ADR-52](ADR-52-one-library-for-the-machine.md): projects have no copy any more. The proof library, the lock and the axioms are unchanged.
+**Status:** accepted and implemented (2026-12-24); points 3, 4 and 6, the limits and the addition are replaced by [ADR-55](ADR-55-one-library-for-the-machine.md): projects have no copy any more. The proof library, the lock and the axioms are unchanged.
 
 ## Context
 

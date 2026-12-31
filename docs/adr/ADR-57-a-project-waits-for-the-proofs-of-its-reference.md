@@ -1,4 +1,4 @@
-# ADR-54. A project is compiled only after the proofs of its references
+# ADR-57. A project is compiled only after the proofs of its references
 
 Accepted (2026-12-30). Nothing changes ([issue 201](https://github.com/simon-ai-labs/selvage/issues/201)). The proof library, the axioms and the lock are not touched.
 
@@ -45,5 +45,5 @@ long time. Then (c) is an issue of its own, with a test for each way to start a 
 ## Consequences
 
 - [quickstart.md](../quickstart.md) says that a project waits for the proofs of its references.
-- An unchanged reference costs nothing ([ADR-51](ADR-51-unchanged-builds.md)), and one with kept proofs only its search. The wait is long only where proofs run.
+- An unchanged reference costs nothing ([ADR-54](ADR-54-unchanged-builds.md)), and one with kept proofs only its search. The wait is long only where proofs run.
 - The places for Lean belong to the machine ([ADR-15](ADR-15-build-time.md)), so projects that do not reference each other are verified side by side as before.

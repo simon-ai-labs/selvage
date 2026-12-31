@@ -191,7 +191,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
 | Pruefung durch eine Eigenschaft abgeschaltet, in welcher Konfiguration auch immer | `SEL4020` |
-| Eine bewiesene Regel, die niemand freigegeben hat, wenn der Build das verlangt (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4032` |
+| Eine bewiesene Regel, die niemand freigegeben hat, wenn der Build das verlangt (`SelvageRequireApproval=true`, `--require-approval`) | `SEL4034` |
 | Code, der nur mit `DEBUG` kompiliert, in einem Build ohne `Optimize` | der Fehler des Compilers an seiner Zeile und `SEL4030` |
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Optimierter Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
@@ -270,7 +270,7 @@ Schema [`selvage.result/7`](README.md#release). `run` im Kopf nennt den Lauf, de
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
 Code geaenderte Regel faellt sonst nicht auf.
 
-Debug und Release erzeugen fuer jede Regel die Beweisdatei neu. Passt ihr Hash zum Eintrag in `selvage.proofs.json` neben dem Projekt, entfaellt der Aufruf von Lean. Hat sich seit der letzten Pruefung gar nichts geaendert, startet der Build die Pruefung nicht ([ADR-51](docs/adr/ADR-51-unchanged-builds.md)). Diese Datei mit einchecken und nie von Hand bearbeiten. Wer sie schreiben darf, kann passende Eintraege erfinden. Bei fremden Aenderungen mit `dotnet build -p:SelvageReuseProofs=false` alles neu beweisen und die Datei aktualisieren. Mit zweitem Kernel wird immer neu bewiesen. `selvage accept` liest und schreibt die Datei nie. Siehe [ADR-43](docs/adr/ADR-43-proof-digests.md).
+Debug und Release erzeugen fuer jede Regel die Beweisdatei neu. Passt ihr Hash zum Eintrag in `selvage.proofs.json` neben dem Projekt, entfaellt der Aufruf von Lean. Hat sich seit der letzten Pruefung gar nichts geaendert, startet der Build die Pruefung nicht ([ADR-54](docs/adr/ADR-54-unchanged-builds.md)). Diese Datei mit einchecken und nie von Hand bearbeiten. Wer sie schreiben darf, kann passende Eintraege erfinden. Bei fremden Aenderungen mit `dotnet build -p:SelvageReuseProofs=false` alles neu beweisen und die Datei aktualisieren. Mit zweitem Kernel wird immer neu bewiesen. `selvage accept` liest und schreibt die Datei nie. Siehe [ADR-43](docs/adr/ADR-43-proof-digests.md).
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere

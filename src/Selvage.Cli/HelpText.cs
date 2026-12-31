@@ -35,7 +35,7 @@ public static class HelpText
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
                               [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse <selvage.proofs.json> | --refresh <selvage.proofs.json>] [--lake <path>]
                               [--second-kernel]   every finished proof is also checked by nanoda, a kernel independent of Lean; accept always does
-                              [--require-approval]   a proven rule whose contract is not in the approved set is an error (SEL4032); also for accept and check
+                              [--require-approval]   a proven rule whose contract is not in the approved set is an error (SEL4034); also for accept and check
                               [--no-hints]   no information about branches that are never taken and checks that never fail (SEL5001, SEL5002) and about a field that is read twice (SEL5003)
                               [--hint-seconds <1-86400>]   how long to search for such branches after all proofs (default 20)
                               [--timings]   prints at the end where the time went; timings.json next to the result has it in any case

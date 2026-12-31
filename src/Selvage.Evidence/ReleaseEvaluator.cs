@@ -62,7 +62,7 @@ public sealed record ReleaseExpectations
     /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-11).</summary>
     public bool SecondKernel { get; init; }
 
-    /// <summary>True: a proof counts only if the definitions behind its statement were compared with those of this version (ADR-53).</summary>
+    /// <summary>True: a proof counts only if the definitions behind its statement were compared with those of this version (ADR-56).</summary>
     public bool Definitions { get; init; }
 
     /// <summary>The signatures whose contract a person has approved, if every rule needs that; without any approval it is empty. Null: it is not demanded.</summary>

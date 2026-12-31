@@ -1,4 +1,4 @@
-# ADR-49. Number the tokens that no body names
+# ADR-52. Number the tokens that no body names
 
 Accepted (2026-12-30). Amends [ADR-19](ADR-19-reuse-per-method.md), which left open that moved tokens cost their proofs.
 
