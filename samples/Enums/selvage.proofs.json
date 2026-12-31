@@ -1,15 +1,15 @@
 {
   "schema": "selvage.proofs/1",
-  "selvageVersion": "1.1.2-dev",
+  "selvageVersion": "1.2.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "7a617577f629d256034f45276082145d1f4a30f69e9ac7d08ffe27f218da43aa",
+  "proofLibrarySha256": "d713605bd00113b016252573ea25616bc0fb95ab2f2eb40a799677900dbc23b0",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "5f4134a7e123302cca74d202e8ad259ef0ca0783caa7d006f4eac12a61bff8b6",
-    "Enums.Light Enums.Rules::Next(Enums.Light)": "f91fb0e844973eef4046808b7bac3d5456510407e1a9e54d524f1354157009fa",
-    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "282f804d6811f60a61c0bd1da5051accd36b077e0ca23958e8e3cedc7368da88",
-    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "73eee65a35dc9365a41fc68a795dc6ffb522a7269406444041c6927bd2438bd0",
-    "System.Int32 Enums.Rules::Priority(Enums.Role)": "71d7af39a171a984e806ec35713cfdd34554b5fb546abc238900847e9fd55418",
-    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "c0af0cf02111571477ee9cd6c3e006e50779cff68706cef75faeade2b4fe200b"
+    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "93735d54232f80d10fdaf3ee1d6f5fda7aefebdbd6487fde9aecf81610d2343f",
+    "Enums.Light Enums.Rules::Next(Enums.Light)": "83068cb726247a34ea27b78018155951ee55c1f8e394919b6868db82135c069f",
+    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "3b0d9e2685f2425bee14d7ee7cd66ba64b663b753607fd7958b00346706aa345",
+    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "bbe1f9ca20931a2032b34079b46813878625041560cb1548bfab821e944c77cc",
+    "System.Int32 Enums.Rules::Priority(Enums.Role)": "8c8866efb2a84d8cbb07dafd36c41691195599c17692660002e4e2fa87c7698f",
+    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "9a61bc622b76bedca1d2b4bfbadd31af725f1fe65654565667979145d3bd8f9c"
   }
 }

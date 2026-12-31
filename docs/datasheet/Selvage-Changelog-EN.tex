@@ -54,10 +54,10 @@ change does not start the verifier. A release also compares what a proven statem
 \subsection{Safety of the verification}
 
 \change{363}{A release compares what the proven statement means}
-{\code{selvage accept} and \code{-{}-second-kernel} have \code{con-leche} compare every definition behind a statement with the library that came with Selvage. A library in which a rule means something weaker is refused with \code{SEL4033}, even if both kernels accept the proof.}
+{\code{selvage accept} and \code{--second-kernel} have \code{con-leche} compare every definition behind a statement with the library that came with Selvage. A library in which a rule means something weaker is refused with \code{SEL4033}, even if both kernels accept the proof.}
 
 \change{164}{A project can demand that every rule is approved}
-{With \code{SelvageRequireApproval} or \code{-{}-require-approval} a proven rule whose contract is not in \code{selvage.required.json} is the error \code{SEL4032}. A rule that was added or changed together with its code no longer passes unnoticed.}
+{With \code{SelvageRequireApproval} or \code{--require-approval} a proven rule whose contract is not in \code{selvage.required.json} is the error \code{SEL4032}. A rule that was added or changed together with its code no longer passes unnoticed.}
 
 \subsection{Faster builds}
 
@@ -104,7 +104,7 @@ change does not start the verifier. A release also compares what a proven statem
 {If an earlier run knows how long each rule took, the longest one starts first. The last core has less to wait for.}
 
 \change{168}{The search for unreachable branches no longer delays the proofs}
-{It runs after all proofs and has 20 seconds for the whole run instead of 900 for each rule. \code{SelvageHintSeconds} and \code{-{}-hint-seconds} change the limit.}
+{It runs after all proofs and has 20 seconds for the whole run instead of 900 for each rule. \code{SelvageHintSeconds} and \code{--hint-seconds} change the limit.}
 
 \change{166}{Fewer questions about branches that an input reaches}
 {Inputs with objects are run in the model before Lean is asked whether a branch is unreachable. Questions with a known answer are no longer asked.}
@@ -139,7 +139,7 @@ change does not start the verifier. A release also compares what a proven statem
 {On a Mac with an Apple processor the build downloads Lean and compares its SHA-256, as on Windows and Linux. Before that the setup ended with \code{SEL4001}.}
 
 \change{191}{The build says where its time goes}
-{\code{timings.json} lies next to every result, and \code{selvage verify -{}-timings} prints the phases and the slowest rules. A slow build can be explained without guessing.}
+{\code{timings.json} lies next to every result, and \code{selvage verify --timings} prints the phases and the slowest rules. A slow build can be explained without guessing.}
 
 \change{198}{The build says why a proof was run again}
 {For each rule that is proven although proofs are kept, the build names the reason, such as a changed contract or body. That makes unexpected waiting understandable.}
