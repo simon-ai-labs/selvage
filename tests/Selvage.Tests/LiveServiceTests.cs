@@ -83,6 +83,44 @@ public sealed class LiveServiceTests
         Assert.IsNotNull((await LiveClient.ConnectAsync(service.Endpoint, null, TimeSpan.Zero, Ct)).Problem);
     }
 
+    /// <summary>Issue 375: the end of the service must not cut what it still says to the one who asked for it. The long text is still being sent when the request to end arrives.</summary>
+    [TestMethod]
+    public async Task WhoAsksForTheEndHearsEverythingUpToTheAnswer()
+    {
+        using var home = new TempDirectory();
+        var text = new string('x', 16 * 1024 * 1024);
+        await using var service = new Service(home.Path, (_, say, _) =>
+        {
+            say(new LiveEvent { Type = LiveEvent.Verdict, Id = "1", Text = text });
+            return Task.FromResult(new LiveEnd(LiveOutcome.Judged, null, 1));
+        });
+        await using var client = await service.ConnectAsync();
+        await client.SendAsync(Submit("1", Project(home)), Ct);
+        await client.SendAsync(new LiveRequest { Type = LiveRequest.Shutdown, Id = "e" }, Ct);
+        List<LiveEvent> heard = [];
+        while (await client.ReceiveAsync(Ct) is { } said)
+        {
+            heard.Add(said);
+        }
+
+        Assert.AreEqual((LiveEvent.Done, "e"), (heard[^1].Type, heard[^1].Id));
+        Assert.IsTrue(await service.Running);
+    }
+
+    /// <summary>One that asks for the end and leaves at once has its wish as well.</summary>
+    [TestMethod]
+    public async Task TheServiceEndsAlsoForAClientThatDoesNotWait()
+    {
+        using var home = new TempDirectory();
+        await using var service = new Service(home.Path);
+        await using (var client = await service.ConnectAsync())
+        {
+            await client.SendAsync(new LiveRequest { Type = LiveRequest.Shutdown, Id = "e" }, Ct);
+        }
+
+        Assert.IsTrue(await service.Running);
+    }
+
     [TestMethod]
     public async Task OnlyOneServiceRunsAndASecondOneTouchesNothing()
     {
