@@ -73,7 +73,6 @@ public sealed class ArrayContractTests
     [TestMethod]
     [DataRow("List<int> a, int i", "a[i] == 0", "a[i]", "SEL1001", "an entry of an array or a list at an index that is no constant from 0 to 255")]
     [DataRow("List<int> a", "a.Capacity == 0", "a.Capacity", "SEL1002", "call to 'a.Capacity'")]
-    [DataRow("List<int> a", "a.Contains(1)", "a.Contains(1)", "SEL1002", "call to 'List<int>.Contains(int)'")]
     [DataRow("Shelf a", "a.Sums.Count == 0", "a.Sums", "SEL1001", "of type System.Collections.Generic.List<double>")]
     [DataRow("Shelf a", "a.Open.Count == 0", "a.Open.Count", "SEL1002", "call to 'a.Open.Count'", DisplayName = "an interface that can change it")]
     public void OtherQuestionsToAListAreRefusedWhereTheyStand(string parameter, string clause, string at, string code, string reason) // issue 117

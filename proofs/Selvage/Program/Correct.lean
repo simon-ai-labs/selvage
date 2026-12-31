@@ -84,6 +84,31 @@ theorem builderVC_sound (hE : E.world.Ok E.image) {op : BuilderOp} {locals stack
     · exact h.elim
   · exact h.elim
 
+/-- What `keptTerm` puts into the variable is what the dictionary has, or 0. -/
+theorem keptTerm_sound {l : Loc} {t : Term} {kind : Kind} {v : SVal} {T : Texts} {a : Nat} {b : BitVec 64} {n : Nat}
+    (hint : ∀ x, E.int (.ask x (.addr l) t) = (T.ask x a b).toInt) (hzero : E.prop (.eq (.ask 0 (.addr l) t) (.lit 0)) ↔ T.ask 0 a b = 0)
+    (h : keptTerm l t kind = some v) : v.Ok E n ∧ kind.kept (if T.ask 0 a b = 0 then 0 else T.ask 1 a b) = some (v.den E) := by
+  unfold keptTerm at h
+  split at h
+  · cases h
+    by_cases hz : T.ask 0 a b = 0
+    · have e : E.int (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.wrap32 (.ask 1 (.addr l) t))) = 0 := by rw [Env.int, ite_eq_left (hzero.mpr hz), Env.int]
+      exact ⟨by rw [SVal.Ok, e]; unfold In32; omega, by simp only [hz, ite_true, Kind.kept, SVal.den, e]; rfl⟩
+    · have e : E.int (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.wrap32 (.ask 1 (.addr l) t))) = ((T.ask 1 a b).toInt + 2147483648) % 4294967296 - 2147483648 := by
+        rw [Env.int, ite_eq_right (mt hzero.mp hz), Env.int, hint]
+      have e' : (T.ask 1 a b).setWidth 32 = BitVec.ofInt 32 (T.ask 1 a b).toInt := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_setWidth, BitVec.toNat_ofInt, BitVec.toInt_eq_toNat_cond]; split <;> omega
+      exact ⟨by rw [SVal.Ok, e]; unfold In32; omega, by simp only [hz, ite_false, Kind.kept, SVal.den, e, ofInt32_wrap, e']⟩
+  · cases h
+    by_cases hz : T.ask 0 a b = 0
+    · have e : E.int (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.ask 1 (.addr l) t)) = 0 := by rw [Env.int, ite_eq_left (hzero.mpr hz), Env.int]
+      exact ⟨by rw [SVal.Ok, e]; unfold In64; omega, by simp only [hz, ite_true, Kind.kept, SVal.den, e]; rfl⟩
+    · have e : E.int (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.ask 1 (.addr l) t)) = (T.ask 1 a b).toInt := by
+        rw [Env.int, ite_eq_right (mt hzero.mp hz), hint]
+      exact ⟨by rw [SVal.Ok, e]; exact in64_toInt _, by simp only [hz, ite_false, Kind.kept, SVal.den, e, BitVec.ofInt_toInt]⟩
+  · cases h
+
 /-! ## Calls -/
 
 theorem enterVC_sound {p : Program} {t n : Nat} {args : List SVal} {k : SFrame → VC} (ha : AllOk E n args)
@@ -652,7 +677,7 @@ theorem sequenceVC_sound {stack : List SVal} {each : SFrame → SWorld → (Opti
     obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp he
     obtain ⟨hx, hy⟩ := List.getElem?_zip_eq_some.mp hn
     let E' := E.at n fun _ => .code 0
-    have hrep' : Rep E' { w2 with path := [], reads := [] } W1 := rep_at hst2 hrep n _
+    have hrep' : Rep E' w2.anywhere W1 := rep_at hst2 hrep n _
     have hall := hall n fun _ => .code 0
     obtain ⟨x, y, t, w3, gx, gy, okx, oky, ht, hsame3, hr3, hbody⟩ := entriesVC_sound (E := E') hi hE hrep' hka hkb
       (by show n < (E.items (E.loc (.arg r.left))).length; rw [items_eq hla hxs]; exact (List.getElem?_eq_some_iff.mp hx).1)
@@ -714,9 +739,9 @@ theorem sequenceVC_sound {stack : List SVal} {each : SFrame → SWorld → (Opti
           rw [this]; simp only [SVal.den, h2]; rfl
       rw [Option.map_some]; exact congrArg (fun v => Res.returned (some v) W2) this
     · obtain ⟨e1, e2, e3⟩ := hsameWorld
-      have back : Rep E' { w2 with path := [], reads := [] } W2 := hr4.again (by exact e1.symm) (by exact e2.symm) (by exact e3.symm)
-        (by intro e he; cases he) hr2.rule
-      have := rep_at (E := E') (w := { w2 with path := [], reads := [] }) hst2 back E.index E.junk
+      have back : Rep E' w2.anywhere W2 := hr4.again (by exact e1.symm) (by exact e2.symm) (by exact e3.symm)
+        hrep'.path hr2.rule
+      have := rep_at (E := E') (w := w2.anywhere) hst2 back E.index E.junk
       exact this.again rfl rfl rfl hr2.path hr2.rule
 end
 
@@ -1240,6 +1265,53 @@ theorem exec_sound (instr : Instr)
     split at h
     · exact go hs.tail h
     · exact h.elim
+  | tryGet n kind =>
+    simp only [execVC] at h
+    split at h
+    case h_2 => exact h.elim
+    rename_i key l s
+    obtain ⟨a, w1, ha', h1, hr1, h⟩ := nonNull_sound hr h
+    simp only [SVal.den, Value.ref.injEq] at ha'
+    obtain ⟨t, w2, h2, hr2, h, hkey⟩ := keyValue_sound hE hr1 (by rw [h1.news]; exact hs.head) (hi ▸ h)
+    cases t with
+    | none => exact h.elim
+    | some t =>
+      obtain ⟨b, hb, ht⟩ := hkey
+      simp only at h
+      split at h
+      case h_2 => exact h.elim
+      rename_i v hv
+      have hsame := h1.trans h2
+      have hn := hsame.news
+      simp only [Bool.false_eq_true, ite_false] at hb
+      have hint (x : Nat) : E.int (.ask x (.addr l) t) = (E.world.texts.ask x a b).toInt := by simp only [Env.int, ha', number, Int.toNat_natCast, ht]
+      have hzero : E.prop (.eq (.ask 0 (.addr l) t) (.lit 0)) ↔ E.world.texts.ask 0 a b = 0 := by
+        simp only [Env.prop, hint]
+        show _ = E.int (.lit 0) ↔ _
+        simp only [Env.int]
+        exact ⟨fun h => BitVec.eq_of_toInt_eq (by simpa using h), fun h => by rw [h]; rfl⟩
+      obtain ⟨hvok, hvden⟩ := keptTerm_sound hint hzero hv
+      have hhas : SVal.den E (.i32 (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.lit 1))) = .num (.i32 (if E.world.texts.ask 0 a b = 0 then 0 else 1)) := by
+        by_cases hz : E.world.texts.ask 0 a b = 0
+        · simp only [SVal.den, Env.int, hzero.mpr hz, hz, ite_true]; rfl
+        · simp only [SVal.den, Env.int, mt hzero.mp hz, hz, ite_false]; rfl
+      have hok : (SVal.i32 (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.lit 1))).Ok E w.news.length := by
+        simp only [SVal.Ok, Env.int]; split <;> (unfold In32; omega)
+      have hstep : exec p (SFrame.den E ⟨m, code, args, locals, key :: .loc l :: s, pc⟩) W next (.tryGet n kind) =
+          .next (SFrame.den E ⟨m, code, args, locals.set n v, .i32 (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.lit 1)) :: s, next⟩) W := by
+        have hb' : p.image.keyOf W.heap (key.den E) = some b := by rw [hi]; exact hb
+        have hnn : key.den E ≠ .ref none := fun e => by rw [e] at hb'; simp [Image.keyOf] at hb'
+        have hl' : (SVal.loc l).den E = .ref (some a) := by simp only [SVal.den, ha']
+        simp only [SFrame.den, List.map_cons, hhas, List.map_set, hl']
+        generalize key.den E = kv at hb' hnn ⊢
+        cases kv with
+        | ref r =>
+          cases r with
+          | none => exact (hnn rfl).elim
+          | some r => simp only [exec, hb', hr.texts, hvden]
+        | _ => simp only [exec, hb', hr.texts, hvden]
+      rw [hstep]
+      exact .next ⟨m, code, args, locals.set n v, _, next⟩ w2 W hr2 (by rw [hn]; exact ⟨ha, hl.set hvok, AllOk.cons hok hs.tail.tail⟩) (by rw [hn]; exact Nat.le_refl _) h
   | place n => exact go (s := .place n :: stack) (AllOk.cons (v := .place n) trivial hs) h
   | unset place =>
     have e : Value.code 0 = SVal.den E (.code 0) := rfl
@@ -1520,6 +1592,16 @@ theorem exec_sound (instr : Instr)
         simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hr.texts]
         have := go (s := .i32 (.char n index) :: s) (AllOk.cons (v := .i32 (.char n index)) hc' hs.tail) h
         simp only [SFrame.den, List.map_cons, hc] at this; exact this
+      · rename_i q k l s hx
+        obtain ⟨a, w', ha', hsame, hr', h⟩ := nonNull_sound hr h
+        have hn := hsame.news
+        simp only [SVal.den, Value.ref.injEq] at ha'
+        have hx64 := in64_toInt (E.world.texts.ask q a (BitVec.ofInt 64 (E.int k)))
+        have hint : E.int (.ask q (.addr l) k) = (E.world.texts.ask q a (BitVec.ofInt 64 (E.int k))).toInt := by simp only [Env.int, ha', number, Int.toNat_natCast]
+        have hden : (SVal.i64 (.ask q (.addr l) k)).den E = .num (.i64 (E.world.texts.ask q a (BitVec.ofInt 64 (E.int k)))) := by simp only [SVal.den, hint, BitVec.ofInt_toInt]
+        simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, ha', hr.texts]
+        have := same (s := .i64 (.ask q (.addr l) k) :: s) (q := next) hsame hr' (AllOk.cons (v := .i64 (.ask q (.addr l) k)) (by simp only [SVal.Ok, hint]; exact hx64) hs.tail.tail) h
+        simp only [SFrame.den, List.map_cons, hden] at this; exact this
       · rename_i op hx
         obtain ⟨v, rest, hrun, hv, hrest, h⟩ := bigVC_sound hs h
         simp only [exec, SFrame.den, hm, hx, hrun]

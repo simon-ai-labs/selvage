@@ -190,6 +190,25 @@ public sealed class ContractComparisonTests
     }
 
     [TestMethod]
+    public async Task RecordOfQuestionsForAKeyIsReadBackAndComparedByLean() // issue 117
+    {
+        IrPlace Argument(int index) => new(index, [], true);
+        IrSlot[] slots = [IrSlot.Class("System.Collections.Generic.Dictionary`2<System.String,System.Int32>"), IrSlot.Class("System.String"), IrSlot.Of(IrType.Int32)];
+        IrRule Asks(params IrObservation[] observed) => new("R", new IrTarget("A", "N.T", "M", false, slots, IrSlot.Of(IrType.Bool)), null, IrExpr.Param(0, IrType.Bool), observed);
+        var key = IrObservation.Asked(Argument(0), IrKey.At(Argument(1), true), IrType.Bool);
+        var rule = Asks(key, IrObservation.Asked(Argument(0), IrKey.Of("\"x\""), IrType.Int32), IrObservation.Asked(Argument(0), IrKey.Of(-3), IrType.Bool));
+        var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
+        Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
+        CollectionAssert.AreEqual(rule.Observed.ToList(), read.Observed.ToList());
+        CollectionAssert.AreEqual(slots.Select(s => s.Name).ToList(), read.Target.Declared.Select(s => s.Name).ToList(), "A dictionary names two types.");
+        var other = Asks(IrObservation.Asked(Argument(0), IrKey.Of("y"), IrType.Bool));
+        Assert.AreNotEqual(ApprovedContracts.Digest(Asks(key)), ApprovedContracts.Digest(other));
+        Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(Asks(key), other));
+        StringAssert.Contains(ContractComparison.Theorem(rule, rule), ".asked ⟨.arg 0, [], true⟩ (.place ⟨.arg 1, [], true⟩) Selvage.Ty.bool");
+        StringAssert.Contains(ContractComparison.Theorem(rule, rule), "(.literal 18446744073709551613) Selvage.Ty.bool");
+    }
+
+    [TestMethod]
     public async Task RecordOfJoinedTextsIsReadBackAndAnotherWayToJoinThemIsNotCalledWeaker()
     {
         IrPlace Argument(int index) => new(index, [], true);

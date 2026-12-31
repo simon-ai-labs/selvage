@@ -56,6 +56,12 @@ makes a path of its own for `null`. **This changes the proof library**, but only
 Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs, 6.3 instead of 66 seconds for four, and 17 seconds for six, where it ran out of memory before, on a machine that did other work at the same time. The rules of `samples/Programs`, `Objects`,
 `Examples` and `Payments` stay proven.
 
+**`Any` and `All` with a condition (issue 118, [ADR-51](adr/ADR-51-any-and-all.md)).** Over an array or a list both were `SEL1101` in the method and `SEL1002` in a clause and are proven now. A rule has one such condition, about the entry alone, and in a clause it has to have a value for every entry. The extractor describes both methods as a
+`SequenceEqual` of the sequence with itself (assumption A43). The trusted files of the model, the axioms and the lock are unchanged; the proof search keeps facts about the whole call for every entry, which `Correct.lean` proves to be right. Strings as entries, values from outside in a clause, `Any()`, `Count`, `First` and `FirstOrDefault` stay outside.
+
+**Questions for a key (issue 117, [ADR-50](adr/ADR-50-questions-for-a-key.md)).** `Contains` of a `HashSet<T>`, `IReadOnlySet<T>` or `List<T>`, and `ContainsKey`, the indexer and `TryGetValue` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>` were `SEL1101` and are proven now, in the method and, but for `TryGetValue`, in a clause.
+Keys are integers, `bool`, `char`, enums and strings, values `int`, `long` and enums over them. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`) and adds assumption A42: the collection answers the same about the same key during the call. Changing a collection, its `Count` and `foreach` stay outside. The axioms and the lock are unchanged.
+
 **Lists in fields and behind an interface (issue 117, [ADR-49](adr/ADR-49-lists-in-fields-and-interfaces.md)).** `Count` and an entry of a list can be named in a clause and are read in a method, for a parameter and a field of type `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`. The exception for an index outside and for
 null is proven for arrays and lists; behind an interface it has no name. **This changes the trusted model** and adds assumption A41: the object behind the interface answers like a list. If a type of the assembly implements one of the interfaces, the call stays `SEL1101`. The axioms and the lock are unchanged.
 

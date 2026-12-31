@@ -24,6 +24,8 @@ public sealed class SelfVerificationTests
     private const string IntegerMath = "uses Math.Max, which the published 1.1.0 does not describe (ADR-44)";
     private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
     private const string ReadsAList = "reads a list in a field or behind an interface; version 1.1.0, which checks this build, does not describe that (ADR-49, issue 117)";
+    private const string AsksASet = "asks a set or a dictionary for a key; version 1.1.0, which checks this build, does not describe that (ADR-50, issue 117)";
+    private const string AsksEveryEntry = "asks a condition for every entry of a list; version 1.1.0, which checks this build, does not describe that (ADR-51, issue 118)";
     private const string SearchesStrings = "uses StartsWith or EndsWith; version 1.1.0, which checks this build, does not describe them (ADR-48, issue 116)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
@@ -44,6 +46,12 @@ public sealed class SelfVerificationTests
         ["ObjectTranslator.Throws/1"] = ReadsAList,
         ["CatalogLoadResult.get_Ok/0"] = ReadsAList,
         ["Arguments.Positional/1"] = ReadsAList,
+        ["ProgramAddresses.IsCall/2"] = AsksASet,
+        ["IrTarget.get_IsScalar/0"] = AsksEveryEntry,
+        ["IrTypeChecker.Floating/2"] = AsksEveryEntry,
+        ["IrTypeChecker.Exact/2"] = AsksEveryEntry,
+        ["ProgramTypes.IsClass/1"] = AsksASet,
+        ["IrObservation.Asked/3"] = MakesAnArray,
         ["IrArray.IsStep/1"] = "a rule would repeat the body",
         ["IrExpr.Unary/4"] = MakesAnArray,
         ["IrExpr.Binary/5"] = MakesAnArray,
@@ -215,7 +223,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or ReadsAList or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
             "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));

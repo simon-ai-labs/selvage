@@ -342,6 +342,16 @@ def markPlaces (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × I
     | (o, .address (.loc n), next) => (o, if m.locals[n]? == some .builder then .place n else .address (.loc n), next)
     | e => e
 
+/-- `TryGetValue` with the address of a local variable directly before it (ADR-50): what is left of the address is no instruction, and the call names the variable. Every other
+    use stays unresolved. -/
+def markTries (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: rest => match assoc i.externals t with
+    | some (.tryGet k) => if jumped.contains o1 then (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: markTries i jumped rest
+      else (o, .core .nop, o') :: (o1, .tryGet n k, next) :: markTries i jumped rest
+    | _ => (o, .address (.loc n), o') :: (o1, .callvirt t, next) :: markTries i jumped rest
+  | e :: rest => e :: markTries i jumped rest
+  | [] => []
+
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
   let zeros := i.bigs (· == .const 0)
   let asked := i.bigs fun op => op matches .is _
@@ -586,7 +596,7 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
     if tidy c.instrs c.regions && placed c.instrs c.regions then
       let c := { c with instrs := ← markFilters c.instrs c.regions }
       let cs ← loadAll i rest
-      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markPlaces m (markStatics i (markLocks i c))))) }) :: cs)
+      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markPlaces m (markTries i (c.instrs.flatMap (·.2.1.targets)) (markStatics i (markLocks i c)))))) }) :: cs)
     else none
 
 /-- The exception of `throw new E(…)` if the code starts with it or with the last of its arguments: `n` literals have been pushed. The arguments before

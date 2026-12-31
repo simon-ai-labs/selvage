@@ -258,7 +258,7 @@ public static class ProgramPaths
     private static int Exact(ProgramTypes types, Slot slot) => slot < Slot.Null ? Slot.Null - slot : slot switch { Slot.Text => types.Text, Slot.Texts => types.Texts, _ => 0 };
 
     /// <summary>What the first two passes have in the place of a value of the other two.</summary>
-    private static Slot Plain(Slot slot) => slot < 0 ? Slot.Ref : (int)slot >> 24 == (int)HandleKind.MethodDefinition ? Slot.Code : slot;
+    private static Slot Plain(Slot slot) => slot < 0 ? Slot.Ref : (int)slot >> 24 is (int)HandleKind.MethodDefinition or SyntheticTokens.Predicates >> 24 ? Slot.Code : slot;
 
     /// <summary>Visits every offset with the stack of the first path that reaches it, and again where another path makes it a wider one.</summary>
     /// <param name="open">For the fourth pass the places whose type does not count. It adds those it finds.</param>
@@ -549,6 +549,8 @@ public static class ProgramPaths
                 return Next(0);
             case ProgramOp.Place:
                 return Next(0, Slot.Builder);
+            case ProgramOp.TryGet:
+                return Call(image.Externals.First(e => e.Token == i.Called).Parameters, ProgramKind.Int32);
             case ProgramOp.AsThis:
                 return stack.Length > 0 && stack[^1] is >= Slot.Value and < Slot.Optional ? Next(1, Slot.This + (int)i.Operand) : null;
             case ProgramOp.Newobj:
@@ -568,6 +570,8 @@ public static class ProgramPaths
                         ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && !(told && external.Delegate == 0) && !(typed && external.Type == 0) && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
                             => Call([Made(external), .. external.Parameters], external.Returns, false, Place.Delegates, -1),
                         ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        // A list of strings is an array of them for the check, and nothing here reads its entries.
+                        ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) ? Next(2, Slot.I64) : null,
                         ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
@@ -597,6 +601,7 @@ public static class ProgramPaths
             ProgramOp.Callvirt when external is { Kind: ExternalKind.DelegateInvoke } => external.Parameters.Count + 1,
             ProgramOp.Call or ProgramOp.Callvirt => called?.Parameters.Count ?? external?.Parameters.Count ?? 0,
             ProgramOp.Stelem or ProgramOp.StelemRef => 3,
+            ProgramOp.TryGet => 2,
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.Shift or ProgramOp.CgtUn or ProgramOp.CltUn or ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn
                 or ProgramOp.Stfld or ProgramOp.Ldelem or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef => 2,
             ProgramOp.Core when i.Core is not (CilOp.Dup or CilOp.Pop or CilOp.ConvI8 or CilOp.Brfalse or CilOp.Brtrue or CilOp.Ret) => 2,
@@ -898,7 +903,7 @@ public static class ProgramPaths
     private static bool Quiet(ProgramImage image, int token, int depth)
         => depth > 0 && image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false } method && method.Code.Regions.Count == 0 && method.Code.Instructions.All(i => i.Op switch
         {
-            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind == ExternalKind.Character) => true,
+            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind is ExternalKind.Character or ExternalKind.Ask) => true,
             ProgramOp.Call or ProgramOp.Callvirt => Quiet(image, (int)i.Operand, depth - 1),
             ProgramOp.Core => i.Core is not (CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf),
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Stfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Castclass

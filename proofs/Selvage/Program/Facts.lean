@@ -324,7 +324,7 @@ every length the path leaves open, and adds what follows then. -/
 private partial def textTerms (e : Lean.Expr) (found : Array Lean.Expr) : Array Lean.Expr :=
   if e.hasLooseBVars then found else
   let found := e.getAppArgs.foldl (fun f a => textTerms a f) found
-  if (e.isAppOfArity ``joinInt 5 || e.isAppOfArity ``charInt 3) && !found.contains e then found.push e else found
+  if (e.isAppOfArity ``joinInt 5 || e.isAppOfArity ``charInt 3 || e.isAppOfArity ``askInt 4) && !found.contains e then found.push e else found
 
 /-- `¬ x = y ∨ rest` for two unknowns: what holds if two strings are the same object. -/
 private def alias? (h : Lean.Expr) : Option (Lean.Expr × Lean.Expr × Lean.Expr) := match h.getAppFnArgs with
@@ -339,7 +339,7 @@ private def alias? (h : Lean.Expr) : Option (Lean.Expr × Lean.Expr × Lean.Expr
     pair. Then the choices the path has decided are taken, and equal sides go. Fails on every other path. -/
 elab "sel_texts" : tactic => do
   -- The length of a joined text is a `min`; nothing else yields one.
-  unless (← known).any fun h => (h.find? fun e => e.isConstOf ``joinInt || e.isConstOf ``charInt || e.isConstOf ``Min.min).isSome do throwError "no joined text"
+  unless (← known).any fun h => (h.find? fun e => e.isConstOf ``joinInt || e.isConstOf ``charInt || e.isConstOf ``askInt || e.isConstOf ``Min.min).isSome do throwError "no joined text"
   let mut parts := true
   while parts do
     parts := false
@@ -392,6 +392,7 @@ private def provesLength (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOm
 private def settle : TacticM Unit := do
   let mut joined : Array Lean.Expr := #[]
   let mut characters : Array Lean.Expr := #[]
+  let mut answers : Array Lean.Expr := #[]
   let same (law : Name) (e other : Lean.Expr) : TacticM Unit := withMainContext do
     let rec equal : List (Lean.Expr × Lean.Expr) → TacticM (Option (List Lean.Expr))
       | [] => return some []
@@ -404,8 +405,14 @@ private def settle : TacticM Unit := do
     match e.getAppFnArgs with
     | (``charInt, #[E, a, i]) => withMainContext do fact (← mkAppM ``char_range #[E, a, i])
     | (``joinInt, #[E, a, la, b, lb]) => withMainContext do fact (← mkAppM ``join_range #[E, a, la, b, lb])
+    | (``askInt, #[E, q, a, k]) => withMainContext do fact (← mkAppM ``ask_range #[E, q, a, k])
     | _ => pure ()
     match e.getAppFnArgs with
+    | (``askInt, #[E, q, a, k]) =>
+      for other in answers do
+        if other.getAppArgs[1]! == q then withMainContext do
+          if let (some h, some h') := (← byOmega (← mkEq a other.getAppArgs[2]!), ← byOmega (← mkEq k other.getAppArgs[3]!)) then fact (← mkAppM ``ask_same #[E, q, h, h'])
+      answers := answers.push e
     | (``charInt, #[_, _, i]) =>
       for other in characters do
         if other.getAppArgs[2]! == i then same ``char_same e other

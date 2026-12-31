@@ -12,7 +12,7 @@ public static class ProgramStrings
     private const int Constructor = SyntheticTokens.Strings + 3;
 
     /// <summary>A literal that no table explains. The model stops there, so a proof has to show that it is not reached.</summary>
-    private const int Unknown = SyntheticTokens.Literals;
+    public const int Unknown = SyntheticTokens.Literals;
 
     private const int LengthField = SyntheticTokens.Strings + 4;
     private const int Characters = SyntheticTokens.Strings + 0x10000;

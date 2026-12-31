@@ -67,7 +67,7 @@ public static class ProgramAddresses
             return (code, null);
         }
 
-        var jumped = code.Instructions.SelectMany(i => i.Targets.Select(t => (long)t).Concat(i.Op == ProgramOp.Leave || IsBranch(i.Op, i.Core) ? [i.Operand] : [])).ToHashSet();
+        var jumped = Jumped(code);
         var result = code.Instructions.ToList();
         for (var at = 0; at + 1 < result.Count; at++)
         {
@@ -152,6 +152,13 @@ public static class ProgramAddresses
             ProgramOp.Ldloca => address with { Op = ProgramOp.Ldloc },
             _ => address with { Op = ProgramOp.Ldfld },
         };
+    }
+
+    /// <summary>The offsets a jump leads to.</summary>
+    public static HashSet<long> Jumped(ProgramCode code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return code.Instructions.SelectMany(i => i.Targets.Select(t => (long)t).Concat(i.Op == ProgramOp.Leave || IsBranch(i.Op, i.Core) ? [i.Operand] : [])).ToHashSet();
     }
 
     /// <summary><c>initobj</c> directly behind the address. For a field its object stays on the stack, and the six bytes of <c>initobj</c> are two instructions then.</summary>

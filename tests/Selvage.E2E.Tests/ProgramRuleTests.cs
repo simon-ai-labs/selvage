@@ -441,6 +441,122 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Unsupported, "Writable");
     }
 
+    /// <summary><c>Any</c> and <c>All</c> over an array and a list, in the code and in the rule (ADR-51).</summary>
+    [TestMethod]
+    public async Task ConditionsForAllEntriesAreProvenAndRefuted() // issue 118
+    {
+        var fixture = Fixture.Create("Every", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using Selvage;
+
+            namespace Every;
+
+            public enum Tone { Low, High }
+            public sealed class Line { public int Units; public string? Name; }
+            public static class T
+            {
+                [Verify] public static bool Positive(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x > 0); }
+                [Verify] public static bool Debt(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x < 0)); return xs.Any(x => x < 0); }
+                [Verify] public static bool Full(List<Line> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x != null && x.Units > 0)); return xs.All(x => x is not null && x.Units >= 1); }
+                [Verify] public static bool Named(Line[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x != null && x.Name != null)); return xs.Any(x => x?.Name is not null); }
+                [Verify] public static bool Turned(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == !xs.Any(x => x < 0)); return xs.All(x => x >= 0); }
+                [Verify] public static int Fee(List<Tone> xs, int fee) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == (xs.Any(x => x == Tone.High) ? fee : 0)); return xs.Any(x => x == Tone.High) ? fee : 0; }
+                [Verify] public static bool Given(int[] xs) { Spec.Requires(xs != null && xs.All(x => x > 0)); Spec.Ensures((bool r) => r); return xs.All(x => x > 0); }
+
+                [Verify] public static bool PositiveWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x >= 0); }
+                [Verify] public static bool DebtWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x < 0)); return xs.All(x => x < 0); }
+                [Verify] public static bool FullWrong(List<Line> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x != null && x.Units > 0)); return xs.All(x => x!.Units > 0); }
+                [Verify] public static bool NoList(int[] xs) { Spec.Ensures((bool r) => r || !r); return xs.All(x => x > 0); }
+
+                [Verify] public static bool Outer(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r || !r); return xs.All(x => x > k); }
+                [Verify] public static bool Big(List<Line> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x != null && x.Name == "big")); return xs.Any(x => x != null && x.Name == "big"); }
+
+                [Verify] public static bool Empty(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r || !r); return xs.Any(); }
+                [Verify] public static int First(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => true); return xs.FirstOrDefault(x => x > 0); }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Positive", "Debt", "Full", "Named", "Turned", "Fee", "Given");
+        Is(ResultStatus.Refuted, "PositiveWrong", "DebtWrong", "FullWrong", "NoList");
+        // A clause cannot say what depends on another value, and a string literal in the condition is a new object for the model.
+        Is(ResultStatus.Unknown, "Outer", "Big");
+        Is(ResultStatus.Unsupported, "Empty", "First");
+    }
+
+    /// <summary>Questions to a set, a list and a dictionary for a key, in the code and in the rule (ADR-50).</summary>
+    [TestMethod]
+    public async Task QuestionsForAKeyAreProvenAndRefuted() // issue 117
+    {
+        var fixture = Fixture.Create("Keys", """
+            using System;
+            using System.Collections.Generic;
+            using Selvage;
+
+            namespace Keys;
+
+            public enum Role { Guest, User, Admin }
+            public sealed class Office
+            {
+                private readonly Dictionary<string, int> _known = [];
+                private readonly HashSet<Role> _roles = [];
+                [Verify] public int Of(string name) { Spec.Requires(_known != null && name != null); Spec.Ensures((int r) => _known.ContainsKey(name) ? r == _known[name] : r == -1); return _known.TryGetValue(name, out var v) ? v : -1; }
+                [Verify] public bool May(Role role) { Spec.Requires(_roles != null); Spec.Ensures((bool r) => r == (_roles.Contains(role) || _roles.Contains(Role.Admin))); return _roles.Contains(Role.Admin) || _roles.Contains(role); }
+                [Verify] public int OfWrong(string name) { Spec.Requires(_known != null && name != null); Spec.Ensures((int r) => _known.ContainsKey(name) ? r == _known[name] : r == -1); return _known.TryGetValue(name, out var v) ? v : 0; }
+            }
+            public sealed class Box { public HashSet<int> Set = []; }
+            public static class Keyed
+            {
+                [Verify] public static long Item(IReadOnlyDictionary<int, long> map, int key) { Spec.Requires(map != null && map.ContainsKey(key)); Spec.Ensures((long r) => r == map[key]); return map[key]; }
+                [Verify] public static bool Free(IReadOnlySet<string> taken, string name) { Spec.Requires(taken != null && name != null); Spec.Ensures((bool r) => r == (name != "admin" && !taken.Contains(name))); return name != "admin" && !taken.Contains(name); }
+                [Verify] public static bool InList(List<int> list, int key) { Spec.Requires(list != null && list.Contains(3)); Spec.Ensures((bool r) => r == (key == 3 || list.Contains(key))); return key == 3 || list.Contains(key); }
+                [Verify] public static bool NoKey(Dictionary<string, string> d, string? key) { Spec.Requires(d != null); Spec.Throws<ArgumentNullException>(key == null); Spec.Ensures((bool r) => r == d.ContainsKey(key!)); return d.ContainsKey(key!); }
+                [Verify] public static int Kept(HashSet<int> set, int key) { Spec.Requires(set != null && set.Contains(5)); Spec.Ensures((int r) => set.Contains(r)); return set.Contains(key) ? key : 5; }
+                [Verify] public static bool Before(Box b, HashSet<int> s) { Spec.Requires(b != null && b.Set != null && s != null); Spec.Ensures((bool r) => b.Set.Contains(4) == r); b.Set = s; return s.Contains(4); }
+                [Verify] public static int Members(HashSet<int> set, int n)
+                {
+                    Spec.Requires(set != null && n >= 0 && n <= 100);
+                    Spec.Ensures((int r) => r >= 0 && r <= n);
+                    var count = 0;
+                    for (var i = 0; i < n; i++)
+                    {
+                        Spec.Invariant(() => i >= 0 && i <= n && count >= 0 && count <= i);
+                        Spec.Decreases(() => n - i);
+                        if (set.Contains(i)) count++;
+                    }
+
+                    return count;
+                }
+
+                [Verify] public static bool FreeWrong(IReadOnlySet<string> taken, string name) { Spec.Requires(taken != null && name != null); Spec.Ensures((bool r) => r == (name != "admin" && !taken.Contains(name))); return !taken.Contains(name); }
+                [Verify] public static int Missing(Dictionary<int, int> map, int key) { Spec.Requires(map != null); Spec.Ensures((int r) => true); return map[key]; }
+                [Verify] public static bool BeforeWrong(Box b, HashSet<int> s) { Spec.Requires(b != null && b.Set != null && s != null); Spec.Ensures((bool r) => r == Spec.Old(b.Set.Contains(4))); b.Set = s; return s.Contains(4); }
+                [Verify] public static bool TextsWrong(List<string> list, string key) { Spec.Requires(list != null && key != null); Spec.Ensures((bool r) => r == list.Contains(key)); return list.Count > 0; }
+
+                [Verify] public static bool Null(HashSet<string> set) { Spec.Requires(set != null); Spec.Ensures((bool r) => r || !r); return set.Contains(null!); }
+                [Verify] public static bool Entry(List<int> list) { Spec.Requires(list != null && list.Count == 1); Spec.Ensures((bool r) => r); return list.Contains(list[0]); }
+
+                [Verify] public static bool Add(HashSet<int> set) { Spec.Requires(set != null); Spec.Ensures((bool r) => true); return set.Add(1); }
+                [Verify] public static string Text(Dictionary<int, string> map, int key) { Spec.Requires(map != null && map.ContainsKey(key)); Spec.Ensures((string r) => true); return map[key]; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Of", "May", "Item", "Free", "InList", "NoKey", "Kept", "Before", "Members");
+        Is(ResultStatus.Refuted, "OfWrong", "FreeWrong", "Missing", "BeforeWrong", "TextsWrong");
+        // What a set says about null is not described, and neither is that a list has its own entries.
+        Is(ResultStatus.Unknown, "Null", "Entry");
+        Is(ResultStatus.Unsupported, "Add", "Text");
+    }
+
     /// <summary>
     /// Twelve branches one after the other (ADR-47), each in one of the shapes that <c>ProgramPaths</c> counts as one path: a proof that followed them would have 4096. What the sides
     /// store decides about the rule, so a side that stores the wrong value is refuted, and so is a bound that is one too low.

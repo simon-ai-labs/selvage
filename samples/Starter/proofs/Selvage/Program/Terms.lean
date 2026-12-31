@@ -56,6 +56,8 @@ inductive Term where
   /-- The number of two joined texts, each given by its number and its length, and a character of a text (ADR-31). -/
   | join (a la b lb : Term)
   | char (a : Term) (index : Nat)
+  /-- What the object at the address answers about the key (ADR-50). -/
+  | ask (question : Nat) (object key : Term)
   /-- The number, or 2147483647 if it is greater: the length of a joined text. -/
   | cap (a : Term)
   | wrap32 (a : Term)
@@ -172,6 +174,7 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .band a b => bitAnd (E.int a) (E.int b)
   | .join a la b lb => (E.world.texts.joined (.ofInt 64 (E.int a), .ofInt 32 (E.int la)) (.ofInt 64 (E.int b), .ofInt 32 (E.int lb))).1.toInt
   | .char a i => (E.world.texts.char (.ofInt 64 (E.int a)) i).toNat
+  | .ask q a k => (E.world.texts.ask q (E.int a).toNat (.ofInt 64 (E.int k))).toInt
   | .cap a => min (E.int a) 2147483647
   | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
   | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808

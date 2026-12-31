@@ -47,6 +47,7 @@ def Term.fixed : Term → Bool
   | .field l _ | .addr l | .len l => l.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
   | .char a _ | .cap a => a.fixed
+  | .ask _ a k => a.fixed && k.fixed
   | .join a la b lb => a.fixed && la.fixed && b.fixed && lb.fixed
   | .quot a b | .band a b | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
   | .ite a b c => a.fixed && b.fixed && c.fixed
@@ -675,6 +676,23 @@ def builderVC (op : BuilderOp) (locals stack : List SVal) (w : SWorld) (k : List
     | _ => .fail
   | _, _ => .fail
 
+/-! ### Keys (ADR-50) -/
+
+/-- `Image.keyOf`: the number of the key, or nothing for null. -/
+def keyValueVC (v : SVal) (old : Bool) (w : SWorld) (k : Option Term → SWorld → VC) : VC :=
+  match v with
+  | .i32 t | .i64 t => k (some t) w
+  | .null => k none w
+  | .new n => textVC i params (.new n) old w fun t w => k (some t.1) w
+  | .loc l => branch (isNull l) w fun b w => if b then k none w else textVC i params (.loc l) old w fun t w => k (some t.1) w
+  | _ => .fail
+
+/-- The value of a dictionary in the variable `TryGetValue` writes to: 0 where the key is missing. -/
+def keptTerm (l : Loc) (key : Term) : Kind → Option SVal
+  | .int32 => some (.i32 (.ite (.eq (.ask 0 (.addr l) key) (.lit 0)) (.lit 0) (.wrap32 (.ask 1 (.addr l) key))))
+  | .int64 => some (.i64 (.ite (.eq (.ask 0 (.addr l) key) (.lit 0)) (.lit 0) (.ask 1 (.addr l) key)))
+  | _ => none
+
 /-! ### Arrays (ADR-29) -/
 
 /-- `Array.MaxLength`. -/
@@ -861,6 +879,30 @@ where
       | some t => k (ty, some (.tt, t)) w
       | none => .fail
 
+def keyVC (args : List SVal) (result : Option SVal) (key : Key) (w : SWorld) (k : Option Term → SWorld → VC) : VC :=
+  match key with
+  | .place q => placeVC params p args result q w fun v w => match v with
+    | none => k none w
+    | some v => keyValueVC p.image params v q.old w k
+  | .literal n => k (some (.lit n.toInt)) w
+
+/-- What is read of the answer about this key: its condition and its value. -/
+def askedTerm (l : Loc) (key : Term) : Ty → Option (Term × Term)
+  | .bool => some (.tt, .not (.eq (.ask 0 (.addr l) key) (.lit 0)))
+  | .int32 => some (.not (.eq (.ask 0 (.addr l) key) (.lit 0)), .wrap32 (.ask 1 (.addr l) key))
+  | .int64 => some (.not (.eq (.ask 0 (.addr l) key) (.lit 0)), .ask 1 (.addr l) key)
+  | _ => none
+
+def askedVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) (q : Place) (key : Key) (ty : Ty) : VC :=
+  placeVC params p args result q w fun v w => match v with
+    | none | some .null => k (ty, none) w
+    | some (.loc l) => branch (isNull l) w fun b w => if b then k (ty, none) w else keyVC params p args result key w fun t w => match t with
+      | none => k (ty, none) w
+      | some t => match askedTerm l t ty with
+        | some a => k (ty, some a) w
+        | none => .fail
+    | some _ => .fail
+
 def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : Observation → VC
   | .value q ty => match q.fields.getLast? with
     | some f =>
@@ -876,6 +918,7 @@ def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × 
       | some t => k (.bool, some (.tt, t)) w
       | none => .fail
   | .joined t length => joinedVC params p args result t w fun t w => k (if length then .int32 else .int64, t.map fun t => (.tt, if length then t.2 else t.1)) w
+  | .asked q key ty => askedVC params p args result w k q key ty
   | .same q r => placeVC params p args result q w fun v w => placeVC params p args result r w fun u w => match v, u with
     | some v, some u => match sameTerm v u with
       | some t => k (.bool, some (.tt, t)) w
@@ -980,6 +1023,9 @@ def sameVC (it : Items) (x y : SVal) (w : SWorld) (k : Term → SWorld → VC) :
     | some (.bool, d, v) => k (d.mkAnd v) w
     | _ => .fail
 
+/-- What the world says at any position. Of the path only the facts stay that do not depend on the position. -/
+def SWorld.anywhere (w : SWorld) : SWorld := { w with path := w.path.filter (·.1.fixed), reads := [] }
+
 /-- The entries at the current position, and whether they are the same. -/
 def entriesVC (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Term → SWorld → VC) : VC :=
   match locItems p.image params la, locItems p.image params lb with
@@ -993,7 +1039,7 @@ def Place.plain (i : Image) (q : Place) : Bool := q.fields.all fun f => (entryOf
 def Observation.plain (i : Image) : Observation → Bool
   | .value q _ | .isNull q => q.plain i
   | .same q r => q.plain i && r.plain i
-  | .joined _ _ => false
+  | .joined _ _ | .asked _ _ _ => false
 def Items.plain (i : Image) (it : Items) : Bool := it.observe.all (·.plain i)
 
 /-- The comparison yields `true` on the start. -/
@@ -1019,7 +1065,7 @@ def sequenceVC (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (O
           (target.all (·.steady)) = true ∧ ((locItems p.image params la).any fun e => !p.image.areTexts e.2) = true ∧
           ((locItems p.image params lb).any fun e => !p.image.areTexts e.2) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
         nonNull (.loc la) w fun w => nonNull (.loc lb) w fun w =>
-          .all (entriesVC params p r.items la lb { w with path := [], reads := [] } fun x y t w' =>
+          .all (entriesVC params p r.items la lb w.anywhere fun x y t w' =>
             enterVC p m (target.toList ++ [x, y]) fun f => each f w' fun v w'' =>
               if w''.news = w.news ∧ w''.writes = w.writes ∧ w''.statics = w.statics then match v with
                 | some (.i32 u) => match u.asFlag with
@@ -1161,6 +1207,13 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
   | .unset _ => .fail
   | .asThis _ => go next f.stack w
   | .place n => go next (.place n :: f.stack) w
+  | .tryGet n kind => match f.stack with
+    | key :: .loc l :: s => nonNull (.loc l) w fun w => keyValueVC p.image params key false w fun t w => match t with
+      | some t => match keptTerm l t kind with
+        | some v => goOn { f with pc := next, stack := .i32 (.ite (.eq (.ask 0 (.addr l) t) (.lit 0)) (.lit 0) (.lit 1)) :: s, locals := f.locals.set n v } w
+        | none => .fail
+      | none => .fail
+    | _ => .fail
   | .castclass t => match p.image.cls t, f.stack with
     | some _, v :: s => castVC p.image params v t w fun v w => go next (v :: s) w
     | _, _ => .fail
@@ -1271,6 +1324,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
           else .fail
         | _, _, _ => .fail
       | some (.character index), .i64 n :: s => go next (.i32 (.char n index) :: s) w
+      | some (.ask q), .i64 k :: .loc l :: s => nonNull (.loc l) w fun w => go next (.i64 (.ask q (.addr l) k) :: s) w
       | some (.big op), stack => bigVC op stack fun v s => go next (v :: s) w
       | some (.builder op), stack => builderVC p.image params op f.locals stack w fun locals s text w => match text with
         | none => goOn { f with pc := next, stack := s, locals := locals } w
@@ -1375,7 +1429,7 @@ def quiet : Nat → Nat → Bool
   | 0, _ => false
   | depth + 1, t => (assoc p.codes t).any fun c => c.regions.isEmpty && c.instrs.all fun (_, i, _) => match i with
     | .call u => (match assoc p.image.externals u with
-      | some (.character _) => true
+      | some (.character _) | some (.ask _) => true
       | _ => false) || quiet depth u
     | .callvirt u => (p.image.method u).any (!·.isVirtual) && quiet depth u
     | .core (.binop .addOvf) | .core (.binop .subOvf) | .core (.binop .mulOvf) | .num _ | .convOvfI4 | .convOvf _ _

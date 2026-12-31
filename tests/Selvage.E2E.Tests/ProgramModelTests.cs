@@ -380,13 +380,13 @@ public sealed class ProgramModelTests
         def Selvage.Program.Exn.label (e : Exn) : String := ((toString (repr e)).splitOn ".").getLast!
 
         /-- The static fields before the first use of a lambda: no delegate yet, the one object of its class, those of readonly fields, and what `Array.Empty` returns. -/
-        def startWorld (i : Image) : World := i.statics.foldl (fun w s => match s.2 with
+        def startWorld (i : Image) (heap : List Obj := []) : World := i.statics.foldl (fun w s => match s.2 with
           | .instance c => match i.cls c with
             | some k => ⟨w.heap ++ [i.blank k], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
             -- An object of which nothing is known.
             | none => ⟨w.heap ++ [.inst none [] fun _ => .ref none], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
           | .emptyArray k => ⟨w.heap ++ [.array k []], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
-          | _ => w) ⟨[], fun _ => .ref none, .base⟩
+          | _ => w) ⟨heap, fun _ => .ref none, .base⟩
 
         def outcome (p : Program) (args : List Value) : String := match enter p p.image.entry args with
           | none => "no entry"
@@ -1357,6 +1357,166 @@ public sealed class ProgramModelTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => array[1]);
     }
 
+    private const string PredicateMethods = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public enum Wide : long { A, B = 5000000000 }
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static bool Good(Item x) => x == null || x.V > 0;
+            public static bool AllPositive(List<int> a, List<int> b, int i) => a.All(x => x > 0);
+            public static bool AnyPositive(List<int> a, List<int> b, int i) => a.Any(x => x > 0);
+            public static bool AllMore(List<int> a, List<int> b, int i) => a.All(x => x >= i);
+            public static bool AnyLong(List<long> a, List<long> b, int i) => a.Any(x => x == i);
+            public static bool AllLow(List<Tone> a, List<Tone> b, int i) => a.All(x => x != Tone.Mid);
+            public static bool AnyThere(List<Item> a, List<Item> b, int i) => a.Any(x => x != null);
+            public static bool AllGood(List<Item> a, List<Item> b, int i) => a.All(Good);
+            public static bool AllRead(List<Item> a, List<Item> b, int i) => a.All(x => x.V > 0);
+            public static bool AnyRead(List<Item> a, List<Item> b, int i) => a.Any(x => x.V > 0);
+            public static bool Always(List<Item> a, List<Item> b, int i) => a.All(x => true) && !b.Any(x => false);
+            public static int Calls(List<int> a, List<int> b, int i) { var n = 0; a.All(x => { n++; return x > 0; }); a.Any(x => { n += 100; return x > 0; }); return n; }
+            public static bool Nothing(List<int> a, List<int> b, int i) { Func<int, bool> none = null; return a.Any(none); }
+        }
+        """;
+
+    /// <summary>
+    /// <c>Any</c> and <c>All</c> with a condition, over lists and arrays (ADR-51): null in the place of both, no entry, how often the condition runs, and one that throws.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ConditionsForEntriesBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 118
+    {
+        foreach (var shape in new[] { ProgramShape.List, ProgramShape.Array })
+        {
+            var source = shape == ProgramShape.List ? PredicateMethods : Regex.Replace(PredicateMethods, @"List<(\w+)>", "$1[]");
+            var expected = await ItemsAgreeAsync(source, optimization, shape);
+            foreach (var name in new[] { "AllPositive", "AnyPositive", "AllMore", "AnyLong", "AllLow", "AnyThere", "AllGood" })
+            {
+                Assert.Contains(name + ": 1", expected);
+                Assert.Contains(name + ": 0", expected);
+                Assert.Contains(name + ": threw argumentNull", expected);
+            }
+
+            Assert.Contains("AllRead: threw nullReference", expected);
+            Assert.Contains("AnyRead: 1", expected);
+            Assert.Contains("Calls: 101", expected, "Both stop at the first entry that decides.");
+            Assert.Contains("Nothing: threw argumentNull", expected);
+        }
+    }
+
+    private const string QuestionMethods = """
+        using System.Collections.Generic;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public static class T
+        {
+            public static bool InSet(HashSet<int> a, int k) => a.Contains(k);
+            public static bool InEnums(HashSet<Tone> a, Tone k) => a.Contains(k);
+            public static bool InBytes(HashSet<byte> a, byte k) => a.Contains(k);
+            public static bool InUnsigned(HashSet<uint> a, uint k) => a.Contains(k);
+            public static bool InWide(IReadOnlySet<ulong> a, ulong k) => a.Contains(k);
+            public static bool InTruths(HashSet<bool> a, bool k) => a.Contains(k);
+            public static bool InList(List<long> a, long k) => a.Contains(k);
+            public static bool InTexts(HashSet<string> a, string k) => k != null && a.Contains(k);
+            public static bool Known(Dictionary<int, int> a, int k) => a.ContainsKey(k);
+            public static int Item(Dictionary<int, int> a, int k) => a[k];
+            public static long ItemWide(IReadOnlyDictionary<long, long> a, long k) => a[k];
+            public static int ItemEnum(Dictionary<Tone, Tone> a, Tone k) => (int)a[k];
+            public static int ItemText(Dictionary<string, int> a, string k) => a[k];
+            public static bool KnownText(IReadOnlyDictionary<string, string> a, string k) => a.ContainsKey(k);
+            public static int Tried(Dictionary<int, int> a, int k) => a.TryGetValue(k, out var v) ? v : checked(v - 9);
+            public static long TriedWide(IReadOnlyDictionary<string, long> a, string k) { long v = 77; if (!a.TryGetValue(k, out v)) return v; return v + v; }
+            public static int TriedEnum(Dictionary<int, Tone> a, int k) { var found = a.TryGetValue(k, out var v); return found ? (int)v : -(int)v; }
+            public static int Twice(Dictionary<int, int> a, int k) => a.TryGetValue(k, out var v) && a.TryGetValue(v, out v) ? v : -v;
+        }
+        """;
+
+    /// <summary>
+    /// The questions for a key (ADR-50). The model gets the answers of every set and dictionary as functions; the runtime decides whether what stands around them is stated right: null in the
+    /// place of the object and of the key, a key that is not there, and what the variable of <c>TryGetValue</c> holds then.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task QuestionsForAKeyAreAnsweredInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 117
+    {
+        var image = Compile(QuestionMethods, optimization);
+        var lean = new StringBuilder(Prelude).Append("""
+            /-- The object that is asked is the first one, a text the second. -/
+            def answered (name : String) (i : Image) (text : Option (Nat × Nat)) (inputs : List (Option (List Value) × List (Nat × Nat × Int × Int) × List Value)) : IO Unit := match load i with
+              | none => IO.println s!"{name}: does not decode"
+              | some p => do
+                if !p.valid then IO.println s!"{name}: invalid"
+                for (list, asks, args) in inputs do
+                  let asked : Obj := match list with
+                    | some entries => .list .int64 entries
+                    | none => .inst none [] fun _ => .ref none
+                  let key : List Obj := match text, i.text.bind i.cls with
+                    | some _, some c => match args.getLast? with
+                      | some (.ref (some n)) => [((i.textObj c (.ofNat 64 (n - 1), 1)).getD asked)]
+                      | _ => []
+                    | _, _ => []
+                  let args := args.map fun | .ref (some 0) => .ref (some 0) | .ref (some _) => .ref (some 1) | v => v
+                  IO.println <| s!"{name}: " ++ match enter p i.entry args with
+                    | none => "no entry"
+                    | some f => match run p 2000 f ⟨asked :: key, fun _ => .ref none, .of [] asks⟩ with
+                      | .returned (some (.num (.i32 b))) _ => toString b.toInt
+                      | .returned (some (.num (.i64 b))) _ => toString b.toInt
+                      | .threw e _ => s!"threw {e.label}"
+                      | _ => "stuck"
+
+
+            """);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: IrText.Number);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var type = method.GetParameters()[0].ParameterType;
+            var arguments = type.GetGenericArguments();
+            // A text is known by a small number of its own.
+            object?[] texts = ["", "a", "b"];
+            object? Of(Type of, long number) => of == typeof(string) ? texts[number] : of == typeof(bool) ? number != 0 : of == typeof(uint) ? unchecked((uint)number) : of == typeof(ulong) ? unchecked((ulong)number)
+                : of.IsEnum ? Enum.ToObject(of, number) : Convert.ChangeType(number, of, CultureInfo.InvariantCulture);
+            var ofText = arguments[0] == typeof(string);
+            long[] keys = ofText ? [0, 1, 2] : arguments[0] == typeof(bool) ? [0, 1] : arguments[0] == typeof(byte) ? [0, 5, 255] : [0, 5, -3, int.MinValue];
+            var isList = type.GetGenericTypeDefinition() == typeof(List<>);
+            var isDictionary = arguments.Length == 2;
+            object Make(long[] with)
+            {
+                var made = Activator.CreateInstance((isList ? typeof(List<>) : isDictionary ? typeof(Dictionary<,>) : typeof(HashSet<>)).MakeGenericType(arguments))!;
+                foreach (var key in with)
+                {
+                    made.GetType().GetMethod("Add", arguments)!.Invoke(made, isDictionary ? [Of(arguments[0], key), Of(arguments[1], arguments[1] == typeof(string) ? 1 : key == 5 ? -3 : 5)] : [Of(arguments[0], key)]);
+                }
+
+                return made;
+            }
+
+            var inputs = new List<string>();
+            foreach (var with in new[] { null, [], keys, keys[1..], [keys[1]] })
+            {
+                foreach (var key in ofText ? keys.Select(k => (long?)k).Append(null) : keys.Select(k => (long?)k))
+                {
+                    var asks = (with ?? []).SelectMany(k => new[] { $"(0, 0, {k}, 1)", $"(1, 0, {k}, {(k == 5 ? -3 : 5)})" });
+                    var given = key is null ? ".ref none" : ofText ? $".ref (some {key + 1})" : arguments[0] == typeof(bool) ? $".num (.i32 {key})" : $".num (.{(arguments[0] == typeof(long) || arguments[0] == typeof(ulong) ? "i64" : "i32")} ({key}))";
+                    inputs.Add($"({(isList ? $"some [{string.Join(", ", (with ?? []).Select(k => $".num (.i64 ({k}))"))}]" : "none")}, [{string.Join(", ", asks)}], [{(with is null ? ".ref none" : ".ref (some 0)")}, {given}])");
+                    var ran = Run(method, [with is null ? null! : Make(with), key is { } k ? Of(arguments[0], k)! : null!]);
+                    expected.Add($"{method.Name}: {ran}");
+                }
+            }
+
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval answered \"{method.Name}\" Extracted.body {(ofText ? "(some (0, 0))" : "none")} [{string.Join(",\n  ", inputs)}]\nend {method.Name}\n");
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        foreach (var line in new[] { "InSet: 1", "InSet: 0", "InSet: threw nullReference", "InUnsigned: 1", "Item: threw other", "Item: threw nullReference", "ItemText: threw argumentNull", "KnownText: threw argumentNull", "Tried: -9", "Tried: -3", "TriedWide: 0", "TriedWide: threw argumentNull" })
+        {
+            Assert.Contains(line, expected);
+        }
+    }
+
     /// <summary>
     /// A struct that is read before anything is stored to its variable (ADR-23, issue 148). The runtime finds zeros there. The check in C# refuses the program, and nothing rests on that: Lean accepts every path,
     /// and the run gets stuck. In the model the variable held null before, so the same run ended in a <c>NullReferenceException</c>.
@@ -1544,7 +1704,7 @@ public sealed class ProgramModelTests
               | none => IO.println s!"{name}: does not decode"
               | some p => for (heap, args) in inputs do match enter p p.image.entry args with
                 | none => IO.println s!"{name}: no entry"
-                | some f => IO.println <| s!"{name}: " ++ match run p 2000 f ⟨heap, fun _ => .ref none, .base⟩ with
+                | some f => IO.println <| s!"{name}: " ++ match run p 2000 f (startWorld p.image heap) with
                   | .returned (some (.num (.i32 b))) _ => toString b.toInt
                   | .returned (some (.num (.i64 b))) _ => toString b.toInt
                   | .returned _ _ => "reference"

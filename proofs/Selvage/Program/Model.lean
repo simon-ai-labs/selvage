@@ -211,6 +211,8 @@ inductive Instr where
   | unset (place : Address)
   /-- The address of a local variable that builds a text; `markPlaces` puts it in place of `address` (ADR-40). -/
   | place (index : Nat)
+  /-- `TryGetValue` of a dictionary with the address of this local variable, of this kind; `markTries` puts it in place of the call (ADR-50). It takes the key and the dictionary. -/
+  | tryGet (index : Nat) (kind : Kind)
   /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
   | nothing
   /-- Makes a struct on the stack the address of its variable, on which its method is called (ADR-23). Apart from what counts as valid code it is
@@ -312,6 +314,11 @@ inductive External where
   | joinAll
   /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
   | character (index : Nat)
+  /-- What the object answers to the question about the key (`Texts.ask`, ADR-50). It is not in the assembly; what stands for `Contains`, `ContainsKey` and the indexer of a dictionary calls it. No instruction changes the
+  objects it is called with: that is up to the extractor. -/
+  | ask (question : Nat)
+  /-- `TryGetValue` of a dictionary with values of this kind (ADR-50). It has a meaning only as C# uses it for a local variable; see `markTries` in `Decode.lean`. -/
+  | tryGet (kind : Kind)
   | big (op : BigOp)
   | builder (op : BuilderOp)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
@@ -475,9 +482,11 @@ structure Texts where
   join : BitVec 64 → BitVec 64 → BitVec 48
   /-- The character at an index from 1 on; the index `0x1000 + n` is the place `n` characters before the last one (ADR-48). -/
   char : BitVec 64 → Nat → BitVec 16
+  /-- What a set, a list or a dictionary answers (ADR-50): for question 0 not 0 if the object at the address has the key, for question 1 the value it has for the key. -/
+  ask : Nat → Nat → BitVec 64 → BitVec 64 := fun _ _ _ => 0
 
 /-- Two such functions, where nothing depends on them. -/
-def Texts.base : Texts := ⟨fun _ _ => 0, fun _ _ => 0⟩
+def Texts.base : Texts := ⟨fun _ _ => 0, fun _ _ => 0, fun _ _ _ => 0⟩
 
 structure World where
   heap : List Obj
@@ -882,6 +891,19 @@ def BuilderOp.run (i : Image) (heap : List Obj) (texts : Texts) (locals : List V
     | _, _ => none
   | _, _ => none
 
+/-- The number that stands for a key: the integer, or the number of a text. Null has none. -/
+def Image.keyOf (i : Image) (heap : List Obj) : Value → Option (BitVec 64)
+  | .num (.i32 b) => some (b.signExtend 64)
+  | .num (.i64 b) => some b
+  | .ref (some a) => (i.textOf heap (.ref (some a))).map (·.1)
+  | _ => none
+
+/-- The value a dictionary keeps, in the variable it is written to. -/
+def Kind.kept : Kind → BitVec 64 → Option Value
+  | .int32, b => some (.num (.i32 (b.setWidth 32)))
+  | .int64, b => some (.num (.i64 b))
+  | _, _ => none
+
 /-- Whether these are strings. The model does not say which strings are the same object, so none goes to a comparer, whose method can ask for it. -/
 def Image.areTexts (i : Image) : Kind → Bool
   | .ref (some c) => i.text == some c
@@ -1098,6 +1120,16 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .unset _ => stuck
   | .asThis _ => go next f.stack
   | .place n => go next (.place n :: f.stack)
+  -- Without the key the variable is 0 afterwards. Null is no key: `Dictionary` throws for it.
+  | .tryGet n k => match f.stack with
+    | _ :: .ref none :: _ => .done (.threw .nullReference w)
+    | .ref none :: .ref (some _) :: _ => .done (.threw .argumentNull w)
+    | key :: .ref (some a) :: s => match p.image.keyOf w.heap key with
+      | some b => match k.kept (if w.texts.ask 0 a b = 0 then 0 else w.texts.ask 1 a b) with
+        | some v => .next { f with pc := next, stack := .num (.i32 (if w.texts.ask 0 a b = 0 then 0 else 1)) :: s, locals := f.locals.set n v } w
+        | none => stuck
+      | none => stuck
+    | _ => stuck
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>
@@ -1135,6 +1167,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           else stuck
         | _, _ => stuck
       | some (.character index), .num (.i64 n) :: s => go next (.num (.i32 ((w.texts.char n index).setWidth 32)) :: s)
+      | some (.ask question), .num (.i64 key) :: .ref (some a) :: s => go next (.num (.i64 (w.texts.ask question a key)) :: s)
       | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull w)
       | some .comparerNew, .ref _ :: .ref (some d) :: s => match w.heap[d]? with
         | some (.delegate target m) =>

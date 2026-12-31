@@ -295,7 +295,7 @@ namespace Selvage.Frontend.Binding
                     continue;
                 }
 
-                problem = objects && (IsComparedArray(p.Type, method) || HasEntries(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
+                problem = objects && (IsComparedArray(p.Type, method) || HasEntries(p.Type, method) || HasKeys(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
                 if (problem != null)
                 {
                     break;
@@ -325,6 +325,21 @@ namespace Selvage.Frontend.Binding
             => type is INamedTypeSymbol { MetadataName: "List`1" or "IReadOnlyList`1" or "IReadOnlyCollection`1", ContainingType: null } list
                 && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
 
+        /// <summary>
+        /// True for the <c>HashSet</c> and the <c>Dictionary</c> of .NET and the two interfaces that read them (ADR-50). A rule can only ask for a key.
+        /// </summary>
+        internal static bool IsKeyed(ITypeSymbol? type)
+            => type is INamedTypeSymbol { MetadataName: "HashSet`1" or "IReadOnlySet`1" or "Dictionary`2" or "IReadOnlyDictionary`2", ContainingType: null } keyed
+                && keyed.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && keyed.DeclaringSyntaxReferences.IsEmpty;
+
+        /// <summary>Whether such a type has keys the model has a number for, and values the signature can name.</summary>
+        private static bool HasKeys(ITypeSymbol? type, IMethodSymbol method)
+            => IsKeyed(type) && ((INamedTypeSymbol)type!).TypeArguments is var arguments && IsKey(arguments[0], method)
+                && arguments.Skip(1).All(v => MapType(v) is not null ? Outside("", v, method) is null : Outside("", v, method, true) is null && OptionalValue(v) is null);
+
+        internal static bool IsKey(ITypeSymbol type, IMethodSymbol method)
+            => IsText(type) || type.SpecialType == SpecialType.System_Char || (MapType(type) is not null and not IrType.BigInteger && Outside("", type, method) is null);
+
         /// <summary>A string is a value about which a rule can only ask whether it is null or equal to another one (ADR-21).</summary>
         internal static bool IsText(ITypeSymbol? type) => type?.SpecialType == SpecialType.System_String;
 
@@ -339,6 +354,12 @@ namespace Selvage.Frontend.Binding
 
         private static IrSlot Slot(ITypeSymbol type)
         {
+            if (IsKeyed(type))
+            {
+                return IrSlot.Class("System.Collections.Generic." + type.MetadataName + "<"
+                    + string.Join(",", ((INamedTypeSymbol)type).TypeArguments.Select(a => a.SpecialType == SpecialType.System_Char ? "System.Char" : Slot(a).Name)) + ">");
+            }
+
             var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
             return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
                 : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(MetadataName((INamedTypeSymbol)type));

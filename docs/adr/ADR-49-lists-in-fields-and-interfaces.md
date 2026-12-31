@@ -25,7 +25,7 @@ the indexer in `Model.lean` says which exception an index outside ends in, and i
 - An index in a clause that is no constant, `foreach`, a list as a result, and changing a list stay outside.
 - An array that is handed on as `IReadOnlyList<T>` inside of the verified code goes on as an object, but nothing is known about its entries through the interface: the rule stays open (`SEL3001`).
 - **An array behind the interface counts as an object of its own.** If the caller passes the same array also as `int[]`, the model says that these are two objects. A41 excludes that. No rule is proven today that would need it: a store into an array of the caller stays open, and so does a comparison of the two references.
-- `IList<T>`, `ICollection<T>`, `IReadOnlyDictionary<K, V>` and lists of `object`, open classes, structs or other numbers stay outside.
+- `IList<T>`, `ICollection<T>` and lists of `object`, open classes, structs or other numbers stay outside. `Contains` of a list, sets and dictionaries came with [ADR-50](ADR-50-questions-for-a-key.md).
 - The search for counterexamples puts a `List<T>` behind the interface, with up to three entries.
 
 ## How it is checked

@@ -1108,6 +1108,82 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, reason + ", which is not part of the assembly");
     }
 
+    private const string OwnSet = " sealed class Own : IReadOnlySet<int> { public int Count => 0; public bool Contains(int i) => false; public bool IsProperSubsetOf(IEnumerable<int> o) => false; public bool IsProperSupersetOf(IEnumerable<int> o) => false; public bool IsSubsetOf(IEnumerable<int> o) => false; public bool IsSupersetOf(IEnumerable<int> o) => false; public bool Overlaps(IEnumerable<int> o) => false; public bool SetEquals(IEnumerable<int> o) => false; public IEnumerator<int> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }";
+
+    /// <summary>Any and All with a condition (ADR-51).</summary>
+    [TestMethod]
+    [DataRow("public static bool M(int[] a) => a.All(x => x > 0);", 1)]
+    [DataRow("public static bool M(List<long> a) => a.Any(x => x > 0);", 1)]
+    [DataRow("public static bool M(IReadOnlyList<int> a) => a.Any(x => x > 0);", 1)]
+    [DataRow("public sealed class C { public int V; } public static bool M(List<C> a) => a.All(x => x.V > 0) && a.Any(x => x.V > 1);", 1)]
+    [DataRow("public static bool M(List<long> a, int[] b) => a.All(x => x > 0) && b.All(x => x > 0);", 2, DisplayName = "one comparer for each type of entry")]
+    public void ConditionForEntriesIsRead(string members, int types) // issue 118
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+        Assert.AreEqual(types, extraction.Image.Externals.Count(e => e.Kind == ExternalKind.SequenceEqual));
+        Assert.IsTrue(extraction.Image.Methods.Any(m => m.Name.StartsWith("System.Linq.Enumerable::A", StringComparison.Ordinal)));
+        CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
+    }
+
+    [TestMethod]
+    [DataRow("public static bool M(int[] a) => a.Any();")]
+    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);")]
+    [DataRow("public static int M(int[] a) => a.First(x => x > 0);")]
+    [DataRow("public static bool M(int?[] a) => a.Any(x => x > 0);")]
+    [DataRow("public static bool M(int[] a) => a.SkipWhile(x => x > 0) == null;", DisplayName = "another method with the same shape")]
+    public void OtherConditionsForEntriesStayUnknown(string members) // issue 118
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, "outside the profile");
+    }
+
+    /// <summary>The questions for a key (ADR-50).</summary>
+    [TestMethod]
+    [DataRow("public static bool M(HashSet<int> a) => a.Contains(1);", 1, false)]
+    [DataRow("public static bool M(List<char> a) => a.Contains('x');", 1, false)]
+    [DataRow("public static bool M(IReadOnlySet<string> a) => a.Contains(\"x\");", 1, false)]
+    [DataRow("public static bool M(Dictionary<int, object> a) => a.ContainsKey(1);", 1, false, DisplayName = "the value does not matter")]
+    [DataRow("public static int M(IReadOnlyDictionary<string, int> a) => a[\"x\"];", 2, false)]
+    [DataRow("public static long M(Dictionary<long, long> a) { a.TryGetValue(7, out var v); return v; }", 0, true)]
+    [DataRow("public static long M(Dictionary<string, long> a, string k) => a.TryGetValue(k, out var v) ? v : 0;", 0, true)]
+    [DataRow("public class C { public HashSet<byte> Seen; } public static bool M(C a) => a.Seen.Contains(3);", 1, false)]
+    [DataRow("public static bool M(HashSet<int> a) => a.Contains(1);" + OwnSet, 1, false, DisplayName = "a class of the assembly cannot stand behind a class")]
+    public void QuestionForAKeyIsRead(string members, int asks, bool tries) // issue 117
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Unsupported ?? extraction.Uncovered, extraction.Unsupported ?? extraction.Uncovered);
+        Assert.AreEqual(asks, extraction.Image!.Externals.Count(e => e.Kind == ExternalKind.Ask));
+        Assert.AreEqual(tries, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.TryGet));
+        Assert.AreEqual(tries, extraction.Image.Methods[0].Code.Instructions.Any(i => i.Op == ProgramOp.TryGet));
+        Assert.HasCount(members.Contains("class C ", StringComparison.Ordinal) ? 1 : 0, extraction.Image.Keyed);
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), tries ? ".tryGet .int64" : ".ask 0");
+    }
+
+    [TestMethod]
+    [DataRow("public static bool M(ISet<int> a) => a.Contains(1);", "ICollection`1::Contains, which is not part of the assembly", DisplayName = "an interface that can change it")]
+    [DataRow("public static bool M(SortedSet<int> a) => a.Contains(1);", "SortedSet`1::Contains, which is not part of the assembly")]
+    [DataRow("public static bool M(HashSet<int> a) => a.Add(1);", "HashSet`1::Add, which is not part of the assembly")]
+    [DataRow("public static bool M(Dictionary<int, int> a) => a.ContainsValue(1);", "Dictionary`2::ContainsValue, which is not part of the assembly")]
+    [DataRow("public static bool M(Dictionary<int, int> a) { a[1] = 2; return true; }", "Dictionary`2::set_Item, which is not part of the assembly")]
+    [DataRow("public static bool M(HashSet<double> a, double k) => a.Contains(k);", "", DisplayName = "keys without a number")]
+    [DataRow("public static bool M(HashSet<object> a) => a.Contains(null);", "HashSet`1::Contains, which is not part of the assembly", DisplayName = "keys that can be equal in their own way")]
+    [DataRow("public static bool M(HashSet<int?> a) => a.Contains(1);", "HashSet`1::Contains, which is not part of the assembly")]
+    [DataRow("public static bool M(Dictionary<int, string> a) => a[1] == null;", "Dictionary`2::get_Item, which is not part of the assembly")]
+    [DataRow("public static bool M(IReadOnlySet<int> a) => a.Contains(1);" + OwnSet, "IReadOnlySet`1::Contains, which is not part of the assembly", DisplayName = "a class of the assembly behind the interface")]
+    [DataRow("static int v; public static bool M(Dictionary<int, int> a) => a.TryGetValue(1, out v);", "", DisplayName = "the value goes into a field")]
+    [DataRow("public static bool M(Dictionary<int, int> a, int k) => a.TryGetValue(1, out k);", "", DisplayName = "the value goes into a parameter")]
+    public void OtherQuestionsForAKeyStayUnknown(string members, string reason) // issue 117
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNotNull(extraction.Unsupported ?? extraction.Uncovered);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+    }
+
     [TestMethod]
     [DataRow("{ var alias = a; alias.Add(null); return a.Count; }", "::Add, which is not part of the assembly")]
     [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]

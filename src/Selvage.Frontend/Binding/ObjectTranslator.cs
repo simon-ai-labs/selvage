@@ -197,7 +197,12 @@ namespace Selvage.Frontend.Binding
                     ? null : IrExpr.Cond(maybe.Value.Type, Evaluated(otherwise, maybe.IsNull), otherwise, maybe.Value);
             }
 
-            return base.Translate(call);
+            if (IsPredicate(call.TargetMethod))
+            {
+                return OfEntries(call);
+            }
+
+            return IsQuestion(call.TargetMethod) ? Ask(call, call.Instance!, call.Arguments[0].Value, IrType.Bool) : base.Translate(call);
         }
 
         private IrExpr? OfProperty(IPropertyReferenceOperation property)
@@ -215,6 +220,11 @@ namespace Selvage.Frontend.Binding
             if (property.Property.Name == "Count" && ContractBinder.IsList(property.Property.ContainingType))
             {
                 return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
+            }
+
+            if (property.Property is { IsIndexer: true, ContainingType: { TypeArguments: { Length: 2 } dictionary } keyed } && ContractBinder.IsKeyed(keyed))
+            {
+                return ContractBinder.MapNumber(dictionary[1]) is IrNumber.Int32 or IrNumber.Int64 ? Ask(property, property.Instance!, property.Arguments[0].Value, ContractBinder.MapType(dictionary[1])!.Value) : Refuse(property);
             }
 
             if (IsOptional(property.Property, "HasValue") || IsOptional(property.Property, "Value"))
@@ -295,6 +305,62 @@ namespace Selvage.Frontend.Binding
             return null;
         }
 
+        /* Keys (ADR-50) */
+
+        /// <summary>The members of a set, a list and a dictionary that say whether they have a key.</summary>
+        private static bool IsQuestion(IMethodSymbol method) => method is { IsStatic: false, Parameters: { Length: 1 } }
+            && (ContractBinder.IsKeyed(method.ContainingType) ? method.Name == (method.ContainingType.TypeArguments.Length == 2 ? "ContainsKey" : "Contains")
+                : method.Name == "Contains" && method.ContainingType.MetadataName == "List`1" && ContractBinder.IsList(method.ContainingType));
+
+        private IrExpr? Ask(IOperation op, IOperation owner, IOperation asked, IrType type)
+        {
+            if (owner.Type is { TypeKind: TypeKind.Interface } reader && Implements(_method.ContainingAssembly.GlobalNamespace, reader.OriginalDefinition))
+            {
+                Unsupported(op.Syntax, "a question to " + reader.ToDisplayString() + ", which a class of this assembly implements");
+                return null;
+            }
+
+            _asksForNull = true;
+            var place = PlaceOf(owner);
+            _asksForNull = false;
+            return place != null && KeyOf(asked) is { } key ? Observe(IrObservation.Asked(place, key, type)) : null;
+        }
+
+        /// <summary>The key as the model numbers it, or <c>null</c> after a diagnostic.</summary>
+        private IrKey? KeyOf(IOperation op)
+        {
+            // An integer keeps its number in a wider type with a sign.
+            while (op is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, IsImplicit: true } && !op.ConstantValue.HasValue)
+            {
+                op = op is IConversionOperation widening ? widening.Operand : ((IParenthesizedOperation)op).Operand;
+            }
+
+            if (op.ConstantValue is { HasValue: true, Value: var constant })
+            {
+                switch (constant)
+                {
+                    case string text:
+                        return IrKey.Of(text);
+                    case bool truth:
+                        return IrKey.Of(truth ? 1 : 0);
+                    case char character:
+                        return IrKey.Of(character);
+                    case sbyte or short or int or long or byte or ushort:
+                        return IrKey.Of(System.Convert.ToInt64(constant, CultureInfo.InvariantCulture));
+                }
+            }
+            else if (op.Type != null && ContractBinder.IsKey(op.Type, _method) && ContractBinder.MapNumber(op.Type) is not (IrNumber.UInt32 or IrNumber.UInt64))
+            {
+                return PlaceOf(op) is { } place ? IrKey.At(place, ContractBinder.IsText(op.Type)) : null;
+            }
+
+            Unsupported(op.Syntax, "a key that is no constant, parameter or field of a type with a number of its own: " + Describe(op));
+            return null;
+        }
+
+        private static bool Implements(INamespaceOrTypeSymbol within, ITypeSymbol type) => within.GetMembers().OfType<INamespaceOrTypeSymbol>()
+            .Any(m => (m is INamedTypeSymbol named && named.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, type))) || Implements(m, type));
+
         /* Nullable (ADR-20) */
 
         /// <summary>
@@ -324,11 +390,11 @@ namespace Selvage.Frontend.Binding
             => CanFail(operand) ? IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, operand, operand), condition) : condition;
 
         /// <summary>Whether the expression can be an error. The clauses where it cannot keep their contract as it is.</summary>
-        private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Places.Any(CanFail) : Throws(e) || e.Children.Any(CanFail);
+        private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Kind == IrObservationKind.Asked || _observations[e.Index].Places.Any(CanFail) : Throws(e) || e.Children.Any(CanFail);
 
         /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
         private bool CanFail(IrPlace place)
-            => place.Fields.Count > (place.Root == 0 && _target.IsInstance || _method.Parameters.Any(p => Argument(p) == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
+            => place.Fields.Count > (_entry is null && place.Root == 0 && _target.IsInstance || _entry is null && _method.Parameters.Any(p => Argument(p) == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
 
         /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
         private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
@@ -884,6 +950,13 @@ namespace Selvage.Frontend.Binding
                 case IInvocationOperation call when IsOld(call):
                     return Old(call, () => PlaceOf(call.Arguments[0].Value));
 
+                case IParameterReferenceOperation { Parameter: var entry } when SymbolEqualityComparer.Default.Equals(entry, _entry):
+                    return new IrPlace(0, new IrField[0], _old);
+
+                case IInstanceReferenceOperation or IParameterReferenceOperation when _entry != null:
+                    Unsupported(op.Syntax, "a condition for entries that names something else than the entry: " + op.Syntax);
+                    return null;
+
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                     return Root(op, 0);
 
@@ -946,7 +1019,7 @@ namespace Selvage.Frontend.Binding
         private IrPlace? Root(IOperation op, int root)
         {
             var slot = root == IrPlace.ResultRoot ? _target.Result : _target.Arguments[root];
-            if (slot.Scalar is null && slot.Element is null && ContractBinder.OptionalValue(op.Type) is null && !ContractBinder.IsText(op.Type) && !ContractBinder.IsObject(op.Type, _method.ContainingAssembly))
+            if (slot.Scalar is null && slot.Element is null && !slot.IsKeyed && ContractBinder.OptionalValue(op.Type) is null && !ContractBinder.IsText(op.Type) && !ContractBinder.IsObject(op.Type, _method.ContainingAssembly))
             {
                 Unsupported(op.Syntax, Describe(op));
                 return null;
@@ -1008,7 +1081,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var plain = _asksForNull && field.Type.SpecialType == SpecialType.System_Object;
+            var plain = _asksForNull && (field.Type.SpecialType == SpecialType.System_Object || ContractBinder.IsKeyed(field.Type));
             _asksForNull = false;
             if (PlaceOf(owner) is not { } place)
             {

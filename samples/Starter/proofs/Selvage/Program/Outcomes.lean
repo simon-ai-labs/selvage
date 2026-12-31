@@ -105,6 +105,13 @@ def raises (params : List Kind) (p : Program) (w : SWorld) (pending : Option Pen
   | .call t => match p.image.method t, assoc p.image.externals t, stack with
     | none, some (.big (.toInt wide)), .big a :: _ => [⟨a.fits wide, false, .overflow⟩]
     | _, _, _ => []
+  | .tryGet _ _ => match stack with
+    | key :: .loc l :: _ => ⟨isNull l, true, .nullReference⟩ :: (match key with
+      | .null => [⟨.tt, true, .argumentNull⟩]
+      | .loc q => [⟨isNull q, true, .argumentNull⟩]
+      | _ => [])
+    | _ :: .null :: _ => [⟨.tt, true, .nullReference⟩]
+    | _ => []
   | .throwNew e => [⟨.tt, true, e⟩]
   | .throw => [⟨.tt, true, .other⟩]
   | .endfinally => match pending with
@@ -380,6 +387,24 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
         rw [← Bool.not_eq_true, ← fits_sound]; simpa using h
       simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
       simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
+    · exact h.nil.elim
+  · split at h
+    · rename_i n kind _ key l s
+      cases h with
+      | here hq =>
+        have ha := (isNull_iff ..).mp (hq.mp rfl)
+        simp only [exec, SFrame.den, List.map_cons, SVal.den, ha]
+      | there hq h =>
+        cases ha : E.loc l with
+        | none => exact absurd ((isNull_iff ..).mpr ha) (by simpa using hq)
+        | some a =>
+          split at h
+          · rw [h.one.1]; simp only [exec, SFrame.den, List.map_cons, SVal.den, ha]
+          · obtain ⟨he, h⟩ := h.one
+            have hb := (isNull_iff ..).mp (h.mp rfl)
+            simp only [exec, SFrame.den, List.map_cons, SVal.den, ha, hb, he]
+          · exact h.nil.elim
+    · rw [h.one.1]; simp only [exec, SFrame.den, List.map_cons, SVal.den]
     · exact h.nil.elim
   · rw [h.one.1]; rfl
   · rw [h.one.1]; rfl

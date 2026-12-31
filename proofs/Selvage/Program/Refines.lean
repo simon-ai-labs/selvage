@@ -18,6 +18,7 @@ open Selvage
 def Observation.ty : Observation → Ty
   | .value _ ty => ty
   | .joined _ length => if length then .int32 else .int64
+  | .asked _ _ ty => ty
   | _ => .bool
 
 def Joined.isBefore : Joined → Bool
@@ -25,11 +26,16 @@ def Joined.isBefore : Joined → Bool
   | .literal _ _ => true
   | .join a b => a.isBefore && b.isBefore
 
+def Key.isBefore : Key → Bool
+  | .place p => p.old && p.root != .result
+  | .literal _ => true
+
 /-- Reads only the state before the call. -/
 def Observation.isBefore : Observation → Bool
   | .value p _ | .isNull p => p.old && p.root != .result
   | .same p q => p.old && p.root != .result && q.old && q.root != .result
   | .joined t _ => t.isBefore
+  | .asked p k _ => p.old && p.root != .result && k.isBefore
 
 def scalarTy : Option Kind → Option Ty
   | some .bool => some .bool
@@ -112,6 +118,14 @@ theorem joined_before {i : Image} {j : Joined} {a : List Value} {b x y : List Ob
     simp only [Joined.isBefore, Bool.and_eq_true] at h
     simp only [Joined.read, hu h.1, hv h.2]
 
+theorem key_before {i : Image} {k : Key} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : k.isBefore = true) :
+    k.read i ⟨a, b, x, r, t⟩ = k.read i ⟨a, b, y, s, t⟩ := by
+  cases k with
+  | place p =>
+    simp only [Key.isBefore, Bool.and_eq_true, bne_iff_ne] at h
+    simp only [Key.read, at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2, h.1, ite_true]
+  | literal n => rfl
+
 theorem read_before {i : Image} {o : Observation} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : o.isBefore = true) :
     o.read i ⟨a, b, x, r, t⟩ = o.read i ⟨a, b, y, s, t⟩ := by
   cases o <;> simp only [Observation.isBefore, Bool.and_eq_true, bne_iff_ne] at h <;> simp only [Observation.read]
@@ -119,6 +133,7 @@ theorem read_before {i : Image} {o : Observation} {a : List Value} {b x y : List
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1.1.1 h.1.1.2, at_before (x := x) (y := y) (r := r) (s := s) h.1.2 h.2]
   · rw [joined_before (x := x) (y := y) (r := r) (s := s) h]
+  · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1.1 h.1.2, key_before (x := x) (y := y) (r := r) (s := s) h.2]
 
 theorem toVal_ty {ty : Ty} {v : Value} {x : Val} (h : toVal ty v = some x) : x.ty = ty := by
   unfold toVal at h
@@ -180,6 +195,15 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
       exact .inl (toVal_ty hx)
   | isNull p => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
   | same p q => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
+  | asked p k ty =>
+    simp only [Observation.read, Observation.about, Observation.ty]
+    split
+    · split
+      · rename_i h; subst h; exact .inl rfl
+      · split
+        · exact .inr ⟨rfl, rfl⟩
+        · cases ty <;> first | exact .inl rfl | exact .inr ⟨rfl, rfl⟩
+    · exact .inr ⟨rfl, rfl⟩
   | joined t length =>
     simp only [Observation.read, Observation.about, Observation.ty]
     cases t.read i v <;> cases length

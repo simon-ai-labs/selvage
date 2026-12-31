@@ -235,6 +235,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
   | .endfilter => if stack = [.i32] then some [] else none
   | .address _ => none
   | .place _ => some [(next, .builder :: stack)]
+  | .tryGet n k => match m.locals[n]?, stack with
+    | some k', v :: .ref :: s => if k = k' ∧ (k = .int32 ∨ k = .int64) ∧ (v = .i32 ∨ v = .i64 ∨ v = .text) then some [(next, .i32 :: s)] else none
+    | _, _ => none
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]
   | .dropTarget => match stack with
@@ -274,6 +277,10 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
         | some c => afterCall fits shape [.items false (.ref (some c))] (some (.ref (some c))) next stack
         | none => none
       | some (.character _) => afterCall fits shape [.int64] (some (.num .u16)) next stack
+      -- A list of strings is an array of them for the check, and nothing here reads its entries.
+      | some (.ask _) => match stack with
+        | .i64 :: .ref :: s | .i64 :: .texts :: s => some [(next, .i64 :: s)]
+        | _ => none
       | some .iteratorEqual => match stack with
         | .reversed :: .reversed :: s => some [(next, .i32 :: s)]
         | _ => none

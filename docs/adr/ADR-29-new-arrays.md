@@ -33,6 +33,8 @@ Small arrays are everywhere: `new[] { a, b }` as an argument or a result, `[]` f
 | First byte | For |
 |---|---|
 | `0x70` | literals of the assembly (this is their real table) |
+| `0x77` | what asks a condition for every entry ([ADR-51](ADR-51-any-and-all.md)) |
+| `0x78` | questions for a key ([ADR-50](ADR-50-questions-for-a-key.md)) |
 | `0x79` | steps into an array: `0x79000000` the length, `0x79010000` + k the entry k |
 | `0x7A` | `initobj` of a struct ([ADR-23](ADR-23-structs.md)) |
 | `0x7B` | `string`, its fields and its constructor ([ADR-21](ADR-21-strings-by-content.md)), and its characters from index 1 on ([ADR-28](ADR-28-length-and-characters.md)) |

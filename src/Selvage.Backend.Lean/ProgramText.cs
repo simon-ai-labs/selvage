@@ -14,7 +14,7 @@ public static class ProgramText
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.ComparerNew
-            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual or ExternalKind.Ask or ExternalKind.TryGet) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
@@ -51,6 +51,8 @@ public static class ProgramText
             ExternalKind.Join => $".join {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.JoinAll => ".joinAll",
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
+            ExternalKind.Ask => $".ask {e.Index.ToString(CultureInfo.InvariantCulture)}",
+            ExternalKind.TryGet => $".tryGet {Kind(e.Returns!.Value)}",
             ExternalKind.BigInteger => $".big ({e.Operation})",
             ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",

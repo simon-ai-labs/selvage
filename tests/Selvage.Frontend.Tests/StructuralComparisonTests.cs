@@ -233,7 +233,7 @@ public sealed class StructuralComparisonTests
     [DataRow("List<List<int>>", "System.Collections.Generic.List<System.Collections.Generic.List<int>>")]
     [DataRow("List<int>[]", "System.Collections.Generic.List<int>[]")]
     [DataRow("IList<int>", "System.Collections.Generic.IList<int>", DisplayName = "interface; what stands behind it is unknown")]
-    [DataRow("HashSet<int>", "System.Collections.Generic.HashSet<int>")]
+    [DataRow("SortedSet<int>", "System.Collections.Generic.SortedSet<int>")]
     public void ArrayOfOtherEntriesIsRefused(string type, string shown)
     {
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();

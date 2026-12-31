@@ -103,6 +103,13 @@ def charInt (E : Env) (a : Int) (index : Nat) : Int := (E.world.texts.char (.ofI
 theorem char_range (E : Env) (a : Int) (index : Nat) : 0 ≤ charInt E a index ∧ charInt E a index ≤ 65535 := by
   unfold charInt; have := (E.world.texts.char (.ofInt 64 a) index).isLt; omega
 theorem char_same (E : Env) {a a' : Int} (h : a = a') (index : Nat) : charInt E a index = charInt E a' index := by subst h; rfl
+/-- What an object answers, as a function of integers. -/
+def askInt (E : Env) (question : Nat) (a k : Int) : Int := (E.world.texts.ask question a.toNat (.ofInt 64 k)).toInt
+theorem ask_range (E : Env) (question : Nat) (a k : Int) : -9223372036854775808 ≤ askInt E question a k ∧ askInt E question a k ≤ 9223372036854775807 := by
+  unfold askInt; have := in64_toInt (E.world.texts.ask question a.toNat (.ofInt 64 k)); unfold In64 at this; omega
+/-- The same question to the same object about the same key has the same answer. -/
+theorem ask_same (E : Env) (question : Nat) {a k a' k' : Int} (h1 : a = a') (h2 : k = k') : askInt E question a k = askInt E question a' k' := by subst h1; subst h2; rfl
+theorem int_ask (E : Env) (question : Nat) (a k : Term) : E.int (.ask question a k) = askInt E question (E.int a) (E.int k) := by simp only [Env.int, askInt]
 theorem int_cap (E : Env) (a : Term) : E.int (.cap a) = min (E.int a) 2147483647 := by simp only [Env.int]
 theorem int_join (E : Env) (a la b lb : Term) : E.int (.join a la b lb) = joinInt E (E.int a) (E.int la) (E.int b) (E.int lb) := by simp only [Env.int, joinInt]
 theorem int_char (E : Env) (a : Term) (index : Nat) : E.int (.char a index) = charInt E (E.int a) index := by simp only [Env.int, charInt]

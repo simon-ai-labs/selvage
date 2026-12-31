@@ -239,8 +239,10 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
                 [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Caught = caught, CaughtTypes = CaughtTypes(), Entries = entries, Types = Related(), Puts = puts }, tokens);
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Keyed = fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = entries, Types = Related(), Puts = puts }, tokens);
         }
+
+        /// <summary>The exact types of the sets and dictionaries that are asked, as a signature writes them.</summary>
 
         private Dictionary<int, int> CaughtTypes() => caught.Keys.ToDictionary(t => t, t => t == ProgramFilters.AnyType ? Types.Object : kinds.TypeOf(MetadataTokens.EntityHandle(t)).Type);
 
@@ -483,7 +485,7 @@ public static partial class ProgramExtractor
             var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
             var numbers = externals.Values.Where(e => e.Kind == ExternalKind.BigInteger).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
             RequireSameType(method, code.Instructions);
-            code = ProgramBuilder.Resolve(code, locals);
+            code = ProgramQuestions.Resolve(ProgramBuilder.Resolve(code, locals), locals, externals);
             var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].ToHashSet(), Structs(method),
                 numbers[".const"].Where(e => e.Operation == ProgramBigInteger.Zero).Select(e => e.Token).ToHashSet(),
                 described[false].Where(t => methods[t].Parameters.Count == 2).ToHashSet());
@@ -789,10 +791,10 @@ public static partial class ProgramExtractor
 
             if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call)
             {
-                if (!statics.ContainsKey(token) && !Empty((MethodSpecificationHandle)handle, token))
+                if (!statics.ContainsKey(token) && !Empty((MethodSpecificationHandle)handle, token) && !Predicate((MethodSpecificationHandle)handle, token))
                 {
                     externals[token] = Linq((MethodSpecificationHandle)handle, token)
-                        ?? throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays.");
+                        ?? throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays, and Any and All need a condition.");
                 }
 
                 RequireDeclared((MemberReferenceHandle)md.GetMethodSpecification((MethodSpecificationHandle)handle).Method, i, from);
@@ -847,6 +849,11 @@ public static partial class ProgramExtractor
             if (Known(member, type, name, arguments) is { } known)
             {
                 externals[token] = known with { Token = token };
+                return;
+            }
+
+            if (i.Op == ProgramOp.Callvirt && Asked(token, member, type, name, arguments))
+            {
                 return;
             }
 
@@ -1035,6 +1042,68 @@ public static partial class ProgramExtractor
                         ProgramKind.Object with { Type = Types.Of(ProgramTypes.DefaultComparer, entry.Type) }, "System.Collections.Generic.EqualityComparer::Create"),
                 _ => null,
             };
+        }
+
+        /// <summary>A question about a key (ADR-50): the members of a set, a list and a dictionary that ask it, with their open signatures (ECMA-335 II.23.2.2).</summary>
+        private bool Asked(int token, MemberReference member, string type, string name, ImmutableArray<ProgramKind> arguments)
+        {
+            var dictionary = ProgramQuestions.IsDictionary(type);
+            if (!(dictionary || type is ProgramTypes.List or ProgramQuestions.Set or ProgramQuestions.ReadOnlySet) || !kinds.IsCollections(member.Parent) || arguments.Length != (dictionary ? 2 : 1)
+                || (ProgramQuestions.IsInterface(type) && kinds.Implements(type)))
+            {
+                return false;
+            }
+
+            var signature = md.GetBlobReader(member.Signature);
+            var asks = name == (dictionary ? "ContainsKey" : "Contains") && Bytes(ref signature, 0x20, 1, 0x02, 0x13, 0);
+            var reads = !asks && dictionary && name == "get_Item" && Bytes(ref signature, 0x20, 1, 0x13, 1, 0x13, 0);
+            var tries = !asks && !reads && dictionary && name == "TryGetValue" && Bytes(ref signature, 0x20, 2, 0x02, 0x13, 0, 0x10, 0x13, 1);
+            if (!(asks || reads || tries) || signature.RemainingBytes != 0)
+            {
+                return false;
+            }
+
+            var key = arguments[0];
+            if (texts is null && key == kinds.GetPrimitiveType(PrimitiveTypeCode.String))
+            {
+                // The code is read again with the strings described. Until then the member is what it is, so that the address before it is none of another use.
+                AsksForTexts = true;
+                externals[token] = new ProgramExternal(token, tries ? ExternalKind.TryGet : ExternalKind.Opaque, [ProgramKind.Object, key], tries ? arguments[1] : null, $"{type}::{name}");
+                return true;
+            }
+
+            if (!ProgramQuestions.IsKey(key) || kinds.IsNullableOrStruct(key) || (!asks && !ProgramQuestions.IsValue(arguments[1])))
+            {
+                return false;
+            }
+
+            var self = (type == ProgramTypes.List ? kinds.ListOf(key) : ProgramKind.Object) with { Type = kinds.TypeOf(member.Parent).Type };
+            var full = $"{type}::{name}";
+            if (key.Shape == ProgramShape.Reference)
+            {
+                Class(ProgramStrings.Class);
+            }
+
+            if (tries)
+            {
+                externals[token] = new ProgramExternal(token, ExternalKind.TryGet, [self, key], arguments[1], full);
+                return true;
+            }
+
+            methods[token] = asks ? ProgramQuestions.Contains(token, self, key, dictionary, full) : ProgramQuestions.Item(token, self, key, arguments[1], full);
+            externals[ProgramQuestions.Has.Token] = ProgramQuestions.Has;
+            if (reads)
+            {
+                externals[ProgramQuestions.Kept.Token] = ProgramQuestions.Kept;
+                externals[ProgramQuestions.Missing.Token] = ProgramQuestions.Missing;
+            }
+
+            if (dictionary && key.Shape == ProgramShape.Reference)
+            {
+                externals[ProgramQuestions.NoKey.Token] = ProgramQuestions.NoKey;
+            }
+
+            return true;
         }
 
         /// <summary>The two methods C# calls for <c>lock</c>: <c>void Enter(object, ref bool)</c> and <c>void Exit(object)</c>.</summary>
@@ -1763,10 +1832,13 @@ public static partial class ProgramExtractor
         /// Whether a type of the assembly names one of them as its interface. Then such a slot can hold an object of the assembly, which can count as it likes. The classes C# makes for
         /// <c>[a, b]</c> do not count: their names cannot stand in C#, and they answer like a list except for an index outside.
         /// </summary>
-        public bool HasReadOnlyLists => hasReadOnlyLists ??= md.TypeDefinitions.Select(md.GetTypeDefinition)
+        public bool HasReadOnlyLists => hasReadOnlyLists ??= Implements(ProgramTypes.ReadOnlyIndexed) || Implements(ProgramTypes.ReadOnlyCollection);
+
+        /// <summary>Whether a type of the assembly, apart from those classes, names this generic interface.</summary>
+        public bool Implements(string type) => md.TypeDefinitions.Select(md.GetTypeDefinition)
             .Where(t => !md.GetString(t.Name).StartsWith("<>z__ReadOnly", StringComparison.Ordinal))
             .SelectMany(t => t.GetInterfaceImplementations()).Select(i => md.GetInterfaceImplementation(i).Interface)
-            .Any(i => i.Kind == HandleKind.TypeSpecification && Generic(i) is { } generic && IsReadOnlyList(NameOf(generic)));
+            .Any(i => i.Kind == HandleKind.TypeSpecification && Generic(i) is { } generic && NameOf(generic) == type);
 
         /// <summary><c>List</c> before its type argument; no slot has this kind.</summary>
         private static ProgramKind OpenList => new(ProgramShape.List, -1);
@@ -1867,7 +1939,16 @@ public static partial class ProgramExtractor
         public bool IsNullableOrStruct(ProgramKind kind) => ProgramOptional.IsClass(kind.Class) || IsStruct(kind.Class);
 
         public ProgramKind GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-            => References(handle, rawTypeKind) with { Type = types.Of(Exact(handle), rawTypeKind == (byte)SignatureTypeKind.Class) };
+        {
+            var name = Exact(handle);
+            var kind = References(handle, rawTypeKind) with { Type = types.Of(name, rawTypeKind == (byte)SignatureTypeKind.Class) };
+            if (ProgramQuestions.Types.Contains(name))
+            {
+                asked[kind.Type] = name;
+            }
+
+            return kind;
+        }
 
         /// <summary>The name of a type of .NET, and that of another one with the assembly: two of them can have types of the same name.</summary>
         private string Exact(TypeReferenceHandle handle) => md.GetTypeReference(handle).ResolutionScope is var scope && scope.Kind == HandleKind.TypeReference
@@ -1990,7 +2071,23 @@ public static partial class ProgramExtractor
         public ProgramKind GetGenericTypeParameter(ImmutableArray<ProgramKind> genericContext, int index) => index < genericContext.Length ? genericContext[index] : ProgramKind.Other;
 
         // A generic class of the assembly has no token of its own here, so its objects are of an unknown class.
+        /// <summary>The sets and dictionaries that a signature names, by the number of the type (ADR-50).</summary>
+        public Dictionary<int, string> Keyed { get; } = [];
+
+        private readonly Dictionary<int, string> asked = [];
+
         public ProgramKind GetGenericInstantiation(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
+        {
+            var kind = Generic(genericType, typeArguments);
+            if (kind.Type != 0 && asked.TryGetValue(genericType.Type, out var keyed) && ProgramQuestions.IsKey(typeArguments[0]) && !IsNullableOrStruct(typeArguments[0]))
+            {
+                Keyed[kind.Type] = ProgramQuestions.Name(keyed, typeArguments);
+            }
+
+            return kind;
+        }
+
+        private ProgramKind Generic(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
             => (genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
                 : genericType.Delegate == OpenFunc && typeArguments.Length > 0 ? ProgramKind.Object with { Delegate = Function(typeArguments[..^1], typeArguments[^1]) }
                 : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)

@@ -55,7 +55,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
         var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
             // What is joined is read by the number and the length of its parts.
-            .Concat(bound.Observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
+            .Concat(bound.Observed.Any(o => o.Text is not null || o.Key is { IsText: true }) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var written = IrText.In(bound).Distinct(StringComparer.Ordinal).ToList();
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
             enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0, beside, floatingPoint: floatingPoint, written: written);
@@ -134,6 +134,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         IrType.Single => kind.Shape == ProgramShape.Single,
         IrType.Double => kind.Shape == ProgramShape.Double,
         IrType.BigInteger => kind.Shape == ProgramShape.BigInteger,
+        null when slot.IsKeyed => kind == ProgramKind.Object,
         null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element
             || (!slot.IsList && element.Number is { } entry ? RunDecisions.Fits(IrArray.Stored(entry), kind.Entries) : Fits(element, kind.Element))),
         _ => slot.Number is { } number && RunDecisions.Fits(number, kind.Shape),

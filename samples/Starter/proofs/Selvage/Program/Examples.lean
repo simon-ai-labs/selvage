@@ -334,31 +334,31 @@ private def anyCell : Contract := ⟨[cell], none, [], [], .const (.bool true), 
 private def withStatics : Image := { image 20 with statics := [(40, .instance 1), (41, .cache 25 true)] }
 private def meets (s : Start) (c : Contract := above ⟨.arg 0, [10], true⟩) (i : Image := image 20) : Bool := s.check c i
 
-example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ (by decide +kernel)
+example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], [], [], []⟩ (by decide +kernel)
 -- The value does not satisfy the clause; null has no field; a derived class will do.
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref none, .num (.i32 1)], [], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], [], []⟩ = true := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref none, .num (.i32 1)], [], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], [], [], []⟩ = true := by decide +kernel
 -- Wrong types: of an argument, of a field, a reference to nothing, too few arguments, an unknown class.
-example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], [], [], []⟩ = false := by decide +kernel
 -- `this` is never null, and a static field that always holds an object is not null either.
-example : meets ⟨[.ref none], [], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
-example : meets ⟨[.ref none], [], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
-example : meets ⟨[.ref none], [], [], [], []⟩ anyCell withStatics = false := by decide +kernel
-example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], [], []⟩ anyCell withStatics = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], [], []⟩ anyCell withStatics = false := by decide +kernel
+example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], [], [], []⟩ anyCell withStatics = true := by decide +kernel
 
 -- Arrays lie behind the objects: a precondition about the entries, entries of the wrong type, another type of entry, a missing array.
 private def sameNumbers : Contract := { numbersRule equalNumbers with requires := .param 0 .bool }
 private def arrays (args : List Value) (made : List (Bool × Kind × List Value)) (c : Contract := sameNumbers) : Bool :=
-  Start.check ⟨args, [], [], made, []⟩ c (numbersImage 0x16 0x17)
+  Start.check ⟨args, [], [], made, [], []⟩ c (numbersImage 0x16 0x17)
 private def seven : List Value := [.num (.i32 7)]
 
 example : sameNumbers.Satisfiable (numbersImage 0x16 0x17) :=
-  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(false, .int32, [.num (.i32 7)]), (false, .int32, [.num (.i32 7)])], []⟩ (by decide +kernel)
+  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(false, .int32, [.num (.i32 7)]), (false, .int32, [.num (.i32 7)])], [], []⟩ (by decide +kernel)
 example : arrays [.ref none, .ref none] [] = true := by decide +kernel
 example : arrays [.ref (some 0), .ref none] [(false, .int32, seven)] = false := by decide +kernel
 example : arrays [.ref (some 0), .ref (some 1)] [(false, .int32, seven), (false, .int32, [])] = false := by decide +kernel
@@ -368,7 +368,7 @@ example : arrays [.ref (some 0), .ref (some 0)] [] = false := by decide +kernel
 
 -- A list is no array, and the other way round.
 private def someLists (list : Bool) : Bool :=
-  Start.check ⟨[.ref (some 0), .ref (some 0)], [], [], [(list, .int32, seven)], []⟩ (listsRule equalNumbers false) (sequenceImage 1)
+  Start.check ⟨[.ref (some 0), .ref (some 0)], [], [], [(list, .int32, seven)], [], []⟩ (listsRule equalNumbers false) (sequenceImage 1)
 example : someLists true = true := by decide +kernel
 example : someLists false = false := by decide +kernel
 example : arrays [.ref (some 0), .ref (some 0)] [(true, .int32, seven)] = false := by decide +kernel
@@ -876,10 +876,10 @@ def meetsRule : Contract where
   requires := bin .and (bin .eq (.param 1 .int32) (i32 2)) (bin .eq (.param 0 .int64) (.const (.int64 0x0078000000000003)))
   ensures := .const (.bool true)
 private def meetsWith (b : Int) (known : List (Nat × List Nat)) : Bool :=
-  Start.check ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 (BitVec.ofInt 64 b))), (8, .num (.i32 1))])], [], [], known⟩ meetsRule (joins 2)
+  Start.check ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 (BitVec.ofInt 64 b))), (8, .num (.i32 1))])], [], [], known, []⟩ meetsRule (joins 2)
 example : meetsRule.Satisfiable (joins 2) :=
   Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 0x0079000000000002)), (8, .num (.i32 1))])], [], [],
-    [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])]⟩ (by decide +kernel)
+    [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])], []⟩ (by decide +kernel)
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = true := by decide +kernel
 /-- The text that is joined is missing; it has the number of another one; the text of an object is missing; one text has two numbers; a literal of the program is missing. -/
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0079000000000002, [121])] = false := by decide +kernel
@@ -887,6 +887,44 @@ example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (
 example : meetsWith 0x0079000000000009 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0078000000000004, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 example : meetsWith 0x0079000000000002 [(0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
+
+/-! ## What sets, lists and dictionaries answer (ADR-50) -/
+
+/-- Whether an object has a key, as `Contains` of a set: 60 is the question 0. The answer goes through a comparison with 0, and with `other` the key asked for is one more. -/
+def holdsKey (other : Bool) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, [.ref none, .int32], some .bool, 0, [], let il := [0x02, 0x03] ++ (if other then [0x17, 0x58] else []) ++ [0x6A, 0x28, 60, 0, 0, 0, 0x16, 0x6A, 0xFE, 0x03, 0x2A]; (il.length * 4 + 2) :: il⟩]
+  externals := [(60, .ask 0)]
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+/-- The method says yes exactly if the object has the key. -/
+def holdsKeyRule (key : Key := .place ⟨.arg 1, [], true⟩) : Contract where
+  params := [.ref none, .int32]
+  returns := some .bool
+  observe := [.isNull ⟨.arg 0, [], true⟩, .asked ⟨.arg 0, [], true⟩ key .bool]
+  requires := .unary .not true (.param 0 .bool)
+  ensures := bin .eq (.result .bool) (.param 1 .bool)
+
+theorem holdsKey_ok : (holdsKeyRule).Obligation (holdsKey false) := by sel_program 20
+/-- Nothing is known about another key, nor about a key that is only named by the rule. -/
+example : True := by
+  fail_if_success (refine ignore (p := (holdsKeyRule).Obligation (holdsKey true)) ?_; sel_program 20; done)
+  fail_if_success (refine ignore (p := (holdsKeyRule (.literal 5)).Obligation (holdsKey false)) ?_; sel_program 20; done)
+  trivial
+
+/-- The object says yes to one key. A list has to be asked for by name, and its answer is that of its entries. -/
+private def hasKey (asked : List (Nat × Nat × Int × Int)) (list : Bool) : Bool :=
+  Start.check ⟨[.ref (some 0), .num (.i32 7)], if list then [] else [(0, [])], [], if list then [(true, .int32, [.num (.i32 7)])] else [], [], asked⟩
+    { holdsKeyRule with requires := .param 1 .bool } (holdsKey false)
+example : hasKey [(0, 0, 7, 1)] false = true := by decide +kernel
+example : hasKey [(0, 0, 8, 1)] false = false := by decide +kernel
+example : hasKey [(0, 0, 7, 1)] true = true := by decide +kernel
+example : hasKey [(0, 0, 7, 0)] true = false := by decide +kernel
+example : hasKey [(0, 0, 7, 1), (0, 0, 8, 1)] true = false := by decide +kernel
+example : hasKey [] true = false := by decide +kernel
 
 /-! ## Texts that are built piece by piece (ADR-40) -/
 

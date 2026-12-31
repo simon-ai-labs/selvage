@@ -42,12 +42,20 @@ inductive Joined where
   | join (left right : Joined)
   deriving DecidableEq, Repr
 
+/-- The key a rule asks a set, a list or a dictionary for (ADR-50). -/
+inductive Key where
+  | place (place : Place)
+  | literal (number : BitVec 64)
+  deriving DecidableEq, Repr
+
 inductive Observation where
   | value (place : Place) (ty : Ty)
   | isNull (place : Place)
   | same (left right : Place)
   /-- The number of a joined text, or its length. -/
   | joined (text : Joined) (length : Bool)
+  /-- With `bool` whether the object at `place` has the key, otherwise the value it has for the key. -/
+  | asked (place : Place) (key : Key) (ty : Ty)
   deriving DecidableEq, Repr
 
 /-- The comparison of two arrays or lists entry by entry. `observe` and `same` say when two entries are the same: there, argument 0
@@ -120,6 +128,16 @@ def Joined.read (i : Image) (v : View) : Joined → Option (BitVec 64 × BitVec 
     | some x, some y => some (v.texts.joined x y)
     | _, _ => none
 
+def Key.read (i : Image) (v : View) : Key → Option (BitVec 64)
+  | .place p => (p.at i v).bind (i.keyOf (if p.old then v.before else v.after))
+  | .literal n => some n
+
+/-- The value a dictionary keeps, as the type of the contract reads it. -/
+def keptVal : Ty → BitVec 64 → Val
+  | .int32, b => .int32 (b.setWidth 32)
+  | .int64, b => .int64 b
+  | ty, _ => missing ty
+
 def Observation.read (i : Image) (v : View) : Observation → Val
   | .value p ty => ((p.at i v).bind (toVal ty)).getD (missing ty)
   | .isNull p => match p.at i v with
@@ -131,6 +149,9 @@ def Observation.read (i : Image) (v : View) : Observation → Val
   | .joined t length => match t.read i v with
     | some x => if length then .int32 x.2 else .int64 x.1
     | none => missing (if length then .int32 else .int64)
+  | .asked p key ty => match p.at i v, key.read i v with
+    | some (.ref (some a)), some k => if ty = .bool then .bool (v.texts.ask 0 a k != 0) else if v.texts.ask 0 a k = 0 then missing ty else keptVal ty (v.texts.ask 1 a k)
+    | _, _ => missing ty
 
 /-- Two entries are the same if the expression has a value, and that value is `true`. -/
 def Items.entries (i : Image) (v : View) (c : Items) (x y : Value) : Bool :=

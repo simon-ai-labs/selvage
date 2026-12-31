@@ -41,14 +41,16 @@ With `observe`, a `param` index selects an observation. Otherwise it selects a m
 
 | Field | Meaning |
 |---|---|
-| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position; `joined`: the number (`Int64`) or the length (`Int32`) of a joined text |
+| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position; `joined`: the number (`Int64`) or the length (`Int32`) of a joined text; `asked`: whether the set, list or dictionary at a place has a key (`Bool`), or the value it has for the key; without that key there is no value |
 | `t` | Type of the observation |
-| `p` | One place, two for `same` and `items`, and for `joined` those of the text from left to right |
+| `p` | One place, two for `same` and `items`, for `joined` those of the text from left to right, and for `asked` the collection and, unless `key` is given, the place of the key |
 | `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, and a list of two the text that joining them gives |
+| `text` | Only for `asked`: whether the key is a string |
+| `key` | Only for `asked`: the constant the rule asks for, as an expression. For a string it is the number of the text ([ADR-21](../docs/adr/ADR-21-strings-by-content.md)) |
 | `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array or list and root 1 that of the second |
 | `anyOrder` | Only for `items`, and only if `true`: the position does not matter; every entry of the first occurs equally often in both |
 
-A rule has at most one observation `items`, about two parameters. An error in `equal` counts as not the same.
+A rule has at most one observation `items`, about two parameters. `Any` and `All` with a condition are written as `items` of one parameter with itself, where `equal` is the condition for the entry of the first one ([ADR-51](../docs/adr/ADR-51-any-and-all.md)). An error in `equal` counts as not the same.
 
 A place has a `root` (index of the argument as passed, `this` is 0 in an instance method; or `"result"`), `fields` (the way from there,
 each as `Type::field`; into an array `[]::Length` for its length and `[]::0` to `[]::255` for the entry at that index) and `old` (the fields as they were before the call). A place behind a null reference

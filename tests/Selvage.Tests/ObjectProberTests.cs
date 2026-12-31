@@ -75,6 +75,13 @@ public sealed class ObjectProberTests
                 public static bool IsCode(string text) => text != null && text.Length >= 5 && text[0] == 'P';
             }
             public sealed class Door { public object Gate; public int Count; public int Enter() => Gate == null ? 0 : 1; }
+            public sealed class Desk
+            {
+                public System.Collections.Generic.HashSet<string> Closed;
+                public bool Opens(string name) => true;
+                public static long Price(System.Collections.Generic.IReadOnlyDictionary<int, long> prices, int key) => prices.TryGetValue(key, out var price) ? price : -1;
+                public static bool Has(System.Collections.Generic.List<int> list, int key) => list.Contains(key);
+            }
             public sealed class Maybe
             {
                 public Mode? Mode;
@@ -95,7 +102,7 @@ public sealed class ObjectProberTests
 
     private static MethodInfo Method(string type, string name) => Loaded.GetType("N." + type)!.GetMethod(name)!;
 
-    private static IrSlot Slot(Type type) => type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
+    private static IrSlot Slot(Type type) => type is { IsGenericType: true, Namespace: "System.Collections.Generic" } && IrSlot.Class(Keyed(type)) is { IsKeyed: true } keyed ? keyed : type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
         : type == typeof(string) ? IrSlot.Class("System.String") : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : Nullable.GetUnderlyingType(type) is { } value ? IrSlot.Class($"System.Nullable`1<{value.FullName}>") : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
 
     private static (IrRule Rule, ProgramImage Image) Rule(string type, string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
@@ -449,6 +456,51 @@ public sealed class ObjectProberTests
         CollectionAssert.Contains(Judge("Door", "Enter", rule, "this").Counterexample!.Args.ToArray(), "this.Gate = null");
         var there = Rule("Door", "Enter", null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(0)), IrObservation.IsNull(At(0, true, gate)));
         CollectionAssert.Contains(Judge("Door", "Enter", there, "this").Counterexample!.Args.ToArray(), "this.Gate = new");
+    }
+
+    private static string Keyed(Type type) => type.Namespace + "." + type.Name + "<" + string.Join(",", type.GetGenericArguments().Select(a => a.FullName)) + ">";
+
+    [TestMethod]
+    public void SetInAFieldThatOnlyTheRuleAsksIsFilled() // issue 117
+    {
+        var closed = new IrField("N.Desk", "Closed");
+        var rule = Rule("Desk", "Opens", IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool)), IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(1, IrType.Bool)),
+            IrObservation.IsNull(At(0, true, closed)), IrObservation.Asked(At(0, true, closed), IrKey.At(At(1, true), true), IrType.Bool));
+        Assert.AreEqual("System.Collections.Generic.HashSet`1<System.String>", rule.Image.Keyed.Values.Single());
+        var violated = Judge("Desk", "Opens", rule, "this", "name").Counterexample!;
+        StringAssert.StartsWith(string.Join(", ", violated.Args), "this = new, this.Closed = {\"");
+        StringAssert.Contains(string.Join(", ", violated.Args), ", name = \"");
+    }
+
+    [TestMethod]
+    public void DictionaryIsTriedWithTheKeysOfTheInputsAndWithNone() // issue 117
+    {
+        var slot = Slot(typeof(IReadOnlyDictionary<int, long>));
+        Assert.IsTrue(slot.IsKeyed);
+        IrObservation Asked(IrType type) => IrObservation.Asked(At(0, true), IrKey.At(At(1, true), false), type);
+        IrExpr Is(IrExpr value) => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int64), value);
+        var there = IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(2, IrType.Bool));
+        var right = Rule("Desk", "Price", there, IrExpr.Cond(IrType.Bool, IrExpr.Param(0, IrType.Bool), Is(IrExpr.Param(1, IrType.Int64)), Is(IrExpr.Int64(-1))), Asked(IrType.Bool), Asked(IrType.Int64), IrObservation.IsNull(At(0, true)));
+        Assert.IsNull(Judge("Desk", "Price", right, "prices", "key").Counterexample);
+        var missing = Rule("Desk", "Price", there, IrExpr.Cond(IrType.Bool, IrExpr.Param(0, IrType.Bool), Is(IrExpr.Param(1, IrType.Int64)), Is(IrExpr.Int64(0))), Asked(IrType.Bool), Asked(IrType.Int64), IrObservation.IsNull(At(0, true)));
+        var violated = Judge("Desk", "Price", missing, "prices", "key").Counterexample!;
+        StringAssert.StartsWith(violated.Args[0], "prices = {");
+        Assert.AreEqual("-1", violated.Actual);
+        var choices = ObjectProber.Candidates(right.Rule, right.Image, ["prices", "key"]).Select(c => c.Input.Objects.Single(o => o.Type.Contains("Dictionary", StringComparison.Ordinal)).Fields.Count).Distinct().ToList();
+        CollectionAssert.IsSubsetOf(new[] { 0, 1 }, choices);
+        Assert.IsLessThanOrEqualTo(6, choices.Max());
+    }
+
+    [TestMethod]
+    public void QuestionToAListIsAnsweredByItsEntries() // issue 117
+    {
+        var asked = IrObservation.Asked(At(0, true), IrKey.At(At(1, true), false), IrType.Bool);
+        var there = IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(1, IrType.Bool));
+        var same = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Bool), IrExpr.Param(0, IrType.Bool));
+        Assert.IsNull(Judge("Desk", "Has", Rule("Desk", "Has", there, same, asked, IrObservation.IsNull(At(0, true))), "list", "key").Counterexample);
+        var wrong = Judge("Desk", "Has", Rule("Desk", "Has", there, IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool)), asked, IrObservation.IsNull(At(0, true))), "list", "key").Counterexample!;
+        StringAssert.StartsWith(wrong.Args[0], "list = new[");
+        Assert.AreEqual("true", wrong.Actual);
     }
 
     [TestMethod]
