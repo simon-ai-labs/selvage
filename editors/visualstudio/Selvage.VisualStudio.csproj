@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Built by itself and not with Selvage.slnx: it needs the Visual Studio SDK from NuGet and runs in Visual Studio 2022 17.14 or later on Windows. -->
+  <!-- Built by itself and not with Selvage.slnx: it needs the Visual Studio SDK from NuGet and runs in Visual Studio on Windows. It was tried in 2026 (18.13). -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows8.0</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

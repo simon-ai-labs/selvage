@@ -6,9 +6,9 @@ The clients here show while you type whether a method keeps its rule. They start
 
 | Editor | Directory | Diagnostics | Verdict above the method | State | Commands | Tried |
 |---|---|---|---|---|---|---|
-| VS Code 1.91 or later | [vscode](vscode) | yes | yes | status bar | yes | `test/run.js` in VS Code 1.151.1 on Linux: mistake, input, repair, pause and resume with the real prover |
+| VS Code 1.91 or later | [vscode](vscode) | yes | yes | status bar | yes | `test/run.js` in VS Code 1.151.1 on Linux and Windows: mistake, input, repair, pause and resume with the real prover |
 | Rider 2025.2 or later | [rider](rider) | yes | as far as the platform shows code lenses of a server | widget of the language services, *Tools, Selvage, Show Status* | yes | built against the SDK of Rider 2025.2 on Linux with the structure of the plugin checked by Gradle; **never started in Rider** |
-| Visual Studio 2022 17.14 or later | [visualstudio](visualstudio) | yes | no | no | no | compiled on Linux; **the VSIX was not built and never started**, because that needs Windows |
+| Visual Studio 2026; the VSIX also accepts 2022 from 17.14 on, which was not tried | [visualstudio](visualstudio) | yes | no | no | no | `test/run.ps1` with Visual Studio 2026 18.13 on Windows: a mistake that was never saved, its input in the error list, and the repair |
 
 None of them is published in a marketplace. Any other editor with a client for the Language Server Protocol 3.17 can start `selvage lsp --stdio`:
 
@@ -38,7 +38,7 @@ The command is under *Settings, Tools, Selvage*. The server starts only in a tru
 
 ## Visual Studio
 
-`dotnet build -c Release` in `editors/visualstudio` on Windows writes the VSIX. The API for language servers is a preview of `VisualStudio.Extensibility`.
+`dotnet build -c Release` in `editors/visualstudio` on Windows writes the VSIX. It is not signed. The test installs it with `setup.exe modify --vsix` of the Visual Studio Installer, which needs `--allowUnsignedExtensions` for that and puts it in for all users of the machine; installing it by its dialogs was not tried. The API for language servers is a preview of `VisualStudio.Extensibility`. If the tool cannot be started, for example because `dotnet selvage` is not installed for the solution, Visual Studio shows nothing of Selvage until it is started again; the build is not affected.
 
 - The variable `SELVAGE_LSP_COMMAND` of the user names another command than `dotnet selvage`.
 - Visual Studio does not tell an extension whether the user trusts a solution. Set the variable `SELVAGE_LSP_TRUST` of the user to `1` if you open only solutions whose code you would also run. Without it nothing is verified and nothing is shown.

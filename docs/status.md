@@ -9,13 +9,13 @@ what is missing.
 
 | What | State |
 |---|---|
-| Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux |
-| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux on 2026-12-30: mistake, input, repair, pause and resume in unsaved text with the real prover |
+| Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux and Windows |
+| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux (2026-12-30) and Windows (2026-12-31): mistake, input, repair, pause and resume in unsaved text with the real prover |
 | Rider | built against the SDK of Rider 2025.2 on Linux with the structure of the plugin checked by Gradle; **never started in Rider** |
-| Visual Studio | the client compiles on Linux. **The VSIX was not built and the client never started**, because both need Windows |
-| Windows | **not run.** The unit and end-to-end tests contain nothing that is limited to Linux except the permissions of files, but no run on Windows is recorded for this change |
+| Visual Studio | `editors/visualstudio/test/run.ps1` passed in Visual Studio 2026 18.13 on Windows on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52918813949)): the VSIX was built and installed, a mistake was made in unsaved text, the error list showed `SEL2001` with its input and was empty after the repair. Not tried in Visual Studio 2022 |
+| Windows | on Windows Server 2025 on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52897212016)): the 128 unit tests of the service, the language server and the store, the 9 end-to-end tests `LiveTests` with the real Lean, `eng/release/try.ps1` with an edit judged by the packages, and VS Code. These runs found four defects, all repaired: a store entry that was read while it was written, a working directory that was still open at the end of the service, the spelling of paths in the addresses of an editor, and a caller of `selvage live` that waited for the service. The other tests were not run on Windows for this change, and no times were measured there |
 
-The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). Coverage of everything together: 97.7 % of the lines, 94.2 % of the branches.
+The whole suite ran on Linux with the real Lean on 2026-12-31: 4730 unit tests passed, 729 of 730 end-to-end tests, and the acceptance runs of Invoice, Filing and Refuted. The one failure, `AMethodOfALibraryThatCannotBeCalledIsRefused` (*a method that calls a native one*), expects an exception of .NET itself and occurs on the measuring machine only while coverage is recorded, in the same way without this change (`c01d5ab`). After the repairs for Windows the unit tests and `LiveTests` ran again on Linux, and nothing else. Coverage of everything together: 97.7 % of the lines, 94.2 % of the branches.
 
 Not covered: source generators after a change of a source file, projects with a `SelvageProject`, the comparison with `selvage.required.json`, and hints. An edit there is *incomplete* or left to the build.
 
