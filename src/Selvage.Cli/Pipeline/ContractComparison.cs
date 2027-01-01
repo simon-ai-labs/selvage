@@ -60,6 +60,12 @@ public static class ContractComparison
         IrJoined Text(JsonNode? text) => text is JsonObject number ? IrJoined.Decimal(places[number["decimal"].Required().GetValue<int>()])
             : text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
             : text?.GetValueKind() == JsonValueKind.Number ? IrJoined.At(places[text.GetValue<int>()]) : IrJoined.Of(text?.GetValue<string>());
+        IrObservation Items()
+        {
+            var entries = o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList();
+            return IrObservation.Items(places[0], places[1], entries, Expr(o["equal"].Required(), entries), o["anyOrder"]?.GetValue<bool>() ?? false);
+        }
+
         return o["o"].Required().GetValue<string>() switch
         {
             "joined" => IrObservation.Joined(Text(o["joined"]), o["t"].Required().GetValue<string>() == nameof(IrType.Int32)),
@@ -67,7 +73,7 @@ public static class ContractComparison
             "isnull" => IrObservation.IsNull(places[0]),
             "asked" => IrObservation.Asked(places[0], o["key"] is not { } key ? IrKey.At(places[1], o["text"].Required().GetValue<bool>())
                 : Expr(key, null) is { Text: { } text } ? IrKey.Of(text) : IrKey.Of(long.Parse(Expr(key, null).Value!, CultureInfo.InvariantCulture)), Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
-            "items" when o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList() is var entries => IrObservation.Items(places[0], places[1], entries, Expr(o["equal"].Required(), entries), o["anyOrder"]?.GetValue<bool>() ?? false),
+            "items" => Items(),
             _ => IrObservation.Same(places[0], places[1]),
         };
     }
@@ -79,14 +85,17 @@ public static class ContractComparison
         var children = e["a"]?.AsArray().Select(Required).Select(c => Expr(c, observed)).ToList() ?? [];
         IrOp Op() => Enum.Parse<IrOp>(e["op"].Required().GetValue<string>(), ignoreCase: true);
         var isChecked = e["checked"]?.GetValue<bool>() ?? false;
+        IrExpr Param(int index) => IrExpr.Param(index, observed is not null && observed[index].IsTextNumber ? IrType.BigInteger : type);
+        IrExpr Binary((IrExpr Left, IrExpr Right) sides) => IrExpr.Binary(Op(), type, isChecked, sides.Left, sides.Right);
+        IrExpr Cond((IrExpr First, IrExpr Second) values) => IrExpr.Cond(values.First.Type, children[0], values.First, values.Second);
         return Enum.Parse<IrKind>(e["k"].Required().GetValue<string>(), ignoreCase: true) switch
         {
             IrKind.Const => e["text"] is { } text ? IrExpr.Literal(text.GetValue<string>()) : IrExpr.Const(type, e["v"].Required().GetValue<string>()),
-            IrKind.Param when e["i"].Required().GetValue<int>() is var i => IrExpr.Param(i, observed is not null && observed[i].IsTextNumber ? IrType.BigInteger : type),
+            IrKind.Param => Param(e["i"].Required().GetValue<int>()),
             IrKind.Result => IrExpr.Result(type),
             IrKind.Unary => IrExpr.Unary(Op(), type, isChecked, children[0]),
-            IrKind.Binary when AsTexts(children[0], children[1]) is var (left, right) => IrExpr.Binary(Op(), type, isChecked, left, right),
-            IrKind.Cond when AsTexts(children[1], children[2]) is var (first, second) => IrExpr.Cond(first.Type, children[0], first, second),
+            IrKind.Binary => Binary(AsTexts(children[0], children[1])),
+            IrKind.Cond => Cond(AsTexts(children[1], children[2])),
             IrKind.WidenUn => IrExpr.WidenUn(children[0]),
             IrKind.WidenBig => IrExpr.WidenBig(children[0]),
             IrKind.WidenDec => IrExpr.WidenDec(children[0]),
@@ -95,7 +104,7 @@ public static class ContractComparison
     }
 
     /// <summary>Both expressions, as the numbers of texts if one of them is: then the other is one too, or the 0 of a text that is null.</summary>
-    private static (IrExpr, IrExpr) AsTexts(IrExpr one, IrExpr other)
+    private static (IrExpr One, IrExpr Other) AsTexts(IrExpr one, IrExpr other)
     {
         static IrExpr Text(IrExpr e) => Map(e, n => n is { Kind: IrKind.Const, Type: IrType.Int64 } ? IrExpr.Const(IrType.BigInteger, n.Value!) : n);
         return one.Type == other.Type || (one.Type != IrType.BigInteger && other.Type != IrType.BigInteger) ? (one, other) : (Text(one), Text(other));

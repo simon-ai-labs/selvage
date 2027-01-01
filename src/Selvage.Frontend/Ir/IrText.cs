@@ -40,10 +40,15 @@ namespace Selvage.Frontend.Ir
         public static long Recorded(string text)
         {
             const long mark = 0xDEC1;
-            var rest = text.Length <= 11 && int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value)
-                && value.ToString(System.Globalization.CultureInfo.InvariantCulture) == text ? (mark << 32) | (uint)value
-                : Hash(text) is var hash && hash >> 32 == mark ? hash ^ (1L << 32) : hash;
-            return ((text.Length == 0 ? 0L : text[0]) << 48) | rest;
+            var first = (text.Length == 0 ? 0L : text[0]) << 48;
+            if (text.Length <= 11 && int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value)
+                && value.ToString(System.Globalization.CultureInfo.InvariantCulture) == text)
+            {
+                return first | (mark << 32) | (uint)value;
+            }
+
+            var hash = Hash(text);
+            return first | (hash >> 32 == mark ? hash ^ (1L << 32) : hash);
         }
 
         /// <summary>The first six bytes of the SHA-256 of the UTF-16 code units.</summary>
