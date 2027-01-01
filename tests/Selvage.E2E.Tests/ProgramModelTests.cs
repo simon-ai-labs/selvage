@@ -1720,6 +1720,133 @@ public sealed class ProgramModelTests
         static IEnumerable<object?>? In<T>(T[]? values, Func<T, object?> entry) => values?.Select(entry).ToArray();
     }
 
+    private const string ReturnedMethods = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static List<int> Given(List<int> a) => a;
+            static List<int> Kept(List<int> a) => a.All(x => x > 0) ? a : null;
+            static IReadOnlyList<int> Pair(int i) => new[] { i, 7 };
+            static IReadOnlyCollection<int> None() => Array.Empty<int>();
+            static List<Item> Read(List<Item> a) => a.All(x => x.V > 0) ? a : null;
+            public static bool Same(List<int> a, List<int> b, int i) => Given(a) == a;
+            public static bool Other(List<int> a, List<int> b, int i) => Given(a) == b;
+            public static int Count(List<int> a, List<int> b, int i) => Given(a).Count;
+            public static int First(List<int> a, List<int> b, int i) => Given(a)[0];
+            public static int KeptCount(List<int> a, List<int> b, int i) => Kept(a) == null ? -1 : Kept(a).Count;
+            public static int PairCount(List<int> a, List<int> b, int i) => Pair(i).Count;
+            public static int PairAt(List<int> a, List<int> b, int i) => Pair(i)[0];
+            public static int NoneCount(List<int> a, List<int> b, int i) => None().Count;
+            public static int ReadCount(List<Item> a, List<Item> b, int i) => Read(a) == null ? -1 : Read(a).Count;
+        }
+        """;
+
+    /// <summary>A method that returns a list it was given, null, a new array behind an interface or an empty one, and one that throws instead (ADR-76).</summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ReturnedListsBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 570
+    {
+        var expected = await ItemsAgreeAsync(ReturnedMethods, optimization, ProgramShape.List);
+
+        foreach (var answer in new[] { "Same: 1", "Other: 0", "Count: 0", "Count: threw nullReference", "First: threw argumentRange", "KeptCount: -1", "KeptCount: 0", "KeptCount: threw argumentNull", "PairCount: 2", "NoneCount: 0", "ReadCount: threw nullReference" })
+        {
+            Assert.Contains(answer, expected, string.Join("\n", expected.Distinct()));
+        }
+    }
+
+    /// <summary>Clauses about a returned list (ADR-76). <c>was</c> is the parameter as it was before the call.</summary>
+    private static readonly (string Name, string Clause)[] ReturnedClauses =
+    [
+        ("Length", "r.Count == 2"),
+        ("First", "r[0] > k"),
+        ("There", "r == null || r.Count > 0"),
+        ("Given", "r == xs && r.Count > 1"),
+        ("Grown", "r.Count == Spec.Old(xs.Count) + 1"),
+        ("Every", "r.All(x => x > k)"),
+        ("NotEvery", "!r.All(x => x > k)"),
+        ("Some", "r.Any(x => x == k)"),
+        ("Both", "r.All(x => x >= 0) && Spec.Old(xs.Any(x => x < 0))"),
+    ];
+
+    /// <summary>
+    /// What a clause about a returned list means in <c>Rule.lean</c> against what the same expression yields on the runtime, compiled with and without optimization (ADR-76): null, no entries, the list of the
+    /// caller that the method has changed, and another one. Where C# throws, the clause has no value.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release, "List<int>")]
+    [DataRow(OptimizationLevel.Debug, "IReadOnlyList<int>")]
+    public async Task ClausesForAReturnedListMeanWhatTheRuntimeSays(OptimizationLevel optimization, string type) // issue 570
+    {
+        var compilation = CompilationFor($$"""
+            using System.Collections.Generic; using System.Linq; using Selvage;
+            public static class T
+            {
+                {{string.Join("\n", ReturnedClauses.Select(c => $"[Verify] public static {type} {c.Name}({type} xs, int k) {{ Spec.Ensures(({type} r) => {c.Clause}); return xs; }}"))}}
+            }
+            public static class Ran
+            {
+                {{string.Join("\n", ReturnedClauses.Select(c => $"public static bool {c.Name}({type} xs, {type} was, int k, {type} r) => {c.Clause.Replace("Spec.Old(xs.Count)", "was.Count", StringComparison.Ordinal).Replace("Spec.Old(xs.Any(x => x < 0))", "was.Any(x => x < 0)", StringComparison.Ordinal)};"))}}
+            }
+            """, optimization).AddReferences(MetadataReference.CreateFromFile(E2E.ContractsDll));
+        var bound = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+
+        var rows = new List<(object?[] Args, string View)>();
+        int[][] contents = [[], [5, -3], [7, 7], [2, 3, 0]];
+        foreach (var k in new[] { -1, 2, 7, int.MaxValue })
+        {
+            foreach (var (was, after) in contents.Zip(contents.Skip(1).Append([])).Append((null!, null!)))
+            {
+                // The result: null, the list of the caller, or another one.
+                foreach (var made in contents.Append(null))
+                {
+                    foreach (var same in new[] { false, true })
+                    {
+                        if (same && made is not null)
+                        {
+                            continue;
+                        }
+
+                        string List(int[]? entries) => $".list .int32 [{string.Join(", ", (entries ?? []).Select(x => Lean(x)))}]";
+                        List<int>? Of(int[]? entries) => entries is null ? null : [.. entries];
+                        var xs = Of(after);
+                        rows.Add(([xs, Of(was), k, same ? xs : Of(made)], $"⟨[.ref {(was is null ? "none" : "(some 0)")}, {Lean(k)}], [{List(was)}], [{List(after)}, {List(made)}], "
+                            + $"some (.ref {(same ? (was is null ? "none" : "(some 0)") : made is null ? "none" : "(some 1)")}), .base⟩"));
+                    }
+                }
+            }
+        }
+
+        var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
+            def image : Image := { entry := 0, methods := [], externals := [], fields := [], classes := [], overrides := [], statics := [] }
+            def views : List View := [{{string.Join(",\n  ", rows.Select(r => r.View))}}]
+            def said (c : Program.Contract) (v : View) : String := match eval (c.read image v) (resultVal c.returns v.result) c.ensures with
+              | .ok (.bool b) => if b then "1" else "0"
+              | _ => "threw"
+
+            """);
+        var ran = Assembly.Load(Emit(compilation)).GetType("Ran")!;
+        var expected = new List<string>();
+        foreach (var (name, _) in ReturnedClauses)
+        {
+            var contract = Frontend.Emit.LeanEmitter.ProgramContract(bound.Rules.Single(b => b.TargetSymbol.Name == name).Rule, _ => throw new InvalidOperationException(),
+                f => f.Equals(IrArray.Length) ? "lengthStep" : f.Equals(IrArray.Entry(0)) ? "(entryStep 0)" : throw new InvalidOperationException(f.ToString()));
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {name}\n{contract}\nend {name}\n#eval views.forM fun v => IO.println s!\"{name}: {{said {name}.contract v}}\"\n");
+            foreach (var (args, _) in rows)
+            {
+                var answer = Run(ran.GetMethod(name)!, args!);
+                expected.Add($"{name}: {(answer.StartsWith("threw", StringComparison.Ordinal) ? "threw" : answer)}");
+            }
+
+            Assert.IsTrue(new[] { "1", "0" }.All(a => expected.Contains($"{name}: {a}")), name);
+            Assert.AreEqual(name != "There", expected.Contains($"{name}: threw"), name);
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+    }
+
     private const string QuestionMethods = """
         using System.Collections.Generic;
         public enum Tone { Low, Mid = 5, High = -3 }

@@ -29,6 +29,7 @@ public sealed class ListResultTests // issue 570
             """);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreNotEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         return (run, E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal), await File.ReadAllLinesAsync(fixture.SourcePath));
     }
 

@@ -142,13 +142,16 @@ internal static class SkillTable
             "int M(C a) { Spec.Requires(a != null && a.X != null); Spec.Ensures((int r) => r == a.X.Length); return a.X.Length; } public int[] X;");
         Works("`r.Length` and `r[0]` with constant indices, in the method and in clauses",
             "int M(int[] r) { Spec.Requires(r != null && r.Length > 0); Spec.Ensures((int x) => x == r[0]); return r.Length >= 1 ? r[0] : 0; }");
-        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings or sealed classes, as parameter or field, in the method and in clauses",
+        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings or sealed classes, as parameter, result or field, in the method and in clauses",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((int r) => r == a[0]); return a.Count > 0 ? a[0] : 0; }",
             "long M(IReadOnlyList<long> a) { Spec.Requires(a != null && a.Count > 1); Spec.Ensures((long r) => r == a[1]); return a[1]; }",
             "string M(IReadOnlyList<string> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((string r) => r == a[0]); return a[0]; }",
             "E M(List<E> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((E r) => r == a[0]); return a[0]; } public enum E { A, B }",
             "readonly List<Leaf> x = []; [Verify] public int M() { Spec.Requires(x != null && x.Count > 0 && x[0] != null); Spec.Ensures((int r) => r == x[0].N); return x[0].N; } public sealed class Leaf { public int N; }",
-            "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; }");
+            "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; }",
+            // issue 570
+            "List<int> M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((List<int> r) => r == a && r.Count == a.Count && r[0] == a[0]); return a; }",
+            "IReadOnlyList<int> M(int a) { Spec.Ensures((IReadOnlyList<int> r) => r.Count == 2 && r[0] == a); return new[] { a, 7 }; }");
         Works("`Spec.Throws` for a null array or list and for an index outside when an entry is read (`IndexOutOfRangeException` for an array, `ArgumentOutOfRangeException` for a `List<T>`)",
             "int M(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; return x[1]; }",
             "int M(int a) { Spec.Throws<NullReferenceException>(true); int[] x = null!; return x[0]; }",
@@ -182,9 +185,11 @@ internal static class SkillTable
         Open("`SequenceEqual` on a new array", "bool M(int a) { Spec.Ensures((bool r) => r); return Enumerable.SequenceEqual(new[]{a},new[]{a},EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
         Open("handing a `string[]` on as another type where the program also reads entries of an array of objects",
             "bool M(string[] a, Leaf[] b) { Spec.Requires(a != null && b != null && b.Length > 0); Spec.Ensures((bool r) => !r || a.Length > 0); return Any(a) && b[0] != null; } static bool Any(object[] x) => x.Length >= 1; public sealed class Leaf {}");
-        Open("everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list and `foreach`",
+        Open("everything else about arrays, `List<T>` and the rest of LINQ, also making a list with `new List<T>()` or `ToList()` (return an array as `IReadOnlyList<T>`), changing a list and `foreach`",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); Array.Reverse(a); return a.Length; }",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count < 9); Spec.Ensures((int r) => r >= 0); a.Add(1); return a.Count; }",
+            "List<int> M(int a) { Spec.Ensures((List<int> r) => r.Count == 1); return new List<int> { a }; }",
+            "List<int> M(int[] a) { Spec.Requires(a != null); Spec.Ensures((List<int> r) => r != null); return a.ToList(); }",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Where(x => x > 0).Count(); }",
             "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; foreach(int x in a) n++; return n; }");
 
@@ -195,7 +200,7 @@ internal static class SkillTable
             Of("Line[]", "All", "l => l != null && l.Units > 0") + Lines, Of("List<Line>", "Any", "l => l != null && l.Units > 0") + Lines,
             Of("int[]", "Any", "x => x > 3"), Of("List<long>", "All", "x => x > 3"), Of("List<E>", "All", "x => x == E.B") + Lines);
         const string Two = "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == (a.Any(x => x > 3) && a.All(x => x < 9))); return a.Any(x => x > 3) && a.All(x => x < 9); }";
-        Works("In a clause the source is a parameter, and the condition is a lambda with one expression about its entry that asks for null before it reads a field", Of("Line[]", "Any", "l => l != null && l.Units > 0") + Lines);
+        Works("In a clause the source is a parameter or the result, and the condition is a lambda with one expression about its entry that asks for null before it reads a field", Of("Line[]", "Any", "l => l != null && l.Units > 0") + Lines);
         Works("Require that the source is not null", Of("int[]", "All", "x => x > 3"));
         // issue 567
         Works("The condition may read parameters, fields of objects that are not null and the result, and a rule may have several: `r == (lines.All(l => l != null && l.Units <= most) && lines.All(l => l != null && l.Cents >= 0))`", Two,
@@ -208,6 +213,12 @@ internal static class SkillTable
         Works("A loop that looks at each entry and returns at the first that decides", "bool M(int[] a, int k) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.All(x => x < k)); foreach (var x in a) { if (x >= k) return false; } return true; }");
         Works("What the method asks has to stand in the rule too; what follows from it can stand beside it: `r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))`",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))); return xs.All(x => x <= k); }");
+        // issue 570
+        Works("About a returned list: `Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0))` for `return xs.All(x => x > 0) ? xs : null;`, or for a new array with such entries",
+            "List<int> M(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0)); return xs.All(x => x > 0) ? xs : null; }",
+            "IReadOnlyList<int> M(int a) { Spec.Requires(a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x > 0)); return new[] { a, 7 }; }");
+        Open("a condition for the entries of a returned list that comes from a field (`r.All(x => x > 0)` for `return Numbers;`)",
+            "List<int> Numbers; [Verify] public List<int> M() { Spec.Requires(Numbers != null && Numbers.Count == 0); Spec.Ensures((List<int> r) => r.All(x => x > 0)); return Numbers; }");
         Open("a condition that the method asks and no clause says, only a weaker one (`!r || xs.All(x => x < k + 1)` alone)",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1)); return xs.All(x => x <= k); }");
         const string Limits = " public sealed class Limits { public int Max; }";

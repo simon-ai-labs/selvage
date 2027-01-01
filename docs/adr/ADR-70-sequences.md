@@ -167,6 +167,8 @@ first part of `Where(p).Where(q)` is asked first, and `q` only if it holds.
 **Traps.** The result can be the list of the caller itself, or a field: that is allowed and has to be seen, `r.Count` after the call is then also that of the parameter. An array can be returned as `IReadOnlyList<T>`; `Image.step` and `Items.read` do not ask which of the two it is, so a clause reads both. `Kind.accepts` takes any reference for `.items`, so the type of the returned object is a matter of the
 type check in the extractor (`ProgramTypes`) and not of Lean. Null is a possible result; a clause about entries then has no value.
 
+**Done** in [ADR-76](ADR-76-lists-as-a-result.md). The model needed nothing, as said here. What was missing above is the proof search: a condition over the entries of the result (`r.All(…)`) had none, and has one now for a new array, for null and for a parameter that is returned.
+
 ### 571: `IEnumerable<T>`, `ImmutableArray<T>` and more entries
 
 **Mechanism.** A parameter of the type `IEnumerable<T>` is a list in the heap, as for `IReadOnlyList<T>`, and only the described methods of 568 and 569 take it. The assumption (a new one beside A44): the object yields finitely many entries of the type, the same ones in the same order at every pass, without an exception and without an effect that the method or the rule can see.
