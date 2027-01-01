@@ -1400,6 +1400,19 @@ public sealed class ProgramModelTests
     public async Task ForeachOverAnArrayBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
         => HasEveryEndOfForeach(await ItemsAgreeAsync(Regex.Replace(ForeachMethods, @"List<(\w+)>", "$1[]"), optimization, ProgramShape.Array));
 
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ForeachOverAListBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods, optimization, ProgramShape.List));
+        foreach (var arrays in new[] { false, true })
+        {
+            HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods.Replace("List<", "IReadOnlyList<", StringComparison.Ordinal), optimization, ProgramShape.List, arrays));
+        }
+    }
+
     /// <summary>What C# makes for <c>[a]</c> behind the interface counts and answers like a list, and throws another exception for an index outside. So the model names none.</summary>
     [TestMethod]
     public void CollectionExpressionBehindAnInterfaceThrowsAnotherExceptionThanAList() // issue 117
