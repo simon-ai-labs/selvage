@@ -83,6 +83,27 @@ public sealed class LiveServiceTests
         Assert.IsNotNull((await LiveClient.ConnectAsync(service.Endpoint, null, TimeSpan.Zero, Ct)).Problem);
     }
 
+    /// <summary>A service that runs can be reached at any moment, also right after a client that left at once: who does not wait would take it for one that does not run.</summary>
+    // issue 582
+    [TestMethod]
+    public async Task ARunningServiceIsReachedRightAfterAnotherClientHasLeft()
+    {
+        using var home = new TempDirectory();
+        await using var service = new Service(home.Path);
+        await (await service.ConnectAsync()).DisposeAsync();
+        for (var i = 0; i < 2000; i++)
+        {
+            await using (var hasty = new NamedPipeClientStream(".", service.Endpoint.Pipe, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+            {
+                await hasty.ConnectAsync(TimeSpan.Zero, Ct);
+            }
+
+            var (client, problem) = await LiveClient.ConnectAsync(service.Endpoint, null, TimeSpan.Zero, Ct);
+            Assert.IsNull(problem, $"Round {i}: {problem}");
+            await client!.DisposeAsync();
+        }
+    }
+
     /// <summary>Issue 375: the end of the service must not cut what it still says to the one who asked for it. The long text is still being sent when the request to end arrives.</summary>
     [TestMethod]
     public async Task WhoAsksForTheEndHearsEverythingUpToTheAnswer()
