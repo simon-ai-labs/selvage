@@ -5,6 +5,10 @@ what is missing.
 
 ## In development for 1.5.0
 
+**`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
+is refuted by the real prover. Two more methods of Selvage itself are readable.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests, the end-to-end tests of this change and of the skill, and `eng/acceptance/run.sh` with 150 of 150 broken variants refuted in Release and in Debug. **Not run:** the other end-to-end tests and the coverage.
+
 **Up to 16 parameters ([issue 548](https://github.com/simon-ai-labs/selvage/issues/548)):** The limit of five came from the proof by cases of truth values, which keeps it. A method with more `bool` is proven as a program. The model and the proof library are unchanged. An end-to-end test proves a sum of 16 numbers and a conjunction of eight truth values, and refutes both
 if the code forgets the last one. Of the methods of Selvage itself it makes one more readable (`ReleaseEvaluator.Fail`, seven parameters); the others with more than five have further obstacles.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests of the frontend and of the tool, this end-to-end test and those of the skill, and `eng/acceptance/run.sh` in Release and in Debug with 150 of 150 broken variants refuted. **Not run:** the other end-to-end tests and the coverage.

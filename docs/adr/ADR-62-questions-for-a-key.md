@@ -18,6 +18,9 @@ the new instruction, and in `Rule.lean` a clause can ask a collection for a key.
 6. **Exceptions.** A null reference to the collection ends in `NullReferenceException`. A null key ends in `ArgumentNullException` for a dictionary; what a set or a list says about null is not described, and the rule stays open. A missing key at the indexer ends in an exception without a name in the model: that it does not happen is proven, which one it is is not.
 7. **Behind the two interfaces the model takes a collection of .NET for granted** (A45). If a type of the verified assembly implements the interface, the question is refused, as in ADR-61: `SEL1101` in the code, `SEL1001` in a clause.
 
+8. **`GetValueOrDefault` of `CollectionExtensions`** (2027-01-01, [issue 565](https://github.com/simon-ai-labs/selvage/issues/565)), with and without a value for a missing key, is written down as IL around the two questions, as `ContainsKey` is. For a null dictionary it ends in `ArgumentNullException`, not in `NullReferenceException`,
+   because the method is static and checks its parameter (source of the runtime: CollectionExtensions.cs). **What is trusted grows by these two descriptions in the extractor;** the proof library, the axioms and the lock do not change. Keys and values are those of points 3 and 4, and point 7 holds. In a clause it stays outside: `map.ContainsKey(k) ? r == map[k] : r == 0` says the same.
+
 ## Considered
 
 - **A model of the entries.** It would allow rules about `Add` and `Count`, and needs a theory of finite maps, equality of keys by a comparer and changes seen through every reference to the collection. Not now.

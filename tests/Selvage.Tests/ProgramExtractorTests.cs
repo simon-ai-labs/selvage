@@ -1209,6 +1209,9 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(IReadOnlySet<string> a) => a.Contains(\"x\");", 1, false)]
     [DataRow("public static bool M(Dictionary<int, object> a) => a.ContainsKey(1);", 1, false, DisplayName = "the value does not matter")]
     [DataRow("public static int M(IReadOnlyDictionary<string, int> a) => a[\"x\"];", 2, false)]
+    // issue 565
+    [DataRow("public static int M(Dictionary<int, int> a) => a.GetValueOrDefault(1);", 2, false)]
+    [DataRow("public static long M(IReadOnlyDictionary<string, long> a, string k) => a.GetValueOrDefault(k, 7);", 2, false)]
     [DataRow("public static long M(Dictionary<long, long> a) { a.TryGetValue(7, out var v); return v; }", 0, true)]
     [DataRow("public static long M(Dictionary<string, long> a, string k) => a.TryGetValue(k, out var v) ? v : 0;", 0, true)]
     [DataRow("public class C { public HashSet<byte> Seen; } public static bool M(C a) => a.Seen.Contains(3);", 1, false)]
@@ -1235,6 +1238,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(HashSet<object> a) => a.Contains(null);", "HashSet`1::Contains, which is not part of the assembly", DisplayName = "keys that can be equal in their own way")]
     [DataRow("public static bool M(HashSet<int?> a) => a.Contains(1);", "HashSet`1::Contains, which is not part of the assembly")]
     [DataRow("public static bool M(Dictionary<int, string> a) => a[1] == null;", "Dictionary`2::get_Item, which is not part of the assembly")]
+    [DataRow("public static bool M(Dictionary<int, string> a) => a.GetValueOrDefault(1) == null;", "uses a generic method", DisplayName = "a default of another type")] // issue 565
     [DataRow("public static bool M(IReadOnlySet<int> a) => a.Contains(1);" + OwnSet, "IReadOnlySet`1::Contains, which is not part of the assembly", DisplayName = "a class of the assembly behind the interface")]
     [DataRow("static int v; public static bool M(Dictionary<int, int> a) => a.TryGetValue(1, out v);", "", DisplayName = "the value goes into a field")]
     [DataRow("public static bool M(Dictionary<int, int> a, int k) => a.TryGetValue(1, out k);", "", DisplayName = "the value goes into a parameter")]

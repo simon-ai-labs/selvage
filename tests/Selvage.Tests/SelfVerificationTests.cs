@@ -68,6 +68,8 @@ public sealed class SelfVerificationTests
         ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
         ["ProgramTypes.IsClass/1"] = AsksASet,
         ["ProofIndex.Names/1"] = AsksASet,
+        ["PortableProgram.Of/1"] = AsksASet, // issue 565
+        ["TokenLabels.Of/1"] = AsksASet,
         ["ThreadReads.IsFree/2"] = AsksEveryEntry,
         ["IrField.Equals/1"] = "the one for an IrField has a rule; the other takes any object, and a rule can only name classes of its own assembly (SEL1009)",
         ["IrArray.IsStep/1"] = "a rule would repeat the body",

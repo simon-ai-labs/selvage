@@ -880,7 +880,7 @@ public static partial class ProgramExtractor
 
             if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call)
             {
-                if (!statics.ContainsKey(token) && !Empty((MethodSpecificationHandle)handle, token) && !Predicate((MethodSpecificationHandle)handle, token))
+                if (!statics.ContainsKey(token) && !Empty((MethodSpecificationHandle)handle, token) && !Predicate((MethodSpecificationHandle)handle, token) && !OrDefault((MethodSpecificationHandle)handle, token))
                 {
                     externals[token] = Linq((MethodSpecificationHandle)handle, token)
                         ?? throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays, and Any and All need a condition.");

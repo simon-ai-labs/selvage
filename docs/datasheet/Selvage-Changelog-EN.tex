@@ -56,6 +56,9 @@ first build on a new one, and for the checks of a pull request. A rule can also 
 \change{548}{Up to 16 parameters}
 {A method with a rule can have up to 16 parameters, as many as \code{Func} of .NET, instead of five. Fewer methods need their values put into an object only to be proven.}
 
+\change{565}{GetValueOrDefault of a dictionary}
+{\code{map.GetValueOrDefault(key)} and the form with a value for a missing key are proven in a method. Before, the same question had to be written with \code{TryGetValue}.}
+
 \subsection{Faster builds and releases}
 
 \change{460}{A release asks the second kernel once for all rules}

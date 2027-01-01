@@ -131,9 +131,9 @@ it accepts 154 and refuses 878. A constructor cannot carry a rule. Marking the o
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
-**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. 35 of these methods wait for a later version, because this checkout describes them and the published `1.1.2` does not: 15 make a text of a number or an enum
+**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. 37 of these methods wait for a later version, because this checkout describes them and the published `1.1.2` does not: 15 make a text of a number or an enum
 ([ADR-64](ADR-64-numbers-and-enums-as-text.md)), seven read a list in a field or behind an interface ([ADR-61](ADR-61-lists-in-fields-and-interfaces.md)), six use `StartsWith` or `EndsWith` ([ADR-60](ADR-60-starts-and-ends-of-strings.md)), four ask a condition for every entry
-([ADR-63](ADR-63-any-and-all.md)) and three ask a set or a dictionary ([ADR-62](ADR-62-questions-for-a-key.md)). As soon as a later version is referenced, a test fails until all of these have a rule or another reason.
+([ADR-63](ADR-63-any-and-all.md)) and five ask a set or a dictionary ([ADR-62](ADR-62-questions-for-a-key.md)). As soon as a later version is referenced, a test fails until all of these have a rule or another reason.
 
 The others stay without one. Instance members of a struct and constructors cannot carry a rule. Some methods take lists of any objects, or objects or structs of .NET. Some only return a field or a constant, so a rule would repeat the body. `PipelineOptions.Format` throws an exception class of the
 assembly, which `Spec.Throws` cannot name (`SEL1016`), and `SourceTrace.Outside` chooses between two exception classes, which a clause cannot tell apart (`SEL1001`).

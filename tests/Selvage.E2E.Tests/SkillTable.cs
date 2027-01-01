@@ -217,9 +217,10 @@ internal static class SkillTable
         static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";
         Works("asking for a key, in the method and in clauses: `Contains` of a `HashSet<T>`, `IReadOnlySet<T>` or `List<T>`",
             Asks("HashSet<int>", "int", "Contains"), Asks("IReadOnlySet<string>", "string", "Contains"), Asks("List<long>", "long", "Contains"));
-        Works("`ContainsKey` and `map[key]` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>`, and `TryGetValue` in the method only (in a clause write `map.ContainsKey(k) ? r == map[k] : r == -1`)",
+        Works("`ContainsKey` and `map[key]` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>`, and `TryGetValue` and `GetValueOrDefault` in the method only (in a clause write `map.ContainsKey(k) ? r == map[k] : r == -1`)",
             "int M(Dictionary<int, int> map, int k) { Spec.Requires(map != null && map.ContainsKey(k)); Spec.Ensures((int r) => r == map[k]); return map[k]; }",
-            "int M(IReadOnlyDictionary<string, int> map, string k) { Spec.Requires(map != null && k != null); Spec.Ensures((int r) => map.ContainsKey(k) ? r == map[k] : r == -1); return map.TryGetValue(k, out var found) ? found : -1; }");
+            "int M(IReadOnlyDictionary<string, int> map, string k) { Spec.Requires(map != null && k != null); Spec.Ensures((int r) => map.ContainsKey(k) ? r == map[k] : r == -1); return map.TryGetValue(k, out var found) ? found : -1; }",
+            "int M(IReadOnlyDictionary<string, int> map, string k) { Spec.Requires(map != null && k != null); Spec.Ensures((int r) => map.ContainsKey(k) ? r == map[k] : r == -1); return map.GetValueOrDefault(k, -1); }");
         Works("As parameter or field", "readonly HashSet<int> set = []; [Verify] public bool M(int key) { Spec.Requires(set != null); Spec.Ensures((bool r) => r == set.Contains(key)); return set.Contains(key); }");
         Works("Keys are integers, `bool`, `char`, enums or strings, values `int`, `long` or enums over them (with other values only `ContainsKey`)",
             Asks("HashSet<bool>", "bool", "Contains"), Asks("HashSet<byte>", "byte", "Contains"), Asks("HashSet<E>", "E", "Contains") + " public enum E { A, B }", Asks("Dictionary<long, string>", "long", "ContainsKey"),
