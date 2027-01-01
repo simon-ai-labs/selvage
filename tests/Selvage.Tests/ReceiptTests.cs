@@ -82,6 +82,33 @@ public sealed class ReceiptTests
         Assert.IsFalse(File.Exists(Receipt));
     }
 
+    /// <summary>Evidence that was damaged or changed by hand. The check ended with an exception, or with a message about a place that is not there.</summary>
+    [TestMethod] // issue 482
+    [DataRow("open", """{ "return": true, "clauses": [null] }""")]
+    [DataRow("open", """{ "return": true, "clauses": [], "openLoops": [null] }""")]
+    [DataRow("open", """{ "return": true, "clauses": [{ "place": {} }] }""")]
+    [DataRow("hints", "[{}]")]
+    [DataRow("failure", """{ "status": 7, "code": "SEL3001", "message": "m" }""")]
+    public async Task DamagedEvidenceIsNamedAndTakesTheReceiptAway(string field, string value)
+    {
+        await CheckAsync();
+        var rule = EvidenceJson.Read<ResultDocument>(File.ReadAllText(DecisionFile)).Results.Single().Rule;
+        var evidence = JsonNode.Parse(EvidenceJson.Write(EvaluatorTests.Bundle().Evidence with { Rule = rule }))!;
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory.Path, "out", ProfileName, rule)).FullName, JobFile.Evidence);
+        async Task<List<string>> ProblemsAsync()
+        {
+            File.WriteAllText(file, evidence.ToJsonString());
+            File.WriteAllText(Receipt, "r0 net11-release Rules " + new string('0', 64) + "\n");
+            Assert.AreEqual(ExitCodes.TechnicalError, await CheckAsync());
+            Assert.IsFalse(File.Exists(Receipt));
+            return EvidenceJson.Read<ResultDocument>(File.ReadAllText(DecisionFile)).Problems;
+        }
+
+        Assert.IsEmpty(await ProblemsAsync(), "Neighbouring case: evidence of something else can be read, and is refused for another reason.");
+        evidence[field] = JsonNode.Parse(value);
+        StringAssert.StartsWith((await ProblemsAsync()).Single(), $"{Codes.ReportInvalid}: {rule}/{JobFile.Evidence} is invalid: ");
+    }
+
     [TestMethod]
     public async Task CheckThatCannotDecideTakesTheReceiptAway()
     {

@@ -23,6 +23,16 @@ public sealed class ArchitectureTests
         Assert.IsEmpty(used.Except(allowed), string.Join(", ", used.Except(allowed)));
     }
 
+    /// <summary>The converter of .NET also takes a number, and any number. A document that was changed would then read as something that nobody wrote.</summary>
+    [TestMethod] // issue 482
+    public void EveryEnumOfTheEvidenceIsReadByItsNameOnly()
+    {
+        var converters = typeof(ResultStatus).Assembly.GetTypes().Where(t => t.IsEnum)
+            .Select(t => (t.Name, Converter: t.GetCustomAttribute<System.Text.Json.Serialization.JsonConverterAttribute>()?.ConverterType?.GetGenericTypeDefinition())).ToList();
+        Assert.Contains((nameof(ResultStatus), typeof(EnumNameConverter<>)), converters, "The search finds the converters.");
+        Assert.IsEmpty(converters.Where(c => c.Converter is not null && c.Converter != typeof(EnumNameConverter<>)));
+    }
+
     /// <summary>The decision judges what lies on the disk. A run must not be able to hand it a result (issue 188).</summary>
     [TestMethod]
     public void TheDecisionKnowsNothingOfTheRunAndItsJobs()
