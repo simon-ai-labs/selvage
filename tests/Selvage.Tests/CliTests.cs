@@ -79,18 +79,28 @@ public sealed class AssemblyInspectorShapeTests
 
     /// <summary>An array of a compiler has 1 to 32 dimensions; the bytes of a signature can name any number.</summary>
     [TestMethod]
-    [DataRow(0, false)]
     [DataRow(1, true)]
     [DataRow(2, true)]
     [DataRow(32, true)]
     [DataRow(33, false)]
     public void SignatureWithAnArrayOfNoOrTooManyDimensionsIsNotRead(int rank, bool read)
     {
+        var image = WithArrayOfRank(rank);
+        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+    }
+
+    /// <summary>An array without dimensions ends a part of .NET with an exception of another kind, so the whole DLL is refused.</summary>
+    [TestMethod] // issue 481
+    public void DllWithAnArrayOfNoDimensionsIsRefused()
+        => Assert.AreEqual("The metadata of the assembly is damaged: it has an array with 0 dimensions.", Assert.ThrowsExactly<BadImageFormatException>(() => InspectBytes(WithArrayOfRank(0))).Message);
+
+    private static byte[] WithArrayOfRank(int rank)
+    {
         var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
         // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
         var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
         image[at] = (byte)rank;
-        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+        return image;
     }
 
     [TestMethod]
@@ -285,6 +295,9 @@ public sealed class ProberDetailTests
                 public static int Raw(int a) { Console.OpenStandardOutput().WriteByte((byte)'x'); return a; }
                 public static int Crashes(int a) { Environment.FailFast("stop"); return a; }
                 public static int Leaves(int a) { Environment.Exit(0); return a; }
+                public static int LeavesAt(int a) { if (a == 7) Environment.Exit(0); return a; }
+                public static int Deep(int a) => a < 7 ? a : 1 + Deep(a);
+                public static int WritesResults(int a) { using var output = new System.IO.StreamWriter(Console.OpenStandardOutput()); output.WriteLine("ok 5"); return a; }
                 public static int OwnException(int a) => throw new System.IO.FileNotFoundException();
                 public static int UsesDependency(int a) => ProbeDep.Helper.Inc(a);
                 public static int UsesMissing(int a) => ProbeGone.Helper.Inc(a);
@@ -441,6 +454,13 @@ public sealed class ProberDetailTests
     private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> Execute(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout,
         IReadOnlyDictionary<string, string?>? environment, string[][] inputs)
     {
+        var (outcomes, error, _) = await ExecuteToItsEnd(method, parameters, timeout, environment, inputs);
+        return (outcomes, error);
+    }
+
+    private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error, int? EndedAt)> ExecuteToItsEnd(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout,
+        IReadOnlyDictionary<string, string?>? environment, string[][] inputs)
+    {
         var work = Directory.CreateTempSubdirectory("selvage-probe").FullName;
         try
         {
@@ -533,6 +553,22 @@ public sealed class ProberDetailTests
         var (unreadable, reason) = await Execute("Raw", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(unreadable);
         Assert.AreEqual("The probe process returned the unreadable result 'xok 1'.", reason);
+    }
+
+    // issue 468
+    [TestMethod]
+    [DataRow("LeavesAt", 2, DisplayName = "Environment.Exit")]
+    [DataRow("Deep", 2, DisplayName = "stack overflow")]
+    [DataRow("Crashes", 0, DisplayName = "at the first input")]
+    [DataRow("UsesMissing", null, DisplayName = "Neighbour: a missing DLL, which the child names itself")]
+    [DataRow("WritesResults", null, DisplayName = "Neighbour: more lines than inputs")]
+    [DataRow("Raw", null, DisplayName = "Neighbour: a line for every input, and one is unreadable")]
+    [DataRow("Twice", null, DisplayName = "Neighbour: a complete answer")]
+    public async Task AnUnfinishedRunSaysAtWhichInputTheProcessEnded(string method, int? endedAt)
+    {
+        var (outcomes, error, at) = await ExecuteToItsEnd(method, [IrType.Int32], TimeSpan.FromMinutes(5), null, [["1"], ["2"], ["7"], ["3"]]);
+        Assert.AreEqual(method == "Twice", outcomes is not null, error);
+        Assert.AreEqual(endedAt, at, error);
     }
 
     private static IrRule Rule(IReadOnlyList<IrType> parameters, IrType returns, IrExpr? requires, IrExpr ensures)

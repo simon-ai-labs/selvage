@@ -99,6 +99,21 @@ public sealed class AnswerTests
         Assert.AreEqual("notDecided", answer.Release);
     }
 
+    [TestMethod] // issue 482
+    public void ResultWithANullInPlaceOfARuleCannotBeRead()
+    {
+        Verified();
+        Assert.AreEqual(ExitCodes.Fulfilled, ProcessState.Run("result", "--project", Project).Exit, "Neighbouring case, the result of the build.");
+        var file = Path.Combine(Profile, "result.json");
+        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+        document["results"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null);
+        File.WriteAllText(file, document.ToJsonString());
+
+        var run = ProcessState.Run("result", "--project", Project);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.Contains(run.Error, "SEL4007: The last result cannot be read: A list or a map has null as an entry.");
+    }
+
     [TestMethod]
     [DataRow(ResultStatus.Unknown, ResultStatus.Refuted, ResultStatus.Refuted)]
     [DataRow(ResultStatus.Refuted, ResultStatus.Error, ResultStatus.Error)]
@@ -407,6 +422,18 @@ public sealed class AnswerTests
     [DataRow("{}")]
     [DataRow("""{"Properties":[],"Items":{}}""")]
     public void AnUnexpectedAnswerOfMsBuildIsAProblem(string output) => Assert.IsNotNull(StatusCommand.Read(output).Problem);
+
+    /// <summary>The status takes over what a global.json says about the version, and no directory with an SDK (GHSA-6gx4-wm2w-j666).</summary>
+    [TestMethod]
+    [DataRow(null, """{"sdk":{}}""", false)]
+    [DataRow("{}", """{"sdk":{}}""", false)]
+    [DataRow("[]", """{"sdk":{}}""", false)]
+    [DataRow("""{"sdk":"11.0.100"}""", """{"sdk":{}}""", false)]
+    [DataRow("no JSON", "{}", false)]
+    [DataRow("""{"sdk":{"version":"11.0.100","rollForward":"latestPatch","allowPrerelease":false}}""", """{"sdk":{"version":"11.0.100","rollForward":"latestPatch","allowPrerelease":false}}""", false)]
+    [DataRow("""{ /* ours */ "sdk":{"version":"11.0.100","paths":["fake","$host$"],"errorMessage":"x","new":1,}, "msbuild-sdks":{"A":"1"}}""", """{"sdk":{"version":"11.0.100"}}""", true)]
+    [DataRow("""{"sdk":{"version":11,"allowPrerelease":"true","p\u0061ths":[]}}""", """{"sdk":{}}""", true)]
+    public void OnlyTheVersionOfAGlobalJsonIsTakenOver(string? file, string wish, bool namesSdks) => Assert.AreEqual((wish, namesSdks), StatusCommand.SdkWish(file));
 
     [TestMethod]
     public void EveryTopicComesFromADocument()

@@ -104,9 +104,9 @@
     command line of the build and could bind another contract than the one compiled.
   -->
   <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs;_SelvageDescribesBuild">
-    <!-- The first file that is written outside of the obj of the build, for example in a read-only source directory with its artifacts elsewhere. -->
+    <!-- The directory above exists by now, but can be read-only, for example that of the sources with its artifacts elsewhere. -->
     <MakeDir Directories="$(_SelvageRunDirectory)" ContinueOnError="WarnAndContinue" />
-    <Error Condition="!Exists('$(_SelvageRunDirectory)')" Code="SEL4010" HelpLink="$(_SelvageHelp)#sel4010" Text="Selvage: the directory for the evidence, $(SelvageOutput), cannot be created; the warning before this one names the reason. If the project directory is read-only, name a writable one in the property SelvageOutput, and set SelvageSkill to false." />
+    <Error Condition="!Exists('$(_SelvageRunDirectory)')" Code="SEL4010" HelpLink="$(_SelvageHelp)#sel4010" Text="$(_SelvageNoOutput)" />
     <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
     <ItemGroup>
       <!-- Exactly the DLL that this build produced is verified, with all of its properties, or that of its optimised form. -->
@@ -117,6 +117,13 @@
   <!-- What every build leaves that gets this far, whether the verifier starts or not (issue 476): the compilation, and what the verification of edits and 'selvage result' need
        to know about it. Written before anything is verified or compared, so a file that is saved later is younger than its time. Neither file decides anything in a build. -->
   <Target Name="_SelvageDescribesBuild" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs">
+    <!-- Here the first file is written outside of the obj of the build. WriteLinesToFile would end with a stack trace if the directory cannot be created, and without the
+         description below the sources stay younger than the last one, so the last result is called outdated. -->
+    <PropertyGroup>
+      <_SelvageNoOutput>Selvage: the directory for the evidence, $(SelvageOutput), cannot be created; the warning before this one names the reason. If the project directory is read-only, name a writable one in the property SelvageOutput, and set SelvageSkill to false.</_SelvageNoOutput>
+    </PropertyGroup>
+    <MakeDir Directories="$(SelvageOutput)" ContinueOnError="WarnAndContinue" />
+    <Error Condition="!Exists('$(SelvageOutput)')" Code="SEL4010" HelpLink="$(_SelvageHelp)#sel4010" Text="$(_SelvageNoOutput)" />
     <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
     <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
     <!-- What the verification of edits needs to know about this build (LiveProject, ADR-49). It decides nothing in a build, so a failure to write it is none of the build either. -->

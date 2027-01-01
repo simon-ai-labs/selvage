@@ -22,7 +22,11 @@ internal sealed partial class ReferencedAssemblies
     private static readonly HashSet<int> OfAnEnum = [.. Enumerable.Range((int)SignatureTypeCode.Boolean, SignatureTypeCode.UInt64 - SignatureTypeCode.Boolean + 1), (int)SignatureTypeCode.IntPtr, (int)SignatureTypeCode.UIntPtr];
 
     /// <summary>Why nothing of the DLL can be proven at all; null if nothing speaks against it.</summary>
-    public static string? DisorderOf(PEReader file) => IsOutOfOrder(file) ? "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it." : null;
+    /// <remarks>Many loops here and in the rest of the tool follow a row to the next one, and a signature into its types, without a limit of their own. They rely on this question.</remarks>
+    public static string? DisorderOf(PEReader file, MetadataReader md)
+        => IsOutOfOrder(file) ? "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it."
+            : new MetadataLimits(md).Problem() is { } problem ? $"The metadata of the assembly is damaged: it has {problem}."
+            : null;
 
     /// <summary>
     /// Whether a table that has to be sorted is not (ECMA-335 II.22), or has two rows for what can have only one. The runtime and this tool search such tables by halves and could each find another row. Also whether a type is nested in one
@@ -83,6 +87,15 @@ internal sealed partial class ReferencedAssemblies
     /// <summary>Whether two types of a library have one name. The runtime and this tool could each take another one. For the DLL itself see <c>RequireDistinctNames</c>.</summary>
     private static bool HasOneNameTwice(MetadataReader library)
         => library.TypeDefinitions.Select(library.GetTypeDefinition).DistinctBy(t => (t.GetDeclaringType(), library.GetString(t.Namespace), library.GetString(t.Name))).Count() != library.TypeDefinitions.Count;
+
+    /// <summary>
+    /// Whether the assembly itself or one of its types, methods or fields has a name that is no valid UTF-8. All such bytes read as one and the same character, so that two names would look the same here that are two for the runtime.
+    /// </summary>
+    private static bool HasAnUnreadableName(MetadataReader library)
+        => library.TypeDefinitions.Select(library.GetTypeDefinition).SelectMany(t => new[] { t.Namespace, t.Name })
+            .Concat(library.ExportedTypes.Select(library.GetExportedType).SelectMany(t => new[] { t.Namespace, t.Name }))
+            .Concat(library.MethodDefinitions.Select(m => library.GetMethodDefinition(m).Name)).Concat(library.FieldDefinitions.Select(f => library.GetFieldDefinition(f).Name))
+            .Concat(library.IsAssembly ? [library.GetAssemblyDefinition().Name, library.GetAssemblyDefinition().Culture] : []).Any(n => library.GetString(n).Contains('\uFFFD', StringComparison.Ordinal));
 
     private bool IsDelegate(Shape type) => Parents(type).Base is { } parent && IsCore(parent, "MulticastDelegate");
 
@@ -187,7 +200,7 @@ internal sealed partial class ReferencedAssemblies
                 return $"whose type parameter {type.Md.GetString(parameter.Name)} has a number or flags (0x{(int)parameter.Attributes:X}) that do not go with its place";
             }
 
-            var self = new Shape($"!{type.Module.Name}#{MetadataTokens.GetRowNumber(parameters[i])}", []) { Variable = (type.Module, parameters[i]) };
+            var self = new Shape($"!{type.Module.Number}#{MetadataTokens.GetRowNumber(parameters[i])}", []) { Variable = (type.Module, parameters[i]) };
             if (Bounds(self).Exists(b => b.Variable is { } at && Asked(at.Module, at.Handle, Around(at.Module, at.Handle)).Any(c => Plain(c).Key == self.Key)))
             {
                 return $"whose type parameter {type.Md.GetString(parameter.Name)} has itself as a constraint";
