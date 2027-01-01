@@ -81,7 +81,6 @@ exports.run = async () => {
   await until(proven);
   assert.match((await vscode.commands.executeCommand("vscode.executeCodeLensProvider", uri, 10))[0].command.title, /proven for this text, only a build confirms it/);
   step("the repair is proven for this text");
-  fs.writeFileSync(process.env.TRACE_FLAG, "");
 
   assert.ok(await document.save());
   const [last, output] = build();

@@ -72,7 +72,6 @@ jobs:
           path: artifacts/release/
           if-no-files-found: error
   visualstudio:
-    if: false
     needs: [packages, windows]
     runs-on: windows-2025
     timeout-minutes: 60
@@ -109,9 +108,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [windows-2025]
-        load: [0]
-        attempt: [1, 2, 3]
+        image: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.image }}
     timeout-minutes: 45
     steps:
@@ -135,9 +132,5 @@ jobs:
         run: |
           npm --prefix editors/vscode ci
           screen=
-          export TRACE_DIR="$(cygpath -w "$RUNNER_TEMP")\\trace"
-          mkdir -p "$RUNNER_TEMP/trace"
-          curl -sSf -o "$RUNNER_TEMP/trace/pm.zip" https://download.sysinternals.com/files/ProcessMonitor.zip
-          (cd "$RUNNER_TEMP/trace" && 7z x -y pm.zip > /dev/null && ls)
-          for i in $(seq 1 ${{ matrix.load }}); do node -e "while (true) {}" & done
+          [ "$RUNNER_OS" != Linux ] || screen="xvfb-run -a"
           $screen node editors/vscode/test/journey.js packages-to-try editors-linux/Selvage.VSCode.*.vsix
