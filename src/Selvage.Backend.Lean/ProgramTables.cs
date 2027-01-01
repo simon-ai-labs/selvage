@@ -1,8 +1,8 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// The tables of one program: what its metadata tokens mean (ADR-05). Lean believes them, so every row comes from here and none is added elsewhere. Whoever finds out what a token means
-/// gives the row to one of the methods <c>Set</c>; classes and fields of the assembly are read here.
+/// The tables of one program: what its metadata tokens mean (ADR-05). Lean believes them, so a row is added here and nowhere else. Whoever finds out what a token means
+/// gives the row to one of the methods <c>Set</c>; classes and fields of the assembly are read here. The overrides of virtual methods are in <see cref="VirtualCalls"/>.
 /// </summary>
 /// <param name="image">The assembly.</param>
 /// <param name="kinds">Its types.</param>
