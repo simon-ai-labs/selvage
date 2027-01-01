@@ -89,7 +89,7 @@ public static partial class ProgramExtractor
                 return $"the initializers of its type {reason}, so they may throw or run other code";
             }
 
-            // A longer one has nothing but nop in it, which no compiler writes; the body of the method would need another header.
+            // A longer one has nothing but nop in it, which no compiler writes; it stays refused.
             if (made is { Constant: { } from } && end - from < 60)
             {
                 Constant(token, field, name, pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes().AsSpan()[from..end]);
@@ -117,8 +117,7 @@ public static partial class ProgramExtractor
 
         private void Constant(int token, FieldDefinition field, string name, ReadOnlySpan<byte> il)
         {
-            byte[] body = [(byte)((il.Length + 1) << 2 | 2), .. il, 0x2A];
-            var read = ProgramDecoder.Decode(body, false).Code!;
+            var (body, read) = DescribedCode.Of(name, [.. il, 0x2A]);
             if (read.Instructions[0] is { Op: ProgramOp.Ldstr } text)
             {
                 Literal((int)text.Operand, name);
@@ -283,7 +282,7 @@ public static partial class ProgramExtractor
 
             if (i.Op == ILOpCode.Callvirt)
             {
-                return isDictionary && isCollection && name == "set_Item" && Bytes(ref signature, 0x20, 2, 0x01, 0x13, 0, 0x13, 1) && signature.RemainingBytes == 0
+                return isDictionary && isCollection && name == "set_Item" && Whole(signature, 0x20, 2, 0x01, 0x13, 0, 0x13, 1)
                     && stack.TryPop(out var value) && stack.TryPop(out var key) && stack.TryPop(out var dictionary)
                     && Fits(value, plain[1]) && dictionary.Dictionary == member.Parent
                     && key is { Constant: not null, IsNull: false } && key.Held == HeldIn(arguments[0]) && (key.Held != Held.Reference || arguments[0] == ProgramKind.Of(ProgramStrings.Class));
@@ -295,11 +294,10 @@ public static partial class ProgramExtractor
             }
 
             var isKnown = isCollection || (type == "System.Object" && kinds.IsCore(member.Parent)) || (type == "System.Threading.Lock" && kinds.IsThreading(member.Parent));
-            var ordinal = signature;
-            if (!(isKnown && Bytes(ref signature, 0x20, 0, 0x01) && signature.RemainingBytes == 0))
+            if (!(isKnown && Whole(signature, 0x20, 0, 0x01)))
             {
-                if (!(isCollection && arguments[0] == ProgramKind.Of(ProgramStrings.Class) && Bytes(ref ordinal, 0x20, 1, 0x01)
-                    && GenericClass(ref ordinal, "System.Collections.Generic.IEqualityComparer`1", 1, 0x13, 0) && ordinal.RemainingBytes == 0
+                if (!(isCollection && arguments[0] == ProgramKind.Of(ProgramStrings.Class) && Bytes(ref signature, 0x20, 1, 0x01)
+                    && GenericClass(ref signature, "System.Collections.Generic.IEqualityComparer`1", 1, 0x13, 0) && signature.RemainingBytes == 0
                     && stack.TryPop(out var comparer) && comparer.Held == Held.Ordinal))
                 {
                     return false;
@@ -419,7 +417,7 @@ public static partial class ProgramExtractor
         {
             var member = md.GetMemberReference(handle);
             var signature = md.GetBlobReader(member.Signature);
-            return IsObject(member.Parent) && md.StringComparer.Equals(member.Name, ".ctor") && Bytes(ref signature, 0x20, 0, 0x01) && signature.RemainingBytes == 0;
+            return IsObject(member.Parent) && md.StringComparer.Equals(member.Name, ".ctor") && Whole(signature, 0x20, 0, 0x01);
         }
 
         /// <summary>
