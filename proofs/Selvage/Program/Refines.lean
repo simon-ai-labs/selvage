@@ -17,7 +17,7 @@ open Selvage
 
 def Observation.ty : Observation → Ty
   | .value _ ty => ty
-  | .joined _ length => if length then .int32 else .int64
+  | .joined _ length => if length then .int32 else .big
   | .asked _ _ ty => ty
   | .entry _ _ _ ty => ty.getD .bool
   | _ => .bool

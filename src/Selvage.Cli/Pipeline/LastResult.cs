@@ -88,21 +88,20 @@ public sealed record LastResult
             return "the verified DLL is gone";
         }
 
-        var image = File.ReadAllBytes(inputs.Output);
-        if (document.Results.Exists(r => r.Subject is { } s && s.AssemblySha256 != Hashing.Sha256Hex(image)))
+        using var image = AssemblyImage.Read(inputs.Output);
+        if (document.Results.Exists(r => r.Subject is { } s && s.AssemblySha256 != image.Sha256))
         {
             return "the DLL is another one than the verified one";
         }
 
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        if (!pe.TryOpenAssociatedPortablePdb(inputs.Output, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p)) : null, out var provider, out _) || provider is null)
+        using (var symbols = image.Symbols(inputs.Output))
         {
-            return "the DLL has no PDB that names its source files";
-        }
+            if (symbols is null)
+            {
+                return "the DLL has no PDB that names its source files";
+            }
 
-        using (provider)
-        {
-            var reader = provider.GetMetadataReader();
+            var reader = symbols.GetMetadataReader();
             var known = reader.Documents.Select(reader.GetDocument).Select(d => Path.GetFileName(reader.GetString(d.Name).Replace('\\', '/')) + ":" + Convert.ToHexString(reader.GetBlobBytes(d.Hash))).ToHashSet(StringComparer.Ordinal);
             var names = known.Select(k => k[..k.LastIndexOf(':')]).ToHashSet(StringComparer.Ordinal);
             if (inputs.Sources.FirstOrDefault(s => names.Contains(Path.GetFileName(s)) && !known.Contains(Path.GetFileName(s) + ":" + Checksum(s, inputs.Compiler.ChecksumAlgorithm))) is { } changed)

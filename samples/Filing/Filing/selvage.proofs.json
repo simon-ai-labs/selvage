@@ -2,8 +2,10 @@
   "schema": "selvage.proofs/2",
   "selvageVersion": "1.7.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "19f56912b5ca72e9b74ccf7174da04a7331fe5f7becfeb6968d4ef19ecb8d4f9",
+  "proofLibrarySha256": "55a12c4bddf4665b292539c6f55509fb95c4c103c0f994ab18b79798a54d653a",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
-  "proofs": {},
+  "proofs": {
+    "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)": "8929f2249c792a0e0c509fe73993c3a5cbc65b969a1bcac41b8f44cdc3888d2a"
+  },
   "portable": {}
 }

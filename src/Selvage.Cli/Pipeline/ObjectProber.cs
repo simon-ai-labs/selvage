@@ -544,7 +544,7 @@ public static class ObjectProber
         {
             if (IsKeyed(cell.Type))
             {
-                at.Keys = cell.Fields.ToDictionary(f => long.Parse(f.Key, System.Globalization.CultureInfo.InvariantCulture), f => long.Parse(f.Value, System.Globalization.CultureInfo.InvariantCulture));
+                at.Keys = cell.Fields.ToDictionary(f => BigInteger.Parse(f.Key, System.Globalization.CultureInfo.InvariantCulture), f => long.Parse(f.Value, System.Globalization.CultureInfo.InvariantCulture));
                 continue;
             }
 
@@ -557,7 +557,7 @@ public static class ObjectProber
             foreach (var (name, text) in cell.Fields)
             {
                 var separator = name.IndexOf("::", StringComparison.Ordinal);
-                at.Fields[new IrField(name[..separator], name[(separator + 2)..])] = Value(text);
+                at.Fields[new IrField(name[..separator], name[(separator + 2)..])] = name == ProgramStrings.Content.Name ? IrValue.Of(IrType.BigInteger, BigInteger.Parse(text, System.Globalization.CultureInfo.InvariantCulture)) : Value(text);
             }
         }
 
@@ -566,7 +566,7 @@ public static class ObjectProber
 
     /// <summary>
     /// Inputs that the precondition admits: small numbers first, all combinations or a selection spread over them, the same in every run.
-    /// Then, in addition and up to the same limit, inputs with the constants of the code (<paramref name="code"/>).
+    /// Then, in addition and up to the same limit, inputs with the constants of the code (<paramref name="code"/>) and the numbers that texts of the rule name.
     /// </summary>
     public static IReadOnlyList<Candidate> Candidates(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit = 4096, IEnumerable<long>? code = null)
     {
@@ -574,7 +574,7 @@ public static class ObjectProber
         if (code is not null)
         {
             var seen = result.Select(c => JsonSerializer.Serialize(c.Input)).ToHashSet(StringComparer.Ordinal);
-            result.AddRange(Selection(rule, image, names, limit, code).Where(c => seen.Add(JsonSerializer.Serialize(c.Input))));
+            result.AddRange(Selection(rule, image, names, limit, code.Concat(IrText.In(rule).Select(IrText.Written).OfType<long>())).Where(c => seen.Add(JsonSerializer.Serialize(c.Input))));
         }
 
         return result;

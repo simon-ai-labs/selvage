@@ -182,7 +182,7 @@ namespace Selvage.Frontend.Ir
 
         public IrPlace? Place { get; }
 
-        /// <summary>The number of the key as an Int64. A text the rule names carries it.</summary>
+        /// <summary>The number of the key as an Int64. A text the rule names is a BigInteger and carries the text.</summary>
         public IrExpr? Constant { get; }
 
         public bool IsText { get; }
@@ -202,7 +202,7 @@ namespace Selvage.Frontend.Ir
         public override int GetHashCode() => Place?.GetHashCode() ?? StringComparer.Ordinal.GetHashCode(Constant!.Value!);
     }
 
-    /// <summary>A text in a rule: that at a place, the decimal one of the <c>int</c> at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
+    /// <summary>A text in a rule: that at a place, the decimal one of the <c>int</c> or the <c>long</c> at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
     public sealed class IrJoined : IEquatable<IrJoined>
     {
         private IrJoined(IrPlace? place, string? text, IrJoined? left, IrJoined? right, bool isNumber = false)
@@ -212,7 +212,7 @@ namespace Selvage.Frontend.Ir
 
         public IrPlace? Place { get; }
 
-        /// <summary>Whether an <c>int</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-64).</summary>
+        /// <summary>Whether an <c>int</c>, a <c>long</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-64, ADR-71).</summary>
         public bool IsNumber { get; }
 
         /// <summary>The text the rule names. Null is the null reference; see <see cref="IsLiteral"/>.</summary>
@@ -296,6 +296,9 @@ namespace Selvage.Frontend.Ir
         public IrType Type { get; }
         public IrPlace Place { get; }
 
+        /// <summary>Whether this is the number of a text, which the recorded contract calls an <c>Int64</c> (<see cref="IrJsonWriter"/>).</summary>
+        public bool IsTextNumber => Kind == IrObservationKind.Joined ? Type == IrType.BigInteger : Kind == IrObservationKind.Value && Place.Fields.Count > 0 && Place.Fields[Place.Fields.Count - 1].Equals(IrText.Field);
+
         /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>, and the position of <see cref="IrObservationKind.Entry"/>, an <c>int</c>.</summary>
         public IrPlace? Other { get; }
 
@@ -358,9 +361,9 @@ namespace Selvage.Frontend.Ir
 
         private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, [], false);
 
-        /// <summary>The number of a joined text as an Int64, or its length as an Int32.</summary>
+        /// <summary>The number of a joined text as a BigInteger, or its length as an Int32.</summary>
         public static IrObservation Joined(IrJoined text, bool length)
-            => new IrObservation(IrObservationKind.Joined, length ? IrType.Int32 : IrType.Int64, Nowhere, null, text: text);
+            => new IrObservation(IrObservationKind.Joined, length ? IrType.Int32 : IrType.BigInteger, Nowhere, null, text: text);
 
         /// <summary>As a Bool whether <paramref name="place"/> has the key, otherwise the value it has for it; without the key there is none.</summary>
         [Verify]
