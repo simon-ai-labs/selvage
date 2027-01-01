@@ -88,7 +88,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? TranslateStanding(IInvocationOperation clause, bool atEnd)
         {
             (_ensures, _old, _result, _state) = (atEnd, !atEnd, null, null);
-            return Translate(clause.Arguments[0].Value);
+            return TranslateWhole(clause.Arguments[0].Value);
         }
 
         /// <summary>Whether what is being read lies in <c>Spec.Old</c>.</summary>
@@ -101,7 +101,7 @@ namespace Selvage.Frontend.Binding
         {
             _ensures = true;
             _old = false;
-            return Translate(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
+            return TranslateWhole(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
         }
 
         /// <summary>The condition of a Spec call, or <c>null</c> after a diagnostic.</summary>
@@ -124,7 +124,7 @@ namespace Selvage.Frontend.Binding
                 argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
             }
 
-            return Translate(argument);
+            return TranslateWhole(argument);
         }
 
         /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>
