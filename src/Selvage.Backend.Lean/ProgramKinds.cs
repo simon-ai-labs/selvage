@@ -92,7 +92,7 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     public static ProgramKind Handler => new(ProgramShape.Other, -3);
 
     /// <summary>The kind of a <c>Nullable</c> whose value the model describes; null for another one.</summary>
-    public ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
+    public static ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
 
     /// <summary>The delegate type a member belongs to, with <see cref="ProgramKind.Delegate"/> and <see cref="ProgramKind.Type"/>.</summary>
     public ProgramKind DelegateTypeOf(EntityHandle type) => TypeOf(type) is { Delegate: > 0 } known ? known : ProgramKind.Object;
@@ -254,7 +254,8 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// </remarks>
     public ProgramKind GetSZArrayType(ProgramKind elementType)
         => (elementType.Shape is ProgramShape.Bool or ProgramShape.Byte or ProgramShape.UInt16 or ProgramShape.UInt32 or ProgramShape.UInt64
-            || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with { Type = types.ArrayOf(elementType.Type) };
+            || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with
+        { Type = types.ArrayOf(elementType.Type) };
 
     /// <summary>The kind of a type <c>newarr</c> or <c>initobj</c> names. In a signature a primitive type has a code of its own, here it is a type of the core library.
     /// Any other type of another assembly has none: whether the runtime finds it, and gives access to it, is not known here. <c>TryParse</c> alone
@@ -420,7 +421,8 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
         => (genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
             : genericType.Delegate == OpenFunc && typeArguments.Length > 0 ? ProgramKind.Object with { Delegate = Function(typeArguments[..^1], typeArguments[^1]) }
             : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)
-            with { Type = types.Of(genericType.Type, typeArguments.Select(a => a.Type)) };
+            with
+        { Type = types.Of(genericType.Type, typeArguments.Select(a => a.Type)) };
 
     // The marker of an init accessor stands on its result; the calling code is the same.
     [Verify]

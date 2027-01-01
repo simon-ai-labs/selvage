@@ -526,9 +526,12 @@ public sealed class EvaluatorTests
     public void UnsupportedExtractionIsUnsupported()
         => AssertRejected(Evaluate(Bundle(change: e => e with
         {
-            Verifier = null, RawReport = null, RawReportSha256 = null,
+            Verifier = null,
+            RawReport = null,
+            RawReportSha256 = null,
             Failure = new PipelineFailure(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables."),
-        }) with { RawReportText = null }), ResultStatus.Unsupported, Codes.UnsupportedExtraction, 3);
+        }) with
+        { RawReportText = null }), ResultStatus.Unsupported, Codes.UnsupportedExtraction, 3);
 
     [TestMethod]
     public void ProofOfAnotherStatementIsRejected()
@@ -660,9 +663,14 @@ public sealed class EvaluatorTests
         static OpenCause? Parts(OpenParts? open) => Cause(Bundle(raw: Raw(failureKind: "unsolved-goal"), change: e => e with { Open = open }));
         static OpenCause? Failed(ResultStatus status, bool generated, string kind = "contract") => Cause(Bundle(change: e => e with
         {
-            Verifier = null, RawReport = null, RawReportSha256 = null, HullSha256 = generated ? e.HullSha256 : null, StatementKind = kind,
+            Verifier = null,
+            RawReport = null,
+            RawReportSha256 = null,
+            HullSha256 = generated ? e.HullSha256 : null,
+            StatementKind = kind,
             Failure = new PipelineFailure(status, status == ResultStatus.Unknown ? Codes.ProofOpen : Codes.ToolFailure, "why"),
-        }) with { RawReportText = null });
+        }) with
+        { RawReportText = null });
         var clause = new OpenClause(new SourcePlace("A.cs", 1, 2, "r > 0"), null);
 
         Assert.AreEqual(OpenCause.Loop, Parts(new OpenParts(true, [clause]) { Loops = true }));
@@ -745,12 +753,19 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(old), ResultStatus.Error, Codes.EvidenceTampered, 4);
         var listed = Bundle(change: e => e with
         {
-            FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null, ProofTreeSha256 = null,
-        }) with { RawReportText = null };
+            FreshProof = false,
+            ProvenIn = ProofIndex.FileName,
+            Verifier = null,
+            RawReport = null,
+            RawReportSha256 = null,
+            ProofTreeSha256 = null,
+        }) with
+        { RawReportText = null };
         var proof = Expectations().ExpectedProofs["I01"] with { Listed = true };
         var current = Expectations() with
         {
-            SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = proof },
+            SelvageVersion = "0.1.0",
+            ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = proof },
         };
         AssertRejected(Evaluate(listed, current with { SelvageVersion = "next" }), ResultStatus.Error, Codes.StatementMismatch, 4);
         AssertRejected(Evaluate(listed, Expectations() with { SelvageVersion = "0.1.0" }), ResultStatus.Error, Codes.StatementMismatch, 4);

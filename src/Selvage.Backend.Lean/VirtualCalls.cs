@@ -176,7 +176,7 @@ internal sealed class VirtualCalls(AssemblyImage image, ProgramKinds kinds, Prog
         ? md.GetString(md.GetMethodDefinition((MethodDefinitionHandle)method).Name)
         : md.GetString(md.GetMemberReference((MemberReferenceHandle)method).Name);
 
-/// <summary>
+    /// <summary>
     /// Refuses a virtual method if a row, in its class or in one below it down to <paramref name="type"/>, can put another method in its place. A row ties two places: its body
     /// stands in both, and what a class below puts into one of them, the runtime can put into the other one too. That is how it keeps overrides with another result type
     /// together. It can write that into the table of the base class as well, so for a tied place the classes derived from <paramref name="type"/> count.

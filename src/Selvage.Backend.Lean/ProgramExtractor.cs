@@ -127,7 +127,11 @@ public static partial class ProgramExtractor
                 ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program, Place = At(invalid, (analysis.Method, 0)) }
                 : empty with
                 {
-                    Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered,
+                    Image = program,
+                    Fuel = analysis.Fuel,
+                    Named = tokens,
+                    ForeignEnums = reader.ForeignEnums,
+                    Uncovered = analysis.Uncovered,
                     Place = analysis.Uncovered is { } uncovered ? At(uncovered, (analysis.Method, 0)) : null,
                 };
         }
@@ -325,7 +329,8 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. tables.Methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. tables.Externals.Values.OrderBy(e => e.Token)],
                 [.. tables.Fields.Values.OrderBy(f => f.Token)], [.. tables.Classes.Values.OrderBy(c => c.Token)],
-                [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)]) { Texts = tables.Literals, Keyed = tables.Fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = tables.Entries, Types = Related(), Puts = staticFields.Puts }, tokens);
+                [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)])
+            { Texts = tables.Literals, Keyed = tables.Fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = tables.Entries, Types = Related(), Puts = staticFields.Puts }, tokens);
         }
 
         /// <summary>The exact types of the sets and dictionaries that are asked, as a signature writes them.</summary>
@@ -1069,7 +1074,7 @@ public static partial class ProgramExtractor
         private bool OfNullable(CallSite c)
         {
             var op = c.Call.Op;
-            if (c.Type != "System.Nullable`1" || !kinds.IsCollections(c.Member.Parent) || c.Arguments is not [var held] || kinds.Optional(held) is not { } optional
+            if (c.Type != "System.Nullable`1" || !kinds.IsCollections(c.Member.Parent) || c.Arguments is not [var held] || ProgramKinds.Optional(held) is not { } optional
                 || op != (c.Name == ".ctor" && op == ProgramOp.Newobj ? ProgramOp.Newobj : ProgramOp.Call)
                 || ProgramOptional.Method(c.Token, optional.Class, c.Name, c.Signature.ParameterTypes.Length) is not { } method)
             {
@@ -1579,7 +1584,5 @@ public static partial class ProgramExtractor
                 },
                 _ => throw new Refused($"The method {name} of a delegate is outside the profile."),
             });
-
-        /* Classes */
     }
 }

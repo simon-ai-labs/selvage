@@ -264,7 +264,7 @@ internal sealed class StaticFields(ProgramSource source, ProgramKinds kinds, Mem
         // A longer one has nothing but nop in it, which no compiler writes; it stays refused.
         if (made is { Constant: { } from } && end - from < 60)
         {
-            Constant(token, field, name, pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes()!.AsSpan()[from..end]);
+            Constant(token, field, name, pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes().AsSpan()[from..end]);
             return null;
         }
 

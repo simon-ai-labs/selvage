@@ -55,7 +55,7 @@
       "selvage.reporting": {
         "type": "Project",
         "dependencies": {
-          "Selvage.Evidence": "[1.3.0-dev, )"
+          "Selvage.Evidence": "[1.7.0-dev, )"
         }
       },
       "Microsoft.CodeAnalysis.Analyzers": {

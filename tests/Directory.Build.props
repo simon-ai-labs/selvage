@@ -2,6 +2,11 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <!-- As in src; the rules about security are for what is delivered. -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>11.0-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- CS1591: a test is no API and its name says what it checks. MSTEST0001: a project that says nothing runs its tests one after the other, as it should. -->
     <NoWarn>$(NoWarn);CS1591;MSTEST0001</NoWarn>
   </PropertyGroup>
 </Project>
