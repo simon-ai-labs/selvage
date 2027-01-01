@@ -127,6 +127,7 @@ Programs	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boo
 Programs	System.Boolean Programs.Deliveries::IsLabel(System.String)	proven	-	-
 Programs	System.Int32 Programs.Basket::Shipping()	proven	-	-
 Programs	System.Int32 Programs.Basket::PriceOfSecond(System.Collections.Generic.List`1<Programs.Article>)	proven	-	-
+Programs	System.Int32 Programs.Rounds::Minutes(System.Int32,System.Boolean)	proven	-	-
 Programs	System.Int32 Programs.Tariffs::PriceFor(System.String)	proven	-	-
 Programs	System.Int32 Programs.Tariffs::Seat(System.Collections.Generic.IReadOnlySet`1<System.Int32>,System.Int32,System.Int32)	proven	-	-
 Programs	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.List`1<Programs.CartLine>)	proven	-	-
@@ -285,6 +286,7 @@ Refuted	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Bool
 Refuted	System.Boolean Programs.Deliveries::IsLabel(System.String)	refuted	Deliveries.cs:73	label = "PKG-a-DE"
 Refuted	System.Int32 Programs.Basket::Shipping()	refuted	Baskets.cs:26	this = new, this._articles = new[0], this.Vouchers = new[0]
 Refuted	System.Int32 Programs.Basket::PriceOfSecond(System.Collections.Generic.List`1<Programs.Article>)	refuted	Baskets.cs:54	articles = new[1], articles[0] = new, articles[0].Cents = 0
+Refuted	System.Int32 Programs.Rounds::Minutes(System.Int32,System.Boolean)	refuted	Rounds.cs:25	drive = 0, pickup = true
 Refuted	System.Int32 Programs.Tariffs::PriceFor(System.String)	refuted	Tariffs.cs:25	this = new, this._cents = {[""] = -2, ["a"] = -1, ["b"] = 0, ["aa"] = 1}, this._blocked = {"", "a", "b", "aa"}, country = ""
 Refuted	System.Int32 Programs.Tariffs::Seat(System.Collections.Generic.IReadOnlySet`1<System.Int32>,System.Int32,System.Int32)	refuted	Tariffs.cs:33	taken = {-1, 0, 1, 2, 3, 7}, wish = 1, other = 1
 Refuted	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.List`1<Programs.CartLine>)	refuted	Checkout.cs:26	lines = new[0]

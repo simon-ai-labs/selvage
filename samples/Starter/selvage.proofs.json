@@ -2,13 +2,13 @@
   "schema": "selvage.proofs/2",
   "selvageVersion": "1.3.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "40ec844171d415467b29c464179704756a8fddf55292e79a0eb4961dff98369f",
+  "proofLibrarySha256": "6b6c27b885fbdaeb7ec13e8a6a7b9885a250cc91a1c5a0e73737cd834b715857",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "System.Int64 Starter.Amounts::ApplyDiscount(System.Int64,System.Int64)": "8969ef38bf9620d0657ff2497cef7109a903ba5ce7867c4ce7b6380700bcf59b",
-    "System.Int64 Starter.Amounts::Larger(System.Int64,System.Int64)": "b4ad58eedc16c1173a9b74e3f459ba8e03f2c1bb738076936bad1a96e7105c20",
-    "System.Int64 Starter.Amounts::Outstanding(System.Int64,System.Int64)": "37fea98327e9cfe6e1a39babde5138afa841b30e9637a9c2a6a6623f9b54573c",
-    "System.Int64 Starter.Amounts::Sum(System.Int64,System.Int64)": "37bb697ec24fca11d732d2a09f7c1b9d89cbe80d9ba68256d1db3435afeb79f6"
+    "System.Int64 Starter.Amounts::ApplyDiscount(System.Int64,System.Int64)": "b45709464ac330e495060070af318d6936066a6321297481fa993380e24290e7",
+    "System.Int64 Starter.Amounts::Larger(System.Int64,System.Int64)": "902d728146da92609f55336b0a4f266300f07499e3b49e262ad9cb7ab3f1e9e6",
+    "System.Int64 Starter.Amounts::Outstanding(System.Int64,System.Int64)": "0b48f589d53a038e3c6865da6d7a1cdf970d85269cb802d6a5a26498c65b18df",
+    "System.Int64 Starter.Amounts::Sum(System.Int64,System.Int64)": "7e6355643ed4aa83e5efe1cfe51cb8c6813fab00ca0cbf00d5d6abe836f6a35b"
   },
   "portable": {}
 }
