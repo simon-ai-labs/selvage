@@ -605,6 +605,16 @@ public sealed class ProgramRuleTests
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Is(ResultStatus.Proven, "Enough", "Inside", "Mixed", "Follows", "Below", "Lines", "Bound", "Loop", "Both");
         Is(ResultStatus.Refuted, "EnoughWrong", "InsideWrong", "FollowsWrong", "BelowWrong", "BoundWrong", "LinesWrong", "LoopWrong");
+        var source = await File.ReadAllLinesAsync(fixture.SourcePath);
+        foreach (var name in new[] { "EnoughWrong", "InsideWrong", "FollowsWrong", "BelowWrong", "BoundWrong", "LinesWrong", "LoopWrong" })
+        {
+            var found = Result(outDir, name).Counterexample!;
+            Assert.AreEqual(Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1, found.Violated!.Line, name);
+            Assert.Contains("xs[0] = ", string.Join(", ", found.Args), name);
+        }
+
+        Assert.Contains("this.Least = ", string.Join(", ", Result(outDir, "EnoughWrong").Counterexample!.Args));
+        Assert.Contains("xs[0] = 4", string.Join(", ", Result(outDir, "FollowsWrong").Counterexample!.Args));
         Is(ResultStatus.Unknown, "Largest");
     }
 
