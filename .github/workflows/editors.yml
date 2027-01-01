@@ -135,5 +135,18 @@ jobs:
           npm --prefix editors/vscode ci
           node --test editors/vscode/test/deactivate.test.js
           screen=
-          [ "$RUNNER_OS" != Linux ] || screen="xvfb-run -a"
+          if [ "$RUNNER_OS" = Linux ]; then
+            screen="xvfb-run -a"
+            # Lean stays there for the next step.
+            export SELVAGE_HOME="$RUNNER_TEMP/selvage"
+            echo "SELVAGE_HOME=$SELVAGE_HOME" >> "$GITHUB_ENV"
+          fi
           $screen node editors/vscode/test/journey.js packages-to-try editors-linux/Selvage.VSCode.*.vsix
+      # Single steps in unsaved text, the setting of the project, and trust that is given and taken by clicks. On Linux alone, with the Lean that the step before has installed.
+      - name: The extension alone, with a project that is built once
+        if: runner.os == 'Linux'
+        run: |
+          pwsh -NoProfile -File editors/visualstudio/test/project.ps1 -Packages packages-to-try -Tool "$RUNNER_TEMP/tool" -Project "$RUNNER_TEMP/Delivery"
+          tool="$RUNNER_TEMP/tool/tools/net11.0/any/selvage.dll"
+          xvfb-run -a node editors/vscode/test/run.js "$tool" "$RUNNER_TEMP/Delivery"
+          xvfb-run -a node editors/vscode/test/trust.js "$tool" "$RUNNER_TEMP/Delivery" editors-linux/Selvage.VSCode.*.vsix

@@ -26,7 +26,7 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>The keyword of the loop, the conditions of its <c>Spec.Invariant</c> and the number of its <c>Spec.Decreases</c> in the source text. Only a message reads them.</summary>
         public Microsoft.CodeAnalysis.Location? Place { get; set; }
-        public IReadOnlyList<Microsoft.CodeAnalysis.Location> InvariantPlaces { get; set; } = new Microsoft.CodeAnalysis.Location[0];
+        public IReadOnlyList<Microsoft.CodeAnalysis.Location> InvariantPlaces { get; set; } = [];
         public Microsoft.CodeAnalysis.Location? MeasurePlace { get; set; }
     }
 }
