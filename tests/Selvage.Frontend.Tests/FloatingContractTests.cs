@@ -239,7 +239,7 @@ public sealed class FloatingContractTests
         var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var fields = bound.Rules.Single().Rule.Observed.Where(o => o.Type == IrType.Single).ToList();
-        Assert.AreEqual(2, fields.Count);
+        Assert.HasCount(2, fields);
         Assert.AreNotEqual(fields[0].Place.Old, fields[1].Place.Old);
     }
 }
