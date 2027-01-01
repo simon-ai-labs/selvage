@@ -18,7 +18,7 @@ namespace Selvage.Frontend.Binding
         protected virtual bool KnowsEntries => true;
 
         private static bool IsPredicate(IMethodSymbol method) => method is { Name: "All" or "Any", IsStatic: true, Parameters: { Length: 2 } }
-            && ContractBinder.MetadataName(method.ContainingType) == "System.Linq.Enumerable" && method.ContainingAssembly.Name == "System.Linq";
+            && (ContractBinder.MetadataName(method.ContainingType), method.ContainingAssembly.Name) is ("System.Linq.Enumerable", "System.Linq") or ("System.Linq.ImmutableArrayExtensions", "System.Collections.Immutable");
 
         private IrExpr? OfEntries(IInvocationOperation call)
         {
@@ -54,7 +54,7 @@ namespace Selvage.Frontend.Binding
 
             if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !ContractBinder.IsComparedArray(operand.Type, _method))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array or a list of int, long, an enum over them or a sealed class of the same assembly");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them or a class of the same assembly, which is sealed for an array");
                 return null;
             }
 

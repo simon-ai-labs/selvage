@@ -271,9 +271,17 @@ namespace Selvage.Frontend.Binding
                 method.ReturnsVoid ? IrSlot.Void : Read(method.ReturnType));
         }
 
-        /// <summary>The type of the entries of an array or of a <c>List</c>; null for any other type.</summary>
+        /// <summary>The type of the entries of an array, of a list or of what stands behind <c>IEnumerable</c>; null for any other type.</summary>
         internal static ITypeSymbol? EntryType(ITypeSymbol? type)
-            => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
+            => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) || IsEnumerable(type) || IsImmutable(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
+
+        /// <summary>True for <c>IEnumerable</c> with a type argument. Only a parameter of this type is a list in the model (ADR-77): in a field there can be a query, which calls its functions whenever somebody reads it.</summary>
+        internal static bool IsEnumerable(ITypeSymbol? type) => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } };
+
+        /// <summary>True for the <c>ImmutableArray</c> of .NET (ADR-77). A rule speaks about it as about the array in it.</summary>
+        internal static bool IsImmutable(ITypeSymbol? type)
+            => type is INamedTypeSymbol { MetadataName: "ImmutableArray`1", TypeKind: TypeKind.Struct, ContainingType: null } array
+                && array.ContainingNamespace.ToDisplayString() == "System.Collections.Immutable" && array.DeclaringSyntaxReferences.IsEmpty;
 
         /// <summary>True for the <c>List</c> of .NET and the two interfaces that read one (ADR-61). An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
         internal static bool IsList(ITypeSymbol? type)
@@ -316,7 +324,7 @@ namespace Selvage.Frontend.Binding
             }
 
             var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
-            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
+            return EntryType(type) is { } entry ? IsImmutable(type) ? IrSlot.Immutable(Slot(entry)) : type is INamedTypeSymbol ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
                 : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
         }
 
@@ -377,25 +385,25 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>
-        /// An array or a list whose entries the model describes (ADR-10, ADR-14): of int, long, an enum over them or a sealed class of the assembly. With a class that
-        /// can have derived ones, an array itself could be one of a derived class.
+        /// An array or a list whose entries the model describes (ADR-10, ADR-14): of int, long, an enum over them or a class of the assembly. An array of a class that
+        /// can have derived ones could itself be one of a derived class, so there the class is sealed.
         /// </summary>
         internal static bool IsComparedArray(ITypeSymbol? type, IMethodSymbol method)
             => EntryType(type) is { } element
-                && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
+                && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : (element.IsSealed || type is INamedTypeSymbol) && IsObjectClass(element, method.ContainingAssembly));
 
-        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-61). A list has entries of int, long, an enum over them, string or a sealed class of the assembly.</summary>
+        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-61). A list has entries of int, long, an enum over them, string or a class of the assembly.</summary>
         internal static bool HasEntries(ITypeSymbol? type, IMethodSymbol method)
             => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method)));
 
         /// <summary>
         /// An array whose length and entries a clause can name (ADR-29): of bool, an integer type, an enum over one, string or a sealed class of the assembly. An array of
-        /// <c>sbyte</c> or <c>short</c> is not described, because it can be one of <c>byte</c> or <c>ushort</c>.
+        /// <c>sbyte</c> or <c>short</c> is not described, because it can be one of <c>byte</c> or <c>ushort</c>. An <c>ImmutableArray</c> has the same entries, and those of a class that is not sealed too, because nothing stores into it.
         /// </summary>
         internal static bool IsArray(ITypeSymbol? type, IMethodSymbol method)
-            => type is IArrayTypeSymbol { IsSZArray: true, ElementType: var element }
+            => (type is IArrayTypeSymbol { IsSZArray: true } || IsImmutable(type)) && EntryType(type) is { } element
                 && !IsBigInteger(element) && !IsDecimal(element) && (IsText(element) || (MapType(element) is not null ? MapNumber(element) is not (IrNumber.SByte or IrNumber.Int16) && Outside("", element, method) is null
-                    : element.IsSealed && IsObjectClass(element, method.ContainingAssembly)));
+                    : (element.IsSealed || type is INamedTypeSymbol) && IsObjectClass(element, method.ContainingAssembly)));
 
         /// <summary>
         /// Binds the rule of a method with <c>[Verify]</c>. Its clauses are read where they stand in the method, because only there the names
@@ -529,7 +537,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, an ImmutableArray<T> of these or of any class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a class of the same assembly, and as a parameter an IEnumerable<T> of these)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)

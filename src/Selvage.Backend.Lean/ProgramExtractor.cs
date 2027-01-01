@@ -327,6 +327,7 @@ public static partial class ProgramExtractor
                 }
             }
 
+            RequireForeignSequences();
             return (new ProgramImage(entry, [.. tables.Methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. tables.Externals.Values.OrderBy(e => e.Token)],
                 [.. tables.Fields.Values.OrderBy(f => f.Token)], [.. tables.Classes.Values.OrderBy(c => c.Token)],
                 [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)])
@@ -353,7 +354,7 @@ public static partial class ProgramExtractor
                 if (Types.TokenOf(number) is not 0 and var token && (TypeDefinitionHandle)MetadataTokens.EntityHandle(token) is var handle && md.GetTypeDefinition(handle) is var type)
                 {
                     var parameters = type.GetGenericParameters().Select(p => md.GetGenericParameter(p).Attributes & GenericParameterAttributes.VarianceMask).ToList();
-                    ImmutableArray<ProgramKind> context = [.. parameters.Select((_, at) => ProgramKind.Object with { Type = Types.OfParameter(at) })];
+                    var context = Parameters(type);
                     Types.Derives(number, [.. type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(b => !b.IsNil).Select(b => named.TypeOf(b, context).Type)],
                         kinds.IsClass(handle) && !kinds.IsDelegate(handle), [.. parameters.Select(p => p == GenericParameterAttributes.Covariant ? true : p == GenericParameterAttributes.Contravariant ? false : (bool?)null)]);
                 }
@@ -361,6 +362,44 @@ public static partial class ProgramExtractor
 
             return Types;
         }
+
+        /// <summary>
+        /// Behind an <c>IEnumerable</c> that is passed the model takes a list for granted. An object of the assembly can yield what it likes, so there must be no type of the assembly that is one (ADR-77). That counts for
+        /// the class C# makes for <c>yield</c> as well, and not for those it makes for <c>[a, b]</c>, which yield the same each time. What a library does is the concern of the caller, unless the
+        /// assembly says how its entries are yielded.
+        /// </summary>
+        private void RequireForeignSequences()
+        {
+            var passed = tables.Methods[entry].Parameters.Where(p => p.Shape == ProgramShape.List && Types.ArgumentOf(p.Type, ProgramTypes.Sequence) != 0).Select(p => p.Type).Distinct().ToList();
+            if (passed.Count == 0)
+            {
+                return;
+            }
+
+            if (tables.Externals.Values.FirstOrDefault(e => e.Kind == ExternalKind.SequenceEqual && e.Token >> 24 == (int)HandleKind.MethodSpecification) is not null)
+            {
+                throw new Refused($"{Name(entry)} takes an IEnumerable<T>, and the program uses SequenceEqual. SequenceEqual on an IEnumerable<T> asks the comparer for pairs of entries before it knows that the lengths differ, and that is outside the profile; take arrays or lists.");
+            }
+
+            var named = kinds.WithStrings();
+            var sources = md.TypeDefinitions.Where(t => !md.GetString(md.GetTypeDefinition(t).Name).StartsWith("<>z__ReadOnly", StringComparison.Ordinal)).SelectMany(t => Sources(t).Select(s => (Type: t, Source: named.TypeOf(s, Parameters(md.GetTypeDefinition(t))).Type))).ToList();
+            Related();
+            foreach (var (type, source) in sources.Where(s => passed.Exists(p => Types.MayConvert(s.Source, p))))
+            {
+                throw new Refused($"{Name(entry)} takes an IEnumerable<T>, and {kinds.NameOf(type)} of the assembly is one of it. It can yield what it likes, so such a parameter is outside the profile here; take an array or a List<T>.");
+            }
+        }
+
+        /// <summary>The types that decide whether an object of the class or the interface is a sequence of the assembly: the interfaces of .NET it names, and everything else it is, if it says itself how it is read.</summary>
+        private IEnumerable<EntityHandle> Sources(TypeDefinitionHandle type)
+        {
+            var definition = md.GetTypeDefinition(type);
+            var reads = definition.GetMethods().Any(m => md.GetString(md.GetMethodDefinition(m).Name).EndsWith("GetEnumerator", StringComparison.Ordinal));
+            return definition.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Where(i => reads || kinds.IsCollections(i)).Concat(reads ? [definition.BaseType] : []).Where(b => !b.IsNil);
+        }
+
+        /// <summary>The type parameters of a type, each with a number of its own.</summary>
+        private ImmutableArray<ProgramKind> Parameters(TypeDefinition type) => [.. type.GetGenericParameters().Select((_, at) => ProgramKind.Object with { Type = Types.OfParameter(at) })];
 
         private string Name(int token) => image.MethodName(token);
 
@@ -378,8 +417,9 @@ public static partial class ProgramExtractor
 
         private bool TakesText(int entry)
         {
-            var signature = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(entry)).DecodeSignature(kinds.WithStrings(), []);
-            return signature.ParameterTypes.Append(signature.ReturnType).Any(k => k.Class == ProgramStrings.Class);
+            var named = kinds.WithStrings();
+            var signature = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(entry)).DecodeSignature(named, []);
+            return signature.ParameterTypes.Select(named.Passed).Append(signature.ReturnType).Any(k => k.Class == ProgramStrings.Class);
         }
 
         /// <summary>The text an ordinal search looks for, if a literal and the comparison stand in front of the call. If the code comes there with another text, the model stops.</summary>
@@ -412,6 +452,11 @@ public static partial class ProgramExtractor
             }
 
             var signature = definition.DecodeSignature(kinds, []);
+            if (token == entry)
+            {
+                signature = new(signature.Header, signature.ReturnType, signature.RequiredParameterCount, signature.GenericParameterCount, [.. signature.ParameterTypes.Select(kinds.Passed)]);
+            }
+
             if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(md, definition))
             {
                 throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
@@ -579,7 +624,7 @@ public static partial class ProgramExtractor
 
         private ProgramCode Addresses(ProgramMethod method, ProgramCode code)
         {
-            var described = tables.Methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
+            var described = tables.Methods.Values.Where(m => ProgramOptional.IsClass(m.Owner) || m.Owner == ProgramImmutable.Class).ToLookup(m => m.Returns is null, m => m.Token);
             var numbers = tables.Externals.Values.Where(e => e.Kind is ExternalKind.BigInteger or ExternalKind.Decimal).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
             var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].Concat(tables.Externals.Values.Where(ProgramDecimal.Makes).Select(e => e.Token)).ToHashSet(), Structs(method),
                 numbers[".const"].Concat(numbers[".decConst"]).Where(e => e.Operation is ProgramBigInteger.Zero or ProgramDecimal.Zero).Select(e => e.Token).ToHashSet(),
@@ -876,6 +921,7 @@ public static partial class ProgramExtractor
             (r, c) => r.OfDecimal(c),
             (r, c) => r.OfBuilder(c),
             (r, c) => r.OfNullable(c),
+            (r, c) => r.OfImmutable(c),
             (r, c) => r.StringCall(c),
             (r, c) => r.Opaque(c),
         ];
@@ -1088,6 +1134,25 @@ public static partial class ProgramExtractor
                 tables.Set(DescribedExceptions.NoValue);
             }
 
+            return true;
+        }
+
+        /// <summary>A member of <c>ImmutableArray</c> (ADR-77).</summary>
+        private bool OfImmutable(CallSite c)
+        {
+            if (c.Type != ProgramTypes.Immutable || c.Call.Op != ProgramOp.Call || !kinds.IsImmutables(c.Member.Parent) || c.Arguments is not [var entry] || kinds.TypeOf(c.Member.Parent) is not { Shape: ProgramShape.Array } self
+                || ProgramImmutable.Member(c.Token, c.Name, self, entry, c.Signature) is not { } method)
+            {
+                return false;
+            }
+
+            if (kinds.IsString(entry))
+            {
+                tables.AskForTexts();
+            }
+
+            tables.Set(ProgramImmutable.Row);
+            tables.Set(method);
             return true;
         }
 
@@ -1506,13 +1571,14 @@ public static partial class ProgramExtractor
             return kinds.Parent(c.Member.Parent).Name == type && ProgramKinds.Bytes(ref signature, 0x10, 1);
         }
 
-        /// <summary>The type of the entries for a method of <c>Enumerable</c> with one type parameter; null for any other method and for entries the model does not describe.</summary>
+        /// <summary>The type of the entries for a method of <c>Enumerable</c> or <c>ImmutableArrayExtensions</c> with one type parameter; null for any other method and for entries the model does not describe.</summary>
         /// <param name="signature">What stands behind the number of type parameters, from the number of parameters on.</param>
         private ProgramKind? OfEntries(GenericCall c, out BlobReader signature)
         {
             signature = default;
             return c.Specification.DecodeSignature(kinds, []) is [{ Type: not 0 } entry] && !kinds.IsNullableOrStruct(entry)
-                && kinds.IsLinq(c.Member.Parent) && HasOneTypeParameter(c, "System.Linq.Enumerable", out signature) ? entry : null;
+                && ((kinds.IsLinq(c.Member.Parent) && HasOneTypeParameter(c, "System.Linq.Enumerable", out signature))
+                    || (kinds.IsImmutables(c.Member.Parent) && HasOneTypeParameter(c, "System.Linq.ImmutableArrayExtensions", out signature))) ? entry : null;
         }
 
         /// <summary><c>Reverse</c> of an array of <c>int</c>, and <c>SequenceEqual</c> (ADR-13, ADR-14).</summary>

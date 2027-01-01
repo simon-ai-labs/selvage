@@ -15,6 +15,7 @@ public sealed class ProgramTypes
     public const string List = "System.Collections.Generic.List`1";
     public const string DefaultComparer = "System.Collections.Generic.EqualityComparer`1";
     public const string Function = "System.Func`";
+    public const string Immutable = "System.Collections.Immutable.ImmutableArray`1";
     private const string Collection = "System.Collections.Generic.ICollection`1";
     private const string Indexed = "System.Collections.Generic.IList`1";
     public const string ReadOnlyCollection = "System.Collections.Generic.IReadOnlyCollection`1";
@@ -74,7 +75,10 @@ public sealed class ProgramTypes
     public int ArrayOf(int entry) => Of(Array, entry);
 
     /// <summary>The type of the entries of an array, or 0. Of one of several arrays it is one of the types of their entries.</summary>
-    public int EntryOf(int type) => type == 0 ? 0 : Members(type).Select(t => types[t - 1] is { Name: Array } array ? array.Arguments[0] : 0).Aggregate(Meet);
+    public int EntryOf(int type) => ArgumentOf(type, Array);
+
+    /// <summary>The first type argument of this generic type, or 0 for any other type.</summary>
+    public int ArgumentOf(int type, string generic) => type == 0 ? 0 : Members(type).Select(t => types[t - 1] is { Arguments: [var argument, ..] } named && named.Name == generic ? argument : 0).Aggregate(Meet);
 
     /// <summary>The number of a type of the assembly, or 0 if nothing names it.</summary>
     public int OfClass(int token) => numbers.GetValueOrDefault(OfToken(token));

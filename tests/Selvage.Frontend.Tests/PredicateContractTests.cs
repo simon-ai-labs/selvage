@@ -7,6 +7,7 @@ public class PredicateContractTests // issue 118
     private static string Source(string clause, string head) => $$"""
         using Selvage;
         using System.Collections.Generic;
+        using System.Collections.Immutable;
         using System.Linq;
         public enum Tone { Low, High }
         public sealed class Line { public int Units; public string Name; public Line Next; public int[] Parts; public static bool Good(Line x) => true; }
@@ -297,5 +298,77 @@ public class PredicateContractTests // issue 118
 
         StringAssert.Contains(json, """{"root": 4, "fields": [], "old": true}""");
         StringAssert.Contains(json, """{"root": "result", "fields": [], "old": false}""");
+    }
+
+    /// <summary>What is passed behind <c>IEnumerable</c> counts as a list, and the entries of a list can be of a class that has derived ones (ADR-77).</summary>
+    [TestMethod] // issue 571
+    [DataRow("IEnumerable<int> a", "a.All(x => x > 0)", "System.Collections.Generic.IEnumerable`1<System.Int32>")]
+    [DataRow("IEnumerable<Tone> a", "a.Any(x => x == Tone.High)", "System.Collections.Generic.IEnumerable`1<Tone>")]
+    [DataRow("IEnumerable<Line> a", "a.All(x => x != null && x.Units > 0)", "System.Collections.Generic.IEnumerable`1<Line>")]
+    [DataRow("IEnumerable<Open> a", "a.Any(x => x != null && x.Units > 0)", "System.Collections.Generic.IEnumerable`1<Open>")]
+    [DataRow("List<Open> a", "a.Any(x => x != null && x.Units > 0)", "System.Collections.Generic.List`1<Open>")]
+    [DataRow("IReadOnlyCollection<Open> a", "a.All(x => x == null)", "System.Collections.Generic.IReadOnlyCollection`1<Open>")]
+    public void ASequenceThatIsPassedIsAList(string head, string clause, string name)
+    {
+        var rule = Bind(clause, head);
+        var slot = rule.Target.Declared[0];
+
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        Assert.IsTrue(slot.IsList);
+        Assert.AreEqual(name, slot.Name);
+        Assert.IsFalse(Holds(rule, null), "All and Any throw for null, so the clause does not hold.");
+    }
+
+    /// <summary>An <c>ImmutableArray</c> is the array in it, and null for the one of <c>default</c> (ADR-77).</summary>
+    [TestMethod] // issue 571
+    [DataRow("a.Length == 2", false, false, true)]
+    [DataRow("a.IsEmpty", false, true, false)]
+    [DataRow("a.IsDefault", true, false, false)]
+    [DataRow("a.IsDefaultOrEmpty", true, true, false)]
+    [DataRow("!a.IsEmpty", false, false, true, DisplayName = "the one of default is neither empty nor not empty")]
+    [DataRow("a[0] == 1", false, false, true)]
+    [DataRow("a.All(x => x > 0)", false, true, true)]
+    [DataRow("a.Any(x => x > 1)", false, false, true)]
+    public void AnImmutableArrayIsTheArrayInIt(string clause, bool none, bool empty, bool two)
+    {
+        var rule = Bind(clause, "ImmutableArray<int> a");
+
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        Assert.IsFalse(rule.Target.Declared[0].IsList);
+        Assert.AreEqual("System.Collections.Immutable.ImmutableArray`1<System.Int32>", rule.Target.Declared[0].Name);
+        Assert.AreEqual(none, Holds(rule, null));
+        Assert.AreEqual(empty, Holds(rule, Numbers()));
+        Assert.AreEqual(two, Holds(rule, Numbers(1, 2)));
+    }
+
+    [TestMethod] // issue 571
+    [DataRow("a.Contains(1)", "a.Contains(1)", "SEL1002")]
+    [DataRow("a == b", "a == b", "SEL1010")]
+    [DataRow("a.First() == 1", "a.First()", "SEL1002")]
+    public void AnotherMemberOfAnImmutableArrayIsRefusedWhereItStands(string clause, string at, string code)
+    {
+        var diagnostic = Bound(clause, "ImmutableArray<int> a, ImmutableArray<int> b").Diagnostics.Single();
+
+        Assert.AreEqual(code, diagnostic.Id);
+        TestSources.AssertAt(diagnostic, at);
+    }
+
+    /// <summary>An array of an open class can be one of a derived class. What a field holds behind <c>IEnumerable</c> can be a query.</summary>
+    [TestMethod] // issue 571
+    [DataRow("bool M(Open[] a)", "r", "M", "SEL1009", "parameter type Open[]")]
+    [DataRow("bool M(IEnumerable<double> a)", "r", "M", "SEL1009", "parameter type System.Collections.Generic.IEnumerable<double>")]
+    [DataRow("bool M(IEnumerable<object> a)", "r", "M", "SEL1009", "parameter type System.Collections.Generic.IEnumerable<object>")]
+    [DataRow("bool M(System.Collections.IEnumerable a)", "r", "M", "SEL1009", "parameter type System.Collections.IEnumerable")]
+    [DataRow("ImmutableArray<int> M(int a)", "a == 0", "M", "SEL1009", "return type System.Collections.Immutable.ImmutableArray<int>")]
+    [DataRow("IEnumerable<int> M(int a)", "a == 0", "M", "SEL1009", "return type System.Collections.Generic.IEnumerable<int>")]
+    [DataRow("bool M(Holder a)", "a.Kept == null", "a.Kept", "SEL1001", "of type System.Collections.Generic.IEnumerable<int>")]
+    [DataRow("bool M(Holder a)", "a.Kept.All(x => x > 0)", "a.Kept", "SEL1001", "of type System.Collections.Generic.IEnumerable<int>")]
+    public void OtherSequencesAreRefusedWhereTheyStand(string head, string clause, string at, string code, string reason)
+    {
+        var lambda = $"({head[..head.IndexOf(' ', StringComparison.Ordinal)]} r) => ";
+        var diagnostic = TestSources.Single(ContractBinder.Bind(TestSources.Compile(Source(lambda + clause, head) + " public sealed class Holder { public IEnumerable<int> Kept; }")).Diagnostics, code);
+
+        TestSources.AssertAt(diagnostic, at);
+        StringAssert.Contains(diagnostic.GetMessage(), reason);
     }
 }

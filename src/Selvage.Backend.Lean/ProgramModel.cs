@@ -292,6 +292,9 @@ public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsV
     /// It decides only whether the proof is tried (ADR-05).
     /// </summary>
     public int? PathsOfACall { get; init; }
+
+    /// <summary>Whether it is a described member of <c>ImmutableArray</c>, which looks at the array behind the value (<see cref="ProgramImmutable"/>).</summary>
+    public bool ReadsImmutable { get; init; }
 }
 
 public enum ExternalKind
@@ -483,7 +486,7 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     public bool HasTexts { get; } = Classes.Any(c => c.Token == ProgramStrings.Class);
 
     /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
-    public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
+    public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token) || c.Token == ProgramImmutable.Class).Select(c => c.Token)];
 
     /// <summary>The structs. IL calls their methods on an address as well.</summary>
     public IReadOnlyList<int> Structs { get; } = [.. Classes.Where(c => c.IsStruct).Select(c => c.Token)];

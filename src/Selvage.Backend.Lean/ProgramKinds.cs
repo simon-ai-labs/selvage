@@ -82,6 +82,16 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
         .SelectMany(t => t.GetInterfaceImplementations()).Select(i => md.GetInterfaceImplementation(i).Interface)
         .Any(i => i.Kind == HandleKind.TypeSpecification && Generic(i) is { } generic && NameOf(generic) == type);
 
+    /// <summary>
+    /// What a parameter of the verified method is: behind <c>IEnumerable</c> the model takes a list for granted, if it describes the entries (ADR-77). In every other place it is an object
+    /// nothing is known about, because a query can stand there.
+    /// </summary>
+    public ProgramKind Passed(ProgramKind parameter) => types.ArgumentOf(parameter.Type, ProgramTypes.Sequence) is not 0 and var entry && sequences.TryGetValue(entry, out var kind) && ListOf(kind) is { Shape: ProgramShape.List } list
+        ? list with { Type = parameter.Type } : parameter;
+
+    /// <summary>The kinds of the entries behind <c>IEnumerable</c>, by the number of their type.</summary>
+    private readonly Dictionary<int, ProgramKind> sequences = [];
+
     /// <summary><c>List</c> before its type argument; no slot has this kind.</summary>
     private static ProgramKind OpenList => new(ProgramShape.List, -1);
 
@@ -90,6 +100,12 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
 
     /// <summary>The builder of an interpolated text (<see cref="ProgramBuilder"/>). A local variable gets <see cref="ProgramBuilder.Kind"/> for it; in every other place it is a type the model does not describe.</summary>
     public static ProgramKind Handler => new(ProgramShape.Other, -3);
+
+    /// <summary><c>ImmutableArray</c> before its type argument; no slot has this kind.</summary>
+    private static ProgramKind OpenImmutable => new(ProgramShape.Other, -4);
+
+    /// <summary>Whether it is an <c>ImmutableArray</c>. Its kind is that of the array in it, and its type is its own (ADR-77).</summary>
+    public bool IsImmutable(ProgramKind kind) => types.ArgumentOf(kind.Type, ProgramTypes.Immutable) != 0;
 
     /// <summary>The kind of a <c>Nullable</c> whose value the model describes; null for another one.</summary>
     public static ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
@@ -113,8 +129,8 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// </summary>
     public int Function(ImmutableArray<ProgramKind> parameters, ProgramKind? returns)
     {
-        var key = string.Join(' ', parameters.Append(returns ?? Void).Select(k => k.Shape is ProgramShape.Reference or ProgramShape.Array or ProgramShape.List && !IsNullableOrStruct(k)
-            ? k.Delegate.ToString(CultureInfo.InvariantCulture) : $"{k.Shape}:{k.Class.ToString(CultureInfo.InvariantCulture)}"));
+        var key = string.Join(' ', parameters.Append(returns ?? Void).Select(k => k.Shape is ProgramShape.Reference or ProgramShape.Array or ProgramShape.List && !IsNullableOrStruct(k) && !IsImmutable(k)
+            ? k.Delegate.ToString(CultureInfo.InvariantCulture) : $"{k.Shape}:{(IsImmutable(k) ? k.Type : k.Class).ToString(CultureInfo.InvariantCulture)}"));
         functions.TryAdd(key, functions.Count + 1);
         return functions[key];
     }
@@ -195,7 +211,7 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// <summary>The name of a type of .NET, and that of another one with the assembly: two of them can have types of the same name.</summary>
     private string Exact(TypeReferenceHandle handle) => md.GetTypeReference(handle).ResolutionScope is var scope && scope.Kind == HandleKind.TypeReference
         ? Exact((TypeReferenceHandle)scope) + "/" + md.GetString(md.GetTypeReference(handle).Name)
-        : IsCollections(handle) ? NameOf(handle) : MetadataTokens.GetToken(scope).ToString("X8", CultureInfo.InvariantCulture) + " " + NameOf(handle);
+        : IsCollections(handle) || IsImmutables(handle) ? NameOf(handle) : MetadataTokens.GetToken(scope).ToString("X8", CultureInfo.InvariantCulture) + " " + NameOf(handle);
 
     private ProgramKind References(TypeReferenceHandle handle, byte rawTypeKind)
     {
@@ -217,6 +233,11 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
         }
 
         NamesOther = true;
+        if (name == ProgramTypes.Immutable && IsImmutables(handle))
+        {
+            return OpenImmutable;
+        }
+
         if (IsBigInteger(handle))
         {
             return new ProgramKind(ProgramShape.BigInteger);
@@ -253,9 +274,18 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// model has the bits of an entry only (<see cref="ProgramKind.ToEntry"/>).
     /// </remarks>
     public ProgramKind GetSZArrayType(ProgramKind elementType)
-        => (elementType.Shape is ProgramShape.Bool or ProgramShape.Byte or ProgramShape.UInt16 or ProgramShape.UInt32 or ProgramShape.UInt64
-            || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with
-        { Type = types.ArrayOf(elementType.Type) };
+        => (InArray(elementType) && (elementType.Class is 0 or ProgramStrings.Class || IsSealed(elementType)) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with { Type = types.ArrayOf(elementType.Type) };
+
+    /// <summary>Whether it is the type string, also where the program does not describe strings.</summary>
+    public bool IsString(ProgramKind kind) => kind.Type == GetPrimitiveType(PrimitiveTypeCode.String).Type;
+
+    private bool InArray(ProgramKind entry) => entry.Shape is ProgramShape.Bool or ProgramShape.Byte or ProgramShape.UInt16 or ProgramShape.UInt32 or ProgramShape.UInt64 || entry == ProgramKind.Of(ProgramStrings.Class) || IsEntry(entry);
+
+    /// <summary>The <c>ImmutableArray</c> of these entries; null if the model does not describe it.</summary>
+    public ProgramKind? Immutable(ProgramKind entry) => ImmutableOf(entry) is { Shape: ProgramShape.Array } array ? array with { Type = types.Of(types.Of(ProgramTypes.Immutable, false), [entry.Type]) } : null;
+
+    /// <summary>The array in an <c>ImmutableArray</c>. Nothing stores into it, so its entries may be of a class that has derived ones.</summary>
+    private ProgramKind ImmutableOf(ProgramKind entry) => entry.Type != 0 && (InArray(entry) || IsString(entry)) ? ProgramKind.ArrayOf(entry.ToEntry()) : ProgramKind.Other;
 
     /// <summary>The kind of a type <c>newarr</c> or <c>initobj</c> names. In a signature a primitive type has a code of its own, here it is a type of the core library.
     /// Any other type of another assembly has none: whether the runtime finds it, and gives access to it, is not known here. <c>TryParse</c> alone
@@ -330,6 +360,10 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
         => Bytes(ref signature, 0x15, 0x12) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type
             && IsCollections(type) && Parent(type).Name == name && Bytes(ref signature, arguments);
 
+    /// <summary>Takes an <c>ImmutableArray</c> of the first type parameter of the method from a signature.</summary>
+    internal bool ImmutableOfParameter(ref BlobReader signature)
+        => Bytes(ref signature, 0x15, 0x11) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type && IsImmutables(type) && Parent(type).Name == ProgramTypes.Immutable && Bytes(ref signature, 1, 0x1e, 0);
+
     /// <summary>Whether it is the signature of the constructor of a delegate: <c>void .ctor(object, native int)</c>.</summary>
     internal static bool IsConstructorOfDelegate(BlobReader signature) => Whole(signature, 0x20, 2, 0x01, 0x1C, 0x18);
 
@@ -364,8 +398,9 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) || elementType == ProgramKind.Of(ProgramStrings.Class) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
 
     private bool IsEntry(ProgramKind type) => type.Shape is ProgramShape.Int32 or ProgramShape.Int64
-        || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class) && !IsStruct(type.Class)
-            && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0);
+        || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class) && !IsStruct(type.Class));
+
+    private bool IsSealed(ProgramKind type) => (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0;
 
     public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape)
         => ProgramKind.Object with { Type = types.Of($"[{shape.Rank.ToString(CultureInfo.InvariantCulture)}]", elementType.Type) };
@@ -409,6 +444,11 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     public ProgramKind GetGenericInstantiation(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
     {
         var kind = Generic(genericType, typeArguments);
+        if (typeArguments is [{ Type: not 0 } entry])
+        {
+            sequences[entry.Type] = entry;
+        }
+
         if (kind.Type != 0 && asked.TryGetValue(genericType.Type, out var keyed) && ProgramQuestions.IsKey(typeArguments[0]) && !IsNullableOrStruct(typeArguments[0]))
         {
             Keyed[kind.Type] = ProgramQuestions.Name(keyed, typeArguments);
@@ -420,7 +460,7 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     private ProgramKind Generic(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
         => (genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
             : genericType.Delegate == OpenFunc && typeArguments.Length > 0 ? ProgramKind.Object with { Delegate = Function(typeArguments[..^1], typeArguments[^1]) }
-            : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)
+            : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenImmutable ? ImmutableOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)
             with
         { Type = types.Of(genericType.Type, typeArguments.Select(a => a.Type)) };
 
@@ -514,6 +554,9 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     public bool IsThreading(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Threading";
 
     public bool IsLinq(EntityHandle parent) => RuntimeScope(parent) == "System.Linq";
+
+    /// <summary>The same for <c>ImmutableArray</c> and its methods.</summary>
+    public bool IsImmutables(EntityHandle parent) => RuntimeScope(parent) == "System.Collections.Immutable";
 
     /// <summary>Whether the type comes from an assembly of .NET, by its name and the keys Microsoft signs these assemblies with.</summary>
     public bool IsOfFramework(TypeReferenceHandle type)

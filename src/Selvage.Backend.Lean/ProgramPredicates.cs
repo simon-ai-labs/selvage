@@ -11,15 +11,21 @@ public static partial class ProgramExtractor
         /// until the first one that says false. With the sequence twice and a comparer that asks the condition for the first of its two entries, that is what <c>All</c> does (sources of the runtime:
         /// AnyAll.cs and SequenceEqual.cs). <c>Any</c> is false exactly if all entries miss the condition, and stops at the first that meets it.
         /// </summary>
+        /// <remarks>
+        /// <c>ImmutableArray</c> has methods of its own (ADR-77). They go through the array in the same way and differ in what they throw: a <c>NullReferenceException</c> for the one of <c>default</c>, before they look
+        /// at the condition (sources of the runtime: ImmutableArrayExtensions.cs).
+        /// </remarks>
         private bool Predicate(GenericCall c)
         {
-            if (OfEntries(c, out var signature) is not { } entry)
+            var isImmutable = kinds.IsImmutables(c.Member.Parent);
+            if (OfEntries(c, out var signature) is not { } entry || (isImmutable ? kinds.Immutable(entry) : ProgramKind.Object with { Type = Types.Of(ProgramTypes.Sequence, entry.Type) }) is not { } source)
             {
                 return false;
             }
 
             var isAny = md.StringComparer.Equals(c.Member.Name, "Any");
-            if (!(isAny || md.StringComparer.Equals(c.Member.Name, "All")) || !ProgramKinds.Bytes(ref signature, 2, 0x02) || !kinds.GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0)
+            if (!(isAny || md.StringComparer.Equals(c.Member.Name, "All")) || !ProgramKinds.Bytes(ref signature, 2, 0x02)
+                || !(isImmutable ? kinds.ImmutableOfParameter(ref signature) : kinds.GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0))
                 || !kinds.GenericClass(ref signature, "System.Func`2", 2, 0x1e, 0, 0x02) || signature.RemainingBytes != 0)
             {
                 return false;
@@ -42,10 +48,12 @@ public static partial class ProgramExtractor
             // ldarg.0, ldarg.1, callvirt Invoke, ret
             Described(asks, false, [condition, entry, entry], "the condition of System.Linq.Enumerable::" + (isAny ? "Any" : "All"), [0x02, 0x03, 0x6F, .. BitConverter.GetBytes(invoke), .. not, 0x2A]);
             byte[] refuse = [0x2D, 6, .. Raise(DescribedExceptions.NullArgument)];
-            Described(c.Token, true, [sequence, condition], "System.Linq.Enumerable::" + (isAny ? "Any" : "All"),
+            // ldlen, pop: the one of default has no array
+            byte[] first = isImmutable ? [0x8E, 0x26] : refuse;
+            Described(c.Token, true, [source, condition], $"System.Linq.{(isImmutable ? "ImmutableArrayExtensions" : "Enumerable")}::{(isAny ? "Any" : "All")}",
             [
                 // Neither the sequence nor the condition is null.
-                0x02, .. refuse, 0x03, .. refuse,
+                0x02, .. first, 0x03, .. refuse,
                 // ldarg.0, ldarg.0, ldarg.1, ldftn, newobj, ldnull, call Create, call SequenceEqual, ret
                 0x02, 0x02, 0x03, 0xFE, 0x06, .. BitConverter.GetBytes(asks), 0x73, .. BitConverter.GetBytes(make), 0x14, 0x28, .. BitConverter.GetBytes(compare), 0x28, .. BitConverter.GetBytes(equal), .. not, 0x2A,
             ]);
@@ -54,7 +62,7 @@ public static partial class ProgramExtractor
             void Described(int method, bool isStatic, IReadOnlyList<ProgramKind> parameters, string title, byte[] il)
             {
                 var (body, code) = DescribedCode.Of(title, il);
-                tables.Set(new ProgramMethod(method, 0, isStatic, false, parameters, ProgramKind.Bool, 0, [], body, code, title));
+                tables.Set(new ProgramMethod(method, 0, isStatic, false, parameters, ProgramKind.Bool, 0, [], body, code, title) { ReadsImmutable = isImmutable });
             }
         }
     }

@@ -25,6 +25,7 @@ public sealed class SelfVerificationTests
 
     private const string OfAStruct = "an instance member of a struct cannot carry a rule";
     private const string ReadsAList = $"reads a list in a field or behind an interface; version {Published}, which checks this build, does not describe that (ADR-61, issue 117)";
+    private const string TakesAnImmutableArray = $"takes an ImmutableArray; version {Published}, which checks this build, does not describe that (ADR-77, issue 571)";
     private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
     private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
@@ -102,6 +103,12 @@ public sealed class SelfVerificationTests
         ["ProgramKinds.get_Void/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.get_OpenList/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.get_OpenNullable/0"] = "returns a constant and has no parameter",
+        ["IrSlot.Immutable/1"] = "a rule would repeat the body", // issue 571
+        ["ProgramKinds.get_OpenImmutable/0"] = "returns a constant and has no parameter", // issue 571
+        ["ProgramImmutable.Load/1"] = "a table from one kind to a number, so a rule would repeat the body", // issue 571
+        ["ObjectProber.IsImmutable/1"] = SearchesStrings, // issue 571
+        ["ReferencedAssemblies.IsLoose/1"] = TakesAnImmutableArray, // issue 571
+        ["Shapes.GetGenericTypeParameter/2"] = TakesAnImmutableArray, // issue 571
         ["ProgramKinds.get_Handler/0"] = "returns a constant and has no parameter",
         ["ProgramBuilder.get_Kind/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.GetFunctionPointerType/1"] = "takes a struct of .NET",

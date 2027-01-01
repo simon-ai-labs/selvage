@@ -111,11 +111,11 @@ namespace Selvage.Frontend.Binding
         }
 
         private static string? Parameter(ITypeSymbol type, IMethodSymbol method, bool objects, bool floatingPoint)
-            => floatingPoint && ContractBinder.FloatingType(type) != null || objects && (ContractBinder.IsComparedArray(type, method) || ContractBinder.HasEntries(type, method) || ContractBinder.HasKeys(type, method))
+            => floatingPoint && ContractBinder.FloatingType(type) != null || objects && (ContractBinder.IsComparedArray(type, method) || ContractBinder.HasEntries(type, method) || (ContractBinder.IsEnumerable(type) && ContractBinder.IsText(ContractBinder.EntryType(type))) || ContractBinder.HasKeys(type, method))
                 ? null : ContractBinder.Outside("parameter type ", type, method, objects);
 
         private static string? Result(IMethodSymbol method, bool objects, bool floatingPoint)
-            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || ContractBinder.IsArray(method.ReturnType, method))
+            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || (ContractBinder.IsArray(method.ReturnType, method) && !ContractBinder.IsImmutable(method.ReturnType)))
                 ? null : ContractBinder.Outside("return type ", method.ReturnType, method, objects);
     }
 }
