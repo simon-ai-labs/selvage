@@ -87,6 +87,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{474}{A weaker contract on float or double is called weaker}
 {After a change of an approved contract the message says whether the new one is weaker, with an input that shows it. For \code{float} and \code{double} it claimed instead that the approval does not record the contract. A record that cannot be read now has a sentence of its own as well.}
 
+\change{477}{A failure ends ``Checking'', and live stop waits for the end of the service}
+{After some failures, such as a file in \code{obj} that another program held, the editor went on showing ``Checking'' although nobody was at work. It now says what is wrong, asks again with the next change, and makes one attempt to reach the service instead of one for each key. \code{selvage live stop} reports the end only when a new service can start.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}
@@ -100,6 +103,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{482}{Changed evidence gets a message in every case}
 {A \code{null} in a list, a missing value or a number in the place of a status could end \code{selvage check} and \code{selvage result} with an exception. Now they say \code{SEL4007}; a catalog written by hand needs the name of a level, such as \code{"Cil"}, and no longer takes its number.}
+
+\change{483}{No forbidden word hides behind a literal}
+{Selvage refuses an \code{axiom} and similar words in the Lean files of a project. A word behind a name, number or symbol that ends like the start of a text could be taken for a part of the text; now the filter splits the file as Lean does.}
 
 \subsection{Documentation}
 

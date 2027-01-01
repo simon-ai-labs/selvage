@@ -1912,6 +1912,23 @@ public sealed class ProofPolicyDetailTests
     [DataRow("def s := r#\"a\n\"b\"#\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string over two lines")]
     [DataRow("def p (h' h'' h₁' h_' h!' h?' : Char) := h'='\"' ∧ h''='\"' ∧ h₁'='\"' ∧ h_'='\"' ∧ h!'='\"' ∧ h?'='\"'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "names that end with a prime")]
     [DataRow("def bar := s!\"\\\"\"\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string with a prefix that is not r")]
+    // issue 483: Lean 4.37.1 accepts each of them and declares the axiom.
+    [DataRow("def b : Bool := !'\"'.isAlpha\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character after an exclamation mark")]
+    [DataRow("def x : List Char := ['😀','\"']\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character of two UTF-16 units")]
+    [DataRow("macro ident v:str : term => return v\ndef y := Foo.r\"\\\" \"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string after a name that ends with r")]
+    [DataRow("notation:65r\"\\\" => Nat\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string right after a number")]
+    [DataRow("macro num v:char : term => return v\ndef y := 1'\"'\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character right after a number")]
+    [DataRow("macro scientific v:str : term => return v\ndef y := 1.5e3r\"\\\"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string right after a number with an exponent")]
+    [DataRow("macro scientific v:char : term => return v\ndef y := 1.e5'\"'\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character right after a number with a bare dot and an exponent")]
+    [DataRow("macro num v:str : term => return v\ndef y := 0x1Fr\"\\\"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string right after a hexadecimal number")]
+    [DataRow("macro name v:str : term => return v\ndef y := `r\"\\\" \"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string after a quoted name that ends with r")]
+    [DataRow("def p : Prop := ∀ v : {y : Int //-y = 1}, v.1 = v.1\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "minus right after the sign of a subtype")]
+    [DataRow("def p : Prop := True \\/-- why\n True\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "comment right after an or")]
+    [DataRow("def y := '\\x22'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "quotation mark by its number")]
+    [DataRow("def y := '\\u0022'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "quotation mark by its number with four digits")]
+    [DataRow("macro ident v:str : term => return v\ndef y := Foo.«a b».r\"\\\" \"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string after a name with a quoted part")]
+    [DataRow("def «a\"b» := 1\ndef y := «a\"b»\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "name with a quoted part twice")]
+    [DataRow("instance : Neg (Option Int) := ⟨id⟩\ndef q : Option Int := do { let y <--some 1; return y } axiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "minus right after an arrow")]
     public void ConstructIsFoundInTheLibraryHoweverItIsWritten(string source, int line, string message)
         => CollectionAssert.AreEqual(new[] { new PolicyViolation("Selvage/X.lean", line, message) }, ProofPolicy.CheckSource("Selvage/X.lean", source).ToArray());
 
@@ -1930,6 +1947,16 @@ public sealed class ProofPolicyDetailTests
     [DataRow("def s := \"\u00ab\" ++ \"sorry \u00bb\"")]
     [DataRow("/--/ axiom -/ def x := 1")]
     [DataRow("def \u00abx := \"axiom\"")]
+    // issue 483
+    [DataRow("macro ident v:str : term => return v\ndef y := Foo.r\"axiom\"")]
+    [DataRow("macro ident v:str : term => return v\ndef y := h'\"axiom\"")]
+    [DataRow("macro num v:str : term => return v\ndef y := 1r\"axiom\"")]
+    [DataRow("def y := Foo.«a")]
+    [DataRow("def y := 1..2 -- axiom")]
+    [DataRow("def y := '\\u00")]
+    [DataRow("def y := 1e-5 -- axiom")]
+    [DataRow("def y := 0xF_F /- axiom -/")]
+    [DataRow("def y := '")]
     public void HarmlessNeighbourInTheLibraryIsNoViolation(string source)
         => Assert.IsEmpty(ProofPolicy.CheckSource("Selvage/X.lean", source));
 
