@@ -3,6 +3,11 @@
 As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.8.0
+
+**`foreach` with an invariant ([issue 572](https://github.com/simon-ai-labs/selvage/issues/572), [ADR-80](adr/ADR-80-foreach.md)):** Over an array, a `List<T>` and an `IReadOnlyList<T>`. **For lists this changes the trusted model** (`Decode.lean`, `Paths.lean`, four names in `Model.lean`) and the extractor, and A20 and A44 say more. The axioms and the lock are unchanged.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests, and of the end-to-end tests those of the loops, of the model against .NET, of exceptions, of new arrays and of the skill. **Not run:** the other end-to-end tests, the acceptance, the coverage and the proofs about Selvage itself.
+
 ## In development for 1.5.0
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default

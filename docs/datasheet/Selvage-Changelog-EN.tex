@@ -46,6 +46,16 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.8.0 (in development)}
+
+Not published yet. This version proves more methods that work with collections.
+
+\subsection{What can be proven}
+
+\change{572}{foreach with an invariant}
+{A rule about a method with \code{foreach} over an array, a \code{List<T>} or an \code{IReadOnlyList<T>} is proven with \code{Spec.Invariant((int passed) => ...)}, where \code{passed} is the number of entries gone through. Before, such a loop had to be written with an index. A program that goes through a list and can change one is refused, because .NET ends such a loop in an exception.}
+
+% =============================================================================
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the

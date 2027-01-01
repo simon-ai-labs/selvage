@@ -373,12 +373,19 @@ def distinct : List Nat → Bool
 /-- Whether no two methods, fields or classes share a token. Some of the tokens are of no table of metadata; see `SyntheticTokens.cs`. -/
 def Image.named (i : Image) : Bool := distinct (i.methods.map (·.token)) && distinct (i.fields.map (·.token)) && distinct (i.classes.map (·.token))
 
+/-- `markEach` puts one value more on the stack than the code of `foreach` does, between the instructions of the assembly. At those themselves the stack is as deep as the header allows. -/
+def asDeep (i : Image) (m : Method) (table : Shapes) : Bool := !i.externals.any (·.2.isEach) ||
+  (decode m.localsToken m.locals m.body).any fun c => c.instrs.all (fun e => (assoc table e.1).all fun stack => decide (stack.length ≤ c.maxStack)) &&
+    c.regions.all fun r => r.filter.all fun f => decide (2 ≤ c.maxStack) || !c.instrs.any fun e => e.1 == f.1 && e.2.1 matches .isinst _
+
 /-- Every path through every method of the image that has a body is valid code. Read from the bodies as they are, without `markThrows`;
     `markAddresses` has resolved the addresses, and what it left is not valid. All methods follow the same reading of arrays of strings, see `follow`. -/
 def Program.valid (p : Program) : Bool :=
   let codes := (loadAll p.image p.image.methods).getD []
   p.image.named && [false, true].any fun handed => p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
-    | some c => consistent handed p.image m c (shapes handed p.image m c ((successors c.instrs + 2 * c.regions.length) * (c.maxStack + 1)) ((0, []) :: c.regions.flatMap Region.entries) [])
+    | some c =>
+      let table := shapes handed p.image m c ((successors c.instrs + 2 * c.regions.length) * (c.maxStack + 1)) ((0, []) :: c.regions.flatMap Region.entries) []
+      consistent handed p.image m c table && asDeep p.image m table
     | none => false
 
 end Selvage.Program

@@ -76,12 +76,14 @@ public static class LoopPlaces
     private static bool GoesThrough(IrLoop loop) => loop.Locals.Count > 1 && loop.Locals[0] == IrLoop.Entries;
 
     /// <summary>
-    /// Where the two variables of a <c>foreach</c> are that have no name (ADR-80), by its condition: <c>index &lt; entries.Length</c> for an array.
+    /// Where the two variables of a <c>foreach</c> are that have no name (ADR-80), by its condition: <c>index &lt; entries.Length</c> for an array. For a list they are what
+    /// <see cref="ProgramEach"/> puts in the place of the enumerator and of <c>MoveNext</c>.
     /// </summary>
     private static int[]? Hidden(ProgramMethod method, int head)
         => method.Code.Instructions.Where(i => i.Offset >= head).Take(3).ToList() switch
         {
             [{ Op: ProgramOp.Ldloc } index, { Op: ProgramOp.Ldloc } entries, { Op: ProgramOp.Ldlen }] => [(int)entries.Operand, (int)index.Operand],
+            [{ Op: ProgramOp.Ldloc } list, { Op: ProgramOp.Ldloc } passed, { Op: ProgramOp.Call }] when method.Code.Between.Contains(passed.Next) => [(int)list.Operand, (int)passed.Operand],
             _ => null,
         };
 

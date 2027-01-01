@@ -753,6 +753,62 @@ public sealed class LoopRuleTests
         StringAssert.Contains(results["Early"].Reason, " holds before the first pass of the loop in line ");
     }
 
+    // issue 572
+    [TestMethod]
+    public async Task ForeachGoesOverStringsAndObjectsAndAListInAField()
+    {
+        static string Loop(string name, string parameters, string list, string test, string bound = "passed") => $$"""
+                [Verify] public static int {{name}}({{parameters}})
+                {
+                    Spec.Requires({{list}} != null);
+                    Spec.Ensures((int r) => r >= 0 && r <= {{list}}.Count);
+                    var n = 0;
+                    foreach (var x in {{list}})
+                    {
+                        Spec.Invariant((int passed) => n >= 0 && n <= {{bound}});
+                        if ({{test}}) n++;
+                    }
+
+                    return n;
+                }
+
+            """;
+        var (run, results, _, _) = await VerifyAsync("public sealed class Item { public int V; }\n public sealed class Basket { public System.Collections.Generic.List<Item> Items; }\n"
+            + Loop("Named", "System.Collections.Generic.List<string> xs, string wanted", "xs", "x == wanted")
+            + Loop("NamedBehind", "System.Collections.Generic.IReadOnlyList<string> xs, string wanted", "xs", "x == wanted")
+            + Loop("Heavy", "System.Collections.Generic.List<Item> xs", "xs", "x != null && x.V > 10")
+            + Loop("Field", "Basket basket", "basket.Items", "x != null && x.V > 10").Replace("Spec.Requires(basket.Items", "Spec.Requires(basket != null && basket.Items", StringComparison.Ordinal)
+            + Loop("Missing", "System.Collections.Generic.List<Item> xs", "xs", "x.V > 10")
+            + """
+                [Verify] public static int Pairs(System.Collections.Generic.List<int> xs, System.Collections.Generic.List<int> ys)
+                {
+                    Spec.Requires(xs != null && ys != null);
+                    Spec.Ensures((int r) => r == xs.Count + ys.Count);
+                    var n = 0;
+                    foreach (var x in xs)
+                    {
+                        Spec.Invariant((int passed) => n == passed);
+                        n++;
+                    }
+
+                    foreach (var y in ys)
+                    {
+                        Spec.Invariant((int passed) => n == xs.Count + passed);
+                        n++;
+                    }
+
+                    return n;
+                }
+
+            """);
+        foreach (var name in new[] { "Named", "NamedBehind", "Heavy", "Field", "Pairs" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        Assert.AreNotEqual(ResultStatus.Proven, results["Missing"].Status, "An entry can be null." + run);
+    }
+
     /// <summary>The first method shows that it is the change that is refused and not every foreach. No method may be proven to return: .NET throws.</summary>
     // issue 572
     [TestMethod]

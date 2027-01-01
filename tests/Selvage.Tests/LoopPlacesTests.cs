@@ -23,7 +23,9 @@ public sealed class LoopPlacesTests
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
         var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
-        return ProgramExtractor.Extract(image, token, [], loops: true).Image!.Methods[0];
+        var extraction = ProgramExtractor.Extract(image, token, [], loops: true);
+        Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+        return extraction.Image.Methods[0];
     }
 
     private static IrLoop Loop(params string[] locals) => new([], locals, IrExpr.Bool(true), IrExpr.Int64(0));
@@ -97,5 +99,27 @@ public sealed class LoopPlacesTests
         StringAssert.Contains(LoopPlaces.Find(without, Method(without), [Each("r"), Each()], "the DLL").Problem, "there is no PDB");
         var other = Write("int i = 0; while (i < n) { i++; } return i;", optimization, pdb: true);
         StringAssert.Contains(LoopPlaces.Find(other, Method(other), [Each()], "the DLL").Problem, "the DLL does not have the condition C# writes for foreach");
+    }
+
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release, "List<int>")]
+    [DataRow(OptimizationLevel.Debug, "List<int>")]
+    [DataRow(OptimizationLevel.Release, "IReadOnlyList<int>")]
+    [DataRow(OptimizationLevel.Debug, "IReadOnlyList<int>")]
+    public void TheEnumeratorOfAListIsTheListAndANumberBehindTheVariables(OptimizationLevel optimization, string type)
+    {
+        var text = $"System.Collections.Generic.{type} a = null; var r = 0; foreach (var x in a) r += x; foreach (var x in a) r += x; return r;";
+        var dll = Write(text, optimization, pdb: true);
+        var method = Method(dll);
+        var (places, problem) = LoopPlaces.Find(dll, method, [Each("r"), Each("r")], "the DLL");
+        Assert.IsNull(problem);
+        Assert.HasCount(2, places!);
+        foreach (var place in places!)
+        {
+            Assert.AreEqual(ProgramShape.List, method.Locals[place.Slots[0]].Shape);
+            Assert.AreEqual(ProgramShape.Int32, method.Locals[place.Slots[1]].Shape);
+            Assert.IsGreaterThan(place.Slots[2], place.Slots[1]);
+        }
     }
 }

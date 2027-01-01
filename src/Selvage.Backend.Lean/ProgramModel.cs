@@ -362,6 +362,15 @@ public enum ExternalKind
 
     /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-64).</summary>
     NameOf,
+
+    /// <summary>
+    /// What <c>foreach</c> calls on a list (ADR-80): <c>GetEnumerator</c>, and on the enumerator <c>MoveNext</c>, <c>get_Current</c> and <c>Dispose</c>. <see cref="ProgramEach.Resolve"/> gives them their
+    /// meaning. <see cref="ProgramExternal.Index"/> is 1 for those of <c>List</c>, whose enumerator is a struct, and 0 for those of the interfaces.
+    /// </summary>
+    EachStart,
+    EachNext,
+    EachEntry,
+    EachEnd,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -606,4 +615,7 @@ public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction>
 {
     /// <summary>The protected regions, an inner one before the one around it.</summary>
     public IReadOnlyList<ProgramRegion> Regions { get; init; } = [];
+
+    /// <summary>The offsets between two instructions of the assembly that <see cref="ProgramEach.Resolve"/> has filled. There the stack may be one value deeper than the header says.</summary>
+    public IReadOnlySet<int> Between { get; init; } = new HashSet<int>();
 }

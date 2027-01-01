@@ -131,7 +131,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
 - **The model decides what an array is.** What creating an array, storing into it and reading it do, which arrays the runtime takes for one another, and what a clause about
   the length or an entry means is said in `Model.lean`, `Paths.lean` and `Rule.lean`; all of it is trusted ([ADR-29](adr/ADR-29-new-arrays.md)). A store that .NET may refuse
   with `ArrayTypeMismatchException` has no next step in the model, so nothing is proven about it. `Array.Empty<T>()` counts as an array that is there before the call (A27).
-- **Framework behavior is assumed.** `List<T>.Count`, its indexer, `EqualityComparer<T>.Create`, `Enumerable.SequenceEqual` and `Enumerable.Reverse<int>(int[])` are
+- **Framework behavior is assumed.** `List<T>.Count`, its indexer, its enumerator as `foreach` uses it ([ADR-80](adr/ADR-80-foreach.md)), `EqualityComparer<T>.Create`, `Enumerable.SequenceEqual` and `Enumerable.Reverse<int>(int[])` are
   in the model as their sources say (A20). Behind `IReadOnlyList<T>` and `IReadOnlyCollection<T>` the model takes a list for granted; that is an assumption about the caller
   (A44, [ADR-61](adr/ADR-61-lists-in-fields-and-interfaces.md)). Of a set or a dictionary the model knows only that it answers the same about the same key (A45, [ADR-62](adr/ADR-62-questions-for-a-key.md)). `Any` and `All` with a condition are written down as a `SequenceEqual` of the sequence with itself (A46, [ADR-63](adr/ADR-63-any-and-all.md)). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
   uses an integer array on each side and a checked instruction pattern. Its loop, termination and disposal are

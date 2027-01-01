@@ -1,8 +1,8 @@
 # ADR-80 - `foreach` over an array or a list, with an invariant
 
-**Status:** proposed (2027-01-01), for [issue 572](https://github.com/simon-ai-labs/selvage/issues/572). Extends [ADR-12](ADR-12-exceptions-and-loops.md), [ADR-14](ADR-14-lists-comparers-any-order.md) and [ADR-61](ADR-61-lists-in-fields-and-interfaces.md).
-**Present:** the clauses of a `foreach` are read and checked (decisions 1 to 4). **Missing:** everything that proves such a rule. It needs [issue 580](https://github.com/simon-ai-labs/selvage/issues/580), and for lists a change of the trusted `Decode.lean` (decision 6). Today every rule about a `foreach` over an array is
-`SEL3001` or refuted, and over a list `SEL1101`.
+**Status:** accepted and implemented (2027-01-01), for [issue 572](https://github.com/simon-ai-labs/selvage/issues/572). Extends [ADR-12](ADR-12-exceptions-and-loops.md), [ADR-14](ADR-14-lists-comparers-any-order.md) and [ADR-61](ADR-61-lists-in-fields-and-interfaces.md), and builds on [issue 580](https://github.com/simon-ai-labs/selvage/issues/580).
+**The trusted model changes, for lists only:** `Decode.lean` replaces the calls on an enumerator (`markEach`) and refuses an image that goes through a list and can change one (`keepsLists`), `Paths.lean` checks the depth of the stack against the code of the assembly (`asDeep`), and `Model.lean` has four names for the members, without a meaning in `exec`.
+The extractor describes three of them by IL. No axiom and not the lock changes, and no rule about code that was within the model before means anything else. For arrays nothing trusted changes.
 
 ## Context
 
@@ -25,7 +25,7 @@ commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` of [dotnet/dotnet](https://git
 - An array is read as it is in each pass. A store into it is seen and ends in no exception.
 - Null ends in `NullReferenceException` before the first pass, in all three.
 
-**What Selvage did before, measured on commit `cc07793`:**
+**What Selvage did before, run on commit `cc07793`:**
 
 | Method | Result |
 |---|---|
@@ -42,32 +42,43 @@ commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` of [dotnet/dotnet](https://git
 2. **What holds in every `foreach` is not written.** The frontend adds `0 <= passed && passed <= length`, and the measure `length - passed`. `Spec.Decreases` can be left out, and one that is written takes the place of the measure. Point 7 of ADR-12 stays true: no loop is without a measure. Nothing of this is trusted, like every invariant.
 3. **The entry cannot stand in an invariant** (`SEL1001` at its place). Before the first pass there is none.
 4. **The same two variables for all three forms:** what the loop goes through, and the number of entries gone through. They are the first two of `IrLoop.Locals`, with names C# cannot have. So the invariant, the contract in Lean and the evidence do not depend on the form. A `foreach` over anything else next to clauses is `SEL1005` at what it goes through.
-5. **Arrays first.** The two variables are in the IL of an array already. `LoopPlaces` finds them in the condition (`ldloc index; ldloc array; ldlen`), not in the PDB. A wrong place gives a proof Lean does not accept (ADR-12, point 8). Nothing trusted changes, apart from what issue 580 changes.
-6. **The enumerator of a list becomes the list and a number, in `Decode.lean`.** The variable of the enumerator holds the list, and a second variable behind the last one holds the number of entries gone through. Every call is replaced by instructions that exist already, in the bytes it has:
+5. **The two variables are found in the condition, not in the PDB.** For an array `LoopPlaces` takes them from `ldloc index; ldloc array; ldlen`, for a list from what decision 6 puts there. A wrong place gives a proof Lean does not accept (ADR-12, point 8). An array that is null reaches the condition and throws there, so what the frontend adds (decision 2) says nothing
+   about one that is null.
+6. **The enumerator of a list becomes the list and a number, in `Decode.lean`** (`markEach`). The variable of the enumerator holds the list, and a variable behind those of the method the number of entries gone through. Each call is replaced by instructions that exist already, in the bytes it has:
 
    | IL | in the model |
    |---|---|
-   | `callvirt GetEnumerator; stloc e` | `call Begin; stloc e; ldc.i4.0; stloc p` |
-   | `MoveNext` on `e` | `ldloc e; ldloc p; call Step; dup; stloc p` |
-   | `get_Current` on `e` | `ldloc e; ldloc p; ldc.i4.1; sub; call get_Item` |
-   | `Dispose` on `e` | nothing, or `pop` of the reference |
+   | `callvirt GetEnumerator; stloc e` | `callvirt GetEnumerator; ldc.i4.0; stloc p; stloc e` |
+   | `MoveNext` on `e` | `ldloc e; ldloc p; call MoveNext; dup; stloc p` |
+   | `get_Current` on `e` | `ldloc e; ldloc p; call get_Current` |
+   | `Dispose` on `e` | `pop` of the reference |
 
-   `Begin(list)` reads the length, which refuses null, and returns the list. `Step(list, p)` is `p < Count ? p + 1 : 0`. Both are bodies in IL in the extractor, like those of [ADR-28](ADR-28-length-and-characters.md), [ADR-62](ADR-62-questions-for-a-key.md) and [ADR-63](ADR-63-any-and-all.md).
-   Lean replaces a call only where the next instruction is no target of a jump, `MoveNext` only directly before `brtrue` or `brfalse`, and refuses the method if `e` or `p` occurs anywhere else. So the 0 that `Step` gives at the end is never read as a position.
-   `Model.lean` stays, and with it the proofs about it: no struct that changes in place, no object that is written in the loop.
-7. **A changed list ends in the exception or is refused.** See below. In the model as it is now it is always refused.
-8. **What becomes trusted:** the replacement in `Decode.lean`, `Begin` and `Step`, the assemblies and signatures of the methods, as in A20, and for the interface one more sentence in A44: `GetEnumerator` gives the entries the indexer gives, in this order, and neither it nor `Dispose` does anything else.
+   The tokens stay those of the assembly. The methods with these tokens are bodies in IL in the extractor (`ProgramEach`), like those of [ADR-28](ADR-28-length-and-characters.md), [ADR-62](ADR-62-questions-for-a-key.md) and [ADR-63](ADR-63-any-and-all.md): `GetEnumerator(list)` is the list, and as an instance method it refuses null;
+   `MoveNext(list, p)` is `p < Count ? p + 1 : 0`; `get_Current(list, p)` is the entry `p - 1` of the indexer. `Count` and the indexer are those of ADR-14 and ADR-61.
+   `exec` stays as it is, and with it the proofs about it: no struct that changes in place, no object that is written in the loop.
+7. **Only the code C# writes for `foreach` has a meaning.** Everything else becomes an instruction that is no valid code in Lean, and `SEL1101` in the extractor:
+   - No jump leads between the replaced instructions.
+   - `get_Current` is asked only where the `brtrue` behind `MoveNext` on the same variable leads, and nothing else. In .NET an enumerator that has not moved gives `default`.
+   - `MoveNext` stands in a `try` with a `finally` that is entered only directly behind a new enumerator in the variable, and the `leave` behind it leads out of that `try`. So nobody asks again after the end: in .NET the end stays, and the 0 here would begin anew.
+   - The variables of the enumerator and of the number occur nowhere else. A copy, a parameter or a result of the type of an enumerator has no description at all.
+   - The replacement needs one place more on the stack between the instructions. At those of the assembly itself Lean still asks for the depth their header allows, because .NET refuses a method that goes deeper.
+8. **A list that can change is refused with the whole program.** See below.
+9. **What becomes trusted:** the replacement and its conditions in `Decode.lean`, the three bodies in IL, the assemblies and signatures of the members, as in A20, and for the interface one more sentence in A44: `GetEnumerator` gives the entries the indexer gives, in this order, and neither it nor `Dispose` does anything else.
+   An assembly with a type that implements one of the interfaces of A44, or that derives from one of another assembly and names `IEnumerable<T>` anew, is refused.
 
 ## Why a changed list cannot slip through
 
 The model has no counter. So it has to be shown that no run of the model goes on where .NET throws.
 
-- **Today nothing in the model changes a list.** The only store to entries is `storeEntry` in `Model.lean`, and it has a result only for an array (`.items false`). Every method of .NET without a description is `opaque` and has no result, so a run that comes to one is stuck and proves nothing. This holds for the loop, for every method it calls, for delegates and for other names of the list,
-  because it is about the instructions and not about the text of the loop. So the length and the entries at `MoveNext` are those at `GetEnumerator`, and the comparison that is left out would always have been equal.
-- **Issue 573 brings `Add`.** Then a third variable keeps the length at `GetEnumerator`, and `Step` first throws `InvalidOperationException` if the length is another one. That is exact as long as `Add` is the only change: each one makes the length larger, and it never gets smaller. It fits into the bytes, also for the interface:
-  `ldloc e; ldloc p; ldloc c; call Step; dup; stloc p` are six instructions in the six bytes of `ldloc.0; callvirt`.
-- **Any other change** (a store through the indexer, `RemoveAt`, `Clear`, `Reverse`) can leave the length as it was or bring it back, and .NET throws. A program that reaches such a method and an enumerator has to be refused as a whole, `SEL1101`, and by Lean too, until the model has a counter. To look only into the loop would not be enough: a called method can change the list under another name.
-- **Behind the interface** the caller can pass a list the method also has as a `List<T>`. A44 excludes that it changes during the call. Issue 573 changes only lists the method has made itself. Where such a list is handed on as `IReadOnlyList<T>`, it is the same object, and the comparison of the length notices it.
+- **Lean refuses an image that has an enumerator of a list and a member that changes one** (`Image.keepsLists`, read by `load`), and so does the extractor with `SEL1101` (`ProgramEach.Changed`). The image has the table of all members of .NET the program uses. So this holds for the loop, for every method it calls, for delegates and for other names of the list. To look only into the loop
+  would not be enough.
+- **A new member has to say on which side it is.** `External.changesList` in Lean names every member and has no case for all others, so it does not compile with one more. `ProgramEach.Changed` has the list of those that leave lists as they are, and counts any other as one that changes a list; a test goes through all of them.
+- In this state no member that changes a list is described at all. A method of .NET without a description is `opaque` and has no result, so a run that comes to one is stuck and proves nothing. The only store to entries, `storeEntry`, has a result only for an array.
+- **[Issue 573](https://github.com/simon-ai-labs/selvage/issues/573) (its ADR-81) brings `Add` and the indexer, writing.** Both are members that change a list (`listAdd`, `listSet`); `listNew` is none. Then such a program is refused as a whole.
+  - For `Add` the refusal can be given up later: a third variable keeps the length at `GetEnumerator`, and `MoveNext` first throws `InvalidOperationException` if the length is another one. That is exact as long as `Add` is the only change, because each one makes the list longer. It fits into the bytes, also for the interface:
+    `ldloc e; ldloc p; ldloc c; call; dup; stloc p` are six instructions in the six bytes of `ldloc.0; callvirt`.
+  - For a replaced entry, `RemoveAt`, `Clear` or `Reverse` it cannot: they can leave the length as it was or bring it back, and .NET throws. Those programs stay refused until the model has a counter.
+- **Behind the interface** the caller can pass a list the method also has as a `List<T>`. A44 excludes that it changes during the call, and a change by the method is refused like any other.
 
 ## Considered
 
@@ -91,25 +102,21 @@ The model has no counter. So it has to be shown that no run of the model goes on
 - *The IL of .NET.* It is in another assembly, and `_items` has more places than entries.
 - *A counter in every list.* Exact for every change. It makes each list of every proof larger, and is not needed for `Add`.
 
-## What issue 580 has to bring
-
-1. A loop of a method whose local variables are not all numbers (`m.locals.all (·.isNumber)` in `Invariants.lean`). Every `foreach` has at least one reference among them.
-2. That a reference in a local variable the loop does not assign is at the head what it was before the loop. Without it nothing says that the copy is `xs`, and a rule about `xs.Length` cannot follow.
-3. `ldelem` and the indexer of a list in a pass, with the facts `0 <= p`, `p < length`.
-4. In an invariant the length of an array or a list in a local variable: a place with the root of a local variable and the step `Length`.
-5. In `LoopPlaces` the places of `IrLoop.Entries` and `IrLoop.Position`, which are not in the PDB.
-
-The second step, writing to objects the method has made, is not needed for decision 6. Rules about the entries themselves ("all so far are positive") need [issue 567](https://github.com/simon-ai-labs/selvage/issues/567) too.
-
 ## Limits that stay
 
-`foreach` over a string, a span, a set, a dictionary, an array with two dimensions and any other sequence; a `foreach` inside of another loop; `await foreach`; a loop in a called method.
+- `foreach` over a string, a span, a set, a dictionary, an `IEnumerable<T>`, an `IReadOnlyCollection<T>`, an array with two dimensions and any other sequence; a list with other entries than `int`, `long`, an enum over them, `string` or a sealed class of the assembly; `await foreach`.
+- Without `Spec.Invariant` a rule stays open, as for any loop, and so does one about a method that calls another one with a loop or has a loop inside of another one.
+- A program that goes through a list and can change one, whichever list it is.
+- An enumerator that is used by hand, if the compiler does not write the code of `foreach` for it.
+- A statement about the entries gone through ("all so far are positive") needs [issue 567](https://github.com/simon-ai-labs/selvage/issues/567).
 
 ## How it was checked
 
 - `ForeachFactsTests` holds the table above for the IL, the names in the PDB, and eight kinds of change to a list, directly and behind the interface. These are facts about C# and .NET and were true before.
-- `LoopClauseTests` has what a clause of a `foreach` means and where what is refused.
-- `ProgramModelTests.ForeachOverAnArrayBehavesInTheModelAsOnTheRuntime` runs 14 methods in the model and on the .NET runtime, compiled with and without optimization. They agreed without a change.
-- **Tried by hand, no test holds it:** the same 14 methods over lists with `foreach` written as decision 6 has it, in C#. Model and runtime agreed in all 2940 runs, with and without optimization, and on the runtime the form gave the same as `foreach` in 1000 runs of the ten methods over `List<int>`. `Step` with the comparison of the length gave the same as `foreach` in 90 runs with an `Add` in any pass, also before
-  `break` and `throw`. The replacement in `Decode.lean` itself does not exist yet.
-- **Not run:** no rule about a `foreach` was proven, and no acceptance run was made.
+- `LoopClauseTests` has what a clause of a `foreach` means and where what is refused, `LoopPlacesTests` where the two variables are.
+- **The model against .NET:** `ProgramModelTests` runs 14 methods with `foreach` in the model and on the .NET runtime, compiled with and without optimization, over arrays, over `List<T>`, and behind `IReadOnlyList<T>` with a list and with an array there. They end alike: null, no entry, an entry that is null, an overflow, `break`, `return` and an exception in the loop, two loops one after the other and
+  one inside the other, a method with a loop that is called, and another list in the variable during the loop.
+- **Refused code:** `ConformanceExamples.lean` has one method in the bytes C# writes and seven changes to them that no compiler makes, a header that allows one place less on the stack, and a missing variable for the number. `ProgramEachTests` has the same changes for the extractor, and enumerators used by hand in C#.
+- **With the real prover** (`LoopRuleTests`), for an array, a `List<int>` and an `IReadOnlyList<int>`: three right rules are proven, a wrong one is refuted with an input at its line, and one with a wrong invariant stays open. Rules over strings, over objects of the assembly, over a list in a field and with two loops are proven. Six methods that change the list in the loop, also in a called method and under
+  another name, are not proven to return.
+- **No test holds it:** that Lean refuses an image with a member that changes a list. There is none yet that could stand in one; issue 573 has to add the example.
