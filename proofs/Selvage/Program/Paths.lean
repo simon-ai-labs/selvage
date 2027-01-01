@@ -373,7 +373,7 @@ def distinct : List Nat → Bool
 /-- Whether no two methods, fields or classes share a token. Some of the tokens are of no table of metadata; see `SyntheticTokens.cs`. -/
 def Image.named (i : Image) : Bool := distinct (i.methods.map (·.token)) && distinct (i.fields.map (·.token)) && distinct (i.classes.map (·.token))
 
-/-- `markEach` puts one value more on the stack than the code of `foreach` does, between the instructions of the assembly. At those themselves the stack is as deep as the header allows. -/
+/-- `markEach` puts up to two values more on the stack than the code of `foreach` does, between the instructions of the assembly. At those themselves the stack is as deep as the header allows. -/
 def asDeep (i : Image) (m : Method) (table : Shapes) : Bool := !i.externals.any (·.2.isEach) ||
   (decode m.localsToken m.locals m.body).any fun c => c.instrs.all (fun e => (assoc table e.1).all fun stack => decide (stack.length ≤ c.maxStack)) &&
     c.regions.all fun r => r.filter.all fun f => decide (2 ≤ c.maxStack) || !c.instrs.any fun e => e.1 == f.1 && e.2.1 matches .isinst _

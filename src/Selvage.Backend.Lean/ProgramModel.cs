@@ -616,6 +616,6 @@ public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction>
     /// <summary>The protected regions, an inner one before the one around it.</summary>
     public IReadOnlyList<ProgramRegion> Regions { get; init; } = [];
 
-    /// <summary>The offsets between two instructions of the assembly that <see cref="ProgramEach.Resolve"/> has filled. There the stack may be one value deeper than the header says.</summary>
+    /// <summary>The offsets between two instructions of the assembly that <see cref="ProgramEach.Resolve"/> has filled. There the stack may be two values deeper than the header says.</summary>
     public IReadOnlySet<int> Between { get; init; } = new HashSet<int>();
 }

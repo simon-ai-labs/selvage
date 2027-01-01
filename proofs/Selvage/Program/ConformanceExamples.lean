@@ -325,19 +325,20 @@ example : True := by
 /-! `foreach` over a list (ADR-80). -/
 
 /-- `var n = 0; foreach (var x in a) n = x; return n;` with these bytes in the place of those at some offsets of the code, as C# writes it with optimization. Behind the three variables of the method
-    stands the one for the number. -/
+    stand the one for the number and the one for the length. -/
 private def eachImage (changed : List (Nat × Nat) := []) (maxStack : Nat := 1) (number : Kind := .int32) : Image where
   entry := 1
   methods := [
-    ⟨1, 9, true, false, [ints], some .int32, 0x11000001, [.int32, ints, .int32, number],
+    ⟨1, 9, true, false, [ints], some .int32, 0x11000001, [.int32, ints, .int32, number, .int32],
       [0x1B, 0x30, maxStack, 0, 48, 0, 0, 0, 1, 0, 0, 0x11] ++
       ([0x16, 0x0A, 0x02, 0x6F, 1, 0, 0, 0x0A, 0x0B, 0x2B, 0x0A, 0x12, 1, 0x28, 2, 0, 0, 0x0A, 0x0C, 0x08, 0x0A, 0x12, 1, 0x28, 3, 0, 0, 0x0A, 0x2D, 0xED, 0xDE, 0x0E,
         0x12, 1, 0xFE, 0x16, 1, 0, 0, 0x1B, 0x6F, 4, 0, 0, 0x0A, 0xDC, 0x06, 0x2A].zipIdx.map fun (b, at') => (assoc changed at').getD b) ++
       [0x01, 0x10, 0, 0, 2, 0, 9, 0, 23, 32, 0, 14, 0, 0, 0, 0]⟩,
-    ⟨0x0A000001, 0, false, false, [ints], some ints, 0, [], [0x0A, 0x02, 0x2A]⟩,
+    ⟨0x0A000001, 0, false, false, [ints], some .int32, 0, [], [0x1E, 0x02, 0x6F, 0, 0, 0, 0x76, 0x2A]⟩,
     ⟨0x0A000002, 0, true, false, [ints, .int32], some .int32, 0, [], [0x2A, 0x02, 0x03, 0x17, 0x59, 0x6F, 5, 0, 0, 0x76, 0x2A]⟩,
-    ⟨0x0A000003, 0, true, false, [ints, .int32], some .int32, 0, [], [0x3E, 0x03, 0x02, 0x6F, 0, 0, 0, 0x76, 0x32, 0x02, 0x16, 0x2A, 0x03, 0x17, 0x58, 0x2A]⟩]
-  externals := [(0x0A000001, .eachStart), (0x0A000002, .eachEntry), (0x0A000003, .eachNext), (0x0A000004, .eachEnd), (0x76000000, .listCount), (0x76000005, .listItem .int32 .other)]
+    ⟨0x0A000003, 0, true, false, [ints, .int32, .int32], some .int32, 0, [],
+      [0x66, 0x02, 0x6F, 0, 0, 0, 0x76, 0x04, 0x2E, 0x06, 0x73, 1, 0, 0, 0x7C, 0x7A, 0x03, 0x04, 0x32, 0x02, 0x16, 0x2A, 0x03, 0x17, 0x58, 0x2A]⟩]
+  externals := [(0x0A000001, .eachStart), (0x0A000002, .eachEntry), (0x0A000003, .eachNext), (0x0A000004, .eachEnd), (0x76000000, .listCount), (0x76000005, .listItem .int32 .other), (0x7C000001, .exception .invalidOperation 0)]
   fields := []
   classes := []
   overrides := []
@@ -353,6 +354,10 @@ private def last (i : Image) (list : Option Nat) : String ⊕ Int :=
 example : [none, some 0, some 1, some 3].map (last eachImage) = [.inl "threw", .inr 0, .inr 2, .inr 2] := by decide +kernel
 -- The header allows one value on the stack, and without it the code of the assembly itself is not valid.
 example : last (eachImage [] 0) (some 1) = .inl "not valid" := by decide +kernel
+-- `MoveNext` after one of three entries and after the last one, and where the list had two entries when the loop began, also at the end.
+example : ([(1, 3), (3, 3), (1, 2), (3, 2)].map fun (p, count) => match load eachImage with
+  | some q => (enter q 0x0A000003 [.ref (some 0), int32 p, int32 count]).map fun f => outcome (run q 400 f ⟨lists, fun _ => .ref none, .base⟩)
+  | none => none) = [some (.inr 2), some (.inr 0), some (.inl "threw"), some (.inl "threw")] := by decide +kernel
 -- No variable for the number.
 example : last (eachImage [] 1 .int64) (some 1) = .inl "not valid" := by decide +kernel
 -- No valid code is any other use of the enumerator: `get_Current` before `MoveNext`; `MoveNext` once more after the end; a jump to the call behind the address; a store to
@@ -363,7 +368,7 @@ example : last (eachImage [(3, 0x00), (4, 0x00), (5, 0x00), (6, 0x00), (7, 0x00)
 
 /-- The same members in another method, which returns 0, with this many enumerators. -/
 private def eachOther (enumerators : Nat) (code sections : List Nat) : Image := { eachImage with
-  methods := ⟨1, 9, true, false, [ints], some .int32, 0x11000001, .int32 :: List.replicate enumerators ints ++ List.replicate enumerators .int32,
+  methods := ⟨1, 9, true, false, [ints], some .int32, 0x11000001, .int32 :: List.replicate enumerators ints ++ List.replicate (2 * enumerators) .int32,
     [0x1B, 0x30, 1, 0, code.length, 0, 0, 0, 1, 0, 0, 0x11] ++ code ++ List.replicate ((4 - code.length % 4) % 4) 0 ++ sections⟩ :: eachImage.methods.tail }
 /-- `foreach (var x in a) foreach (var y in a) { }`, with the enumerator of the inner loop in this variable. -/
 private def eachInside (inner : Nat) : Image := eachOther inner

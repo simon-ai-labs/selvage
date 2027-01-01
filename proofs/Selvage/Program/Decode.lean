@@ -609,12 +609,12 @@ def markLocks (i : Image) (c : Code) : List (Nat × Instr × Nat) :=
 
 /-! ## `foreach` over a list (ADR-80)
 
-The enumerator of a list is the list and a number here: the variable of the enumerator holds the list, and a second variable behind those of the method holds how many entries the loop has gone
-through. The three methods of the image with the tokens of `GetEnumerator`, `MoveNext` and `get_Current` take the two: the first gives the list back, the second the next number or 0 at the
-end, the third the entry with this number. That is what .NET does as long as nobody changes the list, and as long as nobody else sees the enumerator. So the calls get a meaning only in the
-code that C# makes for `foreach`, and a program that can change a list and goes through one is none at all (`Image.keepsLists`). -/
+The enumerator of a list is the list and two numbers here: the variable of the enumerator holds the list, and two variables behind those of the method hold how many entries the loop has gone
+through and how many the list had at the start. The image has three methods with the tokens of the members: `GetEnumerator` gives the number of entries, `MoveNext` throws if it is another one now,
+and otherwise gives the next number or 0 at the end, and `get_Current` gives the entry with this number. That is what .NET does as long as a list only gets longer, and as long as nobody else sees
+the enumerator. So the calls get a meaning only in the code that C# makes for `foreach`, and a program that can change a list in another way and goes through one is none at all (`Image.keepsLists`). -/
 
-/-- Whether a call of this can change a list. No case for everything else: who adds one has to say it. -/
+/-- Whether a call of this can change a list in another way than to make it longer. No case for everything else: who adds one has to say it. -/
 def External.changesList : External → Bool
   | .objectInit | .delegateNew | .delegateInvoke _ _ | .exception _ _ | .listCount | .listItem _ _ | .comparerNew | .sequenceEqual | .reverseInts | .iteratorEqual
   | .monitorEnter | .monitorExit | .join _ | .joinAll | .character _ | .ask _ | .tryGet _ | .decimal | .invariant | .nameOf
@@ -624,7 +624,7 @@ def External.isEach : External → Bool
   | .eachStart | .eachNext | .eachEntry | .eachEnd => true
   | _ => false
 
-/-- .NET counts the changes of a list, and `MoveNext` throws after one. The model has no such counter. The change can be in any method and under any name of the list, so this is about the whole program. -/
+/-- .NET counts the changes of a list, and `MoveNext` throws after one. The model has the number of entries instead, which tells only whether the list got longer. The change can be in any method and under any name of the list, so this is about the whole program. -/
 def Image.keepsLists (i : Image) : Bool := !(i.externals.any (·.2.isEach) && i.externals.any (·.2.changesList))
 
 /-- Where a jump leads, and where a handler or a filter starts. -/
@@ -646,21 +646,21 @@ def enumerators (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : L
     | _ => none
   (List.range m.locals.length).filter stored.contains
 
-/-- What the code of `foreach` at the start of this list becomes, and how many instructions it replaces. `number` is the variable with the number of entries for that of an enumerator. Nothing may
+/-- What the code of `foreach` at the start of this list becomes, and how many instructions it replaces. `numbers` are the variables with the two numbers for that of an enumerator. Nothing may
     jump between the instructions. `MoveNext` is asked only until it says no (`fresh`). `get_Current` has an entry only where `MoveNext` has found one: it is asked only at the start of the body, to
 which only `MoveNext` leads (`found`). -/
-def eachAt (i : Image) (jumped : List Nat) (number : Nat → Option Nat) (fresh : Nat → Nat → Nat → Bool) (found : Nat → Nat → Bool) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat) × Nat)
-  | (o, .callvirt t, _) :: (o1, .stloc e, n) :: _ => match number e, decide (assoc i.externals t = some .eachStart ∧ !jumped.contains o1) with
-    | some p, true => some ([(o, .callvirt t, o + 1), (o + 1, .core (.ldcI4 0), o + 2), (o + 2, .stloc p, o1), (o1, .stloc e, n)], 2)
+def eachAt (i : Image) (jumped : List Nat) (numbers : Nat → Option (Nat × Nat)) (fresh : Nat → Nat → Nat → Bool) (found : Nat → Nat → Bool) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat) × Nat)
+  | (o, .callvirt t, _) :: (o1, .stloc e, n) :: _ => match numbers e, decide (assoc i.externals t = some .eachStart ∧ !jumped.contains o1) with
+    | some (p, count), true => some ([(o, .core .dup, o + 1), (o + 1, .callvirt t, o + 2), (o + 2, .stloc count, o + 3), (o + 3, .core (.ldcI4 0), o + 4), (o + 4, .stloc p, o1), (o1, .stloc e, n)], 2)
     | _, _ => none
   | (o, h, _) :: (o1, a, n1) :: rest => match h.holder with
     | none => none
-    | some e => match number e with
+    | some e => match numbers e with
       | none => none
-      | some p => if jumped.contains o1 then none else match a.calls, a, rest with
+      | some (p, count) => if jumped.contains o1 then none else match a.calls, a, rest with
         | some t, _, _ => match assoc i.externals t, rest with
           | some .eachNext, (o2, .core (.brtrue _), _) :: (_, .leave out, _) :: _ => if jumped.contains o2 || !fresh o e out then none else
-            some ([(o, .ldloc e, o1), (o1, .ldloc p, o1 + 1), (o1 + 1, .call t, o1 + 2), (o1 + 2, .core .dup, o1 + 3), (o1 + 3, .stloc p, n1)], 2)
+            some ([(o, .ldloc e, o1), (o1, .ldloc p, o1 + 1), (o1 + 1, .ldloc count, o1 + 2), (o1 + 2, .call t, o1 + 3), (o1 + 3, .core .dup, o1 + 4), (o1 + 4, .stloc p, n1)], 2)
           | some .eachEntry, _ => if found o e then some ([(o, .ldloc e, o1), (o1, .ldloc p, o1 + 1), (o1 + 1, .call t, n1)], 2) else none
           | _, _ => none
         -- `((IDisposable)e).Dispose()` of the struct does nothing.
@@ -681,11 +681,11 @@ def leftEach (i : Image) (own : Nat → Bool) (instr : Instr) : Instr :=
     | _ => false
   if uses then .address (.typed 0) else instr
 
-def markEachFrom (i : Image) (jumped : List Nat) (number : Nat → Option Nat) (fresh : Nat → Nat → Nat → Bool) (found : Nat → Nat → Bool) (own : Nat → Bool) : Nat → List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+def markEachFrom (i : Image) (jumped : List Nat) (numbers : Nat → Option (Nat × Nat)) (fresh : Nat → Nat → Nat → Bool) (found : Nat → Nat → Bool) (own : Nat → Bool) : Nat → List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | 0, _ | _, [] => []
-  | fuel + 1, e :: rest => match eachAt i jumped number fresh found (e :: rest) with
-    | some (new, count) => new ++ markEachFrom i jumped number fresh found own fuel (rest.drop (count - 1))
-    | none => (e.1, leftEach i own e.2.1, e.2.2) :: markEachFrom i jumped number fresh found own fuel rest
+  | fuel + 1, e :: rest => match eachAt i jumped numbers fresh found (e :: rest) with
+    | some (new, count) => new ++ markEachFrom i jumped numbers fresh found own fuel (rest.drop (count - 1))
+    | none => (e.1, leftEach i own e.2.1, e.2.2) :: markEachFrom i jumped numbers fresh found own fuel rest
 
 /-- Whether this offset lies in a `try` with a `finally` that is entered only directly behind a new enumerator in the variable, and `out` leads out of every region that starts there. No other enumerator
     is stored to the variable in them. So whoever leaves comes back with another enumerator only. An enumerator that has come to its end stays there, and the number 0 would begin again. -/
@@ -703,16 +703,17 @@ def onlyFound (i : Image) (c : Code) (jumped : List Nat) (at' e : Nat) : Bool :=
   at' != 0 && c.instrs.all (fun (o, i, next) => (!i.targets.contains at' || i == .core (.brtrue at') && asked.contains o) && (next != at' || endsBlock i)) &&
     c.regions.all fun r => r.handler != at' && r.filter.all fun f => f.1 != at' && f.2 != at'
 
-/-- `foreach` over a list, and the code as it is without one. The extractor has put the variables for the numbers behind those of the method, in the order of the enumerators. -/
+/-- `foreach` over a list, and the code as it is without one. Behind the variables of the method the extractor has put one for each enumerator with the number of entries gone through, and then one for each with the
+    length at the start. -/
 def markEach (i : Image) (m : Method) (c : Code) : Code :=
   if !i.externals.any (·.2.isEach) then c else
   let es := enumerators i m c.instrs
-  let first := m.locals.length - es.length
-  let es := if m.locals.drop first = List.replicate es.length .int32 then es else []
-  let number (e : Nat) : Option Nat := (es.idxOf? e).map (first + ·)
+  let first := m.locals.length - 2 * es.length
+  let es := if m.locals.drop first = List.replicate (2 * es.length) .int32 then es else []
+  let numbers (e : Nat) : Option (Nat × Nat) := (es.idxOf? e).map fun k => (first + k, first + es.length + k)
   let jumped := entered c
   let own (n : Nat) : Bool := es.contains n || decide (!es.isEmpty ∧ first ≤ n)
-  { c with maxStack := if es.isEmpty then c.maxStack else c.maxStack + 1, instrs := markEachFrom i jumped number (leavesAtEnd i c jumped) (onlyFound i c jumped) own c.instrs.length c.instrs }
+  { c with maxStack := if es.isEmpty then c.maxStack else c.maxStack + 2, instrs := markEachFrom i jumped numbers (leavesAtEnd i c jumped) (onlyFound i c jumped) own c.instrs.length c.instrs }
 
 /-- The code of every method that has a body. An abstract one has none; to run it is `stuck`. -/
 def loadAll (i : Image) : List Method → Option (List (Nat × Code))

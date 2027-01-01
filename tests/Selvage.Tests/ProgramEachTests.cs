@@ -40,10 +40,10 @@ public sealed class ProgramEachTests
         var image = extraction.Image!;
         var method = image.Methods[0];
         Assert.AreEqual(1, method.Locals.Count(l => l.Shape == ProgramShape.List));
-        Assert.AreEqual(ProgramShape.Int32, method.Locals[^1].Shape);
-        CollectionAssert.AreEquivalent(new[] { ExternalKind.EachStart, ExternalKind.EachNext, ExternalKind.EachEntry, ExternalKind.EachEnd, ExternalKind.ListCount, ExternalKind.ReadOnlyItem },
+        Assert.IsTrue(method.Locals is [.., { Shape: ProgramShape.Int32 }, { Shape: ProgramShape.Int32 }], "The number of entries gone through, and the length at the start.");
+        CollectionAssert.AreEquivalent(new[] { ExternalKind.EachStart, ExternalKind.EachNext, ExternalKind.EachEntry, ExternalKind.EachEnd, ExternalKind.ListCount, ExternalKind.ReadOnlyItem, ExternalKind.Exception },
             image.Externals.Select(e => e.Kind).ToArray());
-        Assert.IsTrue(image.Externals.All(e => !e.OnlyBeforeThrow));
+        Assert.IsTrue(image.Externals.All(e => e.OnlyBeforeThrow == (e.Kind == ExternalKind.Exception)));
         Assert.IsFalse(method.Code.Instructions.Any(i => i.Op is ProgramOp.Ldloca or ProgramOp.Constrained));
         var text = ProgramText.Section(extraction, "M");
         foreach (var part in new[] { ".eachStart)", ".eachNext)", ".eachEntry)", ".eachEnd)", ".listCount)" })
@@ -138,14 +138,14 @@ public sealed class ProgramEachTests
             .Select((kind, at) => new ProgramExternal(0x0A000001 + at, kind, [], null, kind.ToString()) { Index = 1 }).ToDictionary(e => e.Token);
         var code = ProgramDecoder.Decode(body, true).Code!;
         var found = ProgramEach.Variables(code, externals);
-        var (resolved, left) = ProgramEach.Resolve(code, found.ToDictionary(v => v, _ => (3, true)), externals);
+        var (resolved, left) = ProgramEach.Resolve(code, found.ToDictionary(v => v, _ => (3, 4, true)), externals);
         Assert.AreEqual(valid, left is null, left?.ToString());
         if (valid)
         {
             Assert.AreEqual(1, resolved.MaxStack);
-            // Behind the address of the enumerator stand the number, MoveNext, and the number again.
-            CollectionAssert.AreEqual(new[] { ProgramOp.Ldloc, ProgramOp.Ldloc, ProgramOp.Call, ProgramOp.Core, ProgramOp.Stloc }, resolved.Instructions.Where(i => i.Offset is >= 21 and < 28).Select(i => i.Op).ToArray());
-            CollectionAssert.AreEquivalent(new[] { 4, 5, 14, 24, 25, 26 }, resolved.Between.ToArray());
+            // Behind the address of the enumerator stand the two numbers, MoveNext, and the first number again.
+            CollectionAssert.AreEqual(new[] { ProgramOp.Ldloc, ProgramOp.Ldloc, ProgramOp.Ldloc, ProgramOp.Call, ProgramOp.Core, ProgramOp.Stloc }, resolved.Instructions.Where(i => i.Offset is >= 21 and < 28).Select(i => i.Op).ToArray());
+            CollectionAssert.AreEquivalent(new[] { 4, 5, 6, 7, 14, 24, 25, 26, 27 }, resolved.Between.ToArray());
         }
     }
 
@@ -158,7 +158,7 @@ public sealed class ProgramEachTests
         Assert.IsTrue(ProgramRegions.IsTidy(code), "Nothing but the enumerator is wrong.");
         var found = ProgramEach.Variables(code, externals);
         Assert.HasCount(enumerators, found);
-        return ProgramEach.Resolve(code, found.Select((v, at) => (v, at)).ToDictionary(v => v.v, v => (1 + enumerators + v.at, true)), externals);
+        return ProgramEach.Resolve(code, found.Select((v, at) => (v, at)).ToDictionary(v => v.v, v => (1 + enumerators + v.at, 1 + (2 * enumerators) + v.at, true)), externals);
     }
 
     /// <summary>An enumerator that has come to its end stays there. The same code is in <c>ConformanceExamples.lean</c>.</summary>
@@ -172,6 +172,66 @@ public sealed class ProgramEachTests
         Assert.IsNotNull(Inside(1).Left, "The inner loop has the variable of the outer one.");
         Assert.IsNotNull(Resolved([0x02, 0x6F, 1, 0, 0, 0x0A, 0x0B, 0x00, 0x12, 1, 0x28, 3, 0, 0, 0x0A, 0x2D, 0xF7, 0xDE, 0x01, 0xDC, 0x12, 1, 0x28, 3, 0, 0, 0x0A, 0x2D, 0xF7, 0xDE, 0x01, 0xDC, 0x16, 0x2A],
             [2, 0, 7, 0, 12, 19, 0, 1, 0, 0, 0, 0, 2, 0, 7, 0, 24, 31, 0, 1, 0, 0, 0, 0], 1).Left, "Two regions that begin at one place.");
+    }
+
+    /// <summary>The IL that stands for <c>MoveNext</c>, run by .NET next to the enumerator itself. An entry is added before one of the questions, the first and the last one among them, or never.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void MoveNextEndsWhereTheListGotLongerAsInDotNet(bool isInterface)
+    {
+        var il = ProgramEach.Next(1, ProgramKind.ListOf(ProgramKind.Int32), isInterface, "MoveNext").Body[1..];
+        var method = new System.Reflection.Emit.DynamicMethod("Next", typeof(int), [typeof(List<int>), typeof(int), typeof(int)], typeof(List<int>).Module, skipVisibility: true);
+        var info = method.GetDynamicILInfo();
+        void Put(int old, RuntimeMethodHandle handle, RuntimeTypeHandle type) => BitConverter.GetBytes(info.GetTokenFor(handle, type)).CopyTo(il, il.AsSpan().IndexOf(BitConverter.GetBytes(old)));
+        Put(ProgramEach.Count.Token, typeof(List<int>).GetProperty("Count")!.GetMethod!.MethodHandle, typeof(List<int>).TypeHandle);
+        Put(ProgramOptional.NoValue, typeof(InvalidOperationException).GetConstructor([])!.MethodHandle, typeof(InvalidOperationException).TypeHandle);
+        info.SetCode(il, 8);
+        info.SetLocalSignature([0x07, 0x00]);
+        var next = method.CreateDelegate<Func<List<int>, int, int, int>>();
+
+        static string Run(List<int> list, int added, Func<bool> moves)
+        {
+            var steps = "";
+            for (var step = 0; ; step++)
+            {
+                if (step == added)
+                {
+                    list.Add(7);
+                }
+
+                try
+                {
+                    if (!moves())
+                    {
+                        return steps + "end";
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    return steps + "throws";
+                }
+
+                steps += "entry ";
+            }
+        }
+
+        var ends = new HashSet<string>();
+        for (var count = 0; count < 4; count++)
+        {
+            for (var added = -1; added <= count; added++)
+            {
+                var (real, model) = (Enumerable.Range(0, count).ToList(), Enumerable.Range(0, count).ToList());
+                IEnumerator<int> enumerator = isInterface ? ((IReadOnlyList<int>)real).GetEnumerator() : real.GetEnumerator();
+                var (passed, length) = (0, model.Count);
+                var expected = Run(real, added, enumerator.MoveNext);
+                Assert.AreEqual(expected, Run(model, added, () => (passed = next(model, passed, length)) != 0), $"{count} entries, one more before question {added}");
+                ends.Add($"{count} {added} {expected}");
+            }
+        }
+
+        Assert.Contains("2 2 entry entry throws", ends, "Also at the end.");
+        Assert.Contains(isInterface ? "0 0 end" : "0 0 throws", ends, "Behind an interface the enumerator of an empty list knows nothing of the list.");
     }
 
     /// <summary>.NET ends such a loop in an exception. A kind that nobody has said anything about counts as one that changes a list.</summary>

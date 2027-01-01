@@ -80,10 +80,10 @@ public static class LoopPlaces
     /// <see cref="ProgramEach"/> puts in the place of the enumerator and of <c>MoveNext</c>.
     /// </summary>
     private static int[]? Hidden(ProgramMethod method, int head)
-        => method.Code.Instructions.Where(i => i.Offset >= head).Take(3).ToList() switch
+        => method.Code.Instructions.Where(i => i.Offset >= head).Take(4).ToList() switch
         {
-            [{ Op: ProgramOp.Ldloc } index, { Op: ProgramOp.Ldloc } entries, { Op: ProgramOp.Ldlen }] => [(int)entries.Operand, (int)index.Operand],
-            [{ Op: ProgramOp.Ldloc } list, { Op: ProgramOp.Ldloc } passed, { Op: ProgramOp.Call }] when method.Code.Between.Contains(passed.Next) => [(int)list.Operand, (int)passed.Operand],
+            [{ Op: ProgramOp.Ldloc } index, { Op: ProgramOp.Ldloc } entries, { Op: ProgramOp.Ldlen }, ..] => [(int)entries.Operand, (int)index.Operand],
+            [{ Op: ProgramOp.Ldloc } list, { Op: ProgramOp.Ldloc } passed, { Op: ProgramOp.Ldloc }, { Op: ProgramOp.Call }] when method.Code.Between.Contains(passed.Next) => [(int)list.Operand, (int)passed.Operand],
             _ => null,
         };
 
