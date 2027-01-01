@@ -620,23 +620,22 @@ public static class ContractProject
         var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         if (targetFramework is not null)
         {
-            // Restore without a target framework first: as a global property it would also be passed
-            // on to referenced projects (netstandard2.0) and corrupt their restore.
-            var restore = await ProcessRunner.RunAsync(Tools.Dotnet, ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
-                TimeSpan.FromMinutes(10), WithoutWorkers, ct).ConfigureAwait(false);
-            if (!restore.Started || restore.TimedOut || restore.ExitCode != 0)
-            {
-                return (null, "The project cannot be restored: " + Tail(restore.StandardOutput + restore.StandardError));
-            }
-
-            arguments.Remove("-restore");
+            // With a property of its own the restore gets none of the others. As a global property the target framework would also reach the restore of the
+            // referenced projects, and one for netstandard2.0 would be restored for the wrong framework.
+            arguments.Add("-restoreProperty:_SelvageRestore=true");
             arguments.Add("-p:TargetFramework=" + targetFramework);
         }
 
-        var run = await ProcessRunner.RunAsync(Tools.Dotnet, arguments, workingDirectory, TimeSpan.FromMinutes(10), WithoutWorkers, ct).ConfigureAwait(false);
+        Task<ProcessResult> Dotnet(List<string> command) => ProcessRunner.RunAsync(Tools.Dotnet, command, workingDirectory, TimeSpan.FromMinutes(10), WithoutWorkers, ct);
+        var run = await Dotnet(arguments).ConfigureAwait(false);
         if (!run.Started || run.TimedOut || run.ExitCode != 0)
         {
-            return (null, "The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));
+            // One process did both. Which of them failed is only asked now.
+            var restore = targetFramework is null || !run.Started || run.TimedOut ? null : await Dotnet(["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"]).ConfigureAwait(false);
+            return (null, restore is { ExitCode: not 0 }
+                ? "The project cannot be restored: " + Tail(restore.StandardOutput + restore.StandardError)
+                : (targetFramework is not null && !run.Started ? "The project cannot be restored: " : "The contract project cannot be built: ")
+                    + Tail(run.StandardOutput + run.StandardError));
         }
 
         List<string> lines;

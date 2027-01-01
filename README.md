@@ -454,6 +454,8 @@ write the proofs. What is covered and what is not is in [ADR-16](docs/adr/ADR-16
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md). What came with each version, and why: [change log (PDF)](docs/datasheet/Selvage-Changelog-EN.pdf).
 
+Found a false proof or a weakness? Report it privately: [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Lean is a separate project under its own license.

@@ -33,7 +33,22 @@ public static class ProcessRunner
     /// <summary>How often this process has started a tool, by the name of its file without an extension.</summary>
     public static long Starts(string tool) => Counts.GetValueOrDefault(tool);
 
-    public static async Task<ProcessResult> RunAsync(
+    public static Task<ProcessResult> RunAsync(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        string? workingDirectory,
+        TimeSpan timeout,
+        IReadOnlyDictionary<string, string?>? environment = null,
+        CancellationToken cancellationToken = default)
+        => RunToFileAsync(null, fileName, arguments, workingDirectory, timeout, environment, cancellationToken);
+
+    /// <summary>
+    /// As above, but what the tool writes to its output goes to a file, byte for byte, and not into the result. An export for the second kernel has some ten megabytes that only another program reads;
+    /// line by line in strings it costs the tool seconds and several times the memory.
+    /// </summary>
+    /// <param name="outputFile">Is written anew. Null: the output is in the result.</param>
+    public static async Task<ProcessResult> RunToFileAsync(
+        string? outputFile,
         string fileName,
         IReadOnlyList<string> arguments,
         string? workingDirectory,
@@ -54,6 +69,7 @@ public static class ProcessRunner
 
         var start = StartInfo(executable, arguments, workingDirectory, environment);
         var watch = Stopwatch.StartNew();
+        await using var file = outputFile is null ? null : File.Create(outputFile);
         using var process = new Process { StartInfo = start };
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
@@ -71,7 +87,16 @@ public static class ProcessRunner
         }
 
         process.StandardInput.Close();
-        process.BeginOutputReadLine();
+        var copied = Task.CompletedTask;
+        if (file is null)
+        {
+            process.BeginOutputReadLine();
+        }
+        else
+        {
+            copied = CopyAsync(process.StandardOutput.BaseStream, file);
+        }
+
         process.BeginErrorReadLine();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout);
@@ -101,7 +126,17 @@ public static class ProcessRunner
 
         // Wait for pending output of the asynchronous readers.
         process.WaitForExit();
+        await copied.ConfigureAwait(false);
         return new ProcessResult(timedOut ? -1 : process.ExitCode, stdout.ToString(), stderr.ToString(), timedOut, watch.Elapsed, commandLine);
+    }
+
+    /// <summary>If the file cannot be written, the output is closed: the tool then ends instead of waiting for somebody to read on.</summary>
+    private static async Task CopyAsync(Stream output, FileStream file)
+    {
+        await using (output.ConfigureAwait(false))
+        {
+            await output.CopyToAsync(file, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Starts a process that is given its input while it runs. Whoever asks for it ends it. What it writes to the error output is read and dropped.</summary>
