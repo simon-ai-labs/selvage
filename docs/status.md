@@ -7,7 +7,8 @@ what is missing.
 
 **The text of a `long` ([issue 574](https://github.com/simon-ai-labs/selvage/issues/574), [ADR-71](adr/ADR-71-text-of-a-long.md)):** `n.ToString(CultureInfo.InvariantCulture)` of a `long` can stand in a method and in a clause, with its exact text. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`): a text is known by a
 number without a size instead of one with 64 bits, and `Numbers.lean` proves that two decimal texts, or one of them and a literal, have the same number only if they are the same text. The axioms and the lock are unchanged, and assumption A47 also names `long`. Every kept proof is made again once; approved rules stay approved. `uint`, `ulong`, formats and other cultures stay outside.
-@@RUN@@
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build, the proof library with both conformance targets, the unit tests, the end-to-end tests that compare the model with the .NET runtime and those about texts, keys and the skill, and the samples `Programs` and `Refuted` in Release.
+**Not run when this was written:** the other end-to-end tests, the other parts of `eng/acceptance/run.sh`, among them Debug, the rules of Selvage itself, and the coverage.
 
 ## In development for 1.5.0
 
