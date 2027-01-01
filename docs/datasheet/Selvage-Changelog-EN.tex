@@ -81,6 +81,15 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{476}{The last result is that of the project you ask for, also after a build that changed nothing}
 {\code{selvage result} kept calling a result outdated after a checkout, and could say that everything is proven about another project in the same directory or about a file saved while the verifier ran. The next build now settles the first, the others get no verdict, and \code{selvage status} follows \code{SelvageOutput} and \code{SelvageRequired} as the build does.}
 
+\change{468}{A violation stays known if a later input ends the process}
+{If a method overflowed the stack or ended the process at one input, the search forgot what it had found before, and the message was only that a tool failed. The inputs before that one now run again: a violation is \code{SEL2001} with its input, and otherwise \code{SEL4010} names the input at which the process ended.}
+
+\change{474}{A weaker contract on float or double is called weaker}
+{After a change of an approved contract the message says whether the new one is weaker, with an input that shows it. For \code{float} and \code{double} it claimed instead that the approval does not record the contract. A record that cannot be read now has a sentence of its own as well.}
+
+\change{477}{A failure ends ``Checking'', and live stop waits for the end of the service}
+{After some failures, such as a file in \code{obj} that another program held, the editor went on showing ``Checking'' although nobody was at work. It now says what is wrong, asks again with the next change, and makes one attempt to reach the service instead of one for each key. \code{selvage live stop} reports the end only when a new service can start.}
+
 \change{510}{New C\# files are noticed where the SDK compiles them, and linked directories stop nothing}
 {\code{selvage result} and the editor overlooked a new file in a directory such as \code{Storage/bin}, and took one in \code{.claude} for a part of the project. They now leave out exactly what the SDK leaves out. Directories that link to each other no longer keep \code{selvage result} or the verification of edits busy without end, and links in a circle no longer end \code{selvage mcp}.}
 
@@ -91,6 +100,15 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{480}{A damaged DLL or PDB gets a message}
 {A DLL or PDB that was cut off or changed while it was copied could end the run with an exception. Now \code{selvage inspect} says \code{SEL4005}, and for a damaged PDB or library the message names the file that cannot be read.}
+
+\change{481}{Limits for what a DLL can say about its types}
+{A DLL whose types or signatures have no end, or a library that puts types together from thousands of others, could use up the stack or the memory. Selvage now asks for that first: a damaged DLL ends with \code{SEL4005}, and a library that is damaged or needs too much is named in \code{SEL1101}.}
+
+\change{482}{Changed evidence gets a message in every case}
+{A \code{null} in a list, a missing value or a number in the place of a status could end \code{selvage check} and \code{selvage result} with an exception. Now they say \code{SEL4007}; a catalog written by hand needs the name of a level, such as \code{"Cil"}, and no longer takes its number.}
+
+\change{483}{No forbidden word hides behind a literal}
+{Selvage refuses an \code{axiom} and similar words in the Lean files of a project. A word behind a name, number or symbol that ends like the start of a text could be taken for a part of the text; now the filter splits the file as Lean does.}
 
 \subsection{Documentation}
 
@@ -116,6 +134,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{520}{The container and the tests of VS Code are tried by themselves}
 {The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
+
+\change{538}{A failed test says which value was wrong}
+{The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}

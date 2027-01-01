@@ -13,6 +13,10 @@ public sealed class VerifyTests
     private static string DiagnosticLine(CliResult run, string code)
         => run.Out.Split('\n').Single(l => l.Contains(code, StringComparison.Ordinal)).TrimEnd();
 
+    /// <summary>The line about one rule of several.</summary>
+    private static string DiagnosticLine(CliResult run, string code, string title)
+        => run.Out.Split('\n').Single(l => l.Contains(code, StringComparison.Ordinal) && l.Contains(title, StringComparison.OrdinalIgnoreCase)).TrimEnd();
+
     [TestMethod]
     public async Task SampleWithCorrectMethodsIsProvenAndReleased()
     {
@@ -69,7 +73,7 @@ public sealed class VerifyTests
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
         Assert.IsNull(evidence.Failure);
-        Assert.AreEqual(true, evidence.FreshProof, "Lean checks every proof afresh.");
+        Assert.IsTrue(evidence.FreshProof, "Lean checks every proof afresh.");
         Assert.IsTrue(File.Exists(Path.Combine(job, "subject.json")));
 
         var catalog = CatalogLoader.Load(File.ReadAllText(Path.Combine(profile, "catalog.generated.json")));
@@ -370,6 +374,122 @@ public sealed class VerifyTests
         StringAssert.Contains(line, "The probe process returned 0 instead of ");
         StringAssert.Contains(line, "No proof either: The method lies outside the CIL model: ");
         Assert.AreEqual(run.Out, (await fixture.RunAsync("check", outDir, "--format", "msbuild")).Out);
+    }
+
+    // issue 468
+    [TestMethod]
+    public async Task AViolationBeforeTheInputThatEndsTheProcessIsReported()
+    {
+        var fixture = Fixture.Create("Ends", """
+            using Selvage;
+            namespace Ends;
+            public static class Numbers
+            {
+                [Verify]
+                public static int Steps(int n)
+                {
+                    Spec.Requires(n >= 0);
+                    Spec.Ensures((int r) => r == n);
+                    return n == 0 ? 1 : 1 + Steps(n - 1);
+                }
+            }
+            public sealed class Counter
+            {
+                public int Left;
+                [Verify]
+                public int Next()
+                {
+                    Spec.Requires(Left >= 0);
+                    Spec.Ensures((int r) => r == Left);
+                    if (Left == 7)
+                    {
+                        System.Environment.Exit(0);
+                        throw new System.InvalidOperationException();
+                    }
+
+                    return Left == 0 ? 1 : Left;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001", "Steps"), "Input (n = 0): the DLL returns 1.");
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001", "Next"), "Input (this = new, this.Left = 0): the DLL returns 1.");
+        Assert.DoesNotContain("SEL4010", run.Out);
+        Assert.AreEqual(run.Out, (await fixture.RunAsync("check", outDir, "--format", "msbuild")).Out);
+    }
+
+    // issue 468
+    [TestMethod]
+    public async Task AMethodThatOnlyEndsTheProcessIsAFailedSearchThatNamesTheInput()
+    {
+        var fixture = Fixture.Create("Ends", """
+            using Selvage;
+            namespace Ends;
+            public static class Numbers
+            {
+                [Verify]
+                public static int Steps(int n)
+                {
+                    Spec.Requires(n >= 0);
+                    Spec.Ensures((int r) => r == n);
+                    return n == 0 ? 0 : 1 + Steps(n - 1);
+                }
+
+                [Verify]
+                public static int Leaves(int n)
+                {
+                    Spec.Requires(n >= 0 && n <= 20);
+                    Spec.Ensures((int r) => r == n);
+                    if (n == 7) System.Environment.Exit(0);
+                    return n;
+                }
+
+                /* The line that the method writes is not its result. */
+                [Verify]
+                public static int Writes(int n)
+                {
+                    Spec.Requires(n >= 0 && n <= 20);
+                    Spec.Ensures((int r) => r == n);
+                    if (n == 7)
+                    {
+                        using (var output = new System.IO.StreamWriter(System.Console.OpenStandardOutput())) output.WriteLine("ok 5");
+                        System.Environment.Exit(0);
+                    }
+
+                    return n;
+                }
+
+                /* Only the run with optimised code ends early. The calls may stand there because only an exception can follow. */
+                [Verify]
+                public static int Tiered(int n)
+                {
+                    Spec.Requires(n >= 0 && n <= 20);
+                    Spec.Ensures((int r) => r == n);
+                    Spec.Throws<System.InvalidOperationException>(n == 7);
+                    if (n == 7)
+                    {
+                        if (System.Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") == "0") System.Environment.Exit(0);
+                        throw new System.InvalidOperationException();
+                    }
+
+                    return n;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        Assert.DoesNotContain("SEL2001", run.Out);
+        Assert.MatchesRegex(@"It was running the input \(\d{4,}\)\.", DiagnosticLine(run, "SEL4010", "Steps"));
+        StringAssert.Contains(DiagnosticLine(run, "SEL4010", "Leaves"), "The probe process returned 7 instead of 21 results. It was running the input (7).");
+        var writes = DiagnosticLine(run, "SEL4010", "Writes");
+        StringAssert.Contains(writes, "The probe process returned 8 instead of 21 results.");
+        Assert.DoesNotContain("It was running", writes);
+        StringAssert.Contains(DiagnosticLine(run, "SEL4010", "Tiered"), "The probe process returned 7 instead of 21 results.");
     }
 
     [TestMethod]
@@ -1487,8 +1607,8 @@ public sealed class VerifyTests
         var run = await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Bound=" + changed);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(20,24)", StringComparison.Ordinal)
-            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an object, an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal)), run.ToString());
+        Assert.Contains(l => l.StartsWith(fixture.SourcePath + "(20,24)", StringComparison.Ordinal)
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an object, an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal), run.Out.Split('\n'), run.ToString());
     }
 
     /// <summary>
@@ -1569,8 +1689,8 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { "Virtual Unsupported", "Asked Unsupported" }, Statuses(changedOut), run.ToString());
         foreach (var (line, method, offset) in offsets)
         {
-            Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + line, StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal)
-                && l.Contains($"The method Case::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset})", StringComparison.Ordinal)), method + " " + run);
+            Assert.Contains(l => l.StartsWith(fixture.SourcePath + line, StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal)
+                && l.Contains($"The method Case::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset})", StringComparison.Ordinal), run.Out.Split('\n'), method + " " + run);
         }
     }
 
@@ -1616,8 +1736,8 @@ public sealed class VerifyTests
         var run = await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Invoked=" + changed);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(12,24)", StringComparison.Ordinal)
-            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("Shop::Call uses System.Func`2::Invoke with parameters or a result that .NET does not have there (IL offset ", StringComparison.Ordinal)), run.ToString());
+        Assert.Contains(l => l.StartsWith(fixture.SourcePath + "(12,24)", StringComparison.Ordinal)
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("Shop::Call uses System.Func`2::Invoke with parameters or a result that .NET does not have there (IL offset ", StringComparison.Ordinal), run.Out.Split('\n'), run.ToString());
     }
 
     /// <summary>
@@ -1674,8 +1794,8 @@ public sealed class VerifyTests
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         var results = E2E.ReadResult(outDir).Results;
         Assert.HasCount(3, results);
-        Assert.AreEqual(3, results.Select(r => r.Rule).Distinct().Count());
-        Assert.AreEqual(3, results.Select(r => r.Subject!.Signature).Distinct().Count());
+        Assert.HasCount(3, results.Select(r => r.Rule).Distinct());
+        Assert.HasCount(3, results.Select(r => r.Subject!.Signature).Distinct());
         Assert.IsTrue(results.All(r => r.Title == "Next"));
     }
 
@@ -1870,7 +1990,7 @@ public sealed class VerifyTests
             StringAssert.Contains(run.Out, status);
             StringAssert.EndsWith(run.Out, "It is no release: run a Release build for the whole project.\n");
             var others = new[] { "Sign", "Twin", "SumTo", "Outstanding" }.Where(m => !method.Contains(m, StringComparison.Ordinal));
-            Assert.IsFalse(others.Any(m => run.Out.Contains(m, StringComparison.Ordinal)), run.ToString());
+            Assert.DoesNotContain(m => run.Out.Contains(m, StringComparison.Ordinal), others, run.ToString());
         }
 
         await Ends("Sign", 0, "Sign  Proven\n");
@@ -2024,7 +2144,7 @@ public sealed class VerifyTests
         var accept = await fixture.RunAsync("accept", outDir);
 
         Assert.AreEqual(ExitCodes.TechnicalError, accept.ExitCode, accept.ToString());
-        Assert.IsFalse(interrupted.Any(Directory.Exists));
+        Assert.DoesNotContain(Directory.Exists, interrupted);
     }
 
     [TestMethod]
@@ -2619,13 +2739,13 @@ public sealed class VerifyTests
         var catalog = await Cli.RunAsync("catalog", "--project", unmarked.ProjectPath, "--project", marked.ProjectPath);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.AreEqual(1, run.Out.Split('\n').Count(l => l.TrimEnd() == note), run.Out);
+        Assert.ContainsSingle(l => l.TrimEnd() == note, run.Out.Split('\n'), run.Out);
         Assert.DoesNotContain("Marked.csproj carries", run.Out);
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.AreEqual("Id", result.Results.Single().Title);
         Assert.IsEmpty(result.Problems);
-        Assert.IsFalse(result.Notes.Any(n => n.Contains("Unmarked", StringComparison.Ordinal)), "The note is no part of the decision.");
+        Assert.DoesNotContain(n => n.Contains("Unmarked", StringComparison.Ordinal), result.Notes, "The note is no part of the decision.");
 
         // Standard output is the catalog alone, so the note stands on standard error.
         Assert.AreEqual(0, catalog.ExitCode, catalog.ToString());

@@ -11,7 +11,6 @@ namespace Selvage.Tests;
 
 /// <summary>The server passes commands on, and nothing that is no answer of a command becomes one (issue 412).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class McpTests
 {
     private string root = "";
