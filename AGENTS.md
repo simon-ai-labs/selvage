@@ -61,3 +61,17 @@ For Lean questions, check Selvage's code and docs first. If more context is need
 Every pull request is opened with auto-merge turned on (as a merge commit), and whoever opens it looks after it until it is merged: red checks, merge conflicts and review comments are repaired without being asked. This is the default for every pull request and needs no separate request.
 
 Auto-merge never replaces a check: a pull request is merged only when its required checks are green. A red check is repaired at its cause; no test is skipped, weakened or removed to get it green. The description closes the issue it solves with `Closes #<number>`, and after the merge it is checked that the issue is closed.
+
+## 14. Code Structure
+These rules hold for new code and for code that changes anyway. Nothing is rewritten only to follow them. In brackets stands where a rule comes from: Microsoft (the C# and .NET documentation), practice, or this project. Examples are named by member, not by line.
+
+1. **Lambda** for short behaviour that is passed on. If a method with the right signature exists, pass the method. With several steps, a second use or a comment it gets a name. Lambdas may be the cells of a table of cases. (Microsoft; the table is practice) Example: `Hints.Spread`.
+2. **Local function** for a helper that only one member needs. It captures few and obvious values, and is `static` if it captures none. (Microsoft) Example: `Next` in `CilPaths`.
+3. **Small private class** if several local functions change the same variables. The fields are those variables. (Practice) Example: `ThreadReads.Walk`.
+4. **Private method** if several members need it, or if a long method then reads as a list of its steps. An arm of a `switch` with several steps calls a method. It is tested through its caller. (Practice; the last sentence Microsoft) Example: `OfCall` in `ObjectTranslator`.
+5. **A question changes nothing**: a condition, the lambda of `Where`, `Any` or `All`, a method called Is or Has. LINQ selects and asks, a loop changes. Allowed are `seen.Add(x)` as a filter and `TryPop` as the condition of a loop. (Practice) Example: the loop in `CilPaths`.
+6. **`?:` for one simple choice.** One value against many cases is a `switch` expression, different questions are guards that return. A chain may stay if each line is one short question with one plain answer. (Microsoft; the exception is this project's) Example: `StatusAnswer.NextOf`.
+7. **A condition that mixes `&&` and `||`** or asks about several things gets names or guards. A long row of the same form may stay. (Practice) Example: the guards in `ReferencedFlags.WrongMethod`.
+8. **Tuple** for two or three values that are taken apart at once, otherwise a small record. (Practice)
+9. **Clauses of `Spec`** are exempt from 6 and 7: each stays one expression, because the binder reads it as one. A new method that Selvage can prove gets a rule, or a reason in `SelfVerificationTests`. (This project) Example: `ReleaseDecisions.ExitCode`.
+10. **Length alone is no reason** to split. A table of short rows may be long. (Practice; Microsoft says the same about a large `switch`) Example: `CommandLine.DispatchAsync`.

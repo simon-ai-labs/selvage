@@ -71,10 +71,11 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
             [LeanEnvironment.SearchPathVariable] = from.SearchPath + Path.PathSeparator + root,
         };
         // A place for each process and not for all of them: the statements are compiled side by side.
-        async Task<ProcessResult> Run(LeanEnvironment from, string tool, params string[] arguments)
+        Task<ProcessResult> Run(LeanEnvironment from, string tool, params string[] arguments) => RunTo(null, from, tool, arguments);
+        async Task<ProcessResult> RunTo(string? file, LeanEnvironment from, string tool, string[] arguments)
         {
             using var place = lean.Gate is null ? null : await lean.Gate.EnterAsync(ct).ConfigureAwait(false);
-            return await ProcessRunner.RunAsync(Path.Combine(prefix, "bin", tool + (OperatingSystem.IsWindows() ? ".exe" : "")), arguments, proofRoot, timeout, Search(from), ct).ConfigureAwait(false);
+            return await ProcessRunner.RunToFileAsync(file, Path.Combine(prefix, "bin", tool + (OperatingSystem.IsWindows() ? ".exe" : "")), arguments, proofRoot, timeout, Search(from), ct).ConfigureAwait(false);
         }
 
         var version = await Run(package, "nanoda_bin", "--help").ConfigureAwait(false);
@@ -86,13 +87,12 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
         string[] shown = [.. proofs.SelectMany(p => p.Shown)];
         try
         {
-            var written = await Run(package, "leanexport", [.. proofs.Select(p => Module(p, ProofModule)), "--", .. shown]).ConfigureAwait(false);
+            var written = await RunTo(export, package, "leanexport", [.. proofs.Select(p => Module(p, ProofModule)), "--", .. shown]).ConfigureAwait(false);
             if (written.Outcome != ToolOutcome.Ok)
             {
                 return Failed(written, "leanexport");
             }
 
-            await File.WriteAllTextAsync(export, written.StandardOutput, ct).ConfigureAwait(false);
             await File.WriteAllTextAsync(config, Configuration(export, shown, axioms), ct).ConfigureAwait(false);
             var p = await Run(package, "nanoda_bin", config).ConfigureAwait(false);
             if (p.TimedOut || !p.Started)
@@ -121,13 +121,12 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
                     return Failed(failed with { StandardError = failed.StandardError + failed.StandardOutput }, "lean with the statement alone");
                 }
 
-                var stated = await Run(own, "leanexport", [.. proofs.Select(p => Module(p, ChallengeModule)), "--", .. shown]).ConfigureAwait(false);
+                var stated = await RunTo(expected, own, "leanexport", [.. proofs.Select(p => Module(p, ChallengeModule)), "--", .. shown]).ConfigureAwait(false);
                 if (stated.Outcome != ToolOutcome.Ok)
                 {
                     return Failed(stated, "leanexport with the statement alone");
                 }
 
-                await File.WriteAllTextAsync(expected, stated.StandardOutput, ct).ConfigureAwait(false);
                 var compared = await Run(own, Comparer, "--compare", expected, export).ConfigureAwait(false);
                 if (compared.TimedOut || !compared.Started)
                 {
@@ -139,7 +138,7 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
             }
 
             return new ToolCall<KernelReport>(ToolOutcome.Ok, new KernelReport(Name, VersionLine().Match(version.StandardOutput) is { Success: true } v ? v.Groups[1].Value : "unknown",
-                Exporter(written.StandardOutput), p.ExitCode, p.ExitCode == 0 ? p.StandardOutput : ToolText.Quote(p.StandardError, generated), definitions), "", p);
+                Exporter(File.ReadLines(export).FirstOrDefault(string.Empty)), p.ExitCode, p.ExitCode == 0 ? p.StandardOutput : ToolText.Quote(p.StandardError, generated), definitions), "", p);
         }
         finally
         {
