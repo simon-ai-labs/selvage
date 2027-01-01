@@ -10,7 +10,8 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);proofs/.lake/**;proofs/SelvageGenerated/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="Selvage.Contracts" HintPath="$(SelvageSdkRoot)contracts/Selvage.Contracts.dll" />
+    <!-- Only to compile: the calls and attributes of a rule are not in the built DLL, so nothing of the contracts goes to the output. -->
+    <Reference Include="Selvage.Contracts" HintPath="$(SelvageSdkRoot)contracts/Selvage.Contracts.dll" Private="false" />
     <Analyzer Include="$(SelvageSdkRoot)analyzers/dotnet/cs/Selvage.Analyzers.dll" />
     <Analyzer Include="$(SelvageSdkRoot)analyzers/dotnet/cs/Selvage.CodeFixes.dll" />
     <Using Include="Selvage.Contracts" Condition="'$(ImplicitUsings)' == 'enable' or '$(ImplicitUsings)' == 'true'" />
