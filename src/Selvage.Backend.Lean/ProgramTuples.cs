@@ -130,6 +130,15 @@ public static partial class ProgramExtractor
             return true;
         }
 
+        /// <summary>A member of a struct in a tuple runs on the address of the part, which is none of a variable.</summary>
+        private void RequireNoMemberOfAPart(ProgramCode code, string from)
+        {
+            if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Ldflda && parts.ContainsValue((int)i.Operand)) is { } through)
+            {
+                throw new Refused($"{from} calls a member of a part of a tuple on its address (IL offset {through.Offset}); put the part into a variable of its own first, as in var part = t.Item2.");
+            }
+        }
+
         private static string PartName(int part) => ProgramTuple.Part + (part + 1).ToString(CultureInfo.InvariantCulture);
 
         private int TokenOf(ProgramTuple tuple, int part) => parts.GetValueOrDefault((tuple.Token, part), tuple.Unnamed(part));

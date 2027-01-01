@@ -1171,6 +1171,11 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            if (!step.Equals(IrArray.Length) && ContractBinder.EntryType(owner.Type) is { } entry && ContractBinder.IsTuple(entry) && place.Root != IrPlace.ResultRoot)
+            {
+                _entries.Add((new IrPlace(place.Root, place.Fields, true), step, entry));
+            }
+
             return new IrPlace(place.Root, place.Fields.Concat(new[] { step }).ToList(), _old);
         }
 

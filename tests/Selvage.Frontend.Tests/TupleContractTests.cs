@@ -202,8 +202,35 @@ public sealed class TupleContractTests // issue 579
     {
         var rule = Bound("Spec.Requires(xs != null && xs.Count > 0); Spec.Ensures((int r) => r == xs[0].N);", "int M(" + type + " xs)");
         CollectionAssert.Contains(rule.Observed.Select(Show).ToArray(), "Value arg0.0.Item1 Int32");
-        var items = rule.Observed.Single(o => o.Kind == IrObservationKind.Items);
-        Assert.AreEqual("IsNull arg0@old", Show(items.Entries.Single()));
+        Assert.IsFalse(rule.Observed.Any(o => o.Kind == IrObservationKind.Items));
+
+        // That the entry is there is assumed, because a tuple cannot be null, and only where the list has one.
+        bool Admits(IrObject? list) => IrEvaluator.Evaluate(rule.Requires!, IrCall.Entered([list]).Read(rule), null).IsTrue;
+        var entry = new IrObject(1, "");
+        entry.Fields[new IrField("System.ValueTuple`2<System.Int32,System.String>", "Item1")] = Int(1);
+        Assert.IsTrue(Admits(new IrObject(0, "") { Items = [entry] }));
+        Assert.IsFalse(Admits(new IrObject(0, "") { Items = [null] }));
+        Assert.IsFalse(Admits(new IrObject(0, "") { Items = [] }));
+        Assert.IsFalse(Admits(null));
+    }
+
+    [TestMethod]
+    public void NothingIsAssumedAboutAnEntryThatIsNotThere()
+    {
+        var rule = Bound("Spec.Ensures((int r) => xs == null || xs.Count < 2 || r == xs[1].P.Cents);", "int M(List<(int N, Money P)>? xs)");
+        bool Admits(IrObject? list) => IrEvaluator.Evaluate(rule.Requires!, IrCall.Entered([list]).Read(rule), null).IsTrue;
+        IrObject Entry(object? money)
+        {
+            var entry = new IrObject(1, "");
+            entry.Fields[new IrField("System.ValueTuple`2<System.Int32,Bank.Money>", "Item2")] = money;
+            return entry;
+        }
+
+        Assert.IsTrue(Admits(null));
+        Assert.IsTrue(Admits(new IrObject(0, "") { Items = [Entry(new IrObject(2, ""))] }));
+        Assert.IsTrue(Admits(new IrObject(0, "") { Items = [Entry(new IrObject(2, "")), Entry(new IrObject(3, ""))] }));
+        Assert.IsFalse(Admits(new IrObject(0, "") { Items = [Entry(new IrObject(2, "")), null] }));
+        Assert.IsFalse(Admits(new IrObject(0, "") { Items = [Entry(new IrObject(2, "")), Entry(null)] }), "A struct in the entry.");
     }
 
     [TestMethod]

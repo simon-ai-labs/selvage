@@ -522,7 +522,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (throws.Count == 0 && translator.Entries() is { } entries)
+            if (translator.Entries() is { } entries)
             {
                 requires = requires is null ? entries : Both(requires, entries);
             }

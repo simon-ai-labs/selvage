@@ -585,6 +585,7 @@ public static partial class ProgramExtractor
                 described[false].Where(t => methods[t].Parameters.Count == 2).ToHashSet());
             if (left is not null)
             {
+                RequireNoMemberOfAPart(code, name);
                 throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
             }
 
@@ -1906,7 +1907,7 @@ public static partial class ProgramExtractor
             var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
             // A struct in a field changes through the address of the field; the model has no such place.
             var kind = definition.DecodeSignature(kinds, []);
-            fields[token] = new ProgramField(token, owner, kinds.IsStruct(kind.Class) ? ProgramKind.Other : kind, $"{Class(owner).Name}::{md.GetString(definition.Name)}");
+            fields[token] = new ProgramField(token, owner, kind.Shape == ProgramShape.Reference && kinds.IsStruct(kind.Class) ? ProgramKind.Other : kind, $"{Class(owner).Name}::{md.GetString(definition.Name)}");
         }
 
         private int Field(FieldName name)

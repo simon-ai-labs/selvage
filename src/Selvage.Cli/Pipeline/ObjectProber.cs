@@ -61,10 +61,10 @@ public static class ObjectProber
         var method = assembly.ManifestModule.ResolveMethod(token)!;
         var returnType = (method as MethodInfo)?.ReturnType ?? typeof(void);
         var types = method.GetParameters().Select(p => p.ParameterType).ToList();
-        // The types of the tuples in the signature by their names. One that only the code uses never stands in an input or a result. All parts count, so that a result is shown as a whole.
-        var tuples = types.Append(returnType).SelectMany(Tuples).DistinctBy(NameOf).ToDictionary(NameOf, StringComparer.Ordinal);
-        var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n) && !IsTuple(n)).Select(n => (Name: n, Field: FieldOf(assembly, n)))
-            .Concat(tuples.SelectMany(t => t.Value.GetFields().Select(f => (Name: $"{t.Key}::{f.Name}", Field: f)))).ToDictionary(f => f.Name, f => f.Field);
+        var declared = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n) && !IsTuple(n)).Select(n => (Name: n, Field: FieldOf(assembly, n))).ToList();
+        // The types of the tuples in the signature and the fields by their names. One that only the code uses never stands in an input or a result. All parts count, so that a result is shown as a whole.
+        var tuples = types.Append(returnType).Concat(declared.Select(f => f.Field.FieldType)).SelectMany(Tuples).DistinctBy(NameOf).ToDictionary(NameOf, StringComparer.Ordinal);
+        var fields = declared.Concat(tuples.SelectMany(t => t.Value.GetFields().Select(f => (Name: $"{t.Key}::{f.Name}", Field: f)))).ToDictionary(f => f.Name, f => f.Field);
         // An array in a field has the name of the field in place of that of its type.
         Type? Held(string cell) => fields.GetValueOrDefault(cell[..^2])?.FieldType;
         foreach (var line in lines.Skip(1))

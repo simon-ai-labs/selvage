@@ -119,7 +119,7 @@ public sealed class ProgramTuplesTests // issue 579
     [DataRow("public static object M((int, int) a) => a;", "opcode 0x8C", DisplayName = "boxed")]
     [DataRow("public static int M((int, int)[] a) => a[0].Item1;", "opcode 0x8F", DisplayName = "an entry of an array")]
     [DataRow("public static bool M((int, int)? a) => a.HasValue;", "uses the address of a variable", DisplayName = "a Nullable of one")]
-    [DataRow("public static int M((int, Money) t) => t.Item2.Twice();", "uses the address of a variable", DisplayName = "a member of a part that is a struct, through its address")]
+    [DataRow("public static int M((int, Money) t) => t.Item2.Twice();", "calls a member of a part of a tuple on its address (IL offset 2)", DisplayName = "a member of a part that is a struct, through its address")]
     [DataRow("public static int M(Row r) => r.Pair.Item1;", "uses the address of a variable", DisplayName = "in a field of a class")]
     [DataRow("public static (int, int) M(Row r) => r.Pair;", "one of a type outside the profile", DisplayName = "in a field of a class, taken whole")]
     [DataRow("public static (int, int) M(Holder r) => r.Pair;", "one of a type outside the profile", DisplayName = "in a field of a struct")]

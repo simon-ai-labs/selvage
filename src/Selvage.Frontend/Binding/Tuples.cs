@@ -13,20 +13,26 @@ namespace Selvage.Frontend.Binding
 
         private static IrExpr AllOf(IEnumerable<IrExpr> conditions) => conditions.Aggregate((all, one) => IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
 
+        /// <summary>The entries of lists of tuples that the clauses name, with the type of each and the list it is in.</summary>
+        private readonly List<(IrPlace List, IrField Step, ITypeSymbol Type)> _entries = new List<(IrPlace List, IrField Step, ITypeSymbol Type)>();
+
         /// <summary>
-        /// That no entry of a list of tuples is null, which the model does not know by itself. A rule compares the entries of one list at most, so nothing is added to one that
-        /// does it already, and only the first such list counts. What is missing then leaves the rule open.
+        /// That the entries of lists of tuples which the clauses name are not null, which the model does not know by itself; <c>null</c> without one. It is said only of an entry that
+        /// is there. Of another entry the code reads nothing is assumed, and the rule stays open.
         /// </summary>
         public IrExpr? Entries()
         {
-            if (_observations.Exists(o => o.Kind == IrObservationKind.Items) || _method.Parameters.FirstOrDefault(p => ContractBinder.HasTuples(p.Type, _method)) is not { } list)
+            var conditions = new List<IrExpr>();
+            foreach (var (list, step, type) in _entries.Distinct())
             {
-                return null;
+                // As in a || b: what is asked later is read only if the references on the way to it are there.
+                var missing = Enumerable.Range(0, list.Fields.Count + 1).Select(n => Observe(IrObservation.IsNull(new IrPlace(list.Root, list.Fields.Take(n).ToList(), true))))
+                    .Append(IrExpr.Binary(IrOp.Le, IrType.Bool, false, Observe(IrObservation.Value(list.Then(IrArray.Length), IrType.Int32)), IrExpr.Int32(int.Parse(step.Name, System.Globalization.CultureInfo.InvariantCulture))));
+                var there = AllOf(Values(type, list.Then(step)).Select(Exists));
+                conditions.Add(missing.Reverse().Aggregate(there, (rest, none) => IrExpr.Binary(IrOp.Or, IrType.Bool, false, none, rest)));
             }
 
-            var read = Values(ContractBinder.EntryType(list.Type)!, new IrPlace(0, new IrField[0], true)).Select(IrObservation.IsNull).ToList();
-            var place = new IrPlace(Argument(list), new IrField[0], true);
-            return Observe(IrObservation.Items(place, place, read, AllOf(read.Select((_, i) => Not(IrExpr.Param(i, IrType.Bool))))));
+            return conditions.Count == 0 ? null : AllOf(conditions);
         }
 
         /// <summary>An operand of a comparison of tuples: the place of a whole one, or the parts of one that is written out.</summary>
