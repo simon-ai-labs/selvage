@@ -77,8 +77,10 @@ public sealed class VersionTests
         CollectionAssert.AreEqual(Array.Empty<string>(), OtherSdks(copy.Path).ToArray());
 
         var path = Path.Combine(copy.Path, file);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - one of the files that the rows above name, in a copy
         var text = File.ReadAllText(path);
         StringAssert.Contains(text, here);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - as above
         File.WriteAllText(path, text.Replace(here, changed));
 
         Assert.AreEqual(noticed ? 1 : 0, OtherSdks(copy.Path).Count(o => o.StartsWith(file + ":", StringComparison.Ordinal)));
