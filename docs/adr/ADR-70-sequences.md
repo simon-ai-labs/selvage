@@ -43,7 +43,7 @@
 - `tooFew_refuted`: for the wrong rule `r < xs.Count` no proof exists.
 - Misuse of a query is no valid code, runs with null, an exception, a function that writes into the source, and no entry left. `Where(…).Select(…).ToArray()` after decision 7 is valid code and gives the right entries for two arrays.
 
-The axioms are `propext`, `Classical.choice` and `Quot.sound`, which Lean compares when it compiles the file. The unit test `SequenceTrialTests` runs **the same bytes** of `Count`, `Where` and `ToArray` on the .NET runtime beside `System.Linq`: 8 sources with 4 functions each, and compares the calls, the result or exception, the
+The axioms Lean 4.37.1 lists are `propext`, `Classical.choice` and `Quot.sound`, compared when the file is compiled (the limit of that list is in [soundness.md](../soundness.md)). The unit test `SequenceTrialTests` runs **the same bytes** of `Count`, `Where` and `ToArray` on the .NET runtime beside `System.Linq`: 8 sources with 4 functions each, and compares the calls, the result or exception, the
 source afterwards and whether an empty result is `Array.Empty`.
 
 CI compiles the file with the other self-tests (`lake build Selvage.Program.Conformance`). No package contains it, so no build of a user gets slower.
