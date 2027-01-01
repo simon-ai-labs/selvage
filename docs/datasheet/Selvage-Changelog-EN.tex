@@ -90,6 +90,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{477}{A failure ends ``Checking'', and live stop waits for the end of the service}
 {After some failures, such as a file in \code{obj} that another program held, the editor went on showing ``Checking'' although nobody was at work. It now says what is wrong, asks again with the next change, and makes one attempt to reach the service instead of one for each key. \code{selvage live stop} reports the end only when a new service can start.}
 
+\change{527}{Refused evidence names the theorem that differs}
+{If altered evidence named another theorem than the required one, \code{selvage check} refused it with a sentence that gave the same name twice. The sentence now has the name in the evidence and the required one. The unit tests check for every refusal which check refused it, and not only its code.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}
