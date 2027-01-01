@@ -745,7 +745,7 @@ Contract differs from the bound hash, or from the contract approved in `selvage.
 
 The method of the rule is not in the DLL.
 
-Target method not found, also by `selvage method`. The same code says that a DLL, or one of its rules, cannot be read at all, for example because the file was cut off or changed while it was copied.
+Target method not found, also by `selvage method`. The same code says that a DLL cannot be read, for example because it was cut off or changed while it was copied. That is also said if its metadata has no order or no end: a table that is not sorted, a type that is nested in itself or its own base class, more than 1,000 types in each other in a signature, or a signature with more parameters than it has bytes. No compiler writes such a file. If a library next to the DLL is like that, the rules that need it get `SEL1101` with its name.
 
 **What to do.** Build again. If the method was renamed or has another signature, renew the catalog with `selvage catalog`.
 
