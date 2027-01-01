@@ -833,9 +833,10 @@ public static partial class ProgramExtractor
         /// <param name="Arguments">The type arguments of the type.</param>
         private sealed record CallSite(ProgramInstruction Call, IReadOnlyList<ProgramInstruction> Code, string From, MemberReference Member, string Type, ImmutableArray<ProgramKind> Arguments, string Name, MethodSignature<ProgramKind> Signature)
         {
-            public int Token => (int)Call.Operand;
+            public int Token { get; } = (int)Call.Operand;
 
-            public string FullName => $"{Type}::{Name}";
+            /// <summary>The type and the name, as messages and proofs name the member.</summary>
+            public string FullName { get; } = $"{Type}::{Name}";
 
             /// <summary>The instruction before the call.</summary>
             public ProgramInstruction? Before { get; } = Ahead(Code, Call);
