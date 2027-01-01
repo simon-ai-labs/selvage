@@ -464,6 +464,42 @@ public sealed class LiveTests
         StringAssert.Contains((await Cli.RunAsync("live", "stop")).Out, "does not run");
     }
 
+    /// <summary>
+    /// The tool with an executable of its own, as a global one has it, starts the service with the <c>dotnet</c> of the search path and never with one that lies where somebody calls it (GHSA-f3mp-rgpq-v33g).
+    /// </summary>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow(".")]
+    public async Task AProgramInTheCurrentDirectoryIsNotStarted(string first)
+    {
+        using var home = new Home();
+        var here = E2E.NewDirectory("here");
+        var mark = Path.Combine(here, "mark.txt");
+        var program = Path.Combine(here, "dotnet" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        File.WriteAllText(program, $"#!/bin/sh\necho x > '{mark}'\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var tool = Path.Combine(AppContext.BaseDirectory, "selvage" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        Assert.IsTrue(File.Exists(tool), tool);
+        var environment = new Dictionary<string, string?>
+        {
+            ["PATH"] = first + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"), ["DOTNET_ROOT"] = Path.GetDirectoryName(ProcessRunner.Locate("dotnet")), ["SELVAGE_HOME"] = home.Directory,
+        };
+        try
+        {
+            var started = await ProcessRunner.RunAsync(tool, ["live", "start"], here, TimeSpan.FromMinutes(5), environment);
+            Assert.IsFalse(File.Exists(mark), "The program in the current directory ran.");
+            Assert.AreEqual(0, started.ExitCode, started.StandardOutput + started.StandardError);
+        }
+        finally
+        {
+            await Cli.RunAsync("live", "stop");
+        }
+    }
+
     /// <summary>The whole way with the messages of an editor and unsaved text: language server, service, compiler and Lean, all in this process.</summary>
     [TestMethod]
     public async Task AnEditorSeesTheInputAndTheRepairOfUnsavedText()

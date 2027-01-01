@@ -12,6 +12,5 @@
     <PackageVersion Include="MSTest" Version="3.10.4" />
     <!-- The released verifier that proves the rules of this repository (eng/build/SelfVerification.props). Not the version being built. -->
     <PackageVersion Include="Selvage.Build" Version="1.1.2" />
-    <PackageVersion Include="System.Reflection.Metadata" Version="10.0.0" />
   </ItemGroup>
 </Project>

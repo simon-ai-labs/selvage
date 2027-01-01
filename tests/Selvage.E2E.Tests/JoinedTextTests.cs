@@ -28,7 +28,11 @@ public sealed class JoinedTextTests
             """);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir);
-        if (!Directory.EnumerateFiles(outDir, "result.json", SearchOption.AllDirectories).Any()) Assert.Fail(run.ToString());
+        if (!Directory.EnumerateFiles(outDir, "result.json", SearchOption.AllDirectories).Any())
+        {
+            Assert.Fail(run.ToString());
+        }
+
         return (E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal), run);
     }
 

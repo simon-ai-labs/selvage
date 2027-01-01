@@ -59,10 +59,10 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
     /// <summary>The open files whose text is not known, because a change could not be read. Nothing is asked for their projects until the editor opens or closes them.</summary>
     private readonly HashSet<string> _unread = new(LiveProject.Paths);
-    private ProjectFinder _finder = new([]);
+    private ProjectFinder _finder = new([], false);
 
     /// <summary>What is known about the projects while one message is handled.</summary>
-    private ProjectFinder.Look _projectsNow = new ProjectFinder([]).Now();
+    private ProjectFinder.Look _projectsNow = new ProjectFinder([], false).Now();
     private bool _trusted = trusted;
     private bool _paused;
     private bool _refreshes;
@@ -158,9 +158,9 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     private JsonObject Initialize(LspMessages.Initialize about)
     {
         var folders = about.WorkspaceFolders?.Select(f => f.Uri) ?? [about.RootUri ?? ""];
-        _finder = new ProjectFinder([.. folders.Select(LspText.PathOf).OfType<string>()]);
-        _projectsNow = _finder.Now();
         _trusted |= about.InitializationOptions?.Trusted is { ValueKind: JsonValueKind.True };
+        _finder = new ProjectFinder([.. folders.Select(LspText.PathOf).OfType<string>()], _trusted);
+        _projectsNow = _finder.Now();
         _refreshes = about.Capabilities?.Workspace?.CodeLens?.RefreshSupport == true;
         _watches = about.Capabilities?.Workspace?.DidChangeWatchedFiles?.DynamicRegistration == true;
         return new JsonObject

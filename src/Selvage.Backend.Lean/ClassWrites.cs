@@ -24,10 +24,6 @@ public static class ClassWrites
         Own = 8,
     }
 
-    private sealed record Step(int Offset, OpCode Code, int Operand, int[] Targets, int Next);
-
-    private static readonly Dictionary<int, OpCode> Known = typeof(OpCodes).GetFields().Where(f => f.FieldType == typeof(OpCode)).Select(f => (OpCode)f.GetValue(null)!).ToDictionary(c => (int)(ushort)c.Value);
-
     /// <summary>Types of .NET whose methods do not change the value they are called on.</summary>
     private static readonly HashSet<string> Unchanging = new(StringComparer.Ordinal)
     {
@@ -68,8 +64,18 @@ public static class ClassWrites
                 }
 
                 var token = MetadataTokens.GetToken(handle);
-                var reason = new Reader(md, pe.GetMethodBody(definition.RelativeVirtualAddress), watched, owner, (definition.Attributes & System.Reflection.MethodAttributes.Static) == 0 && at == owner,
-                    keepers.TryGetValue(token, out var throws), throws && !IsConstructor(md, token), throwing && at == owner && IsConstructor(md, token)).Refusal();
+                string? reason;
+                try
+                {
+                    reason = new Reader(md, pe.GetMethodBody(definition.RelativeVirtualAddress), watched, owner, (definition.Attributes & System.Reflection.MethodAttributes.Static) == 0 && at == owner,
+                        keepers.TryGetValue(token, out var throws), throws && !IsConstructor(md, token), throwing && at == owner && IsConstructor(md, token)).Refusal();
+                }
+                catch (BadImageFormatException)
+                {
+                    // The body is cut off, or a token in it names a row that does not exist. Only this method is refused, and with it the rule of its class.
+                    reason = Unread;
+                }
+
                 if (reason is not null)
                 {
                     return $"{(IsConstructor(md, token) ? "a constructor" : $"'{md.GetString(definition.Name)}'")} of {md.GetString(type.Name)} {reason}.";
@@ -83,24 +89,30 @@ public static class ClassWrites
     private static bool IsConstructor(MetadataReader md, int token)
         => md.StringComparer.Equals(md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(token)).Name, ".ctor");
 
+    private const string Unread = "has code that this check does not read";
+
     /// <param name="hasThis">Whether argument 0 is the object of the class.</param>
     /// <param name="keeps">Whether the rule of the class is proven for this method.</param>
     /// <param name="returnsAfterWrite">Whether nothing may throw once a field is written, because the proof says nothing about the object then.</param>
     /// <param name="staysHidden">Whether nobody else may get the object, because a constructor can throw and leave it unfinished.</param>
     private sealed class Reader(MetadataReader md, MethodBodyBlock body, HashSet<int> watched, TypeDefinitionHandle owner, bool hasThis, bool keeps, bool returnsAfterWrite, bool staysHidden)
     {
-        private const string Unread = "has code that this check does not read";
-
-        private readonly Dictionary<int, Step> _steps = [];
+        private readonly Dictionary<int, IlInstruction> _steps = [];
         private readonly Dictionary<int, Held[]> _before = [];
         private readonly Queue<int> _open = new();
         private readonly HashSet<int> _writes = [];
 
         public string? Refusal()
         {
-            if (!Decode())
+            foreach (var step in IlReader.Read(body.GetILReader()))
             {
-                return Unread;
+                // The compiler names a field of the same class by its own token; another name for it would not be seen.
+                if (step.Code.OperandType is OperandType.InlineField or OperandType.InlineTok && Member(step.Operand) is { Kind: HandleKind.MemberReference } other && IsWatched(md.GetMemberReference((MemberReferenceHandle)other)))
+                {
+                    return Unread;
+                }
+
+                _steps[step.Offset] = step;
             }
 
             if (!staysHidden && !_steps.Values.Any(s => Touches(s) || s.Code == OpCodes.Ldtoken && watched.Contains(s.Operand)))
@@ -144,74 +156,21 @@ public static class ClassWrites
             return returnsAfterWrite ? ThrowsAfterWrite() : null;
         }
 
-        private bool Touches(Step step) => step.Code.OperandType == OperandType.InlineField && watched.Contains(step.Operand) && step.Code != OpCodes.Ldfld;
+        private bool Touches(IlInstruction step) => step.Code.OperandType == OperandType.InlineField && watched.Contains(step.Operand) && step.Code != OpCodes.Ldfld;
 
-        private bool Decode()
-        {
-            var il = body.GetILReader();
-            while (il.RemainingBytes > 0)
-            {
-                var start = il.Offset;
-                int value = il.ReadByte();
-                if (value == 0xFE)
-                {
-                    value = 0xFE00 | il.ReadByte();
-                }
+        /// <summary>The field or method that a token names, or null if its table is another one. Any four bytes can stand in the code as a token.</summary>
+        private static EntityHandle? Member(int token)
+            => (TableIndex)(token >>> 24) is TableIndex.Field or TableIndex.MethodDef or TableIndex.MemberRef or TableIndex.MethodSpec ? MetadataTokens.EntityHandle(token) : null;
 
-                if (!Known.TryGetValue(value, out var code))
-                {
-                    return false;
-                }
-
-                var operand = 0;
-                int[] targets = [];
-                switch (code.OperandType)
-                {
-                    case OperandType.InlineNone:
-                        break;
-                    case OperandType.ShortInlineBrTarget:
-                        operand = il.ReadSByte();
-                        targets = [il.Offset + operand];
-                        break;
-                    case OperandType.InlineBrTarget:
-                        operand = il.ReadInt32();
-                        targets = [il.Offset + operand];
-                        break;
-                    case OperandType.ShortInlineI or OperandType.ShortInlineVar:
-                        operand = il.ReadByte();
-                        break;
-                    case OperandType.InlineVar:
-                        operand = il.ReadUInt16();
-                        break;
-                    case OperandType.InlineI8 or OperandType.InlineR:
-                        il.ReadInt64();
-                        break;
-                    case OperandType.InlineSwitch:
-                        var jumps = Enumerable.Range(0, il.ReadInt32()).Select(_ => il.ReadInt32()).ToArray();
-                        targets = [.. jumps.Select(j => il.Offset + j)];
-                        break;
-                    default:
-                        operand = il.ReadInt32();
-                        break;
-                }
-
-                // The compiler names a field of the same class by its own token; another name for it would not be seen.
-                if (code.OperandType is OperandType.InlineField or OperandType.InlineTok && MetadataTokens.EntityHandle(operand) is { Kind: HandleKind.MemberReference } other && IsWatched(md.GetMemberReference((MemberReferenceHandle)other)))
-                {
-                    return false;
-                }
-
-                _steps[start] = new Step(start, code, operand, targets, il.Offset);
-            }
-
-            return true;
-        }
+        /// <summary>The values from the top of the stack on, or null if it holds fewer. That is no valid code, and the runtime refuses the method.</summary>
+        private static List<Held>? Take(Stack<Held> stack, int count)
+            => count <= stack.Count ? [.. Enumerable.Range(0, count).Select(_ => stack.Pop())] : null;
 
         private bool IsWatched(MemberReference member) => member.GetKind() == MemberReferenceKind.Field && member.Parent.Kind is HandleKind.TypeDefinition or HandleKind.TypeReference
             && watched.Any(w => md.GetString(member.Name) == md.GetString(md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(w)).Name))
             && (member.Parent == owner || member.Parent.Kind == HandleKind.TypeReference && md.GetString(md.GetTypeReference((TypeReferenceHandle)member.Parent).Name) == md.GetString(md.GetTypeDefinition(owner).Name));
 
-        private static IEnumerable<int> Following(Step step)
+        private static IEnumerable<int> Following(IlInstruction step)
             => step.Code.FlowControl is FlowControl.Return or FlowControl.Throw ? [] : step.Code.FlowControl == FlowControl.Branch ? step.Targets : step.Targets.Append(step.Next);
 
         /// <summary>Adds what the stack can hold at a place. False if it has another height there.</summary>
@@ -239,7 +198,7 @@ public static class ClassWrites
             return true;
         }
 
-        private string? Run(Step step, Stack<Held> stack)
+        private string? Run(IlInstruction step, Stack<Held> stack)
         {
             var code = step.Code;
             if (code == OpCodes.Ldarg_0 || (code == OpCodes.Ldarg_S || code == OpCodes.Ldarg) && step.Operand == 0)
@@ -255,7 +214,12 @@ public static class ClassWrites
 
             if (code == OpCodes.Dup)
             {
-                stack.Push(stack.Peek());
+                if (!stack.TryPeek(out var top))
+                {
+                    return Unread;
+                }
+
+                stack.Push(top);
                 return null;
             }
 
@@ -279,7 +243,11 @@ public static class ClassWrites
                 return stack.Any(h => h.HasFlag(Held.Address)) ? ByReference : staysHidden && stack.Any(h => h.HasFlag(Held.This)) ? GivenAway : null;
             }
 
-            var taken = Enumerable.Range(0, Taken(code.StackBehaviourPop)).Select(_ => stack.Pop()).ToList();
+            if (Take(stack, Taken(code.StackBehaviourPop)) is not { } taken)
+            {
+                return Unread;
+            }
+
             if (code == OpCodes.Initobj && taken[0].HasFlag(Held.Address))
             {
                 // So C# writes null to a field that is a Nullable.
@@ -313,12 +281,16 @@ public static class ClassWrites
         private const string ByReference = "gives the address of a field of the rule to other code";
         private const string GivenAway = "gives 'this' to other code, and a constructor of the class can throw; the unfinished object could stay in use";
 
-        private string? Field(Step step, Stack<Held> stack)
+        private string? Field(IlInstruction step, Stack<Held> stack)
         {
             if (step.Code == OpCodes.Stfld)
             {
-                var value = stack.Pop();
-                if (stack.Pop() != Held.This)
+                if (Take(stack, 2) is not [var value, var target])
+                {
+                    return Unread;
+                }
+
+                if (target != Held.This)
                 {
                     return Elsewhere;
                 }
@@ -332,37 +304,49 @@ public static class ClassWrites
                 return value.HasFlag(Held.Address) ? ByReference : staysHidden && value.HasFlag(Held.This) ? GivenAway : null;
             }
 
-            if (step.Code != OpCodes.Ldfld && step.Code != OpCodes.Ldflda)
+            if (step.Code != OpCodes.Ldfld && step.Code != OpCodes.Ldflda || !stack.TryPop(out var receiver))
             {
                 return Unread;
             }
 
-            var receiver = stack.Pop();
             stack.Push(step.Code != OpCodes.Ldflda ? Held.Other : receiver == Held.This ? Held.Address | Held.Own : Held.Address);
             return null;
         }
 
-        private string? Call(Step step, Stack<Held> stack)
+        private string? Call(IlInstruction step, Stack<Held> stack)
         {
-            var handle = MetadataTokens.EntityHandle(step.Operand);
-            if (handle.Kind == HandleKind.MethodSpecification)
+            var handle = Member(step.Operand);
+            if (handle is { Kind: HandleKind.MethodSpecification } generic)
             {
-                handle = md.GetMethodSpecification((MethodSpecificationHandle)handle).Method;
+                handle = md.GetMethodSpecification((MethodSpecificationHandle)generic).Method;
             }
 
-            var (name, signature, parent) = handle.Kind == HandleKind.MethodDefinition && md.GetMethodDefinition((MethodDefinitionHandle)handle) is var own
+            if (handle is not { Kind: HandleKind.MethodDefinition or HandleKind.MemberReference } called)
+            {
+                return Unread;
+            }
+
+            var (name, signature, parent) = called.Kind == HandleKind.MethodDefinition && md.GetMethodDefinition((MethodDefinitionHandle)called) is var own
                 ? (own.Name, own.Signature, (EntityHandle)own.GetDeclaringType())
-                : md.GetMemberReference((MemberReferenceHandle)handle) is var other ? (other.Name, other.Signature, other.Parent) : default;
+                : md.GetMemberReference((MemberReferenceHandle)called) is var other ? (other.Name, other.Signature, other.Parent) : default;
             var blob = md.GetBlobReader(signature);
             var header = blob.ReadSignatureHeader();
+            if (header.Kind != SignatureKind.Method)
+            {
+                return Unread;
+            }
+
             if (header.IsGeneric)
             {
                 blob.ReadCompressedInteger();
             }
 
-            var count = blob.ReadCompressedInteger();
-            var taken = Enumerable.Range(0, count).Select(_ => stack.Pop()).ToList();
-            var receiver = header.IsInstance && step.Code != OpCodes.Newobj ? stack.Pop() : Held.Other;
+            var receiver = Held.Other;
+            if (Take(stack, blob.ReadCompressedInteger()) is not { } taken || header.IsInstance && step.Code != OpCodes.Newobj && !stack.TryPop(out receiver))
+            {
+                return Unread;
+            }
+
             if (taken.Exists(h => h.HasFlag(Held.Address)) || receiver.HasFlag(Held.Address) && (md.StringComparer.Equals(name, ".ctor") || !IsUnchanging(step, parent)))
             {
                 return ByReference;
@@ -393,7 +377,7 @@ public static class ClassWrites
         private bool IsObject(EntityHandle type) => IsOfSystem(type, n => n == "Object");
 
         /// <summary>A call on the address of a number, a bool, an enum or a <c>Nullable</c> only reads it.</summary>
-        private bool IsUnchanging(Step step, EntityHandle parent)
+        private bool IsUnchanging(IlInstruction step, EntityHandle parent)
         {
             if (_steps.Values.Any(s => s.Next == step.Offset && s.Code == OpCodes.Constrained))
             {
@@ -447,10 +431,10 @@ public static class ClassWrites
         }
 
         /// <summary>The <c>finally</c> blocks that run before a <c>leave</c> arrives.</summary>
-        private IEnumerable<int> Finally(Step step) => step.Code != OpCodes.Leave && step.Code != OpCodes.Leave_S ? []
+        private IEnumerable<int> Finally(IlInstruction step) => step.Code != OpCodes.Leave && step.Code != OpCodes.Leave_S ? []
             : body.ExceptionRegions.Where(r => r.Kind == ExceptionRegionKind.Finally && step.Offset >= r.TryOffset && step.Offset < r.TryOffset + r.TryLength).Select(r => r.HandlerOffset);
 
-        private bool IsQuiet(Step step)
+        private bool IsQuiet(IlInstruction step)
         {
             var code = step.Code;
             if (code == OpCodes.Ldfld || code == OpCodes.Ldflda || code == OpCodes.Stfld)

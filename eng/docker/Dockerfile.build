@@ -2,7 +2,7 @@
 # methods and verifies them with Lean against the built DLL. Five stages, one call:
 #
 #   docker build -f eng/docker/Dockerfile.build -t selvage-build .
-#   docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+#   docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 #
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
@@ -52,7 +52,8 @@ RUN cd /src \
  && install -m 755 eng/docker/build.sh /opt/selvage/bin/selvage-build \
  && printf '#!/bin/sh\nexec dotnet /opt/selvage/cli/selvage.dll "$@"\n' > /opt/selvage/bin/selvage \
  && chmod 755 /opt/selvage/bin/selvage \
- && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="selvage" value="/opt/selvage/packages" /></packageSources></configuration>\n' > /opt/selvage/NuGet.Config
+ && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="selvage" value="/opt/selvage/packages" /></packageSources></configuration>\n' > /opt/selvage/NuGet.Config \
+ && find /tmp -mindepth 1 -delete
 
 # Unprivileged user; it owns only its home and the starter project.
 RUN useradd --create-home --uid 10001 builder \
@@ -62,11 +63,17 @@ RUN useradd --create-home --uid 10001 builder \
  && chown -R builder /opt/selvage/home /opt/selvage/starter \
  && chmod -R a+rX /opt/selvage
 USER builder
+# Docker knows no home for a user that the image does not have.
+ENV HOME=/home/builder
 
 # Run everything once: the library is compiled, and the starter project is compiled and proven in five stages. If this run fails, no image is produced.
+# A mounted project belongs to the user who mounts it, so the container runs as that one (--user). Each user can therefore write where .NET, NuGet and Selvage keep their files,
+# and none finds what this step left in /tmp.
 RUN cd /opt/selvage/starter \
  && selvage-build Starter.csproj \
- && rm -rf artifacts bin obj proofs/.lake proofs/SelvageGenerated
+ && rm -rf artifacts bin obj proofs/.lake proofs/SelvageGenerated \
+ && find /tmp -mindepth 1 -user builder -delete \
+ && chmod -R a+rwX "$HOME" "$SELVAGE_HOME"
 
 WORKDIR /work
 ENTRYPOINT ["selvage-build"]

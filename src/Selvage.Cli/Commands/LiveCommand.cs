@@ -170,24 +170,9 @@ public static class LiveCommand
     /// <summary>Starts this tool once more as the service, without a window and without the streams of this process, which can belong to an editor.</summary>
     internal static string? StartService()
     {
-        var own = typeof(LiveCommand).Assembly.Location;
-        var host = Environment.ProcessPath is { } path && Path.GetFileNameWithoutExtension(path).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? path : Tools.Dotnet;
-        var start = new ProcessStartInfo(host, [own, CommandNames.Live, Serve])
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Toolchain.Home,
-            // On Windows the service would otherwise hold the output of its caller open, and whoever reads that to its end would wait until the service ends.
-            InheritedHandles = [],
-        };
-        try
-        {
-            using var service = Process.Start(start)!;
-            service.StandardInput.Close();
-            return null;
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
-        {
-            return e.Message;
-        }
+        using var service = ProcessRunner.StartOpen(Prober.Host, [Prober.Self, CommandNames.Live, Serve], Toolchain.Home, outlives: true);
+        service?.StandardInput.Close();
+        return service is null ? $"'{Prober.Host}' was not found on the search path or cannot be started." : null;
     }
 
     private static async Task<int> ServeAsync(LiveEndpoint endpoint, CancellationToken ct)

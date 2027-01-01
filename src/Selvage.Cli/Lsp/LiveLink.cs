@@ -80,7 +80,7 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
                         }
 
                         listening = ListenAsync(client, end.Token);
-                        _ = listening.ContinueWith(t => _signal.Writer.TryComplete(t.Exception!.InnerException), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                        EndWith(listening);
                     }
 
                     while (Next() is { } request)
@@ -117,6 +117,10 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
             }
         }
     }
+
+    /// <summary>An exception nobody foresaw ends <see cref="RunAsync"/> as well, also while it waits for the next request.</summary>
+    private void EndWith(Task listening)
+        => _ = listening.ContinueWith(t => _signal.Writer.TryComplete(t.Exception!.InnerException), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
     /// <param name="connected">Whether there is a connection that has not ended.</param>
     private bool SomethingWaits(out bool connected)

@@ -19,7 +19,7 @@ public sealed record VerifyReport
     public required string Theorem { get; init; }
     public string? Statement { get; init; }
     public IReadOnlyList<string> Axioms { get; init; } = [];
-    
+
     /// <summary>The digest of the proof file, as Lean printed it from the file it checked.</summary>
     public string? ProofSha256 { get; init; }
 

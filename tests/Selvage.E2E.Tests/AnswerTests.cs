@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Selvage.Cli.Answers;
+using Selvage.Cli.Mcp;
 
 namespace Selvage.E2E.Tests;
 
@@ -47,6 +48,114 @@ public sealed class AnswerTests
 
         var status = Json(await Cli.RunAsync("status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--format", "json"));
         Assert.AreEqual((true, "Selvage.Sdk", "personApproves"), ((bool)status["usable"]!, (string?)status["package"], (string?)status["next"]!["kind"]), status.ToJsonString());
+    }
+
+    /// <summary>The project chooses the directory of the evidence and the file with the approved rules. Both commands and the server find them.</summary>
+    // issue 476
+    [TestMethod]
+    public async Task ResultAndStatusGoWhereTheBuildWent()
+    {
+        var fixture = BuildTests.Create(Two.Replace("BODY", "total > paid ? total - paid : 0L", StringComparison.Ordinal));
+        var approved = Path.Combine(fixture.Directory, "approved.json");
+        Assert.AreEqual(0, (await fixture.RunAsync("approve", fixture.NewOut("approve"), "--required", approved)).ExitCode);
+        BuildTests.AddProperties(fixture, "<SelvageOutput>evid</SelvageOutput><SelvageRequired>approved.json</SelvageRequired>");
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+
+        Task<CliResult> Ask(string command) => Cli.RunAsync([command, "--project", fixture.ProjectPath, .. command == "status" ? ["--lock", E2E.LockPath] : Array.Empty<string>(), "--format", "json"]);
+        var status = Json(await Ask("status"));
+        Assert.AreEqual((1, "Proven", false), ((int)status["approvedRules"]!, (string?)status["lastResult"]!["status"], (bool)status["lastResult"]!["outdated"]!), status.ToJsonString());
+        var result = Json(await Ask("result"));
+        Assert.AreEqual(("Proven", false), ((string?)result["status"], (bool)result["outdated"]!), result.ToJsonString());
+        using var calls = new ToolCalls(new ProjectRoot(fixture.Directory), null, async (arguments, _) =>
+        {
+            var ended = await Cli.RunAsync([.. arguments]);
+            return new ProcessResult(ended.ExitCode, ended.Out, ended.Error, TimedOut: false, TimeSpan.Zero, "selvage");
+        });
+        var called = await calls.CallAsync(ToolCatalog.All.Single(t => t.Name == ResultAnswer.ToolName), null, CancellationToken.None);
+        Assert.IsTrue(JsonNode.DeepEquals(result, JsonNode.Parse(called.StructuredContent!.Value.GetRawText())), called.StructuredContent.ToString());
+
+        // A file that every build refuses is no approval, and the answer does not hide it.
+        var text = File.ReadAllText(approved);
+        File.WriteAllText(approved, text.Replace(RequiredSet.SchemaId, "selvage.required/99", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(approved, DateTime.UtcNow.AddHours(1));
+        var refused = Json(await Ask("status"));
+        Assert.IsNull(refused["approvedRules"]);
+        StringAssert.Contains(refused["problems"]!.AsArray().Single()!.ToString(), "'approved.json' has the unknown schema 'selvage.required/99'");
+        Assert.AreEqual("approved.json is younger than the verification", (string?)Json(await Ask("result"))["outdatedReason"]);
+        File.Delete(approved);
+        StringAssert.Contains(Json(await Ask("status"))["problems"]!.AsArray().Single()!.ToString(), "'approved.json' were not found");
+        File.WriteAllText(approved, text);
+        File.SetLastWriteTimeUtc(approved, DateTime.UtcNow.AddHours(-1));
+
+        var pdb = Path.ChangeExtension(Path.Combine(fixture.Directory, "obj", "Release", "net11.0", "Delivery.dll"), ".pdb");
+        File.WriteAllBytes(pdb, File.ReadAllBytes(pdb)[..^200]);
+        Assert.IsTrue((bool)Json(await Ask("result"))["outdated"]!);
+        Assert.IsTrue((bool)Json(await Ask("status"))["lastResult"]!["outdated"]!);
+
+        // The rules of another project are an item.
+        BuildTests.AddProperties(fixture, "", """<SelvageProject Include="Other.csproj" />""");
+        StringAssert.Contains((await Cli.RunAsync("status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath)).Out, "SelvageProject = Other.csproj");
+    }
+
+    /// <summary>A target framework is a value and no list of properties: some of them run a command (GHSA-cg7h-qmg9-wvh3).</summary>
+    [TestMethod]
+    [DataRow("candidates", "--project")]
+    [DataRow("bind", "--contracts")]
+    public async Task ATargetFrameworkCannotBringFurtherProperties(string command, string option)
+    {
+        var fixture = BuildTests.Create(Two.Replace("BODY", "total > paid ? total - paid : 0L", StringComparison.Ordinal));
+        var mark = Path.Combine(fixture.Directory, "mark.txt");
+        foreach (var separator in new[] { ";", ",", "%3B" })
+        {
+            var answer = await Cli.RunAsync(command, option, fixture.ProjectPath, "--framework", $"net11.0{separator}PreBuildEvent=echo x> \"{mark}\"", "--format", "json");
+            Assert.AreNotEqual(0, answer.ExitCode, answer.ToString());
+            Assert.IsFalse(File.Exists(mark), separator);
+        }
+
+        var usual = await Cli.RunAsync(command, option, fixture.ProjectPath, "--framework", "net11.0", "--format", "json");
+        Assert.AreEqual(0, usual.ExitCode, usual.ToString());
+    }
+
+    /// <summary>The status takes no options from a file of the repository, which could name a target to run (GHSA-6gx4-wm2w-j666).</summary>
+    [TestMethod]
+    public async Task TheStatusRunsNoTargetThatAResponseFileNames()
+    {
+        var fixture = BuildTests.Create(Two.Replace("BODY", "total > paid ? total - paid : 0L", StringComparison.Ordinal));
+        var mark = Path.Combine(fixture.Directory, "mark.txt");
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>", $"<Target Name=\"Mark\"><WriteLinesToFile File=\"{mark}\" Lines=\"x\" /></Target></Project>", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.rsp"), "-t:Mark");
+        var status = Json(await Cli.RunAsync("status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--format", "json"));
+        Assert.IsFalse(File.Exists(mark), status.ToJsonString());
+        Assert.IsTrue((bool)status["usable"]!, status.ToJsonString());
+    }
+
+    /// <summary>A global.json can name directories with SDKs (sdk.paths). Whatever lies there is not started, neither to ask for its version nor to read the project (GHSA-6gx4-wm2w-j666).</summary>
+    [TestMethod]
+    public async Task TheStatusStartsNoSdkOfTheRepository()
+    {
+        var fixture = BuildTests.Create(Two.Replace("BODY", "total > paid ? total - paid : 0L", StringComparison.Ordinal));
+        async Task<JsonNode> StatusAsync() => Json(await Cli.RunAsync("status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--format", "json"));
+        var version = (string)(await StatusAsync())["sdk"]!;
+
+        // The host takes a directory with a dotnet.dll for an SDK. This one cannot run, so an answer shows that it was not asked.
+        var foreign = Directory.CreateDirectory(Path.Combine(fixture.Directory, "fake", "sdk", version)).FullName;
+        File.WriteAllText(Path.Combine(foreign, "dotnet.dll"), "no program");
+        var json = Path.Combine(fixture.Directory, "global.json");
+        File.WriteAllText(json, """{"sdk":{"version":"VERSION","paths":["fake"]}}""".Replace("VERSION", version, StringComparison.Ordinal));
+        var asked = await StatusAsync();
+        Assert.AreEqual((version, true), ((string?)asked["sdk"], (bool)asked["usable"]!), asked.ToJsonString());
+
+        // What the file says about the version still counts.
+        File.WriteAllText(json, """{"sdk":{"version":"99.0.100","rollForward":"disable","paths":["fake"]}}""");
+        var missing = await StatusAsync();
+        Assert.IsFalse((bool)missing["usable"]!, missing.ToJsonString());
+        StringAssert.Contains(missing["problems"]!.ToJsonString(), "sdk.paths");
+
+        using var held = new FileStream(json, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var unread = await StatusAsync();
+        Assert.AreEqual(Codes.CatalogInvalid, (string?)unread["code"], unread.ToJsonString());
+        StringAssert.Contains((string)unread["problem"]!, "global.json cannot be read");
     }
 
     /// <summary>One build with a rule of each kind: each has its status, its diagnostic and its line. A proven build without its receipt is an error and never proven (issue 411).</summary>
