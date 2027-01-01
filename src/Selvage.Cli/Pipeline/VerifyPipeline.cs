@@ -411,13 +411,16 @@ public static partial class VerifyPipeline
         var ((proofTree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
         if (tool is not null && sources != before)
         {
-            version = new ToolCall<string>(ToolOutcome.Failed, null, unreadable ?? $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.", null);
+            version = new ToolCall<string>(ToolOutcome.Failed, null, unreadable ?? ChangedMeanwhile(o), null);
             tool = null;
         }
 
         run.Lean = new LeanOfRun(runner, version, tool, proofTree ?? "");
         return [];
     }
+
+    /// <summary>What was compared is not what Lean loads.</summary>
+    private static string ChangedMeanwhile(VerifyOptions o) => $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.";
 
     /// <summary>Lean loads from the compared library and from nowhere else, or what was compared says nothing.</summary>
     /// <returns>Null, or where it loads from.</returns>

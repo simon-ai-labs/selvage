@@ -19,6 +19,9 @@ public sealed class LiveVerifier(string home, string work, string? library = nul
     private readonly LinkedList<string> _ages = [];
     private readonly SemaphoreSlim _preparing = new(1, 1);
     private readonly Dictionary<string, LiveTools> _tools = new(StringComparer.Ordinal);
+
+    /// <summary>The Lean processes of all projects of the service and those of the builds share the places of the machine (ADR-15).</summary>
+    private readonly LeanGate _gate = new(Toolchain.Workers(), new JobSlots(Path.Combine(home, "slots"), Toolchain.Workers(), TextWriter.Null));
     private long _generation;
     private long _fresh;
     private long _kept;
@@ -167,7 +170,7 @@ public sealed class LiveVerifier(string home, string work, string? library = nul
             }
 
             _tools.Remove(name);
-            var (tools, problem) = await VerifyPipeline.PrepareAsync(options, Path.Combine(work, "lean-" + Interlocked.Increment(ref _generation).ToString(CultureInfo.InvariantCulture)), ct).ConfigureAwait(false);
+            var (tools, problem) = await VerifyPipeline.PrepareAsync(options, Path.Combine(work, "lean-" + Interlocked.Increment(ref _generation).ToString(CultureInfo.InvariantCulture)), _gate, ct).ConfigureAwait(false);
             if (tools is not null)
             {
                 _tools[name] = tools;

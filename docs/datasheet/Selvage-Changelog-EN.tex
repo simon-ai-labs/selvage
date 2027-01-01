@@ -59,6 +59,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
 
+\change{478}{Edits are checked with the same look at the Lean library, and share its places with the builds}
+{If the Lean package of a project changed while it was compiled, a build refused it and the verification of edits did not. Now both do, so no proof made with a changed library is stored for a later Debug build. The Lean processes that answer edits also count among those the machine may have, so that a build and an editor together need less memory.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}

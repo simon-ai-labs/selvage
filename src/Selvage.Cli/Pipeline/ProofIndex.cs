@@ -7,6 +7,13 @@ public sealed record ProofContext(string SelvageVersion, string LeanToolchain, s
         => Hashing.CacheKey(ProofWorkspace.LibraryFiles(root).Select(file => KeyValuePair.Create(
             Path.GetRelativePath(root, file).Replace('\\', '/'), Hashing.Sha256Hex(File.ReadAllText(file).ReplaceLineEndings("\n")))));
 
+    /// <summary>What a proof of this run is bound to, or why the library cannot be read.</summary>
+    internal static (ProofContext? Context, string? Problem) Of(VerifyOptions o, ToolchainLock toolLock, string lockDigest)
+    {
+        var (library, problem) = ProofDirectory.AskProofs(ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot, LibraryDigest);
+        return (library is null ? null : new(VerifyPipeline.ToolVersion, toolLock.LeanToolchain, library, lockDigest), problem);
+    }
+
     public string Line(string proofSha256) => Hashing.CacheKey(new Dictionary<string, string>
     {
         ["selvageVersion"] = SelvageVersion, ["leanToolchain"] = LeanToolchain,
