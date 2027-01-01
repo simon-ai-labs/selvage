@@ -3,8 +3,8 @@ import Selvage.Program.Common
 /-!
 # Calls that go through an array or a list (ADR-74)
 
-`Count(p)`, `First(p)` and `FirstOrDefault(p)` of `Enumerable` are methods of the image with an ordinary loop, written by the extractor. `searchOf` recognises them by
-their code. `search_sound` says once, for every length and for every condition that answers, what such a method returns: so nobody has to write the invariant of its loop, and the proof
+`Count(p)`, `First(p)` and `FirstOrDefault(p)` of `Enumerable` are methods of the image with an ordinary loop, written by the extractor. `scanOf` recognises them by
+their code. `scan_sound` says once, for every length and for every condition that answers, what such a method returns: so nobody has to write the invariant of its loop, and the proof
 search puts the result in the place of the call. Nothing here is trusted: a method that is not recognised is followed like any other.
 -/
 
@@ -92,13 +92,13 @@ theorem loop_rule {p : Program} {Q : Option Value → World → Prop} (I : Nat �
 
 /-! ## The code -/
 
-inductive SearchKind where
+inductive ScanKind where
   | count | first | orDefault
   deriving DecidableEq, Repr
 
 /-- The code of the method: `length`, `entry` and `invoke` are the tokens it calls. Both arguments are asked for null, the source first. The length is read once, and each entry when its turn
     comes. -/
-def searchCode (kind : SearchKind) (length entry invoke : Nat) : List (Nat × Instr × Nat) := [
+def scanCode (kind : ScanKind) (length entry invoke : Nat) : List (Nat × Instr × Nat) := [
     (0, .core (.ldarg 0), 1), (1, .core (.brtrue 9), 3), (3, .throwNew .argumentNull, 8), (8, .throw, 9), (9, .core (.ldarg 1), 10), (10, .core (.brtrue 18), 12),
     (12, .throwNew .argumentNull, 17), (17, .throw, 18), (18, .core (.ldarg 0), 19), (19, .callvirt length, 24), (24, .stloc 0, 25), (25, .core (.ldcI4 0), 26), (26, .stloc 1, 27)] ++
   match kind with
@@ -115,22 +115,22 @@ def searchCode (kind : SearchKind) (length entry invoke : Nat) : List (Nat × In
     | .first => [(56, .throwNew .invalidOperation, 61), (61, .throw, 62)]
     | _ => [(56, .ldloc 3, 57), (57, .core .ret, 58)]
 
-def searchLocals (kind : SearchKind) (elem : Kind) : List Kind := match kind with
+def scanLocals (kind : ScanKind) (elem : Kind) : List Kind := match kind with
   | .count => [.int32, .int32, .int32]
   | .first => [.int32, .int32, elem]
   | .orDefault => [.int32, .int32, elem, elem]
 
-def searchReturns (kind : SearchKind) (elem : Kind) : Kind := if kind = .count then .int32 else elem
+def scanReturns (kind : ScanKind) (elem : Kind) : Kind := if kind = .count then .int32 else elem
 
 /-- What the calls of the code name, if it is the code of this method. -/
-structure IsSearch (p : Program) (t : Nat) (kind : SearchKind) (elem : Kind) (m : Method) (c : Code) (length entry invoke : Nat) (arg : Kind) : Prop where
+structure IsScan (p : Program) (t : Nat) (kind : ScanKind) (elem : Kind) (m : Method) (c : Code) (length entry invoke : Nat) (arg : Kind) : Prop where
   method : p.image.method t = some m
   code : assoc p.codes t = some c
   params : m.params = [.ref none, .ref none]
-  locals : m.locals = searchLocals kind elem
-  returns : m.returns = some (searchReturns kind elem)
-  blank : (searchLocals kind elem).all (fun k => !k.isStruct p.image.structs && k != .builder && k.accepts k.zero) = true
-  instrs : c.instrs = searchCode kind length entry invoke
+  locals : m.locals = scanLocals kind elem
+  returns : m.returns = some (scanReturns kind elem)
+  blank : (scanLocals kind elem).all (fun k => !k.isStruct p.image.structs && k != .builder && k.accepts k.zero) = true
+  instrs : c.instrs = scanCode kind length entry invoke
   noLength : p.image.method length = none
   isLength : assoc p.image.externals length = some .sequenceLength
   noEntry : p.image.method entry = none
@@ -138,32 +138,32 @@ structure IsSearch (p : Program) (t : Nat) (kind : SearchKind) (elem : Kind) (m 
   noInvoke : p.image.method invoke = none
   isInvoke : assoc p.image.externals invoke = some (.delegateInvoke [arg] (some .bool))
 
-def isSearch (p : Program) (t : Nat) (kind : SearchKind) (elem : Kind) (m : Method) (c : Code) (length entry invoke : Nat) (arg : Kind) : Bool :=
-  p.image.method t == some m && assoc p.codes t == some c && m.params == [.ref none, .ref none] && m.locals == searchLocals kind elem && m.returns == some (searchReturns kind elem) &&
-  (searchLocals kind elem).all (fun k => !k.isStruct p.image.structs && k != .builder && k.accepts k.zero) && c.instrs == searchCode kind length entry invoke &&
+def isScan (p : Program) (t : Nat) (kind : ScanKind) (elem : Kind) (m : Method) (c : Code) (length entry invoke : Nat) (arg : Kind) : Bool :=
+  p.image.method t == some m && assoc p.codes t == some c && m.params == [.ref none, .ref none] && m.locals == scanLocals kind elem && m.returns == some (scanReturns kind elem) &&
+  (scanLocals kind elem).all (fun k => !k.isStruct p.image.structs && k != .builder && k.accepts k.zero) && c.instrs == scanCode kind length entry invoke &&
   p.image.method length == none && assoc p.image.externals length == some .sequenceLength && p.image.method entry == none && assoc p.image.externals entry == some (.sequenceItem elem) &&
   p.image.method invoke == none && assoc p.image.externals invoke == some (.delegateInvoke [arg] (some .bool))
 
-theorem isSearch_sound {p : Program} {t : Nat} {kind : SearchKind} {elem : Kind} {m : Method} {c : Code} {length entry invoke : Nat} {arg : Kind}
-    (h : isSearch p t kind elem m c length entry invoke arg = true) : IsSearch p t kind elem m c length entry invoke arg := by
-  simp only [isSearch, Bool.and_eq_true, beq_iff_eq] at h
+theorem isScan_sound {p : Program} {t : Nat} {kind : ScanKind} {elem : Kind} {m : Method} {c : Code} {length entry invoke : Nat} {arg : Kind}
+    (h : isScan p t kind elem m c length entry invoke arg = true) : IsScan p t kind elem m c length entry invoke arg := by
+  simp only [isScan, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
 
 /-- The search the method is, and the type of the entries. -/
-def searchOf (p : Program) (t : Nat) : Option (SearchKind × Kind) :=
+def scanOf (p : Program) (t : Nat) : Option (ScanKind × Kind) :=
   match p.image.method t, assoc p.codes t with
   | some m, some c => if m.params != [.ref none, .ref none] then none else
     match c.instrs.filterMap fun (_, i, _) => match i with | .callvirt u => some u | _ => none with
     | [length, entry, invoke] => match assoc p.image.externals entry, assoc p.image.externals invoke with
-      | some (.sequenceItem elem), some (.delegateInvoke [arg] _) => ([.count, .first, .orDefault].find? fun kind => isSearch p t kind elem m c length entry invoke arg).map (·, elem)
+      | some (.sequenceItem elem), some (.delegateInvoke [arg] _) => ([.count, .first, .orDefault].find? fun kind => isScan p t kind elem m c length entry invoke arg).map (·, elem)
       | _, _ => none
     | _ => none
   | _, _ => none
 
-theorem searchOf_sound {p : Program} {t : Nat} {kind : SearchKind} {elem : Kind} (h : searchOf p t = some (kind, elem)) :
-    ∃ m c length entry invoke arg, IsSearch p t kind elem m c length entry invoke arg := by
-  unfold searchOf at h
+theorem scanOf_sound {p : Program} {t : Nat} {kind : ScanKind} {elem : Kind} (h : scanOf p t = some (kind, elem)) :
+    ∃ m c length entry invoke arg, IsScan p t kind elem m c length entry invoke arg := by
+  unfold scanOf at h
   split at h
   case h_2 => cases h
   rename_i m c _ _
@@ -177,12 +177,12 @@ theorem searchOf_sound {p : Program} {t : Nat} {kind : SearchKind} {elem : Kind}
   rename_i elem' arg _ _ _
   simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
   obtain ⟨kind', hf, rfl, rfl⟩ := h
-  exact ⟨m, c, length, entry, invoke, arg, isSearch_sound (by simpa using List.find?_some hf)⟩
+  exact ⟨m, c, length, entry, invoke, arg, isScan_sound (by simpa using List.find?_some hf)⟩
 
 /-! ## What it returns -/
 
 /-- The value of a search whose condition answers `f` at each position. -/
-def Searched (kind : SearchKind) (elem : Kind) (ys : List Value) (f : Nat → Bool) (v : Value) : Prop :=
+def Scanned (kind : ScanKind) (elem : Kind) (ys : List Value) (f : Nat → Bool) (v : Value) : Prop :=
   match kind with
   | .count => v = .num (.i32 (.ofNat 32 ((List.range ys.length).countP f)))
   | _ => (∃ j, ys[j]? = some v ∧ f j = true ∧ ∀ i < j, f i = false) ∨ kind = .orDefault ∧ v = elem.zero ∧ ∀ i < ys.length, f i = false
@@ -207,11 +207,11 @@ private theorem go_on {p : Program} {f f' g : Frame} {w w' u : World} (i : Instr
     (hr : Reaches p f' w' g u) : Reaches p f w g u := .next ((step_at hf).trans h) hr
 
 section
-variable {p : Program} {t : Nat} {kind : SearchKind} {elem : Kind} {m : Method} {c : Code} {length entry invoke : Nat} {arg : Kind}
+variable {p : Program} {t : Nat} {kind : ScanKind} {elem : Kind} {m : Method} {c : Code} {length entry invoke : Nat} {arg : Kind}
   {I : World → Prop} {a d : Nat} {l : Bool} {ys : List Value} {target : Option Nat} {k : Nat} {f : Nat → Bool}
 
 /-- The condition is asked about the entry at position `i`, as one step. -/
-private theorem asks (hs : IsSearch p t kind elem m c length entry invoke arg) (hd : ∀ W, I W → W.heap[d]? = some (.delegate target k))
+private theorem asks (hs : IsScan p t kind elem m c length entry invoke arg) (hd : ∀ W, I W → W.heap[d]? = some (.delegate target k))
     (hbool : (p.image.method k).any (·.returns == some .bool) = true)
     (hask : ∀ i y, ys[i]? = some y → ∀ W, I W → ∃ g n W', enter p k (bound target ++ [y]) = some g ∧ run p n g W = .returned (some (.num (Cil.flag (f i)))) W' ∧ I W')
     {i : Nat} {y : Value} (hy : ys[i]? = some y) {W : World} (hW : I W) {args locals rest : List Value} {pc next : Nat} (hf : fetch c.instrs pc = some (.callvirt invoke, next)) :
@@ -229,23 +229,23 @@ private theorem gives {fr : Frame} {W : World} {v : Value} {next : Nat} (hf : fe
 
 private theorem flag_zero (b : Bool) : isZero (.num (Cil.flag b)) = some (!b) := by cases b <;> rfl
 
-theorem search_sound (h : searchOf p t = some (kind, elem)) (ha : ∀ W, I W → W.heap[a]? = some (.items l elem ys)) (hd : ∀ W, I W → W.heap[d]? = some (.delegate target k))
+theorem scan_sound (h : scanOf p t = some (kind, elem)) (ha : ∀ W, I W → W.heap[a]? = some (.items l elem ys)) (hd : ∀ W, I W → W.heap[d]? = some (.delegate target k))
     (hl : ys.length ≤ 0x7FFFFFC7) (hacc : ∀ y ∈ ys, elem.accepts y = true) (hbool : (p.image.method k).any (·.returns == some .bool) = true)
     (hask : ∀ i y, ys[i]? = some y → ∀ W, I W → ∃ g n W', enter p k (bound target ++ [y]) = some g ∧ run p n g W = .returned (some (.num (Cil.flag (f i)))) W' ∧ I W')
     (hfound : kind = .first → ∃ i < ys.length, f i = true) {W : World} (hW : I W) :
-    ∃ g n v W', enter p t [.ref (some a), .ref (some d)] = some g ∧ run p n g W = .returned (some v) W' ∧ I W' ∧ Searched kind elem ys f v := by
-  obtain ⟨m, c, length, entry, invoke, arg, hs⟩ := searchOf_sound h
+    ∃ g n v W', enter p t [.ref (some a), .ref (some d)] = some g ∧ run p n g W = .returned (some v) W' ∧ I W' ∧ Scanned kind elem ys f v := by
+  obtain ⟨m, c, length, entry, invoke, arg, hs⟩ := scanOf_sound h
   let args : List Value := [.ref (some a), .ref (some d)]
-  have hunset : m.locals.map p.image.unset = (searchLocals kind elem).map Kind.zero := by
+  have hunset : m.locals.map p.image.unset = (scanLocals kind elem).map Kind.zero := by
     rw [hs.locals]
     refine List.map_congr_left fun k hk => ?_
     have := List.all_eq_true.mp hs.blank k hk
     simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at this
     simp [Image.unset, this.1.1, this.1.2]
-  have henter : enter p t args = some ⟨m, c, args, (searchLocals kind elem).map Kind.zero, [], 0⟩ := by
+  have henter : enter p t args = some ⟨m, c, args, (scanLocals kind elem).map Kind.zero, [], 0⟩ := by
     simp only [enter, hs.method, hs.code, hs.params, hunset, args, acceptAll, Kind.accepts, Bool.and_self, ite_true]
-  let Q : Option Value → World → Prop := fun v W' => ∃ v', v = some v' ∧ I W' ∧ Searched kind elem ys f v'
-  suffices hret : Returns p Q ⟨m, c, args, (searchLocals kind elem).map Kind.zero, [], 0⟩ W by
+  let Q : Option Value → World → Prop := fun v W' => ∃ v', v = some v' ∧ I W' ∧ Scanned kind elem ys f v'
+  suffices hret : Returns p Q ⟨m, c, args, (scanLocals kind elem).map Kind.zero, [], 0⟩ W by
     obtain ⟨n, v, W', hrun, v', rfl, h1, h2⟩ := hret
     exact ⟨_, n, v', W', henter, hrun, h1, h2⟩
   -- The entry at a position.
@@ -267,8 +267,8 @@ theorem search_sound (h : searchOf p t = some (kind, elem)) (ha : ∀ W, I W →
   simp only at h1 h2 h3; subst h1 h2 h3
   cases kind with
   | count =>
-    let M : Method := ⟨tk, ow, st, vi, [.ref none, .ref none], some (searchReturns .count elem), lt, searchLocals .count elem, bd⟩
-    let C : Code := ⟨n0, searchCode .count length entry invoke, regions, pending⟩
+    let M : Method := ⟨tk, ow, st, vi, [.ref none, .ref none], some (scanReturns .count elem), lt, scanLocals .count elem, bd⟩
+    let C : Code := ⟨n0, scanCode .count length entry invoke, regions, pending⟩
     let at_ (i : Nat) : Frame := ⟨M, C, args, [int ys.length, int i, int ((List.range i).countP f)], [], 29⟩
     have loop : ∀ n g U, (∃ i, i ≤ ys.length ∧ n = ys.length - i ∧ g = at_ i ∧ I U) → Returns p Q g U := by
       refine loop_rule _ ?_
@@ -298,8 +298,8 @@ theorem search_sound (h : searchOf p t = some (kind, elem)) (ha : ∀ W, I W →
     refine .of_reaches ?_ (loop _ _ _ ⟨0, Nat.zero_le _, rfl, rfl, hW⟩)
     exact .next rfl (.next rfl (.next rfl (.next rfl (.next rfl (size hW rfl (.next rfl (.next rfl (.next rfl (.next rfl (.next rfl .refl))))))))))
   | first =>
-    let M : Method := ⟨tk, ow, st, vi, [.ref none, .ref none], some (searchReturns .first elem), lt, searchLocals .first elem, bd⟩
-    let C : Code := ⟨n0, searchCode .first length entry invoke, regions, pending⟩
+    let M : Method := ⟨tk, ow, st, vi, [.ref none, .ref none], some (scanReturns .first elem), lt, scanLocals .first elem, bd⟩
+    let C : Code := ⟨n0, scanCode .first length entry invoke, regions, pending⟩
     let at_ (i : Nat) (x : Value) : Frame := ⟨M, C, args, [int ys.length, int i, x], [], 27⟩
     have loop : ∀ n g U, (∃ i x, i ≤ ys.length ∧ n = ys.length - i ∧ g = at_ i x ∧ I U ∧ ∀ j < i, f j = false) → Returns p Q g U := by
       refine loop_rule _ ?_
@@ -333,8 +333,8 @@ theorem search_sound (h : searchOf p t = some (kind, elem)) (ha : ∀ W, I W →
     refine .of_reaches ?_ (loop _ _ _ ⟨0, elem.zero, Nat.zero_le _, rfl, rfl, hW, fun j hj => absurd hj (Nat.not_lt_zero j)⟩)
     exact .next rfl (.next rfl (.next rfl (.next rfl (.next rfl (size hW rfl (.next rfl (.next rfl (.next rfl .refl))))))))
   | orDefault =>
-    let M : Method := ⟨tk, ow, st, vi, [.ref none, .ref none], some (searchReturns .orDefault elem), lt, searchLocals .orDefault elem, bd⟩
-    let C : Code := ⟨n0, searchCode .orDefault length entry invoke, regions, pending⟩
+    let M : Method := ⟨tk, ow, st, vi, [.ref none, .ref none], some (scanReturns .orDefault elem), lt, scanLocals .orDefault elem, bd⟩
+    let C : Code := ⟨n0, scanCode .orDefault length entry invoke, regions, pending⟩
     let at_ (i : Nat) (x : Value) : Frame := ⟨M, C, args, [int ys.length, int i, x, elem.zero], [], 27⟩
     have loop : ∀ n g U, (∃ i x, i ≤ ys.length ∧ n = ys.length - i ∧ g = at_ i x ∧ I U ∧ ∀ j < i, f j = false) → Returns p Q g U := by
       refine loop_rule _ ?_
@@ -365,7 +365,7 @@ theorem search_sound (h : searchOf p t = some (kind, elem)) (ha : ∀ W, I W →
           refine .of_reaches (asked (.next rfl .refl)) ⟨1, _, U', gives (next := 50) rfl rfl hy rfl, _, rfl, hU', .inl ⟨i, List.getElem?_eq_getElem hlt, hb, hbefore⟩⟩
       · left
         obtain rfl : i = ys.length := by omega
-        refine .of_reaches (test (by rw [show decide (ys.length ≤ ys.length) = true by simp]; exact .next rfl .refl)) ⟨1, _, U, gives (next := 58) rfl rfl (by have := hs.blank; simp only [searchLocals, List.all_cons, Bool.and_eq_true] at this; exact this.2.2.1.2) rfl, _, rfl, hU, .inr ⟨rfl, rfl, hbefore⟩⟩
+        refine .of_reaches (test (by rw [show decide (ys.length ≤ ys.length) = true by simp]; exact .next rfl .refl)) ⟨1, _, U, gives (next := 58) rfl rfl (by have := hs.blank; simp only [scanLocals, List.all_cons, Bool.and_eq_true] at this; exact this.2.2.1.2) rfl, _, rfl, hU, .inr ⟨rfl, rfl, hbefore⟩⟩
     refine .of_reaches ?_ (loop _ _ _ ⟨0, elem.zero, Nat.zero_le _, rfl, rfl, hW, fun j hj => absurd hj (Nat.not_lt_zero j)⟩)
     exact .next rfl (.next rfl (.next rfl (.next rfl (.next rfl (size hW rfl (.next rfl (.next rfl (.next rfl .refl))))))))
 end
