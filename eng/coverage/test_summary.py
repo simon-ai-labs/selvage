@@ -75,7 +75,7 @@ class SummaryTests(unittest.TestCase):
 # issue 448
 class SettingsTests(unittest.TestCase):
     def test_no_dll_is_rewritten_on_disk(self):
-        [collector] = ET.parse(HERE / "coverage.runsettings").getroot().iter("DataCollector")
+        [collector] = ET.parse(HERE / "coverage.runsettings").getroot().iter("DataCollector")  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse - a file of this repository
         self.assertEqual("Code Coverage", collector.get("friendlyName"))
         self.assertEqual("cobertura", collector.findtext("Configuration/Format"))
         values = {element.tag: element.text for element in collector.find("Configuration/CodeCoverage")}

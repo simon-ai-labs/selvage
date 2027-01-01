@@ -88,23 +88,10 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 11.0.x
-      # Each takes minutes and neither needs the other. The installer writes into files, so that its output stands in one piece behind that of the build.
       - name: A project with the package, built once, while the extension is installed
         timeout-minutes: 40
         shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $vsix = @(Get-ChildItem editors-windows -Filter *.vsix)
-          $output, $errors = "$pwd\install.txt", "$pwd\install-errors.txt"
-          $install = Start-Process powershell -PassThru -NoNewWindow -RedirectStandardOutput $output -RedirectStandardError $errors -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$pwd\editors\visualstudio\test\run.ps1", '-InstallOnly', '-Vsix', $vsix[0].FullName
-          # Without this .NET forgets the exit code of a process that ends before it is asked for.
-          $install.Handle | Out-Null
-          pwsh -NoProfile -File editors\visualstudio\test\project.ps1 -Packages packages-to-try -Tool C:\tool -Project C:\Delivery
-          $built = $LASTEXITCODE
-          $install.WaitForExit()
-          Get-Content $output, $errors
-          if ($built -ne 0) { throw 'The project was not built.' }
-          if ($install.ExitCode -ne 0) { throw "The extension was not installed, exit code $($install.ExitCode)." }
+        run: editors\visualstudio\test\prepare.ps1 -Packages packages-to-try -Extension editors-windows -Tool C:\tool -Project C:\Delivery
       - name: The extension in Visual Studio
         timeout-minutes: 40
         shell: powershell

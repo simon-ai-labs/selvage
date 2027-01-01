@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 # issue 458
-"""Tests of the job visualstudio in editors.yml, which installs the extension while the project is built: python3 eng/ci/test_editors.py. Needs pwsh. The installer and the build are
+"""Tests of editors/visualstudio/test/prepare.ps1, which installs the extension while the project is built: python3 eng/ci/test_editors.py. Needs pwsh. The installer and the build are
 scripts that only leave a trace; the real ones run in that job."""
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import tempfile
@@ -15,9 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class InstallationTests(unittest.TestCase):
     def run_step(self, installer=0, project=0):
-        """Runs the step of the job with both scripts replaced."""
-        workflow = (ROOT / ".github/workflows/editors.yml").read_text(encoding="utf-8")
-        body = re.search(r"- name: A project with the package, built once, while the extension is installed\n(?:        \S.*\n)*        run: \|\n((?: {10}.*\n)+)", workflow)[1]
+        """Runs the script with the two that it starts replaced."""
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             scripts = root / "editors/visualstudio/test"
@@ -30,8 +27,10 @@ class InstallationTests(unittest.TestCase):
             (root / "bin").mkdir()
             (root / "bin/powershell").write_text(f'#!/bin/sh\nexec "{shutil.which("pwsh")}" "$@"\n')
             (root / "bin/powershell").chmod(0o755)
-            (root / "step.ps1").write_text(re.sub(r"^ {10}", "", body, flags=re.MULTILINE).replace("\\", "/").replace(" Bypass", " Unrestricted"))
-            run = subprocess.run(["pwsh", "-NoProfile", "-File", str(root / "step.ps1")], cwd=root, env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"}, capture_output=True, text=True)
+            script = (ROOT / "editors/visualstudio/test/prepare.ps1").read_text(encoding="utf-8")
+            (scripts / "prepare.ps1").write_text(script.replace("\\", "/").replace("'Bypass'", "'Unrestricted'"))
+            run = subprocess.run(["pwsh", "-NoProfile", "-File", str(scripts / "prepare.ps1"), "-Packages", "packages", "-Extension", "editors-windows", "-Tool", "tool", "-Project", "project"],
+                                 cwd=root, env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"}, capture_output=True, text=True)
             self.assertTrue((root / "building").exists() and (root / "installing").exists(), run.stdout + run.stderr)
             return run.returncode, run.stdout + run.stderr
 
@@ -49,9 +48,13 @@ class InstallationTests(unittest.TestCase):
                     self.assertIn(text, output)
 
     def test_the_installer_is_started_before_the_build_and_waited_for_behind_it(self):
-        workflow = (ROOT / ".github/workflows/editors.yml").read_text(encoding="utf-8")
-        places = [workflow.index(text) for text in ("-InstallOnly", "project.ps1 -Packages", "$install.WaitForExit()", "run.ps1 -Installed")]
+        script = (ROOT / "editors/visualstudio/test/prepare.ps1").read_text(encoding="utf-8")
+        places = [script.index(text) for text in ("'-InstallOnly'", "project.ps1\" -Packages", "$install.WaitForExit()")]
         self.assertEqual(sorted(places), places)
+
+    def test_the_job_prepares_before_it_starts_visual_studio(self):
+        workflow = (ROOT / ".github/workflows/editors.yml").read_text(encoding="utf-8")
+        self.assertLess(workflow.index("prepare.ps1 -Packages"), workflow.index("run.ps1 -Installed"))
 
 
 if __name__ == "__main__":

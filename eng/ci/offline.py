@@ -35,6 +35,7 @@ def main():
         os.setgroups([group])
         os.setgid(group)
         os.setuid(user)
+    # nosemgrep: python.lang.security.audit.dangerous-os-exec-tainted-env-args.dangerous-os-exec-tainted-env-args - running the command of the caller, as the caller, is its purpose
     os.execvp(sys.argv[3], sys.argv[3:])
 
 

@@ -211,8 +211,8 @@ jobs:
         shell: powershell
         env:
           PART: ${{ matrix.part }}
-        # Beside the workspace and not in the temporary directory, which is on another drive.
-        run: eng\release\try.ps1 -Files packages-to-try -Part $env:PART -Work (Join-Path ([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)) 'try')
+        # On the drive of the workspace and not in the temporary directory, which is on another one.
+        run: eng\release\try.ps1 -Files packages-to-try -Part $env:PART -Work \try
 
   # The same on a Mac with an Apple processor. The work directory lies below a symbolic link, as every temporary directory of macOS.
   macos:
