@@ -27,7 +27,7 @@ public static class ImageOverloads
         public static IReadOnlySet<long> Of(byte[] bytes, int methodToken)
         {
             using var image = new AssemblyImage(bytes);
-            return CodeConstants.Of(image, methodToken);
+            return CodeConstants.Of(image, methodToken, Selvage.Frontend.Ir.IrText.Written);
         }
     }
 

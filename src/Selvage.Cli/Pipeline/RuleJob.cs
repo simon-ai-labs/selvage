@@ -432,7 +432,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         // A rule without a contract ended above, so the types are known here.
         // The rule says nothing about other inputs, and a loop may never end for them.
-        var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token)).Where(c => Prober.InDomain(_bound, c)).ToList();
+        var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token, IrText.Written)).Where(c => Prober.InDomain(_bound, c)).ToList();
         _admitted = candidates.Select(c => new ObjectProber.Input([], [.. c])).ToList();
         var (outcomes, probeError) = await times.InAsync(PhaseName.Probe, () => ExecuteAsync(candidates, null, children, ct)).ConfigureAwait(false);
         if (outcomes is null)
@@ -466,7 +466,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
 
         var names = (_bound!.Target.IsInstance ? new[] { "this" } : []).Concat(_source!.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
-        var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token));
+        var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token, IrText.Written));
         _admitted = candidates.Select(c => c.Input).ToList();
         var (outputs, probeError) = await times.InAsync(PhaseName.Probe, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside, children: children)).ConfigureAwait(false);
         if (outputs is null)

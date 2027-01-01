@@ -426,7 +426,7 @@ public sealed class ObjectProberTests
         bool Tried(string method, IrExpr? requires = null)
         {
             var (rule, image) = Rule("Written", method, requires, True, IrObservation.Value(At(0, true), IrType.Int64));
-            return ObjectProber.Candidates(rule, image, ["n"], code: []).Any(c => c.Input.Arguments[0] == "4294967338");
+            return ObjectProber.Candidates(rule, image, ["n"], code: CodeConstants.Of(Image, Method("Written", method).MetadataToken)).Any(c => c.Input.Arguments[0] == "4294967338");
         }
 
         Assert.IsTrue(Tried("IsThis"), "a text of the code");

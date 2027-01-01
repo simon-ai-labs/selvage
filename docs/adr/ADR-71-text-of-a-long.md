@@ -21,6 +21,8 @@ character and 48 for the rest. There are more values of `long` than 48 bits can 
 6. **The first character is read from the number by an operation of its own.** It needs nothing but the number, so it does not depend on other threads, as before.
 7. **The record of a contract keeps its form.** `spec/contract-ir-v1.md` writes the number of a literal as the `Int64` it was before, beside the text. Nothing computes with it. So the digest of an approved contract stays the same, and no rule about strings has to be approved again.
 
+8. **The search for a counterexample tries the number that a text of the code or the rule names.** A method that compares the text of a number with `"4294967338"` is wrong for this one input, and nothing else would lead to it. The search only finds errors; it proves nothing.
+
 ## Considered
 
 - **An unknown function from `long` to 48 bits, with the assumption that it tells all of them apart.** There is no such function. Everything follows from a false assumption.

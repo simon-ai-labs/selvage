@@ -563,7 +563,7 @@ public static class ObjectProber
 
     /// <summary>
     /// Inputs that the precondition admits: small numbers first, all combinations or a selection spread over them, the same in every run.
-    /// Then, in addition and up to the same limit, inputs with the constants of the code (<paramref name="code"/>) and the numbers its texts and those of the rule name.
+    /// Then, in addition and up to the same limit, inputs with the constants of the code (<paramref name="code"/>) and the numbers that texts of the rule name.
     /// </summary>
     public static IReadOnlyList<Candidate> Candidates(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit = 4096, IEnumerable<long>? code = null)
     {
@@ -571,7 +571,7 @@ public static class ObjectProber
         if (code is not null)
         {
             var seen = result.Select(c => JsonSerializer.Serialize(c.Input)).ToHashSet(StringComparer.Ordinal);
-            result.AddRange(Selection(rule, image, names, limit, code.Concat(IrText.In(rule).Concat(image.Texts.Values).Select(IrText.Written).OfType<long>())).Where(c => seen.Add(JsonSerializer.Serialize(c.Input))));
+            result.AddRange(Selection(rule, image, names, limit, code.Concat(IrText.In(rule).Select(IrText.Written).OfType<long>())).Where(c => seen.Add(JsonSerializer.Serialize(c.Input))));
         }
 
         return result;

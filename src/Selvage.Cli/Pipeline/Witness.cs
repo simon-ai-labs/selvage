@@ -9,7 +9,7 @@ internal static class Witness
     /// <summary>The first admitted input of a rule about values, or null.</summary>
     public static IReadOnlyList<string>? Values(IrRule bound, IReadOnlyList<CatalogExample> examples, AssemblyImage image, int token, IReadOnlyDictionary<string, EnumFact> enums)
         => Prober.UnreadableExample(bound.Target, examples) is null
-            ? Prober.Candidates(bound, examples, members: Prober.Members(bound.Target.Signature, enums), code: CodeConstants.Of(image, token)).FirstOrDefault(c => Prober.InDomain(bound, c)) : null;
+            ? Prober.Candidates(bound, examples, members: Prober.Members(bound.Target.Signature, enums), code: CodeConstants.Of(image, token, IrText.Written)).FirstOrDefault(c => Prober.InDomain(bound, c)) : null;
 
     /// <summary>For the model of a single method: <c>Selvage.Contract.Satisfiable</c>.</summary>
     public static string? Scalar(IrRule bound, IReadOnlyList<string>? input) => input is null ? null
@@ -20,7 +20,7 @@ internal static class Witness
     public static string? Program(IrRule bound, IReadOnlyList<string>? values, ProgramImage program, AssemblyImage image, int token, TokenLabels labels)
     {
         var input = !bound.Target.IsScalar
-            ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token)).FirstOrDefault()?.Input
+            ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token, IrText.Written)).FirstOrDefault()?.Input
             : values is null ? null : new ObjectProber.Input([], [.. values]);
         return input is null ? null : $"Selvage.Program.Start.satisfies {Start(bound, program, input, labels)} (by decide +kernel)";
     }
