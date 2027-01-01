@@ -3,6 +3,14 @@
 As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.8.0
+
+**Loops that read arrays and lists ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580), [ADR-12](adr/ADR-12-exceptions-and-loops.md), points 10 to 13):** A loop with an invariant can read entries with an index, keep references in local variables, and write to an object or an array that the method made before it; that nothing else changed is proven.
+An entry at a position that is no constant is read outside of a loop too. **The proof library changes** (`Invariants.lean`, `Symbolic.lean` and what proves them), so every kept proof is made again once. The model, the decoder, the statements, the axioms and the lock are unchanged, and no rule means anything else.
+A rule whose method has a type outside the profile in its signature and a clause at a loop was left out without a word, and the other rules of the project were proven as if it were not there; it is `SEL1009` now.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: `eng/acceptance/run.sh` with 152 of 152 methods of the small samples proven, 152 of 152 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected; the unit tests; and all 555 end-to-end test methods, in two runs, because the first one
+ended at a limit of two hours. Between the two a comment in `Terms.lean` changed. **Not run:** the coverage, Windows and the Mac. **Missing for the issue:** a clause about every entry the loop has passed, which waits for [issue 567](https://github.com/simon-ai-labs/selvage/issues/567).
+
 ## In development for 1.5.0
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
@@ -962,7 +970,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 83 of 83 methods proven |
+| `samples/Programs` | 85 of 85 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

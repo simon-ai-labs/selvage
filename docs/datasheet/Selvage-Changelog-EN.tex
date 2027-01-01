@@ -46,6 +46,16 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.8.0 (in development)}
+
+Not published yet. No rule means anything else than before; the proof library changed, so every kept proof is made again once.
+
+\subsection{What can be proven}
+
+\change{580}{Loops that read arrays and lists}
+{A loop with \code{Spec.Invariant} can read the entries of an array or a list with an index, keep references in local variables and change an object that the method made before the loop. Before, such a rule stayed open, so adding up or searching a list could not be proven. An entry at a position that is no constant is proven outside of a loop too. A rule with a type outside the profile in its signature and a clause at a loop, which was left out without a word, is now reported as \code{SEL1009}.}
+
+% =============================================================================
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
