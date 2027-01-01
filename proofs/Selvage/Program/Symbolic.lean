@@ -1727,7 +1727,7 @@ def quiet : Nat → Nat → Bool
   | 0, _ => false
   | depth + 1, t => (assoc p.codes t).any fun c => c.regions.isEmpty && c.instrs.all fun (_, i, _) => match i with
     | .call u => (match assoc p.image.externals u with
-      | some (.character _) | some (.ask _) => true
+      | some (.character _) | some (.ask _) | some (.big (.const _)) | some (.big (.compare _ _ _)) => true
       | _ => false) || quiet depth u
     | .callvirt u => (p.image.method u).any (!·.isVirtual) && quiet depth u
     | .core (.binop .addOvf) | .core (.binop .subOvf) | .core (.binop .mulOvf) | .num _ | .convOvfI4 | .convOvf _ _
