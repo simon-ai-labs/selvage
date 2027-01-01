@@ -304,6 +304,9 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// <summary>Whether the type of the assembly is a class, and no struct and no interface.</summary>
     public bool IsClass(TypeDefinitionHandle type) => !IsValueType(type) && (md.GetTypeDefinition(type).Attributes & TypeAttributes.Interface) == 0;
 
+    /// <summary>The result of a method, null if it has none.</summary>
+    public static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == Void ? null : signature.ReturnType;
+
     /// <summary>The type an instruction names, for a message.</summary>
     public string Describe(EntityHandle type) => type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : type.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type) : "arrays or generic types";
 

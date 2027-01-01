@@ -12,7 +12,7 @@ public static partial class ProgramExtractor
         private bool BaseOfException(CallSite c)
         {
             var (member, signature) = (c.Member, c.Signature);
-            if (c.Call.Op != ProgramOp.Call || c.Name != ".ctor" || !signature.Header.IsInstance || !kinds.IsException(member.Parent) || Returned(signature) is not null || signature.ParameterTypes.Any(p => p.Shape != ProgramShape.Reference))
+            if (c.Call.Op != ProgramOp.Call || c.Name != ".ctor" || !signature.Header.IsInstance || !kinds.IsException(member.Parent) || ProgramKinds.Returned(signature) is not null || signature.ParameterTypes.Any(p => p.Shape != ProgramShape.Reference))
             {
                 return false;
             }

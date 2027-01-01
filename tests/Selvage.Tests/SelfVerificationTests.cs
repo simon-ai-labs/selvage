@@ -38,7 +38,7 @@ public sealed class SelfVerificationTests
         ["SourceTrace.Outside/1"] = "chooses between two exception classes, and a clause cannot ask for the class of an object",
         ["PipelineOptions.Format/1"] = "throws an exception class of the assembly, which Spec.Throws cannot name (SEL1016)",
         ["Reader.IsActionOrFunc/1"] = SearchesStrings,
-        ["Reader.IsOutside/1"] = SearchesStrings,
+        ["VirtualCalls.IsOutside/1"] = SearchesStrings,
         ["ObjectProber.IsOptional/1"] = SearchesStrings,
         ["ObjectProber.IsText/1"] = SearchesStrings,
         ["ProofPolicy.IsReviewedLibrary/1"] = SearchesStrings,

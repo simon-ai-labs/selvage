@@ -194,6 +194,7 @@ public static partial class ProgramExtractor
         private readonly MemberAccess access;
         private readonly TypeLoading loading;
         private readonly ProgramTables tables;
+        private readonly VirtualCalls calls;
 
         public Reader(ProgramSource source, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, bool floatingPoint)
         {
@@ -203,6 +204,7 @@ public static partial class ProgramExtractor
             access = new(md, kinds);
             loading = new(source, kinds);
             tables = new(image, kinds, loading, texts);
+            calls = new(image, kinds, tables, Method, pending.Enqueue);
         }
 
         /// <summary>The texts the contract names.</summary>
@@ -214,10 +216,6 @@ public static partial class ProgramExtractor
         public (int Method, int Offset) At { get; private set; }
 
         private readonly Dictionary<int, IReadOnlyList<string>> caught = [];
-        private readonly Dictionary<(int Class, int Method), int> overrides = [];
-        private readonly HashSet<int> created = [];
-        private readonly HashSet<int> virtuals = [];
-        private readonly HashSet<int> disposes = [];
         private readonly Dictionary<int, SortedSet<int>> reads = [];
         private readonly Dictionary<int, (ProgramSearch Search, SortedSet<string> Texts)> searches = [];
         private readonly Queue<int> pending = [];
@@ -280,7 +278,7 @@ public static partial class ProgramExtractor
                     tables.Class(kind.Class);
                 }
 
-                Dispatch();
+                calls.Dispatch();
             }
 
             // It loads a type with all its fields and methods, also with those the program does not use.
@@ -323,7 +321,7 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. tables.Methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. tables.Externals.Values.OrderBy(e => e.Token)],
                 [.. tables.Fields.Values.OrderBy(f => f.Token)], [.. tables.Classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. tables.Statics.Values.OrderBy(s => s.Token)]) { Texts = tables.Literals, Keyed = tables.Fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = tables.Entries, Types = Related(), Puts = puts }, tokens);
+                [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)]) { Texts = tables.Literals, Keyed = tables.Fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = tables.Entries, Types = Related(), Puts = puts }, tokens);
         }
 
         /// <summary>The exact types of the sets and dictionaries that are asked, as a signature writes them.</summary>
@@ -417,11 +415,11 @@ public static partial class ProgramExtractor
             }
 
             // A row of its own class counts for every use, also for call, ldftn and a sealed class, for which Dispatch asks nothing.
-            RefuseReplaced(token, definition.GetDeclaringType());
+            calls.RefuseReplaced(token, definition.GetDeclaringType());
             if (isAbstract)
             {
                 // Only a virtual call names it; what runs is an override.
-                tables.Set(new ProgramMethod(token, owner, false, true, [ProgramKind.Of(owner), .. signature.ParameterTypes], Returned(signature), 0, [], [], new ProgramCode(0, []), name));
+                tables.Set(new ProgramMethod(token, owner, false, true, [ProgramKind.Of(owner), .. signature.ParameterTypes], ProgramKinds.Returned(signature), 0, [], [], new ProgramCode(0, []), name));
                 return;
             }
 
@@ -473,7 +471,7 @@ public static partial class ProgramExtractor
 
             var isVirtual = MetadataFlags.IsOverridable((int)definition.Attributes, type.IsSealed);
             var method = new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
-                Returned(signature), localsToken, locals, body, code, name);
+                ProgramKinds.Returned(signature), localsToken, locals, body, code, name);
             // In the model a method of a struct without a result is its constructor. Any other one could only change the struct or nothing.
             if (type.IsStruct && !isStatic && method.Returns is null && !md.StringComparer.Equals(definition.Name, ".ctor"))
             {
@@ -565,7 +563,7 @@ public static partial class ProgramExtractor
                 .Where(t => MetadataTokens.EntityHandle(t).Kind == HandleKind.MethodDefinition)
                 .Select(t => (Token: t, Definition: md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(t))))
                 .Where(m => (m.Definition.Attributes & MethodAttributes.Static) == 0 && kinds.IsStruct(MetadataTokens.GetToken(m.Definition.GetDeclaringType())))
-                .ToLookup(m => Returned(m.Definition.DecodeSignature(kinds, [])) is null, m => m.Token);
+                .ToLookup(m => ProgramKinds.Returned(m.Definition.DecodeSignature(kinds, [])) is null, m => m.Token);
             var types = method.Parameters.Concat(method.Locals).Select(k => k.Class).Where(kinds.IsStruct)
                 .Concat(method.Code.Instructions.Where(i => i.Op == ProgramOp.Initobj).Select(i => (int)i.Operand).Where(kinds.IsStruct)).ToHashSet();
             return new(types, called[false].ToHashSet(), called[true].ToHashSet(), method.Parameters, method.Locals);
@@ -787,8 +785,6 @@ public static partial class ProgramExtractor
             ["System.ArgumentOutOfRangeException"] = "System.ArgumentException",
         };
 
-        private static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == ProgramKinds.Void ? null : signature.ReturnType;
-
         /* Members of .NET */
 
         /// <summary>An instruction that names a member of .NET: what the methods of <see cref="Described"/> need of it.</summary>
@@ -892,11 +888,11 @@ public static partial class ProgramExtractor
                         throw new Refused($"{from} creates an object with {Name(token)}, which is no constructor of a class that can have objects (IL offset {i.Offset}); that is not valid code.");
                     }
 
-                    created.Add(MetadataTokens.GetToken(owner));
+                    calls.Creates(MetadataTokens.GetToken(owner));
                 }
                 else if (i.Op == ProgramOp.Callvirt)
                 {
-                    virtuals.Add(token);
+                    calls.Calls(token);
                 }
 
                 pending.Enqueue(token);
@@ -999,7 +995,7 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            disposes.Add(c.Token);
+            calls.CallsDispose(c.Token);
             if (!tables.Methods.ContainsKey(c.Token))
             {
                 tables.Set(new ProgramMethod(c.Token, 0, false, true, [ProgramKind.Object with { Type = kinds.TypeOf(c.Member.Parent).Type }], null, 0, [], [], new ProgramCode(0, []), c.FullName));
@@ -1124,7 +1120,7 @@ public static partial class ProgramExtractor
         {
             var (token, signature) = (c.Token, c.Signature);
             ProgramKind[] self = signature.Header.IsInstance && c.Call.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];
-            var external = new ProgramExternal(token, ExternalKind.Opaque, [.. self, .. signature.ParameterTypes], Returned(signature), c.FullName) { Type = kinds.TypeOf(c.Member.Parent).Type };
+            var external = new ProgramExternal(token, ExternalKind.Opaque, [.. self, .. signature.ParameterTypes], ProgramKinds.Returned(signature), c.FullName) { Type = kinds.TypeOf(c.Member.Parent).Type };
             if (tables.Externals.TryGetValue(token, out var earlier) && earlier.Parameters.Count != external.Parameters.Count)
             {
                 throw new Refused($"{c.From} uses {external.Name} both as a call and to create an object; that is outside the profile.");
@@ -1564,7 +1560,7 @@ public static partial class ProgramExtractor
             if (type.Kind == HandleKind.TypeDefinition)
             {
                 var invoked = md.GetTypeDefinition((TypeDefinitionHandle)type).GetMethods().Select(md.GetMethodDefinition).Where(m => md.StringComparer.Equals(m.Name, "Invoke")).Select(m => m.DecodeSignature(kinds, [])).ToList();
-                return invoked is [var invoke] ? (kinds.DelegateTypeOf(type), invoke.ParameterTypes, Returned(invoke)) : (ProgramKind.Object, [], null);
+                return invoked is [var invoke] ? (kinds.DelegateTypeOf(type), invoke.ParameterTypes, ProgramKinds.Returned(invoke)) : (ProgramKind.Object, [], null);
             }
 
             var (name, arguments) = kinds.Parent(type);
@@ -1577,7 +1573,7 @@ public static partial class ProgramExtractor
             => tables.Set(name switch
             {
                 ".ctor" => new ProgramExternal(token, ExternalKind.DelegateNew, type.Type.Delegate > 0 ? type.Parameters : [], type.Returns, "delegate constructor") { Delegate = type.Type.Delegate, Type = type.Type.Type },
-                "Invoke" => new ProgramExternal(token, ExternalKind.DelegateInvoke, signature.ParameterTypes, Returned(signature), "delegate Invoke")
+                "Invoke" => new ProgramExternal(token, ExternalKind.DelegateInvoke, signature.ParameterTypes, ProgramKinds.Returned(signature), "delegate Invoke")
                 {
                     // The call gives and gets what the type says: the signature is that of its Invoke.
                     Delegate = type.Type.Delegate,
@@ -1587,125 +1583,6 @@ public static partial class ProgramExtractor
             });
 
         /* Classes */
-
-        /// <summary>
-        /// What a virtual call runs, for every class whose objects the program knows exactly: those it creates and the
-        /// sealed ones. The methods found join the program.
-        /// </summary>
-        private void Dispatch()
-        {
-            foreach (var slot in disposes)
-            {
-                foreach (var type in tables.Classes.Values.Where(c => c.Token >> 24 == (int)HandleKind.TypeDefinition && !c.IsStruct && (c.IsSealed || created.Contains(c.Token)) && !overrides.ContainsKey((c.Token, slot))).ToList())
-                {
-                    if (Disposed(type) is { } target)
-                    {
-                        overrides[(type.Token, slot)] = target;
-                        pending.Enqueue(target);
-                    }
-                }
-            }
-
-            foreach (var slot in virtuals.Where(v => tables.Methods[v].IsVirtual))
-            {
-                foreach (var type in tables.Classes.Values.Where(c => (c.IsSealed || created.Contains(c.Token)) && c.Bases.Contains(tables.Methods[slot].Owner)))
-                {
-                    if (overrides.TryAdd((type.Token, slot), 0))
-                    {
-                        var target = Override(type, slot);
-                        overrides[(type.Token, slot)] = target;
-                        pending.Enqueue(target);
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// What <c>IDisposable.Dispose</c> runs for an object of the class (ECMA-335 II.12.2): the public virtual method of that name in the last class that names the
-        /// interface or below it, or the override of it. Null if the class is not disposable.
-        /// </summary>
-        private int? Disposed(ProgramClass type)
-        {
-            var names = type.Bases.Where(b => b >> 24 == (int)HandleKind.TypeDefinition).Select(b => (Token: b, Type: md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(b)))).ToList();
-            var at = names.FindIndex(b => b.Type.GetInterfaceImplementations().Select(md.GetInterfaceImplementation).Any(i => i.Interface.Kind == HandleKind.TypeReference && kinds.IsCore(i.Interface) && kinds.Parent(i.Interface).Name == "System.IDisposable"));
-            if (at < 0)
-            {
-                return null;
-            }
-
-            foreach (var (owner, definition) in names.Skip(at))
-            {
-                if (definition.GetMethodImplementations().Select(md.GetMethodImplementation).Any(i => Declared(i.MethodDeclaration) == "Dispose"))
-                {
-                    throw new Refused($"{kinds.NameOf((TypeDefinitionHandle)MetadataTokens.EntityHandle(owner))} implements IDisposable.Dispose explicitly; that is outside the profile.");
-                }
-
-                foreach (var method in definition.GetMethods())
-                {
-                    var called = md.GetMethodDefinition(method);
-                    if (md.StringComparer.Equals(called.Name, "Dispose") && MetadataFlags.IsPublicVirtual((int)called.Attributes)
-                        && called.GetGenericParameters().Count == 0 && called.DecodeSignature(kinds, []) is { ParameterTypes.Length: 0 } signature && Returned(signature) is null)
-                    {
-                        var slot = MetadataTokens.GetToken(method);
-                        if (!tables.Methods.ContainsKey(slot))
-                        {
-                            Method(slot);
-                        }
-
-                        // A row below can name the interface although its class does not list it again.
-                        foreach (var below in names.Take(at).Where(b => b.Type.GetMethodImplementations().Select(i => md.GetMethodImplementation(i).MethodDeclaration).Any(IsOfDisposable)))
-                        {
-                            throw new Refused($"{Name(slot)} is overridden explicitly in {kinds.NameOf((TypeDefinitionHandle)MetadataTokens.EntityHandle(below.Token))}; that is outside the profile.");
-                        }
-
-                        return Override(type, slot);
-                    }
-                }
-            }
-
-            throw new Refused($"{type.Name} is IDisposable, but its method Dispose was not found in the assembly.");
-
-            bool IsOfDisposable(EntityHandle method) => method.Kind == HandleKind.MemberReference && kinds.Parent(md.GetMemberReference((MemberReferenceHandle)method).Parent).Name == "System.IDisposable";
-        }
-
-        /// <summary>
-        /// The last override of the slot from its class down to <paramref name="type"/> (ECMA-335 II.10.3). A method
-        /// of the same name with <c>newslot</c> starts another slot: what follows it overrides that one.
-        /// </summary>
-        private int Override(ProgramClass type, int slot)
-        {
-            var called = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(slot));
-            var name = md.GetString(called.Name);
-            var signature = Signature(called, []);
-            var target = slot;
-            // The loop ends at a new slot and does not look at the class of the slot; a row can stand there as well.
-            RefuseReplaced(slot, (TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Token));
-            foreach (var token in type.Bases.TakeWhile(b => b != tables.Methods[slot].Owner).Reverse())
-            {
-                var definition = md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
-                if (definition.GetMethodImplementations().Select(md.GetMethodImplementation).Any(i => Declared(i.MethodDeclaration) == name))
-                {
-                    throw new Refused($"{Name(slot)} is overridden explicitly in {kinds.NameOf((TypeDefinitionHandle)MetadataTokens.EntityHandle(token))}; that is outside the profile.");
-                }
-
-                var same = definition.GetMethods().Select(h => (Handle: h, Method: md.GetMethodDefinition(h)))
-                    .Where(m => (m.Method.Attributes & MethodAttributes.Virtual) != 0 && md.StringComparer.Equals(m.Method.Name, name)
-                        && ((m.Method.Attributes & MethodAttributes.NewSlot) != 0 ? Signature(m.Method, []) == signature : IsSame(Signature(m.Method, []), signature, slot))).ToList();
-                if (same.Exists(m => (m.Method.Attributes & MethodAttributes.NewSlot) != 0))
-                {
-                    break;
-                }
-
-                target = same.Count > 0 ? MetadataTokens.GetToken(same[0].Handle) : target;
-            }
-
-            return (md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(target)).Attributes & MethodAttributes.Abstract) == 0 ? target
-                : throw new Refused($"{type.Name} can have objects, but {Name(target)} is abstract and has no override there; that is not valid code.");
-        }
-
-        private string Declared(EntityHandle method) => method.Kind == HandleKind.MethodDefinition
-            ? md.GetString(md.GetMethodDefinition((MethodDefinitionHandle)method).Name)
-            : md.GetString(md.GetMemberReference((MemberReferenceHandle)method).Name);
 
         /* Fields */
 

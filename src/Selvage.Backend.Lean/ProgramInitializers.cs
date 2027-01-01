@@ -166,7 +166,7 @@ public static partial class ProgramExtractor
             // The runtime runs a constructor only if it is marked as one (ECMA-335 II.10.5).
             const MethodAttributes marked = MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
             if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || MetadataFlags.UnknownOfMethod((int)method.Attributes) != 0 || !CilExtractor.RunsOnlyItsIl(md, method)
-                || method.DecodeSignature(kinds, []) is not { Header.CallingConvention: SignatureCallingConvention.Default, GenericParameterCount: 0, ParameterTypes.Length: <= MostParameters } signature || Returned(signature) is not null)
+                || method.DecodeSignature(kinds, []) is not { Header.CallingConvention: SignatureCallingConvention.Default, GenericParameterCount: 0, ParameterTypes.Length: <= MostParameters } signature || ProgramKinds.Returned(signature) is not null)
             {
                 return null;
             }
@@ -373,7 +373,7 @@ public static partial class ProgramExtractor
             const int nothing = -1;
             var signature = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(method)).DecodeSignature(kinds, []);
             var says = parameters.Select(p => p.Type).Append(returns?.Type ?? nothing).ToList();
-            return !says.Contains(0) && says.SequenceEqual(signature.ParameterTypes.Select(p => p.Type).Append(Returned(signature)?.Type ?? nothing)) ? type.Type : 0;
+            return !says.Contains(0) && says.SequenceEqual(signature.ParameterTypes.Select(p => p.Type).Append(ProgramKinds.Returned(signature)?.Type ?? nothing)) ? type.Type : 0;
         }
 
         /// <summary>
