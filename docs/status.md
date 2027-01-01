@@ -5,6 +5,14 @@ what is missing.
 
 ## In development for 1.5.0
 
+**`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
+is refuted by the real prover. Two more methods of Selvage itself are readable.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests, the end-to-end tests of this change and of the skill, and `eng/acceptance/run.sh` with 150 of 150 broken variants refuted in Release and in Debug. **Not run:** the other end-to-end tests and the coverage.
+
+**Up to 16 parameters ([issue 548](https://github.com/simon-ai-labs/selvage/issues/548)):** The limit of five came from the proof by cases of truth values, which keeps it. A method with more `bool` is proven as a program. The model and the proof library are unchanged. An end-to-end test proves a sum of 16 numbers and a conjunction of eight truth values, and refutes both
+if the code forgets the last one. Of the methods of Selvage itself it makes one more readable (`ReleaseEvaluator.Fail`, seven parameters); the others with more than five have further obstacles.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests of the frontend and of the tool, this end-to-end test and those of the skill, and `eng/acceptance/run.sh` in Release and in Debug with 150 of 150 broken variants refuted. **Not run:** the other end-to-end tests and the coverage.
+
 **The checks of a pull request in parts ([issue 442](https://github.com/simon-ai-labs/selvage/issues/442)):** `verify` proves the rules of Selvage itself once per run instead of in seven jobs, runs the end-to-end tests in sixteen parts with four processes each, the acceptance in three, the test on Windows in two, and the unit tests once and
 without a network ([test strategy](quality/test-strategy.md#test-levels), [ADR-16](adr/ADR-16-self-verification.md)). A release takes the packages that this run has tried ([issue 458](https://github.com/simon-ai-labs/selvage/issues/458)). The first two complete runs took 11:34 minutes ([pull request](https://github.com/simon-ai-labs/selvage/actions/runs/53117616828)) and 12:38 minutes ([`main`](https://github.com/simon-ai-labs/selvage/actions/runs/53118856558)) on 2027-01-01, instead of 49 in the median before; the slowest part of the end-to-end tests decides. **The target of less than ten minutes was not reached**, and the epic was closed with that.
 
@@ -24,7 +32,7 @@ axiom. Its digest is a new one, so every kept proof is made again once.
 The new job `self-application` lets the package of the commit prove the same rules anew and refute an error that is put in. It can stop a commit and approves nothing. An AI assistant wrote the 53 contracts, read them with their code and approved them; no second person has read them.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, on `77e1122` with this change: the Release build of `Selvage.slnx` with 207 of 207 rules proven anew by `1.1.2` and no warning, the 15 DLLs in the packages compared with the proven ones, and `eng/ci/self_application.py` with 207 of 207 rules proven by `1.3.0-dev` and the error
 in `StatusLabel` refuted for `status = Refuted (1)`. Also 5,868 unit tests in Debug, and `eng/acceptance/run.sh` in all three parts: 150 methods of the small samples proven, 150 of 150 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
-**Not run:** the changed `verify` on GitHub, so the time of the new job there is not measured, the end-to-end tests, the coverage, and the tests of two scripts that need PowerShell.
+The [run on GitHub](https://github.com/simon-ai-labs/selvage/actions/runs/53125759654) of `73428ad` passed in all 29 checks, with the end-to-end tests, the coverage, Windows and macOS. The new job took 381 s there.
 
 **What was run on this state**, after the merge with 1.3.0 and 1.4.0, on a virtual machine with 4 cores, Linux x64, with the pinned .NET SDK and the pinned Lean:
 

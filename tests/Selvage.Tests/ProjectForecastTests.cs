@@ -7,6 +7,10 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class ProjectForecastTests
 {
+    // issue 548: as many parameters as a rule can have, and one more
+    private const string Sixteen = "int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16";
+    private const string Seventeen = Sixteen + ", int a17";
+
     internal static CSharpCompilation Project(string source, string path = "/work/Shop/Code.cs", OptimizationLevel optimization = OptimizationLevel.Release)
         => CSharpCompilation.Create("Shop", [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), path, System.Text.Encoding.UTF8)],
             [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(typeof(Spec).Assembly.Location),
@@ -29,9 +33,9 @@ public sealed class ProjectForecastTests
     /// <summary>For each verdict a method that gets it, and its neighbour that gets another one.</summary>
     [TestMethod]
     [DataRow("public static int M(int a) => a < 0 ? 0 : a;", CandidateVerdict.Readable, "public static int M(int a) => typeof(T).Name.Length + a;", CandidateVerdict.Outside, DisplayName = "readable")]
-    [DataRow("private static int M(int a) => a < 0 ? 0 : a;", CandidateVerdict.Readable, "private static int M(int a, int b, int c, int d, int e, int f) => a + f;", CandidateVerdict.SmallChange, DisplayName = "private")]
-    [DataRow("public static int M(int a, int b, int c, int d, int e, int f) => a + f;", CandidateVerdict.SmallChange, "public static int M(int a, int b, int c, int d, int e, int f) => typeof(T).Name.Length + a;", CandidateVerdict.Outside, DisplayName = "six parameters with a body outside")]
-    [DataRow("public static int M(int a, int b, int c, int d, int e, int f) => a + f;", CandidateVerdict.SmallChange, "public static int M(int a, int b, int c, int d, int e) => a + e;", CandidateVerdict.Readable, DisplayName = "six parameters")]
+    [DataRow("private static int M(int a) => a < 0 ? 0 : a;", CandidateVerdict.Readable, $"private static int M({Seventeen}) => a1 + a17;", CandidateVerdict.SmallChange, DisplayName = "private")]
+    [DataRow($"public static int M({Seventeen}) => a1 + a17;", CandidateVerdict.SmallChange, $"public static int M({Seventeen}) => typeof(T).Name.Length + a1;", CandidateVerdict.Outside, DisplayName = "seventeen parameters with a body outside")]
+    [DataRow($"public static int M({Seventeen}) => a1 + a17;", CandidateVerdict.SmallChange, $"public static int M({Sixteen}) => a1 + a16;", CandidateVerdict.Readable, DisplayName = "seventeen parameters")]
     [DataRow("[Verify] public static int M(int a) { Spec.Ensures((int r) => r >= 0); return a < 0 ? 0 : a; }", CandidateVerdict.HasRule, "public static int M(int a) { return a < 0 ? 0 : a; }", CandidateVerdict.Readable, DisplayName = "has a rule")]
     [DataRow("public static int M(int a) => Math.Abs(a);", CandidateVerdict.Outside, "public static int M(int a) => Math.Max(a, 0);", CandidateVerdict.Readable, DisplayName = "calls outside")]
     [DataRow("public static Guid M(int a) => default;", CandidateVerdict.Outside, "public static long M(int a) => a;", CandidateVerdict.Readable, DisplayName = "type outside")]
@@ -95,7 +99,7 @@ public sealed class ProjectForecastTests
     }
 
     [TestMethod]
-    [DataRow("public static int M(int a, int b, int c, int d, int e, int f) => a + f;", "at most five parameters")]
+    [DataRow($"public static int M({Seventeen}) => a1 + a17;", "at most 16 parameters")]
     public void ASmallChangeIsNamed(string member, string change)
     {
         var method = One(member);
@@ -178,14 +182,14 @@ public sealed class ProjectForecastTests
             public static class T
             {
                 public static System.Guid Out(int a) => default;
-                public static int Six(int a, int b, int c, int d, int e, int f) => a + f;
+                public static int Seventeen(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16, int a17) => a1 + a17;
                 public static int Plain(int a) => a + 1;
                 public static int Zero(int a) => a < 0 ? 0 : a;
                 public static int Zeros(int a, int b) => a < 0 ? 0 : b < 0 ? 0 : a;
             }
             """;
         Assert.AreEqual(EvidenceJson.Write(Forecast(source)), EvidenceJson.Write(Forecast(source)));
-        CollectionAssert.AreEqual(new[] { "T.Zeros(int, int)", "T.Zero(int)", "T.Plain(int)", "T.Six(int, int, int, int, int, int)", "T.Out(int)" }, Forecast(source).Select(m => m.Method).ToList());
+        CollectionAssert.AreEqual(new[] { "T.Zeros(int, int)", "T.Zero(int)", "T.Plain(int)", $"T.Seventeen({string.Join(", ", Enumerable.Repeat("int", 17))})", "T.Out(int)" }, Forecast(source).Select(m => m.Method).ToList());
     }
 
     [TestMethod]

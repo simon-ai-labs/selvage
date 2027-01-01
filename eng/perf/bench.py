@@ -74,7 +74,7 @@ CHANGES = {
 
 
 def branches(count):
-    """A method with that many independent ifs: every combination is a path. A rule takes at most five parameters, so the numbers are fields."""
+    """A method with that many independent ifs: every combination is a path. There can be more of them than parameters of a rule, so the numbers are fields."""
     fields = "".join(f"    public int P{i};\n" for i in range(count))
     body = "".join(f"        if (at.P{i} > {i})\n        {{\n            sum += {1 << i};\n        }}\n\n" for i in range(count))
     return f"""using Selvage;

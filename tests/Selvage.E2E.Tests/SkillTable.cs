@@ -217,9 +217,10 @@ internal static class SkillTable
         static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";
         Works("asking for a key, in the method and in clauses: `Contains` of a `HashSet<T>`, `IReadOnlySet<T>` or `List<T>`",
             Asks("HashSet<int>", "int", "Contains"), Asks("IReadOnlySet<string>", "string", "Contains"), Asks("List<long>", "long", "Contains"));
-        Works("`ContainsKey` and `map[key]` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>`, and `TryGetValue` in the method only (in a clause write `map.ContainsKey(k) ? r == map[k] : r == -1`)",
+        Works("`ContainsKey` and `map[key]` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>`, and `TryGetValue` and `GetValueOrDefault` in the method only (in a clause write `map.ContainsKey(k) ? r == map[k] : r == -1`)",
             "int M(Dictionary<int, int> map, int k) { Spec.Requires(map != null && map.ContainsKey(k)); Spec.Ensures((int r) => r == map[k]); return map[k]; }",
-            "int M(IReadOnlyDictionary<string, int> map, string k) { Spec.Requires(map != null && k != null); Spec.Ensures((int r) => map.ContainsKey(k) ? r == map[k] : r == -1); return map.TryGetValue(k, out var found) ? found : -1; }");
+            "int M(IReadOnlyDictionary<string, int> map, string k) { Spec.Requires(map != null && k != null); Spec.Ensures((int r) => map.ContainsKey(k) ? r == map[k] : r == -1); return map.TryGetValue(k, out var found) ? found : -1; }",
+            "int M(IReadOnlyDictionary<string, int> map, string k) { Spec.Requires(map != null && k != null); Spec.Ensures((int r) => map.ContainsKey(k) ? r == map[k] : r == -1); return map.GetValueOrDefault(k, -1); }");
         Works("As parameter or field", "readonly HashSet<int> set = []; [Verify] public bool M(int key) { Spec.Requires(set != null); Spec.Ensures((bool r) => r == set.Contains(key)); return set.Contains(key); }");
         Works("Keys are integers, `bool`, `char`, enums or strings, values `int`, `long` or enums over them (with other values only `ContainsKey`)",
             Asks("HashSet<bool>", "bool", "Contains"), Asks("HashSet<byte>", "byte", "Contains"), Asks("HashSet<E>", "E", "Contains") + " public enum E { A, B }", Asks("Dictionary<long, string>", "long", "ContainsKey"),
@@ -334,10 +335,10 @@ internal static class SkillTable
         Open("`==` of two record structs (compare the fields)", "bool M(S a,S b) { Spec.Ensures((bool r) => r == (a.X == b.X)); return a == b; } public record struct S(int X);");
 
         row = "Method";
-        Works("static or instance, or a constructor of a class, at most 5 parameters",
+        Works("static or instance, or a constructor of a class, at most 16 parameters",
             "int x; [Verify] public C(int a) { Spec.Ensures(() => x == a); x = a; }",
             "[Verify] private static int M(int a) { Spec.Ensures((int r) => r == a); return a; }",
-            "int M(int a,int b,int c,int d,int e) { Spec.Ensures((int r) => r == a+b+c+d+e); return a+b+c+d+e; }",
+            "int M(int a1,int a2,int a3,int a4,int a5,int a6,int a7,int a8,int a9,int a10,int a11,int a12,int a13,int a14,int a15,int a16) { Spec.Ensures((int r) => r == a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15+a16); return a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15+a16; }",
             "[Verify] public int M(int a) { Spec.Ensures((int r) => r == a); return a; }");
         Works("`get`, `set` and `init` of a property with a body (`[Verify]` before the accessor)",
             "public static int Value { [Verify] get { Spec.Ensures((int r) => r == 1); return 1; } }",

@@ -9,6 +9,9 @@ namespace Selvage.Frontend.Emit
     /// </summary>
     public static class AutoProof
     {
+        /// <summary>The most truth values whose assignments are tried one by one: 32 cases. A method with more of them is proven like any other.</summary>
+        private const int MaxEnumerated = 5;
+
         public sealed class Result
         {
             internal Result(string proof, string strategy, string preamble = "")
@@ -48,7 +51,7 @@ namespace Selvage.Frontend.Emit
                 return IrTyping.IsWorkflow(states, actions, 0) ? Transition(states, actions) : null;
             }
 
-            return method.Parameters.Length >= 1 && method.Parameters.Length <= AttributeContracts.MaxParameters
+            return method.Parameters.Length is >= 1 and <= MaxEnumerated
                 && method.ReturnType.SpecialType == SpecialType.System_Boolean
                 && method.Parameters.All(p => p.Type.SpecialType == SpecialType.System_Boolean)
                 ? Booleans(method.Parameters.Length)

@@ -64,6 +64,13 @@ To run it: `dotnet pack pack/Selvage.Build -c Release -o artifacts/packages`, th
 
 207 rules: 65 in the frontend, 12 in the evidence, 102 in the backend, 3 in the reports and 25 in the command-line tool.
 
+On 2027-01-01 that was 9.6 % of the 2,162 methods and getters with code in the five projects. `SelfVerificationTests.TheDocumentationNamesHowManyMethodsCarryARule` counts `[Verify]` in the source, prints the share of today for each project, and fails if the line above or a README names another
+number of rules. The job `self-verification` shows the same share on the page of the run, counted in the DLLs and from the evidence of their proofs (`eng/ci/methods.cs`, `eng/ci/proven.py share`).
+
+**Without Roslyn it is 12.5 %.** `SelfVerificationTests.TheShareWithoutRoslynCountsEveryMethodOfTheDll` leaves out the methods that take or return an object of Roslyn or of the metadata reader
+([issue 547](https://github.com/simon-ai-labs/selvage/issues/547), on hold), counts every other one, also those that Selvage cannot prove, and prints the share. On 2027-01-01 that was 207 of 1,657 methods. No share is asked for, because most of the others are out of reach today:
+half of them use, in their own code, files and processes, another project ([ADR-65](ADR-65-code-of-other-projects.md)), JSON, Roslyn or `async` ([issue 546](https://github.com/simon-ai-labs/selvage/issues/546), on hold).
+
 | Class | Decisions |
 |---|---|
 | `IrJoined` | the three ways to make a text of a rule, and whether it is a literal |
@@ -122,9 +129,9 @@ it accepts 154 and refuses 878. A constructor cannot carry a rule. Marking the o
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
-**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. 35 of these methods wait for a later version, because this checkout describes them and the published `1.1.2` does not: 15 make a text of a number or an enum
+**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. 37 of these methods wait for a later version, because this checkout describes them and the published `1.1.2` does not: 15 make a text of a number or an enum
 ([ADR-64](ADR-64-numbers-and-enums-as-text.md)), seven read a list in a field or behind an interface ([ADR-61](ADR-61-lists-in-fields-and-interfaces.md)), six use `StartsWith` or `EndsWith` ([ADR-60](ADR-60-starts-and-ends-of-strings.md)), four ask a condition for every entry
-([ADR-63](ADR-63-any-and-all.md)) and three ask a set or a dictionary ([ADR-62](ADR-62-questions-for-a-key.md)). As soon as a later version is referenced, a test fails until all of these have a rule or another reason.
+([ADR-63](ADR-63-any-and-all.md)) and five ask a set or a dictionary ([ADR-62](ADR-62-questions-for-a-key.md)). As soon as a later version is referenced, a test fails until all of these have a rule or another reason.
 
 The others stay without one. Instance members of a struct and constructors cannot carry a rule. Some methods take lists of any objects, or objects or structs of .NET. Some only return a field or a constant, so a rule would repeat the body. `PipelineOptions.Format` throws an exception class of the
 assembly, which `Spec.Throws` cannot name (`SEL1016`), and `SourceTrace.Outside` chooses between two exception classes, which a clause cannot tell apart (`SEL1001`).

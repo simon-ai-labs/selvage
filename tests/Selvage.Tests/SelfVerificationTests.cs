@@ -1,6 +1,10 @@
+using System.CodeDom.Compiler;
+using System.Globalization;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -64,6 +68,8 @@ public sealed class SelfVerificationTests
         ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
         ["ProgramTypes.IsClass/1"] = AsksASet,
         ["ProofIndex.Names/1"] = AsksASet,
+        ["PortableProgram.Of/1"] = AsksASet, // issue 565
+        ["TokenLabels.Of/1"] = AsksASet,
         ["ThreadReads.IsFree/2"] = AsksEveryEntry,
         ["IrField.Equals/1"] = "the one for an IrField has a rule; the other takes any object, and a rule can only name classes of its own assembly (SEL1009)",
         ["IrArray.IsStep/1"] = "a rule would repeat the body",
@@ -113,6 +119,8 @@ public sealed class SelfVerificationTests
         ["ContractComparison.Required/1"] = "takes and returns an object of .NET, and a rule can only name classes of its own assembly (SEL1009)",
     };
 
+    public TestContext TestContext { get; set; } = null!;
+
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
 
     private static string Key(string type, string method, int parameters) => $"{type}.{method}/{parameters}";
@@ -151,12 +159,17 @@ public sealed class SelfVerificationTests
 
     private static bool IsVerified(SyntaxList<AttributeListSyntax> attributes) => attributes.SelectMany(l => l.Attributes).Any(a => a.Name.ToString() == "Verify");
 
+    /// <summary>Everything that stands in the source of a project, without what a build has written there.</summary>
+    private static IEnumerable<SyntaxNode> Source(string assembly)
+        => Directory.EnumerateFiles(Path.Combine(Repo.Root, "src", assembly), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !Path.GetRelativePath(Repo.Root, file).Split(Path.DirectorySeparatorChar).Contains("obj"))
+            .SelectMany(file => CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes());
+
     /// <summary>The methods and the getters with code in the source, each with whether it carries <c>[Verify]</c>.</summary>
     private static ILookup<string, bool> Written(string assembly)
     {
-        var types = Directory.EnumerateFiles(Path.Combine(Repo.Root, "src", assembly), "*.cs", SearchOption.AllDirectories)
-            .SelectMany(file => CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()).ToList();
-        var methods = types.SelectMany(t => t.Members.OfType<MethodDeclarationSyntax>(),
+        var types = Source(assembly).OfType<TypeDeclarationSyntax>().ToList();
+        var methods = types.SelectMany(t => t.Members.OfType<MethodDeclarationSyntax>().Where(m => m.Body is not null || m.ExpressionBody is not null),
             (t, m) => (Key: Key(t.Identifier.Text, m.Identifier.Text, m.ParameterList.Parameters.Count), Verified: IsVerified(m.AttributeLists)));
         var getters = types.SelectMany(t => t.Members.OfType<PropertyDeclarationSyntax>(), (t, p) => (Type: t, Property: p, Get: p.AccessorList?.Accessors.FirstOrDefault(a => a.Keyword.Text == "get")))
             .Where(g => g.Property.ExpressionBody is not null || g.Get is { Body: not null } or { ExpressionBody: not null })
@@ -217,6 +230,80 @@ public sealed class SelfVerificationTests
 
         Assert.IsEmpty(problems, "Run selvage approve as docs/adr/ADR-16-self-verification.md says: " + string.Join("; ", problems));
     }
+
+    /// <summary>
+    /// How many methods are secured, counted by their <c>[Verify]</c>. The source is read and not the DLL: the attribute is conditional, so the compiler writes it into none.
+    /// That a rule is proven shows only the Release build.
+    /// </summary>
+    [TestMethod]
+    public void TheDocumentationNamesHowManyMethodsCarryARule()
+    {
+        var rules = new Dictionary<string, int>(StringComparer.Ordinal);
+        var methods = 0;
+        foreach (var assembly in Assemblies)
+        {
+            var written = Written(assembly).SelectMany(m => m).ToList();
+            rules[assembly] = written.Count(verified => verified);
+            methods += written.Count;
+            TestContext.WriteLine(Share(assembly, rules[assembly], written.Count));
+            // Otherwise a rule at a place that is not counted, such as a constructor, would be missing without a word.
+            var marked = Source(assembly).OfType<AttributeSyntax>().Count(a => a.Name.ToString().Split('.')[^1] is "Verify" or "VerifyAttribute");
+            Assert.AreEqual(marked, rules[assembly], $"{assembly}: every [Verify] stands at a method or a getter that is counted.");
+        }
+
+        var all = rules.Values.Sum();
+        TestContext.WriteLine(Share("Selvage", all, methods));
+        Names("docs/adr/ADR-16-self-verification.md", $"{all} rules: {rules["Selvage.Frontend"]} in the frontend, {rules["Selvage.Evidence"]} in the evidence, {rules["Selvage.Backend.Lean"]} in the backend, "
+            + $"{rules["Selvage.Reporting"]} in the reports and {rules["Selvage.Cli"]} in the command-line tool.");
+        Names("README.md", $"proves {all} rules about its decisions");
+        Names("README.de.md", $"beweist {all} Regeln ueber");
+
+        static void Names(string file, string text)
+            => Assert.Contains(text, File.ReadAllText(Path.Combine(Repo.Root, file)), $"{file} has to name the number of today: {text}");
+    }
+
+    /// <summary>
+    /// The share without the methods that take or return an object of Roslyn or of the metadata reader (issue 547). Every other method counts, also one that Selvage cannot prove today,
+    /// such as an async one (issue 546). The share is only printed. What fails is a method that stands in the source or in the DLL alone, because then the count is wrong.
+    /// </summary>
+    [TestMethod]
+    public void TheShareWithoutRoslynCountsEveryMethodOfTheDll()
+    {
+        int secured = 0, methods = 0, roslyn = 0;
+        foreach (var assembly in Assemblies)
+        {
+            var written = Written(assembly).SelectMany(m => m).ToList();
+            var compiled = Compiled(assembly);
+            Assert.HasCount(written.Count, compiled, $"{assembly}: the source and the DLL have to name the same methods.");
+            secured += written.Count(verified => verified);
+            methods += written.Count;
+            roslyn += compiled.Count(NamesRoslyn);
+        }
+
+        TestContext.WriteLine($"Left out: {roslyn} of {methods} methods with a type of Roslyn or of the metadata reader in the signature");
+        TestContext.WriteLine(Share("Without them", secured, methods - roslyn));
+    }
+
+    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds.</summary>
+    private static List<MethodInfo> Compiled(string assembly)
+    {
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t)).SelectMany(t => t.GetMethods(all))
+            .Where(m => m.GetMethodBody() is not null && m.Name[0] != '<' && !IsGenerated(m))];
+
+        static bool IsGenerated(MemberInfo member) => member.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) || member.IsDefined(typeof(GeneratedCodeAttribute), inherit: false)
+            || member.DeclaringType is { } around && member is Type && IsGenerated(around);
+    }
+
+    /// <summary>An enum of Roslyn is only a number for a rule and does not count.</summary>
+    private static bool NamesRoslyn(MethodInfo method) => method.GetParameters().Select(p => p.ParameterType).Append(method.ReturnType).Any(IsOfRoslyn);
+
+    private static bool IsOfRoslyn(Type type)
+        => type.HasElementType ? IsOfRoslyn(type.GetElementType()!)
+            : type.GetGenericArguments().Any(IsOfRoslyn) || !type.IsEnum && (type.Assembly == typeof(MetadataReader).Assembly || type.Assembly.GetName().Name!.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
+
+    private static string Share(string what, int secured, int of)
+        => string.Create(CultureInfo.InvariantCulture, $"{what}: {100.0 * secured / of:F1} % of the methods carry a rule ({secured} of {of})");
 
     /// <summary>What the first list has more often than the second; overloads with as many parameters count one by one.</summary>
     private static IEnumerable<string> Beyond(IEnumerable<string> these, IEnumerable<string> those)

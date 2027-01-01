@@ -595,6 +595,12 @@ public sealed class ProgramRuleTests
                     return count;
                 }
 
+                // issue 565
+                [Verify] public static int OrZero(Dictionary<int, int> map, int key) { Spec.Requires(map != null); Spec.Ensures((int r) => map.ContainsKey(key) ? r == map[key] : r == 0); return map.GetValueOrDefault(key); }
+                [Verify] public static long OrOther(IReadOnlyDictionary<string, long> map, string key) { Spec.Requires(map != null && key != null); Spec.Ensures((long r) => map.ContainsKey(key) ? r == map[key] : r == 7); return map.GetValueOrDefault(key, 7); }
+                [Verify] public static long OrOtherWrong(IReadOnlyDictionary<string, long> map, string key) { Spec.Requires(map != null && key != null); Spec.Ensures((long r) => map.ContainsKey(key) ? r == map[key] : r == 7); return map.GetValueOrDefault(key); }
+                [Verify] public static int NoMap(Dictionary<int, int>? map, int key) { Spec.Throws<ArgumentNullException>(map == null); Spec.Ensures((int r) => true); return map!.GetValueOrDefault(key); }
+
                 [Verify] public static bool FreeWrong(IReadOnlySet<string> taken, string name) { Spec.Requires(taken != null && name != null); Spec.Ensures((bool r) => r == (name != "admin" && !taken.Contains(name))); return !taken.Contains(name); }
                 [Verify] public static int Missing(Dictionary<int, int> map, int key) { Spec.Requires(map != null); Spec.Ensures((int r) => true); return map[key]; }
                 [Verify] public static bool BeforeWrong(Box b, HashSet<int> s) { Spec.Requires(b != null && b.Set != null && s != null); Spec.Ensures((bool r) => r == Spec.Old(b.Set.Contains(4))); b.Set = s; return s.Contains(4); }
@@ -612,8 +618,8 @@ public sealed class ProgramRuleTests
         void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
-        Is(ResultStatus.Proven, "Of", "May", "Item", "Free", "InList", "NoKey", "Kept", "Before", "Members");
-        Is(ResultStatus.Refuted, "OfWrong", "FreeWrong", "Missing", "BeforeWrong", "TextsWrong");
+        Is(ResultStatus.Proven, "Of", "May", "Item", "Free", "InList", "NoKey", "Kept", "Before", "Members", "OrZero", "OrOther", "NoMap");
+        Is(ResultStatus.Refuted, "OfWrong", "FreeWrong", "Missing", "BeforeWrong", "TextsWrong", "OrOtherWrong");
         // What a set says about null is not described, and neither is that a list has its own entries.
         Is(ResultStatus.Unknown, "Null", "Entry");
         Is(ResultStatus.Unsupported, "Add", "Text");

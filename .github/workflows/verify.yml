@@ -102,6 +102,12 @@ jobs:
           name: proven
           path: proven.sha256
           if-no-files-found: error
+      # The directory of the command-line tool holds all five DLLs. bash by name, because only then a failure before the pipe stops the step.
+      - name: Share of the methods of Selvage whose rule is proven
+        shell: bash
+        run: |
+          dotnet run eng/ci/methods.cs -- artifacts/bin/Selvage.Cli/release/[Ss]elvage*.dll > methods.txt
+          python3 eng/ci/proven.py share artifacts/self-verification methods.txt | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Three parts, each on a machine of its own: which samples they hold stands in eng/acceptance/run.sh, which also checks that none is left out.
   acceptance:
