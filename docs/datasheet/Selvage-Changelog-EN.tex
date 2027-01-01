@@ -90,6 +90,12 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{477}{A failure ends ``Checking'', and live stop waits for the end of the service}
 {After some failures, such as a file in \code{obj} that another program held, the editor went on showing ``Checking'' although nobody was at work. It now says what is wrong, asks again with the next change, and makes one attempt to reach the service instead of one for each key. \code{selvage live stop} reports the end only when a new service can start.}
 
+\change{527}{Refused evidence names the theorem that differs}
+{If altered evidence named another theorem than the required one, \code{selvage check} refused it with a sentence that gave the same name twice. The sentence now has the name in the evidence and the required one. The unit tests check for every refusal which check refused it, and not only its code.}
+
+\change{475}{report.sarif points at the code, and report.md shows names and values as they are}
+{A refuted rule had no place in \code{report.sarif}, so that code scanning could not show it at the line. Every rule that is not proven now has the file, line and column of the message of the build. Backticks, \code{<Foo>} and line breaks from the code no longer break \code{report.md}, which also shows the hints, and \code{selvage inspect} prints one line for each method whatever its name contains.}
+
 \change{478}{Edits are checked with the same look at the Lean library, and share its places with the builds}
 {If the Lean package of a project changed while it was compiled, a build refused it and the verification of edits did not. Now both do, so no proof made with a changed library is stored for a later Debug build. The Lean processes that answer edits also count among those the machine may have, so that a build and an editor together need less memory.}
 
@@ -109,6 +115,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{483}{No forbidden word hides behind a literal}
 {Selvage refuses an \code{axiom} and similar words in the Lean files of a project. A word behind a name, number or symbol that ends like the start of a text could be taken for a part of the text; now the filter splits the file as Lean does.}
+
+\change{484}{A limit for the size of every clause}
+{Joined texts, conditionals and \code{GetValueOrDefault} repeat their operands, and a short clause could grow until the memory was full. Now every expression with more than 4096 terms is refused with \code{SEL1001} at its place, as it was for the calls of \code{Math}.}
 
 \subsection{Documentation}
 
@@ -137,6 +146,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{538}{A failed test says which value was wrong}
 {The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
+
+\change{528}{Every check on a kept proof has a test}
+{A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
