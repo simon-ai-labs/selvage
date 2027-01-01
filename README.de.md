@@ -63,7 +63,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Veroeffentlicht ist Version [1.5.0](docs/release-notes-1.5.0.md); dieser Checkout entwickelt 1.6.0. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
+Veroeffentlicht ist Version [1.5.0](docs/release-notes-1.5.0.md); dieser Checkout entwickelt 1.7.0. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Selvage und Unit-Tests
