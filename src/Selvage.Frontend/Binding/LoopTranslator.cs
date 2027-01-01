@@ -7,12 +7,14 @@ namespace Selvage.Frontend.Binding
     internal sealed class LoopTranslator : ObjectTranslator
     {
         private readonly HashSet<ISymbol> _assigned;
+        private readonly IMethodSymbol _method;
         private readonly List<ISymbol> _locals = new List<ISymbol>();
 
         private LoopTranslator(IrTarget target, IMethodSymbol method, HashSet<ISymbol> assigned, System.Action<Diagnostic> report)
             : base(method.Name, target, method, report)
         {
             _assigned = assigned;
+            _method = method;
         }
 
         /// <summary>True for a call whose place is a loop.</summary>
@@ -68,9 +70,15 @@ namespace Selvage.Frontend.Binding
                 Refuse(call.GetLocation(), "Spec." + Name(call) + " expects a lambda of the form () => " + (Name(call) == "Decreases" ? "number" : "condition"));
             }
 
-            if (!complete || ContractBinder.TargetOf(method) is not { } target)
+            if (!complete)
             {
                 return null;
+            }
+
+            // The binder of the rule reports the signature.
+            if (ContractBinder.TargetOf(method) is not { } target)
+            {
+                return new IrLoop[0];
             }
 
             var assigned = new HashSet<ISymbol>(model.GetOperation(syntax)!.Descendants().SelectMany(PathTranslator.Assigned).OfType<IParameterSymbol>(), SymbolEqualityComparer.Default);
@@ -122,32 +130,28 @@ namespace Selvage.Frontend.Binding
         }
 
         protected override IrExpr? Translate(IOperation op)
-        {
-            var root = op is ILocalReferenceOperation { ConstantValue: { HasValue: false } } local ? IrLoop.Local + Index(local.Local) : Changed(op) is { } parameter ? IrLoop.Current + Argument(parameter) : -1;
-            if (root < 0)
-            {
-                return base.Translate(op);
-            }
+            => Root(op) is { } root && ContractBinder.MapType(op.Type) is { } type ? Observe(IrObservation.Value(new IrPlace(root, new IrField[0], true), type)) : base.Translate(op);
 
-            if (ContractBinder.MapType(op.Type) is { } type)
-            {
-                return Observe(IrObservation.Value(new IrPlace(root, new IrField[0], true), type));
-            }
-
-            Unsupported(op.Syntax, Describe(op));
-            return null;
-        }
-
+        /// <summary>A reference in a local variable, or in a parameter that the method assigns, names the object as it is at the loop.</summary>
         protected override IrPlace? PlaceOf(IOperation op)
         {
-            if (Changed(op) is null)
+            if (Root(op) is not { } root)
             {
                 return base.PlaceOf(op);
             }
 
+            if (ContractBinder.HasEntries(op.Type!, _method) || ContractBinder.IsText(op.Type) || ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
+            {
+                return new IrPlace(root, new IrField[0], false);
+            }
+
             Unsupported(op.Syntax, Describe(op));
             return null;
         }
+
+        /// <summary>The place of a variable as it is at the loop, or null for everything else.</summary>
+        private int? Root(IOperation op) => op is ILocalReferenceOperation { ConstantValue: { HasValue: false } } local ? IrLoop.Local + Index(local.Local)
+            : Changed(op) is { } parameter ? IrLoop.Current + Argument(parameter) : (int?)null;
 
         private IParameterSymbol? Changed(IOperation op) => op is IParameterReferenceOperation { Parameter: var p } && !ReadsOld && _assigned.Contains(p) ? p : null;
 

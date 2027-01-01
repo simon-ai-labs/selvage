@@ -933,19 +933,101 @@ theorem itemValue_sound (hE : E.world.Ok E.image) {l : Loc} {a : Nat} {b : Bool}
     · intro b k h; cases h
     · simp only [Env.prop, Env.int, hloc]; cases r <;> simp [number] <;> omega
 
+/-- A position is the number it is made from. -/
+theorem position_sound {t : Term} {l : Loc} (h : t.position = some l) : E.position l = E.int t := by
+  fun_induction Term.position t generalizing l
+  case case16 b a k c hc ih =>
+    obtain ⟨rfl, rfl⟩ := hc
+    obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
+    have e0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+    simp only [Env.position, Env.int, Env.prop, ih hx]
+    by_cases hb : 0 ≤ E.int b
+    · rw [Int.tdiv_eq_ediv_of_nonneg hb]; exact (ite_eq_left hb).symm
+    · rw [tdiv_neg_side hb]; exact (ite_eq_right hb).symm
+  all_goals first
+    | (cases h; done)
+    | (cases h; simp only [Env.position, Env.int]; done)
+    | (cases h; simp_all only [Env.position, Env.int]; done)
+    | (obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h; rename_i ih; simp only [Env.position, Env.int, ih hx]; done)
+
+/-- An entry at a position is what its type says. -/
+theorem entryValue_sound (hE : E.world.Ok E.image) {l p : Loc} {a : Nat} {b : Bool} {k : Kind} {vs : List Value} {v : SVal} {known : Term}
+    (hl : E.loc l = some a) (hk : locItems E.image E.params l = some (b, k)) (ha : E.world.heap[a]? = some (.items b k vs))
+    (hi : (E.position p).toNat < vs.length) (h : entryValue l p k = some (v, known)) :
+    vs[(E.position p).toNat]? = some (v.den E) ∧ (∀ n, v.Ok E n) ∧ E.prop known := by
+  have hget : vs[(E.position p).toNat]? = some vs[(E.position p).toNat] := List.getElem?_eq_getElem hi
+  have hkind := (hE.arrays a b k vs ha).2 _ (List.getElem_mem hi)
+  have hit : (E.items (E.loc l))[(E.position p).toNat]? = some vs[(E.position p).toNat] := by rw [items_eq hl ha, hget]
+  generalize vs[(E.position p).toNat] = x at hget hkind hit
+  have hint : E.int (.entry l p) = x.int := by simp only [Env.int, hit, Option.map_some, Option.getD_some]
+  have hloc : E.loc (.entry l p) = x.address := by simp only [Env.loc, hit, Option.map_some, Option.join_some]
+  have e0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+  have e1 : E.int (.lit 1) = 1 := by simp only [Env.int]
+  rw [hget]
+  cases k <;> simp only [entryValue, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
+  · refine ⟨?_, ?_, ?_⟩
+    · simp only [SVal.den, Env.int, Env.prop, hit]; rcases hkind with rfl | rfl <;> simp [Value.int]
+    · intro n; simp only [SVal.Ok, Env.int]; split <;> simp [In32]
+    · simp only [Env.prop, e0, e1, hint]; rcases hkind with rfl | rfl <;> simp [Value.int]
+  · obtain ⟨n, rfl⟩ := hkind
+    have hr : In32 (E.int (.entry l p)) := by rw [hint]; exact in32_toInt n
+    exact ⟨by rw [den_i32 hint], fun _ => hr, by simpa using hr⟩
+  · obtain ⟨n, rfl⟩ := hkind
+    have hr : In64 (E.int (.entry l p)) := by rw [hint]; exact in64_toInt n
+    exact ⟨by rw [den_i64 hint], fun _ => hr, by simpa using hr⟩
+  · obtain ⟨n, rfl, hw, hlo, hhi⟩ := hkind
+    have hr : E.int (.entry l p) = signed n := by rw [hint]; cases n <;> rfl
+    refine ⟨?_, ?_, by rw [prop_between, hr]; exact ⟨hlo, hhi⟩⟩
+    · cases n with
+      | i32 n => rw [← hw]; simp only [wide, Bool.false_eq_true, ite_false]; rw [den_i32 hint]
+      | i64 n => rw [← hw]; simp only [wide, ite_true]; rw [den_i64 hint]
+    · intro _
+      cases n with
+      | i32 n => rw [← hw]; simp only [wide, Bool.false_eq_true, ite_false, SVal.Ok, hr]; exact in32_toInt n
+      | i64 n => rw [← hw]; simp only [wide, ite_true, SVal.Ok, hr]; exact in64_toInt n
+  · obtain ⟨r, rfl, href⟩ := hkind
+    refine ⟨by simp only [SVal.den, hloc, Value.address], fun _ => ⟨?_, by intro b k h; cases h⟩, ?_⟩
+    · simp only [locClass, hk, hloc, Value.address]; exact href
+    · simp only [Env.prop, Env.int, hloc, Value.address]; cases r <;> simp [number] <;> omega
+  · obtain ⟨r, rfl, harr⟩ := hkind
+    refine ⟨by simp only [SVal.den, hloc, Value.address], fun _ => ⟨?_, by intro b k h; cases h⟩, ?_⟩
+    · simp only [locClass, hk, hloc, Value.address]; intro a ha; obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
+    · simp only [Env.prop, Env.int, hloc, Value.address]; cases r <;> simp [number] <;> omega
+  · obtain ⟨n, rfl⟩ := hkind
+    exact ⟨by simp only [SVal.den, hint, Value.int], fun _ => trivial, by simp [Env.prop]⟩
+  · obtain ⟨n, rfl⟩ := hkind
+    exact ⟨by simp only [SVal.den, hint, Value.int], fun _ => trivial, by simp [Env.prop]⟩
+
 /-! ## The position changes, the start does not -/
 
 
 section
 variable (E : Env) (i : Nat) (junk : Nat → Value)
 
-theorem loc_fixed {l : Loc} (h : l.fixed = true) : (E.at i junk).loc l = E.loc l := by
+theorem place_fixed {l : Loc} (h : l.fixed = true) : (E.at i junk).loc l = E.loc l ∧ (E.at i junk).position l = E.position l := by
+  have items (r : Option Nat) : (E.at i junk).items r = E.items r := rfl
   induction l with
-  | arg n => rfl
-  | field l f ih => simp only [Env.loc, Env.slot, ih h]; rfl
-  | static t => rfl
-  | target t => rfl
+  | arg n => exact ⟨rfl, rfl⟩
+  | field l f ih => simp only [Env.loc, Env.position, Env.slot, (ih h).1]; exact ⟨rfl, rfl⟩
+  | static t => exact ⟨rfl, rfl⟩
+  | target t => exact ⟨rfl, rfl⟩
   | item l => cases h
+  | entry l p ihl ihp =>
+    simp only [Loc.fixed, Bool.and_eq_true] at h
+    simp only [Env.loc, Env.position, items, (ihl h.1).1, (ihp h.2).2, and_self]
+  | lit n => simp only [Env.loc, Env.position, and_self]
+  | len l ih => simp only [Env.loc, Env.position, items, (ih h).1, and_self]
+  | plus a b iha ihb =>
+    simp only [Loc.fixed, Bool.and_eq_true] at h
+    simp only [Env.loc, Env.position, (iha h.1).2, (ihb h.2).2, and_self]
+  | minus a b iha ihb =>
+    simp only [Loc.fixed, Bool.and_eq_true] at h
+    simp only [Env.loc, Env.position, (iha h.1).2, (ihb h.2).2, and_self]
+  | over a k ih => simp only [Env.loc, Env.position, (ih h).2, and_self]
+  | rest a k ih => simp only [Env.loc, Env.position, (ih h).2, and_self]
+  | cut a k ih => simp only [Env.loc, Env.position, (ih h).2, and_self]
+
+theorem loc_fixed {l : Loc} (h : l.fixed = true) : (E.at i junk).loc l = E.loc l := (place_fixed E i junk h).1
 
 theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int t ∧ ((E.at i junk).prop t ↔ E.prop t) := by
   induction t with
@@ -953,6 +1035,9 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
   | addr l => exact ⟨by simp only [Env.int, loc_fixed E i junk h], by simp [Env.prop]⟩
   | len l => exact ⟨by simp only [Env.int, Env.items, loc_fixed E i junk h]; rfl, by simp [Env.prop]⟩
   | index | item | tally | count => cases h
+  | entry l p =>
+    simp only [Term.fixed, Bool.and_eq_true] at h
+    exact ⟨by simp only [Env.int, Env.items, loc_fixed E i junk h.1, (place_fixed E i junk h.2).2]; rfl, by simp [Env.prop]⟩
   | same => exact ⟨by simp only [Env.int]; rfl, by simp [Env.prop]⟩
   | lit | arg | tt | ff => constructor <;> simp [Env.int, Env.prop, Env.at]
   | flag a ih =>
