@@ -100,7 +100,7 @@ namespace Selvage.Frontend.Binding
             => operation is ILocalReferenceOperation local ? local.Local : (operation as IParameterReferenceOperation)?.Parameter;
 
         protected override IrExpr? Translate(IOperation op)
-            => Variable(op) is { } variable && _values.TryGetValue(variable, out var value) ? value : base.Translate(op);
+            => Variable(op) is { } variable && _values.TryGetValue(variable, out var value) ? IsCondition ? null : value : base.Translate(op);
 
         protected override IrPlace? PlaceOf(IOperation op)
             => (op is IMemberReferenceOperation && _changed) || (Variable(op) is { } variable && _values.ContainsKey(variable)) ? null : base.PlaceOf(op);

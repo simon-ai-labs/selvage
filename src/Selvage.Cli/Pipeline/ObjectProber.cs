@@ -125,7 +125,14 @@ public static class ObjectProber
 
                 foreach (var (name, text) in cell.Fields)
                 {
-                    fields[name].SetValue(at, Value(fields[name].FieldType, text));
+                    var fieldType = fields[name].FieldType;
+                    // Of a plain object a rule can only ask whether it is there. The field says of what type it has to be. No other field refers to the one it replaces.
+                    if (fieldType != typeof(object) && text[0] == '#' && int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture) is var index && input.Objects[index].Type == Plain)
+                    {
+                        objects[index] = Filled(fieldType, [], null);
+                    }
+
+                    fields[name].SetValue(at, Value(fieldType, text));
                 }
             }
 
@@ -392,7 +399,9 @@ public static class ObjectProber
     {
         var all = new List<Slot>();
         var classes = image.Classes.ToDictionary(c => c.Token);
-        var read = rule.Observed.SelectMany(o => o.Places).Where(p => p.Root != IrPlace.ResultRoot).ToList();
+        // A condition for entries reads the arguments of the call too.
+        var read = rule.Observed.SelectMany(o => o.Places).Concat(rule.Observed.SelectMany(o => o.Entries).SelectMany(e => e.Places).Where(p => p.Root >= IrObservation.CallRoot)
+            .Select(p => new IrPlace(p.Root - IrObservation.CallRoot, p.Fields, p.Old))).Where(p => p.Root != IrPlace.ResultRoot).ToList();
         Slot Add(string path, ProgramKind kind, IrField? field, int owner, int depth, List<IrPlace> below)
         {
             var slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner };
@@ -516,7 +525,7 @@ public static class ObjectProber
             all.Add(slot);
             var entry = kind.Shape == ProgramShape.Array && rule.Target.Arguments[root].Element?.Number is { } number ? ProgramKind.Integer(number.ClrName())!.Value : kind.Element;
             var below = rule.Observed.Where(o => o.Kind == IrObservationKind.Items)
-                .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => o.Places.ElementAt(p.Root).Root == root)).ToList();
+                .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => p.Root is >= 0 and < IrObservation.CallRoot && o.Places.ElementAt(p.Root).Root == root)).ToList();
             for (var i = 0; i < MaxLength; i++)
             {
                 // What a clause reads from the entry itself starts behind the step to it.

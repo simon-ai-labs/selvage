@@ -61,14 +61,18 @@ inductive Observation where
   deriving DecidableEq, Repr
 
 /-- The comparison of two arrays or lists entry by entry. `observe` and `same` say when two entries are the same: there, argument 0
-    is the entry of `left` and argument 1 the entry of `right` at the same position. With `anyOrder` the position does not matter,
-    but how often an entry occurs does. -/
+    is the entry of `left` and argument 1 the entry of `right` at the same position. Argument `n + 2` is argument `n` of the call, and
+    the result is that of the call (ADR-73). With `anyOrder` the position does not matter, but how often an entry occurs does. With
+    `upTo`, an `int`, only the entries before this position count: none if it is negative, all if it is beyond the end. With `count`
+    the value is the number of positions at which the entries are the same, as an `int`. -/
 structure Items where
   left : Place
   right : Place
   observe : List Observation
   same : Expr
   anyOrder : Bool := false
+  upTo : Option Observation := none
+  count : Bool := false
   deriving Repr
 
 /-- The expressions see the values of `observe`, followed by those of `items`. -/
@@ -159,26 +163,39 @@ def Observation.read (i : Image) (v : View) : Observation → Val
     | some (.ref (some a)), some k => if ty = .bool then .bool (v.texts.ask 0 a k != 0) else if v.texts.ask 0 a k = 0 then missing ty else keptVal ty (v.texts.ask 1 a k)
     | _, _ => missing ty
 
-/-- Two entries are the same if the expression has a value, and that value is `true`. -/
+/-- Two entries are the same if the expression has a value, and that value is `true`. The expression can also read the arguments and the
+    result of the call; where there is no result yet, a place that starts there does not exist. -/
 def Items.entries (i : Image) (v : View) (c : Items) (x y : Value) : Bool :=
-  match eval (c.observe.map (·.read i { v with args := [x, y], result := none })) none c.same with
+  match eval (c.observe.map (·.read i { v with args := x :: y :: v.args })) none c.same with
   | .ok (.bool b) => b
   | _ => false
 
+/-- The entries that count: all, or with `upTo` those before the position. Nothing if that is no `int`. -/
+def Items.cut (i : Image) (v : View) (c : Items) (xs : List Value) : Option (List Value) :=
+  match c.upTo with
+  | none => some xs
+  | some n => match n.read i v with
+    | .int32 b => some (xs.take b.toInt.toNat)
+    | _ => none
+
 /-- True for two null references, and for two arrays or lists of the same length whose entries are the same at every position. With
     `anyOrder`: of the same length, and every entry of `left` is the same as equally many entries of `left` and of `right`. If
-    `entries` is an equivalence, that says that some order of `right` has the same entries as `left` at every position (`anyOrder_iff`). -/
+    `entries` is an equivalence, that says that some order of `right` has the same entries as `left` at every position (`anyOrder_iff`).
+    With `count` the number of positions, which null does not have. -/
 def Items.read (i : Image) (v : View) (c : Items) : Val :=
   match c.left.at i v, c.right.at i v with
-  | some (.ref none), some (.ref none) => .bool true
-  | some (.ref none), some (.ref (some _)) | some (.ref (some _)), some (.ref none) => .bool false
+  | some (.ref none), some (.ref none) => if c.count then missing .int32 else .bool true
+  | some (.ref none), some (.ref (some _)) | some (.ref (some _)), some (.ref none) => if c.count then missing .int32 else .bool false
   | some (.ref (some a)), some (.ref (some b)) =>
     match (if c.left.old then v.before else v.after)[a]?, (if c.right.old then v.before else v.after)[b]? with
-    | some (.items _ _ xs), some (.items _ _ ys) => .bool (xs.length == ys.length &&
-        if c.anyOrder then xs.all fun x => xs.countP (c.entries i v · x) == ys.countP (c.entries i v · x)
-        else (xs.zip ys).all fun e => c.entries i v e.1 e.2)
-    | _, _ => missing .bool
-  | _, _ => missing .bool
+    | some (.items _ _ xs), some (.items _ _ ys) => match c.cut i v xs, c.cut i v ys with
+      | some xs, some ys => if c.count then .int32 (.ofNat 32 ((xs.zip ys).countP fun e => c.entries i v e.1 e.2))
+        else .bool (xs.length == ys.length &&
+          if c.anyOrder then xs.all fun x => xs.countP (c.entries i v · x) == ys.countP (c.entries i v · x)
+          else (xs.zip ys).all fun e => c.entries i v e.1 e.2)
+      | _, _ => missing (if c.count then .int32 else .bool)
+    | _, _ => missing (if c.count then .int32 else .bool)
+  | _, _ => missing (if c.count then .int32 else .bool)
 
 /-- The values the expressions of a contract see. -/
 def Contract.read (c : Contract) (i : Image) (v : View) : List Val :=

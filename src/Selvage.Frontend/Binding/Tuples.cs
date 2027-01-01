@@ -16,9 +16,12 @@ namespace Selvage.Frontend.Binding
         /// <summary>The entries of lists of tuples that the clauses name, with the type of each and the list it is in.</summary>
         private readonly List<(IrPlace List, IrField Step, ITypeSymbol Type)> _entries = new List<(IrPlace List, IrField Step, ITypeSymbol Type)>();
 
+        /// <summary>The lists of tuples about whose entries a clause says something with <c>All</c> or <c>Any</c>.</summary>
+        private readonly List<(int Root, ITypeSymbol Type)> _lists = new List<(int Root, ITypeSymbol Type)>();
+
         /// <summary>
         /// That the entries of lists of tuples which the clauses name are not null, which the model does not know by itself; <c>null</c> without one. It is said only of an entry that
-        /// is there. Of another entry the code reads nothing is assumed, and the rule stays open.
+        /// is there, and of every entry where a clause has a condition for them. Of another entry that the code reads nothing is assumed, and the rule stays open.
         /// </summary>
         public IrExpr? Entries()
         {
@@ -32,7 +35,20 @@ namespace Selvage.Frontend.Binding
                 conditions.Add(missing.Reverse().Aggregate(there, (rest, none) => IrExpr.Binary(IrOp.Or, IrType.Bool, false, none, rest)));
             }
 
+            conditions.AddRange(_lists.GroupBy(l => l.Root).Select(l => WithoutNull(l.Key, l.First().Type)));
             return conditions.Count == 0 ? null : AllOf(conditions);
+        }
+
+        /// <summary>That no entry of a list is null, and no struct in one (ADR-73). It is true for a list that is null.</summary>
+        private IrExpr WithoutNull(int root, ITypeSymbol type)
+        {
+            var (observations, indices) = (_observations, _indices);
+            (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
+            var there = AllOf(Values(type, new IrPlace(0, [], true)).Select(Exists));
+            var read = _observations;
+            (_observations, _indices) = (observations, indices);
+            var list = new IrPlace(root, [], true);
+            return Observe(IrObservation.Items(list, list, read, there));
         }
 
         /// <summary>An operand of a comparison of tuples: the place of a whole one, or the parts of one that is written out.</summary>

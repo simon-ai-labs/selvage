@@ -88,6 +88,21 @@ public sealed class ObjectProberTests
                 public static long Price(System.Collections.Generic.IReadOnlyDictionary<int, long> prices, int key) => prices.TryGetValue(key, out var price) ? price : -1;
                 public static bool Has(System.Collections.Generic.List<int> list, int key) => list.Contains(key);
             }
+            public sealed class Store
+            {
+                public System.Collections.Generic.Dictionary<Guid, int> ByGuid;
+                public System.Collections.Generic.Dictionary<string, int> ByName;
+                public System.Collections.Generic.HashSet<string> Names;
+                public System.Collections.Generic.IReadOnlySet<Guid> Ids;
+                public System.Collections.Generic.IReadOnlyDictionary<DateTime, string> ByDay;
+                public System.Collections.Generic.Dictionary<int, int> Counts;
+                public bool HasByGuid() => ByGuid != null;
+                public bool HasByName() => ByName != null;
+                public bool HasNames() => Names != null;
+                public bool HasIds() => Ids != null;
+                public bool HasByDay() => ByDay != null;
+                public bool HasCounts() => Counts != null;
+            }
             public sealed class Maybe
             {
                 public Mode? Mode;
@@ -547,6 +562,44 @@ public sealed class ObjectProberTests
         CollectionAssert.Contains(Judge("Door", "Enter", rule, "this").Counterexample!.Args.ToArray(), "this.Gate = null");
         var there = Rule("Door", "Enter", null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(0)), IrObservation.IsNull(At(0, true, gate)));
         CollectionAssert.Contains(Judge("Door", "Enter", there, "this").Counterexample!.Args.ToArray(), "this.Gate = new");
+    }
+
+    // issue 467
+    /// <summary>The model has no numbers for these keys, so the input says only that there is an object. It has to be one that the field can hold.</summary>
+    [TestMethod]
+    [DataRow("ByGuid")]
+    [DataRow("ByName")]
+    [DataRow("Names")]
+    [DataRow("Ids")]
+    [DataRow("ByDay")]
+    public void SetOrDictionaryWhoseKeysHaveNoNumberIsTriedEmptyAndWithNull(string name)
+    {
+        var field = new IrField("N.Store", name);
+        IrExpr Is(bool there) => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Bool), there ? IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool)) : IrExpr.Param(0, IrType.Bool));
+        var right = Rule("Store", "Has" + name, null, Is(true), IrObservation.IsNull(At(0, true, field)));
+        Assert.IsEmpty(right.Image.Keyed, "Neighbouring case: a type with contents has its own test.");
+        var inputs = ObjectProber.Candidates(right.Rule, right.Image, ["this"]).Select(c => c.Input).ToList();
+        var outputs = Run("Store", "Has" + name, right.Image, inputs);
+
+        Assert.HasCount(inputs.Count, outputs);
+        CollectionAssert.AreEquivalent(new[] { "true", "false" }, outputs.Select(o => o.Result).ToArray());
+        Assert.IsTrue(outputs.TrueForAll(o => o.Built && o.Threw is null));
+        Assert.IsTrue(outputs.Zip(inputs).All(o => o.First.Objects.Count == o.Second.Objects.Count), "The set in the field is the object of the input, not a second one.");
+        Assert.IsNull(Judge("Store", "Has" + name, right, "this").Counterexample);
+
+        var wrong = Judge("Store", "Has" + name, Rule("Store", "Has" + name, null, Is(false), IrObservation.IsNull(At(0, true, field))), "this").Counterexample!;
+        Assert.IsTrue(wrong.Args.Any(a => a.StartsWith("this." + name + " = ", StringComparison.Ordinal)), string.Join(", ", wrong.Args));
+    }
+
+    // issue 467
+    [TestMethod]
+    public void DictionaryWhoseKeysAreNumbersKeepsItsContents()
+    {
+        var counts = new IrField("N.Store", "Counts");
+        var (rule, image) = Rule("Store", "HasCounts", null, True, IrObservation.IsNull(At(0, true, counts)));
+        var inputs = ObjectProber.Candidates(rule, image, ["this"]).Select(c => c.Input).ToList();
+        Assert.IsTrue(inputs.Exists(i => i.Objects.Exists(o => o.Type == counts + "{}" && o.Fields.Count > 1)));
+        Assert.HasCount(inputs.Count, Run("Store", "HasCounts", image, inputs));
     }
 
     private static string Keyed(Type type) => type.Namespace + "." + type.Name + "<" + string.Join(",", type.GetGenericArguments().Select(a => a.FullName)) + ">";

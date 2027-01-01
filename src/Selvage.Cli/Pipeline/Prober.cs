@@ -597,6 +597,12 @@ public static class Prober
 
         Collect(rule.Requires);
         Collect(rule.Ensures);
+        // What a clause asks of every entry (ADR-73).
+        foreach (var items in rule.Observed)
+        {
+            Collect(items.Equal);
+        }
+
         foreach (var asked in rule.Throws)
         {
             Collect(asked.Condition);

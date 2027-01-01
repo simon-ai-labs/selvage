@@ -29,9 +29,9 @@ A method that returns two values without a type of its own returns a tuple, such
    comparison, also if an earlier part differs. Two parts that are objects, or structs of the assembly, have no comparison in a clause: compare the parts one by one.
 5. **That a tuple is not null is a precondition nobody has to write.** For the model it is a reference and could be null. Each rule assumes for its parameters that it is not, as for a struct, and the same for every tuple and struct inside one. .NET has no such null,
    so nothing is lost by it.
-6. **An entry of a list that is a tuple** (`List<T>`, `IReadOnlyList<T>`) is not null by the same reason. The rule assumes it only for the entries that a clause names with a constant index, and only if the list has one there: `xs == null || xs.Count <= 0 || the entry is there`.
-   **A loop over such a list stays open** (`SEL3001`): it reads entries that no clause names, and the proof does not take for granted what it was not told. This needs a condition over all entries beside the one of the rule,
-   which [issue 567](https://github.com/simon-ai-labs/selvage/issues/567) brings.
+6. **An entry of a list that is a tuple** (`List<T>`, `IReadOnlyList<T>`) is not null by the same reason. The rule assumes it for the entries that a clause names with a constant index, if the list has one there
+   (`xs == null || xs.Count <= 0 || the entry is there`), and for all entries where a clause has a condition for them with `All` or `Any`, as a condition over entries of its own ([ADR-73](ADR-73-conditions-over-entries.md)). With that a loop over a list of tuples is proven.
+   Of an entry that no clause names nothing is assumed, and a rule whose code reads one stays open (`SEL3001`). The condition is not added where no clause speaks of the entries.
 7. **Code that changes a tuple in place is refused** (`t.Item1 = 1`), as for every struct (ADR-23, decision 2). Assign a new tuple to the variable.
 8. **The search for counterexamples makes tuples of .NET** with the parts that the model names, never null, and shows a returned one as C# writes it: `the DLL returns (0, 1)`.
 
@@ -42,12 +42,12 @@ A method that returns two values without a type of its own returns a tuple, such
 - `Equals`, `GetHashCode`, `CompareTo`, `ToString`, `ValueTuple.Create` and boxing are outside. They ask `EqualityComparer<T>.Default` and `Comparer<T>.Default` for every part, which need not say what `==` says.
 - A property or a method of a struct in a tuple runs on the address of the part (`t.Price.Cents`) and is `SEL1101`. Take the part into a variable first: `var price = t.Price;`. A public field works, and so do `HasValue` and `Value` of a `Nullable<T>`.
 - A tuple that the compiler makes directly in a variable, with a `?:`, `??`, `&&`, `||` or `switch` in one of its parts, is `SEL1101`, and the message says so. Put the value of that part into a variable first.
-- `All` and `Any` with a condition over a list of tuples are bound, but the code that decides them is a loop over the list, and decision 6 keeps it open.
+- `All` and `Any` over a list of tuples can stand in a clause. In the method such a call is `SEL1101`, because the described ones take other entries ([issue 571](https://github.com/simon-ai-labs/selvage/issues/571)); write the loop.
 
 ## How it is checked
 
 - `ProgramTuplesTests`: what the extractor describes, and every neighbour that stays refused, with and without optimization.
 - `ProgramModelTests.TuplesBehaveInTheModelAsOnTheRuntime` and `TuplesInAListBehaveInTheModelAsOnTheRuntime` run the same compiled methods in the model and on the .NET runtime, in Release and in Debug: made, read, compared, nested, `default`, taken apart, and read from a list.
 - `TupleContractTests`: names, places, `==`, what a rule assumes, and where what is refused.
-- `ObjectProberTests`: the tuples of the search. `TupleRuleTests`: right rules proven with the real prover, the same with two parts exchanged refuted with an input, and the loop that stays open.
+- `ObjectProberTests`: the tuples of the search. `TupleRuleTests`: right rules proven with the real prover, the same with two parts exchanged refuted with an input, loops over a list, and an entry that no clause names, which stays open.
 - `samples/Programs/Shares.cs`: three rules, proven, and refuted with exchanged parts, a count that stays too large and the wrong part of an entry.

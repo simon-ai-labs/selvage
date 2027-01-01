@@ -243,11 +243,11 @@ public sealed class StructuralComparisonTests
     }
 
     [TestMethod]
-    public void OnlyOnePairOfParametersIsComparedAsArrays()
+    public void OnlyParametersAreComparedAsArrays()
     {
         const string both = "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(a, b));";
         Assert.HasCount(1, Bind(Arrays("int[]", both)).Observed, "The same comparison twice is one.");
-        Reject(Arrays("int[]", "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(b, a));"), "SEL1001", "Spec.SameValues(b, a)");
+        Assert.HasCount(2, Bind(Arrays("int[]", "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(b, a));")).Observed, "Two comparisons are two (issue 567).");
         Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValues(a.Lines, b.Lines));"), "SEL1001", "Spec.SameValues(a.Lines, b.Lines)");
     }
 
@@ -329,8 +329,8 @@ public sealed class StructuralComparisonTests
         Assert.AreNotEqual(IrJsonWriter.WriteRule(ordered), IrJsonWriter.WriteRule(free));
         StringAssert.Contains(IrJsonWriter.WriteRule(free), "\"anyOrder\": true");
         Assert.DoesNotContain("anyOrder", IrJsonWriter.WriteRule(ordered), "Contracts from before keep their hash.");
-        StringAssert.Contains(LeanEmitter.ProgramContract(free, _ => "0", _ => "0"), ",\n    true⟩]");
-        StringAssert.Contains(LeanEmitter.ProgramContract(ordered, _ => "0", _ => "0"), ",\n    false⟩]");
+        StringAssert.Contains(LeanEmitter.ProgramContract(free, _ => "0", _ => "0"), ",\n    true, none, false⟩]");
+        StringAssert.Contains(LeanEmitter.ProgramContract(ordered, _ => "0", _ => "0"), ",\n    false, none, false⟩]");
     }
 
     [TestMethod]
@@ -338,7 +338,7 @@ public sealed class StructuralComparisonTests
     {
         Reject(Arrays("Line", InAnyOrder), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
         Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a.More, b.More));"), "SEL1001", "Spec.SameValuesInAnyOrder(a.More, b.More)");
-        Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValues(a, b) || Spec.SameValuesInAnyOrder(a, b));"), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
+        Assert.HasCount(2, Bind(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValues(a, b) || Spec.SameValuesInAnyOrder(a, b));")).Observed, "One of them may be in any order (issue 567).");
         Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(b, a));"), "SEL1001", "Spec.SameValuesInAnyOrder(b, a)");
         Assert.HasCount(1, Bind(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(a, b));")).Observed);
     }
