@@ -489,17 +489,17 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Proven, "Number", "Name", "Chosen", "Line", "Same", "Is", "Never", "Kept");
         Is(ResultStatus.Refuted, "NumberWrong", "AlwaysNamed");
         Is(ResultStatus.Unsupported, "Flags", "Doubled", "InLong", "Foreign", "Local", "Format", "Current", "Hole");
-        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason!);
-        Assert.Contains("[Flags]", Result(outDir, "Flags").Reason!);
-        Assert.Contains("One and Eins have the same value", Result(outDir, "Doubled").Reason!);
-        Assert.Contains("an enum of uint, long or ulong", Result(outDir, "InLong").Reason!);
-        Assert.Contains("only ToString() of an enum of the assembly", Result(outDir, "Foreign").Reason!);
+        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason);
+        Assert.Contains("[Flags]", Result(outDir, "Flags").Reason);
+        Assert.Contains("One and Eins have the same value", Result(outDir, "Doubled").Reason);
+        Assert.Contains("an enum of uint, long or ulong", Result(outDir, "InLong").Reason);
+        Assert.Contains("only ToString() of an enum of the assembly", Result(outDir, "Foreign").Reason);
         foreach (var other in new[] { "Local", "Format" })
         {
-            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason!);
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason);
         }
 
-        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason!);
+        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason);
     }
 
     /// <summary>The text of a long, in the code and in the rule, and beside the text of an int (ADR-71).</summary>
@@ -548,15 +548,15 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Proven, "Number", "Line", "Same", "SameAsInt", "Is", "Least", "Never", "Kept", "Widened", "Known");
         Is(ResultStatus.Refuted, "NumberWrong", "NarrowWrong", "IsWrong");
         Is(ResultStatus.Unsupported, "Local", "Format", "Current", "Unsigned", "Small", "Hole");
-        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason!);
-        Assert.Contains("Input (4294967338)", Result(outDir, "IsWrong").Reason!);
-        Assert.Contains("n = ", Result(outDir, "NarrowWrong").Reason!);
+        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason);
+        Assert.Contains("Input (4294967338)", Result(outDir, "IsWrong").Reason);
+        Assert.Contains("n = ", Result(outDir, "NarrowWrong").Reason);
         foreach (var other in new[] { "Local", "Format", "Unsigned", "Small" })
         {
-            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason!);
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason);
         }
 
-        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason!);
+        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason);
     }
 
     /// <summary><c>Any</c> and <c>All</c> over an array and a list, in the code and in the rule (ADR-63).</summary>

@@ -20,7 +20,7 @@ internal static class Witness
     public static string? Program(IrRule bound, IReadOnlyList<string>? values, ProgramImage program, AssemblyImage image, int token, TokenLabels labels)
     {
         var input = !bound.Target.IsScalar
-            ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token, IrText.Written)).FirstOrDefault()?.Input
+            ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token, IrText.Written)) is [var first, ..] ? first.Input : null
             : values is null ? null : new ObjectProber.Input([], [.. values]);
         return input is null ? null : $"Selvage.Program.Start.satisfies {Start(bound, program, input, labels)} (by decide +kernel)";
     }

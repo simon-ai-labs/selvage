@@ -8,7 +8,9 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IsRoslynComponent>true</IsRoslynComponent>
-    <NoWarn>$(NoWarn);RS2008;RS1035;RS1038</NoWarn>
+    <!-- RS2008: the codes and their changes are in docs/diagnostics.md, and no second list is kept for the analyzer.
+         IDE0370: the files of Selvage.Frontend need the "!" for net11.0. -->
+    <NoWarn>$(NoWarn);RS2008;IDE0370</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Selvage.Frontend\GlobalUsings.cs" Link="Frontend\GlobalUsings.cs" />

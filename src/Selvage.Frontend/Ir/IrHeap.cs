@@ -65,7 +65,7 @@ namespace Selvage.Frontend.Ir
 
             if (observation.Kind == IrObservationKind.Asked)
             {
-                return !TryAsk(observation, out var asked, out var key) || !TryAnswer(asked, key, observation.Key!.IsText, out var has, out var value) ? IrValue.Overflow
+                return !TryAsk(observation, out var asked, out var key) || !TryAnswer(asked, key, out var has, out var value) ? IrValue.Overflow
                     : observation.Type == IrType.Bool ? IrValue.Of(has) : has ? IrValue.Of(observation.Type, value) : IrValue.Overflow;
             }
 
@@ -97,7 +97,7 @@ namespace Selvage.Frontend.Ir
         private static BigInteger? NumberOf(object? value) => value is IrObject { Text: { } text } ? IrText.Number(text)
             : value is IrValue number ? number.Type == IrType.Bool ? number.IsTrue ? 1 : 0 : number.Number : (BigInteger?)null;
 
-        private static bool TryAnswer(IrObject asked, BigInteger key, bool isText, out bool has, out long value)
+        private static bool TryAnswer(IrObject asked, BigInteger key, out bool has, out long value)
         {
             value = 0;
             has = asked.Items != null ? asked.Items.Any(i => NumberOf(i) == key) : asked.Keys != null && asked.Keys.TryGetValue(key, out value);

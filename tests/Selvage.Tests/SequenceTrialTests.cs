@@ -10,7 +10,7 @@ namespace Selvage.Tests;
 public sealed partial class SequenceTrialTests // issue 566
 {
     /// <summary>The object the described <c>Where</c> makes.</summary>
-    public sealed class Query(int[]? source, Func<int, bool>? condition)
+    internal sealed class Query(int[]? source, Func<int, bool>? condition)
     {
         public int[]? Source = source;
         public Func<int, bool>? Condition = condition;
@@ -88,9 +88,25 @@ public sealed partial class SequenceTrialTests // issue 566
         Func<int, bool>? asked = condition switch
         {
             "null" => null,
-            "positive" => x => { calls.Add(x); return x > 0; },
-            "throws" => x => { calls.Add(x); return x > 0 ? true : throw new InvalidOperationException(); },
-            _ => x => { calls.Add(x); source![source.Count - 1] = -1; return x > 0; },
+            "positive" => x =>
+            {
+                calls.Add(x);
+                return x > 0;
+            }
+            ,
+            "throws" => x =>
+            {
+                calls.Add(x);
+                return x > 0 ? true : throw new InvalidOperationException();
+            }
+            ,
+            _ => x =>
+            {
+                calls.Add(x);
+                source![source.Count - 1] = -1;
+                return x > 0;
+            }
+            ,
         };
         string end;
         try

@@ -261,10 +261,10 @@ namespace Selvage.Frontend.Ir
             return new IrJoined(null, null, left, right);
         }
 
-        public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : new IrPlace[0];
+        public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : [];
 
         /// <summary>The texts the rule names in it.</summary>
-        public IEnumerable<string> Texts => Left != null ? Left.Texts.Concat(Right!.Texts) : Text != null ? new[] { Text } : new string[0];
+        public IEnumerable<string> Texts => Left != null ? Left.Texts.Concat(Right!.Texts) : Text != null ? new[] { Text } : [];
 
         /// <summary>This text and every one it is joined from.</summary>
         public IEnumerable<IrJoined> All => Left != null ? Left.All.Concat(Right!.All).Concat(new[] { this }) : new[] { this };
@@ -282,7 +282,7 @@ namespace Selvage.Frontend.Ir
     {
         private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null)
         {
-            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
+            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? []; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
         }
 
         public IrObservationKind Kind { get; }
@@ -290,7 +290,7 @@ namespace Selvage.Frontend.Ir
         public IrPlace Place { get; }
 
         /// <summary>Whether this is the number of a text, which the recorded contract calls an <c>Int64</c> (<see cref="IrJsonWriter"/>).</summary>
-        public bool IsTextNumber => Kind == IrObservationKind.Joined ? Type == IrType.BigInteger : Kind == IrObservationKind.Value && IrText.Field.Equals(Place.Fields.LastOrDefault());
+        public bool IsTextNumber => Kind == IrObservationKind.Joined ? Type == IrType.BigInteger : Kind == IrObservationKind.Value && Place.Fields.Count > 0 && Place.Fields[Place.Fields.Count - 1].Equals(IrText.Field);
 
         /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>.</summary>
         public IrPlace? Other { get; }
@@ -339,7 +339,7 @@ namespace Selvage.Frontend.Ir
         public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
             => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
 
-        private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, new IrField[0], false);
+        private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, [], false);
 
         /// <summary>The number of a joined text as a BigInteger, or its length as an Int32.</summary>
         public static IrObservation Joined(IrJoined text, bool length)

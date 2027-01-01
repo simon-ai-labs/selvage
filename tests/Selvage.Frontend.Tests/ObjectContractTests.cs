@@ -987,8 +987,8 @@ public sealed class ObjectContractTests
     [TestMethod]
     public void ObservationsOfJoinedTextsAreTheSameOnlyForTheSameSteps()
     {
-        var a = IrJoined.At(new IrPlace(0, new IrField[0], true));
-        var b = IrJoined.At(new IrPlace(1, new IrField[0], true));
+        var a = IrJoined.At(new IrPlace(0, [], true));
+        var b = IrJoined.At(new IrPlace(1, [], true));
         var one = IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false);
         Assert.AreEqual(one, IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false));
         Assert.AreEqual(one.GetHashCode(), IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false).GetHashCode());
@@ -1029,13 +1029,13 @@ public sealed class ObjectContractTests
     [TestMethod]
     public void OnlyStringsAreJoined()
     {
-        var at = new IrPlace(0, new IrField[0], true);
+        var at = new IrPlace(0, [], true);
         IReadOnlyList<string> Errors(IrSlot slot, IrPlace place) => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [slot], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true),
             [IrObservation.Joined(IrJoined.Join(IrJoined.At(place), IrJoined.Of("x")), true)]));
         Assert.IsEmpty(Errors(IrSlot.Class("System.String"), at));
         Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("N.C"), at));
-        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(1, new IrField[0], true)));
-        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(IrPlace.ResultRoot, new IrField[0], false)));
+        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(1, [], true)));
+        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(IrPlace.ResultRoot, [], false)));
         Assert.IsEmpty(Errors(IrSlot.Class("N.C"), at.Then(new IrField("N.C", "Name"))));
     }
 

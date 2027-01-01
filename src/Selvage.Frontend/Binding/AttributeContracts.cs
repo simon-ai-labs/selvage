@@ -40,7 +40,7 @@ namespace Selvage.Frontend.Binding
         public ClassRule? Class { get; set; }
 
         /// <summary>What the source text says about the loops of the method, in their order.</summary>
-        public IReadOnlyList<IrLoop> Loops { get; set; } = new IrLoop[0];
+        public IReadOnlyList<IrLoop> Loops { get; set; } = [];
 
         /// <summary>True for contract rules from <c>[Requires]</c> and <c>[Ensures]</c>.</summary>
         public bool IsContract
@@ -150,10 +150,10 @@ namespace Selvage.Frontend.Binding
         private const string Contracts = "Selvage.Contracts";
 
         public static AttributeRules Read(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken = default)
-            => Read(compilation, report, cancellationToken, floatingPoint: false);
+            => Read(compilation, report, floatingPoint: false, cancellationToken);
 
         /// <summary>Opt into floating-point clauses for program proofs (issue 351).</summary>
-        internal static AttributeRules Read(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken, bool floatingPoint)
+        internal static AttributeRules Read(Compilation compilation, System.Action<Diagnostic> report, bool floatingPoint, CancellationToken cancellationToken = default)
         {
             var declared = ImmutableArray.CreateBuilder<DeclaredRule>();
             var bound = new List<BoundRule>();

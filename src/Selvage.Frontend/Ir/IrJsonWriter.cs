@@ -139,7 +139,7 @@ namespace Selvage.Frontend.Ir
         }
 
         /// <summary>An expression that names no text of a caller, on one line.</summary>
-        public static void WriteExpr(StringBuilder sb, IrExpr e) => WriteExpr(sb, e, new IrObservation[0]);
+        public static void WriteExpr(StringBuilder sb, IrExpr e) => WriteExpr(sb, e, []);
 
         /// <summary>An expression on one line. Keys: k, t, then node-specific.</summary>
         /// <param name="observed">What the arguments stand for.</param>

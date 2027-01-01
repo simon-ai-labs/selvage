@@ -51,6 +51,8 @@ namespace Selvage.Frontend.Emit
 
         private const string Optional = "System.Nullable`1<";
 
+        private static readonly char[] Blanks = [' ', '\t', '\r', '\n'];
+
         /// <summary>The null reference; the environment holds no null.</summary>
         private static readonly object Null = new object();
 
@@ -183,7 +185,7 @@ namespace Selvage.Frontend.Emit
         /// <summary>The members of an enum as the compiler saw them, or null if the name does not stand for exactly one enum.</summary>
         public IReadOnlyDictionary<string, long>? EnumMembers(string metadataName)
             => compilation.GetTypeByMetadataName(metadataName.Replace('/', '+')) is { TypeKind: TypeKind.Enum } type
-                ? type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).ToDictionary(f => f.Name, f => Member(f))
+                ? type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).ToDictionary(f => f.Name, Member)
                 : null;
 
         /// <summary>The value of an enum member as 64 bits; one of a <c>ulong</c> enum beyond <c>long.MaxValue</c> is negative here, as in the metadata reader.</summary>
@@ -692,7 +694,7 @@ namespace Selvage.Frontend.Emit
                         call.Arguments.Length == 1 ? Evaluate(call.Arguments[0].Value, environment, depth) : Binding.ContractBinder.MapNumber(Binding.ContractBinder.OptionalValue(read.Type)) is null ? false : (object)0L);
                     return ReferenceEquals(some, Null) ? otherwise : some;
                 case IInvocationOperation { TargetMethod: { Name: "Equals", ContainingType.SpecialType: SpecialType.System_String } } same when Binding.ObjectTranslator.IsOrdinal(same):
-                    var texts = (same.Instance is { } text ? new[] { text } : new IOperation[0]).Concat(same.Arguments.Select(a => a.Value)).Select(o => Evaluate(o, environment, depth)).ToList();
+                    var texts = (same.Instance is { } text ? new[] { text } : []).Concat(same.Arguments.Select(a => a.Value)).Select(o => Evaluate(o, environment, depth)).ToList();
                     return same.Instance != null && ReferenceEquals(texts[0], Null) ? throw new Stop() : texts[0].Equals(texts[1]);
                 case IInvocationOperation { TargetMethod: { Name: "IsNullOrEmpty", ContainingType.SpecialType: SpecialType.System_String } } empty:
                     return Evaluate(empty.Arguments[0].Value, environment, depth) is var content && (ReferenceEquals(content, Null) || content.Equals(Ir.IrText.Number("")));
@@ -1003,13 +1005,13 @@ namespace Selvage.Frontend.Emit
         internal static Place At(SyntaxNode node)
         {
             var span = node.GetLocation().GetLineSpan();
-            var text = string.Join(" ", node.ToString().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+            var text = string.Join(" ", node.ToString().Split(Blanks, StringSplitOptions.RemoveEmptyEntries));
             return new Place
             {
                 File = span.Path,
                 Line = span.StartLinePosition.Line + 1,
                 Column = span.StartLinePosition.Character + 1,
-                Text = text.Length > 120 ? text.Substring(0, 120) + "..." : text,
+                Text = text.Length > 120 ? string.Concat(text.AsSpan(0, 120), "...") : text,
             };
         }
     }

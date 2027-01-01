@@ -51,7 +51,7 @@ namespace Selvage.Frontend.Ir
         private static bool Observations(IrRule rule, List<string> errors)
         {
             var before = errors.Count;
-            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? new IrExpr[0] : new[] { rule.Requires }).SelectMany(Indices));
+            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? [] : new[] { rule.Requires }).SelectMany(Indices));
             for (var i = 0; i < rule.Observations!.Count; i++)
             {
                 var observation = rule.Observations[i];
