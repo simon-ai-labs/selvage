@@ -54,7 +54,7 @@ public sealed partial class ConformanceTests
     public void RuntimeGivesTheRecordedResults(string file, int tables, int cases, bool optimised)
     {
         var all = Read(file);
-        Assert.AreEqual(tables, all.Count);
+        Assert.HasCount(tables, all);
         Assert.AreEqual(cases, all.Sum(t => t.Cases.Count), "Every case was read.");
         var wrong = new List<string>();
         foreach (var table in all)
