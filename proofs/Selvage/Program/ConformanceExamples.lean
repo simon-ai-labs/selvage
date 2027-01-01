@@ -347,7 +347,7 @@ example : readOf (lessThan ⟨.arg 3, [], true⟩) none 0 = .bool true := by dec
 -- The list before the call or after it, where 5 has become 9.
 example : [true, false].map (fun old => readOf (lessThan ⟨.arg 3, [], true⟩ ⟨.arg 0, [], old⟩) (some 0) 6) = [.bool true, .bool false] := by decide +kernel
 -- The result of the call. Before it there is none, and then the condition has no value, which counts as not met.
-example : [some (int32 6), some (int32 5), none].map (readOf (lessThan ⟨.result, [], false⟩) (some 0) 0) = [.bool true, .bool false, .bool false] := by decide +kernel
+example : [some (int32 6), some (int32 5), none].map (fun r => readOf (lessThan ⟨.result, [], false⟩) (some 0) 0 r) = [.bool true, .bool false, .bool false] := by decide +kernel
 -- A place that does not exist for an entry: not met, and without an entry nothing is asked. So the frontend refuses what can be missing.
 example : [some 0, some 1].map (fun l => readOf (lessThan ⟨.arg 9, [], true⟩) l 0) = [.bool false, .bool true] := by decide +kernel
 -- A bound: none or a negative one is no entry, one above the length is all of them; one that is no `int` has no value, and that is no `Bool`.
