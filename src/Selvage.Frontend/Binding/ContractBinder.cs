@@ -972,10 +972,12 @@ namespace Selvage.Frontend.Binding
                 return operand is null ? null : target == IrType.Int64 ? IrExpr.Widen(operand) : IrExpr.WidenUn(operand);
             }
 
-            var kind = keeps == false ? "narrowing" : common.IsImplicit ? "implicit" : "explicit";
-            _report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, kind, Show(from), Show(to)));
+            RefuseConversion(conversion, keeps == false ? "narrowing" : common.IsImplicit ? "implicit" : "explicit");
             return null;
         }
+
+        protected void RefuseConversion(IConversionOperation conversion, string kind)
+            => _report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, kind, Show(conversion.Operand.Type), Show(conversion.Type)));
 
         private IrExpr? TranslateUnary(IUnaryOperation unary)
         {
