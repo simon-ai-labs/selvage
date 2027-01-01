@@ -95,7 +95,7 @@ class SelfApplicationTests(unittest.TestCase):
         self.assertEqual({"type": "Direct", "requested": f"[{VERSION}, )", "resolved": VERSION, "contentHash": digest}, locked["Selvage.Build"])
         self.assertEqual({"type": "Direct", "requested": "[1.1.2, )", "resolved": "1.1.2", "contentHash": "other"}, locked["Other"])
         # From no other source, and not from the packages that an earlier run has left on this machine.
-        config = xml.etree.ElementTree.parse(self.checkout / "nuget.config").getroot()
+        config = xml.etree.ElementTree.parse(self.checkout / "nuget.config").getroot()  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse - a file that the script under test has just written
         sources = {source.get("key"): source.get("value") for source in config.findall("packageSources/add")}
         mapped = {source.get("key"): [package.get("pattern") for package in source.findall("package")] for source in config.findall("packageSourceMapping/packageSource")}
         self.assertEqual(["Selvage.Build"], mapped["checkout"])
