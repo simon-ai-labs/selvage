@@ -19,12 +19,13 @@ public sealed class ProgramTuplesTests // issue 579
     private static byte[] Compile(string members, OptimizationLevel optimization = OptimizationLevel.Release, string types = Types)
         => TestAssemblies.Compile("Tuples", $"{types}\npublic static class T {{ {members} }}\n", optimization: optimization);
 
-    private static ProgramExtraction Extract(byte[] image, FieldName[] named, Func<string, long>? texts = null)
+    private static ProgramExtraction Extract(byte[] image, FieldName[] named, Func<string, BigInteger>? texts = null)
     {
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
         var method = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
-        return ProgramExtractor.Extract(image, MetadataTokens.GetToken(method), named, texts: texts);
+        using var file = new AssemblyImage(image);
+        return ProgramExtractor.Extract(file, MetadataTokens.GetToken(method), named, texts: texts);
     }
 
     [TestMethod]
