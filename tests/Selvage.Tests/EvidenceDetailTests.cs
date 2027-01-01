@@ -80,7 +80,8 @@ public sealed class CatalogValidationTests
     [TestMethod]
     public void CatalogWithOnlySupersededRulesHasNoActiveRule()
     {
-        var result = Load(r => r with { SupersededBy = "I01" });
+        // issue 528: without a profile an active rule is a mistake of its own.
+        var result = Load(r => r with { SupersededBy = "I01", Profiles = [] });
         AssertRejected(result, "An empty release list is not allowed: the catalog contains no active rule.");
         Assert.AreEqual(1, result.Errors.Count, "A superseded rule is not checked any further.");
     }

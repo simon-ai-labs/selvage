@@ -123,6 +123,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{520}{The container and the tests of VS Code are tried by themselves}
 {The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
 
+\change{528}{Every check on a kept proof has a test}
+{A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}
+
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
 

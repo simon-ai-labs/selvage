@@ -111,6 +111,8 @@ public sealed class EvaluatorTests
             (WithKernel("panicked", 101), "it ended with code 101: panicked"), (WithKernel(KernelAnswer, 1), "it ended with code 1: "), (WithKernel(""), statement),
             (WithKernel(KernelAnswer.Replace("I01.contract", "I02.contract")), statement), (WithKernel(KernelAnswer.Replace("Contract.Obligation", "Trivial")), statement),
             (WithKernel(KernelAnswer.Replace("Contract.Satisfiable", "Trivial")), statement), (WithKernel(KernelAnswer.Replace(Sha, new string('0', 64))), statement),
+            // issue 528: cut off behind the required theorem, and right before the digest.
+            (WithKernel(KernelAnswer[..KernelAnswer.IndexOf("theorem SelvageGenerated.I01.satisfiable", StringComparison.Ordinal)]), statement), (WithKernel(KernelAnswer[..KernelAnswer.IndexOf("def ", StringComparison.Ordinal)]), statement),
             (WithKernel(KernelAnswer + "axiom sorryAx.{u} (a : Sort u) : a\n\n"), more + "axiom sorryAx"), (WithKernel(KernelAnswer + "axiom propextra : False\n\n"), more + "axiom propextra"),
         })
         {
@@ -628,6 +630,34 @@ public sealed class EvaluatorTests
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
     }
 
+    /// <summary>
+    /// One claim each that only a run of Lean can make. No proof directory is expected, so each gets to the check about kept proofs. Later checks refuse some of
+    /// them with the same code, so only the reason shows which one refused.
+    /// </summary>
+    // issue 528
+    [TestMethod]
+    public void AKeptProofThatClaimsWhatOnlyARunOfLeanLeavesIsRefused()
+    {
+        static Func<EvidenceBundle, EvidenceBundle> Says(Func<JobEvidence, JobEvidence> change) => b => b with { Evidence = change(b.Evidence) };
+        var untied = KeptExpectations() with { ProofTreeSha256 = null };
+        Assert.IsTrue(Evaluate(Kept(), untied).Released);
+        foreach (var (claim, name) in new (Func<EvidenceBundle, EvidenceBundle>, string)[]
+        {
+            (Says(e => e with { FreshProof = true }), "a fresh proof"),
+            (Says(e => e with { ProvenFor = OtherSha }), "another DLL"),
+            (Says(e => e with { RawReport = JobFile.RawReport }), "the name of a report"),
+            (Says(e => e with { RawReportSha256 = Sha }), "the digest of a report"),
+            (Says(e => e with { Verifier = Bundle().Evidence.Verifier }), "what a report says"),
+            // The answer that counts beside a fresh proof. Any other one would be refused for its own text.
+            (b => Answered(b, KernelAnswer), "a second kernel"),
+        })
+        {
+            var refused = Evaluate(claim(Kept()), untied);
+            Assert.IsFalse(refused.Released, name);
+            Rejected(refused, ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
+        }
+    }
+
     // issue 200
     [TestMethod]
     public void ProofCarriedOverToOtherTokensNeedsTheListedProgramAndTheReportAboutItsOwnFile()
@@ -672,6 +702,8 @@ public sealed class EvaluatorTests
         Rejected(Evaluate(Bundle(change: Stored), allowed with { LocalProofs = false }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
         Rejected(Evaluate(Bundle(change: Stored), allowed with { SelvageVersion = "next" }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
         Rejected(Evaluate(Bundle(change: Stored), allowed with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, "was not checked by the second kernel");
+        // issue 528: an answer that counts beside a fresh proof. A second kernel always needs one.
+        Rejected(Evaluate(Answered(Bundle(change: Stored), KernelAnswer), allowed), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
         foreach (var gap in new Func<JobEvidence, JobEvidence>[] { e => Stored(e) with { FreshProof = true }, e => Stored(e) with { FreshProof = null }, e => Stored(e) with { ProvenFor = null }, e => Stored(e) with { ProvenIn = "store" } })
         {
             Rejected(Evaluate(Bundle(change: gap), allowed), ResultStatus.Error, Codes.EvidenceTampered, "does not state completely how the proof was produced");
