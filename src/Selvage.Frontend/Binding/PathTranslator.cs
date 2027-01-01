@@ -47,7 +47,7 @@ namespace Selvage.Frontend.Binding
         public PathTranslator Copy() => new PathTranslator(this);
 
         /// <summary>The value of an expression, or null if it cannot be expressed.</summary>
-        public IrExpr? Read(IOperation operation) => Translate(operation);
+        public IrExpr? Read(IOperation operation) => TranslateWhole(operation);
 
         /// <summary>Follows a statement that does not branch.</summary>
         public void Run(IOperation statement)

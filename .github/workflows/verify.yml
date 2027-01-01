@@ -53,6 +53,7 @@ jobs:
       - run: python3 eng/ci/test_workflows.py
       - run: python3 eng/ci/test_editors.py
       - run: python3 eng/perf/test_bench.py
+      - run: python3 eng/perf/test_library.py
       - run: python3 eng/release/test_compiled.py
       - run: python3 eng/release/test_try.py
       - run: python3 eng/benchmark/test_report.py
