@@ -50,12 +50,6 @@ public static class AssemblyInspector
     public static AssemblyFacts Inspect(AssemblyImage image, string path, string? beside = null)
     {
         ArgumentNullException.ThrowIfNull(image);
-        var pe = image.Pe;
-        if (!pe.HasMetadata)
-        {
-            throw new BadImageFormatException("The file contains no .NET metadata.");
-        }
-
         var md = image.Metadata;
         if (!md.IsAssembly)
         {
@@ -84,7 +78,7 @@ public static class AssemblyInspector
             enums.Add(type, fact);
         }
 
-        return new AssemblyFacts(path, name, image.Sha256, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(pe) };
+        return new AssemblyFacts(path, name, image.Sha256, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(image.Pe) };
     }
 
     /// <summary>
@@ -104,9 +98,11 @@ public static class AssemblyInspector
     /// <summary>The methods of an assembly image, without anything that needs its file.</summary>
     public static IReadOnlyList<MethodFact> Methods(Stream image)
     {
-        using var pe = new PEReader(image, PEStreamOptions.LeaveOpen);
-        var md = pe.HasMetadata ? pe.GetMetadataReader() : throw new BadImageFormatException("The file contains no .NET metadata.");
-        return ReadMethods(md, new NameProvider(md));
+        ArgumentNullException.ThrowIfNull(image);
+        using var bytes = new MemoryStream();
+        image.CopyTo(bytes);
+        using var read = new AssemblyImage(bytes.ToArray());
+        return Methods(read);
     }
 
     public static IReadOnlyList<MethodFact> Methods(AssemblyImage image)
@@ -173,13 +169,11 @@ public static class AssemblyInspector
                 if (File.Exists(path))
                 {
                     // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a simple name from the reference table, read as data
-                    var bytes = File.ReadAllBytes(path);
-                    digests[file] = Hashing.Sha256Hex(bytes);
-                    using var pe = new PEReader(new MemoryStream(bytes, writable: false));
-                    if (pe.HasMetadata)
+                    using var library = AssemblyImage.Read(path);
+                    digests[file] = library.Sha256;
+                    if (library.Pe.HasMetadata)
                     {
-                        var other = pe.GetMetadataReader();
-                        declared[file] = found = ReadEnums(other, new NameProvider(other));
+                        declared[file] = found = ReadEnums(library.Metadata, new NameProvider(library.Metadata));
                     }
                 }
             }
