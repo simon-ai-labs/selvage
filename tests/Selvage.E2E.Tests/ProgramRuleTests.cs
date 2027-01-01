@@ -599,7 +599,8 @@ public sealed class ProgramRuleTests
             """);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
-        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+        void Is(ResultStatus status, params string[] titles)
+            => Assert.AreEqual("", string.Join("\n", titles.Select(t => Result(outDir, t)).Where(r => r.Status != status).Select(r => $"{r.Title}: {r.Status}, {r.Reason}")));
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Is(ResultStatus.Proven, "Enough", "Inside", "Mixed", "Follows", "Below", "Lines", "Bound", "Loop", "Both");

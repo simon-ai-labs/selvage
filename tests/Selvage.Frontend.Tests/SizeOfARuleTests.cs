@@ -92,4 +92,32 @@ public sealed class SizeOfARuleTests
             """));
         Assert.IsTrue(result.Diagnostics.Any(d => d.Id == "SEL1001" && d.GetMessage().Contains("more than 500 operations inside each other")), TestSources.Show(result.Diagnostics));
     }
+
+    // issue 567
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("xs != null && ")]
+    public void ConditionForEntriesIsBoundedToo(string before)
+    {
+        static BindingResult Of(string condition) => ContractBinder.Bind(TestSources.Compile($$"""
+            using System.Linq;
+            using Selvage;
+            public static class T
+            {
+                [Verify]
+                public static int M(int[] xs, int a)
+                {
+                    Spec.Requires({{condition}});
+                    Spec.Ensures((int r) => r == a);
+                    return a;
+                }
+            }
+            """));
+
+        Assert.IsEmpty(Of(before + "xs.All(x => x > " + Sum(100) + ")").Diagnostics);
+        var refused = Of(before + "xs.All(x => x > " + Sum(20000) + ")").Diagnostics.Single();
+        Assert.AreEqual("SEL1001", refused.Id);
+        TestSources.AssertAt(refused, before + "xs.All(x => x > " + Sum(20000) + ")");
+        StringAssert.Contains(refused.GetMessage(), "a condition with more than 500 operations inside each other");
+    }
 }
