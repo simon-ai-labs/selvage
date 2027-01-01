@@ -18,7 +18,7 @@ namespace Selvage.Program
 open Selvage
 
 /-- A reference that exists before the call. An entry can stand at a position that is no constant, so the same type names the numbers that say
-    which entry it is: one type without a mutual one is what the kernel compares fastest. `Env.loc` reads a reference, `Env.position` a number. -/
+    which entry it is, and neither this type nor `Term` is a mutual one. `Env.loc` reads a reference, `Env.position` a number. -/
 inductive Loc where
   | arg (index : Nat)
   | field (of : Loc) (field : Nat)

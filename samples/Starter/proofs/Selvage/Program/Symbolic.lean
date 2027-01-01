@@ -62,7 +62,9 @@ theorem seek_eq (c : Code) (pc : Nat) : seek c pc = fetch c.instrs pc := by
 
 def Loc.fixed : Loc → Bool
   | .arg _ | .static _ | .target _ => true
-  | .field l _ => l.fixed
+  | .field l _ | .len l | .over l _ | .rest l _ | .cut l _ => l.fixed
+  | .entry a b | .plus a b | .minus a b => a.fixed && b.fixed
+  | .lit _ => true
   | .item _ => false
 
 /-- The term does not depend on the position. -/
@@ -70,6 +72,7 @@ def Term.fixed : Term → Bool
   | .lit _ | .arg _ | .tt | .ff | .same => true
   | .index | .item _ | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
+  | .entry l p => l.fixed && p.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
   | .char a _ | .cap a | .written _ a => a.fixed
   | .ask _ a k => a.fixed && k.fixed
@@ -147,7 +150,10 @@ def eqInt : Int → Int → Bool
 def Loc.alike : Loc → Loc → Bool
   | .arg i, .arg j | .static i, .static j | .target i, .target j => Nat.beq i j
   | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
-  | .item l, .item l' => l.alike l'
+  | .item l, .item l' | .len l, .len l' => l.alike l'
+  | .entry a b, .entry a' b' | .plus a b, .plus a' b' | .minus a b, .minus a' b' => bif a.alike a' then b.alike b' else false
+  | .over a k, .over a' k' | .rest a k, .rest a' k' | .cut a k, .cut a' k' => bif eqInt k k' then a.alike a' else false
+  | .lit m, .lit n => eqInt m n
   | _, _ => false
 
 /-- Whether two terms are written alike, for the kernel. -/
@@ -156,7 +162,7 @@ def Term.alike : Term → Term → Bool
   | .arg i, .arg j => Nat.beq i j
   | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
   | .addr l, .addr l' | .len l, .len l' | .item l, .item l' => l.alike l'
-  | .count l m, .count l' m' => bif l.alike l' then m.alike m' else false
+  | .count l m, .count l' m' | .entry l m, .entry l' m' => bif l.alike l' then m.alike m' else false
   | .tally, .tally | .index, .index | .same, .same | .tt, .tt | .ff, .ff => true
   | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' | .quot a b, .quot a' b' | .band a b, .band a' b'
   | .eq a b, .eq a' b' | .lt a b, .lt a' b' | .le a b, .le a' b' | .iff a b, .iff a' b' | .and a b, .and a' b' | .or a b, .or a' b' =>
@@ -779,9 +785,10 @@ def locClass : Loc → Option Nat
     | some (.instance c) => some c
     | _ => none
   | .target _ => none
-  | .item l => match locItems i params l with
+  | .item l | .entry l _ => match locItems i params l with
     | some (_, .ref c) => c
     | _ => none
+  | _ => none
 
 /-- The same field of the same object has one value. -/
 def congruence (reads : List (Loc × Nat)) (l : Loc) (f : Nat) (x : Loc → Term) : Term :=
@@ -1074,6 +1081,50 @@ def itemValue (l : Loc) : Kind → Option (SVal × Term)
   | .ref _ => some (.loc (.item l), .le (.lit (-1)) (.addr (.item l)))
   | _ => none
 
+/-- The number as a position, if it is computed from the start by sums, differences and divisions. -/
+def Term.position : Term → Option Loc
+  | .lit n => some (.lit n)
+  | .arg i => some (.arg i)
+  | .field l f => some (.field l f)
+  | .len l => some (.len l)
+  | .entry l p => some (.entry l p)
+  | .add a b => match a.position, b.position with
+    | some a, some b => some (.plus a b)
+    | _, _ => none
+  | .sub a b => match a.position, b.position with
+    | some a, some b => some (.minus a b)
+    | _, _ => none
+  | .div a k => a.position.map (.over · k)
+  | .mod a k => a.position.map (.rest · k)
+  | .uns32 a => a.position.map (.rest · 4294967296)
+  | .uns64 a => a.position.map (.rest · 18446744073709551616)
+  | .wrap32 a => a.position.map fun a => .minus (.rest (.plus a (.lit 2147483648)) 4294967296) (.lit 2147483648)
+  | .wrap64 a => a.position.map fun a => .minus (.rest (.plus a (.lit 9223372036854775808)) 18446744073709551616) (.lit 9223372036854775808)
+  -- What `Term.mkQuot` makes of a division by a positive constant: the middle of a range.
+  | .ite (.le (.lit 0) b) (.div a k) c => if b = a ∧ c = .sub (.lit 0) (.div (.sub (.lit 0) a) k) then a.position.map (.cut · k) else none
+  | _ => none
+
+/-- The entry at a position, with what its type says about it. -/
+def entryValue (l at_ : Loc) : Kind → Option (SVal × Term)
+  | .bool => some (.i32 (.flag (.eq (.entry l at_) (.lit 1))), .and (.le (.lit 0) (.entry l at_)) (.le (.entry l at_) (.lit 1)))
+  | .int32 => some (.i32 (.entry l at_), Term.fits32 (.entry l at_))
+  | .int64 => some (.i64 (.entry l at_), Term.fits64 (.entry l at_))
+  | .num t => some (if t.wide then .i64 (.entry l at_) else .i32 (.entry l at_), Term.between (.entry l at_) t.slot)
+  | .ref _ | .items _ _ => some (.loc (.entry l at_), .le (.lit (-1)) (.addr (.entry l at_)))
+  | .big | .dec => some (.big (.entry l at_), .tt)
+  | _ => none
+
+/-- Reads the entry of an array or a list from before the call at a position that is no constant. What is shown is that there is one. -/
+def atVC (list : Bool) (k : Kind) (number : Term) (l : Loc) (w : SWorld) (goOn : SVal → SWorld → VC) : VC :=
+  match locItems p.image params l, number.position with
+  | some (l', elem), some at_ => match entryValue l at_ elem with
+    | some (v, known) => match (if l' = list ∧ k.size = elem.size then acceptTerm k v else none) with
+      | some ok => nonNull (.loc l) w fun w => .assume (lengthTerm l) (need ((Term.mkLe (.lit 0) number).mkAnd (number.mkLt (.len l)))
+          (.assume known (need ok (goOn v { w with path := learn w.path known true }))))
+      | none => .fail
+    | none => .fail
+  | _, _ => .fail
+
 /-- Reads the entry of an array or a list at a constant index. The run itself makes no list. -/
 def entryVC (list : Bool) (k : Kind) (index : Int) (v : SVal) (w : SWorld) (goOn : SVal → SWorld → VC) : VC :=
   let goOn (elem : Kind) (v : SVal) (w : SWorld) : VC := match acceptTerm k v with
@@ -1092,8 +1143,8 @@ def entryVC (list : Bool) (k : Kind) (index : Int) (v : SVal) (w : SWorld) (goOn
     | _ => .fail
   else .fail
 
-/-- Reads an entry. The index has to be a constant or the current position of a loop. Where a rule compares two lists as a whole, only the position helps: with constants the first passes of the loop
-    would be followed one by one. -/
+/-- Reads an entry. Where a rule compares two lists as a whole, the index has to be the current position of the loop: with constants the first passes of the
+    loop would be followed one by one. -/
 def elementVC (list : Bool) (k : Kind) (stack : List SVal) (w : SWorld) (goOn : SVal → List SVal → SWorld → VC) : VC :=
   match stack with
   | .i32 .index :: .loc l :: s => match locItems p.image params l with
@@ -1104,6 +1155,7 @@ def elementVC (list : Bool) (k : Kind) (stack : List SVal) (w : SWorld) (goOn : 
       | none => .fail
     | none => .fail
   | .i32 (.lit n) :: v :: s => if list = true ∧ w.rule.isSome = true then .fail else entryVC params p list k n v w fun v w => goOn v s w
+  | .i32 t :: .loc l :: s => if w.rule.isSome = true then .fail else atVC params p list k t l w fun v w => goOn v s w
   | _ => .fail
 
 /-- The value along these fields, `none` if a reference on the way is null. -/

@@ -632,6 +632,157 @@ instance : FromData Invariant := ⟨fun
   | .node ``Invariant.mk [h, o, i, m] => return ⟨← get h, ← get o, ← get i, ← get m⟩
   | _ => none⟩
 
+deriving instance ToExpr for SObj
+deriving instance ToExpr for Slot
+deriving instance ToExpr for Made
+deriving instance ToExpr for HeadShape
+
+/-! ### The shape of a head (issue 580)
+
+What stands here is a guess and proves nothing: `allVC` shows that every arrival has the shape. The runs are the ones of `allVC` and yield only a `VC`, so
+they write the state of an arrival into its goal. -/
+
+private def listTerm (ts : List Term) : Term := ts.foldr Term.and .tt
+
+private def valueAsTerm : SVal → Term
+  | .i32 t => .eq t .tt
+  | .i64 t => .lt t .tt
+  | .null => .tt
+  | .loc l => .not (.addr l)
+  | .new n => .le (.lit n) .tt
+  | .code n => .le (.lit n) .ff
+  | .size t => .eq t .ff
+  | .big t => .lt t .ff
+  | .single b => .or (.lit b.toNat) .tt
+  | .double b => .or (.lit b.toNat) .ff
+  | .place n => .or .tt (.lit n)
+  | .built a b => .iff a b
+  | .junk _ => .ff
+
+private def termAsValue : Term → SVal
+  | .eq t .tt => .i32 t
+  | .lt t .tt => .i64 t
+  | .tt => .null
+  | .not (.addr l) => .loc l
+  | .le (.lit n) .tt => .new n.toNat
+  | .le (.lit n) .ff => .code n.toNat
+  | .eq t .ff => .size t
+  | .lt t .ff => .big t
+  | .or (.lit b) .tt => .single (.ofNat b.toNat)
+  | .or (.lit b) .ff => .double (.ofNat b.toNat)
+  | .or .tt (.lit n) => .place n.toNat
+  | .iff a b => .built a b
+  | _ => .junk 0
+
+/-- A type of an entry, as digits. -/
+private def kindAsList : Kind → List Nat
+  | .bool => [0]
+  | .int32 => [1]
+  | .int64 => [2]
+  | .num t => [3, match t with | .i8 => 0 | .u8 => 1 | .i16 => 2 | .u16 => 3 | .i32 => 4 | .u32 => 5 | .i64 => 6 | .u64 => 7]
+  | .ref none => [4]
+  | .ref (some c) => [5, c]
+  | .items b k => 6 :: b.toNat :: kindAsList k
+  | .single => [7]
+  | .double => [8]
+  | .big => [9]
+  | .dec => [10]
+  | .builder => [11]
+  | .other => [12]
+
+private def listAsKind : List Nat → Kind
+  | [0] => .bool
+  | [1] => .int32
+  | [2] => .int64
+  | [3, t] => .num (match t with | 0 => .i8 | 1 => .u8 | 2 => .i16 | 3 => .u16 | 4 => .i32 | 5 => .u32 | 6 => .i64 | _ => .u64)
+  | [4] => .ref none
+  | [5, c] => .ref (some c)
+  | 6 :: b :: k => .items (b == 1) (listAsKind k)
+  | [7] => .single
+  | [8] => .double
+  | [9] => .big
+  | [10] => .dec
+  | [11] => .builder
+  | _ => .other
+
+private def numbersTerm (ns : List Nat) : Term := listTerm (ns.map fun (n : Nat) => .lit n)
+private def termNumbers (t : Term) : List Nat := (unpackList t).filterMap fun | .lit n => some n.toNat | _ => none
+
+private def objectAsTerm : SObj → Term
+  | .inst c fields => .add (.and (.lit c.token) (.and (.lit c.isSealed.toNat) (numbersTerm c.bases))) (listTerm (fields.map fun (f, v) => .and (.lit f) (valueAsTerm v)))
+  | .delegate t m => .sub (valueAsTerm t) (.lit m)
+  | .comparer t m => .mul (valueAsTerm t) (.lit m)
+  | .items k vs => .quot (numbersTerm (kindAsList k)) (listTerm (vs.map valueAsTerm))
+
+private def termAsObject : Term → Option SObj
+  | .add (.and (.lit t) (.and (.lit s) bases)) fields => some (.inst ⟨t.toNat, termNumbers bases, s == 1⟩ ((unpackList fields).filterMap fun
+    | .and (.lit f) v => some (f.toNat, termAsValue v)
+    | _ => none))
+  | .sub t (.lit m) => some (.delegate (termAsValue t) m.toNat)
+  | .mul t (.lit m) => some (.comparer (termAsValue t) m.toNat)
+  | .quot k vs => some (.items (listAsKind (termNumbers k)) ((unpackList vs).map termAsValue))
+  | _ => none
+
+/-- The state at a head: where, the arguments and the local variables, and the objects made so far. -/
+private structure Arrival where
+  head : Nat
+  slots : List SVal
+  news : List SObj
+
+/-- `.flag`: `VC.prune` leaves a statement alone that the path does not know word for word. -/
+private def Ending.noted : Ending where
+  arrive _ _ _ _ _ f w := .done (.flag (.and (.lit f.pc) (.and (listTerm ((f.args ++ f.locals).map valueAsTerm)) (listTerm (w.news.map objectAsTerm)))))
+  close _ _ _ _ _ := .done .tt
+  raise _ _ _ := .done .tt
+
+private partial def noted : VC → List Arrival
+  | .done (.flag (.and (.lit pc) (.and slots news))) => [⟨pc.toNat, (unpackList slots).map termAsValue, (unpackList news).filterMap termAsObject⟩]
+  | .done _ | .fail => []
+  | .need _ r | .assume _ r | .all _ r => noted r
+  | .fork _ a b => noted a ++ noted b
+
+/-- A slot that held the same at every arrival holds it always. Any other one holds any value of its type. -/
+private def Slot.of (n : Nat) (kind : Kind) (vs : List SVal) : Slot := match vs with
+  | v :: rest => if v.early n && rest.all (· == v) then .is v else .any kind
+  | [] => .any kind
+
+private def Made.of (i : Image) (n : Nat) (os : List SObj) : Option (Made × List Slot) := do
+  let o :: rest := os | none
+  if o.early n && rest.all (· == o) then return (.same o, [])
+  match o with
+  | .inst c _ =>
+    let all := os.filterMap fun | .inst c' fs => if c' = c then some fs else none | _ => none
+    let fields := (all.flatMap (·.map (·.1))).eraseDups
+    let slots ← fields.mapM fun f => do
+      let fd ← i.field f
+      return Slot.of n fd.kind (all.map fun fs => (assoc fs f).getD (szero fd.kind))
+    return (.inst c fields, slots)
+  | .items k vs =>
+    let all := os.filterMap fun | .items _ vs => some vs | _ => none
+    return (.items k vs.length, (List.range vs.length).map fun j => Slot.of n k (all.filterMap (·[j]?)))
+  | _ => none
+
+private def HeadShape.of (i : Image) (n : Nat) (kinds : List Kind) (found : List Arrival) : HeadShape :=
+  let slots := kinds.mapIdx fun j k => Slot.of n k (found.filterMap (·.slots[j]?))
+  let count := (found.map (·.news.length)).foldl min ((found.head?.map (·.news.length)).getD 0)
+  let news := (List.range count).filterMap fun j => Made.of i n (found.filterMap (·.news[j]?))
+  ⟨slots ++ news.flatMap (·.2), news.map (·.1)⟩
+
+/-- The loops with the shapes of their heads: runs to them and around them until no arrival changes a shape. Every round makes a slot that was always the
+    same one that holds any value, so there are not more rounds than slots. -/
+partial def guessCuts (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : List Cut :=
+  let kinds := match p.image.method p.image.entry with
+    | some m => m.params ++ m.locals
+    | none => []
+  let cuts (found : List Arrival) : List Cut := loops.map fun l => ⟨l, HeadShape.of p.image c.params.length kinds (found.filter (·.head = l.head))⟩
+  let rec go (found : List Arrival) (known : List (Option (List Slot × List Made))) : List Cut :=
+    let now := cuts found
+    let marks := now.map fun l => if found.any (·.head = l.loop.head) then some (l.shape.slots, l.shape.news) else none
+    let changed := (List.range now.length).filter fun j => marks[j]? != known[j]? && (marks[j]?.join).isSome
+    if changed.isEmpty then now else
+      go (found ++ changed.flatMap fun j => noted (roundWith .noted c asked now p fuel j)) marks
+  go (noted (firstWith .noted c asked (cuts []) p fuel)) (loops.map fun _ => none)
+
 theorem all_of_eq {a b : List VC} (h : a = b) (hb : AllHold b) : ∀ vc ∈ a, ∀ E, vc.holds E := by subst h; exact hb
 
 /-- `sel_outcome_conditions fuel loops` for a rule that names exceptions, or whose method has loops with an invariant. One goal is left for
@@ -648,7 +799,7 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   let exceptions : Asked ← match asked with
     | some a => readValue a
     | none => pure []
-  let cuts : List Invariant ← readValue listed
+  let loops : List Invariant ← readValue listed
   let image : Image ← readValue body
   let some decoded := load image | throwError "the body does not decode"
   let loaded ← mkAppM ``load #[body]
@@ -658,7 +809,9 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   let askedTerm ← match asked with
     | some a => pure a
     | none => mkAppOptM ``List.nil #[← mkAppM ``Prod #[mkConst ``Exn, mkConst ``Selvage.Expr]]
-  let conds ← mkAppM ``allVC #[contract, askedTerm, listed, program, steps]
+  let cuts := guessCuts rule exceptions loops decoded fuel.getNat
+  let shapes ← mkAppM ``withShapes #[listed, toExpr (cuts.map (·.shape))]
+  let conds ← mkAppM ``allVC #[contract, askedTerm, shapes, program, steps]
   let found := allVC rule exceptions cuts decoded fuel.getNat
   let vcs := toExpr found
   let hvc ← byKernel (← mkEq conds vcs) vcs
@@ -670,7 +823,7 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
     goals := left.mvarId! :: goals
     proof ← mkAppM ``AllHold.cons #[left, proof]
   let all ← mkAppM ``all_of_eq #[hvc, proof]
-  let given := if asked.isSome then #[contract, askedTerm, listed, body, program, steps, hload] else #[contract, listed, body, program, steps, hload]
+  let given := if asked.isSome then #[contract, askedTerm, shapes, body, program, steps, hload] else #[contract, shapes, body, program, steps, hload]
   let whole ← mkAppOptM name (given.map some)
   let (args, _, _) ← forallMetaTelescope (← inferType whole)
   let [valid, types, rest] := args.toList | throwError "unexpected statement"
