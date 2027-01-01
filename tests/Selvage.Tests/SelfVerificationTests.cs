@@ -67,6 +67,7 @@ public sealed class SelfVerificationTests
         ["NameProvider.GetGenericMethodParameter/2"] = WritesANumber,
         ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
         ["ProgramTypes.IsClass/1"] = AsksASet,
+        ["ProgramKinds.IsForeignEnum/1"] = AsksASet, // issue 497
         ["ProofIndex.Names/1"] = AsksASet,
         ["PortableProgram.Of/1"] = AsksASet, // issue 565
         ["TokenLabels.Of/1"] = AsksASet,
@@ -104,6 +105,7 @@ public sealed class SelfVerificationTests
         ["ArgumentProvider.GetModifiedType/3"] = "takes a struct with a struct of .NET in it",
         ["Reader.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramKinds.get_Types/0"] = "returns a field, so a rule would repeat the body",
+        ["TypeLoading.get_Reached/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
         ["ProgramTypes.Members/1"] = ReadsAList,
         ["ProgramTypes.TokenOf/1"] = ReadsAList,

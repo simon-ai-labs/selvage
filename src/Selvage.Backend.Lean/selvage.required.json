@@ -3915,6 +3915,55 @@
       ]
     },
     {
+      "id": "GETMODIF63ABA8A4",
+      "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetModifiedType(Selvage.Backend.Lean.Mention,Selvage.Backend.Lean.Mention,System.Boolean)",
+      "title": "GetModifiedType",
+      "contractSha256": "8ec205070066b28c93ff8bf62cc6033eb07aad618fd491609ade0a47e71f1763",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.MentionProvider",
+          "method": "GetModifiedType",
+          "instance": true,
+          "parameters": [
+            "Ref",
+            "Ref",
+            "Bool"
+          ],
+          "returns": "Ref",
+          "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetModifiedType(Selvage.Backend.Lean.Mention,Selvage.Backend.Lean.Mention,System.Boolean)"
+        },
+        "observe": [
+          {
+            "o": "same",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              },
+              {
+                "root": 2,
+                "fields": [],
+                "old": true
+              }
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "param",
+          "t": "Bool",
+          "i": 0
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((Mention r) => ReferenceEquals(r, unmodifiedType))"
+      ]
+    },
+    {
       "id": "GETMODIF73065925",
       "signature": "System.String Selvage.Backend.Lean.ReferencedAssemblies/SignatureTexts::GetModifiedType(System.String,System.String,System.Boolean)",
       "title": "GetModifiedType",
@@ -4309,55 +4358,6 @@
       },
       "clauses": [
         "Spec.Ensures((string r) => r == unmodifiedType + \" \" + (isRequired ? \"modreq\" : \"modopt\") + \"(\" + modifier + \")\")"
-      ]
-    },
-    {
-      "id": "GETMODIFC9E9540C",
-      "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetModifiedType(Selvage.Backend.Lean.ProgramExtractor/Mention,Selvage.Backend.Lean.ProgramExtractor/Mention,System.Boolean)",
-      "title": "GetModifiedType",
-      "contractSha256": "1e0763f658ce09d7c5e3c472b81fdab42c024bdee7fe5b308553754ef502f498",
-      "contract": {
-        "rule": "APPROVED",
-        "target": {
-          "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/MentionProvider",
-          "method": "GetModifiedType",
-          "instance": true,
-          "parameters": [
-            "Ref",
-            "Ref",
-            "Bool"
-          ],
-          "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetModifiedType(Selvage.Backend.Lean.ProgramExtractor/Mention,Selvage.Backend.Lean.ProgramExtractor/Mention,System.Boolean)"
-        },
-        "observe": [
-          {
-            "o": "same",
-            "t": "Bool",
-            "p": [
-              {
-                "root": "result",
-                "fields": [],
-                "old": false
-              },
-              {
-                "root": 2,
-                "fields": [],
-                "old": true
-              }
-            ]
-          }
-        ],
-        "requires": null,
-        "ensures": {
-          "k": "param",
-          "t": "Bool",
-          "i": 0
-        }
-      },
-      "clauses": [
-        "Spec.Ensures((Mention r) => ReferenceEquals(r, unmodifiedType))"
       ]
     },
     {
@@ -5158,6 +5158,53 @@
       ]
     },
     {
+      "id": "GETPINNE03B38961",
+      "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetPinnedType(Selvage.Backend.Lean.Mention)",
+      "title": "GetPinnedType",
+      "contractSha256": "96a005a6ee2da74c08f7ba2ef348f829e7f4a5f4c6d836167bfde3d1c537550c",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.MentionProvider",
+          "method": "GetPinnedType",
+          "instance": true,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetPinnedType(Selvage.Backend.Lean.Mention)"
+        },
+        "observe": [
+          {
+            "o": "same",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "param",
+          "t": "Bool",
+          "i": 0
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((Mention r) => ReferenceEquals(r, elementType))"
+      ]
+    },
+    {
       "id": "GETPINNE2139670F",
       "signature": "System.String Selvage.Backend.Lean.ReferencedAssemblies/SignatureTexts::GetPinnedType(System.String)",
       "title": "GetPinnedType",
@@ -5646,53 +5693,6 @@
       },
       "clauses": [
         "Spec.Ensures((Shape r) => ReferenceEquals(r, elementType))"
-      ]
-    },
-    {
-      "id": "GETPINNEAC13E8DE",
-      "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetPinnedType(Selvage.Backend.Lean.ProgramExtractor/Mention)",
-      "title": "GetPinnedType",
-      "contractSha256": "5867bd269098f038df10190e18b3bf0381b78fda39ba4d2af65014705f7b64f2",
-      "contract": {
-        "rule": "APPROVED",
-        "target": {
-          "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/MentionProvider",
-          "method": "GetPinnedType",
-          "instance": true,
-          "parameters": [
-            "Ref"
-          ],
-          "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetPinnedType(Selvage.Backend.Lean.ProgramExtractor/Mention)"
-        },
-        "observe": [
-          {
-            "o": "same",
-            "t": "Bool",
-            "p": [
-              {
-                "root": "result",
-                "fields": [],
-                "old": false
-              },
-              {
-                "root": 1,
-                "fields": [],
-                "old": true
-              }
-            ]
-          }
-        ],
-        "requires": null,
-        "ensures": {
-          "k": "param",
-          "t": "Bool",
-          "i": 0
-        }
-      },
-      "clauses": [
-        "Spec.Ensures((Mention r) => ReferenceEquals(r, elementType))"
       ]
     },
     {

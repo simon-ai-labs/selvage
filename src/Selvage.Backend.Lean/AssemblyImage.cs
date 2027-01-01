@@ -63,5 +63,12 @@ public sealed class AssemblyImage : IDisposable
         return type.GetDeclaringType() is { IsNil: false } outer ? NameOf(md, outer) + "/" + name : space.Length == 0 ? name : space + "." + name;
     }
 
+    /// <summary>The name of a method of the assembly with its type, as <c>N.T::M</c>.</summary>
+    internal string MethodName(int token)
+    {
+        var definition = Metadata.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
+        return NameOf(Metadata, definition.GetDeclaringType()) + "::" + Metadata.GetString(definition.Name);
+    }
+
     public void Dispose() => Pe.Dispose();
 }

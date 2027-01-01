@@ -140,7 +140,7 @@ public static class CilExtractor
     }
 
     private static string? NotLoaded(AssemblyImage image, MethodDefinition method, string? beside)
-        => ProgramExtractor.MayNotLoad(image, method.GetDeclaringType(), beside);
+        => TypeLoading.MayNotLoad(image, method.GetDeclaringType(), beside);
 
     /// <summary>
     /// Code that the runtime runs before the first instruction of the method and that can throw: the

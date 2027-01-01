@@ -101,7 +101,7 @@ public static partial class ProgramExtractor
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
             {
-                var reader = new Reader(source.Image, foreign ?? new Dictionary<string, ProgramKind>(), numbers, source.Referenced, floatingPoint) { Written = written ?? [] };
+                var reader = new Reader(source, foreign ?? new Dictionary<string, ProgramKind>(), numbers, floatingPoint) { Written = written ?? [] };
                 current = reader;
                 var (program, tokens) = reader.Read(methodToken, fields);
                 return (reader, program, tokens, ProgramPaths.Analyze(program, loops, counts));
@@ -185,7 +185,6 @@ public static partial class ProgramExtractor
     private sealed partial class Reader
     {
         private readonly AssemblyImage image;
-        private readonly IReadOnlyDictionary<string, ProgramKind> foreign;
         private readonly Func<string, long>? texts;
         private readonly ReferencedAssemblies referenced;
         private readonly bool floatingPoint;
@@ -193,14 +192,16 @@ public static partial class ProgramExtractor
         private readonly MetadataReader md;
         private readonly ProgramKinds kinds;
         private readonly MemberAccess access;
+        private readonly TypeLoading loading;
         private readonly Dictionary<long, string> literals = [];
 
-        public Reader(AssemblyImage image, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced, bool floatingPoint = false)
+        public Reader(ProgramSource source, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, bool floatingPoint)
         {
-            (this.image, this.foreign, this.texts, this.referenced, this.floatingPoint) = (image, foreign, texts, referenced, floatingPoint);
+            (image, referenced, this.texts, this.floatingPoint) = (source.Image, source.Referenced, texts, floatingPoint);
             (pe, md) = (image.Pe, image.Metadata);
             kinds = new(md, foreign, texts is not null, floatingPoint);
             access = new(md, kinds);
+            loading = new(source, kinds);
         }
 
         /// <summary>The texts the contract names.</summary>
@@ -226,9 +227,6 @@ public static partial class ProgramExtractor
         private readonly Dictionary<int, (ProgramSearch Search, SortedSet<string> Texts)> searches = [];
         private readonly Queue<int> pending = [];
         private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
-
-        /// <summary>The types of the assembly that the runtime loads for the program, besides those that <see cref="Types"/> knows.</summary>
-        private readonly HashSet<TypeDefinitionHandle> reached = [];
 
         private ProgramTypes Types => kinds.Types;
 
@@ -289,12 +287,16 @@ public static partial class ProgramExtractor
 
             // It loads a type with all its fields and methods, also with those the program does not use.
             var types = Enumerable.Range(1, Types.Count).Select(Types.TokenOf).Where(t => t != 0).Select(t => (TypeDefinitionHandle)MetadataTokens.EntityHandle(t));
-            if (UnknownRow(md, reached.Concat(types).ToList()) is { } row)
+            if (UnknownRow(md, loading.Reached.Concat(types).ToList()) is { } row)
             {
                 RequireKnown(row.Flags, row.Name);
             }
 
-            RequireLibraries();
+            if (loading.OfLibraries() is { } unloaded)
+            {
+                throw new Refused(unloaded);
+            }
+
             foreach (var (token, indices) in reads)
             {
                 methods[token] = ProgramStrings.Read(token, indices, literals);
@@ -354,6 +356,8 @@ public static partial class ProgramExtractor
 
             return Types;
         }
+
+        private string Name(int token) => image.MethodName(token);
 
         /* Tokens of a body */
 
@@ -571,7 +575,11 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} has more than {MostParameters} parameters; that is outside the profile.");
             }
 
-            RequireLoaded((MethodDefinitionHandle)MetadataTokens.EntityHandle(token), definition, code, localsToken, name);
+            if (loading.OfMethod((MethodDefinitionHandle)MetadataTokens.EntityHandle(token), code, localsToken) is { } unloaded)
+            {
+                throw new Refused(unloaded);
+            }
+
             var monitors = externals.Values.ToLookup(e => e.Kind, e => e.Token);
             code = ProgramRegions.Locks(code, monitors[ExternalKind.MonitorEnter].ToHashSet(), monitors[ExternalKind.MonitorExit].ToHashSet());
             if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.MonitorEnter or ExternalKind.MonitorExit) is { } open)
@@ -768,7 +776,7 @@ public static partial class ProgramExtractor
             var handle = MetadataTokens.EntityHandle(token);
             if (handle.Kind == HandleKind.TypeDefinition)
             {
-                reached.Add((TypeDefinitionHandle)handle);
+                loading.Reach((TypeDefinitionHandle)handle);
                 return [];
             }
 
@@ -909,7 +917,7 @@ public static partial class ProgramExtractor
                 var owner = definition.GetDeclaringType();
                 if (kinds.IsDelegate(owner))
                 {
-                    reached.Add(owner);
+                    loading.Reach(owner);
                     RequireKnown(UnknownOfDelegate(owner), kinds.NameOf(owner));
                     RequireKnown(MetadataFlags.UnknownOfMethod((int)definition.Attributes), Name(token));
                     if (md.GetTypeDefinition(owner).GetGenericParameters().Count > 0)
@@ -1648,12 +1656,11 @@ public static partial class ProgramExtractor
 
         /* Classes */
 
-        /// <summary>Refuses a row of the metadata with a flag the model does not know. The tables in the proof file have no place for one, so nothing there would show it.</summary>
-        private static void RequireKnown(int unknown, string name)
+        private static void RequireKnown(int flags, string name)
         {
-            if (unknown != 0)
+            if (Unknown(flags, name) is { } reason)
             {
-                throw new Refused($"{name} has metadata flags the model does not know (0x{unknown.ToString("X", CultureInfo.InvariantCulture)}); that is outside the profile.");
+                throw new Refused(reason);
             }
         }
 
@@ -1665,7 +1672,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private ProgramClass Place(TypeDefinitionHandle handle)
         {
-            reached.Add(handle);
+            loading.Reach(handle);
             var type = md.GetTypeDefinition(handle);
             var name = kinds.NameOf(handle);
             if (type.GetGenericParameters().Count > 0)
@@ -1715,7 +1722,7 @@ public static partial class ProgramExtractor
             }
 
             var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
-            reached.Add(handle);
+            loading.Reach(handle);
             var bases = new List<int>();
             for (var at = handle; ;)
             {
@@ -1991,7 +1998,7 @@ public static partial class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
-            reached.Add(owner);
+            loading.Reach(owner);
             // The runtime does not run such a method.
             if (MetadataFlags.IsInstanceField((int)field.Attributes))
             {
@@ -2007,7 +2014,7 @@ public static partial class ProgramExtractor
 
             var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one with a constant or a new object: {reason}.");
             // What spoils a readonly field spoils one that C# writes as well: its name can stand in an attribute, and the code of another lambda can keep the class from loading.
-            if (IsReachedOtherwise(field) || IsOfOneThread(field) || Loads(owner) is not null || MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
+            if (IsReachedOtherwise(field) || IsOfOneThread(field) || loading.Loads(owner) is not null || MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
                 || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false))
             {
                 throw refused;
@@ -2116,12 +2123,6 @@ public static partial class ProgramExtractor
                 .Where(u => u.Code[u.At] is { Literal: null, Op: not ILOpCode.Ldsfld } i && i.Operand >> 24 == (int)HandleKind.FieldDefinition).ToLookup(u => u.Code[u.At].Operand);
             var found = uses[field].ToList();
             return found.Exists(u => u.Code[u.At].Op != ILOpCode.Stsfld) ? null : found;
-        }
-
-        private string Name(int token)
-        {
-            var definition = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
-            return kinds.NameOf(definition.GetDeclaringType()) + "::" + md.GetString(definition.Name);
         }
     }
 }

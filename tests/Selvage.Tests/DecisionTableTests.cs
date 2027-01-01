@@ -127,7 +127,7 @@ public sealed class DecisionTableTests
 
         foreach (var (reader, held) in new[] { ("MentionProvider", "Mention"), ("Shapes", "Shape") })
         {
-            var provider = Backend.GetTypes().Single(t => t.Name == reader && t.IsNested);
+            var provider = Backend.GetTypes().Single(t => t.Name == reader);
             var value = RuntimeHelpers.GetUninitializedObject(Backend.GetTypes().Single(t => t.Name == held));
             Assert.AreSame(value, Call(provider, "GetPinnedType", RuntimeHelpers.GetUninitializedObject(provider), value), reader);
         }

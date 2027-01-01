@@ -274,6 +274,12 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// <summary>Whether it is an object of a class of the assembly or a string, and no value.</summary>
     public bool IsObject(ProgramKind type) => type is { Shape: ProgramShape.Reference, Class: not 0 } && !ProgramOptional.IsClass(type.Class) && !IsStruct(type.Class);
 
+    /// <summary>Whether it is the class <c>Object</c> of .NET.</summary>
+    public bool IsSystemObject(EntityHandle type) => type.Kind == HandleKind.TypeReference && IsCore(type) && Parent(type).Name == "System.Object";
+
+    /// <summary>Whether the name is that of an enum of another assembly that the program got with the integer behind it.</summary>
+    public bool IsForeignEnum(string name) => foreign.ContainsKey(name);
+
     /// <summary>The type an instruction names, for a message.</summary>
     public string Describe(EntityHandle type) => type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : type.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type) : "arrays or generic types";
 
