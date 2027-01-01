@@ -1,5 +1,6 @@
 // The thin client of `selvage lsp`. It starts the server, shows its state and passes the commands on. It decides nothing about a rule.
 "use strict";
+const { spawn } = require("child_process");
 const vscode = require("vscode");
 const { LanguageClient } = require("vscode-languageclient/node");
 
@@ -10,6 +11,18 @@ const icons = {
 };
 
 let client;
+
+/** Fulfilled when the process of the server has ended. */
+let ended;
+
+/** Starts the server. The client library would do it too, but it keeps the process to itself. */
+const start = (command, args, options) => new Promise((resolve, reject) => {
+  // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process - the command is a setting of the user with the scope "machine"; a workspace cannot set it
+  const server = spawn(command, args, options);
+  ended = new Promise(over => server.once("exit", over));
+  server.once("spawn", () => resolve(server));
+  server.once("error", reject);
+});
 
 /** The text of the status bar. "proven" is said only if every rule is, and only about the text at hand. */
 function describe(status) {
@@ -29,7 +42,7 @@ async function activate(context) {
   context.subscriptions.push(bar);
 
   const states = new Map();
-  client = new LanguageClient("selvage", "Selvage", { command, args: [...args, "lsp", "--stdio"], options: { cwd } }, {
+  client = new LanguageClient("selvage", "Selvage", () => start(command, [...args, "lsp", "--stdio"], { cwd }), {
     documentSelector: [{ scheme: "file", language: "csharp" }],
     // VS Code does not activate this extension in a workspace that the user does not trust.
     initializationOptions: { trusted: vscode.workspace.isTrusted },
@@ -60,6 +73,12 @@ async function activate(context) {
   return { states, running: () => client.isRunning() };
 }
 
-const deactivate = () => client?.isRunning() ? client.stop() : undefined;
+async function deactivate() {
+  if (client?.isRunning()) {
+    await client.stop();
+    // VS Code ends the server on Windows as soon as this is over. If `dotnet selvage` has not ended by itself then, Windows ends all it has started too, also the service that other editors use.
+    await ended;
+  }
+}
 
 module.exports = { activate, deactivate, describe };

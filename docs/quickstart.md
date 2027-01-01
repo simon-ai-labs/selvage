@@ -431,7 +431,7 @@ By hand:
 dotnet selvage live verify --project MyProject.csproj --trust
 ```
 
-`selvage live status` shows the service with its counters, `selvage live stop` ends it, and `selvage live purge` empties the store. The service is one process per user, started by the first change and gone after 15 minutes without one.
+`selvage live status` shows the service with its counters, `selvage live stop` ends it, and `selvage live purge` empties the store. The service is one process per user, started by the first change and gone after 15 minutes without one. On Windows it can also end with an editor that crashes; the next change starts it again.
 It listens on a pipe or a socket of the user and on no network port.
 
 **Nothing appears?** Build the project once and look at the state. *Unavailable* with "cannot be started" means that the editor does not find `dotnet selvage`: install the tool in the repository or name it in the settings of the client. An editor started from the desktop can have another `PATH` than your shell; then name `dotnet` with its full path.
