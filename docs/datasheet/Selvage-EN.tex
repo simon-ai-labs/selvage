@@ -210,7 +210,7 @@ The container is built from a checkout of the \href{https://github.com/simon-ai-
 
 \begin{codeblockt}{shell}{Linux x64}
 docker build -f eng/docker/Dockerfile.build -t selvage-build .
-docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 \end{codeblockt}
 
 Building the image compiles and proves the starter project; if that fails, no image is

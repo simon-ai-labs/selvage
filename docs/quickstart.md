@@ -35,7 +35,7 @@ The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); t
 
 ```bash
 docker build -f eng/docker/Dockerfile.build -t selvage-build .
-docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
 Building the image compiles and proves the starter project; if that fails, no image is produced.

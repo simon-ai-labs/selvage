@@ -2,7 +2,7 @@
 # methods and verifies them with Lean against the built DLL. Five stages, one call:
 #
 #   docker build -f eng/docker/Dockerfile.build -t selvage-build .
-#   docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+#   docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 #
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
@@ -21,6 +21,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DOTNET_NOLOGO=1 \
     ELAN_HOME=/opt/elan \
     SELVAGE_HOME=/opt/selvage/home \
+    HOME=/home/builder \
     PATH=/opt/selvage/bin:/opt/dotnet:/opt/elan/bin:$PATH
 
 RUN apt-get update \
@@ -64,9 +65,13 @@ RUN useradd --create-home --uid 10001 builder \
 USER builder
 
 # Run everything once: the library is compiled, and the starter project is compiled and proven in five stages. If this run fails, no image is produced.
+# A mounted project belongs to the user who mounts it, so the container runs as that one (--user). Each user can therefore write where .NET, NuGet and Selvage keep their files,
+# and none finds what this step left in /tmp.
 RUN cd /opt/selvage/starter \
  && selvage-build Starter.csproj \
- && rm -rf artifacts bin obj proofs/.lake proofs/SelvageGenerated
+ && rm -rf artifacts bin obj proofs/.lake proofs/SelvageGenerated \
+ && find /tmp -mindepth 1 -user builder -delete \
+ && chmod -R a+rwX "$HOME" "$SELVAGE_HOME"
 
 WORKDIR /work
 ENTRYPOINT ["selvage-build"]
