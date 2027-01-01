@@ -5,7 +5,6 @@ namespace Selvage.Tests;
 /// the one of a proven build is shown by the end-to-end tests.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ReceiptTests
 {
     private const string ProfileName = "net11-release";

@@ -263,7 +263,6 @@ public sealed class AssemblyInspectorShapeTests
 
 /// <summary>Candidates, judgement and the child process of the probe run (LS-24, LS-25).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ProberDetailTests
 {
     private const string SubjectSource = """
@@ -814,7 +813,6 @@ public sealed class ProberDetailTests
 
 /// <summary>Argument parsing, help, version, unknown commands, inspect and the error paths of the command line.</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class CommandLineTests
 {
     private static readonly string InvoiceDll = typeof(Invoice.Amounts).Assembly.Location;
@@ -1378,7 +1376,6 @@ public sealed class CommandLineTests
 /// compares that report with the toolchain lock.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class DoctorTests
 {
     private static string _directory = "";
@@ -1632,7 +1629,6 @@ public sealed class DoctorTests
 
 /// <summary>How the tools of the verifier are found and put in front of the process search path.</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ToolchainPrepareTests
 {
     private static readonly string DotnetFile = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
@@ -1918,7 +1914,6 @@ public sealed class ProofPolicyDetailTests
 /// that is installed on this machine. The tool is again only a prepared version report.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class DoctorPinTests
 {
     private const string FakeToolExit = "SELVAGE_FAKE_EXIT";
@@ -2012,7 +2007,6 @@ public sealed class DoctorPinTests
 /// written for the test and built with the installed SDK; no prover takes part.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ContractCommandTests
 {
     private const string Signature = "System.Int32 Rules.Target::Twice(System.Int32)";
@@ -2216,7 +2210,6 @@ public sealed class ContractCommandTests
 /// before it, and the neighbouring case names a tool that does not exist.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ProofDirectoryTests
 {
     private const string NoTool = "lake-gibt-es-nicht";

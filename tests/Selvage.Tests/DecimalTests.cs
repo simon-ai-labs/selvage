@@ -170,7 +170,6 @@ public sealed class DecimalTests
 
     // issue 350
     [TestMethod]
-    [DoNotParallelize]
     public void ChildProcessReadsAndWritesDecimals()
     {
         var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "probe-decimals")).FullName;

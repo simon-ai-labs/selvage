@@ -2,7 +2,6 @@ namespace Selvage.Tests;
 
 // issue 185
 [TestClass]
-[DoNotParallelize]
 public sealed class SharedProbesTests
 {
     private const string Source = """

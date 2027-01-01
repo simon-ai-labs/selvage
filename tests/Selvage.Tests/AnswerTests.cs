@@ -9,7 +9,6 @@ namespace Selvage.Tests;
 
 /// <summary>The answers about a project, its rules and its last result (issue 411).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class AnswerTests
 {
     private const string Run = "00000000000000000000000000000001";

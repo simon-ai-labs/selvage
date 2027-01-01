@@ -180,7 +180,6 @@ public sealed class BigIntegerTests
     }
 
     [TestMethod]
-    [DoNotParallelize]
     public void ChildProcessReadsAndWritesNumbersWithoutAWidth()
     {
         // The DLL stays loaded in this process, and Windows deletes no loaded file: a fixed place that the next run overwrites.

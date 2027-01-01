@@ -228,7 +228,7 @@ public sealed class ProgramBuilderTests
     public void MemberNeedsItsWholeSignature()
     {
         var handler = typeof(DefaultInterpolatedStringHandler);
-        Assert.AreEqual(handler.FullName, ProgramBuilder.Name);
+        Assert.AreEqual(ProgramBuilder.Name, handler.FullName);
         // The signatures of the table are those of the members .NET has.
         foreach (var (name, signature, member) in new (string, byte[], MethodBase?)[]
         {

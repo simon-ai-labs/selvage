@@ -6,7 +6,6 @@ namespace Selvage.Tests;
 /// an SDK that the toolchain lock does not admit.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ProofLibraryTests
 {
     private const string ProfileName = "net11-release";

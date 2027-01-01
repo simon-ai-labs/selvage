@@ -82,8 +82,10 @@ public sealed class ProgramArraysTests
         StringAssert.Contains(Lean("Rule.lean"), $"def lengthStep : Nat := {Hex(ProgramArrays.Length)}");
         StringAssert.Contains(Lean("Rule.lean"), $"def entryStep (index : Nat) : Nat := {Hex(ProgramArrays.Entry(0))} + index");
         StringAssert.Contains(Lean("Decode.lean"), $"def zeroOf (type : Nat) : Nat := type + {Hex(ProgramStruct.Zero(0x02000001) - 0x02000001)}");
-        Assert.AreEqual(ProgramArrays.MaxIndex, IrArray.MaxIndex);
-        Assert.AreEqual(ProgramArrays.Name, IrArray.Name);
+        // Read from the two DLLs. The compiler would write the constants into this test, and then compare them itself.
+        static object Constant(Type type, string name) => type.GetField(name)!.GetRawConstantValue()!;
+        Assert.AreEqual(Constant(typeof(ProgramArrays), nameof(ProgramArrays.MaxIndex)), Constant(typeof(IrArray), nameof(IrArray.MaxIndex)));
+        Assert.AreEqual(Constant(typeof(ProgramArrays), nameof(ProgramArrays.Name)), Constant(typeof(IrArray), nameof(IrArray.Name)));
         Assert.AreEqual(ProgramArrays.LengthName, IrArray.Length.Name);
     }
 

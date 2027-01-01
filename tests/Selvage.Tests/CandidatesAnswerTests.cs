@@ -4,7 +4,6 @@ namespace Selvage.Tests;
 
 /// <summary>The pages and filters of <c>selvage candidates</c>, and what its answer never says (issue 409).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class CandidatesAnswerTests
 {
     private const string Source = """
