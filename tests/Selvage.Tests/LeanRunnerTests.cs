@@ -33,15 +33,11 @@ public sealed class LeanRunnerTests
         StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: Lean was not found: ");
     }
 
+    /// <summary>Not on Windows: the programs of the toolchain are files with the ending .exe there, which a script cannot play.</summary>
     [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
     public async Task SecondKernelThatFailsNamesNoGeneratedFile()
     {
-        // The programs of the toolchain are files with the ending .exe on Windows, which a script cannot play.
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Needs a script without an ending.");
-        }
-
         using var tool = new FakeTool();
         var module = Path.Combine(tool.Home, "I01", "hull.olean");
         var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
@@ -57,6 +53,7 @@ public sealed class LeanRunnerTests
     /// <summary>What the comparison says is handed on as it is, and one that could not be made is never left out. Each program of the toolchain is a script with an exit code of its own.</summary>
     // issue 363
     [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
     [DataRow(0, 0, true, ToolOutcome.Ok, "")]
     [DataRow(0, 1, true, ToolOutcome.Ok, "")]
     [DataRow(0, 2, true, ToolOutcome.Ok, "")]
@@ -65,11 +62,6 @@ public sealed class LeanRunnerTests
     [DataRow(1, 0, true, ToolOutcome.Failed, "The second kernel could not be run: lean with the statement alone exited with code 1: unknown constant in the generated proof file")]
     public async Task ComparisonOfTheDefinitionsIsHandedOnUnchanged(int lean, int comparer, bool present, ToolOutcome outcome, string diagnostic)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Needs a script without an ending.");
-        }
-
         using var tool = new FakeTool();
         var rule = Directory.CreateDirectory(Path.Combine(tool.Home, "I01")).FullName;
         var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
@@ -501,7 +493,7 @@ public sealed class LeanReportDecoderTests
 
     [TestMethod]
     public void ProofWithoutAxiomsNamesNone()
-        => Assert.AreEqual(0, LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms.Count);
+        => Assert.IsEmpty(LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms);
 
     /// <summary>Such a line would throw only when somebody reads it, as something else than an unreadable report.</summary>
     [TestMethod]

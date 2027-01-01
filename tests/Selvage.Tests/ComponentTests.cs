@@ -21,7 +21,7 @@ public sealed class CatalogTests
     {
         var loaded = CatalogLoader.Load(Json(Rule()));
         Assert.IsTrue(loaded.Ok, string.Join("; ", loaded.Errors));
-        Assert.AreEqual(1, CatalogLoader.RequiredSet(loaded.Catalog!, "p").Count);
+        Assert.HasCount(1, CatalogLoader.RequiredSet(loaded.Catalog!, "p"));
     }
 
     [TestMethod]
@@ -29,7 +29,7 @@ public sealed class CatalogTests
     {
         var loaded = CatalogLoader.Load(File.ReadAllText(Path.Combine(Repo.Root, "tests", "fixtures", "catalog.json")));
         Assert.IsTrue(loaded.Ok, string.Join("; ", loaded.Errors));
-        Assert.IsTrue(CatalogLoader.RequiredSet(loaded.Catalog!, "net11-release").Count >= 3);
+        Assert.IsGreaterThanOrEqualTo(3, CatalogLoader.RequiredSet(loaded.Catalog!, "net11-release").Count);
     }
 
     [TestMethod]
@@ -62,6 +62,19 @@ public sealed class CatalogTests
     public void RuleWithoutAdmissibleExampleIsRejected()
         => Assert.IsFalse(CatalogLoader.Load(Json(Rule(examples: "{ \"args\": [\"1\", \"2\"], \"expect\": null }"))).Ok);
 
+    /// <summary>A level has a name. The reader took the number of it, and also one that no level has.</summary>
+    [TestMethod] // issue 482
+    public void LevelAsANumberIsRejected()
+    {
+        Assert.IsTrue(CatalogLoader.Load(Json(Rule())).Ok);
+        foreach (var level in new[] { "2", "7", "\"2\"" })
+        {
+            var catalog = System.Text.Json.Nodes.JsonNode.Parse(Json(Rule()))!;
+            catalog["rules"]![0]!["level"] = System.Text.Json.Nodes.JsonNode.Parse(level);
+            StringAssert.StartsWith(CatalogLoader.Load(catalog.ToJsonString()).Errors.Single(), "The catalog is not a valid document: ", level);
+        }
+    }
+
     /// <summary>The reader of the runtime refuses a null as a property, but not in a list or in the profiles.</summary>
     [TestMethod]
     [DataRow("null", null, null, DisplayName = "a rule")]
@@ -72,7 +85,7 @@ public sealed class CatalogTests
     {
         var loaded = CatalogLoader.Load(Json(rule ?? (profiles is not null ? Rule(profiles: profiles) : Rule(examples: examples!))));
         Assert.IsNull(loaded.Catalog);
-        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", loaded.Errors.Single());
+        Assert.AreEqual("The catalog is not a valid document: A list or a map has null as an entry.", loaded.Errors.Single());
     }
 
     [TestMethod]
@@ -80,7 +93,7 @@ public sealed class CatalogTests
     {
         var catalog = System.Text.Json.Nodes.JsonNode.Parse(Json(Rule()))!;
         catalog["profiles"]!["p"] = null;
-        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", CatalogLoader.Load(catalog.ToJsonString()).Errors.Single());
+        Assert.AreEqual("The catalog is not a valid document: A list or a map has null as an entry.", CatalogLoader.Load(catalog.ToJsonString()).Errors.Single());
     }
 
     [TestMethod]
@@ -253,23 +266,23 @@ public sealed class ProofPolicyTests
     public void CommentsAndStringsAreIgnored()
     {
         const string source = "/- axiom in a comment, sorry /- nested macro -/ -/\n-- sorry\ndef s := \"axiom sorry\"\ntheorem t : True := trivial\n";
-        Assert.AreEqual(0, ProofPolicy.CheckSource("Invoice/X.lean", source).Count);
+        Assert.IsEmpty(ProofPolicy.CheckSource("Invoice/X.lean", source));
     }
 
     [TestMethod]
     public void ReviewedLibraryMayDefineTacticsButNoAxioms()
     {
-        Assert.AreEqual(0, ProofPolicy.CheckSource("Selvage/Tactics.lean", "macro \"sel_arith\" : tactic => `(tactic| omega)\n").Count);
-        Assert.AreEqual(0, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option maxHeartbeats 400000 in\n").Count);
-        Assert.AreEqual(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "axiom a : False\n").Count);
-        Assert.AreEqual(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option debug.skipKernelTC true in\n").Count);
+        Assert.IsEmpty(ProofPolicy.CheckSource("Selvage/Tactics.lean", "macro \"sel_arith\" : tactic => `(tactic| omega)\n"));
+        Assert.IsEmpty(ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option maxHeartbeats 400000 in\n"));
+        Assert.HasCount(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "axiom a : False\n"));
+        Assert.HasCount(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option debug.skipKernelTC true in\n"));
     }
 
     [TestMethod]
     public void RepositoryProofsFollowThePolicy()
     {
         var violations = ProofPolicy.Check(Path.Combine(Repo.Root, "proofs"));
-        Assert.AreEqual(0, violations.Count, string.Join("; ", violations.Select(v => $"{v.File}:{v.Line} {v.Message}")));
+        Assert.IsEmpty(violations, string.Join("; ", violations.Select(v => $"{v.File}:{v.Line} {v.Message}")));
     }
 
     [TestMethod]
@@ -426,9 +439,9 @@ public sealed class EmitterAndProbeTests
         var examples = new[] { new CatalogExample { Args = ["100", "30"], Expect = "70" } };
         var candidates = Prober.Candidates(Outstanding(), examples);
         CollectionAssert.AreEqual(new[] { "100", "30" }, candidates[0].ToArray());
-        Assert.IsTrue(candidates.Any(c => c[0] == long.MinValue.ToString() && c[1] == long.MaxValue.ToString()));
-        Assert.IsTrue(candidates.Any(c => c[0] == "0" && c[1] == "1"));
-        Assert.AreEqual(candidates.Count, candidates.Select(c => string.Join(' ', c)).Distinct().Count());
+        Assert.Contains(c => c[0] == long.MinValue.ToString() && c[1] == long.MaxValue.ToString(), candidates);
+        Assert.Contains(c => c[0] == "0" && c[1] == "1", candidates);
+        Assert.HasCount(candidates.Count, candidates.Select(c => string.Join(' ', c)).Distinct());
     }
 
     private static Observations Judge(Func<long, long, string> implementation, params CatalogExample[] examples)
@@ -462,7 +475,7 @@ public sealed class EmitterAndProbeTests
         Assert.IsNull(observations.Counterexample);
         Assert.IsNull(observations.ExampleConflict);
         Assert.AreEqual(1, observations.ExamplesConfirmed);
-        Assert.IsTrue(observations.InDomain > 10);
+        Assert.IsGreaterThan(10, observations.InDomain);
     }
 
     [TestMethod]

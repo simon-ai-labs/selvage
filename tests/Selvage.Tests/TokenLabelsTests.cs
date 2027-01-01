@@ -86,7 +86,7 @@ public sealed class TokenLabelsTests
         var extraction = Extract("public static int M(int a) => a + 0x71000001;");
         Assert.IsEmpty(new TokenLabels(extraction.Image!).Labelled);
         StringAssert.Contains(ProgramText.Section(extraction, "s"), $"  entry := {ProgramText.Token(extraction.MethodToken)}\n");
-        Assert.AreNotEqual(0, new TokenLabels(Extract("public static int M(int a) => a + 0x72000001;").Image!).Labelled.Count);
+        Assert.IsNotEmpty(new TokenLabels(Extract("public static int M(int a) => a + 0x72000001;").Image!).Labelled);
     }
 
     [TestMethod]

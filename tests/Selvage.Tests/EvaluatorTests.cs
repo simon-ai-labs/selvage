@@ -268,7 +268,7 @@ public sealed class EvaluatorTests
         var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "other", Expectations(), [Bundle()], Decision.DecodeRaw);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
-        Assert.AreEqual(0, doc.Results.Count);
+        Assert.IsEmpty(doc.Results);
         Assert.Contains("The required set for profile 'other' is empty. An empty check is not a release.", string.Join('\n', doc.Problems));
     }
 
