@@ -50,6 +50,8 @@ inductive Slot where
 inductive Made where
   | inst (cls : Class) (fields : List Nat)
   | items (list : Bool) (elem : Kind) (length : Nat)
+  /-- A list that does not have the same number of entries in each round (ADR-81). Its slots are the length and the first `front` entries; one behind the last says nothing. -/
+  | grown (elem : Kind) (front : Nat)
   /-- One that never changes, such as a text or a delegate. -/
   | same (object : SObj)
   deriving DecidableEq, Repr
@@ -79,10 +81,14 @@ def fill : List Slot → List SVal → List SVal
   | .is u :: ss, _ :: vs => u :: fill ss vs
   | _, _ => []
 
-/-- The arguments of the call, the slots, and what the types of the unknowns say. -/
+def SVal.isJunk : SVal → Bool
+  | .junk _ => true
+  | _ => false
+
+/-- The arguments of the call, the slots, and what the types of the unknowns say. What kind of value a slot holds can be seen. -/
 def HeadShape.state (c : Contract) (s : HeadShape) : Option (List SVal × List SVal × Term) :=
   match start (c.params ++ s.kinds) 0 with
-  | some (all, known) => some (all.take c.params.length, fill s.slots (all.drop c.params.length), known)
+  | some (all, known) => if (fill s.slots (all.drop c.params.length)).any (·.isJunk) = true then none else some (all.take c.params.length, fill s.slots (all.drop c.params.length), known)
   | none => none
 
 /-- It means the same in every round: it names only the first `n` arguments, and no position of a comparison. -/
@@ -110,6 +116,7 @@ def SObj.early (n : Nat) : SObj → Bool
   | .inst _ fields => fields.all (·.2.early n)
   | .delegate t _ | .comparer t _ => t.early n
   | .items _ _ vs => vs.all (·.early n)
+  | .grown .. => false
 
 /-- Under which condition the value is one of this type that every round can start with: no reference to an object made by the method. -/
 def kindTerm (i : Image) (params : List Kind) (k : Kind) (v : SVal) : Option Term :=
@@ -133,10 +140,13 @@ def fitAll (i : Image) (params : List Kind) (n : Nat) : List Slot → List SVal 
 def Made.size : Made → Nat
   | .inst _ fs => fs.length
   | .items _ _ n => n
+  | .grown _ n => n + 1
   | .same _ => 0
 def Made.build : Made → List SVal → SObj
   | .inst c fs, vs => .inst c (fs.zip vs)
   | .items l k _, vs => .items l k vs
+  | .grown k _, .big t :: vs => .grown k t vs
+  | .grown k _, _ => .grown k (.lit 0) []
   | .same o, _ => o
 
 /-- What is in the fields; one that the constructor left alone has the zero of its type. -/
@@ -150,6 +160,8 @@ def fieldsOf (i : Image) (fields : List (Nat × SVal)) : List Nat → Option (Li
 def Made.slots (i : Image) (n : Nat) : Made → SObj → Option (List SVal)
   | .inst c fs, .inst c' fields => if c = c' ∧ fields.all (fs.contains ·.1) = true then fieldsOf i fields fs else none
   | .items l k n, .items l' k' vs => if (l = l' ∧ k = k') ∧ vs.length = n then some vs else none
+  | .grown k n, .items true k' vs => if k = k' then some (.big (.lit vs.length) :: (List.range n).map fun j => (vs[j]?).getD (szero k)) else none
+  | .grown k n, .grown k' length front => if k = k' ∧ n ≤ front.length then some (.big length :: front.take n) else none
   | .same o, o' => if o = o' ∧ o.early n = true then some [] else none
   | _, _ => none
 
@@ -620,6 +632,7 @@ theorem object_early {n N : Nat} {F : Env} (hF : E.Alike n F) {o : SObj} (ho : o
     cases hx : assoc fields f with
     | none => simp only [Option.getD_none, den_szero]
     | some v => exact (value_early hF (ho _ (assoc_mem hx))).1.symm
+  | grown => cases ho
   | items l k vs =>
     simp only [SObj.early, List.all_eq_true] at ho
     refine ⟨⟨hok.1, fun v hv => (value_early hF (ho v hv)).2 N (hok.2 v hv)⟩, ?_⟩
@@ -633,8 +646,20 @@ theorem object_early {n N : Nat} {F : Env} (hF : E.Alike n F) {o : SObj} (ho : o
     · subst hl; rw [(loc_early hF ho).1]; exact hok.2 l rfl
     · rintro O rfl; show _ = _; rw [ht.1]
 
+/-- The slots of a list that grows: a number and the first entries. -/
+theorem grown_values {F : Env} {t : Term} {us vs : List SVal} (hj : ∀ v ∈ vs, v.isJunk = false) (h : vs.map (SVal.den F) = (SVal.big t :: us).map (SVal.den E)) :
+    ∃ t' ws, vs = .big t' :: ws ∧ F.int t' = E.int t ∧ ws.map (SVal.den F) = us.map (SVal.den E) := by
+  cases vs with
+  | nil => cases h
+  | cons v ws =>
+    simp only [List.map_cons, List.cons.injEq] at h
+    have hj := hj v (List.mem_cons_self ..)
+    cases v <;> simp only [SVal.den, reduceCtorEq, false_and, Value.big.injEq] at h
+    case junk => cases hj
+    exact ⟨_, ws, rfl, h.1, h.2⟩
+
 theorem made_sound {n N : Nat} {F : Env} (hF : E.Alike n F) {m : Made} {o : SObj} {us : List SVal} (hok : o.Ok E N) (h : m.slots E.image n o = some us) :
-    AllOk E N us ∧ us.length = m.size ∧ ∀ vs : List SVal, vs.map (SVal.den F) = us.map (SVal.den E) → AllOk F N vs →
+    AllOk E N us ∧ us.length = m.size ∧ ∀ vs : List SVal, (∀ v ∈ vs, v.isJunk = false) → vs.map (SVal.den F) = us.map (SVal.den E) → AllOk F N vs →
       (m.build vs).Ok F N ∧ ∀ O, o.Rep E E.image O → (m.build vs).Rep F E.image O := by
   unfold Made.slots at h
   split at h
@@ -643,7 +668,7 @@ theorem made_sound {n N : Nat} {F : Env} (hF : E.Alike n F) {m : Made} {o : SObj
     case isFalse => cases h
     rename_i hc; obtain ⟨rfl, hc⟩ := hc
     obtain ⟨h1, h2, h3⟩ := fieldsOf_sound (n := n) (F := F) hok h
-    refine ⟨h1, h2, fun vs hvs hv => ?_⟩
+    refine ⟨h1, h2, fun vs hj hvs hv => ?_⟩
     obtain ⟨j1, j2⟩ := h3 vs hvs hv
     refine ⟨j1, ?_⟩
     rintro O ⟨values, rfl, hval⟩
@@ -661,35 +686,82 @@ theorem made_sound {n N : Nat} {F : Env} (hF : E.Alike n F) {m : Made} {o : SObj
     case isFalse => cases h
     rename_i hk; obtain ⟨⟨rfl, rfl⟩, hlen⟩ := hk
     cases h
-    refine ⟨hok.2, hlen, fun vs hvs hv => ⟨⟨?_, hv⟩, ?_⟩⟩
+    refine ⟨hok.2, hlen, fun vs hj hvs hv => ⟨⟨?_, hv⟩, ?_⟩⟩
     · have := congrArg List.length hvs; simp only [List.length_map] at this; rw [this]; exact hok.1
     · rintro O rfl; show _ = _; rw [hvs]
+  · rename_i k len k' vs'
+    split at h
+    case isFalse => cases h
+    rename_i hk; subst hk
+    cases h
+    have hall : AllOk E N ((List.range len).map fun j => (vs'[j]?).getD (szero k)) := by
+      intro v hv
+      obtain ⟨j, _, rfl⟩ := List.mem_map.mp hv
+      cases hx : vs'[j]? with
+      | none => exact ok_szero _ _
+      | some u => exact hok.2 u (List.mem_of_getElem? hx)
+    refine ⟨AllOk.cons trivial hall, by simp [Made.size], fun vs hj hvs hv => ?_⟩
+    obtain ⟨t, front, rfl, ht, hf⟩ := grown_values hj hvs
+    refine ⟨fun v h => hv v (List.mem_cons_of_mem _ h), ?_⟩
+    rintro O rfl
+    refine ⟨_, rfl, by rw [ht, List.length_map]; simp only [Env.int], by rw [List.length_map]; exact hok.1, fun j v hj hlt => ?_⟩
+    rw [List.length_map] at hlt
+    have h1 := congrArg (·[j]?) hf
+    simp only [List.getElem?_map, hj, Option.map_some] at h1
+    have hr : j < len := by
+      rcases Nat.lt_or_ge j len with h | h
+      · exact h
+      · rw [List.getElem?_eq_none (by simpa using h)] at h1; cases h1
+    rw [List.getElem?_range hr] at h1
+    simp only [Option.map_some, Option.some.injEq, List.getElem?_eq_getElem hlt, Option.getD_some] at h1
+    rw [List.getElem?_map, List.getElem?_eq_getElem hlt, Option.map_some, h1]
+  · rename_i k len k' length front'
+    split at h
+    case isFalse => cases h
+    rename_i hk; obtain ⟨rfl, hle⟩ := hk
+    cases h
+    refine ⟨AllOk.cons trivial (fun v hv => hok v (List.mem_of_mem_take hv)), by simp [Made.size, Nat.min_eq_left hle], fun vs hj hvs hv => ?_⟩
+    obtain ⟨t, front, rfl, ht, hf⟩ := grown_values hj hvs
+    refine ⟨fun v h => hv v (List.mem_cons_of_mem _ h), ?_⟩
+    rintro O ⟨us, rfl, hlen, hmax, hfront⟩
+    refine ⟨us, rfl, by rw [ht]; exact hlen, hmax, fun j v hj hlt => ?_⟩
+    have h1 := congrArg (·[j]?) hf
+    simp only [List.getElem?_map, hj, Option.map_some] at h1
+    cases hx : (front'.take len)[j]? with
+    | none => rw [hx] at h1; cases h1
+    | some u =>
+      rw [hx] at h1
+      simp only [Option.map_some, Option.some.injEq] at h1
+      rw [List.getElem?_take] at hx
+      split at hx
+      · rw [hfront j u hx hlt, h1]
+      · cases hx
   · rename_i o' o
     split at h
     case isFalse => cases h
     rename_i ho; obtain ⟨rfl, ho⟩ := ho
     cases h
-    exact ⟨fun v hv => (by cases hv), rfl, fun vs _ _ => object_early hF ho hok⟩
+    exact ⟨fun v hv => (by cases hv), rfl, fun vs _ _ _ => object_early hF ho hok⟩
   · cases h
 
 theorem slotsOf_sound {n N : Nat} {F : Env} (hF : E.Alike n F) : ∀ {ms : List Made} {os : List SObj} {us : List SVal}, (∀ o ∈ os, o.Ok E N) →
-    slotsOf E.image n ms os = some us → AllOk E N us ∧ ∀ vs : List SVal, vs.map (SVal.den F) = us.map (SVal.den E) → AllOk F N vs →
+    slotsOf E.image n ms os = some us → AllOk E N us ∧ ∀ vs : List SVal, (∀ v ∈ vs, v.isJunk = false) → vs.map (SVal.den F) = us.map (SVal.den E) → AllOk F N vs →
       (buildAll ms vs).length = os.length ∧ (∀ o ∈ buildAll ms vs, o.Ok F N) ∧
       ∀ (j : Nat) (o' : SObj), (buildAll ms vs)[j]? = some o' → ∃ o, os[j]? = some o ∧ ∀ O, o.Rep E E.image O → o'.Rep F E.image O
   | [], [], _, _, h => by
     cases h
-    exact ⟨fun v hv => (by cases hv), fun vs _ _ => ⟨rfl, fun o ho => (by cases ho), fun j o' ho => (by simp [buildAll] at ho)⟩⟩
+    exact ⟨fun v hv => (by cases hv), fun vs _ _ _ => ⟨rfl, fun o ho => (by cases ho), fun j o' ho => (by simp [buildAll] at ho)⟩⟩
   | m :: ms, o :: os, us, hok, h => by
     simp only [slotsOf] at h
     split at h <;> cases h
     rename_i us1 us2 h1 h2
     obtain ⟨i1, i2, i3⟩ := made_sound hF (hok o (List.mem_cons_self ..)) h1
     obtain ⟨j1, j2⟩ := slotsOf_sound hF (fun o ho => hok o (List.mem_cons_of_mem _ ho)) h2
-    refine ⟨fun v hv => (List.mem_append.mp hv).elim (i1 v) (j1 v), fun vs hvs hv => ?_⟩
+    refine ⟨fun v hv => (List.mem_append.mp hv).elim (i1 v) (j1 v), fun vs hj hvs hv => ?_⟩
     have a1 : (vs.take m.size).map (SVal.den F) = us1.map (SVal.den E) := by rw [List.map_take, hvs, ← i2]; simp
     have a2 : (vs.drop m.size).map (SVal.den F) = us2.map (SVal.den E) := by rw [List.map_drop, hvs, ← i2]; simp
-    obtain ⟨k1, k2⟩ := i3 _ a1 (fun v h => hv v (List.mem_of_mem_take h))
-    obtain ⟨l1, l2, l3⟩ := j2 _ a2 (fun v h => hv v (List.mem_of_mem_drop h))
+    obtain ⟨k1, k2⟩ := i3 _ (fun v h => hj v (List.mem_of_mem_take h)) a1 (fun v h => hv v (List.mem_of_mem_take h))
+    obtain ⟨l1, l2, l3⟩ := j2 _ (fun v h => hj v (List.mem_of_mem_drop h)) a2 (fun v h => hv v (List.mem_of_mem_drop h))
     refine ⟨by simp [buildAll, l1], fun o ho => ?_, fun j o' ho => ?_⟩
     · rcases List.mem_cons.mp ho with rfl | ho
       · exact k1
@@ -856,19 +928,23 @@ theorem meeting_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
   split at hstate'
   case h_2 => cases hstate'
   rename_i all known' hstart
+  split at hstate'
+  case isTrue => cases hstate'
+  rename_i hplain
+  simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at hplain
   cases hstate'
   obtain ⟨_, hden, hallok⟩ := start_sound (E := F) hFfits hstart
   have hden : all.map (SVal.den F) = args.map (SVal.den E) ++ held E l.shape.slots (f.args ++ (f.locals ++ us')) := hden
   have h1 : (all.take c.params.length).map (SVal.den F) = args.map (SVal.den E) := by rw [List.map_take, hden, ← hlen]; simp
   have h2 : (all.drop c.params.length).map (SVal.den F) = held E l.shape.slots (f.args ++ (f.locals ++ us')) := by rw [List.map_drop, hden, ← hlen]; simp
   obtain ⟨h3, h4⟩ := hfill F hF _ h2 (fun v hv => hallok _ v (List.mem_of_mem_drop hv))
-  generalize hvs : fill l.shape.slots (all.drop c.params.length) = vs at h3 h4 hstate
+  generalize hvs : fill l.shape.slots (all.drop c.params.length) = vs at h3 h4 hstate hplain
   have hvlen : vs.length = f.args.length + (f.locals.length + us'.length) := by have := congrArg List.length h3; simpa using this
   have h5 : (vs.take m.params.length).map (SVal.den F) = f.args.map (SVal.den E) := by rw [List.map_take, h3, ← hlargs]; simp
   have h6 : (vs.drop m.params.length).map (SVal.den F) = (f.locals ++ us').map (SVal.den E) := by rw [List.map_drop, h3, ← hlargs]; simp
   have h7 : ((vs.drop m.params.length).take m.locals.length).map (SVal.den F) = f.locals.map (SVal.den E) := by rw [List.map_take, h6, ← hllocals]; simp
   have h8 : ((vs.drop m.params.length).drop m.locals.length).map (SVal.den F) = us'.map (SVal.den E) := by rw [List.map_drop, h6, ← hllocals]; simp
-  obtain ⟨b1, b2, b3⟩ := hbuild _ h8 (fun v hv => h4 v (List.mem_of_mem_drop (List.mem_of_mem_drop hv)))
+  obtain ⟨b1, b2, b3⟩ := hbuild _ (fun v hv => hplain v (List.mem_of_mem_drop (List.mem_of_mem_drop hv))) h8 (fun v hv => h4 v (List.mem_of_mem_drop (List.mem_of_mem_drop hv)))
   exact ⟨F, _, vs, known, {
     image := hi, world := rfl, rule := rfl, params := rfl, fits := hFfits, state := hstate, passed := h1
     sizes := by rw [List.length_take, hvlen, hlargs]; omega
@@ -1008,6 +1084,8 @@ theorem roundVC_sound {c : Contract} {asked : Asked} {cuts : List Cut} {p : Prog
   split at hstate
   case h_2 => cases hstate
   rename_i all known' hstart
+  split at hstate
+  case isTrue => cases hstate
   simp only [Option.some.injEq, Prod.mk.injEq] at hstate
   obtain ⟨hall, _, hknown'⟩ := hstate
   subst hknown'

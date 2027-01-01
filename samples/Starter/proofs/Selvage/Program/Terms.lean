@@ -17,7 +17,8 @@ holds gives the obligation.
 namespace Selvage.Program
 open Selvage
 
-/-- A reference that exists before the call. -/
+/-- A reference that exists before the call. An entry can stand at a position that is no constant, so the same type names the numbers that say
+    which entry it is: one type without a mutual one is what the kernel compares fastest. `Env.loc` reads a reference, `Env.position` a number. -/
 inductive Loc where
   | arg (index : Nat)
   | field (of : Loc) (field : Nat)
@@ -25,6 +26,18 @@ inductive Loc where
   | target (static : Nat)
   /-- The entry of an array at the current position of a loop. -/
   | item (of : Loc)
+  /-- The entry of an array or a list at a position. -/
+  | entry (of position : Loc)
+  /-- Only numbers: a constant, the length of an array or a list, and what is computed from others. -/
+  | lit (n : Int)
+  | len (of : Loc)
+  | plus (a b : Loc)
+  | minus (a b : Loc)
+  /-- Division and remainder by a constant, rounded down. -/
+  | over (a : Loc) (by_ : Int)
+  | rest (a : Loc) (by_ : Int)
+  /-- Division truncated toward zero, as `/` of C#. -/
+  | cut (a : Loc) (by_ : Int)
   deriving DecidableEq, Repr, Lean.ToExpr
 
 /-- Integers and propositions in one type; `Env.int` and `Env.prop` read them. -/
@@ -42,6 +55,8 @@ inductive Term where
   /-- The current position of a loop, and the number in an array there. -/
   | index
   | item (of : Loc)
+  /-- The number in an array or a list at a position. -/
+  | entry (of position : Loc)
   /-- 1 if the comparison of the arrays yields `true` on the start, otherwise 0. -/
   | same
   | add (a b : Term)
@@ -140,6 +155,7 @@ def Env.items (E : Env) (r : Option Nat) : List Value :=
     | _ => []
   | none => []
 
+mutual
 def Env.loc (E : Env) : Loc → Option Nat
   | .arg i => (E.args[i]?.map Value.address).join
   | .field l f => (E.slot (E.loc l) f).address
@@ -150,6 +166,22 @@ def Env.loc (E : Env) : Loc → Option Nat
       | _ => none
     | none => none
   | .item l => ((E.items (E.loc l))[E.index]?.map Value.address).join
+  | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.address).join
+  | _ => none
+/-- The number a position names. -/
+def Env.position (E : Env) : Loc → Int
+  | .lit n => n
+  | .arg i => (E.args[i]?.map Value.int).getD 0
+  | .field l f => (E.slot (E.loc l) f).int
+  | .len l => (E.items (E.loc l)).length
+  | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
+  | .plus a b => E.position a + E.position b
+  | .minus a b => E.position a - E.position b
+  | .over a k => E.position a / k
+  | .rest a k => E.position a % k
+  | .cut a k => (E.position a).tdiv k
+  | _ => 0
+end
 
 /-- The first character and the length of the decimal text of an `int`. Both stay names for `omega`; what is used of them is their range. -/
 def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 32 n).toInt).headD 0
@@ -201,6 +233,7 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .index => E.index
   | .same => if E.same then 1 else 0
   | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
+  | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
   | .add a b => E.int a + E.int b
   | .sub a b => E.int a - E.int b
   | .mul a b => E.int a * E.int b

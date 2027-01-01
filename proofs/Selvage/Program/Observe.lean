@@ -1121,6 +1121,7 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
         simp only [SObj.Rep] at ho ⊢; rw [ho]
         simp only [SObj.steady, List.all_eq_true] at hst
         exact congrArg _ (List.map_congr_left fun v hv => (sval_steady (hst v hv) i junk 0).1.symm)
+      | grown => cases hst
     statics := fun t => by
       rw [hr.statics t]
       cases ha : assoc w.statics t with
@@ -1139,6 +1140,7 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
       | items elem vs =>
         simp only [SObj.steady, List.all_eq_true] at hst
         exact ⟨hok.1, fun v hv => (sval_steady (hst v hv) i junk _).2 (hok.2 v hv)⟩
+      | grown => cases hst
     writesOk := by simp only [h1]; intro e he; cases he
     staticsOk := fun e he => (sval_steady (h3 e he) i junk _).2 (hr.staticsOk e he)
     path := fun e he => by

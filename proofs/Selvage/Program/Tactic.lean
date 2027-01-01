@@ -716,6 +716,7 @@ private def objectAsTerm : SObj → Term
   | .delegate t m => .sub (valueAsTerm t) (.lit m)
   | .comparer t m => .mul (valueAsTerm t) (.lit m)
   | .items l k vs => .quot (numbersTerm (l.toNat :: kindAsList k)) (listTerm (vs.map valueAsTerm))
+  | .grown k length front => .iff (numbersTerm (kindAsList k)) (.and length (listTerm (front.map valueAsTerm)))
 
 private def termAsObject : Term → Option SObj
   | .add (.and (.lit t) (.and (.lit s) bases)) fields => some (.inst ⟨t.toNat, termNumbers bases, s == 1⟩ ((unpackList fields).filterMap fun
@@ -726,6 +727,7 @@ private def termAsObject : Term → Option SObj
   | .quot k vs => match termNumbers k with
     | l :: k => some (.items (l == 1) (listAsKind k) ((unpackList vs).map termAsValue))
     | [] => none
+  | .iff k (.and length front) => some (.grown (listAsKind (termNumbers k)) length ((unpackList front).map termAsValue))
   | _ => none
 
 /-- The state at a head: where, the arguments and the local variables, and the objects made so far. -/
@@ -751,7 +753,14 @@ private def Slot.of (n : Nat) (kind : Kind) (vs : List SVal) : Slot := match vs 
   | v :: rest => if v.early n && rest.all (· == v) then .is v else .any kind
   | [] => .any kind
 
-private def Made.of (i : Image) (n : Nat) (os : List SObj) : Option (Made × List Slot) := do
+/-- How many entries a list has at an arrival, and its first ones. -/
+private def SObj.grows (count : Nat) : SObj → Option (Term × List SVal)
+  | .items true k vs => some (.lit vs.length, (List.range count).map fun j => (vs[j]?).getD (szero k))
+  | .grown _ length front => some (length, front)
+  | _ => none
+
+/-- `front`: how many entries of a list that grows are followed one by one. -/
+private def Made.of (i : Image) (n front : Nat) (os : List SObj) : Option (Made × List Slot) := do
   let o :: rest := os | none
   if o.early n && rest.all (· == o) then return (.same o, [])
   match o with
@@ -762,16 +771,30 @@ private def Made.of (i : Image) (n : Nat) (os : List SObj) : Option (Made × Lis
       let fd ← i.field f
       return Slot.of n fd.kind (all.map fun fs => (assoc fs f).getD (szero fd.kind))
     return (.inst c fields, slots)
+  | .grown k .. => grown k
   | .items l k vs =>
     let all := os.filterMap fun | .items _ _ vs => some vs | _ => none
+    if l && (all.length < os.length || all.any (·.length != vs.length)) then return ← grown k
     return (.items l k vs.length, (List.range vs.length).map fun j => Slot.of n k (all.filterMap (·[j]?)))
   | _ => none
+where
+  grown (k : Kind) : Option (Made × List Slot) :=
+    let all := os.filterMap (SObj.grows front)
+    some (.grown k front, .any .big :: (List.range front).map fun j => Slot.of n k (all.filterMap (·.2[j]?)))
 
-private def HeadShape.of (i : Image) (n : Nat) (kinds : List Kind) (found : List Arrival) : HeadShape :=
+private def HeadShape.of (i : Image) (n front : Nat) (kinds : List Kind) (found : List Arrival) : HeadShape :=
   let slots := kinds.mapIdx fun j k => Slot.of n k (found.filterMap (·.slots[j]?))
   let count := (found.map (·.news.length)).foldl min ((found.head?.map (·.news.length)).getD 0)
-  let news := (List.range count).filterMap fun j => Made.of i n (found.filterMap (·.news[j]?))
+  let news := (List.range count).filterMap fun j => Made.of i n front (found.filterMap (·.news[j]?))
   ⟨slots ++ news.flatMap (·.2), news.map (·.1)⟩
+
+/-- How many entries of a list that grows are followed one by one: those that a clause at a loop names. Each of them makes one path more at every `Add`. -/
+private def namedEntries (loops : List Invariant) : Nat :=
+  let places := loops.flatMap fun l => l.observe.flatMap fun
+    | .value q _ | .isNull q => [q]
+    | .same q r => [q, r]
+    | _ => []
+  (places.flatMap (·.fields.filterMap entryOf)).foldl (fun most j => max most (j + 1)) 0
 
 /-- The loops with the shapes of their heads: runs to them and around them until no arrival changes a shape. Every round makes a slot that was always the
     same one that holds any value, so there are not more rounds than slots. -/
@@ -779,7 +802,7 @@ partial def guessCuts (c : Contract) (asked : Asked) (loops : List Invariant) (p
   let kinds := match p.image.method p.image.entry with
     | some m => m.params ++ m.locals
     | none => []
-  let cuts (found : List Arrival) : List Cut := loops.map fun l => ⟨l, HeadShape.of p.image c.params.length kinds (found.filter (·.head = l.head))⟩
+  let cuts (found : List Arrival) : List Cut := loops.map fun l => ⟨l, HeadShape.of p.image c.params.length (min (namedEntries loops) 8) kinds (found.filter (·.head = l.head))⟩
   let rec go (found : List Arrival) (known : List (Option (List Slot × List Made))) : List Cut :=
     let now := cuts found
     let marks := now.map fun l => if found.any (·.head = l.loop.head) then some (l.shape.slots, l.shape.news) else none

@@ -1316,9 +1316,17 @@ public sealed class ProgramModelTests
             public static int Other(bool a) { var x = new List<int> { 1 }; var y = new List<long> { 2 }; y.Add(x[0]); x.Add(3); return unchecked(x.Count * 10 + y.Count * 100 + (int)y[1]); }
             public static bool Sequence(int a, int b) { var x = new List<int> { a }; var y = Made(a, b); x.Add(3); return x.SequenceEqual(y, EqualityComparer<int>.Create(Alike)); }
             public static bool Every(int a) { var x = new List<int> { a }; x.Add(3); return x.All(v => v > 0) && x.Any(v => v == 3); }
+            public static int Filled(int n) { var x = new List<int>(); for (var i = 0; i < n && i < 9; i++) x.Add(unchecked(i * 3)); return unchecked(x.Count * 100 + (x.Count > 2 ? x[2] : -1)); }
+            public static int FilledAndRead(int n) { var x = new List<int>(2); var y = x; var sum = 0; for (var i = 0; i < n && i < 6; i++) { x.Add(i); y[i] = unchecked(x[i] + n); x[i / 2] = 1; } for (var i = 0; i < x.Count; i++) sum = unchecked(sum * 3 + y[i]); return sum; }
+            public static int ReadsTooFar(int n) { var x = new List<int> { 1 }; for (var i = 0; i < n && i < 6; i++) { if (i == 3) x[i + 2] = 4; x.Add(x[i]); } return x.Count; }
+            public static int FilledWithObjects(int n) { var x = new List<Cell>(); for (var i = 0; i < n && i < 5; i++) x.Add(i % 2 == 0 ? null : new Cell { A = i }); return x.Count > 1 ? x[1].A : x[0] == null ? -1 : -2; }
             // The comparer stores into a list while .NET reads it, and the model says nothing.
             public static bool StoringComparer(bool a) { var x = new List<int> { 1, 2 }; var y = new List<int> { 1, 2 }; return x.SequenceEqual(y, EqualityComparer<int>.Create((p, q) => { if (a) x[1] = 3; return p == q; })); }
             public static bool AddingComparer(bool a) { var x = new List<int> { 1, 2 }; var y = new List<int> { 1, 2 }; return x.SequenceEqual(y, EqualityComparer<int>.Create((p, q) => { if (a) x.Add(3); return p == q; })); }
+            // The same for a condition that changes the list it is asked about: .NET goes through the entries of the start, and the model gives that no meaning.
+            public static bool AddingAll(bool a) { var x = new List<int> { 1, 2 }; return x.All(v => { if (a) x.Add(-3); return v > 0; }); }
+            public static bool AddingAny(bool a) { var x = new List<int> { 1, 2 }; return x.Any(v => { if (a) x.Add(3); return v > 2; }); }
+            public static bool StoringAll(bool a) { var x = new List<int> { 1, 2 }; return x.All(v => { if (a) x[1] = -3; return v > 0; }); }
         }
         """;
 
@@ -1341,7 +1349,7 @@ public sealed class ProgramModelTests
             var inputs = Inputs(method).ToList();
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
             // Where a comparer changes a list that is being compared the model says nothing, so nothing is proven there.
-            expected.AddRange(inputs.Select(i => method.Name is "StoringComparer" or "AddingComparer" && i[0] is true ? method.Name + ": stuck" : $"{method.Name}: {Run(method, i)}"));
+            expected.AddRange(inputs.Select(i => method.Name is "StoringComparer" or "AddingComparer" or "AddingAll" or "AddingAny" or "StoringAll" && i[0] is true ? method.Name + ": stuck" : $"{method.Name}: {Run(method, i)}"));
         }
 
         await AgreeAsync(lean.ToString(), expected);
@@ -1350,7 +1358,7 @@ public sealed class ProgramModelTests
             "EmptyItem: threw argumentOutOfRange", "Get: 6", "Get: threw argumentOutOfRange", "Set: threw argumentOutOfRange", "SetAtCount: threw argumentOutOfRange", "Sized: threw argumentOutOfRange", "Sized: 1000",
             "SizedReadsNothing: threw argumentOutOfRange", "NullAdd: threw nullReference", "NullCount: threw nullReference", "NullGet: threw nullReference", "NullSet: threw nullReference", "ValueBeforeAdd: threw invalidOperation",
             "ValueBeforeIndex: threw invalidOperation", "Same: 1", "Same: 0", "OfCells: -7", "OfCells: 8", "NullEntry: threw nullReference", "Sequence: 1", "Sequence: 0", "Every: 1", "Every: 0", "StoringComparer: 1", "StoringComparer: stuck",
-            "AddingComparer: 1", "AddingComparer: stuck",
+            "AddingComparer: 1", "AddingComparer: stuck", "AddingAll: 1", "AddingAll: stuck", "AddingAny: 0", "AddingAny: stuck", "StoringAll: 1", "StoringAll: stuck", "Filled: -1", "Filled: 906", "ReadsTooFar: threw argumentOutOfRange", "FilledWithObjects: 1", "FilledWithObjects: -1", "FilledWithObjects: threw argumentOutOfRange",
         })
         {
             Assert.Contains(line, expected, line);

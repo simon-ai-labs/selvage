@@ -1330,6 +1330,33 @@ example : start (listing .int64 [ints] .int32 ([0x02, 0x17, 0x6A, 0x6F, 52, 0, 0
 /-- Null in the place of the list. -/
 example : start ofCaller [] [.ref none] = .inl "threw" := by decide +kernel
 
+/-- `var i = 0; var x = new List<int>(); while (i < n) { x.Add(i); i++; }`, and then the code from `after` on. The head is at 21. -/
+def filling (after : List Nat) : Image :=
+  let code := [0x16, 0x0A] ++ made ++ [0x0B, 0x2B, 0x0B, 0x07, 0x06, 0x6F, 52, 0, 0, 0, 0x06, 0x17, 0x58, 0x0A, 0x06, 0x02, 0x32, 0xF1] ++ after ++ [0x2A]
+  { listing .int32 [.int32] .int32 [] with
+    methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32, .items true .int32], [0x13, 0x30, 0x03, 0x00, code.length, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11] ++ code⟩] }
+/-- `n` is from `low` to 1000. What the loop sees: `n`, `i`, `x.Count` and `x[0]`. -/
+def fillRule (low : Int) (says : Expr) : Contract :=
+  ⟨[.int32], some .int32, [.value ⟨.arg 0, [], true⟩ .int32], [], bin .and (bin .le (i32 low) (.param 0 .int32)) (bin .le (.param 0 .int32) (i32 1000)), says⟩
+def filled (holds : Expr) : List Invariant :=
+  [⟨21, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 2, [], true⟩ .int32, .value ⟨.arg 3, [lengthStep], false⟩ .int32, .value ⟨.arg 3, [entryStep 0], false⟩ .int32], holds, bin .sub (.param 0 .int32) (.param 1 .int32)⟩]
+def within : Expr := bin .and (bin .le (i32 0) (.param 1 .int32)) (bin .le (.param 1 .int32) (.param 0 .int32))
+def counts : Expr := bin .and within (bin .eq (.param 2 .int32) (.param 1 .int32))
+def first (value : Int) : Expr := bin .and counts (bin .or (bin .eq (.param 1 .int32) (i32 0)) (bin .eq (.param 3 .int32) (i32 value)))
+example : [(0 : Int), 1, 2].map (fun n => start (filling ([0x07] ++ count)) [] [.num (.i32 (.ofInt 32 n))]) = [.inr 0, .inr 1, .inr 2] := by decide +kernel
+example : ((fillRule 0 (bin .eq (.result .int32) (.param 0 .int32))).Obligation (filling ([0x07] ++ count))) := by sel_outcomes 20 (filled counts)
+example : ((fillRule 1 (bin .eq (.result .int32) (i32 0))).Obligation (filling ([0x07] ++ item 0))) := by sel_outcomes 20 (filled (first 0))
+/-- Too little is known about the length, a length that is one too many, and an entry that nothing stored. -/
+example : True := by fail_if_success (refine refused ((fillRule 0 (bin .eq (.result .int32) (.param 0 .int32))).Obligation (filling ([0x07] ++ count))) ?_; sel_outcomes 20 (filled within); done)
+                     trivial
+example : True := by fail_if_success (refine refused ((fillRule 0 (bin .ge (.result .int32) (i32 0))).Obligation (filling ([0x07] ++ count))) ?_; sel_outcomes 20 (filled (bin .and within (bin .lt (.param 1 .int32) (.param 2 .int32)))); done)
+                     trivial
+example : True := by fail_if_success (refine refused ((fillRule 1 (bin .eq (.result .int32) (i32 1))).Obligation (filling ([0x07] ++ item 0))) ?_; sel_outcomes 20 (filled (first 1)); done)
+                     trivial
+/-- The first entry may be missing where the loop did not run. -/
+example : True := by fail_if_success (refine refused ((fillRule 0 (bin .eq (.result .int32) (i32 0))).Obligation (filling ([0x07] ++ item 0))) ?_; sel_outcomes 20 (filled (first 0)); done)
+                     trivial
+
 end Listing
 
 /-- What a method knows that returns `x * x - 2 * x * y + y * y` for two numbers from -1000 to 1000, with what `sel_facts` adds about the three products. -/

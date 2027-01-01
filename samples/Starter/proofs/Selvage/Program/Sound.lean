@@ -24,11 +24,14 @@ def SObj.Rep (E : Env) (i : Image) : SObj → Obj → Prop
   | .delegate t m, o => o = .delegate (t.den E).address m
   | .comparer t m, o => o = .comparer (t.den E).address m
   | .items b elem vs, o => o = .items b elem (vs.map (SVal.den E))
+  | .grown elem length front, o => ∃ vs, o = .items true elem vs ∧ (vs.length : Int) = E.int length ∧ vs.length ≤ 0x7FFFFFC7 ∧
+      ∀ j v, front[j]? = some v → j < vs.length → vs[j]? = some (v.den E)
 
 def SObj.Ok (E : Env) (n : Nat) : SObj → Prop
   | .inst _ fields => ∀ e ∈ fields, e.2.Ok E n
   | .delegate t _ | .comparer t _ => t.Ok E n ∧ ∀ l, t = .loc l → E.loc l ≠ none
   | .items _ _ vs => vs.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ vs, v.Ok E n
+  | .grown _ _ front => ∀ v ∈ front, v.Ok E n
 
 structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
   size : W.heap.length = E.world.heap.length + w.news.length
@@ -551,6 +554,37 @@ theorem stepVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
           | some j => rw [he] at hu; exact hok.2 u (List.mem_of_getElem? hu)
         · simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_right hf]
           cases entryOf f <;> simp
+    · rename_i elem length front hn
+      obtain ⟨O, hO, vs, rfl, hlen, hmax, hfront⟩ := hr.news n _ hn
+      split at h
+      · exact h.elim
+      rename_i hold
+      simp only [Bool.not_eq_true] at hold
+      have h := h (by simp only [sizeTerm, Env.prop, Env.int]; omega)
+      split at h
+      · rename_i hf
+        refine ⟨_, w, .refl w, hr, h, ?_, .inr ⟨_, rfl, ?_⟩⟩
+        · intro u hu; cases hu; simp only [SVal.Ok, ← hlen]; unfold In32; omega
+        · simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_left hf, Option.map_some, SVal.den, ← hlen, BitVec.ofInt_natCast]
+      · rename_i hf
+        split at h
+        · rename_i j hj
+          split at h
+          case h_2 => exact h.elim
+          rename_i u hu
+          obtain ⟨b, w1, hs, hp, hb, h⟩ := branch_sound hr.path h
+          have hlit : E.int (.lit (j : Int)) = j := by simp only [Env.int]
+          rw [prop_mkLt, hlit, ← hlen] at hb
+          cases b
+          · refine ⟨none, w1, hs, hr.same hs hp, h, (by intro u hu; cases hu), .inr ⟨_, rfl, ?_⟩⟩
+            simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_right hf, hj, Option.bind_some, Option.map_none]
+            exact List.getElem?_eq_none_iff.mpr (by simp at hb; omega)
+          · refine ⟨some u, w1, hs, hr.same hs hp, h, (by intro u' hu'; cases hu'; exact hr.newsOk _ (List.mem_of_getElem? hn) u (List.mem_of_getElem? hu)), .inr ⟨_, rfl, ?_⟩⟩
+            simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_right hf, hj, Option.bind_some, Option.map_some]
+            exact hfront j u hu (by have := hb.mp rfl; omega)
+        · rename_i hj
+          refine ⟨none, w, .refl w, hr, h, (by intro u hu; cases hu), .inr ⟨_, rfl, ?_⟩⟩
+          simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_right hf, hj, Option.bind_none, Option.map_none]
     · exact other h
   · rename_i l
     split at h
@@ -614,6 +648,7 @@ theorem SObj.Ok.mono {n m : Nat} {o : SObj} (h : o.Ok E n) (hm : n ≤ m) : o.Ok
   | inst c fs => exact fun e he => (h e he).mono hm
   | delegate t m' | comparer t m' => exact ⟨SVal.Ok.mono h.1 hm, h.2⟩
   | items elem vs => exact ⟨h.1, fun v hv => (h.2 v hv).mono hm⟩
+  | grown elem length front => exact fun v hv => (h v hv).mono hm
 
 theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W)
     (ho : o.Ok E w.news.length) (hv : v.Ok E w.news.length) (h : (storeVC E.image E.params o f v w k).holds E) :
@@ -919,6 +954,149 @@ theorem replaced_ok {i : Int} {v : SVal} (vs vs' : List SVal) (h : replaced i v 
   case isFalse => cases h
   cases h
   exact ⟨by simpa using hl, fun u hu => List.mem_or_eq_of_mem_set hu⟩
+
+theorem sizeTerm_holds {t : Term} {n : Nat} (h : (n : Int) = E.int t) (hn : n ≤ 0x7FFFFFC7) : E.prop (sizeTerm t) := by
+  simp only [sizeTerm, Env.prop, Env.int]; omega
+
+theorem placeAt_sound {t : Term} {v : SVal} {front : List SVal} {k : List SVal → SWorld → VC} (js : List Nat) {w : SWorld} (hp : PathOk E w.path)
+    (hjs : ∀ j, j < front.length → j ∉ js → E.int t ≠ j) (h : (placeAt t v front js w k).holds E) :
+    ∃ front' w', w.Same w' ∧ PathOk E w'.path ∧ (k front' w').holds E ∧ (∀ u ∈ front', u ∈ front ∨ u = v) ∧
+      ∀ (j : Nat) u, front'[j]? = some u → (E.int t = j ∧ u = v) ∨ (E.int t ≠ j ∧ front[j]? = some u) := by
+  induction js generalizing w with
+  | nil => exact ⟨front, w, .refl w, hp, h, fun u hu => .inl hu, fun j u hu => .inr ⟨hjs j (List.getElem?_eq_some_iff.mp hu).1 (by simp), hu⟩⟩
+  | cons i js ih =>
+    obtain ⟨b, w1, hs, hp1, hb, h⟩ := branch_sound hp h
+    rw [prop_mkEq] at hb
+    have hlit : E.int (.lit (i : Int)) = i := by simp only [Env.int]
+    rw [hlit] at hb
+    cases b with
+    | true =>
+      have hi := hb.mp rfl
+      refine ⟨_, w1, hs, hp1, h, fun u hu => List.mem_or_eq_of_mem_set hu, fun j u hu => ?_⟩
+      rw [List.getElem?_set] at hu
+      by_cases e : i = j
+      · subst e
+        simp only [ite_true] at hu
+        split at hu <;> cases hu
+        exact .inl ⟨hi, rfl⟩
+      · rw [ite_eq_right e] at hu
+        exact .inr ⟨by omega, hu⟩
+    | false =>
+      obtain ⟨front', w2, h1, h2, h3, h4, h5⟩ := ih hp1 (fun j hj hn => by
+        by_cases e : j = i
+        · subst e; simpa using hb
+        · exact hjs j hj (by simp [e, hn])) h
+      exact ⟨front', w2, hs.trans h1, h2, h3, h4, h5⟩
+
+theorem grownOf_eq {w : SWorld} {v : SVal} {n : Nat} {e : Kind} {length : Term} {front : List SVal} (h : grownOf w v = some (n, e, length, front)) :
+    v = .new n ∧ w.news[n]? = some (.grown e length front) := by
+  unfold grownOf at h
+  split at h
+  · split at h <;> cases h
+    rename_i hn; exact ⟨rfl, hn⟩
+  · cases h
+
+/-- A list that a loop changes, after one more change: what `g` makes of the entries differs only at the position, and there it is the value. -/
+theorem changeGrownVC_sound {elem e : Kind} {v : SVal} {position allowed length length' : Term} {front : List SVal} {n : Nat} {w : SWorld} {W : World} {k : SWorld → VC}
+    (hr : Rep E w W) (hv : v.Ok E w.news.length) (hn : w.news[n]? = some (.grown e length front))
+    (h : (changeGrownVC E.image E.params elem v position allowed length' w k (n, e, length, front)).holds E) :
+    ∃ vs w', listEntries W.heap (E.world.heap.length + n) elem = some vs ∧ listTakes W.heap elem (v.den E) = true ∧ (vs.length : Int) = E.int length ∧ E.prop allowed ∧
+      (∀ (g : Obj → Obj) (vs' : List Value), g (.items true elem vs) = .items true elem vs' → (vs'.length : Int) = E.int length' → vs'.length ≤ 0x7FFFFFC7 →
+        (∀ j : Nat, j < vs'.length → vs'[j]? = if E.int position = j then some (v.den E) else vs[j]?) → (∀ j : Nat, j < vs'.length → E.int position ≠ j → j < vs.length) →
+        Rep E w' { W with heap := W.heap.modify (E.world.heap.length + n) g }) ∧
+      w'.news.length = w.news.length ∧ (k w').holds E := by
+  unfold changeGrownVC at h
+  simp only at h
+  split at h
+  case isFalse => exact h.elim
+  rename_i hcond
+  obtain ⟨rfl, htakes⟩ := hcond
+  split at h
+  case h_2 => exact h.elim
+  rename_i ok hok
+  obtain ⟨O, hO, vs, rfl, hlen, hmax, hfront⟩ := hr.news n _ hn
+  obtain ⟨hp, h⟩ := need_sound (h (sizeTerm_holds hlen hmax))
+  obtain ⟨hallowed, h⟩ := need_sound h
+  have hnl : n < w.news.length := (List.getElem?_eq_some_iff.mp hn).1
+  have hoks : ∀ u ∈ front, u.Ok E w.news.length := hr.newsOk _ (List.mem_of_getElem? hn)
+  obtain ⟨front', w1, hs, hp1, h, hmem, hat⟩ := placeAt_sound _ hr.path (fun j hj hn => absurd (List.mem_range.mpr hj) hn) h
+  have hr1 := hr.same hs hp1
+  refine ⟨vs, _, by simp only [listEntries, hO, ite_true], listTakes_sound hr hv htakes (accept_sound hok hp), hlen, hallowed, fun g vs' hg hl hm hsame hin => ?_, by simp [hs.news], h⟩
+  have hrep : (SObj.grown e length' front').Rep E E.image (g (.items true e vs)) := ⟨vs', hg, hl, hm, fun j u hu hj => ?_⟩
+  · exact hr1.replace (g := g) (by rw [hs.news]; exact hnl) hO hrep (by rw [hs.news]; exact fun u hu => (hmem u hu).elim (hoks u) (fun e => e ▸ hv))
+  rw [hsame j hj]
+  rcases hat j u hu with ⟨h1, rfl⟩ | ⟨h1, h2⟩
+  · rw [ite_eq_left h1]
+  · rw [ite_eq_right h1]; exact hfront j u h2 (hin j hj h1)
+
+/-- `Add` to a list of the run. -/
+theorem addVC_sound {elem : Kind} {v target : SVal} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W) (hv : v.Ok E w.news.length)
+    (h : (addVC E.image E.params elem v target w k).holds E) :
+    ∃ a vs w', target.den E = .ref (some a) ∧ listEntries W.heap a elem = some vs ∧ listTakes W.heap elem (v.den E) = true ∧ vs.length < 0x7FFFFFC7 ∧
+      Rep E w' { W with heap := W.heap.modify a (addEntry · (v.den E)) } ∧ w'.news.length = w.news.length ∧ (k w').holds E := by
+  unfold addVC at h
+  split at h
+  · rename_i n e length front hg
+    obtain ⟨rfl, hn⟩ := grownOf_eq hg
+    obtain ⟨vs, w', h1, h2, h3, h4, h5, h6, h7⟩ := changeGrownVC_sound hr hv hn h
+    have hlit (z : Int) : E.int (.lit z) = z := by simp only [Env.int]
+    rw [prop_mkLt, hlit] at h4
+    refine ⟨_, vs, w', rfl, h1, h2, by omega, h5 _ (vs ++ [v.den E]) rfl ?_ ?_ (fun j hj => ?_) (fun j hj hp => ?_), h6, h7⟩
+    · rw [int_mkAdd, hlit]; simp only [List.length_append, List.length_cons, List.length_nil]; omega
+    · simp only [List.length_append, List.length_cons, List.length_nil]; omega
+    · simp only [List.length_append, List.length_cons, List.length_nil] at hj
+      split
+      · rename_i hp; have : j = vs.length := by omega
+        subst this; simp
+      · rename_i hp; rw [List.getElem?_append_left (by omega)]
+    · simp only [List.length_append, List.length_cons, List.length_nil] at hj; omega
+  · obtain ⟨a, vs, vs', w', h1, h2, h3, h4, h5, h6, h7⟩ := changeListVC_sound hr hv added_ok h
+    unfold added at h4
+    split at h4
+    case isFalse => cases h4
+    rename_i hlt
+    cases h4
+    exact ⟨a, _, w', h1, h2, h3, by simpa using hlt, h5 _ (by simp only [addEntry, List.map_append, List.map_cons, List.map_nil]), h6, h7⟩
+
+/-- The indexer, writing, for a list of the run. -/
+theorem setVC_sound {elem : Kind} {v target : SVal} {t : Term} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W) (hv : v.Ok E w.news.length) (ht : In32 (E.int t))
+    (h : (setVC E.image E.params elem v target t w k).holds E) :
+    ∃ a vs w', target.den E = .ref (some a) ∧ listEntries W.heap a elem = some vs ∧ listTakes W.heap elem (v.den E) = true ∧ (BitVec.ofInt 32 (E.int t)).toNat < vs.length ∧
+      Rep E w' { W with heap := W.heap.modify a (setEntry · (BitVec.ofInt 32 (E.int t)).toNat (v.den E)) } ∧ w'.news.length = w.news.length ∧ (k w').holds E := by
+  have hidx := toNat_ofInt32 (E.int t)
+  unfold In32 at ht
+  have hlit (z : Int) : E.int (.lit z) = z := by simp only [Env.int]
+  unfold setVC at h
+  split at h
+  · rename_i n e length front hg
+    obtain ⟨rfl, hn⟩ := grownOf_eq hg
+    obtain ⟨vs, w', h1, h2, h3, h4, h5, h6, h7⟩ := changeGrownVC_sound hr hv hn h
+    rw [prop_mkAnd, prop_mkLe, prop_mkLt, hlit] at h4
+    have hat : ((BitVec.ofInt 32 (E.int t)).toNat : Int) = E.int t := by omega
+    generalize (BitVec.ofInt 32 (E.int t)).toNat = m at hat ⊢
+    refine ⟨_, vs, w', rfl, h1, h2, by omega, h5 _ (vs.set m (v.den E)) rfl (by simpa using h3) ?_ (fun j hj => ?_) (fun j hj _ => by simpa using hj), h6, h7⟩
+    · obtain ⟨O, hO, us, rfl, _, hmax, _⟩ := hr.news n _ hn
+      simp only [listEntries, hO] at h1
+      split at h1 <;> cases h1
+      simpa using hmax
+    · simp only [List.length_set] at hj
+      rw [List.getElem?_set]
+      by_cases e : m = j
+      · subst e; rw [ite_eq_left rfl, ite_eq_left hj, ite_eq_left (by omega)]
+      · rw [ite_eq_right e, ite_eq_right (by omega)]
+  · split at h
+    case h_2 => exact h.elim
+    rename_i z
+    rw [hlit] at hidx ht ⊢
+    obtain ⟨a, vs, vs', w', h1, h2, h3, h4, h5, h6, h7⟩ := changeListVC_sound hr hv replaced_ok h
+    unfold replaced at h4
+    split at h4
+    case isFalse => cases h4
+    rename_i hlt
+    cases h4
+    have e : (BitVec.ofInt 32 z).toNat = z.toNat := by omega
+    rw [e]
+    exact ⟨a, _, w', h1, h2, h3, by simpa using hlt.2, h5 _ (by simp only [setEntry, List.map_set]), h6, h7⟩
 
 /-- One more object. -/
 theorem Rep.new {w : SWorld} {W : World} (hr : Rep E w W) {o : SObj} {O : Obj} (ho : o.Rep E E.image O)

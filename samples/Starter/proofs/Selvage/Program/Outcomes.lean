@@ -52,6 +52,7 @@ def lengthOf (params : List Kind) (p : Program) (w : SWorld) (list : Bool) : SVa
     | none => none
   | .new n => match w.news[n]? with
     | some (.items b e vs) => if b = list then some (.lit vs.length, e) else none
+    | some (.grown e length _) => if list then some (length, e) else none
     | _ => none
   | _ => none
 
@@ -282,14 +283,21 @@ theorem outside_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E
       exact .inr ⟨a, vs, by simp [SVal.den, ha], hr.arrays a _ _ _ hvs, hidx _ (hE.arrays a _ _ _ hvs).1 (by simp only [Env.int, items_eq ha hvs]), he⟩
   · rename_i m
     split at hl
-    case h_2 => cases hl
-    rename_i b el' vs hm
-    split at hl
-    case isFalse => cases hl
-    rename_i hb; subst hb
-    simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
-    obtain ⟨O, hO, rfl⟩ := hr.news m _ hm
-    exact .inr ⟨_, _, rfl, hO, by rw [List.length_map]; exact hidx _ (hr.newsOk _ (List.mem_of_getElem? hm)).1 (by simp only [Env.int]), he⟩
+    case h_3 => cases hl
+    · rename_i b el' vs hm
+      split at hl
+      case isFalse => cases hl
+      rename_i hb; subst hb
+      simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
+      obtain ⟨O, hO, rfl⟩ := hr.news m _ hm
+      exact .inr ⟨_, _, rfl, hO, by rw [List.length_map]; exact hidx _ (hr.newsOk _ (List.mem_of_getElem? hm)).1 (by simp only [Env.int]), he⟩
+    · rename_i el' length front hm
+      split at hl
+      case isFalse => cases hl
+      rename_i hb; subst hb
+      simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
+      obtain ⟨O, hO, vs, rfl, hlen, hmax, _⟩ := hr.news m _ hm
+      exact .inr ⟨_, _, rfl, hO, hidx _ hmax hlen.symm, he⟩
   · cases hl
 
 theorem entry_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) {list : Bool} {outside : Exn} {k : Kind} {stack : List SVal}
