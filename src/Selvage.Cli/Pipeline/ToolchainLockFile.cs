@@ -9,7 +9,16 @@ public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string 
     public string Digest { get; init; } = "";
 
     /// <summary>The message without its code <see cref="Codes.ToolchainMismatch"/>.</summary>
-    public string Message => $"The toolchain lock '{Path}' is not readable: {Failure}";
+    public string Message
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((string r) => r == "The toolchain lock '" + Path + "' is not readable: " + Failure);
+
+            return $"The toolchain lock '{Path}' is not readable: {Failure}";
+        }
+    }
 
     /// <summary>
     /// The lock a command uses: the one of <c>--lock</c>, otherwise the one the packages put next to the tool.

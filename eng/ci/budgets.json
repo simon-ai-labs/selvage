@@ -6,6 +6,7 @@
     "acceptance": 420,
     "e2e": 480,
     "packages": 210,
+    "self-application": 330,
     "windows": 300,
     "macos": 300,
     "proofs": 30

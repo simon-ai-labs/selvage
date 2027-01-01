@@ -175,7 +175,12 @@ public static partial class ProofWorkspace
         name = "{SharedLibrary.PackageName}"
         """;
 
-    private static string OwnLibrary(string name, string root) => $"""
+    [Verify]
+    private static string OwnLibrary(string name, string root)
+    {
+        Spec.Ensures((string r) => r == "# Proofs about the methods of " + name + ": " + root + "/<Method>.lean, theorem " + root + ".<Method>.obligation.\n# They are built only by the verification.\n[[lean_lib]]\nname = \"" + root + "\"\ndefaultFacets = []\n");
+
+        return $"""
         # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
         # They are built only by the verification.
         [[lean_lib]]
@@ -183,8 +188,14 @@ public static partial class ProofWorkspace
         defaultFacets = []
 
         """;
+    }
 
-    private static string Lakefile(string purpose, string own, string named) => $"""
+    [Verify]
+    private static string Lakefile(string purpose, string own, string named)
+    {
+        Spec.Ensures((string r) => r == "# Lean package of the evidence" + purpose + ". Created by 'selvage init'.\n" + named + "\nversion = \"0.1.0\"\ndefaultTargets = [\"Selvage\"]\n\n# Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.\n[[lean_lib]]\nname = \"Selvage\"\n\n" + own);
+
+        return $"""
         # Lean package of the evidence{purpose}. Created by 'selvage init'.
         {named}
         version = "0.1.0"
@@ -196,6 +207,7 @@ public static partial class ProofWorkspace
 
         {own}
         """;
+    }
 
     [GeneratedRegex(@"^# Lean package of the evidence for ([\w.]+)\. Created by 'selvage init'\.\n")]
     private static partial Regex Heading();

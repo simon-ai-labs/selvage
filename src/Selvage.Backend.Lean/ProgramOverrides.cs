@@ -65,11 +65,41 @@ public static partial class ProgramExtractor
             => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         public string GetGenericInstantiation(string genericType, ImmutableArray<string> typeArguments) => "<" + Parts([genericType, .. typeArguments]);
-        public string GetSZArrayType(string elementType) => "[]" + elementType;
+
+        [Verify]
+        public string GetSZArrayType(string elementType)
+        {
+            Spec.Ensures((string r) => r == "[]" + elementType);
+
+            return "[]" + elementType;
+        }
+
         public string GetArrayType(string elementType, ArrayShape shape) => $"[{shape.Rank};{string.Join(',', shape.Sizes)};{string.Join(',', shape.LowerBounds)}]{elementType}";
-        public string GetByReferenceType(string elementType) => "&" + elementType;
-        public string GetPointerType(string elementType) => "*" + elementType;
-        public string GetPinnedType(string elementType) => "^" + elementType;
+
+        [Verify]
+        public string GetByReferenceType(string elementType)
+        {
+            Spec.Ensures((string r) => r == "&" + elementType);
+
+            return "&" + elementType;
+        }
+
+        [Verify]
+        public string GetPointerType(string elementType)
+        {
+            Spec.Ensures((string r) => r == "*" + elementType);
+
+            return "*" + elementType;
+        }
+
+        [Verify]
+        public string GetPinnedType(string elementType)
+        {
+            Spec.Ensures((string r) => r == "^" + elementType);
+
+            return "^" + elementType;
+        }
+
         public string GetFunctionPointerType(MethodSignature<string> signature) => $"({signature.Header.RawValue}" + Parts([signature.ReturnType, .. signature.ParameterTypes]);
         public string GetGenericMethodParameter(ImmutableArray<string> genericContext, int index) => $"!!{index}";
         public string GetGenericTypeParameter(ImmutableArray<string> genericContext, int index) => index < genericContext.Length ? genericContext[index] : $"!?{index}";

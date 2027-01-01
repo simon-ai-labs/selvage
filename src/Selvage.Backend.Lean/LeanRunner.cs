@@ -254,8 +254,13 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// more than the proof, as used-up heartbeats do, the kernel never gets the theorem: <c>#check</c> still prints the statement, and <c>#print axioms</c> finds nothing and says
     /// that there are no axioms. The last command asks the environment of the kernel, which <c>#print axioms</c> reads as well.
     /// </summary>
+    [Verify]
     public static string Asking(string theorem, string statement)
-        => $"#check ({theorem} : {statement})\n#print axioms {theorem}\nrun_cmd if let some (.thmInfo _) := (← Lean.getEnv).checked.get.find? `{theorem} then Lean.logInfo \"{Held}{theorem}\"\n";
+    {
+        Spec.Ensures((string r) => r == $"#check ({theorem} : {statement})\n#print axioms {theorem}\nrun_cmd if let some (.thmInfo _) := (← Lean.getEnv).checked.get.find? `{theorem} then Lean.logInfo \"{Held}{theorem}\"\n");
+
+        return $"#check ({theorem} : {statement})\n#print axioms {theorem}\nrun_cmd if let some (.thmInfo _) := (← Lean.getEnv).checked.get.find? `{theorem} then Lean.logInfo \"{Held}{theorem}\"\n";
+    }
 
     /// <summary>
     /// Which of these theorems Lean accepts with exactly this statement and allowed axioms only. For questions whose answer decides no

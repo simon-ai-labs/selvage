@@ -419,7 +419,13 @@ namespace Selvage.Frontend.Binding
         /// <summary>Whether this is the member of <c>Nullable</c> itself. A member of an extension block has the same receiver, can have the same name, and is code of the user.</summary>
         internal static bool IsOptional(ISymbol member, string name) => member.Name == name && ContractBinder.OptionalValue(member.ContainingType) != null;
 
-        private static IrExpr Not(IrExpr condition) => IrExpr.Unary(IrOp.Not, IrType.Bool, false, condition);
+        [Verify]
+        private static IrExpr Not(IrExpr condition)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Unary && r.Type == IrType.Bool && r.Op == IrOp.Not && !r.Checked);
+
+            return IrExpr.Unary(IrOp.Not, IrType.Bool, false, condition);
+        }
 
         private static IrExpr Zero(ITypeSymbol type) => ContractBinder.MapType(type) is { } scalar && scalar != IrType.Bool ? IrExpr.Const(scalar, "0") : IrExpr.Bool(false);
 
@@ -860,11 +866,25 @@ namespace Selvage.Frontend.Binding
         internal static bool IsOrdinal(IInvocationOperation equals)
             => equals.TargetMethod.Parameters.Zip(equals.Arguments, (p, a) => ContractBinder.IsText(p.Type) || p.Type.Name == "StringComparison" && a.Value.ConstantValue is { HasValue: true, Value: (int)StringComparison.Ordinal }).All(o => o);
 
+        [Verify]
         private static OptionalExpr Either(IrExpr condition, OptionalExpr first, OptionalExpr second)
-            => new OptionalExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(first.Value.Type, condition, first.Value, second.Value));
+        {
+            Spec.Requires(first.Value != null);
+            Spec.Ensures((OptionalExpr r) => r.IsNull != null && r.IsNull.Kind == IrKind.Cond && r.IsNull.Type == IrType.Bool);
+            Spec.Ensures((OptionalExpr r) => r.Value != null && r.Value.Kind == IrKind.Cond && r.Value.Type == first.Value.Type);
 
+            return new OptionalExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(first.Value.Type, condition, first.Value, second.Value));
+        }
+
+        [Verify]
         private static TextExpr Either(IrExpr condition, TextExpr first, TextExpr second)
-            => new TextExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(IrType.Int64, condition, first.Number, second.Number), IrExpr.Cond(IrType.Int32, condition, first.Length, second.Length));
+        {
+            Spec.Ensures((TextExpr r) => r.IsNull != null && r.IsNull.Kind == IrKind.Cond && r.IsNull.Type == IrType.Bool);
+            Spec.Ensures((TextExpr r) => r.Number != null && r.Number.Kind == IrKind.Cond && r.Number.Type == IrType.Int64);
+            Spec.Ensures((TextExpr r) => r.Length != null && r.Length.Kind == IrKind.Cond && r.Length.Type == IrType.Int32);
+
+            return new TextExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(IrType.Int64, condition, first.Number, second.Number), IrExpr.Cond(IrType.Int32, condition, first.Length, second.Length));
+        }
 
         /// <summary>The value in the type of another <c>Nullable</c>, if that keeps every value.</summary>
         private static IrExpr? Converted(IrExpr value, ITypeSymbol? from, ITypeSymbol to)

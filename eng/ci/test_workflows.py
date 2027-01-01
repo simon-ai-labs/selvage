@@ -74,6 +74,24 @@ class SelfVerificationTests(unittest.TestCase):
         naming = [name for name in listed if name and self.SWITCH in (REPOSITORY / name).read_text(encoding="utf-8")]
         self.assertEqual(["eng/build/SelfVerification.props"], naming)
 
+    def test_no_digest_stands_in_for_the_proof_of_a_rule_of_selvage(self):
+        """With a committed selvage.proofs.json the job self-verification would compare the rules and prove none."""
+        for project in sorted(path.parent for path in REPOSITORY.glob("src/*/selvage.required.json")):
+            digests = f"{project.relative_to(REPOSITORY)}/selvage.proofs.json"
+            with self.subTest(digests):
+                self.assertEqual("", subprocess.run(["git", "ls-files", digests], cwd=REPOSITORY, capture_output=True, text=True, check=True).stdout)
+                self.assertEqual(0, subprocess.run(["git", "check-ignore", "-q", "--no-index", digests], cwd=REPOSITORY, check=False).returncode, "a build writes it, and git add would take it")
+
+    def test_the_packages_of_the_commit_prove_the_rules_of_selvage_as_well(self):
+        below = jobs(text("verify"))
+        job = below["self-application"]
+        self.assertIn("    needs: packages\n", job)
+        packed = re.search(r"name: (\S+)\n +path: artifacts/release/\n", below["packages"])[1]
+        self.assertRegex(job, rf"name: {packed}\n +path: packages-to-try\n")
+        self.assertIn("python3 eng/ci/self_application.py packages-to-try", job)
+        # The published version decides. What this job does stands beside that and replaces nothing (ADR-16).
+        self.assertNotIn("self_application", below["self-verification"])
+
     # issue 444
     def test_the_packages_hold_what_was_proven(self):
         below = jobs(text("verify"))

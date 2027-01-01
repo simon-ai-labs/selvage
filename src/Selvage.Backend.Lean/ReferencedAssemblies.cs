@@ -584,15 +584,52 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
 
         public string GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode.ToString();
         public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => Placed(module, handle, rawTypeKind);
-        public string GetSZArrayType(string elementType) => elementType + "[]";
+
+        [Verify]
+        public string GetSZArrayType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType + "[]");
+
+            return elementType + "[]";
+        }
+
         public string GetArrayType(string elementType, ArrayShape shape) => $"{elementType}[{shape.Rank};{string.Join(',', shape.Sizes)};{string.Join(',', shape.LowerBounds)}]";
-        public string GetByReferenceType(string elementType) => elementType + "&";
-        public string GetPointerType(string elementType) => elementType + "*";
-        public string GetPinnedType(string elementType) => elementType + "^";
+
+        [Verify]
+        public string GetByReferenceType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType + "&");
+
+            return elementType + "&";
+        }
+
+        [Verify]
+        public string GetPointerType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType + "*");
+
+            return elementType + "*";
+        }
+
+        [Verify]
+        public string GetPinnedType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType + "^");
+
+            return elementType + "^";
+        }
+
         public string GetFunctionPointerType(MethodSignature<string> signature) => $"*({Of(signature)})";
         public string GetGenericMethodParameter(ImmutableArray<string> genericContext, int index) => $"!!{index}";
         public string GetGenericTypeParameter(ImmutableArray<string> genericContext, int index) => index < genericContext.Length ? genericContext[index] : $"!{index}";
-        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) => $"{unmodifiedType} {(isRequired ? "modreq" : "modopt")}({modifier})";
+
+        [Verify]
+        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired)
+        {
+            Spec.Ensures((string r) => r == unmodifiedType + " " + (isRequired ? "modreq" : "modopt") + "(" + modifier + ")");
+
+            return $"{unmodifiedType} {(isRequired ? "modreq" : "modopt")}({modifier})";
+        }
 
         private static string Placed(Module module, TypeDefinitionHandle type, byte rawTypeKind) => $"{rawTypeKind} {module.Name}#{MetadataTokens.GetRowNumber(type)}";
     }

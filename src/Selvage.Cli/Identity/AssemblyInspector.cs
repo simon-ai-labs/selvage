@@ -513,14 +513,33 @@ public static class AssemblyInspector
         public string GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
             => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
-        public string GetSZArrayType(string elementType) => elementType + "[]";
+        [Verify]
+        public string GetSZArrayType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType + "[]");
+
+            return elementType + "[]";
+        }
 
         /// <summary>The runtime loads no array with another number of dimensions; in the bytes any number can stand.</summary>
         public string GetArrayType(string elementType, ArrayShape shape) => shape.Rank is >= 1 and <= 32 ? elementType + "[" + new string(',', shape.Rank - 1) + "]"
             : throw new BadImageFormatException("An array has " + shape.Rank.ToString(System.Globalization.CultureInfo.InvariantCulture) + " dimensions.");
 
-        public string GetByReferenceType(string elementType) => elementType + "&";
-        public string GetPointerType(string elementType) => elementType + "*";
+        [Verify]
+        public string GetByReferenceType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType + "&");
+
+            return elementType + "&";
+        }
+
+        [Verify]
+        public string GetPointerType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType + "*");
+
+            return elementType + "*";
+        }
 
         [Verify]
         public string GetPinnedType(string elementType)

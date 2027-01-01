@@ -20,7 +20,7 @@ release is silent; a false alarm is loud.
 
 ## Risk matrix
 
-*Stage*: **PR** = job `tests` (no prover), **Proof** = jobs `self-verification`, `acceptance`, `e2e`, `packages`, `windows`, `macos` and `proofs` (real Lean, on every pull request),
+*Stage*: **PR** = job `tests` (no prover), **Proof** = jobs `self-verification`, `acceptance`, `e2e`, `packages`, `self-application`, `windows`, `macos` and `proofs` (real Lean, on every pull request),
 **RC** = release candidate. *Gap* refers to `adfbf6e`; the review says what has changed since.
 
 | ID | Process and risk | Expected behaviour, source | Level and data | Test or gap | Stage | Accepted when |
@@ -63,6 +63,7 @@ carries the number of the issue. No check in the CI enforces this order. The pul
 | Acceptance scripts (`eng/acceptance/run.sh`) | every PR, job `acceptance` in the parts `models`, `samples` and `programs` | 7 min | the unchanged samples and their broken variants; logs kept as artifacts `acceptance-logs-*`; the SDK package is taken anew from `artifacts/packages` in every run | PR blocked |
 | `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance`, part `models` | in the row above | recorded cases, bound to the library | PR blocked |
 | The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every PR, job `self-verification`, and every other Release build of the command-line tool that does not say `SelvageSelfVerification=false` | 8 min | the published `Selvage.Build`, pinned by digest; the job `proofs` compares the proven DLLs with those in the packages | PR blocked |
+| The same rules, proven by the commit itself (`eng/ci/self_application.py`) | every PR, job `self-application` | 5 min 30 s | the package `Selvage.Build` from the job `packages`, every proof anew, and one method with an error put in, which has to be refuted with an input | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
 | `eng/release/try.ps1` | every PR and tag, jobs `windows` in the halves `Builds` and `Tool`, and `macos` | 5 min | fresh Windows machines and a fresh Mac with an Apple processor, only the packages of the commit | PR blocked; no draft release |
 | The sample Starter on a Mac | every PR, job `macos` | in the row above | the SDK package of the commit and the Lean that `try.ps1` installed | PR blocked |
@@ -74,7 +75,7 @@ In `Selvage.E2E.Tests`, `SkillTests.EveryEntryOfTheTableHasACase` matches both c
 checks source diagnostics for rejected clauses and requires an open or unsupported result for every other negative example.
 The examples printed in the skill also run in `EveryRuleTheSkillShowsIsProven`.
 
-**Jobs.** `tests`, `self-verification`, the three parts of `acceptance`, the sixteen parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; the two halves of `windows` and the job `macos` use the packages of `packages`.
+**Jobs.** `tests`, `self-verification`, the three parts of `acceptance`, the sixteen parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; `self-application`, the two halves of `windows` and the job `macos` use the packages of `packages`.
 `proofs` runs last, also when a job before it failed, passes only if all of them succeeded, compares the DLLs in the packages with those that `self-verification` has proven, and checks the coverage of all reports together. A new commit of a pull request cancels
 the run of the one before; a run for `main`, `dev/**` or a tag is never cancelled.
 
