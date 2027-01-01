@@ -140,8 +140,9 @@ public static class ProcessRunner
     }
 
     /// <summary>Starts a process that is given its input while it runs. Whoever asks for it ends it. What it writes to the error output is read and dropped.</summary>
+    /// <param name="outlives">It goes on when this process ends. On Windows it would otherwise hold the output of its caller open, and whoever reads that to its end would wait until it ends, too.</param>
     /// <returns>Null if it cannot be started.</returns>
-    public static Process? StartOpen(string fileName, IReadOnlyList<string> arguments, string workingDirectory, IReadOnlyDictionary<string, string?> environment)
+    public static Process? StartOpen(string fileName, IReadOnlyList<string> arguments, string workingDirectory, IReadOnlyDictionary<string, string?>? environment = null, bool outlives = false)
     {
         ArgumentNullException.ThrowIfNull(arguments);
         if (Locate(fileName) is not { } executable)
@@ -150,6 +151,11 @@ public static class ProcessRunner
         }
 
         var process = new Process { StartInfo = StartInfo(executable, arguments, workingDirectory, environment) };
+        if (outlives)
+        {
+            process.StartInfo.InheritedHandles = [];
+        }
+
         try
         {
             process.Start();
@@ -200,7 +206,8 @@ public static class ProcessRunner
 
     /// <summary>
     /// The path of a tool: a path with a directory is returned unchanged, a bare name is searched in the
-    /// directories of PATH (on Windows also with the extensions .exe, .cmd and .bat). Null if not found.
+    /// directories of PATH (on Windows also with the extensions .exe, .cmd and .bat). Null if not found. An entry
+    /// that is no full path, such as <c>.</c>, does not count: a program is never one of the current directory.
     /// </summary>
     public static string? Locate(string fileName)
     {
@@ -211,6 +218,6 @@ public static class ProcessRunner
 
         string[] extensions = OperatingSystem.IsWindows() ? ["", ".exe", ".cmd", ".bat"] : [""];
         var path = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        return path.SelectMany(d => extensions.Select(e => Path.Combine(d, fileName + e))).FirstOrDefault(File.Exists);
+        return path.Where(Path.IsPathFullyQualified).SelectMany(d => extensions.Select(e => Path.Combine(d, fileName + e))).FirstOrDefault(File.Exists);
     }
 }

@@ -27,6 +27,13 @@
   \end{labsnote}}
 
 \makeatletter
+% A change for a security advisory: its identifier in place of the number of an issue.
+\newcommand\advisory[3]{%
+  \par\vspace{2.6mm}\begin{minipage}{\linewidth}%
+  {\labs@semibold\fontsize{9.8}{13}\selectfont\color{labsnavy}#2}\hfill
+  \href{https://github.com/simon-ai-labs/selvage/security/advisories/#1}{\ttfamily\fontsize{8.4}{13}\selectfont\color{labscopperdark}#1}\par
+  \vspace{.4mm}{\fontsize{9.2}{13.4}\selectfont\color{labsink}#3\par}%
+  \end{minipage}\par}
 \newcommand\change[3]{%
   \par\vspace{2.6mm}\begin{minipage}{\linewidth}%
   {\labs@semibold\fontsize{9.8}{13}\selectfont\color{labsnavy}#2}\hfill
@@ -206,6 +213,12 @@ there, and an AI assistant can ask it. It contains everything from version 1.2.0
 
 \change{413}{A trial with an assistant: the server was not shown to help}
 {In 18 runs an assistant reached the same results with and without the server. The planned tools that prove through the server, and prompts and resources, are therefore not built.}
+
+\advisory{GHSA-cg7h-qmg9-wvh3}{A target framework is one value and cannot carry a command}
+{A caller of \code{selvage mcp} could append further MSBuild properties to the framework, and some of them run a program. Every value is now passed on as one value.}
+
+\advisory{GHSA-6gx4-wm2w-j666}{selvage status runs no code of the repository}
+{It ran targets that a response file named, and started an SDK that a \code{global.json} named. It ignores both now and uses the installed SDK. As MSBuild can still download packages for it, the server no longer calls it read-only.}
 
 \subsection{Messages and tools}
 
@@ -408,6 +421,17 @@ saved. What the editor shows is no evidence: only a build confirms a proof.
 
 \change{380}{A build after an edit has less left to prove}
 {A Debug build after an edit that the editor has verified no longer starts Lean for it. With 40 methods it took 3.7 seconds instead of 6.6, measured on one machine with Linux; the target of half a second more than plain C\# is missed, and the documentation says why.}
+
+\subsection{Safety of the verification}
+
+\advisory{GHSA-fwhr-q2vv-5v9r}{A library with an unusual name can no longer lead to a false proof}
+{Two types could count as one if a library had a name such as \code{!Lib}, and a rule was proven for a method that .NET cannot load. Versions 1.1.1 and 1.1.2 are affected. Names take no part in this comparison any more.}
+
+\advisory{GHSA-f3mp-rgpq-v33g}{selvage live starts only the installed dotnet}
+{On Windows a program named \code{dotnet} in the current directory was started first. All tools are now taken from full paths on the search path.}
+
+\advisory{GHSA-9pwq-6w7x-29pg}{Nothing of a workspace is read before it is trusted}
+{The language server opened files that a repository names, which could be a device or a file on another computer. Without trust it now looks at names of files alone.}
 
 \subsection{Documentation}
 
