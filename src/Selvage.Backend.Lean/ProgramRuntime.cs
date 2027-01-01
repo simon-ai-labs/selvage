@@ -23,7 +23,7 @@ public static partial class ProgramExtractor
             var (body, code) = DescribedCode.Of(c.FullName, il);
             classes[parent] = new ProgramClass(parent, [parent], false, c.Type);
             methods[c.Token] = new ProgramMethod(c.Token, parent, false, false, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }, .. signature.ParameterTypes], null, 0, [], body, code, c.FullName);
-            DescribesTexts();
+            AskForTexts();
             return true;
         }
 

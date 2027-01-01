@@ -30,7 +30,7 @@ public static partial class ProgramExtractor
             }
 
             const string name = "System.Collections.Generic.CollectionExtensions::GetValueOrDefault";
-            if (key == kinds.GetPrimitiveType(PrimitiveTypeCode.String) && !DescribesTexts())
+            if (key == kinds.GetPrimitiveType(PrimitiveTypeCode.String) && !AskForTexts())
             {
                 // Before the code is read again a string is an object like any other.
                 externals[token] = new ProgramExternal(token, ExternalKind.Opaque, [ProgramKind.Object, key, .. count == 3 ? [value] : Array.Empty<ProgramKind>()], value, name);

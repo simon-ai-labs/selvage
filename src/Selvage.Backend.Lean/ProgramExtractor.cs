@@ -378,8 +378,8 @@ public static partial class ProgramExtractor
 
         /* Strings (ADR-21) */
 
-        /// <summary>Whether strings are described. If they are not, the program is read again with them, because something in it needs them.</summary>
-        private bool DescribesTexts()
+        /// <summary>Asks for the description of strings, which something in the program needs. Returns false if there is none yet: then the program is read again with it.</summary>
+        private bool AskForTexts()
         {
             AsksForTexts |= texts is null;
             return texts is not null;
@@ -688,7 +688,7 @@ public static partial class ProgramExtractor
             var (type, token) = (Type(i, name), (int)i.Operand);
             var named = kinds.Named(type);
             var entry = named.ToEntry();
-            if (entry == ProgramKind.Of(ProgramStrings.Class) && !DescribesTexts())
+            if (entry == ProgramKind.Of(ProgramStrings.Class) && !AskForTexts())
             {
                 // Nothing but null goes into it until the strings are described.
                 entry = ProgramKind.Object;
@@ -728,7 +728,7 @@ public static partial class ProgramExtractor
             }
 
             var array = Types.ArrayOf(entry.Type);
-            if (entry == ProgramKind.Of(ProgramStrings.Class) && !DescribesTexts())
+            if (entry == ProgramKind.Of(ProgramStrings.Class) && !AskForTexts())
             {
                 entry = ProgramKind.Object;
             }
@@ -952,7 +952,13 @@ public static partial class ProgramExtractor
             var (type, arguments) = kinds.Parent(member.Parent);
             var call = new CallSite(i, code, from, member, type, arguments, md.GetString(member.Name), member.DecodeMethodSignature(kinds, arguments));
             RequireDeclared((MemberReferenceHandle)handle, i, from);
-            _ = Described.First(describe => describe(this, call));
+            foreach (var describe in Described)
+            {
+                if (describe(this, call))
+                {
+                    return;
+                }
+            }
         }
 
         /// <summary>The call of a generic method, or false if the instruction is no call.</summary>
@@ -971,13 +977,27 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            if (member is not { } known || !DescribedGeneric.Any(describe => describe(this, new((int)i.Operand, specification, known))))
+            if (member is not { } known || !Describe(new((int)i.Operand, specification, known)))
             {
                 throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays, and Any and All need a condition.");
             }
 
             RequireDeclared((MemberReferenceHandle)specification.Method, i, from);
             return true;
+        }
+
+        /// <summary>Describes the call of a generic method, or returns false if none of <see cref="DescribedGeneric"/> takes it.</summary>
+        private bool Describe(GenericCall call)
+        {
+            foreach (var describe in DescribedGeneric)
+            {
+                if (describe(this, call))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Takes the call if there is a description of it.</summary>
@@ -1074,7 +1094,7 @@ public static partial class ProgramExtractor
 
             var (i, token, name) = (c.Call, c.Token, c.Name);
             var strings = c.Member.DecodeMethodSignature(new KindProvider(md, foreign, true, Types), []);
-            if (ProgramStrings.Method(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } described && DescribesTexts())
+            if (ProgramStrings.Method(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } described && AskForTexts())
             {
                 Class(ProgramStrings.Class);
                 methods[token] = described;
@@ -1092,7 +1112,7 @@ public static partial class ProgramExtractor
                 }
             }
 
-            if (name == "get_Chars" && strings.Header.IsInstance && strings.ParameterTypes is [{ Shape: ProgramShape.Int32 }] && DescribesTexts())
+            if (name == "get_Chars" && strings.Header.IsInstance && strings.ParameterTypes is [{ Shape: ProgramShape.Int32 }] && AskForTexts())
             {
                 if (c.Before is not { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: >= 0 and <= ProgramStrings.MaxIndex } index)
                 {
@@ -1107,7 +1127,7 @@ public static partial class ProgramExtractor
                 return true;
             }
 
-            if (ProgramStrings.Search(name, !strings.Header.IsInstance, strings.ParameterTypes) is { } search && DescribesTexts())
+            if (ProgramStrings.Search(name, !strings.Header.IsInstance, strings.ParameterTypes) is { } search && AskForTexts())
             {
                 Class(ProgramStrings.Class);
                 searches.TryAdd(token, (search, new SortedSet<string>(StringComparer.Ordinal)));
@@ -1200,7 +1220,7 @@ public static partial class ProgramExtractor
 
             if ((type is ProgramTypes.List || KindProvider.IsReadOnlyList(type)) && entry == kinds.GetPrimitiveType(PrimitiveTypeCode.String))
             {
-                DescribesTexts();
+                AskForTexts();
             }
 
             var list = type is ProgramTypes.List || KindProvider.IsReadOnlyList(type) && !kinds.HasReadOnlyLists ? kinds.ListOf(entry) with { Type = Types.Of(type, entry.Type) } : ProgramKind.Object;
@@ -1259,7 +1279,7 @@ public static partial class ProgramExtractor
 
             externals[token] = kind == ExternalKind.IntText ? ProgramWritten.Decimal(token)
                 : new ProgramExternal(token, kind.Value, [], ProgramKind.Object, kind == ExternalKind.NameOf ? "System.Object::ToString" : "System.Globalization.CultureInfo::get_InvariantCulture");
-            if (DescribesTexts())
+            if (AskForTexts())
             {
                 Class(ProgramStrings.Class);
             }
@@ -1340,7 +1360,7 @@ public static partial class ProgramExtractor
                 throw Outside($"where {string.Join(" and ", same.Select(c => c.Name))} have the same value");
             }
 
-            if (!DescribesTexts())
+            if (!AskForTexts())
             {
                 return;
             }
@@ -1385,7 +1405,7 @@ public static partial class ProgramExtractor
             }
 
             var key = arguments[0];
-            if (key == kinds.GetPrimitiveType(PrimitiveTypeCode.String) && !DescribesTexts())
+            if (key == kinds.GetPrimitiveType(PrimitiveTypeCode.String) && !AskForTexts())
             {
                 // Until the code is read again the member is what it is, so that the address before it is none of another use.
                 externals[token] = new ProgramExternal(token, tries ? ExternalKind.TryGet : ExternalKind.Opaque, [ProgramKind.Object, key], tries ? arguments[1] : null, c.FullName);
