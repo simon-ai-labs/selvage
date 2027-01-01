@@ -92,7 +92,7 @@ public sealed class EvidenceReaderTests
 
         if (type == typeof(JsonElement))
         {
-            return JsonDocument.Parse("""{"a":null}""").RootElement;
+            return JsonElement.Parse("""{"a":null}""");
         }
 
         if (type.IsEnum)
