@@ -112,9 +112,9 @@ elab "sel_part_conditions" : tactic => withMainContext do
   let mut goals := []
   let mut proof := mkConst ``AllHold.nil
   for vc in found.reverse do
-    let left ← mkFreshExprSyntheticOpaqueMVar (← withLocalDeclD `E (mkConst ``Env) fun E => do mkForallFVars #[E] (← mkAppM ``VC.holds #[toExpr vc, E]))
-    goals := left.mvarId! :: goals
-    proof ← mkAppM ``AllHold.cons #[left, proof]
+    let (holds, left) ← withInstances vc
+    goals := left :: goals
+    proof ← mkAppM ``AllHold.cons #[holds, proof]
   let holds ← mkAppM ``all_of_eq #[hvc, proof]
   let same ← byKernel (← mkEq (← mkAppM ``List.map #[mkConst ``Cut.loop, shapes]) loops) loops
   goal.assign (← mkAppM ``part_holds #[hload, same, holds])

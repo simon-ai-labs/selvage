@@ -1,4 +1,5 @@
 import Selvage.Program.Outcomes
+import Selvage.Program.Entries
 
 /-!
 # Rules with exceptions and with loops (ADR-05)
@@ -25,6 +26,11 @@ structure Invariant where
   observe : List Observation
   invariant : Expr
   measure : Expr
+  /-- Conditions about the entries of an array or a list (issue 580); the expressions see their values behind those of `observe`, as in a `Contract`. -/
+  items : List Items := []
+
+/-- The values the two expressions see. -/
+def Invariant.read (l : Invariant) (i : Image) (v : View) : List Val := l.observe.map (·.read i v) ++ l.items.map (·.read i v)
 
 /-- A number of the type. -/
 def Kind.isNumber : Kind → Bool
@@ -173,17 +179,16 @@ def outcomeVC (env : List (Ty × Option (Term × Term))) (k : Option Exn → SWo
 /-- Up to where the method starts. -/
 def opening (c : Contract) (asked : Asked) (p : Program) (m : Method) (kinds : List Kind) (args : List SVal) (known : Term)
     (k : Option Exn → SWorld → VC) : VC :=
-  if !c.items.isEmpty then .fail else
   VC.prune (.assume known (.assume (thisTerm m.isStatic args) (
-    observeAll kinds p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
+    readingVC kinds p args none c.observe c.items ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
       match translate env none c.requires with
       | some (.bool, d, v) => given w (d.mkAnd v) fun _ => outcomeVC env k asked none { w with path := learn w.path (d.mkAnd v) true }
       | _ => .fail)))
 
 /-- What is left when the method returns. -/
 def closing (c : Contract) (p : Program) (kinds : List Kind) (args : List SVal) (expect : Option Exn) (r : Option SVal) (w : SWorld) : VC :=
-  if expect.isSome || !c.items.isEmpty then .fail else
-  observeAll kinds p args r c.observe w fun env _ => match scalarResult c.returns r with
+  if expect.isSome then .fail else
+  readingVC kinds p args r c.observe c.items w fun env _ => match scalarResult c.returns r with
     | some result => match translate env result c.ensures with
       | some (.bool, d, v) => .done (d.mkAnd v)
       | _ => .fail
@@ -214,7 +219,7 @@ def meeting (c : Contract) (l : Cut) (p : Program) (m : Method) (code : Code) (k
       f.locals.length = m.locals.length then
     match slotsOf p.image c.params.length l.shape.news w.news, l.shape.state c with
     | some us, some _ => match fitAll p.image kinds c.params.length l.shape.slots (f.args ++ (f.locals ++ us)) with
-      | some ok => need ok (observeAll kinds p (args ++ (f.args ++ f.locals)) none l.loop.observe w fun env _ => k env)
+      | some ok => need ok (readingVC kinds p (args ++ (f.args ++ f.locals)) none l.loop.observe l.loop.items w fun env _ => k env)
       | none => .fail
     | _, _ => .fail
   else .fail
@@ -264,7 +269,7 @@ def roundWith (ending : Ending) (c : Contract) (asked : Asked) (cuts : List Cut)
       let ls := rest.take m.locals.length
       let news := buildAll l.shape.news (rest.drop m.locals.length)
       opening c asked p m kinds args known fun e w =>
-        observeAll kinds p (args ++ (as ++ ls)) none l.loop.observe { w with news := news } fun env w => match annotation l.loop env with
+        readingVC kinds p (args ++ (as ++ ls)) none l.loop.observe l.loop.items { w with news := news } fun env w => match annotation l.loop env with
           | some (d, v, t) =>
             let holds := d.mkAnd (v.mkAnd (Term.mkLe (.lit 0) t))
             .assume holds (runX kinds p (fun x => e == some x) (ending.raise e) (fun pc => cuts.any (·.loop.head == pc)) (ending.arrive m code kinds args (some (n, t))) true fuel
@@ -279,9 +284,6 @@ def allVC (c : Contract) (asked : Asked) (cuts : List Cut) (p : Program) (fuel :
   firstVC c asked cuts p fuel :: (List.range cuts.length).map (roundVC c asked cuts p fuel)
 
 /-! ## Soundness -/
-
-theorem read_plain {c : Contract} (h : c.items.isEmpty = true) (i : Image) (v : View) : c.read i v = c.observe.map (·.read i v) := by
-  simp only [Contract.read]; cases hc : c.items <;> simp_all
 
 section
 variable {E : Env} {p : Program}
@@ -352,14 +354,9 @@ theorem opening_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
         exact hthis (by simpa using hs) (by simp [SVal.den, hl])
     · simp [Env.prop]
   unfold opening at h
-  split at h
-  · exact h.elim
-  rename_i hitems
-  have hread := read_plain (by simpa using hitems : c.items.isEmpty = true)
-  rw [hread] at hreq ⊢
   replace h := prune_sound h hknown htrue
   have hp0 : PathOk E (learn [] (thisTerm m.isStatic args) true) := learn_sound (by intro e he; cases he) (by simpa using htrue)
-  obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) (initial_rep hp0 (by intro r h; cases h)) (hok _) (by intro u hu; cases hu) h
+  obtain ⟨env, w1, hs1, hr1, h, henv⟩ := readingVC_sound hi hE (result := none) (initial_rep hp0 (by intro r h; cases h)) (hok _) (by intro u hu; cases hu) h
   simp only [viewOf, Option.map_none] at henv
   split at h
   case h_2 => exact h.elim
@@ -378,10 +375,8 @@ theorem closing_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
   split at h
   · exact h.elim
   rename_i he
-  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false, Bool.not_eq_true] at he
-  rw [read_plain he.2]
-  refine ⟨by simpa using he.1, ?_⟩
-  obtain ⟨env, w4, _, _, h, henv⟩ := observeAll_sound hi hE hr (hok _) hrok h
+  refine ⟨by simpa using he, ?_⟩
+  obtain ⟨env, w4, _, _, h, henv⟩ := readingVC_sound hi hE hr (hok _) hrok h
   split at h
   case h_2 => exact h.elim
   rename_i t ht
@@ -743,8 +738,8 @@ structure AtLoop (c : Contract) (p : Program) (m : Method) (code : Code) (l : Cu
   frame : g = ⟨m, code, (vs.take m.params.length).map (SVal.den E), ((vs.drop m.params.length).take m.locals.length).map (SVal.den E), [], l.loop.head⟩
   ok : AllOk E (buildAll l.shape.news ((vs.drop m.params.length).drop m.locals.length)).length vs
   rep : Rep E ⟨buildAll l.shape.news ((vs.drop m.params.length).drop m.locals.length), [], [], [], [], none⟩ V
-  invariant : Selvage.Holds (l.loop.observe.map (·.read p.image ⟨args ++ (g.args ++ g.locals), W.heap, V.heap, none, W.texts⟩)) none l.loop.invariant
-  measure : ∃ v, eval (l.loop.observe.map (·.read p.image ⟨args ++ (g.args ++ g.locals), W.heap, V.heap, none, W.texts⟩)) none l.loop.measure = .ok v ∧
+  invariant : Selvage.Holds (l.loop.read p.image (⟨args ++ (g.args ++ g.locals), W.heap, V.heap, none, W.texts⟩)) none l.loop.invariant
+  measure : ∃ v, eval (l.loop.read p.image (⟨args ++ (g.args ++ g.locals), W.heap, V.heap, none, W.texts⟩)) none l.loop.measure = .ok v ∧
     numberOf v.ty v = some n
   low : 0 ≤ n
 
@@ -806,9 +801,9 @@ theorem meeting_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
     (hfits : ArgsOk E.image E.world.heap c.params (args.map (SVal.den E)))
     {f : SFrame} {w : SWorld} {V : World} (hr : Rep E w V) (ha : AllOk E w.news.length args) (hf : f.Ok E w.news.length) (hpc : l.loop.head = f.pc)
     {k : List (Ty × Option (Term × Term)) → VC} (h : (meeting c l p m code E.params args f w k).holds E) :
-    ∃ env, (k env).holds E ∧ EnvRep E env (l.loop.observe.map (·.read p.image ⟨args.map (SVal.den E) ++ ((f.den E).args ++ (f.den E).locals), E.world.heap, V.heap, none, E.world.texts⟩)) ∧
-      ∀ n, Selvage.Holds (l.loop.observe.map (·.read p.image ⟨args.map (SVal.den E) ++ ((f.den E).args ++ (f.den E).locals), E.world.heap, V.heap, none, E.world.texts⟩)) none l.loop.invariant →
-        (∃ v, eval (l.loop.observe.map (·.read p.image ⟨args.map (SVal.den E) ++ ((f.den E).args ++ (f.den E).locals), E.world.heap, V.heap, none, E.world.texts⟩)) none l.loop.measure = .ok v ∧
+    ∃ env, (k env).holds E ∧ EnvRep E env (l.loop.read p.image (⟨args.map (SVal.den E) ++ ((f.den E).args ++ (f.den E).locals), E.world.heap, V.heap, none, E.world.texts⟩)) ∧
+      ∀ n, Selvage.Holds (l.loop.read p.image (⟨args.map (SVal.den E) ++ ((f.den E).args ++ (f.den E).locals), E.world.heap, V.heap, none, E.world.texts⟩)) none l.loop.invariant →
+        (∃ v, eval (l.loop.read p.image (⟨args.map (SVal.den E) ++ ((f.den E).args ++ (f.den E).locals), E.world.heap, V.heap, none, E.world.texts⟩)) none l.loop.measure = .ok v ∧
           numberOf v.ty v = some n) → 0 ≤ n →
         ∃ F as vs known, AtLoop c p m code l (args.map (SVal.den E)) E.world V (f.den E) n F as vs known := by
   unfold meeting at h
@@ -830,7 +825,7 @@ theorem meeting_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
     · exact ha v hv
     · exact hf.args v hv
     · exact hf.locals v hv
-  obtain ⟨env, w1, _, _, h, henv⟩ := observeAll_sound hi hE (result := none) hr hall (by intro u hu; cases hu) h
+  obtain ⟨env, w1, _, _, h, henv⟩ := readingVC_sound hi hE (result := none) hr hall (by intro u hu; cases hu) h
   simp only [viewOf, Option.map_none, List.map_append] at henv
   refine ⟨env, h, by rw [hi]; exact henv, fun n hinv hmeas hlow => ?_⟩
   clear h
@@ -1026,7 +1021,7 @@ theorem roundVC_sound {c : Contract} {asked : Asked} {cuts : List Cut} {p : Prog
   have hr' : Rep E { w with news := news } V := hrep.again rfl hw.2.1 hw.2.2 hr.path (fun r hr' => hr.rule r hr')
   have h1 : AllOk E news.length (vs.take m.params.length) := fun v hv => hvsok v (List.mem_of_mem_take hv)
   have h2 : AllOk E news.length ((vs.drop m.params.length).take m.locals.length) := fun v hv => hvsok v (List.mem_of_mem_drop (List.mem_of_mem_take hv))
-  obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) hr' (by
+  obtain ⟨env, w1, hs1, hr1, h, henv⟩ := readingVC_sound hi hE (result := none) hr' (by
     intro v hv
     simp only [List.mem_append] at hv
     rcases hv with hv | hv | hv
@@ -1045,7 +1040,7 @@ theorem roundVC_sound {c : Contract} {asked : Asked} {cuts : List Cut} {p : Prog
   rw [hworld, hi] at hinv hx
   have hd := (annotation_sound henv hann).2 x hinv hx
   obtain ⟨hiff, x', hx', hxn'⟩ := (annotation_sound henv hann).1 hd
-  rw [hx] at hx'; cases hx'
+  cases hx.symm.trans hx'
   rw [hxn] at hxn'
   have hnt : n = E.int t := by simpa using hxn'
   have hlow := hg.low

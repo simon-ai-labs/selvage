@@ -1,6 +1,7 @@
 import Selvage.Program.Count
 import Selvage.Program.Traversal
 import Selvage.Program.Invariants
+import Selvage.Program.Instances
 import Selvage.Program.Facts
 
 /-!
@@ -710,7 +711,7 @@ macro "sel_ranges" place:(Parser.Tactic.location)? : tactic => `(tactic| simp (d
 /-! ## Exceptions as a result, and loops with an invariant -/
 
 instance : FromData Invariant := ⟨fun
-  | .node ``Invariant.mk [h, o, i, m] => return ⟨← get h, ← get o, ← get i, ← get m⟩
+  | .node ``Invariant.mk [h, o, i, m, s] => return ⟨← get h, ← get o, ← get i, ← get m, ← get s⟩
   | _ => none⟩
 
 deriving instance ToExpr for SObj
@@ -864,6 +865,74 @@ partial def guessCuts (c : Contract) (asked : Asked) (loops : List Invariant) (p
       go (found ++ changed.flatMap fun j => noted (roundWith .noted c asked now p fuel j)) marks
   go (noted (firstWith .noted c asked (cuts []) p fuel)) (loops.map fun _ => none)
 
+/-! ### Conditions about every entry (issue 580) -/
+
+/-- What a condition names: `f` for each place, `g` for each part. -/
+private partial def placesOf {α : Type} (f : Loc → List α) : Loc → List α
+  | l => f l ++ match l with
+    | .field l _ | .len l | .item l | .over l _ | .rest l _ | .cut l _ => placesOf f l
+    | .entry a b | .plus a b | .minus a b => placesOf f a ++ placesOf f b
+    | _ => []
+private partial def termPlaces : Term → List Loc
+  | .arg i => [.arg i]
+  | .field l f => [.field l f]
+  | .addr l | .len l | .item l => [l]
+  | .entry l p => [.entry l p]
+  | .every l n p => l :: termPlaces n ++ termPlaces p
+  | .count a b => [a, b]
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => termPlaces a ++ termPlaces b
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => termPlaces a
+  | .join a b c d => termPlaces a ++ termPlaces b ++ termPlaces c ++ termPlaces d
+  | .ite a b c => termPlaces a ++ termPlaces b ++ termPlaces c
+  | .lit _ | .index | .same _ | .tally | .tt | .ff => []
+/-- Every condition about all entries in a term, with whether it helps the proof if it holds (`true`) or if it does not (`false`). In an equation it can do both. -/
+private partial def everyIn (holds : Bool) : Term → List (Every × Bool)
+  | .every l n p => [(⟨l, n, p⟩, holds)]
+  | .and a b | .or a b => everyIn holds a ++ everyIn holds b
+  | .not a => everyIn (!holds) a
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b => both a ++ both b
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a => both a
+  | .join a b c d => both a ++ both b ++ both c ++ both d
+  | .ite a b c => both a ++ both b ++ both c
+  | _ => []
+where both (t : Term) : List (Every × Bool) := everyIn true t ++ everyIn false t
+private def VC.every : VC → List (Every × Bool)
+  | .done p => everyIn false p
+  | .fail => []
+  | .need p v => everyIn true p ++ everyIn false p ++ v.every
+  | .assume p v => everyIn true p ++ v.every
+  | .fork p a b => everyIn true p ++ everyIn false p ++ a.every ++ b.every
+  | .all a b => a.every ++ b.every
+private def VC.terms : VC → List Term
+  | .done p => [p]
+  | .fail => []
+  | .need p v | .assume p v => p :: v.terms
+  | .fork p a b => p :: (a.terms ++ b.terms)
+  | .all a b => a.terms ++ b.terms
+
+/-- The condition as the steps below can read it, with a proof that it is enough, and what is left to show. The positions are those at which the run reads an
+    entry of the same array or list, and those that refute the other conditions about it. -/
+def withInstances (vc : VC) : MetaM (Lean.Expr × MVarId) := do
+  let used := vc.every.eraseDups
+  let qs := (used.map (·.1)).eraseDups
+  let open_ (vc : Lean.Expr) : MetaM Lean.Expr := do mkFreshExprSyntheticOpaqueMVar (← (← holdsGoal vc).mvarId!.getType)
+  if qs.isEmpty then
+    let goal ← open_ (toExpr vc)
+    return (goal, goal.mvarId!)
+  let places := vc.terms.flatMap termPlaces
+  let n := (places.flatMap (placesOf fun (l : Loc) => match l with | .arg i => [i + 1] | _ => [])).foldl max 0
+  let read := (places.flatMap (placesOf fun (l : Loc) => match l with | .entry l p => [(l, p)] | .field l f => (entryOf f).toList.map fun i => (l, Loc.lit (Int.ofNat i)) | _ => [])).eraseDups
+  let facts := qs.zipIdx.flatMap fun (q, j) =>
+    let here := read.filterMap fun (l, p) => if l = q.of then some p else none
+    let refuting := qs.zipIdx.filterMap fun (r, m) => if m ≠ j ∧ r.of = q.of ∧ used.contains (r, false) then some (Loc.arg (n + m)) else none
+    (if used.contains (q, true) then (here ++ refuting).map (Fact.held j) else []) ++
+      (if used.contains (q, false) then .refuted j :: here.map (Fact.apart j) else [])
+  let (n', qs', facts') := (mkRawNatLit n, toExpr qs, toExpr facts)
+  let found := toExpr (vc.instances n qs facts)
+  let goal ← open_ found
+  let same ← byKernel (← mkEq (← mkAppM ``VC.instances #[n', qs', facts', toExpr vc]) found) found
+  return (← mkAppM ``instances_sound #[← mkAppM ``holds_of_eq #[same, goal]], goal.mvarId!)
+
 theorem all_of_eq {a b : List VC} (h : a = b) (hb : AllHold b) : ∀ vc ∈ a, ∀ E, vc.holds E := by subst h; exact hb
 
 /-- `sel_outcome_conditions fuel loops` for a rule that names exceptions, or whose method has loops with an invariant. One goal is left for
@@ -899,10 +968,9 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   let mut goals := []
   let mut proof := mkConst ``AllHold.nil
   for vc in found.reverse do
-    let holds ← withLocalDeclD `E (mkConst ``Env) fun E => do mkForallFVars #[E] (← mkAppM ``VC.holds #[toExpr vc, E])
-    let left ← mkFreshExprSyntheticOpaqueMVar holds
-    goals := left.mvarId! :: goals
-    proof ← mkAppM ``AllHold.cons #[left, proof]
+    let (holds, left) ← withInstances vc
+    goals := left :: goals
+    proof ← mkAppM ``AllHold.cons #[holds, proof]
   let all ← mkAppM ``all_of_eq #[hvc, proof]
   let given := if asked.isSome then #[contract, askedTerm, shapes, body, program, steps, hload] else #[contract, shapes, body, program, steps, hload]
   let whole ← mkAppOptM name (given.map some)
@@ -1139,6 +1207,20 @@ elab "sel_omega" : tactic => withMainContext do
            | sel_linear)))
   else evalTactic (← `(tactic| sel_linear))
 
+/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else. -/
+private def saysOfEvery (type : Lean.Expr) : Bool :=
+  let named (e : Lean.Expr) := match e.getAppFnArgs with
+    | (``Eq, #[_, a, b]) => a.isFVar && b.int? == some 1
+    | _ => false
+  match type.getAppFnArgs with
+  | (``Or, #[a, _]) => named a || a.isAppOfArity ``Not 1 && named a.appArg!
+  | _ => false
+
+/-- One path with conditions about every entry. They leave many choices, and `lia` looks at a choice only when it matters. `omega` would go through all combinations. -/
+elab "sel_every" : tactic => withMainContext do
+  unless (← assumptions).any (saysOfEvery ·.2) do throwError "no condition about every entry"
+  evalTactic (← `(tactic| lia))
+
 /-- Fewer comparisons than this in one goal are left to `omega` together. -/
 private def manyComparisons := 6
 
@@ -1228,6 +1310,7 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals try sel_or_fail sel_answered
   all_goals try sel_or_fail sel_denied
   all_goals try sel_bounds
+  all_goals try sel_every
   all_goals try sel_decided
   all_goals try sel_omega
   all_goals first
@@ -1242,6 +1325,7 @@ macro "sel_all_terms" : tactic => `(tactic| (
   all_goals try sel_or_fail sel_answered
   all_goals try sel_or_fail sel_denied
   all_goals try sel_bounds
+  all_goals try sel_every
   all_goals try sel_decided
   first
     | (all_goals first

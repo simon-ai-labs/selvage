@@ -70,7 +70,7 @@ def Loc.fixed : Loc → Bool
 /-- The term does not depend on the position. -/
 def Term.fixed : Term → Bool
   | .lit _ | .arg _ | .tt | .ff | .same _ => true
-  | .index | .item _ | .tally | .count _ _ => false
+  | .index | .item _ | .tally | .count _ _ | .every _ _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
   | .entry l p => l.fixed && p.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
@@ -164,6 +164,7 @@ def Term.alike : Term → Term → Bool
   | .addr l, .addr l' | .len l, .len l' | .item l, .item l' => l.alike l'
   | .count l m, .count l' m' | .entry l m, .entry l' m' => bif l.alike l' then m.alike m' else false
   | .same n, .same m => Nat.beq n m
+  | .every l a b, .every l' a' b' => bif l.alike l' then bif a.alike a' then b.alike b' else false else false
   | .tally, .tally | .index, .index | .tt, .tt | .ff, .ff => true
   | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' | .quot a b, .quot a' b' | .band a b, .band a' b'
   | .eq a b, .eq a' b' | .lt a b, .lt a' b' | .le a b, .le a' b' | .iff a b, .iff a' b' | .and a b, .and a' b' | .or a b, .or a' b' =>

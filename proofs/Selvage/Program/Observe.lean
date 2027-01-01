@@ -1034,7 +1034,7 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
   | field l f => exact ⟨by simp only [Env.int, Env.slot, loc_fixed E i junk h]; rfl, by simp [Env.prop]⟩
   | addr l => exact ⟨by simp only [Env.int, loc_fixed E i junk h], by simp [Env.prop]⟩
   | len l => exact ⟨by simp only [Env.int, Env.items, loc_fixed E i junk h]; rfl, by simp [Env.prop]⟩
-  | index | item | tally | count => cases h
+  | index | item | tally | count | every => cases h
   | entry l p =>
     simp only [Term.fixed, Bool.and_eq_true] at h
     exact ⟨by simp only [Env.int, Env.items, loc_fixed E i junk h.1, (place_fixed E i junk h.2).2]; rfl, by simp [Env.prop]⟩
