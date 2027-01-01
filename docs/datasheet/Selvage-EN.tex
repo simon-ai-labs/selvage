@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.3.0-dev}{Date}{31 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.3.0-dev}{Date}{1 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -639,7 +639,9 @@ input per rule confirmed on the DLL.
   \item Nothing about another build. \code{selvage check --delivered} compares the shipped
         bytes.
   \item Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and
-        of the CIL model themselves.
+        of the CIL model themselves. In the pinned Lean 4.37.1 the list of axioms that \code{SEL4008} rests on can miss axioms of
+        imported declarations (\href{https://github.com/leanprover/lean4/issues/15226}{Lean issue 15226}, repaired for 4.38). The source rule (\code{SEL4011}), the comparison of the
+        library (\code{SEL4029}) and at a release the second kernel stand beside it.
   \item For \code{[Transition]}, no theorem about whole event sequences. The theorem holds for
         every single pair of state and action.
   \item Not that the rule is the right rule. Whether a postcondition says what the business

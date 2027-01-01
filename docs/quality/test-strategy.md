@@ -83,6 +83,10 @@ the run of the one before; a run for `main`, `dev/**` or a tag is never cancelle
 `eng/ci/plan.py` distributes the tests of a project over parts and processes, by the weights in `eng/ci/*-weights.tsv`; the cases of one method stay together. The machines of GitHub are not equally fast: on 1 January 2027 the slowest of ten took almost twice as long as the fastest for tests of the same weight, so the parts never end together. A test without a weight gets the median, so a new test runs somewhere and cannot be left out. `proofs` compares the names of all tests that were found
 with those that ran in any part, and fails if one is missing, ran twice or was skipped (`check_tests.py --complete`). The weights change only which machine has more to do. `eng/ci/weights.py` writes them anew from the results of a run.
 
+**What a process costs.** The end-to-end tests call the tool several hundred times, so they run it as users have it: with the compiler that has native code (`-p:SelvagePrecompiledRoslyn=true`, set by `eng/coverage/run.sh`, on x64 under Linux and Windows) and with the runtime settings
+of the tool. Without the first every call compiles Roslyn anew. The coverage changes only the DLLs of Selvage, not those of MSBuild, NuGet and Roslyn that the processes below the tests load. A library of which a test needs only the DLL is compiled in the test process.
+On 1 January 2027 every tenth test method (55 methods, 89 results) took 1078 s of processor time on 4 cores without coverage, before these changes 1204 s. More than a quarter of it is the second kernel, which checks everything from nothing in each run ([ADR-11](../adr/ADR-11-second-kernel.md)).
+
 **Budgets.** `eng/ci/budgets.json` has a target for the whole run and for each job. At the end of a run `eng/ci/times.py` writes a table with the wall time of each job, its budget and the slowest tests into the summary of the run, and marks what is over its target. It is a service and no gate: no time turns a run red.
 
 **Stand-ins.** The prover is never replaced where a result is claimed. `FakeTool` stands in for Lean only
@@ -147,10 +151,10 @@ are read again for every release, because a file in the repository does not show
 1. On a machine without Selvage, run the quickstart against nuget.org: the template is proven and the defect
    from `try.ps1` is refuted.
 2. Compare the SHA-256 of the files from GitHub with `SHA256SUMS` from the release run.
-3. For seven days, check new issues and the daily scans each working day.
+3. For seven days, check new issues, private reports ([SECURITY.md](../../SECURITY.md)) and the daily scans each working day.
 4. Stop criteria: any false *proven*, any foreign file deleted, or an installation that fails.
    Then unlist the version on nuget.org (it cannot be deleted), publish an advisory that names the affected
-   versions, and publish a corrected version. Users return by entering the previous version in
+   versions (made from the private report, if there is one), and publish a corrected version. Users return by entering the previous version in
    `global.json` and proving again; evidence of the faulty version is void.
 
 ## Performance

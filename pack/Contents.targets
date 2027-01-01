@@ -48,6 +48,8 @@
       <None Include="$(ArtifactsPath)\bin\Selvage.CodeFixes\$(Cfg)\Selvage.CodeFixes.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
       <!-- Not under lib/: the targets reference it, so that no project gets it twice or passes it on. -->
       <None Include="$(ArtifactsPath)\bin\Selvage.Contracts\$(Cfg)\Selvage.Contracts.dll" Pack="true" PackagePath="contracts" Visible="false" />
+      <!-- The descriptions that an editor shows: it looks for them beside the DLL, under its name. -->
+      <None Include="$(ArtifactsPath)\bin\Selvage.Contracts\$(Cfg)\Selvage.Contracts.xml" Pack="true" PackagePath="contracts" Visible="false" />
       <None Include="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
     </ItemGroup>
     <Error Condition="!Exists('$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\selvage.dll')" Text="The Selvage CLI was not published; the package would not be usable." />
