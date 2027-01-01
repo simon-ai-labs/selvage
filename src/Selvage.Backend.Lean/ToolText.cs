@@ -20,6 +20,11 @@ internal static partial class ToolText
         => $"{what} exited with code {exitCode.ToString(CultureInfo.InvariantCulture)}"
             + (Quote(output, generated, rest) is { Length: > 0 } said ? ": " + said : " without an error message.");
 
+    /// <summary>The same about Lean with a proof file, and who ended it if it was not Lean itself.</summary>
+    public static string Ended(int exitCode, string output, IReadOnlyList<string> generated, string rest)
+        => !ToolRun.IsOutOfMemory(exitCode) ? Exited("Lean", exitCode, output, generated, rest)
+            : $"Lean exited with code {exitCode.ToString(CultureInfo.InvariantCulture)}: the system or somebody else ended it, which happens when the memory of the machine is used up. {Quote(output, generated, rest)}".TrimEnd();
+
     /// <summary>The first lines of the output as one. Empty if there is nothing to read.</summary>
     public static string Quote(string output, IReadOnlyList<string> generated, string rest = " ...")
     {

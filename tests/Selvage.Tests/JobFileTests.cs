@@ -23,7 +23,7 @@ public sealed class JobFileTests
         return path;
     }
 
-    private static string[] Names(string root) => [.. JobFile.Directories(root).Select(d => Path.GetFileName(d)!).Order(StringComparer.Ordinal)];
+    private static string[] Names(string root) => [.. JobFile.Directories(root).Select(d => Path.GetFileName(d)).Order(StringComparer.Ordinal)];
 
     [TestMethod]
     public void EveryNamedFileIsInTheList()

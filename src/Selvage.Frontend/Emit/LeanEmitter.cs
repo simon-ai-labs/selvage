@@ -66,6 +66,9 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         private const string Required = "set_option maxHeartbeats 1000000 in\ntheorem required ";
 
+        /// <summary>The theorems that can stand behind it.</summary>
+        private static readonly string[] AfterTheRule = ["satisfiable", "independent"];
+
         /// <summary>The proof file up to the theorem of the rule: the bytes of the method and the contract.</summary>
         public static string BeforeTheorem(string hull) => hull.Substring(0, hull.IndexOf(Required, StringComparison.Ordinal));
 
@@ -146,9 +149,9 @@ namespace Selvage.Frontend.Emit
                 var after = hull.IndexOf(end, StringComparison.Ordinal) + end.Length;
                 Extracted = hull.Substring(start, after - start);
                 var theorem = hull.IndexOf(Required, StringComparison.Ordinal);
-                var stop = new[] { "satisfiable", "independent" }.Select(n => hull.IndexOf("\ntheorem " + n + " ", theorem, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+                var stop = AfterTheRule.Select(n => hull.IndexOf("\ntheorem " + n + " ", theorem, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
                 Theorem = hull.Substring(after, (stop < 0 ? hull.IndexOf("\nend " + GeneratedNamespace, theorem, StringComparison.Ordinal) : stop) + 1 - after).TrimStart('\n');
-                Throws = hull.IndexOf(Required + ": contract.Throwing", StringComparison.Ordinal) >= 0;
+                Throws = hull.Contains(Required + ": contract.Throwing", StringComparison.Ordinal);
                 Calls = hull.IndexOf("WithCalls ", theorem, StringComparison.Ordinal) >= 0;
             }
 
@@ -231,13 +234,7 @@ namespace Selvage.Frontend.Emit
             return sb.Insert(digest, Sha256(sb.ToString())).ToString();
         }
 
-        private static string Sha256(string text)
-        {
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-            {
-                return string.Concat(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text)).Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
-            }
-        }
+        private static string Sha256(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 
         /// <summary>The namespace of the program without the tokens of its DLL (ADR-68).</summary>
         private const string PortableName = "Portable";
@@ -269,7 +266,7 @@ namespace Selvage.Frontend.Emit
             const string end = "\nend " + PortableName + "\n";
             var start = hull.IndexOf("namespace " + PortableName + "\n", StringComparison.Ordinal);
             var imports = string.Concat(hull.Split('\n').Where(l => l.StartsWith("import ", StringComparison.Ordinal)).Select(l => l + "\n"));
-            return Sha256(imports + hull.Substring(start, hull.IndexOf(end, start, StringComparison.Ordinal) + end.Length - start));
+            return Sha256(string.Concat(imports, hull.AsSpan(start, hull.IndexOf(end, start, StringComparison.Ordinal) + end.Length - start)));
         }
 
         private const string DigestStart = "def proofSha256 : String := \"";
@@ -291,7 +288,7 @@ namespace Selvage.Frontend.Emit
                     ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)
                     : "." + scalar.ToString().ToLowerInvariant();
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
-            var slots = (IReadOnlyList<int>)new int[0];
+            var slots = (IReadOnlyList<int>)[];
             int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : IrTyping.Position(root, rule.Target.Arguments.Count);
             string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Root(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
@@ -322,7 +319,7 @@ namespace Selvage.Frontend.Emit
             {
                 var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n");
                 Expr(text, o.Equal!, 2);
-                return text.Append(o.AnyOrder ? ",\n    true⟩" : ",\n    false⟩").ToString();
+                return text.Append(o.AnyOrder ? ",\n    true, none, false⟩" : ",\n    false, none, false⟩").ToString();
             }
 
             var sb = new StringBuilder();

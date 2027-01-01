@@ -41,7 +41,7 @@ namespace Selvage.Frontend.Binding
         {
             for (var i = 0; i < _target.Parameters.Count; i++)
             {
-                Observe(IrObservation.Value(new IrPlace(i, new IrField[0], true), _target.Parameters[i]));
+                Observe(IrObservation.Value(new IrPlace(i, [], true), _target.Parameters[i]));
             }
         }
 
@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? Structs()
         {
             return _method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly))
-                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), new IrField[0], true)))))
+                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), [], true)))))
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
 
@@ -88,7 +88,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? TranslateStanding(IInvocationOperation clause, bool atEnd)
         {
             (_ensures, _old, _result, _state) = (atEnd, !atEnd, null, null);
-            return Translate(clause.Arguments[0].Value);
+            return TranslateWhole(clause.Arguments[0].Value);
         }
 
         /// <summary>Whether what is being read lies in <c>Spec.Old</c>.</summary>
@@ -101,7 +101,7 @@ namespace Selvage.Frontend.Binding
         {
             _ensures = true;
             _old = false;
-            return Translate(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
+            return TranslateWhole(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
         }
 
         /// <summary>The condition of a Spec call, or <c>null</c> after a diagnostic.</summary>
@@ -124,7 +124,20 @@ namespace Selvage.Frontend.Binding
                 argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
             }
 
-            return Translate(argument);
+            var isRequired = clause.TargetMethod.Name == "Requires";
+            if (isRequired && !IsTooDeep(argument, o => o.ChildOperations))
+            {
+                // Where the parameter is null, the precondition does not hold, whatever else it says.
+                _given.UnionWith(Parts(argument).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), [], true)));
+            }
+
+            var condition = TranslateWhole(argument);
+            if (isRequired && condition != null)
+            {
+                _given.UnionWith(Known(condition, _observations, true));
+            }
+
+            return condition;
         }
 
         /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>
@@ -320,13 +333,20 @@ namespace Selvage.Frontend.Binding
                     return null;
                 }
 
-                return IrExpr.Result(returned);
+                // In a condition for entries the result stands beside them, and is read like they are.
+                return _entry is null ? IrExpr.Result(returned) : Observe(IrObservation.Value(new IrPlace(IrPlace.ResultRoot, [], false), returned));
             }
 
             // Spec.State speaks about the state, the first parameter, under a name of its own.
             if (op is IParameterReferenceOperation { Parameter: var s } && SymbolEqualityComparer.Default.Equals(s, _state))
             {
-                return IrExpr.Param(0, IrType.Int32);
+                if (_entry is null)
+                {
+                    return IrExpr.Param(0, IrType.Int32);
+                }
+
+                Unsupported(op.Syntax, "a condition for entries that names the state of Spec.State");
+                return null;
             }
 
             if (PlaceOf(op) is not { } place)
@@ -436,9 +456,12 @@ namespace Selvage.Frontend.Binding
         /// <summary>Whether the expression can be an error. The clauses where it cannot keep their contract as it is.</summary>
         private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Kind == IrObservationKind.Asked || _observations[e.Index].Places.Any(CanFail) : Throws(e) || e.Children.Any(CanFail);
 
+        /// <summary>Where the arguments of the call begin: in a condition for entries behind the two entries.</summary>
+        private int FirstRoot => _entry is null ? 0 : IrObservation.CallRoot;
+
         /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
         private bool CanFail(IrPlace place)
-            => place.Fields.Count > (_entry is null && place.Root == 0 && _target.IsInstance || _entry is null && _method.Parameters.Any(p => Argument(p) == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
+            => place.Fields.Count > (place.Root == FirstRoot && _target.IsInstance || _method.Parameters.Any(p => Argument(p) + FirstRoot == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
 
         /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
         private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
@@ -1053,11 +1076,7 @@ namespace Selvage.Frontend.Binding
                     return Old(call, () => PlaceOf(call.Arguments[0].Value));
 
                 case IParameterReferenceOperation { Parameter: var entry } when SymbolEqualityComparer.Default.Equals(entry, _entry):
-                    return new IrPlace(0, new IrField[0], _old);
-
-                case IInstanceReferenceOperation or IParameterReferenceOperation when _entry != null:
-                    Unsupported(op.Syntax, "a condition for entries that names something else than the entry: " + op.Syntax);
-                    return null;
+                    return new IrPlace(0, [], _old);
 
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                     return Root(op, 0);
@@ -1071,7 +1090,13 @@ namespace Selvage.Frontend.Binding
                             return null;
                         }
 
-                        return Root(op, IrPlace.ResultRoot);
+                        if (_entry is null)
+                        {
+                            return Root(op, IrPlace.ResultRoot);
+                        }
+
+                        Unsupported(op.Syntax, "a condition for entries that names a result which is no value");
+                        return null;
                     }
 
                     // A parameter of a primary constructor lives in a field that has no name in C#.
@@ -1127,7 +1152,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(root, new IrField[0], root != IrPlace.ResultRoot);
+            return new IrPlace(root == IrPlace.ResultRoot ? root : root + FirstRoot, [], root != IrPlace.ResultRoot);
         }
 
         private IrPlace? Entry(IOperation op, IOperation owner, IOperation at)

@@ -89,7 +89,8 @@ public static class Prober
         {
             var context = new AssemblyLoadContext("probe", isCollectible: false);
             var directory = elsewhere ?? Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
-            Func<AssemblyName, string> beside = name => Path.Combine(directory, name.Name + ".dll");
+            string PathOf(AssemblyName name) => Path.Combine(directory, name.Name + ".dll");
+
             Assembly? Load(string path)
             {
                 var image = File.ReadAllBytes(path);
@@ -108,7 +109,7 @@ public static class Prober
 
             context.Resolving += (_, name) =>
             {
-                var candidate = beside(name);
+                var candidate = PathOf(name);
                 if (File.Exists(candidate))
                 {
                     return Load(candidate);
@@ -134,7 +135,7 @@ public static class Prober
             }
 
             var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
-            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly, beside)).ToArray();
+            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly, PathOf)).ToArray();
             var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
                 ?? throw new MissingMethodException(args[1], args[2]);
             foreach (var line in File.ReadAllLines(args[4]))
@@ -596,6 +597,12 @@ public static class Prober
 
         Collect(rule.Requires);
         Collect(rule.Ensures);
+        // What a clause asks of every entry (ADR-73).
+        foreach (var items in rule.Observed)
+        {
+            Collect(items.Equal);
+        }
+
         foreach (var asked in rule.Throws)
         {
             Collect(asked.Condition);
@@ -644,7 +651,7 @@ public static class Prober
 
         // The model holds a number of 32 or 64 bits with a sign; the unsigned types read the same bits without one.
         static BigInteger Read(IrNumber? number, long held)
-            => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number!.Value.Bits()) : held;
+            => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number.Value.Bits()) : held;
         // A BigInteger or a decimal is no number of the solver; its place holds 0 then.
         var values = parameters.Select((slot, i) => (slot.Number, IsBool: slot.Scalar == IrType.Bool, IsDecimal: slot.Scalar == IrType.Decimal, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
         return values.Exists(v => v.IsBool ? v.Value != 0 && v.Value != 1 : v.Number?.Contains(v.Value) == false) ? null
@@ -682,7 +689,7 @@ public static class Prober
         bool Satisfies(IReadOnlyList<string> args, string result)
         {
             var values = args.Select((a, i) => ToValue(parameters[i], a)).ToList();
-            return IrEvaluator.Evaluate(rule!.Ensures, values, ToValue(returns, result)).IsTrue;
+            return IrEvaluator.Evaluate(rule.Ensures, values, ToValue(returns, result)).IsTrue;
         }
 
         var confirmed = 0;

@@ -51,7 +51,7 @@ namespace Selvage.Frontend.Ir
         private static bool Observations(IrRule rule, List<string> errors)
         {
             var before = errors.Count;
-            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? new IrExpr[0] : new[] { rule.Requires }).SelectMany(Indices));
+            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? [] : new[] { rule.Requires }).SelectMany(Indices));
             for (var i = 0; i < rule.Observations!.Count; i++)
             {
                 var observation = rule.Observations[i];
@@ -69,7 +69,7 @@ namespace Selvage.Frontend.Ir
 
                 if (observation.Kind == IrObservationKind.Items)
                 {
-                    Entries(rule, observation, "observe/" + i, errors);
+                    Entries(rule, observation, "observe/" + i, used.Contains(i), errors);
                 }
 
                 foreach (var place in observation.Places)
@@ -84,8 +84,8 @@ namespace Selvage.Frontend.Ir
                 }
             }
 
-            // The proof follows one loop, and that compares one pair of arrays or lists (ADR-10).
-            Require(rule.Observations.Count(o => o.Kind == IrObservationKind.Items) <= 1, "observe", "a rule compares at most one pair of arrays or lists.", errors);
+            // The methods that count do it for one comparison (ADR-14, ADR-73).
+            Require(rule.Observations.Count(o => o.AnyOrder) <= 1, "observe", "a rule compares at most one pair of arrays or lists in any order.", errors);
             return errors.Count == before;
         }
 
@@ -101,8 +101,8 @@ namespace Selvage.Frontend.Ir
             Require(observation.Key!.Place is not { } place || Root(place) is not { } key || (observation.Key.IsText ? key.Name == IrText.Field.DeclaringType : key.Number != null || key.Scalar == IrType.Bool), path, "the key is a number, a truth value or a string.", errors);
         }
 
-        /// <summary>The comparison of two entries is a rule of its own about two arguments, which are the entries.</summary>
-        private static void Entries(IrRule rule, IrObservation observation, string path, List<string> errors)
+        /// <summary>The comparison of two entries is a rule of its own about the entries, the arguments and the result of the call.</summary>
+        private static void Entries(IrRule rule, IrObservation observation, string path, bool before, List<string> errors)
         {
             var arrays = observation.Places.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
             if (arrays[0] is null || arrays[1] is null || rule.Target.Arguments[observation.Place.Root].IsList != rule.Target.Arguments[observation.Other!.Root].IsList)
@@ -111,8 +111,12 @@ namespace Selvage.Frontend.Ir
                 return;
             }
 
-            var entry = new IrRule("ENTRY", new IrTarget("", "", "", false, arrays!, IrSlot.Void), null, observation.Equal!, observation.Entries);
+            var entry = new IrRule("ENTRY", new IrTarget("", "", "", false, arrays.Concat(rule.Target.Arguments).ToList()!, rule.Target.Result.Scalar is null ? IrSlot.Void : rule.Target.Result), null, observation.Equal!, observation.Entries);
             Require(observation.Entries.All(e => e.Kind != IrObservationKind.Items), path, "entries are not compared as arrays.", errors);
+            var places = observation.Entries.SelectMany(e => e.Places).ToList();
+            Require(!before || places.TrueForAll(p => p.Root != IrPlace.ResultRoot), path, "the result does not exist before the call.", errors);
+            Require(!before || places.TrueForAll(p => p.Old || p.Fields.Count == 0), path, "the precondition reads fields as they are before the call.", errors);
+            Require(!observation.AnyOrder || places.TrueForAll(p => p.Root is 0 or 1), path, "a comparison in any order reads nothing but the entries.", errors);
             errors.AddRange(Check(entry).Select(e => path + "/" + e));
         }
 

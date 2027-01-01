@@ -1,8 +1,8 @@
 {
   "name": "selvage",
-  "displayName": "Selvage",
+  "displayName": "Selvage for C#",
   "description": "Shows while you type whether your C# methods keep the rules written on them.",
-  "version": "1.3.0",
+  "version": "1.7.0",
   "publisher": "simon-ai-labs",
   "license": "MIT",
   "private": true,

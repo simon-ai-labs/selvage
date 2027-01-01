@@ -144,7 +144,8 @@ public static class ReleaseEvaluator
                 0 => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule."),
                 1 => EvaluateRule(catalog, rule, profile, catalogProfile, expectations, matching[0], decodeRaw),
                 _ => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, $"There are {matching.Count} results for this required rule; the assignment is ambiguous."),
-            } with { OptimisedForm = expectations.OptimisedForms.Contains(rule.Target.Assembly) });
+            } with
+            { OptimisedForm = expectations.OptimisedForms.Contains(rule.Target.Assembly) });
         }
 
         // A fact that one method breaks is no fact for any other. What was proven from it stays open.
@@ -328,14 +329,16 @@ public static class ReleaseEvaluator
             if (counterexample is { Source: "call-precondition", FailedPrecondition: { } failed })
             {
                 return Fail(rule, profile, ResultStatus.Refuted, Codes.CallRefuted,
-                    $"Input ({string.Join(", ", counterexample.Args)}) violates the precondition of {failed}.", e, bundle.Location) with { Counterexample = counterexample };
+                    $"Input ({string.Join(", ", counterexample.Args)}) violates the precondition of {failed}.", e, bundle.Location) with
+                { Counterexample = counterexample };
             }
 
             var code = counterexample.Source == "catalog-example" ? Codes.ExampleViolated : Codes.Refuted;
             var expected = counterexample.Expected is not { } wanted ? counterexample.Violated is null ? "the postcondition" : "what " + counterexample.Violated.Text + " says"
                 : wanted.StartsWith(Counterexample.Throw, StringComparison.Ordinal) ? Counterexample.Wanted(wanted) : "value " + wanted;
             return Fail(rule, profile, ResultStatus.Refuted, code,
-                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, {Counterexample.Subject(expectations.OptimisedForms.Contains(rule.Target.Assembly))} {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with { Counterexample = counterexample };
+                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, {Counterexample.Subject(expectations.OptimisedForms.Contains(rule.Target.Assembly))} {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with
+            { Counterexample = counterexample };
         }
 
         // A kept rule has no report. The line must match the independently regenerated proof below.

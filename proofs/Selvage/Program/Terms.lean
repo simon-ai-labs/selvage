@@ -57,8 +57,8 @@ inductive Term where
   | item (of : Loc)
   /-- The number in an array or a list at a position. -/
   | entry (of position : Loc)
-  /-- 1 if the comparison of the arrays yields `true` on the start, otherwise 0. -/
-  | same
+  /-- 1 if the comparison of arrays at this position of the rule yields `true` on the start, otherwise 0. -/
+  | same (comparison : Nat)
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
@@ -106,13 +106,23 @@ inductive VC where
   | all (body rest : VC)
   deriving Repr, Lean.ToExpr
 
-/-- What a run is about besides its start: a comparison of the parameters `left` and `right`, and the methods proven to count. -/
-structure Compared where
+/-- A comparison of a rule and the two parameters it is about. -/
+structure Pair where
   items : Items
   left : Nat
   right : Nat
-  counters : List Nat
   deriving Repr
+
+/-- What a run is about besides its start: the comparisons of the rule, in its order, and the methods proven to count for the one in any order. `choices` says
+    which comparison a call of `SequenceEqual` decides, if there are several about the same parameters. It is a guess and proves nothing. -/
+structure Compared where
+  pairs : List Pair
+  counters : List Nat
+  choices : List (List Nat × Nat) := []
+  deriving Repr
+
+/-- The comparison in any order that the counting methods are about: the first one. -/
+def Compared.counted (r : Compared) : Option Pair := r.pairs.find? (·.items.anyOrder)
 
 /-- The unknown start of a run. -/
 structure Env where
@@ -123,8 +133,9 @@ structure Env where
   /-- Only for loops: the current position, what the slots hold whose value does not matter, and `Term.same`. -/
   index : Nat := 0
   junk : Nat → Value := fun _ => .code 0
-  same : Bool := false
-  /-- Only for a rule that compares entries: when two are the same, and what is asked. -/
+  same : Nat → Bool := fun _ => false
+  /-- Only for a rule that compares entries: what the call returns, when two entries are the same for the methods that count, and what is asked. -/
+  result : Option Value := none
   equal : Value → Value → Bool := fun _ _ => false
   rule : Option Compared := none
 
@@ -231,7 +242,7 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .count l l' => (E.items (E.loc l)).countP (E.equal · (((E.items (E.loc l'))[E.index]?).getD (.code 0)))
   | .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
   | .index => E.index
-  | .same => if E.same then 1 else 0
+  | .same n => if E.same n then 1 else 0
   | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
   | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
   | .add a b => E.int a + E.int b

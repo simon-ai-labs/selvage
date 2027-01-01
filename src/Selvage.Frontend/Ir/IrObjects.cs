@@ -261,10 +261,10 @@ namespace Selvage.Frontend.Ir
             return new IrJoined(null, null, left, right);
         }
 
-        public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : new IrPlace[0];
+        public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : [];
 
         /// <summary>The texts the rule names in it.</summary>
-        public IEnumerable<string> Texts => Left != null ? Left.Texts.Concat(Right!.Texts) : Text != null ? new[] { Text } : new string[0];
+        public IEnumerable<string> Texts => Left != null ? Left.Texts.Concat(Right!.Texts) : Text != null ? new[] { Text } : [];
 
         /// <summary>This text and every one it is joined from.</summary>
         public IEnumerable<IrJoined> All => Left != null ? Left.All.Concat(Right!.All).Concat(new[] { this }) : new[] { this };
@@ -282,8 +282,11 @@ namespace Selvage.Frontend.Ir
     {
         private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null)
         {
-            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
+            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? []; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
         }
+
+        /// <summary>The position of the first argument of the call in <see cref="Entries"/>.</summary>
+        public const int CallRoot = 2;
 
         public IrObservationKind Kind { get; }
         public IrType Type { get; }
@@ -292,7 +295,8 @@ namespace Selvage.Frontend.Ir
         /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>.</summary>
         public IrPlace? Other { get; }
 
-        /// <summary>For <see cref="IrObservationKind.Items"/>: what <see cref="Equal"/> reads of two entries. There argument 0 is the entry of the first array, argument 1 that of the second.</summary>
+        /// <summary>For <see cref="IrObservationKind.Items"/>: what <see cref="Equal"/> reads of two entries. There argument 0 is the entry of the first array, argument 1 that of the second,
+        /// and the arguments of the call follow from <see cref="CallRoot"/> on (ADR-73).</summary>
         public IReadOnlyList<IrObservation> Entries { get; }
 
         /// <summary>For <see cref="IrObservationKind.Items"/>: when two entries are the same.</summary>
@@ -336,7 +340,7 @@ namespace Selvage.Frontend.Ir
         public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
             => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
 
-        private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, new IrField[0], false);
+        private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, [], false);
 
         /// <summary>The number of a joined text as an Int64, or its length as an Int32.</summary>
         public static IrObservation Joined(IrJoined text, bool length)

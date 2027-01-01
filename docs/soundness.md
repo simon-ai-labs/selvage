@@ -50,6 +50,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
 
 ## Known residual risks
 
+- **Commands that build or compile a project are for a repository you trust.** MSBuild runs what the project, its `Directory.Build` files and the SDK that `global.json` names tell it to. `selvage status` only evaluates the project, with the installed SDK.
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
   malicious intent could find Lean mechanisms that the filter does not know (for example local
   instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). Countermeasures: review of the proof files and the comparison of
@@ -136,7 +137,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
   with `ArrayTypeMismatchException` has no next step in the model, so nothing is proven about it. `Array.Empty<T>()` counts as an array that is there before the call (A27).
 - **Framework behavior is assumed.** `List<T>.Count`, its indexer, `EqualityComparer<T>.Create`, `Enumerable.SequenceEqual` and `Enumerable.Reverse<int>(int[])` are
   in the model as their sources say (A20). Behind `IReadOnlyList<T>` and `IReadOnlyCollection<T>` the model takes a list for granted; that is an assumption about the caller
-  (A44, [ADR-61](adr/ADR-61-lists-in-fields-and-interfaces.md)). Of a set or a dictionary the model knows only that it answers the same about the same key (A45, [ADR-62](adr/ADR-62-questions-for-a-key.md)). `Any` and `All` with a condition are written down as a `SequenceEqual` of the sequence with itself (A46, [ADR-63](adr/ADR-63-any-and-all.md)). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
+  (A44, [ADR-61](adr/ADR-61-lists-in-fields-and-interfaces.md)). Of a set or a dictionary the model knows only that it answers the same about the same key (A45, [ADR-62](adr/ADR-62-questions-for-a-key.md)). `Any` and `All` with a condition are written down as a `SequenceEqual` of the sequence with itself (A46, [ADR-63](adr/ADR-63-any-and-all.md)). In a clause the condition sees the arguments and the result of the call ([ADR-73](adr/ADR-73-conditions-over-entries.md)); what it means for null, no entries and the state before and after the call stands in `Rule.lean` and was compared with the runtime. Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
   uses an integer array on each side and a checked instruction pattern. Its loop, termination and disposal are
   modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
   Which object `Reverse` returns differs: .NET shares the empty array, the model does not. `Program.valid` refuses every method that could ask.

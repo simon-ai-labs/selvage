@@ -91,6 +91,7 @@ public sealed class SelfVerificationTests
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
+        ["Reader.AskForTexts/0"] = "sets a property and says whether a field is null, so a rule would repeat the body",
         ["Reader.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
         ["KindProvider.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
         ["KindProvider.get_Void/0"] = "returns a constant and has no parameter",

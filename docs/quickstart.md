@@ -4,7 +4,7 @@
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) is not admitted by the toolchain lock: the build stops with `SEL4009` before it fetches Lean. Where such an SDK is installed as well, a `global.json` at the root of the repository selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
-**From 1.1.3 on, one command does all of this** and asks before it changes anything. Start it in the directory of the project or of the repository:
+**From 1.5.0 on, one command does all of this** and asks before it changes anything. Start it in the directory of the project or of the repository:
 
 ```powershell
 dotnet tool exec selvage start
@@ -35,10 +35,10 @@ The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); t
 
 ```bash
 docker build -f eng/docker/Dockerfile.build -t selvage-build .
-docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
-Building the image compiles and proves the starter project; if that fails, no image is produced.
+Building the image compiles and proves the starter project; if that fails, no image is produced. The container runs as you (`--user`), because it writes the result and the report into your project.
 
 **The command `selvage`** is the .NET tool `Selvage`, from version `1.0.1` on. The build does not need it; it brings its own CLI. For the commands of section 5
 install it in the repository:
@@ -410,7 +410,7 @@ Without saving, the `return` is marked: `SEL2001`, input `total = 0, paid = 1`. 
 | incomplete | Only a build can say more: the project was never built, the project file, `Directory.Build.*`, `Directory.Packages.props` or the restored packages changed, there is a new C# file, a source generator would have to run again, the project takes its rules from a `SelvageProject`, or the text does not compile |
 | unavailable | `SEL4032`: the service or the prover is missing or failed. `SEL4031`: `selvage.config` is wrong |
 | off | `selvage.config` says so |
-| untrusted | The workspace is not trusted. A verification runs your code, as a build does |
+| untrusted | The workspace is not trusted. A verification runs your code, as a build does, so until then no file of the project is read, also not `selvage.config` |
 | paused | You paused it. *Resume* verifies the text at hand |
 
 **This is never evidence.** Nothing the editor shows is written as a result, `selvage.required.json` is not compared, and the hints `SEL5001` and `SEL5002` come from the build alone. Only a build proves. What it gains: a proof that Lean accepted while
