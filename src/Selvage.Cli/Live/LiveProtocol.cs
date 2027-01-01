@@ -75,7 +75,7 @@ public closed record LiveEvent(string Id)
 public sealed record LivePhase(string Name, long AtMs);
 
 /// <summary>How a request ended. Only <see cref="Judged"/> says anything about a rule.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<LiveOutcome>))]
+[JsonConverter(typeof(EnumNameConverter<LiveOutcome>))]
 public enum LiveOutcome
 {
     /// <summary>The verdict before is about exactly this snapshot.</summary>

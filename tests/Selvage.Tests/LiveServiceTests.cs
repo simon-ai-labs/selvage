@@ -10,7 +10,7 @@ public sealed class LiveServiceTests
 {
     public TestContext TestContext { get; set; } = null!;
 
-    private CancellationToken Ct => TestContext.CancellationTokenSource.Token;
+    private CancellationToken Ct => TestContext.CancellationToken;
 
     private sealed class Service : IAsyncDisposable
     {
@@ -439,16 +439,24 @@ public sealed class LiveServiceTests
         Assert.IsNull(LiveEndpoint.In(Path.Combine(home.Path, "file"), "1").Endpoint);
     }
 
+    /// <summary>Such a request cannot be read, so its error names none and its connection ends, as for everything that is no message. The service and the other connections go on.</summary>
     // issue 477
     [TestMethod]
-    public async Task ATextThatIsNullIsAWrongRequestAndTheConnectionGoesOn()
+    public async Task ATextThatIsNullIsAnErrorAndTheNextRequestIsJudged()
     {
         using var home = new TempDirectory();
         await using var service = new Service(home.Path);
-        await using var client = await service.ConnectAsync();
-        var answer = await AskAsync(client, Submit("1", Project(home), null!));
-        Assert.AreEqual("1", Assert.IsInstanceOfType<LiveEvent.Error>(answer).Id);
-        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(client, Submit("2", Project(home)))).Outcome);
+        await using var other = await service.ConnectAsync();
+        await using (var client = await service.ConnectAsync())
+        {
+            var answer = await AskAsync(client, Submit("1", Project(home), null!));
+            Assert.AreEqual("", Assert.IsInstanceOfType<LiveEvent.Error>(answer).Id);
+            Assert.IsNull(await client.ReceiveAsync(Ct));
+        }
+
+        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(other, Submit("2", Project(home)))).Outcome);
+        await using var next = await service.ConnectAsync();
+        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(next, Submit("3", Project(home)))).Outcome);
     }
 
     /// <summary>A job that needs a while to end holds the lock, and a new service could not start. So nobody is told earlier that the service was stopped.</summary>

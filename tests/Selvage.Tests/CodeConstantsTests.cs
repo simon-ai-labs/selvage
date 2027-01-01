@@ -75,7 +75,7 @@ public sealed class CodeConstantsTests
         var tried = Prober.Candidates(rule, [], code: [7_777_777L, 10_000_000_000L]).Select(c => c[0]).ToHashSet();
 
         CollectionAssert.IsSubsetOf(new[] { "7777776", "7777777", "7777778" }, tried.ToArray());
-        Assert.IsFalse(tried.Contains("10000000000"), "The value does not fit the parameter.");
-        Assert.IsFalse(Prober.Candidates(rule, []).Any(c => c[0] == "7777777"));
+        Assert.DoesNotContain("10000000000", tried, "The value does not fit the parameter.");
+        Assert.DoesNotContain(c => c[0] == "7777777", Prober.Candidates(rule, []));
     }
 }

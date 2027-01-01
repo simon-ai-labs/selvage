@@ -305,9 +305,9 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<Func<
 
     private static LiveEvent? Submitted(LiveScheduler scheduler, Client client, LiveRequest.Submit request)
     {
-        if (!IsPath(request.Project, ".csproj") || request.Buffers.Any(b => !IsPath(b.Key, null) || b.Value is null))
+        if (!IsPath(request.Project, ".csproj") || request.Buffers.Keys.Any(b => !IsPath(b, null)))
         {
-            return new LiveEvent.Error(request.Id, "A request names its project and its documents by full paths without '..', and gives the text of each document.");
+            return new LiveEvent.Error(request.Id, "A request names its project and its documents by full paths without '..'.");
         }
 
         // Asked here as well, so that a project that is switched off never takes a place in the queue, and what still ran for it stops.

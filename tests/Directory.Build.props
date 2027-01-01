@@ -6,7 +6,10 @@
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>11.0-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <!-- CS1591: a test is no API and its name says what it checks. MSTEST0001: a project that says nothing runs its tests one after the other, as it should. -->
-    <NoWarn>$(NoWarn);CS1591;MSTEST0001</NoWarn>
+    <MSTestAnalysisMode>Recommended</MSTestAnalysisMode>
+    <!-- CS1591: a test is no API and its name says what it checks.
+         MSTEST0046 and MSTEST0068: StringAssert and CollectionAssert show their values when they fail, so changing 1,800 places would bring nothing. New code uses Assert.
+         MSTEST0049: the token of the test only acts when somebody stops a run. -->
+    <NoWarn>$(NoWarn);CS1591;MSTEST0046;MSTEST0068;MSTEST0049</NoWarn>
   </PropertyGroup>
 </Project>
