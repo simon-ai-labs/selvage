@@ -7,7 +7,10 @@ namespace Selvage.Cli.Lsp;
 /// projects, wherever it lies.
 /// </summary>
 /// <param name="roots">The directories the editor has opened.</param>
-public sealed class ProjectFinder(IReadOnlyList<string> roots)
+/// <param name="isTrusted">
+/// Whether files of the workspace may be read. What the build left names further files, anywhere, and a prepared repository could name a device, a pipe or another computer. Without trust only names of files count.
+/// </param>
+public sealed class ProjectFinder(IReadOnlyList<string> roots, bool isTrusted)
 {
     private const string Pattern = "*.selvage.live.txt";
     private static readonly string[] Skipped = ["bin", "node_modules"];
@@ -20,12 +23,18 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
     /// <summary>The project files that compile this document, in the order of their paths.</summary>
     public IReadOnlyList<string> Of(string document)
     {
-        _known ??= [.. roots.SelectMany(Search).Distinct(LiveProject.Paths)];
         var above = new List<string>();
         for (var directory = Path.GetDirectoryName(document); directory is not null; directory = Path.GetDirectoryName(directory))
         {
             above.AddRange(Built(directory));
         }
+
+        if (!isTrusted)
+        {
+            return [.. above.Take(1)];
+        }
+
+        _known ??= [.. roots.SelectMany(Search).Distinct(LiveProject.Paths)];
 
         // A new file is compiled by the project of its directory, as long as nothing says otherwise. The service asks for a build then.
         var candidates = _known.Union(above, LiveProject.Paths).ToList();
@@ -33,12 +42,12 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
         return naming.Count > 0 ? naming : [.. above.Take(1)];
     }
 
-    private static List<string> Built(string directory)
+    private List<string> Built(string directory)
     {
         var obj = Path.Combine(directory, "obj");
         try
         {
-            return !Directory.Exists(obj) ? [] : [.. Directory.EnumerateFiles(obj, Pattern).Select(f => Path.Combine(directory, Path.GetFileName(f)[..^(Pattern.Length - 1)] + ".csproj")).Where(File.Exists)];
+            return (!isTrusted && new DirectoryInfo(obj).LinkTarget is not null) || !Directory.Exists(obj) ? [] : [.. Directory.EnumerateFiles(obj, Pattern).Select(f => Path.Combine(directory, Path.GetFileName(f)[..^(Pattern.Length - 1)] + ".csproj")).Where(File.Exists)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -46,7 +55,7 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
         }
     }
 
-    private static IEnumerable<string> Search(string directory)
+    private IEnumerable<string> Search(string directory)
     {
         List<string> inside;
         try

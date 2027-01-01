@@ -596,6 +596,23 @@ public sealed class LspServerTests
         Assert.IsEmpty(bench.Asked);
     }
 
+    /// <summary>Until somebody trusts the workspace, no file is opened that the repository names, and none of its own (GHSA-9pwq-6w7x-29pg).</summary>
+    [TestMethod]
+    public async Task WithoutTrustNoFileOfTheWorkspaceIsRead()
+    {
+        using var bench = new Bench(trusted: false);
+
+        // Each of these would be seen: the setting switches the verification off, and a file that names no project has no sources.
+        File.WriteAllText(Path.Combine(bench.Built.Home, "selvage.config"), """{"liveVerification":false}""");
+        File.WriteAllText(bench.Built.LiveFile, "x");
+        using var live = new FileStream(bench.Built.LiveFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var compilation = new FileStream(bench.Built.Compilation, FileMode.Open, FileAccess.Read, FileShare.None);
+        bench.Open();
+        await bench.PausedAsync();
+        Assert.AreEqual("Untrusted", bench.StateName);
+        Assert.IsEmpty(bench.Asked);
+    }
+
     [TestMethod]
     public async Task TheUserCanPauseGoOnAndCheckAgain()
     {
@@ -810,17 +827,34 @@ public sealed class LspServerTests
         using var built = new BuiltProject(("src/T.cs", BuiltProject.Rule), ("../linked/U.cs", "class U;"));
         var linked = Path.GetFullPath(Path.Combine(built.Home, "..", "linked", "U.cs"));
         string[] expected = [built.Project];
-        CollectionAssert.AreEqual(expected, new ProjectFinder([]).Of(built.Source).ToArray(), "Without a workspace the directories above the file are searched.");
-        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home]).Of(linked).ToArray());
-        Assert.IsEmpty(new ProjectFinder([]).Of(linked));
-        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home]).Of(Path.Combine(built.Home, "New.cs")).ToArray(), "A new file belongs to the project of its directory.");
+        CollectionAssert.AreEqual(expected, new ProjectFinder([], isTrusted: true).Of(built.Source).ToArray(), "Without a workspace the directories above the file are searched.");
+        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: true).Of(linked).ToArray());
+        Assert.IsEmpty(new ProjectFinder([], isTrusted: true).Of(linked));
+        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: true).Of(Path.Combine(built.Home, "New.cs")).ToArray(), "A new file belongs to the project of its directory.");
+
+        // Without trust only the names of files count: what the build wrote about its sources is not opened.
+        Assert.IsEmpty(new ProjectFinder([built.Home], isTrusted: false).Of(linked));
+        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: false).Of(built.Source).ToArray());
 
         // One that is no project any more, and one that appears.
-        var finder = new ProjectFinder([built.Home, Path.Combine(built.Home, "none")]);
+        var finder = new ProjectFinder([built.Home, Path.Combine(built.Home, "none")], isTrusted: true);
         File.WriteAllText(built.LiveFile, "x");
         CollectionAssert.AreEqual(expected, finder.Of(built.Source).ToArray());
         File.Delete(built.LiveFile);
         finder.Forget();
         Assert.IsEmpty(finder.Of(built.Source));
+    }
+
+    /// <summary>A link can lead to another computer, so without trust nobody follows it (GHSA-9pwq-6w7x-29pg).</summary>
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    public void WithoutTrustNoLinkIsFollowed()
+    {
+        using var built = new BuiltProject(("src/T.cs", BuiltProject.Rule));
+        var obj = Path.Combine(built.Home, "obj");
+        Directory.Move(obj, Path.Combine(built.Home, "elsewhere"));
+        Directory.CreateSymbolicLink(obj, Path.Combine(built.Home, "elsewhere"));
+        Assert.IsEmpty(new ProjectFinder([built.Home], isTrusted: false).Of(built.Source));
+        CollectionAssert.AreEqual(new[] { built.Project }, new ProjectFinder([built.Home], isTrusted: true).Of(built.Source).ToArray());
     }
 }

@@ -597,8 +597,14 @@ public static class ContractProject
         return new BoundContracts(rules, digests, errors, IrJsonWriter.Write(result.Rules.Select(r => r.Rule).ToList())) { CodeRules = code, Chains = result.Chains.Select(d => d.ToString()).ToList() };
     }
 
-    /// <summary>A path as the value of a property on the command line of MSBuild, which would end it at a semicolon or a comma.</summary>
-    internal static string Escaped(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal);
+    /// <summary>
+    /// A property for the command line of MSBuild. MSBuild ends a value at a semicolon or a comma and takes the rest for further properties, and some of them run a command. So every value goes through here, whoever it comes from.
+    /// </summary>
+    public static string Property(string name, string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return $"-p:{name}={value.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal)}";
+    }
 
     /// <summary>
     /// The worker processes of MSBuild end with the build. Otherwise they wait 15 minutes for the next one, and below <c>dotnet test</c>, which sets
@@ -615,25 +621,25 @@ public static class ContractProject
     {
         var arguments = new List<string>
         {
-            "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", "-p:Configuration=" + Escaped(configuration),
+            "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", Property("Configuration", configuration),
             "-getItem:_SelvageInput",
-            "-p:CustomAfterMicrosoftCSharpTargets=" + Escaped(Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets")),
-            "-p:_SelvageCaptureProject=" + Escaped(Path.GetFullPath(projectPath)),
+            Property("CustomAfterMicrosoftCSharpTargets", Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets")),
+            Property("_SelvageCaptureProject", Path.GetFullPath(projectPath)),
             // For the second compilation of a build without Optimize. MSBuild takes no property with a quote in its value from a command line.
-            "-p:_SelvageCaptureHost=" + Escaped(Prober.Host), "-p:_SelvageCaptureTool=" + Escaped(Prober.Self),
+            Property("_SelvageCaptureHost", Prober.Host), Property("_SelvageCaptureTool", Prober.Self),
         };
 
         // The steps of Build without Build itself: the verification hangs on Build and is what is running here.
         arguments.AddRange(build
             ? ["-t:BeforeBuild;CoreBuild;AfterBuild;_SelvageCollectInputs"]
-            : ["-t:Compile;_SelvageCollectInputs", "-p:SkipCompilerExecution=true", "-p:BuildProjectReferences=false"]);
+            : ["-t:Compile;_SelvageCollectInputs", Property("SkipCompilerExecution", "true"), Property("BuildProjectReferences", "false")]);
         var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         if (targetFramework is not null)
         {
             // With a property of its own the restore gets none of the others. As a global property the target framework would also reach the restore of the
             // referenced projects, and one for netstandard2.0 would be restored for the wrong framework.
             arguments.Add("-restoreProperty:_SelvageRestore=true");
-            arguments.Add("-p:TargetFramework=" + targetFramework);
+            arguments.Add(Property("TargetFramework", targetFramework));
         }
 
         Task<ProcessResult> Dotnet(List<string> command) => ProcessRunner.RunAsync(Tools.Dotnet, command, workingDirectory, TimeSpan.FromMinutes(10), WithoutWorkers, ct);

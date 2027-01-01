@@ -66,6 +66,8 @@ below takes `--format json` for an answer in JSON. Only `dotnet build` proves so
 `dotnet selvage mcp --configure` offers the same seven as tools of an MCP server (`selvage_status`, `selvage_candidates`, `selvage_method`, `selvage_check` for `bind`, `selvage_result`,
 `selvage_explain`, `selvage_guide`). Ask the user first: the entry in `.mcp.json` starts a program.
 
+`candidates`, `method` and `bind` let MSBuild run targets of the project, as a build does. Use them only in a repository the user trusts.
+
 `candidates` gives every method one verdict. `readable`: Selvage can read the code, which does not mean that a certain rule can be shown to hold. `smallChange`: only the outer form
 prevents a rule, and the change is named. `outside`: something in the signature or the code prevents it, with its line. `hasRule` and `notUseful` need nothing.
 
@@ -348,4 +350,4 @@ Check the nearest `selvage.config` above or beside the project. With `warning`, 
 
 `dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
-Skill revision: 7
+Skill revision: 8
