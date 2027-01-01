@@ -47,6 +47,17 @@ public sealed class AnalyzerTests
         Assert.AreNotEqual(0, fromBinder.Length);
     }
 
+    // issue 471
+    /// <summary>The analyzer drops what it does not announce. The descriptors are found by reflection, so a new one is asked for without a change here.</summary>
+    [TestMethod]
+    public void AnalyzerAnnouncesEveryDiagnosticOfTheBinder()
+    {
+        var made = typeof(Selvage.Frontend.Binding.SelDiagnostics).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            .Select(f => f.GetValue(null)).OfType<DiagnosticDescriptor>().Select(d => d.Id).Order(StringComparer.Ordinal).ToArray();
+        Assert.IsGreaterThan(15, made.Length);
+        CollectionAssert.AreEqual(made, new analyzers::Selvage.Analyzers.ContractAnalyzer().SupportedDiagnostics.Select(d => d.Id).Order(StringComparer.Ordinal).ToArray());
+    }
+
     /// <summary>The analyzer has the sources of the frontend in a DLL of its own; its links are the same.</summary>
     [TestMethod]
     public void AnalyzerLinksToTheSamePageAsTheBinder()

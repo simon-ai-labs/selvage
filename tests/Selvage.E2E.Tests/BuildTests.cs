@@ -34,6 +34,7 @@ public sealed class BuildTests
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "skills"), Path.Combine(sdk, "skills"), _ => true);
         Directory.CreateDirectory(Path.Combine(sdk, "contracts"));
         File.Copy(E2E.ContractsDll, Path.Combine(sdk, "contracts", "Selvage.Contracts.dll"));
+        File.Copy(Path.ChangeExtension(E2E.ContractsDll, ".xml"), Path.Combine(sdk, "contracts", "Selvage.Contracts.xml"));
         var fixture = Fixture.Create(name, source);
         File.WriteAllText(fixture.ProjectPath, $"""
             <Project>
@@ -975,6 +976,21 @@ public sealed class BuildTests
         Assert.IsFalse(Directory.Exists(OutDir(fixture)), "The build of the tool runs no verification of its own.");
     }
 
+    // issue 563
+    [TestMethod]
+    public async Task OutputOfAProjectWithTheSdkHoldsNothingOfTheContracts()
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "Selvage: all rules of Delivery are proven");
+        Assert.IsTrue(File.Exists(fixture.AssemblyPath));
+        var files = Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "Selvage.Contracts.*", SearchOption.AllDirectories).ToList();
+        Assert.IsEmpty(files, "The built DLL does not use the contracts: " + string.Join(", ", files));
+    }
+
     /// <summary>
     /// A project as 'dotnet add package Selvage.Build' leaves it: its own SDK, and the two files that NuGet imports
     /// from the package before and after the project file.
@@ -986,6 +1002,7 @@ public sealed class BuildTests
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Build", "build"), Path.Combine(package, "targets"), _ => true);
         Directory.CreateDirectory(Path.Combine(package, "contracts"));
         File.Copy(E2E.ContractsDll, Path.Combine(package, "contracts", "Selvage.Contracts.dll"));
+        File.Copy(Path.ChangeExtension(E2E.ContractsDll, ".xml"), Path.Combine(package, "contracts", "Selvage.Contracts.xml"));
         var fixture = Fixture.Create("Delivery", source);
         File.WriteAllText(fixture.ProjectPath, $"""
             <Project>
@@ -1035,7 +1052,7 @@ public sealed class BuildTests
 
             Assert.AreEqual(proven, build.ExitCode == 0, build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, proven ? "Selvage: all rules of Delivery are proven" : "error SEL2001");
-            Assert.IsFalse(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "Selvage.Contracts.dll", SearchOption.AllDirectories).Any(), "Nothing of Selvage is delivered.");
+            Assert.IsFalse(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "Selvage.Contracts.*", SearchOption.AllDirectories).Any(), "Nothing of Selvage is delivered.");
             if (proven && sdk == "Microsoft.NET.Sdk.Web")
             {
                 Assert.IsTrue(File.Exists(Path.Join(fixture.Directory, ProofIndex.FileName)));
