@@ -769,6 +769,40 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Unsupported, "Add", "Text");
     }
 
+    // issue 467
+    /// <summary>A rule can ask whether any set or dictionary is there, also one whose keys the model has no numbers for.</summary>
+    [TestMethod]
+    public async Task WhetherASetOrADictionaryIsThereIsProvenAndRefuted()
+    {
+        var fixture = Fixture.Create("Registers", """
+            using System;
+            using System.Collections.Generic;
+            using Selvage;
+
+            namespace Registers;
+
+            public sealed class Register(Dictionary<Guid, int>? ids, HashSet<string>? names)
+            {
+                private readonly Dictionary<Guid, int>? _ids = ids;
+                private readonly HashSet<string>? _names = names;
+                [Verify] public bool HasIds() { Spec.Ensures((bool r) => r == (_ids != null)); return _ids != null; }
+                [Verify] public bool HasNames() { Spec.Ensures((bool r) => r == (_names != null)); return _names != null; }
+                [Verify] public bool HasIdsWrong() { Spec.Ensures((bool r) => r == (_ids == null)); return _ids != null; }
+                [Verify] public bool HasNamesWrong() { Spec.Ensures((bool r) => r); return _names != null; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, Result(outDir, "HasIds").Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, Result(outDir, "HasNames").Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "HasIdsWrong").Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "HasNamesWrong").Status, run.ToString());
+        StringAssert.Contains(run.Out, "this._ids = ");
+        StringAssert.Contains(run.Out, "this._names = null");
+    }
+
     /// <summary>
     /// Twelve branches one after the other (ADR-59), each in one of the shapes that <c>ProgramPaths</c> counts as one path: a proof that followed them would have 4096. What the sides
     /// store decides about the rule, so a side that stores the wrong value is refuted, and so is a bound that is one too low.

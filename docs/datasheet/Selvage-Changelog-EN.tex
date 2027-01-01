@@ -103,6 +103,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
 
+\change{467}{A rule about a set or dictionary that may be null is checked}
+{A rule that only asks whether a field with a set or dictionary is there ended in \code{SEL4010} if the keys were texts, a \code{Guid} or another type without a number. It is now proven or refuted like one about any other field.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}
