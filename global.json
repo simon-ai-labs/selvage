@@ -1,6 +1,7 @@
 {
   "sdk": {
     "version": "11.0.100",
-    "rollForward": "latestMajor"
+    "rollForward": "latestPatch",
+    "errorMessage": "This repository needs a .NET SDK 11.0.1xx, from 11.0.100 on: https://dotnet.microsoft.com/download/dotnet/11.0"
   }
 }
