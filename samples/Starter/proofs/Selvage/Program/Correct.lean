@@ -1129,7 +1129,8 @@ theorem scanVC_sound {t : Nat} {m : Method} {stack : List SVal} {each : SFrame �
       simp only [SVal.Ok, hnum, In32]; omega
   | first =>
     obtain ⟨h0, h⟩ := h
-    exact entry (.refl _) hr2 (hfoundTerm.mp h0) (by simp) (h h0)
+    have hs3 : w2.Same { w2 with path := learn w2.path (foundTerm n) true } := ⟨rfl, rfl, rfl, rfl⟩
+    exact entry hs3 (hr2.same hs3 (learn_sound hr2.path (by simpa using h0))) (hfoundTerm.mp h0) (by simp) (h h0)
   | orDefault =>
     obtain ⟨b, w3, hs3, hp3, hb, h⟩ := branch_sound hr2.path h
     split at h

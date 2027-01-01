@@ -1536,7 +1536,7 @@ def scanVC (t : Nat) (stack : List SVal) (w : SWorld) (each : SFrame → SWorld 
                 .all (.assume (insideTerm l) (.assume known (knownVC params p args r l none w.anywhere fun _ => .done returns)))
                   (.assume (lengthTerm l) (.assume (numberTerm l n) (match kind with
                     | .count => goOn (.i32 (.number n) :: s) w
-                    | .first => .need (foundTerm n) (entry w)
+                    | .first => .need (foundTerm n) (entry { w with path := learn w.path (foundTerm n) true })
                     | .orDefault => branch (foundTerm n) w fun b w => if b then entry w else goOn (szero elem :: s) w)))
               else .fail
       else .fail

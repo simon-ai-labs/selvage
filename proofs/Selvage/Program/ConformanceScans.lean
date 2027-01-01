@@ -58,6 +58,9 @@ example : (rule (.list .int32) [positive false false] true' bounded).Obligation 
 -- `Requires(xs.Any(x => x > 0))`, `r > 0`
 private def some' : Expr := .unary .not false (.param 2 .bool)
 example : (rule (.array .int32) [positive true false] some' (.binary .lt false zero result)).Obligation (image (.array .int32) .int32 3) := by sel_program 80
+-- and `xs.Any(x => x == r)`
+private def same : Items := ⟨⟨.arg 0, [], true⟩, ⟨.arg 0, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.result, [], false⟩ .int32], .unary .not false (.binary .eq false (.param 0 .int32) (.param 1 .int32)), false, none, false⟩
+example : (rule (.array .int32) [positive true false, same] some' (.unary .not false (.param 3 .bool))).Obligation (image (.array .int32) .int32 3) := by sel_program 80
 -- `xs.Any(x => x > 0) ? r > 0 : r == 0`, and without a comparison `r >= 0`
 example : (rule (.array .int32) [positive true false] true' (.binary .and false (.binary .le false zero result) (.binary .eq false (.binary .eq false result zero) (.param 2 .bool)))).Obligation
     (image (.array .int32) .int32 4) := by sel_program 80

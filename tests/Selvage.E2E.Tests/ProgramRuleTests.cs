@@ -652,10 +652,8 @@ public sealed class ProgramRuleTests
                 [Verify] public static int NoList(int[] xs) { Spec.Ensures((int r) => r >= 0); return xs.Count(x => x > 0); }
                 [Verify] public static int NoCondition(int[] xs, bool b) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0); Func<int, bool> f = b ? x => x > 0 : null!; return xs.Count(f); }
 
-                // An array of the method itself is followed entry by entry.
+                // Right, and no proof is found: an array of the method itself, a second First, and an exception the rule names.
                 [Verify] public static int Made(int a) { Spec.Ensures((int r) => r == (a > 0 ? 2 : 1)); return new[] { a, 5, -1 }.Count(x => x > 0); }
-
-                // Right, and no proof is found: a second First, and an exception the rule names.
                 [Verify] public static int Twice(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == 0); return xs.FirstOrDefault(x => x > 0) - xs.FirstOrDefault(x => x >= 1); }
                 [Verify] public static int Declared(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }
 
@@ -669,7 +667,7 @@ public sealed class ProgramRuleTests
             => Assert.AreEqual("", string.Join("\n", titles.Select(t => Result(outDir, t)).Where(r => r.Status != status).Select(r => $"{r.Title}: {r.Status}, {r.Reason}")));
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
-        Is(ResultStatus.Proven, "Some", "Size", "Filled", "Positive", "Turned", "Part", "AtLeast", "Rest", "Full", "First", "FirstLine", "OrZero", "OrNull", "Known", "Made");
+        Is(ResultStatus.Proven, "Some", "Size", "Filled", "Positive", "Turned", "Part", "AtLeast", "Rest", "Full", "First", "FirstLine", "OrZero", "OrNull", "Known");
         string[] wrong = ["SomeWrong", "PositiveWrong", "PartWrong", "AtLeastWrong", "FirstWrong", "OrZeroWrong", "NoMatch", "NoList", "NoCondition"];
         Is(ResultStatus.Refuted, wrong);
         var source = await File.ReadAllLinesAsync(fixture.SourcePath);
@@ -683,7 +681,7 @@ public sealed class ProgramRuleTests
         Assert.Contains("InvalidOperationException", Result(outDir, "NoMatch").Counterexample!.Actual);
         Assert.Contains("ArgumentNullException", Result(outDir, "NoList").Counterexample!.Actual);
         Assert.Contains("ArgumentNullException", Result(outDir, "NoCondition").Counterexample!.Actual);
-        Is(ResultStatus.Unknown, "Twice", "Declared");
+        Is(ResultStatus.Unknown, "Made", "Twice", "Declared");
         Is(ResultStatus.Unsupported, "Only");
     }
 

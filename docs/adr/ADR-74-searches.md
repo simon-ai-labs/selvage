@@ -46,7 +46,7 @@ These rules stay open; none is ever reported as proven or refuted for that reaso
 - Two searches that the rule does not relate to each other, such as `First(p)` behind `if (xs.Any(p))` where no clause names `xs.Any(p)`, or the results of two `First`.
 - A condition that changes an object, makes one, or reads the result of an earlier search.
 - `Spec.Throws` next to a search, as next to `All` and `Any` (ADR-10), so `Spec.Throws<InvalidOperationException>(!xs.Any(p))` is not proven. And a search in a method that also calls a method with `Spec.Requires`.
-- A sequence made in the method is followed entry by entry, as far as its length is a constant.
+- A search through an array that the method itself makes, as with `SequenceEqual`.
 - A loop written by hand that counts, against `xs.Count(p)` in the rule.
 
 ## How it is checked

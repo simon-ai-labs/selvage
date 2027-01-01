@@ -243,6 +243,7 @@ internal static class SkillTable
             [.. new[] { "xs.First()", "xs.FirstOrDefault()", "xs.FirstOrDefault(x => x > 0, 1)", "xs.Last(x => x > 0)", "xs.Single(x => x > 0)", "(int)xs.LongCount(x => x > 0)" }.Select(call => Gives(call, "r >= int.MinValue", "xs != null && xs.Length > 0"))]);
         Open("entries that are structs or tuples", "bool M((int, int)[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r || !r); return xs.Count(x => x.Item1 > 0) > 0; }");
         Open("`First` behind `if (xs.Any(x => x > 0))` when no clause names `xs.Any(x => x > 0)`", Gives("xs.Any(x => x > 0) ? xs.First(x => x > 0) : 1", "r > 0"));
+        Open("an array that the method itself makes", "int M(int a) { Spec.Ensures((int r) => r >= 1); return new[] { a, 5 }.Count(x => x > 0); }");
         Open("`Spec.Throws` next to it", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }");
         Open("a loop that counts, against `Count` in the rule", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; for (var i = 0; i < xs.Length; i++) { if (xs[i] > 0) n++; } return n; }");
 

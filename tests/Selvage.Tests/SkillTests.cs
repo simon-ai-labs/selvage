@@ -11,7 +11,7 @@ public sealed partial class SkillTests
 {
     // The two values that belong to the text of pack/skills/selvage/SKILL.md. After a change or a merge the test below says what to enter.
     private const int Revision = 8;
-    private const string Digest = "a8c83cd119295dde258ddb59bfbfd708695b60c08ba8720912028bd9548f7efc";
+    private const string Digest = "c8dc561d39fc0b3f89adab52e418f32182ce67f0eb2a871e09415ee32780d8f0";
 
     private const string Updated = "Selvage: updated the skill for AI assistants in ";
     private const string Wrote = "Selvage: wrote the skill for AI assistants to ";
