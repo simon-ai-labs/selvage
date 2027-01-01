@@ -43,8 +43,8 @@ example : ((load (image (.array .int32) .int32 2)).map fun p => [2, 3, 4, 5].map
 private def positive (negated count : Bool) : Items :=
   let e := Expr.binary .lt false (.const (.int32 0)) (.param 0 .int32)
   ⟨⟨.arg 0, [], true⟩, ⟨.arg 0, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32], if negated then .unary .not false e else e, false, none, count⟩
-private def rule (source : Kind) (items : List Items) (requires ensures : Expr) : Contract :=
-  ⟨[source], some .int32, [.isNull ⟨.arg 0, [], true⟩, .value ⟨.arg 0, [lengthStep], true⟩ .int32], items, .binary .and false (.unary .not false (.param 0 .bool)) requires, ensures⟩
+private def rule (source : Kind) (items : List Items) (pre post : Expr) : Contract :=
+  ⟨[source], some .int32, [.isNull ⟨.arg 0, [], true⟩, .value ⟨.arg 0, [lengthStep], true⟩ .int32], items, .binary .and false (.unary .not false (.param 0 .bool)) pre, post⟩
 private def true' : Expr := .const (.bool true)
 private def result : Expr := .result .int32
 private def zero : Expr := .const (.int32 0)

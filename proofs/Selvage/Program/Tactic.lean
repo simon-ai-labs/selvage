@@ -611,7 +611,7 @@ private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters
         for kind in [LinkKind.sub, .sup, .apart, .cover] do
           let bodies := (enterLoop c p fuel counters { L with links := [⟨k, n, kind⟩] }).bodies
           if ← probe (bodies.filter fun v => !plain.contains (text v)) then links := links ++ [⟨k, n, kind⟩]
-  let L := { L with links }
+  let L : Loop := { L with links }
   -- One comparison for every two parameters.
   let leads := if L.loops then (numbered.filter fun (q, n) => !(pairs.take n).any fun r => r.left = q.left ∧ r.right = q.right).map (·.2) else [0]
   let lead ← if leads.length ≤ 1 then pure 0 else do
