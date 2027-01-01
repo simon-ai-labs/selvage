@@ -19,13 +19,13 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
 | `EqualityComparer<T>.Create` | throws for a null delegate; `Equals` forwards both arguments unchanged | `comparerNew`: an object that holds the target and the method |
 | `Enumerable.SequenceEqual` | throws for null; for exact arrays and lists compares the lengths first and then asks the comparer pair by pair until the first `false` | `sequenceEqual` runs the comparer's method in exactly this order |
 | Roslyn, method group to `Create` | the delegate is cached in a static field of `<>O` | the cache of ADR-05 |
-| Roslyn, `foreach` over a `List<T>` | a struct enumerator in `try`/`finally` | not covered |
+| Roslyn, `foreach` over a `List<T>` | a struct enumerator in `try`/`finally` | not covered here; since [ADR-80](ADR-80-foreach.md) with an invariant |
 | Roslyn, lambda that captures a variable | a display class | not covered as the condition of `All` or `Count` |
 
 ## Decision
 
 1. **A list is an array with another access.** On the heap both are a type of entry and a list of values; a flag tells them apart, and an
-   instruction for one is stuck on the other. No instruction of the profile changes a list, so the model needs neither capacity nor version counter.
+   instruction for one is stuck on the other. No instruction of the profile changed a list when this was decided, so the model needs neither capacity nor version counter. Since [ADR-81](ADR-81-lists-a-method-makes.md) a list can be changed, and there and in [ADR-80](ADR-80-foreach.md) stands why that is still so.
 2. **`Spec.SameValues(a, b)` on two `List<T>` parameters** means what it means for arrays: both null, or the same length and matching
    entries at every position. The types of entry are those of ADR-10.
 3. **`Spec.SameValuesInAnyOrder(a, b)` compares numbers.** Both null, or the same length, and every entry of `a` occurs equally often in
@@ -169,7 +169,7 @@ Neither did anything compare the signatures of decision 9 for `Invoke` of an `Ac
 - **Refused although .NET runs it** (decision 8): what C# converts because of a class of another assembly than the core library, if the type then matters. That is `SequenceEqual` on such a collection (`SortedSet<T>`) or on an array of such a class as one of its base class, the call of a delegate that became one of another type through such a class,
   and a type test, a cast or `using` on a variable, a parameter, a result or a field of another type that such an object was put into (a method with the parameter `Exception e` that asks `e is MyException` and is called with an exception of a library). Also the call of a delegate whose type has a pointer among its arguments, and these questions about an array of pointers.
   **A rule about such a method can have been proven and now ends in `SEL1101`**, without a search.
-- **Outside ADR-14:** `foreach` over a list; `SequenceEqual` without a comparer, with one from a field or a parameter, or on entries that are a `Nullable<T>` or a struct; on arrays the call `a.SequenceEqual(b, …)`,
+- **Outside ADR-14:** `foreach` over a list (see [ADR-80](ADR-80-foreach.md)); `SequenceEqual` without a comparer, with one from a field or a parameter, or on entries that are a `Nullable<T>` or a struct; on arrays the call `a.SequenceEqual(b, …)`,
   which the compiler binds to `MemoryExtensions` (write `Enumerable.SequenceEqual(a, b, …)`); LINQ such as `All`, `Count` and `Order`; sorting; spans and `IEnumerable<T>`;
   a list as a result, or one of the caller that the method changes (one it makes itself is within since [ADR-81](ADR-81-lists-a-method-makes.md); in a field and behind an interface it is read since [ADR-61](ADR-61-lists-in-fields-and-interfaces.md)); a list against an array; more than one pair in a rule.
 - **Evidence.** The digest of the library changes, so every rule is proven again. The contract format gets `anyOrder` and the list types; a

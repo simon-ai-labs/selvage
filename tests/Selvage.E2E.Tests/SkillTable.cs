@@ -181,7 +181,7 @@ internal static class SkillTable
         Open("`SequenceEqual` on a new array", "bool M(int a) { Spec.Ensures((bool r) => r); return Enumerable.SequenceEqual(new[]{a},new[]{a},EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
         Open("handing a `string[]` on as another type where the program also reads entries of an array of objects",
             "bool M(string[] a, Leaf[] b) { Spec.Requires(a != null && b != null && b.Length > 0); Spec.Ensures((bool r) => !r || a.Length > 0); return Any(a) && b[0] != null; } static bool Any(object[] x) => x.Length >= 1; public sealed class Leaf {}");
-        Open("everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list of the caller and `foreach`",
+        Open("everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list of the caller and `foreach` without an invariant",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); Array.Reverse(a); return a.Length; }",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count < 9); Spec.Ensures((int r) => r >= 0); a.Add(1); return a.Count; }",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Where(x => x > 0).Count(); }",
@@ -210,6 +210,8 @@ internal static class SkillTable
             Fills("n < 8 || r == 7", " && list.Count == i && (i <= 7 || list[7] == 7)", "i", "n < 8 ? 0 : list[7]"));
         Open("`Add` in a loop without a clause about `Count`, or with a `Count` that may reach 2147483591", Fills("r == n", "", "i", "list.Count"), Fills("r == n", " && list.Count == i", "i", "list.Count", "n <= int.MaxValue"));
         Open("`Add(new Item())` in a loop", Fills("r == n", " && list.Count == i", "new Leaf()", "list.Count"));
+        Open("`Add` in a loop to a list that a lambda captures (an invariant cannot name it; pass the list to a method instead)", "int M(int n) { Spec.Requires(n >= 1 && n <= 9); Spec.Ensures((int r) => r == n); var x = new List<int>(); Action<int> add = v => x.Add(v); for (var i = 0; i < n; i++) { Spec.Invariant(() => i >= 0 && i <= n && x.Count == i); Spec.Decreases(() => n - i); add(i); } return x.Count; }");
+        Open("`list[0] == xs[0]` for a list filled from `xs`", "int M(int[] xs) { Spec.Requires(xs != null && xs.Length >= 1 && xs.Length <= 9); Spec.Ensures((int r) => r == xs[0]); var x = new List<int>(); foreach (var v in xs) { Spec.Invariant((int passed) => x.Count == passed && (passed == 0 || x[0] == xs[0])); x.Add(v); } return x[0]; }");
         Open("a statement about every entry", Fills("r == n - 1", " && list.Count == i", "i", "list[n - 1]"));
         Open("an entry at a variable index", "int M(int i) { Spec.Requires(i >= 0 && i < 2); Spec.Ensures((int r) => r == 1); var x = new List<int> { 1, 1 }; return x[i]; }");
         Open("`new List<int>().Count` without a variable", Makes("r == 0", "return new List<int>().Count;"));
@@ -313,6 +315,10 @@ internal static class SkillTable
         Works("`using` with a class of the same assembly that has a public `Dispose` and is `sealed` or made in the method",
             "int M(int a) { Spec.Ensures((int r) => r == a); using var d = new D(); return a; } public sealed class D: IDisposable { public void Dispose() {} }");
         Works("`lock` on an `object`", "readonly object gate = new(); [Verify] public int M(int a) { Spec.Requires(gate != null); Spec.Ensures((int r) => r == a); lock(gate) { return a; } }");
+        Works("`foreach` over an array, a `List<T>` or an `IReadOnlyList<T>` with `Spec.Invariant`",
+            "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); int n=0; foreach(int x in a) { Spec.Invariant((int passed) => n == passed); n++; } return n; }",
+            "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); int n=0; foreach(int x in a) { Spec.Invariant((int passed) => n == passed); n++; } return n; }",
+            "int M(IReadOnlyList<string> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); int n=0; foreach(var x in a) { Spec.Invariant((int passed) => n == passed); n++; } return n; }");
         Works("loops over numbers with `Spec.Invariant` and `Spec.Decreases`",
             "int M(int n) { Spec.Requires(n>=0); Spec.Ensures((int r) => r==n); int i=0; while(i<n) { Spec.Invariant(() => i>=0 && i<=n); Spec.Decreases(() => n-i); i++; } return i; }");
 
@@ -325,7 +331,12 @@ internal static class SkillTable
             "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); try { throw new ArgumentException(); } catch(Exception) { int i=0; while(i<n) i++; return i; } }",
             "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); int i=0; try { Touch(); } finally { while(i<n) i++; } return i; } static void Touch() {}");
         Open("loops inside loops", "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); int i=0; while(i<n) { int j=0; while(j<2) j++; i+=j-1; } return i; }");
-        Open("`foreach`", "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); int n=0; foreach(int x in a) n++; return n; }");
+        Rejected("`foreach` over an `IEnumerable<T>`", "int M(IEnumerable<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; foreach(int x in a) n = 1; return n; }");
+        Open("`foreach` over a list in a program that replaces an entry of one (`list[0] = 5`; `Add` is fine, to the same list it ends in `InvalidOperationException` as in .NET)",
+            "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == 0); var b = new List<int> { 1 }; foreach(int x in a) { Spec.Invariant((int passed) => passed >= 0); b[0] = 5; } return 0; }");
+        Open("`foreach` over a list the method made", "int M(int a) { Spec.Ensures((int r) => r == 1); var x = new List<int> { a }; var n = 0; foreach (var v in x) { Spec.Invariant((int passed) => n == passed && x.Count == 1); n++; } return n; }");
+        Open("an enumerator used by hand", "int M(List<int> a) { Spec.Requires(a != null && a.Count == 1); Spec.Ensures((int r) => r == a[0]); var e = a.GetEnumerator(); e.MoveNext(); return e.Current; }");
+        Open("`foreach` without `Spec.Invariant`", "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); int n=0; foreach(int x in a) n++; return n; }");
         Open("loops that read an array (except comparing two arrays or lists)",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; for(int i=0;i<a.Length;i++) if(a[i]>0) n++; return n; }");
         Open("recursion", "int M(int n) { Spec.Requires(n >= 0 && n < 1000); Spec.Ensures((int r) => r == n); return n == 0 ? 0 : 1 + M(n-1); }");

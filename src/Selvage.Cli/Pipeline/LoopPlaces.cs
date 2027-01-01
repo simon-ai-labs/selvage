@@ -31,7 +31,7 @@ public static class LoopPlaces
         }
 
         var names = new List<(int Start, int End, string Name, int Slot)>();
-        if (loops.Any(l => l.Locals.Count > 0) && !Hints.Symbols(image, dll, pdb =>
+        if (loops.Any(l => l.Locals.Count > (GoesThrough(l) ? 2 : 0)) && !Hints.Symbols(image, dll, pdb =>
             {
                 foreach (var scope in pdb.GetLocalScopes((MethodDefinitionHandle)MetadataTokens.EntityHandle(method.Token)).Select(pdb.GetLocalScope))
                 {
@@ -46,7 +46,17 @@ public static class LoopPlaces
         foreach (var (loop, head) in loops.Zip(heads))
         {
             var slots = new List<int>();
-            foreach (var local in loop.Locals)
+            if (GoesThrough(loop))
+            {
+                if (Hidden(method, head) is not { } hidden)
+                {
+                    return (null, $"{subject} does not have the condition C# writes for foreach where the loop of {method.Name} decides whether to go on");
+                }
+
+                slots.AddRange(hidden);
+            }
+
+            foreach (var local in loop.Locals.Skip(slots.Count))
             {
                 var kept = names.Where(n => n.Name == local && n.Start <= head && head < n.End).OrderByDescending(n => n.Start).ToList();
                 if (kept.Count == 0)
@@ -62,6 +72,20 @@ public static class LoopPlaces
 
         return (places, null);
     }
+
+    private static bool GoesThrough(IrLoop loop) => loop.Locals.Count > 1 && loop.Locals[0] == IrLoop.Entries;
+
+    /// <summary>
+    /// Where the two variables of a <c>foreach</c> are that have no name (ADR-80), by its condition: <c>index &lt; entries.Length</c> for an array. For a list they are what
+    /// <see cref="ProgramEach"/> puts in the place of the enumerator and of <c>MoveNext</c>.
+    /// </summary>
+    private static int[]? Hidden(ProgramMethod method, int head)
+        => method.Code.Instructions.Where(i => i.Offset >= head).Take(4).ToList() switch
+        {
+            [{ Op: ProgramOp.Ldloc } index, { Op: ProgramOp.Ldloc } entries, { Op: ProgramOp.Ldlen }, ..] => [(int)entries.Operand, (int)index.Operand],
+            [{ Op: ProgramOp.Ldloc } list, { Op: ProgramOp.Ldloc } passed, { Op: ProgramOp.Ldloc }, { Op: ProgramOp.Call }] when method.Code.Between.Contains(passed.Next) => [(int)list.Operand, (int)passed.Operand],
+            _ => null,
+        };
 
     private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
 }

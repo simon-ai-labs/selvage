@@ -1320,6 +1320,15 @@ public sealed class ProgramModelTests
             public static int FilledAndRead(int n) { var x = new List<int>(2); var y = x; var sum = 0; for (var i = 0; i < n && i < 6; i++) { x.Add(i); y[i] = unchecked(x[i] + n); x[i / 2] = 1; } for (var i = 0; i < x.Count; i++) sum = unchecked(sum * 3 + y[i]); return sum; }
             public static int ReadsTooFar(int n) { var x = new List<int> { 1 }; for (var i = 0; i < n && i < 6; i++) { if (i == 3) x[i + 2] = 4; x.Add(x[i]); } return x.Count; }
             public static int FilledWithObjects(int n) { var x = new List<Cell>(); for (var i = 0; i < n && i < 5; i++) x.Add(i % 2 == 0 ? null : new Cell { A = i }); return x.Count > 1 ? x[1].A : x[0] == null ? -1 : -2; }
+            public static int EachIntoAnother(int n) { var x = new List<int> { 3, n }; x.Add(7); var y = new List<int>(); foreach (var v in x) { y.Add(v); if (v > 5) y.Add(1); } return unchecked(y.Count * 100 + y[0] + y[1]); }
+            // 1 is the first and 3 the last entry: .NET notices that the list got longer where it asks for the next one, also behind the last one, and not after break.
+            public static int EachAdds(int n) { var x = new List<int> { 1, 2, 3 }; foreach (var v in x) if (v == n) x.Add(v); return x.Count; }
+            public static int EachAddsAndLeaves(int n) { var x = new List<int> { 1, 2, 3 }; foreach (var v in x) if (v == n) { x.Add(v); break; } return x.Count; }
+            public static int EachAddsByAnotherName(int n) { var x = new List<int> { 1, 2, 3 }; var y = new[] { new Cell { Row = x } }; foreach (var v in x) if (v == n) y[0].Row.Add(v); return x.Count; }
+            public static int EachAddsInACall(int n) { var x = new List<int> { 1, 2, 3 }; foreach (var v in x) if (v == n) Push(x, v); return x.Count; }
+            public static int EachAddsBehind(int n) { var x = new List<int> { 1, 2, 3 }; IReadOnlyList<int> y = x; foreach (var v in y) if (v == n) x.Add(v); return x.Count; }
+            public static int EachAddsCaught(int n) { var x = new List<int> { 1, 2, 3 }; try { foreach (var v in x) if (v >= n) x.Add(v); } catch (InvalidOperationException) { return unchecked(-x.Count); } return x.Count; }
+            public static int EachOfNone(int n) { var x = new List<int>(); IReadOnlyList<int> y = x; foreach (var v in y) x.Add(v); foreach (var v in x) x.Add(v); x.Add(n); foreach (var v in y) if (v == 2) x.Add(v); return x.Count; }
             // The comparer stores into a list while .NET reads it, and the model says nothing.
             public static bool StoringComparer(bool a) { var x = new List<int> { 1, 2 }; var y = new List<int> { 1, 2 }; return x.SequenceEqual(y, EqualityComparer<int>.Create((p, q) => { if (a) x[1] = 3; return p == q; })); }
             public static bool AddingComparer(bool a) { var x = new List<int> { 1, 2 }; var y = new List<int> { 1, 2 }; return x.SequenceEqual(y, EqualityComparer<int>.Create((p, q) => { if (a) x.Add(3); return p == q; })); }
@@ -1358,7 +1367,8 @@ public sealed class ProgramModelTests
             "EmptyItem: threw argumentOutOfRange", "Get: 6", "Get: threw argumentOutOfRange", "Set: threw argumentOutOfRange", "SetAtCount: threw argumentOutOfRange", "Sized: threw argumentOutOfRange", "Sized: 1000",
             "SizedReadsNothing: threw argumentOutOfRange", "NullAdd: threw nullReference", "NullCount: threw nullReference", "NullGet: threw nullReference", "NullSet: threw nullReference", "ValueBeforeAdd: threw invalidOperation",
             "ValueBeforeIndex: threw invalidOperation", "Same: 1", "Same: 0", "OfCells: -7", "OfCells: 8", "NullEntry: threw nullReference", "Sequence: 1", "Sequence: 0", "Every: 1", "Every: 0", "StoringComparer: 1", "StoringComparer: stuck",
-            "AddingComparer: 1", "AddingComparer: stuck", "AddingAll: 1", "AddingAll: stuck", "AddingAny: 0", "AddingAny: stuck", "StoringAll: 1", "StoringAll: stuck", "Filled: -1", "Filled: 906", "ReadsTooFar: threw argumentOutOfRange", "FilledWithObjects: 1", "FilledWithObjects: -1", "FilledWithObjects: threw argumentOutOfRange",
+            "AddingComparer: 1", "AddingComparer: stuck", "AddingAll: 1", "AddingAll: stuck", "AddingAny: 0", "AddingAny: stuck", "StoringAll: 1", "StoringAll: stuck", "EachAdds: 3", "EachAdds: threw invalidOperation", "EachAddsAndLeaves: 4", "EachAddsByAnotherName: threw invalidOperation", "EachAddsInACall: threw invalidOperation", "EachAddsBehind: threw invalidOperation",
+            "EachAddsCaught: -4", "EachAddsCaught: 3", "EachOfNone: 1", "EachOfNone: threw invalidOperation", "Filled: -1", "Filled: 906", "ReadsTooFar: threw argumentOutOfRange", "FilledWithObjects: 1", "FilledWithObjects: -1", "FilledWithObjects: threw argumentOutOfRange",
         })
         {
             Assert.Contains(line, expected, line);
@@ -1459,6 +1469,59 @@ public sealed class ProgramModelTests
             Assert.Contains("At: threw nullReference", expected);
             Assert.Contains("At: threw other", expected);
             Assert.Contains("Positions: 1", expected);
+        }
+    }
+
+    private const string ForeachMethods = """
+        using System.Collections.Generic;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static int Half(int x) { if (x < 0) throw new System.ArgumentException("x"); return x / 2; }
+            static int Within(List<int> a, int i) { foreach (var x in a) { if (x > i) return x; } return -9; }
+            public static long Sum(List<int> a, List<int> b, int i) { var sum = 0L; foreach (var x in a) sum += x; return sum; }
+            public static long SumLong(List<long> a, List<long> b, int i) { var sum = 0L; foreach (var x in a) sum = unchecked(sum * 3 + x); return sum; }
+            public static int SumChecked(List<int> a, List<int> b, int i) { var sum = 0; foreach (var x in a) sum = checked(sum + x); return sum; }
+            public static int Find(List<int> a, List<int> b, int i) { var at = 0; foreach (var x in a) { if (x == 5) return at; at++; } return -1; }
+            public static int Leave(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) { if (x < 0) continue; n++; if (n > i) break; } return n; }
+            public static int Tones(List<Tone> a, List<Tone> b, int i) { var n = 0; foreach (var x in a) if (x == Tone.Mid) n++; return n; }
+            public static int Items(List<Item> a, List<Item> b, int i) { var n = 0; foreach (var x in a) n = unchecked(n * 2 + (x == null ? 1 : x.V)); return n; }
+            public static int ItemsRead(List<Item> a, List<Item> b, int i) { var n = 0; foreach (var x in a) n = unchecked(n + x.V); return n; }
+            public static int Throws(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) n += Half(x); return n; }
+            public static int Called(List<int> a, List<int> b, int i) => unchecked(Within(a, i) + Within(b, 0));
+            public static int After(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) n++; foreach (var x in b) n += 10; return n; }
+            public static int Each(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) foreach (var y in b) if (x == y) n++; return n; }
+            public static int Kept(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) { a = b; n++; } return n; }
+            public static int Caught(List<int> a, List<int> b, int i) { var n = 0; try { foreach (var x in a) n += Half(x); } catch (System.ArgumentException) { n = -n - 1; } return n; }
+        }
+        """;
+
+    private static void HasEveryEndOfForeach(List<string> expected)
+    {
+        foreach (var end in new[] { "Sum: threw nullReference", "Sum: 0", "SumChecked: threw overflow", "Find: 1", "Find: -1", "ItemsRead: threw nullReference", "Throws: threw argument", "After: 22", "Each: 2" })
+        {
+            Assert.Contains(end, expected);
+        }
+    }
+
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ForeachOverAnArrayBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+        => HasEveryEndOfForeach(await ItemsAgreeAsync(Regex.Replace(ForeachMethods, @"List<(\w+)>", "$1[]"), optimization, ProgramShape.Array));
+
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ForeachOverAListBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods, optimization, ProgramShape.List));
+        foreach (var arrays in new[] { false, true })
+        {
+            HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods.Replace("List<", "IReadOnlyList<", StringComparison.Ordinal), optimization, ProgramShape.List, arrays));
         }
     }
 

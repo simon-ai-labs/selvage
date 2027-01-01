@@ -52,8 +52,11 @@ Not published yet. This version proves more methods that work with collections.
 
 \subsection{What can be proven}
 
+\change{572}{foreach with an invariant}
+{A rule about a method with \code{foreach} over an array, a \code{List<T>} or an \code{IReadOnlyList<T>} is proven with \code{Spec.Invariant((int passed) => ...)}, where \code{passed} is the number of entries gone through. Before, such a loop had to be written with an index. A program that goes through a list and can replace an entry of one is refused, because .NET may end such a loop in an exception.}
+
 \change{573}{Lists a method makes and fills with Add}
-{\code{new List<T>()}, \code{Add} and replacing an entry are proven for a rule about values that are read from the list. In a loop an invariant says how long the list is, such as \code{list.Count == i}, and what its first entries are. Before, every method that made a list was outside.}
+{\code{new List<T>()}, \code{Add} and replacing an entry are proven for a rule about values that are read from the list. In a loop, also in \code{foreach (var x in xs) ys.Add(x)}, an invariant says how long the list is, such as \code{list.Count == i}, and what its first entries are. Before, every method that made a list was outside.}
 
 % =============================================================================
 \section{Version 1.6.0 (in development)}

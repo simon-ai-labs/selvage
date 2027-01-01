@@ -4,7 +4,7 @@ namespace Selvage.Frontend.Binding
     /// Translates <c>Spec.Invariant</c> and <c>Spec.Decreases</c>. In addition to what a postcondition may name there are the local variables. A
     /// parameter that the method assigns is read as it is at the loop; what was passed is <c>Spec.Old</c> of it.
     /// </summary>
-    internal sealed class LoopTranslator : ObjectTranslator
+    internal sealed partial class LoopTranslator : ObjectTranslator
     {
         private readonly HashSet<ISymbol> _assigned;
         private readonly IMethodSymbol _method;
@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Binding
 
             foreach (var call in calls.Except(clauses.Values.SelectMany(c => c)))
             {
-                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), method.Name, Name(call), "the body of a for, while or do loop of the method itself"));
+                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), method.Name, Name(call), "the body of a for, foreach, while or do loop of the method itself"));
                 complete = false;
             }
 
@@ -59,13 +59,26 @@ namespace Selvage.Frontend.Binding
                 {
                     Refuse(loop.GetFirstToken().GetLocation(), "a loop inside another one is not covered; Spec.Invariant and Spec.Decreases work for loops that follow each other");
                 }
-                else if (clauses[loop].Count(c => Name(c) == "Decreases") != 1)
+                else if (loop is CommonForEachStatementSyntax each && !IsCovered(model, each))
+                {
+                    Refuse(each.Expression.GetLocation(), "next to clauses at loops foreach is covered for an array with one dimension, a List<T> and an IReadOnlyList<T>, and for nothing else");
+                }
+                else if (loop is CommonForEachStatementSyntax && clauses[loop].Count(c => Name(c) == "Decreases") > 1)
+                {
+                    Refuse(loop.GetFirstToken().GetLocation(), "a foreach has at most one Spec.Decreases at the start of its body");
+                }
+                else if (!(loop is CommonForEachStatementSyntax) && clauses[loop].Count(c => Name(c) == "Decreases") != 1)
                 {
                     Refuse(loop.GetFirstToken().GetLocation(), "every loop of the method needs exactly one Spec.Decreases at the start of its body");
                 }
             }
 
-            foreach (var call in calls.Where(c => !(c.ArgumentList.Arguments[0].Expression is ParenthesizedLambdaExpressionSyntax { Body: ExpressionSyntax _ })))
+            foreach (var call in clauses.Where(l => !(l.Key is CommonForEachStatementSyntax)).SelectMany(l => l.Value).Where(c => TakesPosition(model, c)))
+            {
+                Refuse(call.GetLocation(), "only a foreach has a number of entries it has gone through; in this loop Spec." + Name(call) + " expects a lambda without a parameter");
+            }
+
+            foreach (var call in calls.Where(c => !(c.ArgumentList.Arguments[0].Expression is LambdaExpressionSyntax { Body: ExpressionSyntax _ })))
             {
                 Refuse(call.GetLocation(), "Spec." + Name(call) + " expects a lambda of the form () => " + (Name(call) == "Decreases" ? "number" : "condition"));
             }
@@ -87,9 +100,15 @@ namespace Selvage.Frontend.Binding
             {
                 var translator = new LoopTranslator(target, method, assigned, report);
                 IrExpr? invariant = IrExpr.Bool(true), measure = null;
+                if (loop is CommonForEachStatementSyntax each)
+                {
+                    translator.Enter(model, each);
+                    invariant = translator.Between();
+                }
+
                 foreach (var call in clauses[loop])
                 {
-                    var value = translator.TranslateLoopClause((IInvocationOperation)model.GetOperation(call)!);
+                    var value = translator.TranslateClauseAt((IInvocationOperation)model.GetOperation(call)!);
                     if (value is null)
                     {
                         complete = false;
@@ -106,11 +125,12 @@ namespace Selvage.Frontend.Binding
 
                 if (complete)
                 {
-                    read.Add(new IrLoop(translator.Observations, translator._locals.Select(l => l.Name).ToList(), invariant!, measure!)
+                    measure ??= translator.Left();
+                    read.Add(new IrLoop(translator.Observations, translator._hidden.Concat(translator._locals.Select(l => l.Name)).ToList(), invariant!, measure)
                     {
                         Place = loop.GetFirstToken().GetLocation(),
                         InvariantPlaces = clauses[loop].Where(c => Name(c) != "Decreases").Select(Said).ToList(),
-                        MeasurePlace = clauses[loop].Where(c => Name(c) == "Decreases").Select(Said).Single(),
+                        MeasurePlace = clauses[loop].Where(c => Name(c) == "Decreases").Select(Said).SingleOrDefault(),
                     });
                 }
             }
@@ -124,17 +144,35 @@ namespace Selvage.Frontend.Binding
         /// <summary>The calls that are the first statements of the body.</summary>
         private static IEnumerable<InvocationExpressionSyntax> Leading(StatementSyntax loop)
         {
-            var body = loop is ForStatementSyntax f ? f.Statement : loop is WhileStatementSyntax w ? w.Statement : loop is DoStatementSyntax d ? d.Statement : null;
+            var body = loop is ForStatementSyntax f ? f.Statement : loop is WhileStatementSyntax w ? w.Statement : loop is DoStatementSyntax d ? d.Statement : ((CommonForEachStatementSyntax)loop).Statement;
             return (body as BlockSyntax)?.Statements.TakeWhile(s => s is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax _ })
                 .Select(s => (InvocationExpressionSyntax)((ExpressionStatementSyntax)s).Expression) ?? Enumerable.Empty<InvocationExpressionSyntax>();
         }
 
         protected override IrExpr? Translate(IOperation op)
-            => Root(op) is { } root && ContractBinder.MapType(op.Type) is { } type ? Observe(IrObservation.Value(new IrPlace(root, new IrField[0], true), type)) : base.Translate(op);
+        {
+            if (IsPosition(op))
+            {
+                return Passed;
+            }
+
+            if (IsEntry(op))
+            {
+                return RefuseEntry(op);
+            }
+
+            return Root(op) is { } root && ContractBinder.MapType(op.Type) is { } type ? Observe(IrObservation.Value(new IrPlace(root, new IrField[0], true), type)) : base.Translate(op);
+        }
 
         /// <summary>A reference in a local variable, or in a parameter that the method assigns, names the object as it is at the loop.</summary>
         protected override IrPlace? PlaceOf(IOperation op)
         {
+            if (IsEntry(op))
+            {
+                RefuseEntry(op);
+                return null;
+            }
+
             if (Root(op) is not { } root)
             {
                 return base.PlaceOf(op);
@@ -150,7 +188,7 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>The place of a variable as it is at the loop, or null for everything else.</summary>
-        private int? Root(IOperation op) => op is ILocalReferenceOperation { ConstantValue: { HasValue: false } } local ? IrLoop.Local + Index(local.Local)
+        private int? Root(IOperation op) => op is ILocalReferenceOperation { ConstantValue: { HasValue: false } } local ? IrLoop.Local + _hidden.Length + Index(local.Local)
             : Changed(op) is { } parameter ? IrLoop.Current + Argument(parameter) : (int?)null;
 
         private IParameterSymbol? Changed(IOperation op) => op is IParameterReferenceOperation { Parameter: var p } && !ReadsOld && _assigned.Contains(p) ? p : null;
