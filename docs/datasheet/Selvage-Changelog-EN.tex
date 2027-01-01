@@ -46,6 +46,16 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.6.0 (in development)}
+
+Not published yet. This version works through a review of the whole repository.
+
+\subsection{For contributors}
+
+\change{519}{A new .NET SDK no longer stops the checks}
+{The workflows took the newest .NET SDK, so the next feature band would have blocked every merge and release with \code{SEL4009}. The packages are now built with exactly SDK 11.0.101, and tried with the newest patch of 11.0.1xx. Which SDKs a user may have is unchanged.}
+
+% =============================================================================
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
