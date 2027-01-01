@@ -192,6 +192,46 @@ public sealed class ProcessArgumentTests
     }
 }
 
+/// <summary>How values reach MSBuild and where a tool is looked for.</summary>
+[TestClass]
+[DoNotParallelize]
+public sealed class ProcessValueTests
+{
+    /// <summary>MSBuild ends a property at a semicolon or a comma and takes the rest for further ones (GHSA-cg7h-qmg9-wvh3).</summary>
+    [TestMethod]
+    [DataRow("net11.0", "-p:TargetFramework=net11.0")]
+    [DataRow("net11.0;PreBuildEvent=touch x", "-p:TargetFramework=net11.0%3BPreBuildEvent=touch x")]
+    [DataRow("a,b=%3B", "-p:TargetFramework=a%2Cb=%253B")]
+    public void AValueStaysOneProperty(string value, string expected) => Assert.AreEqual(expected, ContractProject.Property("TargetFramework", value));
+
+    /// <summary>A program is never taken from the directory somebody happens to work in, also not if the search path says so (GHSA-f3mp-rgpq-v33g).</summary>
+    [TestMethod]
+    public void AToolIsNotLookedForInTheCurrentDirectory()
+    {
+        using var directory = new TempDirectory();
+        var (path, current) = (Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory);
+        var tool = "selvage-tool-of-nobody" + (OperatingSystem.IsWindows() ? ".exe" : "");
+        File.WriteAllText(Path.Combine(directory.Path, tool), "");
+        try
+        {
+            Environment.CurrentDirectory = directory.Path;
+            foreach (var entry in new[] { ".", "", "sub/..", Path.GetFileName(directory.Path) + "/../." })
+            {
+                Environment.SetEnvironmentVariable("PATH", entry + Path.PathSeparator + path);
+                Assert.IsNull(ProcessRunner.Locate("selvage-tool-of-nobody"), entry);
+            }
+
+            Environment.SetEnvironmentVariable("PATH", "." + Path.PathSeparator + directory.Path);
+            Assert.AreEqual(Path.Combine(directory.Path, tool), ProcessRunner.Locate("selvage-tool-of-nobody"));
+        }
+        finally
+        {
+            Environment.CurrentDirectory = current;
+            Environment.SetEnvironmentVariable("PATH", path);
+        }
+    }
+}
+
 [TestClass]
 public sealed class ProofPolicyTests
 {
@@ -258,6 +298,32 @@ public sealed class IdentityTests
         Assert.AreEqual(Hashing.Sha256File(InvoiceDll), facts.Sha256);
         Assert.AreEqual(typeof(Invoice.Amounts).Module.ModuleVersionId.ToString("D"), facts.Mvid);
         StringAssert.StartsWith(facts.TargetFramework, "net");
+    }
+
+    /// <summary>A reference is named, not placed: a name with a directory leads to no file (GHSA-9pwq-6w7x-29pg).</summary>
+    [TestMethod]
+    [DataRow("public static class T { public static int M() => new C().N; }", DisplayName = "a class")]
+    [DataRow("public static class T { public static void M(E e) { } }", DisplayName = "an enum")]
+    public void AReferenceWithADirectoryInItsNameIsRefused(string source)
+    {
+        using var directory = new TempDirectory();
+        const string declared = "public class C { public int N; } public enum E { A }";
+        var outside = Path.Combine(Directory.CreateDirectory(Path.Combine(directory.Path, "outside")).FullName, "Secret");
+        File.WriteAllBytes(outside + ".dll", TestAssemblies.Compile("Secret", declared));
+        var beside = Directory.CreateDirectory(Path.Combine(directory.Path, "beside")).FullName;
+        foreach (var name in new[] { outside, "../outside/Secret", "..\\outside\\Secret" })
+        {
+            // No compiler takes such a name, so it is written over one of the same length.
+            var usualName = new string('z', name.Length);
+            var image = TestAssemblies.Compile("App", source, references: TestAssemblies.Compile(usualName, declared));
+            System.Text.Encoding.UTF8.GetBytes(name).CopyTo(image, image.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(usualName)));
+            using var subject = new AssemblyImage(image);
+            var refused = Assert.ThrowsExactly<BadImageFormatException>(() => AssemblyInspector.Inspect(subject, "App.dll", beside), name);
+            StringAssert.Contains(refused.Message, "is no name of an assembly");
+        }
+
+        using var usual = new AssemblyImage(TestAssemblies.Compile("App", source, references: TestAssemblies.Compile("My Lib.x", declared)));
+        Assert.IsFalse(AssemblyInspector.Inspect(usual, "App.dll", beside).References.ContainsKey("My Lib.x.dll"));
     }
 
     [TestMethod]
