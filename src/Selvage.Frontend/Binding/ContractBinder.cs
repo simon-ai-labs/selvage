@@ -674,9 +674,13 @@ namespace Selvage.Frontend.Binding
         protected IrExpr? TranslateWhole(IOperation op)
         {
             // The operations first, because the translation itself goes down level by level. A few of them, such as Math.Clamp, become several levels.
-            if (!IsTooDeep(op, o => o.ChildOperations) && Translate(op) is var condition && !IsTooDeep(condition))
+            if (!IsTooDeep(op, o => o.ChildOperations))
             {
-                return condition;
+                var condition = Translate(op);
+                if (!IsTooDeep(condition))
+                {
+                    return condition;
+                }
             }
 
             Unsupported(op.Syntax, Inv($"a condition with more than {MostLevels} operations inside each other"));
