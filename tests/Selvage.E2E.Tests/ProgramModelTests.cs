@@ -1469,6 +1469,7 @@ public sealed class ProgramModelTests
             public static bool AnyPositive(List<int> a, List<int> b, int i) => a.Any(x => x > 0);
             public static bool AllMore(List<int> a, List<int> b, int i) => a.All(x => x >= i);
             public static bool AnyLong(List<long> a, List<long> b, int i) => a.Any(x => x == i);
+            public static bool Both(List<int> a, List<int> b, int i) => a.All(x => x > i) && b.Any(x => x > 0);
             public static bool AllLow(List<Tone> a, List<Tone> b, int i) => a.All(x => x != Tone.Mid);
             public static bool AnyThere(List<Item> a, List<Item> b, int i) => a.Any(x => x != null);
             public static bool AllGood(List<Item> a, List<Item> b, int i) => a.All(Good);
@@ -1504,6 +1505,139 @@ public sealed class ProgramModelTests
             Assert.Contains("Calls: 101", expected, "Both stop at the first entry that decides.");
             Assert.Contains("Nothing: threw argumentNull", expected);
         }
+    }
+
+    /// <summary>The conditions of clauses over entries (ADR-73), with the number for the result.</summary>
+    private static readonly (string Name, string Clause)[] EntryClauses =
+    [
+        ("Below", "xs.All(x => x < k)"),
+        ("Above", "xs.Any(x => x > k)"),
+        ("Under", "xs.All(x => x <= limits.Max)"),
+        ("NotUnder", "!xs.All(x => x <= limits.Max)"),
+        ("Over", "xs.Any(x => x > limits.Max)"),
+        ("Asked", "xs.All(x => limits != null && x <= limits.Max)"),
+        ("Result", "xs.All(x => x <= r)"),
+        ("Two", "xs.All(x => x > 0) && xs.Any(x => x == k)"),
+        ("Either", "xs.All(x => x < k) || ys.Any(y => y != null && y.V > r)"),
+        ("Objects", "ys.All(y => y != null && y.V <= unchecked(r + k))"),
+        ("Kept", "xs.All(x => x >= Spec.Old(limits.Max) && x <= limits.Max)"),
+    ];
+
+    /// <summary>
+    /// What a clause over entries means in <c>Rule.lean</c> against what the same expression yields on the runtime, compiled with and without optimization (ADR-73): null, no entries, null entries, a
+    /// condition that reads a parameter, a field before and after the call, or the result, and one that throws. Where C# throws, the clause has no value, whether it is negated or not. No clause can
+    /// have a bound or a number of entries yet; their meaning is compared with that of <c>Take</c> and <c>Count</c>.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release, "List<int>", "List<Item>")]
+    [DataRow(OptimizationLevel.Debug, "int[]", "Item[]")]
+    public async Task ClausesForEntriesMeanWhatTheRuntimeSays(OptimizationLevel optimization, string numbers, string items) // issue 567
+    {
+        var parameters = $"{numbers} xs, {items} ys, int k, Limits limits";
+        string[] more = ["xs.Take(k).All(x => x > 0)", "xs.Count(x => x > 0)", "xs.Take(k).Count(x => x > 0)"];
+        var compilation = CompilationFor($$"""
+            using System.Collections.Generic; using System.Linq; using Selvage;
+            public sealed class Item { public int V; }
+            public sealed class Limits { public int Max; }
+            public static class T
+            {
+                [Verify] public static int Positive({{parameters}}) { Spec.Ensures((int r) => xs.All(x => x > 0)); return 0; }
+                {{string.Join("\n", EntryClauses.Select(c => $"[Verify] public static int {c.Name}({parameters}) {{ Spec.Ensures((int r) => {c.Clause}); return 0; }}"))}}
+            }
+            public static class Ran
+            {
+                public static bool Taken({{parameters}}, Limits before, int r) => {{more[0]}};
+                public static int Counted({{parameters}}, Limits before, int r) => {{more[1]}};
+                public static int CountedTaken({{parameters}}, Limits before, int r) => {{more[2]}};
+                {{string.Join("\n", EntryClauses.Select(c => $"public static bool {c.Name}({parameters}, Limits before, int r) => {c.Clause.Replace("Spec.Old(limits.Max)", "before.Max", StringComparison.Ordinal)};"))}}
+            }
+            """, optimization).AddReferences(MetadataReference.CreateFromFile(E2E.ContractsDll));
+        var bound = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+        string Contract(string name) => Frontend.Emit.LeanEmitter.ProgramContract(bound.Rules.Single(b => b.TargetSymbol.Name == name).Rule, c => c == "Item" ? "1" : "2",
+            f => f.ToString() == "Item::V" ? "10" : f.ToString() == "Limits::Max" ? "20" : f.Equals(IrArray.Length) ? "lengthStep" : throw new InvalidOperationException(f.ToString()));
+
+        var (lists, rows) = (numbers[^1] == '>', new List<(object?[] Args, string View)>());
+        foreach (var xs in new int[]?[] { null, [], [5, -3], [-3, 5, 7], [7, 7, int.MaxValue] })
+        {
+            foreach (var ys in new int?[]?[] { null, [], [4, null], [1, 9] })
+            {
+                foreach (var k in new[] { -1, 0, 2, 7, int.MinValue, int.MaxValue })
+                {
+                    foreach (var (before, after) in new (int, int)?[] { null, (-3, 7), (7, 5) }.Select(l => (l?.Item1, l?.Item2)))
+                    {
+                        var (r, list) = (k == 2 ? 5 : int.MaxValue, lists ? "list" : "array");
+                        string Heap(int? max) => $"[.{list} .int32 [{string.Join(", ", (xs ?? []).Select(x => Lean(x)))}], .{list} (.ref (some 1)) [{string.Join(", ", (ys ?? []).Select((y, n) => y is null ? ".ref none" : $".ref (some {3 + n})"))}], "
+                            + $".inst (some 2) [2] fun _ => {Lean(max ?? 0)}{string.Concat((ys ?? []).Select(y => $", .inst (some 1) [1] fun _ => {Lean(y ?? 0)}"))}]";
+                        string Ref(bool there, int address) => there ? $".ref (some {address})" : ".ref none";
+                        rows.Add(([In(xs, x => x), In(ys, y => y), k, after, before, r],
+                            $"⟨[{Ref(xs != null, 0)}, {Ref(ys != null, 1)}, {Lean(k)}, {Ref(after != null, 2)}], {Heap(before)}, {Heap(after)}, some ({Lean(r)}), .base⟩"));
+                    }
+                }
+            }
+        }
+
+        var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
+            def image : Image := { entry := 0, methods := [], externals := [], fields := [⟨10, 1, .int32⟩, ⟨20, 2, .int32⟩], classes := [⟨1, [1], true⟩, ⟨2, [2], true⟩], overrides := [], statics := [] }
+            def views : List View := [{{string.Join(",\n  ", rows.Select(r => r.View))}}]
+            def said (c : Program.Contract) (v : View) : String := match eval (c.read image v) (resultVal c.returns v.result) c.ensures with
+              | .ok (.bool b) => if b then "1" else "0"
+              | _ => "threw"
+            /-- The length is read beside the comparison, and null has none. -/
+            def number (c : Program.Contract) (v : View) : String := match c.items.map (Items.read image v) with
+              | [Val.int32 n] => toString n.toInt
+              | _ => "threw"
+            def taken (c : Program.Contract) : Program.Contract := { c with items := c.items.map ({ · with upTo := some (.value ⟨.arg 2, [], true⟩ .int32) }) }
+            def counted (c : Program.Contract) : Program.Contract := { c with items := c.items.map ({ · with count := true }) }
+
+            """);
+        foreach (var name in EntryClauses.Select(c => c.Name).Append("Positive"))
+        {
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {name}\n{Contract(name)}\nend {name}\n");
+        }
+
+        var ran = Assembly.Load(Emit(compilation)).GetType("Ran")!;
+        var expected = new List<string>();
+        foreach (var (name, said) in EntryClauses.Select(c => (c.Name, $"said {c.Name}.contract"))
+            .Concat([("Taken", "said (taken Positive.contract)"), ("Counted", "number (counted Positive.contract)"), ("CountedTaken", "number (counted (taken Positive.contract))")]))
+        {
+            lean.Append(CultureInfo.InvariantCulture, $"#eval views.forM fun v => IO.println s!\"{name}: {{{said} v}}\"\n");
+            var method = ran.GetMethod(name)!;
+            var (item, limits) = (ran.Assembly.GetType("Item")!, ran.Assembly.GetType("Limits")!);
+            object? Made(Type type, string field, int? value)
+            {
+                var made = value is null ? null : Activator.CreateInstance(type);
+                type.GetField(field)!.SetValue(made ?? Activator.CreateInstance(type), value ?? 0);
+                return made;
+            }
+
+            IList? Sequence(Type type, IEnumerable<object?>? entries)
+            {
+                if (entries is null)
+                {
+                    return null;
+                }
+
+                var element = type.IsArray ? type.GetElementType()! : type.GetGenericArguments()[0];
+                var array = Array.CreateInstance(element, entries.Count());
+                entries.Select((e, n) => (Entry: element == item ? Made(item, "V", (int?)e) : e, n)).ToList().ForEach(e => array.SetValue(e.Entry, e.n));
+                return type.IsArray ? array : (IList)Activator.CreateInstance(type, array)!;
+            }
+
+            var types = method.GetParameters().Select(p => p.ParameterType).ToArray();
+            foreach (var (args, _) in rows)
+            {
+                var answer = Run(method, [Sequence(types[0], (IEnumerable<object?>?)args[0])!, Sequence(types[1], (IEnumerable<object?>?)args[1])!, args[2]!, Made(limits, "Max", (int?)args[3])!, Made(limits, "Max", (int?)args[4])!, args[5]!]);
+                expected.Add($"{name}: {(answer.StartsWith("threw", StringComparison.Ordinal) ? "threw" : answer)}");
+            }
+
+            // Each way occurs, so that no clause agrees for want of a case. Only the one that asks for null never throws for the limits.
+            Assert.IsTrue(new[] { "1", "0", "threw" }.All(a => expected.Contains($"{name}: {a}")), name);
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+
+        static IEnumerable<object?>? In<T>(T[]? values, Func<T, object?> entry) => values?.Select(entry).ToArray();
     }
 
     private const string QuestionMethods = """
