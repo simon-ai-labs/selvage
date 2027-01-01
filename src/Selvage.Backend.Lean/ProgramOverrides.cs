@@ -37,7 +37,7 @@ public static partial class ProgramExtractor
     /// Writes types so that two texts are the same only if the types are. Around the scope of a name stand marks: without them the texts of two types can only
     /// differ if the types do, because a type keeps its name when an assembly forwards it.
     /// </summary>
-    private sealed class TypeTexts(KindProvider kinds) : ISignatureTypeProvider<string, ImmutableArray<string>>
+    private sealed class TypeTexts(ProgramKinds kinds) : ISignatureTypeProvider<string, ImmutableArray<string>>
     {
         private static string Scoped(EntityHandle scope, string name) => $"\u0001{MetadataTokens.GetToken(scope):X8}\u0002{name}";
 

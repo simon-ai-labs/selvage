@@ -273,7 +273,7 @@ public static partial class ProgramExtractor
             var isDictionary = type == "System.Collections.Generic.Dictionary`2" && plain.Length == 2;
             var isCollection = (isDictionary || (type is "System.Collections.Generic.HashSet`1" or "System.Collections.Generic.List`1" && plain.Length == 1)) && kinds.IsCollections(member.Parent);
             // Only here a string has a kind of its own.
-            var arguments = isCollection ? new KindProvider(md, foreign, true, Types).Parent(member.Parent).Arguments : [];
+            var arguments = isCollection ? kinds.WithStrings().Parent(member.Parent).Arguments : [];
             // The runtime loads the type together with its arguments; which value types of other assemblies it takes is not known here.
             if (arguments.Any(a => HeldIn(a) is null) || (isCollection && Simple([md.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(Mentions, null)], owner) is not null))
             {

@@ -119,7 +119,7 @@ public sealed class DecisionTableTests
     [TestMethod]
     public void APinnedVariableIsOutsideTheModelAndKeepsItsNameForTheReaders()
     {
-        var kinds = Backend.GetTypes().Single(t => t.Name == "KindProvider");
+        var kinds = Backend.GetTypes().Single(t => t.Name == "ProgramKinds");
         foreach (var shape in Enum.GetValues<ProgramShape>())
         {
             Assert.AreEqual(ProgramKind.Other, Call(kinds, "GetPinnedType", RuntimeHelpers.GetUninitializedObject(kinds), new ProgramKind(shape, 3, ProgramShape.Int32)), $"{shape}");
