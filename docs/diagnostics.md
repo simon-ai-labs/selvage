@@ -737,7 +737,7 @@ A required rule from `selvage.required.json` is no longer marked in the project.
 
 The contract is another one than the approved or bound one.
 
-Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new, or what can be the reason if they read the same (their order, something they use, or another version of Selvage that reads them in another way), and says whether the new contract is weaker (with an input that shows it), at least as strong or equivalent (proven by Lean), or that this is not decided. It is an error in every case.
+Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new, or what can be the reason if they read the same (their order, something they use, or another version of Selvage that reads them in another way), and says whether the new contract is weaker (with an input that shows it), at least as strong or equivalent (proven by Lean), or that this is not decided, and why: for example "the approval does not record the contract itself" (the next `selvage approve` does), "the contract in the approval cannot be read" if the file was changed by hand or written by another version of Selvage, or "Lean does not compare contracts about float or double", where only the search for an input that shows a weaker contract answers. It is an error in every case.
 
 **What to do.** Read the clauses that the message names. If the change was not intended, revert it. If it was, the person responsible for the rule records it with `selvage approve`; a weaker contract needs a reason.
 
