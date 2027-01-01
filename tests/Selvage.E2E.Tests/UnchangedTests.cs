@@ -1,3 +1,5 @@
+using Selvage.Cli.Live;
+
 namespace Selvage.E2E.Tests;
 
 /// <summary>
@@ -127,6 +129,29 @@ public sealed class UnchangedTests
         await Changed("one file more in the directory of the tool", () => File.WriteAllText(Path.Combine(subject.Host, "tools", "more.txt"), ""));
         await Changed("another runtime", () => Directory.CreateDirectory(Path.Combine(subject.Runtimes, "99.0.0")));
         await File_("a DLL of the runtime", Directory.EnumerateFiles(subject.Runtimes, "System.Linq.dll", SearchOption.AllDirectories).First());
+    }
+
+    /// <summary>A build that finds nothing to verify still describes itself. Otherwise a new time, as after a checkout, leaves the answers outdated for good.</summary>
+    // issue 476
+    [TestMethod]
+    public async Task UnchangedBuildSettlesWhatOnlyLooksYounger()
+    {
+        var subject = Create(Good);
+        var project = subject.Fixture.ProjectPath;
+        await subject.AssertAsync(true, "The first build.");
+        foreach (var (what, change) in new (string, Action)[]
+        {
+            ("a new time of a source", () => { }), ("a comment in the project file", () => File.WriteAllText(project, File.ReadAllText(project).Replace("</Project>", "<!-- A remark. --></Project>", StringComparison.Ordinal))),
+        })
+        {
+            change();
+            File.SetLastWriteTimeUtc(subject.Fixture.SourcePath, File.GetLastWriteTimeUtc(Path.Combine(subject.Out, "result.json")).AddTicks(1));
+            StringAssert.Contains(LastResult.Find(project).Result!.Outdated, "is younger", what);
+            await subject.AssertAsync(false, what);
+            var last = LastResult.Find(project).Result!;
+            Assert.AreEqual((ResultStatus.Proven, null), (last.Status, last.Outdated), what);
+            Assert.IsNull(LiveProject.Read(project).Project!.Outdated(), what);
+        }
     }
 
     /// <summary>A list that was changed or cut off, a receipt that is gone, and what always asks for a new run.</summary>
