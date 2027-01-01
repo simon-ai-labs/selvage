@@ -48,9 +48,17 @@
 % =============================================================================
 \section{Version 1.7.0 (in development)}
 
-Not published yet. This version is about collections.
+Not published yet. This version is about lists and the calls that go through them.
+
+\subsection{Clearer results}
+
+\change{575}{A rule that is too large always says so}
+{If a proof needs more memory than Lean may use, the rule is open with \code{SEL3002} also where Lean crashed over it, and a contract that is too deep is \code{SEL1001} instead of ending the build without a message. A Lean that the system ended is \code{SEL4010} now, because that says nothing about the rule.}
 
 \subsection{For contributors}
+
+\change{566}{How LINQ calls on a list will be proven is decided}
+{\code{Count}, \code{First}, \code{Where} and \code{Select} will be read as ordinary loops, so the order of the calls, their effects and their exceptions are those of .NET, and nobody writes an invariant for them. ADR-70 has the decision, and a trial proves a rule about \code{Count} and one about \code{Where} for lists of every length. No method is proven that was not proven before.}
 
 \change{496}{Each described member of .NET stands in one table}
 {What the model knows about a member such as \code{Math.Clamp} or \code{Enumerable.Any} is now a method of its own, and two tables name these methods in the order in which they are asked. Bodies written for such members share one header, which also fits long ones, and their exceptions one list of numbers. The proof files are the same as before.}
@@ -68,6 +76,11 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
+
+\subsection{Damaged and unusual input}
+
+\change{479}{Damaged code in a class no longer ends the run}
+{If the DLL had damaged code in a method of a class with \code{Spec.Always}, the whole run ended with an exception, and no rule got a result. Now only the rules of this class are open with \code{SEL3004}, and the message names the method.}
 
 \subsection{Documentation}
 

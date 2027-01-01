@@ -3,6 +3,12 @@
 As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.7.0
+
+**Rules that are too large, and the size of the library ([issue 575](https://github.com/simon-ai-labs/selvage/issues/575), [ADR-72](adr/ADR-72-rules-that-are-too-large.md)):** A rule whose proof passes the memory of Lean is open (`SEL3002`) also where Lean ended over it; before it was `SEL4010`. A contract with more than 500 levels is `SEL1001`; before, the process
+ended without a diagnostic. Lean ended from outside (code 137) is `SEL4010` instead of `SEL3002`. The proof library, the axioms and the generated proofs are unchanged. What each issue of this version costs stands in [library-size.md](library-size.md); the issue stays open until the last row.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build, the unit tests, the end-to-end tests `OracleTests`, `ToolTests` and `SkillTests`, and `eng/acceptance/run.sh`. A rule with 300 multiplications in a row was `SEL4010` before and is `SEL3002` now. **Not run:** the other end-to-end tests and the coverage.
+
 ## In development for 1.5.0
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
@@ -955,6 +961,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | Laws of the CIL model (`ConformanceLaws.lean`) | checked by `lake build Selvage.Cil.Conformance`: arithmetic, overflow, comparison, refusals and header for all values or all bytes, and rules that must not be provable. 55 changes were put into copies of `Semantics.lean` and `Decode.lean` one at a time: one changes nothing (a condition stated twice), the other 54 were all noticed; the self-tests before these files noticed 36 of them (2026-12-22, not in the repository) |
 | Program model against the runtime (`ProgramModelTests`) | generated and handwritten C# methods with objects, calls, `new`, `switch` and lambdas, compiled in Release and Debug, give the same result in the model and on the .NET runtime for every tried input (2026-12-23) |
 | Self-tests of the program model (`proofs/Selvage/Program/ConformanceExamples.lean`, `ConformanceFloatExamples.lean`) | checked by `lake build Selvage.Program.Conformance`, no longer by `lake build Selvage` (issue 176) |
+| Trial for sequences (`proofs/Selvage/Program/ConformanceSequences.lean`, [ADR-70](adr/ADR-70-sequences.md)) | checked by `lake build Selvage.Program.Conformance`: a rule about `Count` and one about `Where` with `ToArray` are proven for every length, a wrong one is refuted. `SequenceTrialTests` runs the same bytes on the .NET runtime 11.0.0 beside `System.Linq`, 8 sources with 4 conditions each (2027-01-01, on Linux). The product does not use it yet: these calls are `SEL1101` |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `dotnet build` with properties on the command line | end-to-end tests with the files of `Selvage.Sdk`: a symbol, a conditional source file and checked arithmetic apply to the contract as to the DLL; both return values with and without the symbol |
