@@ -139,3 +139,22 @@ A contract that differs from the approved one needs Lean for the sentence about 
 - Errors of the project are now reported before Lean is fetched, not only a project without a rule.
 - A search for branches that an earlier run left out ([issue 168](https://github.com/simon-ai-labs/selvage/issues/168)) is made up for also when every proof is kept, but only where Lean and the library are ready. Nothing is installed or reported for it.
 - A first call that only answers whether Lean is needed was rejected: every build would read the project twice.
+
+## Addition of 1 January 2027: the SDK that Selvage is built with
+
+**Context.** The workflows asked for `11.0.x`, and `global.json` took the newest SDK that is installed. With the release of 11.0.200 the jobs on Windows and macOS would have built with an SDK that the toolchain lock refuses (`SEL4009`),
+and no pull request could have been merged ([issue 519](https://github.com/simon-ai-labs/selvage/issues/519)). The version in the lock is also the lowest one a user may have, so it cannot follow every patch of Microsoft.
+
+**Decision.** Two numbers with two meanings. `eng/toolchain.lock.json` says which SDKs are admitted: 11.0.100 and its later patches, unchanged. `eng/build-sdk.json` says with which of them Selvage is built and tested: 11.0.101, the patch of 8 December 2026.
+
+- The action `.github/actions/verifier` and the two images take the version of `eng/build-sdk.json`. The jobs that try the packages as a user does (`windows`, `macos`, `visualstudio`, `journey`) take the newest patch of the same feature band, `11.0.1xx`, and never another band.
+- The action installs into a directory of its own, because the image of a runner has other SDKs that `dotnet` could choose.
+- Every `global.json` names the lowest SDK of the lock with `latestPatch`, so a contributor needs no particular patch.
+- `LangVersion` is a number. `latest` means another language with another SDK.
+- `VersionTests` compares all these places. A new patch is one commit that changes `eng/build-sdk.json` and the places the test names. The compiler changes with it, so it needs the full acceptance run.
+
+**Rejected.**
+- *A higher version in the lock.* It would refuse everybody who has only 11.0.100.
+- *A wider `rollForward` in the lock.* Which SDK is trusted is a decision and must not follow from a date of Microsoft.
+- *`disable` in `global.json`.* Microsoft recommends it for projects with lock files. The locked restore passes with both patches, and it would force one exact patch on every contributor.
+- *The newest patch in every job.* The packages would come from an SDK that nobody chose.
