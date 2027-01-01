@@ -103,6 +103,27 @@ public sealed class KernelRunTests
     /// <summary>What the programs were started for. The rules that are asked alone come in any order.</summary>
     private string[] Calls => File.Exists(Path.Combine(_tool.Home, "calls.txt")) ? File.ReadAllLines(Path.Combine(_tool.Home, "calls.txt")) : [];
 
+    /// <summary>The second kernel and the comparison read exactly what the exporter wrote: nothing on the way decodes it, changes the ends of its lines or adds one.</summary>
+    // issue 564
+    [TestMethod]
+    public async Task ExportReachesTheKernelByteForByte()
+    {
+        var bin = Path.Combine(_tool.Home, "toolchain", "bin");
+        File.WriteAllText(Path.Combine(bin, "leanexport"), "#!/bin/sh\ncase \"$1\" in *.challenge) printf 'stated\\r\\n\\377' ;; *) printf '{\"meta\":{\"exporter\":{\"name\":\"e\",\"version\":\"1\"}}}\\nproof\\r\\n\\376' ;; esac\n");
+        File.WriteAllText(Path.Combine(bin, "nanoda_bin"), $"#!/bin/sh\nif [ \"$1\" = --help ]; then echo 'nanoda_bin 0.4.0'; exit 0; fi\ncat \"$(dirname \"$1\")/kernel.export\" > '{_tool.Home}/kernel.seen'\n");
+        File.WriteAllText(Path.Combine(bin, "con-leche"), $"#!/bin/sh\ncat \"$2\" > '{_tool.Home}/stated.seen'; cat \"$3\" > '{_tool.Home}/proof.seen'\n");
+
+        var asked = Rule("A");
+        var run = await new SecondKernel(_tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(_tool.Home, _tool.Home, [asked.Proof], [], _tool.Home);
+
+        Assert.AreEqual(ToolOutcome.Ok, run.Outcome, run.Diagnostic);
+        Assert.AreEqual("e 1", run.Value!.Exporter);
+        byte[] proof = [.. "{\"meta\":{\"exporter\":{\"name\":\"e\",\"version\":\"1\"}}}\nproof\r\n"u8, 0xFE];
+        CollectionAssert.AreEqual(proof, File.ReadAllBytes(Path.Combine(_tool.Home, "kernel.seen")));
+        CollectionAssert.AreEqual(proof, File.ReadAllBytes(Path.Combine(_tool.Home, "proof.seen")));
+        CollectionAssert.AreEqual((byte[])[.. "stated\r\n"u8, 0xFF], File.ReadAllBytes(Path.Combine(_tool.Home, "stated.seen")));
+    }
+
     // issue 460
     [TestMethod]
     [DataRow(true)]
