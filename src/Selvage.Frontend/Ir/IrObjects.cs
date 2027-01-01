@@ -60,7 +60,15 @@ namespace Selvage.Frontend.Ir
             return new IrSlot(null, name);
         }
 
-        public static IrSlot Array(IrSlot element) => new IrSlot(null, element.Name + "[]", element: element);
+        [Verify]
+        public static IrSlot Array(IrSlot element)
+        {
+            Spec.Requires(element != null);
+            Spec.Ensures((IrSlot r) => r != null && r.Name == element.Name + "[]" && ReferenceEquals(r.Element, element) && r.Scalar == null && r.Number == null && !r.IsList);
+
+            return new IrSlot(null, element.Name + "[]", element: element);
+        }
+
         /// <summary>The types that are lists in the model, as they stand in a signature before the type of the entries.</summary>
         public static readonly IReadOnlyList<string> Lists = new[] { "System.Collections.Generic.List`1<", "System.Collections.Generic.IReadOnlyList`1<", "System.Collections.Generic.IReadOnlyCollection`1<" };
 
@@ -97,10 +105,25 @@ namespace Selvage.Frontend.Ir
 
         public string DeclaringType { get; }
         public string Name { get; }
-        public bool Equals(IrField? other) => other != null && DeclaringType == other.DeclaringType && Name == other.Name;
+
+        [Verify]
+        public bool Equals(IrField? other)
+        {
+            Spec.Ensures((bool r) => r == (other != null && DeclaringType == other.DeclaringType && Name == other.Name));
+
+            return other != null && DeclaringType == other.DeclaringType && Name == other.Name;
+        }
+
         public override bool Equals(object? obj) => Equals(obj as IrField);
         public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(DeclaringType) * 31 + StringComparer.Ordinal.GetHashCode(Name);
-        public override string ToString() => DeclaringType + "::" + Name;
+
+        [Verify]
+        public override string ToString()
+        {
+            Spec.Ensures((string r) => r == DeclaringType + "::" + Name);
+
+            return DeclaringType + "::" + Name;
+        }
     }
 
     /// <summary>
@@ -286,9 +309,29 @@ namespace Selvage.Frontend.Ir
 
         public IEnumerable<IrPlace> Places => Text != null ? Text.Places : new[] { Place, Other, Key?.Place }.OfType<IrPlace>();
 
-        public static IrObservation Value(IrPlace place, IrType type) => new IrObservation(IrObservationKind.Value, type, place, null);
-        public static IrObservation IsNull(IrPlace place) => new IrObservation(IrObservationKind.IsNull, IrType.Bool, place, null);
-        public static IrObservation Same(IrPlace left, IrPlace right) => new IrObservation(IrObservationKind.Same, IrType.Bool, left, right);
+        [Verify]
+        public static IrObservation Value(IrPlace place, IrType type)
+        {
+            Spec.Ensures((IrObservation r) => r != null && r.Kind == IrObservationKind.Value && r.Type == type && ReferenceEquals(r.Place, place) && r.Other == null && r.Equal == null && !r.AnyOrder && r.Text == null && r.Key == null);
+
+            return new IrObservation(IrObservationKind.Value, type, place, null);
+        }
+
+        [Verify]
+        public static IrObservation IsNull(IrPlace place)
+        {
+            Spec.Ensures((IrObservation r) => r != null && r.Kind == IrObservationKind.IsNull && r.Type == IrType.Bool && ReferenceEquals(r.Place, place) && r.Other == null && r.Equal == null && !r.AnyOrder && r.Text == null && r.Key == null);
+
+            return new IrObservation(IrObservationKind.IsNull, IrType.Bool, place, null);
+        }
+
+        [Verify]
+        public static IrObservation Same(IrPlace left, IrPlace right)
+        {
+            Spec.Ensures((IrObservation r) => r != null && r.Kind == IrObservationKind.Same && r.Type == IrType.Bool && ReferenceEquals(r.Place, left) && ReferenceEquals(r.Other, right) && r.Equal == null && !r.AnyOrder && r.Text == null && r.Key == null);
+
+            return new IrObservation(IrObservationKind.Same, IrType.Bool, left, right);
+        }
 
         public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
             => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
@@ -300,7 +343,13 @@ namespace Selvage.Frontend.Ir
             => new IrObservation(IrObservationKind.Joined, length ? IrType.Int32 : IrType.Int64, Nowhere, null, text: text);
 
         /// <summary>As a Bool whether <paramref name="place"/> has the key, otherwise the value it has for it; without the key there is none.</summary>
-        public static IrObservation Asked(IrPlace place, IrKey key, IrType type) => new IrObservation(IrObservationKind.Asked, type, place, null, key: key);
+        [Verify]
+        public static IrObservation Asked(IrPlace place, IrKey key, IrType type)
+        {
+            Spec.Ensures((IrObservation r) => r != null && r.Kind == IrObservationKind.Asked && r.Type == type && ReferenceEquals(r.Place, place) && r.Other == null && r.Equal == null && !r.AnyOrder && r.Text == null && ReferenceEquals(r.Key, key));
+
+            return new IrObservation(IrObservationKind.Asked, type, place, null, key: key);
+        }
 
         // The same two arrays can be compared in different ways: All and Any bring a condition of their own (ADR-63).
         private bool ComparesAs(IrObservation other) => Equal is null || other.Equal is null ? Equal == other.Equal : Equal.IsSame(other.Equal) && Entries.SequenceEqual(other.Entries);

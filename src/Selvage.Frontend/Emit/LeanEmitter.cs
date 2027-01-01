@@ -10,7 +10,13 @@ namespace Selvage.Frontend.Emit
     {
         public const string GeneratedNamespace = "SelvageGenerated";
 
-        public static string HullTheorem(string ruleId) => GeneratedNamespace + "." + ruleId + ".required";
+        [Verify]
+        public static string HullTheorem(string ruleId)
+        {
+            Spec.Ensures((string r) => r == "SelvageGenerated." + ruleId + ".required");
+
+            return GeneratedNamespace + "." + ruleId + ".required";
+        }
 
         /// <summary>A value of a type as the contract data hold it.</summary>
         public static string Value(IrType type, string text) => Value(IrExpr.Const(type, text));
@@ -239,11 +245,23 @@ namespace Selvage.Frontend.Emit
         private const string CarriedName = "carried";
 
         /// <summary>The theorem of <see cref="ProgramHull"/> with <c>carried</c>.</summary>
-        public static string CarriedTheorem(string ruleId) => GeneratedNamespace + "." + ruleId + "." + CarriedName;
+        [Verify]
+        public static string CarriedTheorem(string ruleId)
+        {
+            Spec.Ensures((string r) => r == "SelvageGenerated." + ruleId + ".carried");
+
+            return GeneratedNamespace + "." + ruleId + "." + CarriedName;
+        }
 
         /// <param name="proof">Empty: only the definitions that the statement names.</param>
+        [Verify]
         private static string PortableText(PortablePart portable, string proof, string statement)
-            => portable.Extracted + "\n" + portable.Contract + "\n" + (proof.Length == 0 ? "" : Required + ": " + statement + " := by\n" + proof);
+        {
+            Spec.Requires(portable != null && proof != null);
+            Spec.Ensures((string r) => r == portable.Extracted + "\n" + portable.Contract + "\n" + (proof.Length == 0 ? "" : "set_option maxHeartbeats 1000000 in\ntheorem required : " + statement + " := by\n" + proof));
+
+            return portable.Extracted + "\n" + portable.Contract + "\n" + (proof.Length == 0 ? "" : Required + ": " + statement + " := by\n" + proof);
+        }
 
         /// <summary>The digest of the part of a proof file that is about the program without tokens: everything between the start and the end of its namespace, and the libraries it is checked with.</summary>
         public static string PortableDigest(string hull)

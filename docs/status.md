@@ -20,6 +20,12 @@ without a network ([test strategy](quality/test-strategy.md#test-levels), [ADR-1
 **Four more modules in the proof library ([issue 447](https://github.com/simon-ai-labs/selvage/issues/447)):** `Program/Common`, `Program/Free`, `Program/Spans` and `Program/Statements` hold lemmas and definitions that stood in `Calls`, `Cases`, `Invariants`, `Sound` and their neighbours, so that three long modules start to compile earlier: 58 s instead of 76 s on 4 cores. **The proof library changes** in its files, not in a statement, a definition of the model or an
 axiom. Its digest is a new one, so every kept proof is made again once.
 
+**Selvage proves itself with `1.1.2`, and with the state of the commit as well (2027-01-01, [ADR-16](adr/ADR-16-self-verification.md)).** The five projects reference the published `1.1.2` instead of `1.1.0`. It proves 207 rules, 53 more than before. A Debug build of this repository leaves the package out.
+The new job `self-application` lets the package of the commit prove the same rules anew and refute an error that is put in. It can stop a commit and approves nothing. An AI assistant wrote the 53 contracts, read them with their code and approved them; no second person has read them.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, on `77e1122` with this change: the Release build of `Selvage.slnx` with 207 of 207 rules proven anew by `1.1.2` and no warning, the 15 DLLs in the packages compared with the proven ones, and `eng/ci/self_application.py` with 207 of 207 rules proven by `1.3.0-dev` and the error
+in `StatusLabel` refuted for `status = Refuted (1)`. Also 5,868 unit tests in Debug, and `eng/acceptance/run.sh` in all three parts: 150 methods of the small samples proven, 150 of 150 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+**Not run:** the changed `verify` on GitHub, so the time of the new job there is not measured, the end-to-end tests, the coverage, and the tests of two scripts that need PowerShell.
+
 **What was run on this state**, after the merge with 1.3.0 and 1.4.0, on a virtual machine with 4 cores, Linux x64, with the pinned .NET SDK and the pinned Lean:
 
 - All tests in one run of `eng/coverage/run.sh`, at `87c119f`: 853 end-to-end tests with the real prover and 5913 unit tests passed, none failed; 97.5 % of the lines and 94.0 % of the branches are covered.

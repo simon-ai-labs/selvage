@@ -3,14 +3,14 @@
     Selvage proves its own decisions with the published Selvage.Build (docs/adr/ADR-16-self-verification.md). The verifier is a
     release from nuget.org and never the code of this checkout, so a defect introduced here cannot approve itself.
     packages.lock.json holds the digest of that package: a package of the same version built from this checkout is refused by the restore.
-    With the version used here, 1.1.0, a Release build proves the rules; a Debug build proves nothing and needs neither Lean nor a network. Later versions
-    verify every build (docs/adr/ADR-41-every-build.md). Whoever raises the reference to one sets SelvageSelfVerification to false for the Debug builds, below,
-    because the unit tests of this repository run in Debug and without the prover.
+    The package verifies every build (docs/adr/ADR-41-every-build.md). Here a Debug build leaves the proof out and needs neither Lean nor a network, because the unit
+    tests of this repository run in Debug and without the prover; SelvageSelfVerification=true proves there as well. Every other build that says nothing proves.
 
-    SelvageSelfVerification=false leaves the proof out. It is only for the jobs of a workflow in which the job self-verification proves the same bytes; there it is an
-    environment variable (eng/ci/test_workflows.py names the jobs). A build that says nothing proves.
+    SelvageSelfVerification=false leaves the proof out of a Release build. It is only for the jobs of a workflow in which the job self-verification proves the same bytes;
+    there it is an environment variable (eng/ci/test_workflows.py names the jobs).
   -->
   <PropertyGroup>
+    <SelvageSelfVerification Condition="'$(SelvageSelfVerification)' == '' and '$(Configuration)' == 'Debug'">false</SelvageSelfVerification>
     <SelvageSelfVerification Condition="'$(SelvageSelfVerification)' == ''">true</SelvageSelfVerification>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- Not the library in proofs/: that is the one of this checkout, and the released verifier brings its own. -->

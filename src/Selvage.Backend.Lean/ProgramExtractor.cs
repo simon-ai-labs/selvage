@@ -2434,7 +2434,14 @@ public static partial class ProgramExtractor
             return type.ResolutionScope.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type.ResolutionScope) + "/" + name : Qualified(md.GetString(type.Namespace), name);
         }
 
-        private static string Qualified(string space, string name) => space.Length == 0 ? name : space + "." + name;
+        [Verify]
+        private static string Qualified(string space, string name)
+        {
+            Spec.Requires(space != null);
+            Spec.Ensures((string r) => space == "" ? r == name : r == space + "." + name);
+
+            return space.Length == 0 ? name : space + "." + name;
+        }
 
         /// <summary>The name of the type a member belongs to and, for a generic one, its type arguments.</summary>
         public (string Name, ImmutableArray<ProgramKind> Arguments) Parent(EntityHandle parent)

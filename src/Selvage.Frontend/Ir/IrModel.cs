@@ -182,21 +182,66 @@ namespace Selvage.Frontend.Ir
         public static IrExpr Literal(string text) => new IrExpr(IrKind.Const, IrType.Int64, IrOp.None, false, IrText.Number(text).ToString(System.Globalization.CultureInfo.InvariantCulture), -1, None) { Text = text };
         public static IrExpr Param(int index, IrType type) => new IrExpr(IrKind.Param, type, IrOp.None, false, null, index, None);
         public static IrExpr Result(IrType type) => new IrExpr(IrKind.Result, type, IrOp.None, false, null, -1, None);
-        public static IrExpr Unary(IrOp op, IrType type, bool isChecked, IrExpr operand) => new IrExpr(IrKind.Unary, type, op, isChecked, null, -1, new[] { operand });
-        public static IrExpr Binary(IrOp op, IrType type, bool isChecked, IrExpr left, IrExpr right) => new IrExpr(IrKind.Binary, type, op, isChecked, null, -1, new[] { left, right });
-        public static IrExpr Cond(IrType type, IrExpr condition, IrExpr whenTrue, IrExpr whenFalse) => new IrExpr(IrKind.Cond, type, IrOp.None, false, null, -1, new[] { condition, whenTrue, whenFalse });
+
+        [Verify]
+        public static IrExpr Unary(IrOp op, IrType type, bool isChecked, IrExpr operand)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Unary && r.Type == type && r.Op == op && r.Checked == isChecked && r.Value == null && r.Text == null && r.Index == -1);
+
+            return new IrExpr(IrKind.Unary, type, op, isChecked, null, -1, new[] { operand });
+        }
+
+        [Verify]
+        public static IrExpr Binary(IrOp op, IrType type, bool isChecked, IrExpr left, IrExpr right)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Binary && r.Type == type && r.Op == op && r.Checked == isChecked && r.Value == null && r.Text == null && r.Index == -1);
+
+            return new IrExpr(IrKind.Binary, type, op, isChecked, null, -1, new[] { left, right });
+        }
+
+        [Verify]
+        public static IrExpr Cond(IrType type, IrExpr condition, IrExpr whenTrue, IrExpr whenFalse)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Cond && r.Type == type && r.Op == IrOp.None && !r.Checked && r.Value == null && r.Text == null && r.Index == -1);
+
+            return new IrExpr(IrKind.Cond, type, IrOp.None, false, null, -1, new[] { condition, whenTrue, whenFalse });
+        }
 
         /// <summary>The same number as an Int64, from Int32 or UInt32.</summary>
-        public static IrExpr Widen(IrExpr operand) => new IrExpr(IrKind.Widen, IrType.Int64, IrOp.None, false, null, -1, new[] { operand });
+        [Verify]
+        public static IrExpr Widen(IrExpr operand)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Widen && r.Type == IrType.Int64 && r.Op == IrOp.None && !r.Checked && r.Value == null && r.Text == null && r.Index == -1);
+
+            return new IrExpr(IrKind.Widen, IrType.Int64, IrOp.None, false, null, -1, new[] { operand });
+        }
 
         /// <summary>The same number as a UInt64, from UInt32.</summary>
-        public static IrExpr WidenUn(IrExpr operand) => new IrExpr(IrKind.WidenUn, IrType.UInt64, IrOp.None, false, null, -1, new[] { operand });
+        [Verify]
+        public static IrExpr WidenUn(IrExpr operand)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.WidenUn && r.Type == IrType.UInt64 && r.Op == IrOp.None && !r.Checked && r.Value == null && r.Text == null && r.Index == -1);
+
+            return new IrExpr(IrKind.WidenUn, IrType.UInt64, IrOp.None, false, null, -1, new[] { operand });
+        }
 
         /// <summary>The same number as a BigInteger, from Int32 or Int64.</summary>
-        public static IrExpr WidenBig(IrExpr operand) => new IrExpr(IrKind.WidenBig, IrType.BigInteger, IrOp.None, false, null, -1, new[] { operand });
+        [Verify]
+        public static IrExpr WidenBig(IrExpr operand)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.WidenBig && r.Type == IrType.BigInteger && r.Op == IrOp.None && !r.Checked && r.Value == null && r.Text == null && r.Index == -1);
+
+            return new IrExpr(IrKind.WidenBig, IrType.BigInteger, IrOp.None, false, null, -1, new[] { operand });
+        }
 
         /// <summary>The same number as a Decimal, from Int32 or Int64.</summary>
-        public static IrExpr WidenDec(IrExpr operand) => new IrExpr(IrKind.WidenDec, IrType.Decimal, IrOp.None, false, null, -1, new[] { operand });
+        [Verify]
+        public static IrExpr WidenDec(IrExpr operand)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.WidenDec && r.Type == IrType.Decimal && r.Op == IrOp.None && !r.Checked && r.Value == null && r.Text == null && r.Index == -1);
+
+            return new IrExpr(IrKind.WidenDec, IrType.Decimal, IrOp.None, false, null, -1, new[] { operand });
+        }
 
         /// <summary>The parameters it reads, in the order in which they first occur.</summary>
         internal void Inputs(List<int> found)
@@ -260,7 +305,18 @@ namespace Selvage.Frontend.Ir
         public bool IsScalar => !IsInstance && Result.Scalar != null && Declared.All(p => p.Scalar != null);
 
         public IReadOnlyList<IrType> Parameters => Declared.Select(p => p.Scalar ?? throw new InvalidOperationException(p.Name + " is not a value type.")).ToList();
-        public IrType Returns => Result.Scalar ?? throw new InvalidOperationException(Result.Name + " is not a value type.");
+        public IrType Returns
+        {
+            [Verify]
+            get
+            {
+                Spec.Requires(Result != null);
+                Spec.Throws<InvalidOperationException>(Result.Scalar == null);
+                Spec.Ensures((IrType r) => Result.Scalar == r);
+
+                return Result.Scalar ?? throw new InvalidOperationException(Result.Name + " is not a value type.");
+            }
+        }
 
         /// <summary>Canonical signature, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
         public string Signature => Result.Name + " " + DeclaringType + "::" + Method + "(" + string.Join(",", Declared.Select(p => p.Name)) + ")";
