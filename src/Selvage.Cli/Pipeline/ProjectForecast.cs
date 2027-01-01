@@ -112,7 +112,17 @@ public static class ProjectForecast
         }
 
         using var dll = new AssemblyImage(image.ToArray());
-        return (new Reader(optimised, dll, pdb.ToArray(), beside, directory).Methods(ct), null);
+        Reader reader;
+        try
+        {
+            reader = new Reader(optimised, dll, pdb.ToArray(), beside, directory);
+        }
+        catch (BadImageFormatException e)
+        {
+            return ([], e.Message);
+        }
+
+        return (reader.Methods(ct), null);
     }
 
     private sealed class Reader

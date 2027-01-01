@@ -1,7 +1,7 @@
 [
   {
     "name": "selvage_status",
-    "description": "Whether Selvage can be used in a project, what is set up, and one next step. Builds nothing.",
+    "description": "Whether Selvage can be used in a project, what is set up, and one next step. Builds nothing and starts no SDK of the repository, but MSBuild reads the project and can download SDK packages it names.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -100,8 +100,8 @@
     },
     "annotations": {
       "destructiveHint": false,
-      "openWorldHint": false,
-      "readOnlyHint": true
+      "openWorldHint": true,
+      "readOnlyHint": false
     }
   },
   {
