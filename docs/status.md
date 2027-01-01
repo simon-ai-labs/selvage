@@ -26,8 +26,9 @@ axiom. Its digest is a new one, so every kept proof is made again once.
 - The release build of `Selvage.slnx` with the proofs of Selvage itself, at `fac03d7`: 154 of 154 rules proven, no warning. The 15 DLLs in the packages are the ones that were proven.
 - The three parts of the acceptance at `fac03d7`: 150 methods of the small samples proven, and 150 of 150 broken variants of them refuted with their inputs, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected.
 - Both halves of `eng/release/try.ps1` with the packed packages, under PowerShell on Linux.
+- The workflow `editors` on GitHub, at `87c119f`, with the extensions for VS Code on Linux and Windows and for Visual Studio ([run 53077201629](https://github.com/simon-ai-labs/selvage/actions/runs/53077201629)).
 
-**Not run:** the changed workflows on GitHub, so the time of a whole run of `verify` is calculated and not measured; Windows, macOS, Visual Studio and the container images.
+**Not run when this was written:** the changed `verify` on GitHub, so the time of a whole run of it is calculated and not measured, and with it the packages on Windows and macOS; the container images.
 
 ## In development for 1.2.0
 
