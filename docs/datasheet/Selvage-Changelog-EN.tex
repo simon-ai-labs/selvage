@@ -76,6 +76,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{483}{No forbidden word hides behind a literal}
 {Selvage refuses an \code{axiom} and similar words in the Lean files of a project. A word behind a name, number or symbol that ends like the start of a text could be taken for a part of the text; now the filter splits the file as Lean does.}
 
+\change{484}{A limit for the size of every clause}
+{Joined texts, conditionals and \code{GetValueOrDefault} repeat their operands, and a short clause could grow until the memory was full. Now every expression with more than 4096 terms is refused with \code{SEL1001} at its place, as it was for the calls of \code{Math}.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
