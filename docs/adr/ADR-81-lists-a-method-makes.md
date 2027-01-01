@@ -31,7 +31,6 @@ A list could be read, and every method that made or changed one ended in `SEL110
 12. **`Add` needs the proof that the list is not full** (point 5). Without a loop the number is in the code; in a loop it has to follow from the invariant and from `Spec.Requires`, for example `n <= 1000000`. A counter that goes up to `int.MaxValue` leaves the rule open, and rightly: that list cannot be made.
 13. **Two names stay right in a loop for the reason of point 6.** A variable, a field or an entry with the list is a slot that holds the same object at every arrival, which is shown too. The indexer, writing, works in a loop also at a position that is no constant, if it is shown to be inside; the entries that are followed are compared with the position.
 14. **`SequenceEqual` with a comparer has no next step while such a list exists.** Its rule says that the comparer leaves every list as it was, and from a list of which only the first entries are known that cannot be read off.
-
 15. **`foreach (var x in xs) ys.Add(x)` needs nothing more.** That `ys` is not `xs` is not assumed and not asked either: a list made in the run is an address behind the heap the caller handed over, and everything of the caller is an address in it. So the search has two kinds of names for them (`.new` and `.loc`), and `Rep` says that the objects of the caller stay as they were.
 
 `Model.lean` does not change for this part: what a program does was there, and only the search and its proof of correctness are new (`SObj.grown`, `changeGrownVC_sound`, `made_sound`).
