@@ -76,4 +76,74 @@ public sealed class SmallRangeTests
         Assert.AreEqual(ResultStatus.Unknown, Sum(outDir).Status);
         StringAssert.Contains(run.Out, "loop");
     }
+
+    private static string Fees(string body) => $$"""
+        using Selvage;
+        namespace Small;
+        public static class Fees
+        {
+            [Verify]
+            public static int Fee(bool express)
+            {
+                Spec.Ensures((int r) => r == (express ? 9 : 5));
+                return Of(express);
+            }
+
+            private static int Of(bool express, int? limit = null) => limit.HasValue ? 0 : express ? {{body}} : 5;
+
+            [Verify]
+            public static int Base(bool express)
+            {
+                Spec.Ensures((int r) => r == (express ? 1 : 0));
+                return Len(null) + (express ? 1 : 0);
+            }
+
+            private static int Len(int[]? x) => x == null ? 0 : x.Length;
+
+            [Verify]
+            public static int Twice(int days)
+            {
+                Spec.Requires(days >= 0 && days <= 10);
+                Spec.Ensures((int r) => r == 2 * days);
+                return Sum(days);
+            }
+
+            private static int Sum(int days, int? limit = null)
+            {
+                var sum = limit ?? 0;
+                for (var i = 0; i < days; i++)
+                {
+                    sum += 2;
+                }
+
+                return sum;
+            }
+        }
+        """;
+
+    // issue 465
+    /// <summary>The library runs every case only without objects, arrays and Nullable. Such a method gets the ordinary proof, which has none for a loop in a called method.</summary>
+    [TestMethod]
+    public async Task AnEmptyNullableAndAnArrayGetTheOrdinaryProof()
+    {
+        var fixture = Fixture.Create("Fees", Fees("9"));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        foreach (var name in new[] { "FEE", "BASE" })
+        {
+            var rule = E2E.ReadResult(outDir).Results.Single(r => r.Rule.StartsWith(name, StringComparison.Ordinal));
+            Assert.AreEqual(ResultStatus.Proven, rule.Status, run.ToString());
+            Assert.AreEqual("program", E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "evidence.json"))["strategy"]!.GetValue<string>());
+        }
+
+        var open = E2E.ReadResult(outDir).Results.Single(r => r.Rule.StartsWith("TWICE", StringComparison.Ordinal));
+        Assert.AreEqual(ResultStatus.Unknown, open.Status);
+        StringAssert.Contains(open.Reason, "loop");
+
+        fixture.WriteSource(Fees("8"));
+        var wrong = await fixture.RunAsync("verify", fixture.NewOut("wrong"), "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, wrong.ExitCode, wrong.ToString());
+        StringAssert.Contains(wrong.Out, "express = true");
+    }
 }
