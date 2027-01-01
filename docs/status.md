@@ -3,6 +3,12 @@
 As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.7.0
+
+**Rules that are too large, and the size of the library ([issue 575](https://github.com/simon-ai-labs/selvage/issues/575), [ADR-72](adr/ADR-72-rules-that-are-too-large.md)):** A rule whose proof passes the memory of Lean is open (`SEL3002`) also where Lean ended over it; before it was `SEL4010`. A contract with more than 500 levels is `SEL1001`; before, the process
+ended without a diagnostic. Lean ended from outside (code 137) is `SEL4010` instead of `SEL3002`. The proof library, the axioms and the generated proofs are unchanged. What each issue of this version costs stands in [library-size.md](library-size.md); the issue stays open until the last row.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build, the unit tests, the end-to-end tests `OracleTests`, `ToolTests` and `SkillTests`, and `eng/acceptance/run.sh`. A rule with 300 multiplications in a row was `SEL4010` before and is `SEL3002` now. **Not run:** the other end-to-end tests and the coverage.
+
 ## In development for 1.5.0
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default

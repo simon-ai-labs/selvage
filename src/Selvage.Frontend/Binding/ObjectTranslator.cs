@@ -88,7 +88,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? TranslateStanding(IInvocationOperation clause, bool atEnd)
         {
             (_ensures, _old, _result, _state) = (atEnd, !atEnd, null, null);
-            return Translate(clause.Arguments[0].Value);
+            return TranslateWhole(clause.Arguments[0].Value);
         }
 
         /// <summary>Whether what is being read lies in <c>Spec.Old</c>.</summary>
@@ -101,7 +101,7 @@ namespace Selvage.Frontend.Binding
         {
             _ensures = true;
             _old = false;
-            return Translate(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
+            return TranslateWhole(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
         }
 
         /// <summary>The condition of a Spec call, or <c>null</c> after a diagnostic.</summary>
@@ -124,16 +124,20 @@ namespace Selvage.Frontend.Binding
                 argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
             }
 
-            if (clause.TargetMethod.Name != "Requires")
+            var isRequired = clause.TargetMethod.Name == "Requires";
+            if (isRequired && !IsTooDeep(argument, o => o.ChildOperations))
             {
-                return Translate(argument);
+                // Where the parameter is null, the precondition does not hold, whatever else it says.
+                _given.UnionWith(Parts(argument).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), new IrField[0], true)));
             }
 
-            // Where the parameter is null, the precondition does not hold, whatever else it says.
-            _given.UnionWith(Parts(argument).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), new IrField[0], true)));
-            var required = Translate(argument);
-            _given.UnionWith(required is null ? new IrPlace[0] : Known(required, _observations, true));
-            return required;
+            var condition = TranslateWhole(argument);
+            if (isRequired && condition != null)
+            {
+                _given.UnionWith(Known(condition, _observations, true));
+            }
+
+            return condition;
         }
 
         /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>

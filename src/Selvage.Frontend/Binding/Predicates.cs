@@ -60,7 +60,7 @@ namespace Selvage.Frontend.Binding
 
             var (observations, indices) = (_observations, _indices);
             (_observations, _indices, _entry) = (new List<IrObservation>(), new Dictionary<IrObservation, int>(), symbol.Parameters[0]);
-            var met = Translate(condition);
+            var met = TranslateWhole(condition);
             var read = _observations;
             (_observations, _indices, _entry) = (observations, indices, null);
             if (met is null)

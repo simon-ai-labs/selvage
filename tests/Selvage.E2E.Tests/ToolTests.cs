@@ -364,6 +364,29 @@ public sealed class ToolTests
         return lean.Value.Report;
     }
 
+    /// <summary>
+    /// What the pinned Lean says at each of its own limits, and how it ends when its stack is used up: only the first ones are about the rule (ADR-72).
+    /// The sentences stand in no interface of Lean, so a new version of it has to show here that they are the same.
+    /// </summary>
+    // issue 575
+    [TestMethod]
+    [DataRow("theorem t : ∀ n : Fin 3000, ∀ m : Fin 3000, n.val * m.val = m.val * n.val := by decide", ToolOutcome.Ok, "resource-limit", "maximum recursion depth has been reached", DisplayName = "depth of the search")]
+    [DataRow("set_option maxHeartbeats 1 in\ntheorem t (a b c d : Nat) (h : a < b) (i : b < c) (j : c < d) : a < d := by omega", ToolOutcome.Ok, "resource-limit", "heartbeats", DisplayName = "steps")]
+    [DataRow("open Lean in\nrun_cmd do\n  let mut e := mkConst ``Nat.zero\n  for _ in [0:100000] do e := mkApp (mkConst ``Nat.succ) e\n  Elab.Command.liftCoreM <| addDecl (.defnDecl { name := `t, levelParams := [], type := mkConst ``Nat, value := e, hints := .abbrev, safety := .safe })",
+        ToolOutcome.Ok, "resource-limit", "(kernel) deep recursion detected", DisplayName = "depth of the kernel")]
+    [DataRow("def grow : Nat → List Nat → List Nat\n  | 0, all => all\n  | n + 1, all => grow n (n :: all)\n#eval (grow 400000000 []).length", ToolOutcome.Ok, "memory-limit", "", DisplayName = "memory")]
+    [DataRow("def deep : Nat → Nat\n  | 0 => 0\n  | n + 1 => deep n + 1\n#eval deep 100000000", ToolOutcome.Failed, "tool-error", "deep recursion was detected at 'interpreter'", DisplayName = "stack")]
+    public async Task LimitsOfLeanAreToldFromAFailure(string text, ToolOutcome outcome, string kind, string said)
+    {
+        var file = Path.Combine(E2E.NewDirectory("limit"), "hull.lean");
+        await File.WriteAllTextAsync(file, $"import Lean\n{text}\n#check (True.intro : True)\n");
+        var call = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, file, "SelvageGenerated.LIMIT.required"));
+        Assert.AreEqual(outcome, call.Outcome, call.Diagnostic);
+        Assert.IsFalse(call.Value!.Report.Verified);
+        Assert.AreEqual(kind, call.Value.Report.FailureKind, call.Value.Raw);
+        StringAssert.Contains(call.Diagnostic + call.Value.Report.FailureMessage, said);
+    }
+
     private static string? Problem(DefinitionsReport report, string theorem) => new DefinitionsCheck { Name = report.Name, ExitCode = report.ExitCode }.Problem(report.Output, theorem);
 
     [TestMethod]

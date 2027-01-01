@@ -96,7 +96,7 @@ when their time is used up, that the clauses are asked on their own after a proo
 what is left of the time and the text of that line are tested with given values.
 
 `SEL2002`, `SEL3002`, `SEL4013`, `SEL4014`, `SEL4016` and `SEL4026` are produced from prepared evidence in component
-tests, not by a run of the real prover. `SEL4016` is also produced by a build: `BuildTests.ReleaseBuildWithoutOptimizeStops`.
+tests, not by a run of the real prover. For `SEL3002`, `ToolTests.LimitsOfLeanAreToldFromAFailure` runs the real Lean into each of its limits and checks how they are read, and `OracleTests.RuleThatNeedsTooMuchMemoryIsOpenAndHidesNoCounterexample` shows the whole run. `SEL4016` is also produced by a build: `BuildTests.ReleaseBuildWithoutOptimizeStops`.
 
 `SEL4022` stands for every argument that cannot be used. `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` produces it for a value
 outside its range, and `CommandLineTests.OnlyAnUnusableArgumentIsAUsageError` shows that an exception from inside a command does not end in it.
