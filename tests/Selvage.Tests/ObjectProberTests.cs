@@ -516,7 +516,7 @@ public sealed class ObjectProberTests
         {
             var dll = Path.Combine(directory, "ProbeObjects.dll");
             await File.WriteAllBytesAsync(dll, Image);
-            var (outputs, error) = await ObjectProber.ExecuteAsync(dll, Method("Note", "IsName").MetadataToken, rule.Image, candidates, directory, TimeSpan.FromMinutes(5), CancellationToken.None);
+            var (outputs, error, _) = await ObjectProber.ExecuteAsync(dll, Method("Note", "IsName").MetadataToken, rule.Image, candidates, directory, TimeSpan.FromMinutes(5), CancellationToken.None);
             Assert.IsNull(error);
             Assert.HasCount(candidates.Count, outputs!);
             Assert.IsTrue(outputs!.All(o => o.Built));
