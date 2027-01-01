@@ -113,7 +113,7 @@ public sealed class LoopClauseTests
     // issue 580
     [TestMethod]
     [DataRow("var built = new System.Text.StringBuilder(); while (n > 0) { Spec.Invariant(() => built != null); Spec.Decreases(() => n); n--; }", "SEL1001", "built", DisplayName = "an object of a class the model does not know")]
-    [DataRow("var all = new int[3]; while (n > 0) { Spec.Invariant(() => all[n] > 0); Spec.Decreases(() => n); n--; }", "SEL1001", "all[n]", DisplayName = "an entry at an index that is no constant")]
+    [DataRow("var all = new int[3]; while (n > 0) { Spec.Invariant(() => all[n - 1] > 0); Spec.Decreases(() => n); n--; }", "SEL1001", "all[n - 1]", DisplayName = "an entry at an index that is calculated")]
     [DataRow("var all = new int[3]; while (n > 0) { Spec.Invariant(() => Spec.SameValues(all, all)); Spec.Decreases(() => n); n--; }", "SEL1001", "Spec.SameValues(all, all)", DisplayName = "a comparison of arrays in variables")]
     public void AVariableWithoutAMeaningIsReportedAtItsPlace(string body, string code, string at)
     {
@@ -121,6 +121,20 @@ public sealed class LoopClauseTests
         Assert.AreEqual(code, diagnostic.Id);
         // A variable is declared before the clause names it.
         TestSources.AssertAt(diagnostic.Location, at, at == "built" ? 1 : 0);
+    }
+
+    /// <summary>The position is a variable, or a parameter as it is at the loop or as it was passed, and the array that of a variable or of the call.</summary>
+    [TestMethod] // issue 580
+    public void AnEntryAtALoopIsReadAtAVariable()
+    {
+        var bound = Bind("Spec.Ensures((int r) => r == 0); var best = 0; var ys = xs; while (n > 0) { Spec.Invariant(() => xs[best] >= 0 && ys[n] >= xs[Spec.Old(n)]); Spec.Decreases(() => n); n--; }", "public static int M(int[] xs, int n)");
+        Assert.IsEmpty(bound.Diagnostics, TestSources.Show(bound.Diagnostics));
+        var read = bound.Declared.Single().Loops.Single().Observations;
+        IrPlace Variable(int n, bool old = true) => new(IrLoop.Local + n, [], old);
+        foreach (var (place, position) in new[] { (new IrPlace(0, [], false), Variable(0)), (Variable(1, false), new IrPlace(IrLoop.Current + 1, [], true)), (new IrPlace(0, [], false), new IrPlace(1, [], true)) })
+        {
+            Assert.Contains(IrObservation.Entry(place, position, [], IrType.Int32), read);
+        }
     }
 
     /// <summary>In a condition the two entries come first, and then everything else a clause of a loop can name.</summary>

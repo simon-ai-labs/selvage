@@ -93,7 +93,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         }
 
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
-        var named = bound.Observed.Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Entries.Append(o)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
+        var named = bound.Observed.Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Entries.Append(o)).SelectMany(o => o.Fields)
             // What is joined is read by the number and the length of its parts.
             .Concat(bound.Observed.Any(o => o.Text is not null || o.Key is { IsText: true }) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var written = IrText.In(bound).Distinct(StringComparer.Ordinal).ToList();
@@ -115,7 +115,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             }
 
             var observed = rule.Observed;
-            foreach (var field in observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
+            foreach (var field in observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Fields)
                 .Concat(observed.Any(o => o.Text is not null || o.Key is { IsText: true }) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()))
             {
                 named.TryAdd(field, new FieldName(field.DeclaringType, field.Name));

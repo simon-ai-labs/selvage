@@ -305,6 +305,8 @@ namespace Selvage.Frontend.Emit
                 {
                     case IrObservationKind.Value: return ".value " + Place(o.Place) + " " + Read(o.Type);
                     case IrObservationKind.IsNull: return ".isNull " + Place(o.Place);
+                    case IrObservationKind.Entry:
+                        return ".entry " + Place(o.Place) + " " + Place(o.Other!) + " [" + string.Join(", ", o.Below.Select(fieldToken)) + "] " + (o.AsksForNull ? "none" : "(some " + Read(o.Type) + ")");
                     case IrObservationKind.Joined: return ".joined " + Joined(o.Text!) + (o.Type == IrType.Int32 ? " true" : " false");
                     case IrObservationKind.Asked:
                         return ".asked " + Place(o.Place) + (o.Key!.Place is { } key ? " (.place " + Place(key)

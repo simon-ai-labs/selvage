@@ -167,6 +167,9 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>Whether a set, a list or a dictionary has a key, or the value a dictionary has for it (ADR-62).</summary>
         Asked,
+
+        /// <summary>An entry of an array or a list at a position that a place says, or what its fields lead to: the value, or whether it is null (ADR-79).</summary>
+        Entry,
     }
 
     /// <summary>The key a rule asks for: the value at a place, or a constant.</summary>
@@ -280,8 +283,9 @@ namespace Selvage.Frontend.Ir
     /// </summary>
     public sealed class IrObservation : IEquatable<IrObservation>
     {
-        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null, IrPlace? upTo = null)
+        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null, IrPlace? upTo = null, IReadOnlyList<IrField>? below = null, bool asksForNull = false)
         {
+            (Below, AsksForNull) = (below ?? [], asksForNull);
             UpTo = upTo; Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? []; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
         }
 
@@ -292,7 +296,7 @@ namespace Selvage.Frontend.Ir
         public IrType Type { get; }
         public IrPlace Place { get; }
 
-        /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>.</summary>
+        /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>, and the position of <see cref="IrObservationKind.Entry"/>, an <c>int</c>.</summary>
         public IrPlace? Other { get; }
 
         /// <summary>For <see cref="IrObservationKind.Items"/>: what <see cref="Equal"/> reads of two entries. There argument 0 is the entry of the first array, argument 1 that of the second,
@@ -308,6 +312,12 @@ namespace Selvage.Frontend.Ir
         /// <summary>For <see cref="IrObservationKind.Items"/>: where the number stands before which the entries count, or null if all do. It is an <c>int</c>; none counts if it is negative.</summary>
         public IrPlace? UpTo { get; }
 
+        /// <summary>For <see cref="IrObservationKind.Entry"/>: the fields behind the entry. They and the entry are read as <see cref="Place"/> is, before or after the call; the position chooses for itself.</summary>
+        public IReadOnlyList<IrField> Below { get; }
+
+        /// <summary>For <see cref="IrObservationKind.Entry"/>: whether it says that the reference there is null, instead of its value.</summary>
+        public bool AsksForNull { get; }
+
         /// <summary>For <see cref="IrObservationKind.Joined"/>: the text. <see cref="Places"/> are those in it; <see cref="Place"/> says nothing then.</summary>
         public IrJoined? Text { get; }
 
@@ -315,6 +325,9 @@ namespace Selvage.Frontend.Ir
         public IrKey? Key { get; }
 
         public IEnumerable<IrPlace> Places => Text != null ? Text.Places : new[] { Place, Other, Key?.Place, UpTo }.OfType<IrPlace>();
+
+        /// <summary>Every field it reads on the way from an argument or the result.</summary>
+        public IEnumerable<IrField> Fields => Places.SelectMany(p => p.Fields).Concat(Below);
 
         [Verify]
         public static IrObservation Value(IrPlace place, IrType type)
@@ -358,10 +371,14 @@ namespace Selvage.Frontend.Ir
             return new IrObservation(IrObservationKind.Asked, type, place, null, key: key);
         }
 
+        /// <summary>The value of this type at a computed position, without a type whether it is null.</summary>
+        public static IrObservation Entry(IrPlace place, IrPlace position, IReadOnlyList<IrField> below, IrType? type)
+            => new IrObservation(IrObservationKind.Entry, type ?? IrType.Bool, place, position, below: below, asksForNull: type is null);
+
         // The same two arrays can be compared in different ways: All and Any bring a condition of their own (ADR-63).
         private bool ComparesAs(IrObservation other) => Equal is null || other.Equal is null ? Equal == other.Equal : Equal.IsSame(other.Equal) && Entries.SequenceEqual(other.Entries);
 
-        public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key) && Equals(UpTo, other.UpTo);
+        public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key) && Equals(UpTo, other.UpTo) && AsksForNull == other.AsksForNull && Below.SequenceEqual(other.Below);
         public override bool Equals(object? obj) => Equals(obj as IrObservation);
         public override int GetHashCode() => (Text?.GetHashCode() ?? Place.GetHashCode()) * 31 + (int)Kind;
     }

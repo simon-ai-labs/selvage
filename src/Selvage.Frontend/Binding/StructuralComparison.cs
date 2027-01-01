@@ -141,7 +141,7 @@ namespace Selvage.Frontend.Binding
                 return Old(call, () => Operand(call.Arguments[0].Value));
             }
 
-            return PlaceOf(op) is { } place ? new IrPlace(place.Root, place.Fields, _old) : null;
+            return Fixed(op) is { } place ? new IrPlace(place.Root, place.Fields, _old) : null;
         }
     }
 }

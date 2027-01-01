@@ -37,7 +37,7 @@ namespace Selvage.Frontend.Binding
             }
 
             IrPlace? upTo = null;
-            if ((number != null && (upTo = Number(number)) is null) || Operand(operand) is not { } place)
+            if ((number != null && (upTo = Number(number, number, "a number of entries that is no parameter, variable, field or result")) is null) || Operand(operand) is not { } place)
             {
                 return null;
             }
@@ -111,18 +111,18 @@ namespace Selvage.Frontend.Binding
         private static (IOperation Entries, IOperation? Number) Cut(IOperation op)
             => op is IInvocationOperation { TargetMethod: { Name: "Take", IsStatic: true, Parameters: { Length: 2 } } method } taken && IsLinq(method) ? (Plain(taken.Arguments[0].Value), taken.Arguments[1].Value) : (op, null);
 
-        /// <summary>The place of the number, or <c>null</c> after a diagnostic.</summary>
-        private IrPlace? Number(IOperation op)
+        /// <summary>The place of an <c>int</c>, or <c>null</c> after a diagnostic, which says at <paramref name="at"/> that <paramref name="what"/> has no meaning.</summary>
+        private IrPlace? Number(IOperation op, IOperation at, string what)
         {
             var (observations, indices) = (_observations, _indices);
             (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
             var isNumber = op.Type?.SpecialType == SpecialType.System_Int32;
             var value = isNumber ? Translate(op) : null;
-            var place = value?.Kind == IrKind.Result ? new IrPlace(IrPlace.ResultRoot, [], false) : value?.Kind == IrKind.Param && _observations[value.Index].Kind == IrObservationKind.Value ? _observations[value.Index].Place : null;
+            var place = value?.Kind == IrKind.Result ? new IrPlace(IrPlace.ResultRoot, [], false) : value?.Kind == IrKind.Param && _observations[value.Index] is { Kind: IrObservationKind.Value, Type: IrType.Int32 } ? _observations[value.Index].Place : null;
             (_observations, _indices) = (observations, indices);
             if (place is null && (!isNumber || value != null))
             {
-                Unsupported(op.Syntax, "a number of entries that is no parameter, variable, field or result");
+                Unsupported(at.Syntax, what);
             }
 
             return place;

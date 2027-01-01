@@ -273,12 +273,12 @@ namespace Selvage.Frontend.Binding
 
             if (property.Property is { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
             {
-                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
+                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(Found(counted, IrType.Int32)) : null;
             }
 
             if (property.Property.Name == "Count" && ContractBinder.IsList(property.Property.ContainingType))
             {
-                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
+                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(Found(counted, IrType.Int32)) : null;
             }
 
             if (property.Property is { IsIndexer: true, ContainingType: { TypeArguments: { Length: 2 } dictionary } keyed } && ContractBinder.IsKeyed(keyed))
@@ -364,7 +364,7 @@ namespace Selvage.Frontend.Binding
 
             if (ScalarType(op.Type) is { } type)
             {
-                return Observe(IrObservation.Value(place, type));
+                return Observe(Found(place, type));
             }
 
             Unsupported(op.Syntax, "a reference as a value: " + Describe(op));
@@ -387,7 +387,7 @@ namespace Selvage.Frontend.Binding
             }
 
             _asksForNull = true;
-            var place = PlaceOf(owner);
+            var place = Fixed(owner);
             _asksForNull = false;
             return place != null && KeyOf(asked) is { } key ? Observe(IrObservation.Asked(place, key, type)) : null;
         }
@@ -417,7 +417,7 @@ namespace Selvage.Frontend.Binding
             }
             else if (op.Type != null && ContractBinder.IsKey(op.Type, _method) && ContractBinder.MapNumber(op.Type) is not (IrNumber.UInt32 or IrNumber.UInt64))
             {
-                return PlaceOf(op) is { } place ? IrKey.At(place, ContractBinder.IsText(op.Type)) : null;
+                return Fixed(op) is { } place ? IrKey.At(place, ContractBinder.IsText(op.Type)) : null;
             }
 
             Unsupported(op.Syntax, "a key that is no constant, parameter or field of a type with a number of its own: " + Describe(op));
@@ -540,7 +540,7 @@ namespace Selvage.Frontend.Binding
                     return new OptionalExpr(Throws(sum) ? IrExpr.Binary(IrOp.Or, IrType.Bool, false, missing, Evaluated(sum, IrExpr.Bool(false))) : missing, sum);
 
                 default:
-                    return PlaceOf(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)),
+                    return Fixed(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)),
                         Observe(IrObservation.Value(place.Then(ContractBinder.OptionalField(value)), ContractBinder.MapType(value)!.Value))) : null;
             }
         }
@@ -603,7 +603,7 @@ namespace Selvage.Frontend.Binding
                     return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
 
                 default:
-                    return PlaceOf(op) is { } place ? At(place) : null;
+                    return Fixed(op) is { } place ? At(place) : null;
             }
         }
 
@@ -734,7 +734,7 @@ namespace Selvage.Frontend.Binding
                     return Text(choice.Value) is { } value && Join(choice.WhenNull) is { } otherwise && Join(choice.Value) is { } kept ? new JoinedExpr(value.IsNull, otherwise, kept) : null;
 
                 default:
-                    return PlaceOf(op) is { } place ? new JoinedExpr(IrJoined.At(place)) : null;
+                    return Fixed(op) is { } place ? new JoinedExpr(IrJoined.At(place)) : null;
             }
         }
 
@@ -862,7 +862,7 @@ namespace Selvage.Frontend.Binding
                     return null;
                 }
 
-                return Translate(value) is not { } number || PlaceOf(value) is not { } held ? null : type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Reverse().Aggregate(new JoinedExpr(IrJoined.Decimal(held)), (others, name) => new JoinedExpr(
+                return Translate(value) is not { } number || Fixed(value) is not { } held ? null : type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Reverse().Aggregate(new JoinedExpr(IrJoined.Decimal(held)), (others, name) => new JoinedExpr(
                     IrExpr.Binary(IrOp.Eq, IrType.Bool, false, number, IrExpr.Int32(System.Convert.ToInt32(name.ConstantValue, System.Globalization.CultureInfo.InvariantCulture))), new JoinedExpr(IrJoined.Of(name.Name)), others));
             }
 
@@ -873,7 +873,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return PlaceOf(value) is { } place ? new JoinedExpr(IrJoined.Decimal(place)) : null;
+            return Fixed(value) is { } place ? new JoinedExpr(IrJoined.Decimal(place)) : null;
         }
 
         /// <summary>Why the text of the enum is more than the name of a constant or a number; null if it is not.</summary>
@@ -1038,14 +1038,14 @@ namespace Selvage.Frontend.Binding
 
             // About an object of no class of the assembly, such as the one a lock is taken on, a rule can ask whether it is there.
             _asksForNull = IsNull(right);
-            var first = PlaceOf(left);
+            var first = IsNull(right) ? PlaceOf(left) : Fixed(left);
             _asksForNull = false;
             IrExpr? equal = null;
             if (IsNull(right))
             {
-                equal = first is null ? null : Observe(IrObservation.IsNull(first));
+                equal = first is null ? null : Observe(Found(first, null));
             }
-            else if (PlaceOf(right) is { } second && first != null)
+            else if (Fixed(right) is { } second && first != null)
             {
                 equal = Observe(IrObservation.Same(first, second));
             }
@@ -1163,19 +1163,77 @@ namespace Selvage.Frontend.Binding
             return new IrPlace(root == IrPlace.ResultRoot ? root : root + FirstRoot, [], root != IrPlace.ResultRoot);
         }
 
+        /// <summary>An entry, at a constant position or at one that a place says (ADR-79).</summary>
         private IrPlace? Entry(IOperation op, IOperation owner, IOperation at)
         {
-            if (!(at.ConstantValue is { HasValue: true, Value: int index and >= 0 and <= IrArray.MaxIndex }))
+            if (at.ConstantValue is { HasValue: true, Value: int index and >= 0 and <= IrArray.MaxIndex })
             {
-                Unsupported(op.Syntax, "an entry of an array or a list at an index that is no constant from 0 to " + IrArray.MaxIndex.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return Into(op, owner, IrArray.Entry(index));
+            }
+
+            if (Number(at, op, "an entry of an array or a list at an index that is no constant from 0 to " + IrArray.MaxIndex.ToString(CultureInfo.InvariantCulture) + " and no parameter, variable, field or result") is not { } position
+                || Into(op, owner, null) is not { } place)
+            {
                 return null;
             }
 
-            return Into(op, owner, IrArray.Entry(index));
+            if (IsChosen(place))
+            {
+                Unsupported(op.Syntax, "an entry of an array or a list that is an entry at a computed index itself");
+                return null;
+            }
+
+            _chosen.Add(new ChosenEntry(place, position, op));
+            return new IrPlace(Chosen - _chosen.Count, [], _old);
         }
 
-        /// <summary>The length or an entry of the array or the list that <paramref name="owner"/> names (ADR-29, ADR-61).</summary>
-        private IrPlace? Into(IOperation op, IOperation owner, IrField step)
+        /// <summary>An entry at a computed index, while the fields behind it are read.</summary>
+        private readonly struct ChosenEntry
+        {
+            public ChosenEntry(IrPlace place, IrPlace position, IOperation at)
+            {
+                Place = place; Position = position; At = at;
+            }
+
+            public IrPlace Place { get; }
+            public IrPlace Position { get; }
+            public IOperation At { get; }
+        }
+
+        /// <summary>A place with this root or a lower one starts at an entry of <see cref="_chosen"/>.</summary>
+        private const int Chosen = -1000;
+
+        private readonly List<ChosenEntry> _chosen = new List<ChosenEntry>();
+
+        private static bool IsChosen(IrPlace place) => place.Root < Chosen;
+
+        /// <summary>What a clause reads at a place: a value of the type, or without one whether it is null.</summary>
+        private IrObservation Found(IrPlace place, IrType? type)
+        {
+            if (!IsChosen(place))
+            {
+                return type is { } read ? IrObservation.Value(place, read) : IrObservation.IsNull(place);
+            }
+
+            var entry = _chosen[Chosen - place.Root - 1];
+            return IrObservation.Entry(entry.Place, entry.Position, place.Fields, type);
+        }
+
+        /// <summary>A place that is no entry at a computed index, or <c>null</c> after a diagnostic.</summary>
+        private IrPlace? Fixed(IOperation op)
+        {
+            var place = PlaceOf(op);
+            if (place is null || !IsChosen(place))
+            {
+                return place;
+            }
+
+            Unsupported(_chosen[Chosen - place.Root - 1].At.Syntax, "an entry of an array or a list at a computed index, read for anything but a number, a truth value or a comparison with null");
+            return null;
+        }
+
+        /// <summary>The length or an entry of the array or the list that <paramref name="owner"/> names (ADR-29, ADR-61), without a step the array itself, in the heap the entry is read from.</summary>
+        private IrPlace? Into(IOperation op, IOperation owner, IrField? step)
         {
             while (owner is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } })
             {
@@ -1200,7 +1258,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(place.Root, place.Fields.Concat(new[] { step }).ToList(), _old);
+            return new IrPlace(place.Root, step is null ? place.Fields : place.Fields.Concat(new[] { step }).ToList(), _old);
         }
 
         private IrPlace? Along(IOperation op, IOperation owner, IFieldSymbol field)

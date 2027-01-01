@@ -97,7 +97,7 @@ namespace Selvage.Frontend.Ir
         private static string Observation(IrObservation o)
             => "{\"o\": " + Quote(o.Kind.ToString().ToLowerInvariant()) + ", \"t\": " + Quote(o.Type.ToString()) + ", \"p\": ["
                 + string.Join(", ", o.Places.Select(p => "{\"root\": " + (p.Root == IrPlace.ResultRoot ? "\"result\"" : p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + (o.Text is null ? "" : ", \"joined\": " + Joined(o.Text)) + Key(o.Key) + Entries(o) + "}";
+                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + (o.Text is null ? "" : ", \"joined\": " + Joined(o.Text)) + Key(o.Key) + Entries(o) + Below(o) + "}";
 
         /// <summary>A joined text: a place by its position in <c>p</c>, in an object if a number is there, a text of the rule or null, or a list of the two that are joined.</summary>
         private static string Joined(IrJoined text)
@@ -124,6 +124,10 @@ namespace Selvage.Frontend.Ir
 
             return sb.ToString();
         }
+
+        /// <summary>An entry at a computed position: the fields behind it, and whether it is asked for null. The second place in <c>p</c> is the position.</summary>
+        private static string Below(IrObservation o)
+            => o.Kind != IrObservationKind.Entry ? "" : ", \"below\": [" + string.Join(", ", o.Below.Select(f => Quote(f.ToString()))) + "], \"null\": " + (o.AsksForNull ? "true" : "false");
 
         /// <summary>A comparison of entries. A third place in <c>p</c> is the number of entries that count (<see cref="IrObservation.UpTo"/>).</summary>
         private static string Entries(IrObservation o)

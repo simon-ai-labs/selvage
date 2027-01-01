@@ -77,9 +77,19 @@ namespace Selvage.Frontend.Ir
                     return IrValue.Of(first is null);
                 case IrObservationKind.Items:
                     return TryFind(observation.Other!, out var right) ? Compare(observation, first as IrObject, right as IrObject) : IrValue.Overflow;
+                case IrObservationKind.Entry:
+                    return !TryEntry(observation, first as IrObject, out var found) ? IrValue.Overflow : observation.AsksForNull ? IrValue.Of(found is null) : found as IrValue? ?? IrValue.Overflow;
                 default:
                     return TryFind(observation.Other!, out var second) ? IrValue.Of((first as IrObject)?.Id == (second as IrObject)?.Id) : IrValue.Overflow;
             }
+        }
+
+        /// <summary>What stands at the computed position. Null, a negative position and one beyond the end have no entry.</summary>
+        private bool TryEntry(IrObservation observation, IrObject? array, out object? value)
+        {
+            value = null;
+            return TryFind(observation.Other!, out var at) && at is IrValue position && array?.Items is { } items && position.Number >= 0 && position.Number < items.Count
+                && TryFollow(observation.Below, items[(int)position.Number], out value);
         }
 
         /// <summary>The object that <see cref="IrObservationKind.Asked"/> asks, and the number of the key; false if one of them does not exist.</summary>
@@ -195,7 +205,13 @@ namespace Selvage.Frontend.Ir
                 return false;
             }
 
-            foreach (var field in place.Fields)
+            return TryFollow(place.Fields, value, out value);
+        }
+
+        private static bool TryFollow(IReadOnlyList<IrField> fields, object? start, out object? value)
+        {
+            value = start;
+            foreach (var field in fields)
             {
                 if (IrArray.IsStep(field) && value is IrObject { Items: { } items })
                 {

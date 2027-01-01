@@ -310,13 +310,59 @@ public sealed class IrTypeCheckerTests
         // issue 580: the number of entries that count is an int of the call.
         IrObservation Cut(IrPlace upTo) => IrObservation.Items(At(0), At(0), [entries[0]], Ir.True, upTo: upTo);
         Assert.IsEmpty(Errors(IrExpr.Param(0, IrType.Bool), Cut(At(2))));
-        Assert.HasCount(1, Errors(null, Cut(At(1))), "An array is no number.");
-        Assert.HasCount(1, Errors(null, Cut(At(IrPlace.ResultRoot, false))), "A Bool is no number.");
-        Assert.HasCount(1, Errors(null, Cut(At(7))));
+        CollectionAssert.Contains(Errors(null, Cut(At(1))).ToList(), "observe/0: the place does not fit the signature.", "An array is no number.");
+        CollectionAssert.Contains(Errors(null, Cut(At(IrPlace.ResultRoot, false))).ToList(), "observe/0: the place does not fit the signature.", "A Bool is no number.");
+        CollectionAssert.Contains(Errors(null, Cut(At(7))).ToList(), "observe/0: the place does not fit the signature.");
         Assert.AreNotEqual(Cut(At(2)), Cut(At(1)));
         Assert.AreNotEqual(Cut(At(2)), IrObservation.Items(At(0), At(0), [entries[0]], Ir.True));
         Assert.IsTrue(Errors(null, Items(same: IrExpr.Param(0, IrType.Int32))).Any(e => e.EndsWith("postcondition must be Bool.", StringComparison.Ordinal)));
         Assert.IsTrue(Errors(null, Items(same: Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(9, IrType.Int32)))).Any(e => e.Contains("parameter index 9", StringComparison.Ordinal)));
+    }
+
+    [TestMethod] // issue 580
+    public void AnEntryAtAComputedPositionNeedsAnArrayAndAnInt()
+    {
+        static IrPlace At(int root, bool old = true, params IrField[] fields) => new(root, fields, old);
+        var array = IrSlot.Array(IrSlot.Of(IrType.Int32));
+        IReadOnlyList<string> Errors(IrPlace place, IrPlace position, bool before = false)
+            => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [array, IrSlot.Of(IrType.Int32), IrSlot.Of(IrType.Int64), IrSlot.Class("N.C")], IrSlot.Of(IrType.Int32)),
+                before ? IrExpr.Param(0, IrType.Bool) : null, Ir.True, [IrObservation.Entry(place, position, [], null)]));
+        var (field, result) = (new IrField("N.C", "At"), At(IrPlace.ResultRoot, false));
+
+        foreach (var position in new[] { At(1), At(3, true, field), At(3, false, field), result })
+        {
+            Assert.IsEmpty(Errors(At(0), position));
+            Assert.IsEmpty(Errors(At(0, false), position));
+        }
+
+        CollectionAssert.Contains(Errors(At(0), At(2)).ToList(), "observe/0: the place does not fit the signature.", "a long is no position");
+        Assert.IsNotEmpty(Errors(At(0), At(0)), "an array is no position");
+        Assert.IsNotEmpty(Errors(At(0), At(9)));
+        Assert.IsNotEmpty(Errors(At(9), At(1)));
+        Assert.IsNotEmpty(Errors(At(3), At(1)), "an object has no entries");
+        Assert.IsNotEmpty(Errors(result, At(1)), "a number has no entries");
+        Assert.IsEmpty(Errors(At(3, true, field), At(1)), "the DLL says what the field is");
+
+        Assert.IsEmpty(Errors(At(0), At(1), true));
+        CollectionAssert.Contains(Errors(At(0, false), At(1), true).ToList(), "observe/0: the precondition reads fields as they are before the call.", "the precondition does not read the entries after the call");
+        CollectionAssert.Contains(Errors(At(0), At(3, false, field), true).ToList(), "observe/0: the precondition reads fields as they are before the call.");
+        CollectionAssert.Contains(Errors(At(0), result, true).ToList(), "observe/0: the result does not exist before the call.");
+    }
+
+    [TestMethod] // issue 580
+    public void EntriesAtComputedPositionsAreTheSameOnlyInEveryPart()
+    {
+        static IrPlace At(int root, bool old = true) => new(root, [], old);
+        var (units, parts) = (new IrField("N.C", "Units"), new IrField("N.C", "Parts"));
+        IrObservation[] all =
+        [
+            IrObservation.Entry(At(0), At(1), [], IrType.Int32), IrObservation.Entry(At(0, false), At(1), [], IrType.Int32), IrObservation.Entry(At(0), At(1, false), [], IrType.Int32),
+            IrObservation.Entry(At(0), At(2), [], IrType.Int32), IrObservation.Entry(At(0), At(1), [units], IrType.Int32), IrObservation.Entry(At(0), At(1), [parts], IrType.Int32),
+            IrObservation.Entry(At(0), At(1), [], IrType.Bool), IrObservation.Entry(At(0), At(1), [], null),
+        ];
+        Assert.HasCount(all.Length, all.Distinct());
+        Assert.AreEqual(all[4], IrObservation.Entry(At(0), At(1), [new IrField("N.C", "Units")], IrType.Int32));
+        CollectionAssert.AreEqual(new[] { units }, all[4].Fields.ToArray());
     }
 
     [TestMethod] // issue 567
