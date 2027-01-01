@@ -79,6 +79,15 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
         return literals.TryAdd(number, text) || literals[number] == text ? number : throw new Refused("Two strings of the program have the same number in the model; it cannot tell them apart.");
     }
 
+    /// <summary>Which constant the method of a literal calls is only known at the end.</summary>
+    public void Spell(int token, string text)
+    {
+        Number(text);
+        spelled[token] = text;
+        methods[token] = ProgramStrings.Literal(token, 0, text);
+        methods[ProgramStrings.Made.Token] = ProgramStrings.Made;
+    }
+
     /// <summary>A string literal. Without the description of strings it gets no row.</summary>
     public void Literal(int token, string from)
     {
