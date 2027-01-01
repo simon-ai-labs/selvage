@@ -527,38 +527,69 @@ public static partial class ProgramExtractor
                 throw new Refused(unloaded);
             }
 
+            tables.Set(method with { Code = Passes.Aggregate(code, (read, pass) => pass(this, method, read)) });
+        }
+
+        /* What follows the reading of a method */
+
+        /// <summary>
+        /// What is done with the code of a method when every token in it has its row, from the first to the last. Each pass gets the method with the code as it was read, and the code that the one
+        /// before left. Lean marks the same again when it decodes (<c>loadAll</c> in <c>proofs/Selvage/Program/Decode.lean</c>); that the two agree is part of every proof. A new pass gets its place
+        /// here, with the reason for it.
+        /// </summary>
+        private static readonly ImmutableArray<Func<Reader, ProgramMethod, ProgramCode, ProgramCode>> Passes =
+        [
+            // First: a lock is known by the address of its variable directly before the call, which the passes for addresses would refuse. Lean begins with it as well.
+            (reader, method, code) => reader.Locks(method, code),
+            // Before the next one, which changes the address of a variable that builds a text, and before the addresses, which take out every initobj.
+            (reader, method, code) => reader.RequireSameType(method, code),
+            // This one and the next two before the addresses: what they give a meaning is an address that would be refused there. Each looks for a shape of its own, so among the three the order is free.
+            (_, method, code) => ProgramBuilder.Resolve(code, method.Locals),
+            (reader, method, code) => ProgramQuestions.Resolve(code, method.Locals, reader.tables.Externals),
+            (reader, method, code) => reader.ValuesAsTexts(method, code),
+            // After everything that gives an address a meaning: an address that is left is refused.
+            (reader, method, code) => reader.Addresses(method, code),
+            // After the addresses, as in Lean. The pass before looks at no static field.
+            (reader, _, code) => reader.Constants(code),
+            // Anywhere: no other pass looks at a call of Array.Empty, and no token is both that and a constant.
+            (reader, _, code) => reader.EmptyArrays(code),
+            // Last, as in Lean: it marks null directly before a comparison as the code then stands.
+            (reader, _, code) => reader.tables.HasTexts ? ProgramStrings.Resolve(code) : code,
+        ];
+
+        private ProgramCode Locks(ProgramMethod method, ProgramCode code)
+        {
             var monitors = tables.Externals.Values.ToLookup(e => e.Kind, e => e.Token);
             code = ProgramRegions.Locks(code, monitors[ExternalKind.MonitorEnter].ToHashSet(), monitors[ExternalKind.MonitorExit].ToHashSet());
-            if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && tables.Externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.MonitorEnter or ExternalKind.MonitorExit) is { } open)
-            {
-                throw new Refused($"{name} calls {tables.Externals[(int)open.Operand].Name} otherwise than lock does (IL offset {open.Offset}); that is outside the profile.");
-            }
+            return code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && tables.Externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.MonitorEnter or ExternalKind.MonitorExit) is not { } open ? code
+                : throw new Refused($"{method.Name} calls {tables.Externals[(int)open.Operand].Name} otherwise than lock does (IL offset {open.Offset}); that is outside the profile.");
+        }
 
+        private ProgramCode ValuesAsTexts(ProgramMethod method, ProgramCode code)
+        {
+            var written = ProgramWritten.Resolve(code, tables.Externals);
+            return ProgramWritten.Left(code, written, tables.Externals) is not { } text ? written
+                : throw new Refused($"{method.Name} asks for the text of a value (IL offset {text.Offset}) in a way that is outside the profile. Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field.");
+        }
+
+        private ProgramCode Addresses(ProgramMethod method, ProgramCode code)
+        {
             var described = tables.Methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
             var numbers = tables.Externals.Values.Where(e => e.Kind is ExternalKind.BigInteger or ExternalKind.Decimal).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
-            RequireSameType(method, code.Instructions);
-            code = ProgramQuestions.Resolve(ProgramBuilder.Resolve(code, locals), locals, tables.Externals);
-            var written = ProgramWritten.Resolve(code, tables.Externals);
-            if (ProgramWritten.Left(code, written, tables.Externals) is { } text)
-            {
-                throw new Refused($"{name} asks for the text of a value (IL offset {text.Offset}) in a way that is outside the profile. Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field.");
-            }
-
-            code = written;
             var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].Concat(tables.Externals.Values.Where(ProgramDecimal.Makes).Select(e => e.Token)).ToHashSet(), Structs(method),
                 numbers[".const"].Concat(numbers[".decConst"]).Where(e => e.Operation is ProgramBigInteger.Zero or ProgramDecimal.Zero).Select(e => e.Token).ToHashSet(),
                 described[false].Where(t => tables.Methods[t].Parameters.Count == 2).ToHashSet());
-            if (left is not null)
-            {
-                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
-            }
-
-            // The constants of decimal are members of the table. The one store to a constant field is in the static constructor, which is never read as a method.
-            resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && (tables.Methods.ContainsKey((int)i.Operand) || tables.Externals.ContainsKey((int)i.Operand)) ? i with { Op = ProgramOp.Call } : i)] };
-            // Array.Empty returns the same object every time, as the load of a field does.
-            resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Call && tables.Statics.ContainsKey((int)i.Operand) ? i with { Op = ProgramOp.Ldsfld } : i)] };
-            tables.Set(method with { Code = !tables.HasTexts ? resolved : ProgramStrings.Resolve(resolved) });
+            return left is null ? resolved
+                : throw new Refused($"{method.Name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
         }
+
+        /// <summary>The constants of decimal are members of the table. The one store to a constant field is in the static constructor, which is never read as a method.</summary>
+        private ProgramCode Constants(ProgramCode code)
+            => code with { Instructions = [.. code.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && (tables.Methods.ContainsKey((int)i.Operand) || tables.Externals.ContainsKey((int)i.Operand)) ? i with { Op = ProgramOp.Call } : i)] };
+
+        /// <summary><c>Array.Empty</c> returns the same object every time, as the load of a field does.</summary>
+        private ProgramCode EmptyArrays(ProgramCode code)
+            => code with { Instructions = [.. code.Instructions.Select(i => i.Op == ProgramOp.Call && tables.Statics.ContainsKey((int)i.Operand) ? i with { Op = ProgramOp.Ldsfld } : i)] };
 
         /// <summary>The structs of the assembly in a method, and what it calls on them.</summary>
         private ProgramAddresses.Structs Structs(ProgramMethod method)
@@ -613,10 +644,10 @@ public static partial class ProgramExtractor
         /// Whether <c>initobj</c> names the type of the variable or the field. It writes as many zeros as the type it names is long, whatever lies there, and the model puts a
         /// new value in the place of the old one. An <c>initobj</c> without an address directly in front of it is refused by <see cref="ProgramAddresses"/>.
         /// </summary>
-        private void RequireSameType(ProgramMethod method, IReadOnlyList<ProgramInstruction> code)
+        private ProgramCode RequireSameType(ProgramMethod method, ProgramCode code)
         {
             // A variable that is not there counts as one of another type.
-            foreach (var (address, init) in code.Zip(code.Skip(1)).Where(p => p.Second.Op == ProgramOp.Initobj))
+            foreach (var (address, init) in code.Instructions.Zip(code.Instructions.Skip(1)).Where(p => p.Second.Op == ProgramOp.Initobj))
             {
                 var at = (int)address.Operand;
                 ProgramKind? held = address.Op switch
@@ -637,6 +668,8 @@ public static partial class ProgramExtractor
                     throw new Refused($"{method.Name} clears a variable with an initobj for another type (IL offset {init.Offset}); that is outside the profile.");
                 }
             }
+
+            return code;
         }
 
         /* Arrays (ADR-29) */
