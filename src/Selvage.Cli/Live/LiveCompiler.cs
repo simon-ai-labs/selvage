@@ -131,8 +131,15 @@ public sealed class LiveCompiler
         var target = Path.Combine(directory, inputs.AssemblyName + ".dll");
         return Emit(inputs, compilation, target, ct) is { } failed ? (null, failed) : (new LiveSnapshot(bound with
         {
-            TargetPath = target, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, CompilerPath = inputs.CompilerPath, Beside = inputs.Beside,
-            IsOptimisedForm = true, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = true,
+            TargetPath = target,
+            AssemblyName = inputs.AssemblyName,
+            SdkVersion = inputs.SdkVersion,
+            CompilerPath = inputs.CompilerPath,
+            Beside = inputs.Beside,
+            IsOptimisedForm = true,
+            Compilation = compilation,
+            CodePage = inputs.Compiler.Encoding,
+            OwnCompilation = true,
         }, changed), null);
     }
 

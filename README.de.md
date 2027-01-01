@@ -63,7 +63,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Veroeffentlicht ist Version [1.1.2](docs/release-notes-1.1.2.md); [1.1.3](docs/release-notes-1.1.3.md) ist vorbereitet, und dieser Checkout entwickelt 1.2.0. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
+Veroeffentlicht ist Version [1.5.0](docs/release-notes-1.5.0.md); dieser Checkout entwickelt 1.6.0. Eine unabhaengige Pruefung steht aus. **Die Versionen 1.0.0, 1.0.1 und 1.1.0 koennen falsche Regeln als bewiesen melden.** Vor der Verwendung alter Nachweise die [bekannten Fehler und Handlungsempfehlungen](docs/status.md#false-proofs-of-published-versions) pruefen. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Selvage und Unit-Tests
@@ -153,7 +153,7 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | `Spec.Ensures((T r) => bedingung)` | Nachbedingung ueber Parameter, Rueckgabewert und deren Felder nach dem Aufruf; mehrere sind erlaubt |
 | `Spec.Ensures(() => bedingung)` | dasselbe fuer eine Methode ohne Rueckgabewert |
 | `Spec.Throws<TException>(bedingung)` (ab `1.0.1`) | gilt die Bedingung vor dem Aufruf, muss die Methode genau diese Ausnahme aus `System` werfen; gilt keine, muss sie zurueckkehren ([ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)) |
-| `Spec.Always(bedingung)` (ab `1.3.0`) | einmal in einer privaten Methode einer versiegelten Klasse: was fuer die privaten Felder jedes Objekts gilt. Fuer jeden Konstruktor und jede Methode, die eines davon schreibt, wird bewiesen, dass es erhalten bleibt, auch ohne `[Verify]`; die anderen oeffentlichen Methoden gehen davon aus ([ADR-66](docs/adr/ADR-66-rules-of-a-class.md)) |
+| `Spec.Always(bedingung)` (ab `1.5.0`) | einmal in einer privaten Methode einer versiegelten Klasse: was fuer die privaten Felder jedes Objekts gilt. Fuer jeden Konstruktor und jede Methode, die eines davon schreibt, wird bewiesen, dass es erhalten bleibt, auch ohne `[Verify]`; die anderen oeffentlichen Methoden gehen davon aus ([ADR-66](docs/adr/ADR-66-rules-of-a-class.md)) |
 | `Spec.Invariant(() => bedingung)`, `Spec.Decreases(() => zahl)` (ab `1.0.1`) | am Anfang des Rumpfs einer `for`-, `while`- oder `do`-Schleife: was bei jeder Entscheidung ueber einen weiteren Durchlauf gilt, und eine Zahl, die dort nie negativ ist und mit jedem Durchlauf faellt. Sie helfen dem Beweis und gehoeren nicht zum Vertrag |
 | `Spec.Old(wert)` | nur in `Spec.Ensures`: die darin genannten Felder, wie sie vor dem Aufruf waren, zum Beispiel `Spec.Old(_balance)` |
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs. `[Transition]` ergaenzt `[Verify]` nur; ohne `[Verify]` melden die Spec-Aufrufe `SEL1013` |
