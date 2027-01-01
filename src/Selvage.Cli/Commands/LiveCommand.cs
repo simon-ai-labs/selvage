@@ -117,7 +117,7 @@ public static class LiveCommand
     {
         await client.SendAsync(new LiveRequest { Type = LiveRequest.Shutdown, Id = Stop }, ct).ConfigureAwait(false);
 
-        // It closes the connection when its last process is gone.
+        // It closes the connection as the last thing: the processes of its jobs are gone then, and the next service can take the lock.
         while (await client.ReceiveAsync(ct).ConfigureAwait(false) is not null)
         {
         }

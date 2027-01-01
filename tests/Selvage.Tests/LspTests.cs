@@ -150,7 +150,17 @@ public sealed class LspServerTests
         public List<LiveRequest> Asked { get; } = [];
         public List<TimeSpan> After { get; } = [];
 
-        public void Send(LiveRequest request) => Asked.Add(request);
+        public Exception? Fails { get; set; }
+
+        public void Send(LiveRequest request)
+        {
+            if (Fails is not null)
+            {
+                throw Fails;
+            }
+
+            Asked.Add(request);
+        }
 
         public JsonNode? Ask(string method, JsonObject about)
         {
@@ -383,7 +393,7 @@ public sealed class LspServerTests
         using var bench = new Bench();
         bench.Open();
         var before = await bench.PausedAsync();
-        bench.Server.Lost("gone");
+        bench.Server.Lost([before.Id], "gone");
         bench.Ask("workspace/executeCommand", new JsonObject { ["command"] = LspServer.Recheck });
         var after = await bench.PausedAsync();
         bench.Verdict(before, bench.Rule(ResultStatus.Proven));
@@ -456,7 +466,7 @@ public sealed class LspServerTests
         using var bench = new Bench();
         bench.Open();
         var request = await bench.PausedAsync();
-        bench.Server.Lost("gone");
+        bench.Server.Lost([request.Id], "gone");
         Assert.AreEqual("Unavailable", bench.StateName);
         StringAssert.StartsWith((string?)bench.State["text"], Codes.LiveUnavailable);
         bench.Verdict(request, bench.Rule(ResultStatus.Proven));
@@ -464,13 +474,77 @@ public sealed class LspServerTests
 
         // A verdict that was heard before stays right; only its proofs were not prepared.
         bench.Type(BuiltProject.Rule);
-        bench.Verdict(await bench.PausedAsync(), bench.Rule(ResultStatus.Proven));
-        bench.Server.Lost("gone");
+        request = await bench.PausedAsync();
+        bench.Verdict(request, bench.Rule(ResultStatus.Proven));
+        bench.Server.Lost([request.Id], "gone");
         Assert.AreEqual("Judged", bench.StateName);
 
         bench.Type(BuiltProject.Rule);
         bench.Server.Heard(new LiveEvent { Type = LiveEvent.Error, Id = (await bench.PausedAsync()).Id, Text = "wrong" });
         Assert.AreEqual(("Unavailable", "wrong"), (bench.StateName, (string?)bench.State["text"]));
+    }
+
+    /// <summary>A newer request can wait for the next connection while the one before ends.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task TheEndOfAConnectionLeavesOtherRequestsAlone()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var request = await bench.PausedAsync();
+        bench.Server.Lost(["another"], "gone");
+        Assert.AreEqual("Checking", bench.StateName);
+        bench.Verdict(request, bench.Rule(ResultStatus.Proven));
+        Assert.AreEqual("Judged", bench.StateName);
+    }
+
+    /// <summary>Another program can hold the file with the compiler inputs for a moment. The linked source is known from nowhere else.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task InputsThatCannotBeReadAreReadAgainWithTheNextChange()
+    {
+        using var bench = new Bench(files: [("../linked/T.cs", BuiltProject.Rule)]);
+        using (new FileStream(bench.Built.Compilation, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            bench.Open();
+            Assert.IsEmpty(bench.After, "Nothing is known about the document yet.");
+        }
+
+        bench.Type(BuiltProject.Rule + "\n");
+        Assert.AreEqual(BuiltProject.Rule + "\n", (await bench.PausedAsync()).Buffers!.Values.Single());
+
+        // The sources that were known stay known.
+        File.SetLastWriteTimeUtc(bench.Built.Compilation, DateTime.UtcNow.AddHours(1));
+        using (new FileStream(bench.Built.Compilation, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            bench.Type(BuiltProject.Rule + "\n\n");
+            Assert.AreEqual(BuiltProject.Rule + "\n\n", (await bench.PausedAsync()).Buffers!.Values.Single());
+        }
+    }
+
+    // issue 477
+    [TestMethod]
+    public async Task AnUnforeseenExceptionAfterThePauseIsTheFaultOfTheServer()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        bench.Fails = new InvalidOperationException("unforeseen");
+        Assert.AreSame(bench.Fails, await Assert.ThrowsExactlyAsync<InvalidOperationException>(bench.PausedAsync));
+        Assert.AreSame(bench.Fails, await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => bench.Server.Fault));
+    }
+
+    /// <summary>The editor stays connected and says nothing more, and the process ends nevertheless.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task AnUnforeseenExceptionOfTheLinkEndsTheServer()
+    {
+        using var built = new BuiltProject();
+        var (input, output) = (new Pipe(), new Pipe());
+        var serving = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), trusted: true, _ => throw new InvalidOperationException("unforeseen"), CancellationToken.None);
+        using var editor = new LspConnection(Stream.Null, input.Writer.AsStream());
+        await editor.WriteAsync(new JsonObject { ["id"] = 1, ["method"] = "initialize", ["params"] = new JsonObject { ["rootUri"] = LspText.UriOf(built.Home) } }, CancellationToken.None);
+        await editor.WriteAsync(new JsonObject { ["method"] = "textDocument/didOpen", ["params"] = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = LspText.UriOf(built.Source), ["text"] = BuiltProject.Rule } } }, CancellationToken.None);
+        Assert.AreEqual("unforeseen", (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => serving)).Message);
     }
 
     [TestMethod]
