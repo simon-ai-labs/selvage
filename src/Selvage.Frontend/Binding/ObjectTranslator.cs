@@ -41,7 +41,7 @@ namespace Selvage.Frontend.Binding
         {
             for (var i = 0; i < _target.Parameters.Count; i++)
             {
-                Observe(IrObservation.Value(new IrPlace(i, new IrField[0], true), _target.Parameters[i]));
+                Observe(IrObservation.Value(new IrPlace(i, [], true), _target.Parameters[i]));
             }
         }
 
@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? Structs()
         {
             return _method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly))
-                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), new IrField[0], true)))))
+                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), [], true)))))
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
 
@@ -470,7 +470,22 @@ namespace Selvage.Frontend.Binding
 
         private OptionalExpr? Optional(IOperation op)
         {
-            var value = ContractBinder.OptionalValue(op.Type)!;
+            if (ContractBinder.OptionalValue(op.Type) is not { } value)
+            {
+                // Beside a double or a decimal C# converts both sides to a Nullable of it, and the contract language has none.
+                // From double? to double? there is a conversion too, which nobody has written.
+                if (op is IConversionOperation widening && !SymbolEqualityComparer.Default.Equals(widening.Operand.Type, widening.Type))
+                {
+                    RefuseConversion(widening, widening.Conversion.IsImplicit ? "implicit" : "explicit");
+                }
+                else
+                {
+                    Unsupported(op.Syntax, Describe(op) + " of type " + op.Type?.ToDisplayString());
+                }
+
+                return null;
+            }
+
             switch (op)
             {
                 case IParenthesizedOperation parenthesized:
@@ -1053,7 +1068,7 @@ namespace Selvage.Frontend.Binding
                     return Old(call, () => PlaceOf(call.Arguments[0].Value));
 
                 case IParameterReferenceOperation { Parameter: var entry } when SymbolEqualityComparer.Default.Equals(entry, _entry):
-                    return new IrPlace(0, new IrField[0], _old);
+                    return new IrPlace(0, [], _old);
 
                 case IInstanceReferenceOperation or IParameterReferenceOperation when _entry != null:
                     Unsupported(op.Syntax, "a condition for entries that names something else than the entry: " + op.Syntax);
@@ -1127,7 +1142,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(root, new IrField[0], root != IrPlace.ResultRoot);
+            return new IrPlace(root, [], root != IrPlace.ResultRoot);
         }
 
         private IrPlace? Entry(IOperation op, IOperation owner, IOperation at)
