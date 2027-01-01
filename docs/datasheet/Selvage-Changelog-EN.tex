@@ -51,6 +51,11 @@
 Not published yet. This version makes the code of Selvage and its tests clearer and sturdier. Each fact stands at one place, and where a
 stack trace, a wrong line or silence came before, a diagnostic says what is wrong. Each entry names what changes for the user.
 
+\subsection{Messages and tools}
+
+\change{471}{The editor shows what is wrong with a Spec.Always}
+{A \code{Spec.Always} that Selvage cannot use got its message \code{SEL1018} only from the build. The editor now shows it at the same place while you write, and no message about a contract can be missing there any more.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
