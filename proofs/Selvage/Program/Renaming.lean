@@ -310,8 +310,8 @@ theorem elementAt {k : Kind} (hk : r.kind k = k) (h : List Obj) (l : Bool) (a : 
     rw [List.find?_map]; congr 2; funext f
     simp only [Function.comp, field, hk]
     congr 1; rw [Bool.eq_iff_iff]; simp [r.inj]
-  rw [this .int64 (by intro q; cases q <;> rfl), this .int32 (by intro q; cases q <;> rfl)]
-  generalize i.fields.find? (fun f => f.owner == c && f.kind == .int64) = x, i.fields.find? (fun f => f.owner == c && f.kind == .int32) = y
+  rw [this .big (by intro q; cases q <;> rfl), this .int32 (by intro q; cases q <;> rfl)]
+  generalize i.fields.find? (fun f => f.owner == c && f.kind == .big) = x, i.fields.find? (fun f => f.owner == c && f.kind == .int32) = y
   cases x <;> cases y <;> rfl
 
 @[simp] theorem textClass (i : Image) : (r.image i).textClass = i.textClass.map r.cls := by
@@ -348,7 +348,7 @@ theorem elementAt {k : Kind} (hk : r.kind k = k) (h : List Obj) (l : Bool) (a : 
   rw [this]
   cases i.field (r.back t) <;> simp [field, value, r.zero]
 
-@[simp] theorem textObj (i : Image) (c : Class) (t : BitVec 64 × BitVec 32) : (r.image i).textObj (r.cls c) t = (i.textObj c t).map r.obj := by
+@[simp] theorem textObj (i : Image) (c : Class) (t : Int × BitVec 32) : (r.image i).textObj (r.cls c) t = (i.textObj c t).map r.obj := by
   unfold Image.textObj
   simp only [textFields, blank]
   cases i.textFields <;> try rfl
@@ -954,14 +954,13 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
       case character k =>
         rcases st with _ | ⟨v, s⟩ <;> try rfl
         cases v <;> try rfl
-        rename_i v; cases v <;> rfl
-      case decimal =>
+      case decimal wide =>
         rcases st with _ | ⟨v, s⟩ <;> try rfl
         cases v <;> try rfl
-        rename_i v; cases v <;> try rfl
-        rename_i x
+        rename_i v
         simp only [external, List.map_cons, value, textClass]
-        cases p.image.textClass <;> try rfl
+        cases Program.written wide v <;> cases p.image.textClass <;> try rfl
+        rename_i x _
         rename_i k
         simp only [Option.map_some, textObj]
         cases p.image.textObj k (Program.decimal x) <;> try rfl
@@ -971,9 +970,11 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
         · cases v <;> try rfl
           rename_i v; cases v <;> rfl
         · cases v <;> try rfl
-          rename_i v; cases v <;> try rfl
-          cases u <;> try rfl
-          rename_i u; cases u <;> rfl
+          · rename_i v; cases v <;> try rfl
+            cases u <;> try rfl
+            rename_i u; cases u <;> rfl
+          · cases u <;> try rfl
+            rename_i u; cases u <;> rfl
       case comparerNew =>
         rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
         · cases v <;> rfl

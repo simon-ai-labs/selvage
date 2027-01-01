@@ -561,17 +561,15 @@ elab "sel_texts" : tactic => do
 
 private def provesZero (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOmega (← mkEq e (toExpr (0 : Int)))
 private def provesPositive (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOmega (← mkAppM ``LE.le #[toExpr (1 : Int), e])
-private def provesNumber (e : Lean.Expr) : TacticM (Option Lean.Expr) := do
-  byOmega (mkAnd (← mkAppM ``LE.le #[toExpr (-9223372036854775808 : Int), e]) (← mkAppM ``LE.le #[e, toExpr (9223372036854775807 : Int)]))
 private def provesLength (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOmega (← mkAppM ``LE.le #[e, toExpr (2147483647 : Int)])
 
-/-- The ints whose decimal texts stand in the statement as numbers. -/
+/-- The numbers whose decimal texts stand in the statement as numbers. -/
 private partial def decimals (e : Lean.Expr) (found : Array Int) : Array Int :=
   let found := e.getAppArgs.foldl (fun f a => decimals a f) found
   match e.int? with
   | some v =>
-    let n := (BitVec.ofInt 32 v).toInt
-    if v / 4294967296 % 65536 == 57025 && (decimal (.ofInt 32 n)).1.toInt == v && !found.contains n then found.push n else found
+    let n := (BitVec.ofInt 64 v).toInt
+    if v / 18446744073709551616 % 65536 == 1 && (decimal (.ofInt 64 n)).1 == v && !found.contains n then found.push n else found
   | none => found
 
 /-- Adds what is certain on this path about every joined number and every character. -/
@@ -591,7 +589,6 @@ private def settle : TacticM Unit := do
   for e in (← withMainContext known).foldl (fun f h => textTerms h f) #[] do
     match e.getAppFnArgs with
     | (``charInt, #[E, a, i]) => withMainContext do fact (← mkAppM ``char_range #[E, a, i])
-    | (``joinInt, #[E, a, la, b, lb]) => withMainContext do fact (← mkAppM ``join_range #[E, a, la, b, lb])
     | (``askInt, #[E, q, a, k]) => withMainContext do fact (← mkAppM ``ask_range #[E, q, a, k])
     | (``leadInt, #[a]) => withMainContext do fact (← mkAppM ``lead_range #[a])
     | (``digitsInt, #[a]) => withMainContext do fact (← mkAppM ``digits_range #[a])
@@ -611,12 +608,12 @@ private def settle : TacticM Unit := do
       written := written.push a
     | (``joinInt, #[E, a, la, b, lb]) =>
       if let some h ← withMainContext do provesZero la then
-        withMainContext do if let some hb ← provesNumber b then fact (← mkAppM ``join_left #[E, a, lb, h, hb])
+        withMainContext do fact (← mkAppM ``join_left #[E, a, b, lb, h])
       else if let (some h, some hm) := (← withMainContext do provesPositive la, ← withMainContext do provesLength la) then
         if let some h' ← withMainContext do provesZero lb then
-          withMainContext do if let some ha ← provesNumber a then fact (← mkAppM ``join_right #[E, b, h, hm, h', ha])
+          withMainContext do fact (← mkAppM ``join_right #[E, a, b, h, hm, h'])
         else if let (some h', some hm') := (← withMainContext do provesPositive lb, ← withMainContext do provesLength lb) then
-          withMainContext do if let some ha ← provesNumber a then fact (← mkAppM ``join_first #[E, b, h, hm, h', hm', ha])
+          withMainContext do fact (← mkAppM ``join_first #[E, a, b, h, hm, h', hm'])
           for other in joined do same ``join_same e other
           joined := joined.push e
         else
@@ -627,7 +624,7 @@ private def settle : TacticM Unit := do
         joined := joined.push e
     | _ => pure ()
   unless written.isEmpty do
-    -- A text the path names that is the one of an int: `decimal` puts that int into the lower half of its number.
+    -- A text the path names that is the one of a number: `decimal` puts that number into the lower 64 bits.
     for n in (← withMainContext known).foldl (fun f h => decimals h f) #[] do
       let (l, d) := (toExpr (leadInt n), toExpr (digitsInt n))
       for a in written do withMainContext do

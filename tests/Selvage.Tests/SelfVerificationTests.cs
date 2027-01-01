@@ -28,6 +28,7 @@ public sealed class SelfVerificationTests
     private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
     private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
+    private const string WritesALong = $"makes a text of a long; version {Published}, which checks this build, does not describe that (ADR-71, issue 574)";
     private const string SearchesStrings = $"uses StartsWith or EndsWith; version {Published}, which checks this build, does not describe them (ADR-60, issue 116)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
@@ -66,6 +67,10 @@ public sealed class SelfVerificationTests
         ["ObjectProber.NewArray/1"] = WritesANumber,
         ["NameProvider.GetGenericMethodParameter/2"] = WritesANumber,
         ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
+        ["CilPaths.Reason/2"] = WritesALong,
+        ["ExtractedText.Constant/2"] = WritesALong,
+        ["ExtractedText.Instruction/1"] = WritesALong,
+        ["ThreadReads.IsSettled/1"] = "adds two kinds to what a method with a rule says, so a rule would repeat the body",
         ["ProgramTypes.IsClass/1"] = AsksASet,
         ["ProofIndex.Names/1"] = AsksASet,
         ["PortableProgram.Of/1"] = AsksASet, // issue 565
@@ -91,6 +96,7 @@ public sealed class SelfVerificationTests
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
+        ["Reader.AskForTexts/0"] = "sets a property and says whether a field is null, so a rule would repeat the body",
         ["Reader.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
         ["KindProvider.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
         ["KindProvider.get_Void/0"] = "returns a constant and has no parameter",

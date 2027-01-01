@@ -10,7 +10,7 @@ For a `switch` over many strings, and for one with a case for `""`, C# first ask
 ## Decision
 
 1. **The object of a string has a field for its length.** Only the lower 31 bits count. So a proof about every content of the field is one about every length, and no length is negative.
-2. **The number of a text holds its first character in the upper 16 bits**, and below it the first six bytes of the SHA-256 of its UTF-16 code units. The command-line tool still refuses two texts of the rule and the code with the same number.
+2. **The number of a text holds its first character in the upper 16 bits** (since [ADR-71](ADR-71-text-of-a-long.md) above 80 bits), and below it the first six bytes of the SHA-256 of its UTF-16 code units. The command-line tool still refuses two texts of the rule and the code with the same number.
 3. **Two strings are equal if they have the same length and, unless they are empty, the same number.** For every single run the texts that occur can be given numbers so that this is what .NET says; a proof covers all numbers.
 4. **`text[i]` is described for the constant indices 0 to 255.** Behind the end it throws `IndexOutOfRangeException`. The first character comes out of the number. Any other one is known for the literals of the program, and for every other text it is
    an unknown function of the text ([ADR-31](ADR-31-joined-texts.md); at first it was a field that can hold every character).

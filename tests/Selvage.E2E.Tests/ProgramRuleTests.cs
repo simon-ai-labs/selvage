@@ -476,7 +476,6 @@ public sealed class ProgramRuleTests
                 [Verify] public static string InLong(Wide s) { Spec.Ensures((string r) => r != null); return s.ToString(); }
                 [Verify] public static string Foreign(int n) { Spec.Ensures((string r) => r != null); return ((DayOfWeek)n).ToString(); }
                 [Verify] public static string Local(int n) { Spec.Ensures((string r) => r != null); return n.ToString(); }
-                [Verify] public static string Long(long n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.InvariantCulture); }
                 [Verify] public static string Format(int n) { Spec.Ensures((string r) => r != null); return n.ToString("N2", CultureInfo.InvariantCulture); }
                 [Verify] public static string Current(int n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.CurrentCulture); }
                 [Verify] public static string Hole(int n) { Spec.Ensures((string r) => r != null); return $"{n}"; }
@@ -489,15 +488,72 @@ public sealed class ProgramRuleTests
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Is(ResultStatus.Proven, "Number", "Name", "Chosen", "Line", "Same", "Is", "Never", "Kept");
         Is(ResultStatus.Refuted, "NumberWrong", "AlwaysNamed");
-        Is(ResultStatus.Unsupported, "Flags", "Doubled", "InLong", "Foreign", "Local", "Long", "Format", "Current", "Hole");
+        Is(ResultStatus.Unsupported, "Flags", "Doubled", "InLong", "Foreign", "Local", "Format", "Current", "Hole");
         Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason);
         Assert.Contains("[Flags]", Result(outDir, "Flags").Reason);
         Assert.Contains("One and Eins have the same value", Result(outDir, "Doubled").Reason);
         Assert.Contains("an enum of uint, long or ulong", Result(outDir, "InLong").Reason);
         Assert.Contains("only ToString() of an enum of the assembly", Result(outDir, "Foreign").Reason);
-        foreach (var other in new[] { "Local", "Long", "Format" })
+        foreach (var other in new[] { "Local", "Format" })
         {
-            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int", Result(outDir, other).Reason);
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason);
+        }
+
+        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason);
+    }
+
+    /// <summary>The text of a long, in the code and in the rule, and beside the text of an int (ADR-71).</summary>
+    [TestMethod]
+    public async Task LongsAsTextsAreProvenAndRefuted() // issue 574
+    {
+        var fixture = Fixture.Create("WrittenLong", """
+            using System;
+            using System.Collections.Generic;
+            using System.Globalization;
+            using Selvage;
+
+            namespace WrittenLong;
+
+            public sealed class Order { public long Id; public int Part; }
+            public static class T
+            {
+                [Verify] public static string Number(long n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Line(Order o) { Spec.Requires(o != null); Spec.Ensures((string r) => r == "Order " + o.Id.ToString(CultureInfo.InvariantCulture) + "/" + o.Part.ToString(CultureInfo.InvariantCulture)); return "Order " + o.Id.ToString(CultureInfo.InvariantCulture) + "/" + o.Part.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool Same(long n, long m) { Spec.Ensures((bool r) => r == (n == m)); return n.ToString(CultureInfo.InvariantCulture) == m.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool SameAsInt(long n, int m) { Spec.Ensures((bool r) => r == (n == m)); return n.ToString(CultureInfo.InvariantCulture) == m.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool Is(long n) { Spec.Ensures((bool r) => r == (n == 4294967338)); return n.ToString(CultureInfo.InvariantCulture) == "4294967338"; }
+                [Verify] public static bool Least(long n) { Spec.Ensures((bool r) => r == (n == long.MinValue)); return n.ToString(CultureInfo.InvariantCulture) == "-9223372036854775808"; }
+                [Verify] public static bool Never(long n) { Spec.Ensures((bool r) => !r); return n.ToString(CultureInfo.InvariantCulture) == "9223372036854775808"; }
+                [Verify] public static string Kept(string code) { Spec.Requires(code == "9223372036854775807"); Spec.Ensures((string r) => r == code); var most = long.MaxValue; return most.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Widened(int n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); long w = n; return w.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool Known(HashSet<string> ids, long n) { Spec.Requires(ids != null); Spec.Ensures((bool r) => r || !r); return ids.Contains(n.ToString(CultureInfo.InvariantCulture)); }
+
+                [Verify] public static string NumberWrong(long n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); return (n == 12 ? 13 : n).ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string NarrowWrong(long n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); var i = unchecked((int)n); return i.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool IsWrong(long n) { Spec.Ensures((bool r) => !r); return n.ToString(CultureInfo.InvariantCulture) == "4294967338"; }
+
+                [Verify] public static string Local(long n) { Spec.Ensures((string r) => r != null); return n.ToString(); }
+                [Verify] public static string Format(long n) { Spec.Ensures((string r) => r != null); return n.ToString("N2", CultureInfo.InvariantCulture); }
+                [Verify] public static string Current(long n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.CurrentCulture); }
+                [Verify] public static string Unsigned(ulong n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Small(uint n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Hole(long n) { Spec.Ensures((string r) => r != null); return $"{n}"; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Number", "Line", "Same", "SameAsInt", "Is", "Least", "Never", "Kept", "Widened", "Known");
+        Is(ResultStatus.Refuted, "NumberWrong", "NarrowWrong", "IsWrong");
+        Is(ResultStatus.Unsupported, "Local", "Format", "Current", "Unsigned", "Small", "Hole");
+        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason);
+        Assert.Contains("Input (4294967338)", Result(outDir, "IsWrong").Reason);
+        Assert.Contains("n = ", Result(outDir, "NarrowWrong").Reason);
+        foreach (var other in new[] { "Local", "Format", "Unsigned", "Small" })
+        {
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason);
         }
 
         Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason);

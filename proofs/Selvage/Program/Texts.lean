@@ -11,9 +11,12 @@ open Selvage
 
 variable {E : Env}
 
+theorem signExtend_ofInt {n : Int} (h : In32 n) : (BitVec.ofInt 32 n).signExtend 64 = BitVec.ofInt 64 n := by
+  rw [BitVec.signExtend, toInt_ofInt32 h]
+
 /-- The terms for the number and the length of a text. -/
-def TextRep (E : Env) (t : Term × Term) (x : BitVec 64 × BitVec 32) : Prop :=
-  E.int t.1 = x.1.toInt ∧ E.int t.2 = x.2.toInt ∧ 0 ≤ x.2.toInt
+def TextRep (E : Env) (t : Term × Term) (x : Int × BitVec 32) : Prop :=
+  E.int t.1 = x.1 ∧ E.int t.2 = x.2.toInt ∧ 0 ≤ x.2.toInt
 
 theorem mask_toInt (l : BitVec 32) : (l &&& 0x7FFFFFFF).toInt = bitAnd l.toInt 2147483647 ∧ 0 ≤ (l &&& 0x7FFFFFFF).toInt := by
   refine ⟨by rw [bitAnd_toInt (by omega)]; rfl, ?_⟩
@@ -26,24 +29,15 @@ theorem int_masked {t : Term} {l : BitVec 32} (h : E.int t = l.toInt) : E.int (t
 
 theorem zero_text : TextRep E (.lit 0, .lit 0) (0, 0) := by simp [TextRep, Env.int]
 
-theorem literal_text (n : BitVec 64) (l : BitVec 32) : TextRep E (.lit n.toInt, .lit (l &&& 0x7FFFFFFF).toInt) (n, l &&& 0x7FFFFFFF) :=
+theorem literal_text (n : Int) (l : BitVec 32) : TextRep E (.lit n, .lit (l &&& 0x7FFFFFFF).toInt) (n, l &&& 0x7FFFFFFF) :=
   ⟨by simp only [Env.int], by simp only [Env.int], (mask_toInt l).2⟩
-
-theorem joined_number (a : BitVec 64) (b : BitVec 48) : (a.extractLsb' 48 16 ++ b).toInt = a.toInt / 281474976710656 * 281474976710656 + b.toNat := by
-  have h1 := a.isLt
-  have h2 := b.isLt
-  have h3 : (a.extractLsb' 48 16 ++ b).toNat = a.toNat / 281474976710656 * 281474976710656 + b.toNat := by
-    rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt h2, BitVec.extractLsb'_toNat, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-    omega
-  rw [BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond, h3]
-  split <;> split <;> omega
 
 theorem joined_length {a b : BitVec 32} (ha : 0 ≤ a.toInt) (hb : 0 ≤ b.toInt) : (joinedLength a b).toInt = min (a.toInt + b.toInt) 2147483647 := by
   have e (x : BitVec 32) (hx : 0 ≤ x.toInt) : x.toInt = x.toNat := by have := x.isLt; rw [BitVec.toInt_eq_toNat_cond] at hx ⊢; split at hx <;> omega
   rw [e a ha, e b hb, joinedLength, BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]
   split <;> omega
 
-theorem joinTerm_sound {a b : Term × Term} {x y : BitVec 64 × BitVec 32} (ha : TextRep E a x) (hb : TextRep E b y) :
+theorem joinTerm_sound {a b : Term × Term} {x y : Int × BitVec 32} (ha : TextRep E a x) (hb : TextRep E b y) :
     TextRep E (joinTerm a b) (E.world.texts.joined x y) := by
   obtain ⟨a1, a2, a3⟩ := ha
   obtain ⟨b1, b2, b3⟩ := hb
@@ -52,8 +46,8 @@ theorem joinTerm_sound {a b : Term × Term} {x y : BitVec 64 × BitVec 32} (ha :
   unfold joinTerm
   split
   · rename_i h; rw [Texts.joined, ite_eq_left (zero a2 h)]; exact ⟨b1, b2, b3⟩
-  · have hx : (BitVec.ofInt 64 (E.int a.1), BitVec.ofInt 32 (E.int a.2)) = x := by rw [a1, a2, BitVec.ofInt_toInt, BitVec.ofInt_toInt]
-    have hy : (BitVec.ofInt 64 (E.int b.1), BitVec.ofInt 32 (E.int b.2)) = y := by rw [b1, b2, BitVec.ofInt_toInt, BitVec.ofInt_toInt]
+  · have hx : (E.int a.1, BitVec.ofInt 32 (E.int a.2)) = x := by rw [a1, a2, BitVec.ofInt_toInt]
+    have hy : (E.int b.1, BitVec.ofInt 32 (E.int b.2)) = y := by rw [b1, b2, BitVec.ofInt_toInt]
     have hl : (E.world.texts.joined x y).2.toInt = min (x.2.toInt + y.2.toInt) 2147483647 := by
       have h1 := BitVec.toInt_lt (x := x.2); have h2 := BitVec.toInt_lt (x := y.2)
       unfold Texts.joined
@@ -67,46 +61,40 @@ theorem joinTerm_sound {a b : Term × Term} {x y : BitVec 64 × BitVec 32} (ha :
     · rw [hl, int_mkCap, int_mkAdd, a2, b2]
 
 /-- The number of two joined texts as a function of integers. What it is follows below; `sel_joins` adds that. -/
-def joinInt (E : Env) (a la b lb : Int) : Int := (E.world.texts.joined (.ofInt 64 a, .ofInt 32 la) (.ofInt 64 b, .ofInt 32 lb)).1.toInt
-
-theorem join_range (E : Env) (a la b lb : Int) : -9223372036854775808 ≤ joinInt E a la b lb ∧ joinInt E a la b lb ≤ 9223372036854775807 := by
-  unfold joinInt
-  generalize (E.world.texts.joined _ _).1 = x
-  have h1 := BitVec.le_toInt x; have h2 := BitVec.toInt_lt (x := x); omega
+def joinInt (E : Env) (a la b lb : Int) : Int := (E.world.texts.joined (a, .ofInt 32 la) (b, .ofInt 32 lb)).1
 
 theorem ofInt_zero {l : Int} (h : 1 ≤ l) (h' : l ≤ 2147483647) : ¬ BitVec.ofInt 32 l = 0 := by
   intro e
   have := toInt_ofInt32 (n := l) (by unfold In32; omega)
   rw [e, show (0 : BitVec 32).toInt = 0 from rfl] at this; omega
 
-theorem join_left (E : Env) (a lb : Int) {la b : Int} (h : la = 0) (hb : -9223372036854775808 ≤ b ∧ b ≤ 9223372036854775807) : joinInt E a la b lb = b := by
+theorem join_left (E : Env) (a b lb : Int) {la : Int} (h : la = 0) : joinInt E a la b lb = b := by
   subst h; unfold joinInt Texts.joined
-  rw [ite_eq_left (show BitVec.ofInt 32 0 = 0 from rfl)]; exact toInt_ofInt64 (by unfold In64; omega)
-theorem join_right (E : Env) (b : Int) {a la lb : Int} (h : 1 ≤ la) (hm : la ≤ 2147483647) (h' : lb = 0) (ha : -9223372036854775808 ≤ a ∧ a ≤ 9223372036854775807) :
+  rw [ite_eq_left (show BitVec.ofInt 32 0 = 0 from rfl)]
+theorem join_right (E : Env) (a b : Int) {la lb : Int} (h : 1 ≤ la) (hm : la ≤ 2147483647) (h' : lb = 0) :
     joinInt E a la b lb = a := by
   subst h'; unfold joinInt Texts.joined
-  rw [ite_eq_right (ofInt_zero h hm), ite_eq_left (show BitVec.ofInt 32 0 = 0 from rfl)]; exact toInt_ofInt64 (by unfold In64; omega)
+  rw [ite_eq_right (ofInt_zero h hm), ite_eq_left (show BitVec.ofInt 32 0 = 0 from rfl)]
 /-- The first character is that of the first text. -/
-theorem join_first (E : Env) (b : Int) {a la lb : Int} (h : 1 ≤ la) (hm : la ≤ 2147483647) (h' : 1 ≤ lb) (hm' : lb ≤ 2147483647)
-    (ha : -9223372036854775808 ≤ a ∧ a ≤ 9223372036854775807) : joinInt E a la b lb / 281474976710656 = a / 281474976710656 := by
+theorem join_first (E : Env) (a b : Int) {la lb : Int} (h : 1 ≤ la) (hm : la ≤ 2147483647) (h' : 1 ≤ lb) (hm' : lb ≤ 2147483647) :
+    joinInt E a la b lb / 1208925819614629174706176 = a / 1208925819614629174706176 := by
   unfold joinInt Texts.joined
   rw [ite_eq_right (ofInt_zero h hm), ite_eq_right (ofInt_zero h' hm')]
-  simp only
-  rw [joined_number, toInt_ofInt64 (n := a) (by unfold In64; omega)]
-  have := (E.world.texts.join (BitVec.ofInt 64 a) (BitVec.ofInt 64 b)).isLt
+  simp only [firstPlace]
+  have := (E.world.texts.join a b).isLt
   omega
 /-- The same texts joined give the same text. -/
 theorem join_same (E : Env) {a la b lb a' la' b' lb' : Int} (h1 : a = a') (h2 : la = la') (h3 : b = b') (h4 : lb = lb') :
     joinInt E a la b lb = joinInt E a' la' b' lb' := by subst h1; subst h2; subst h3; subst h4; rfl
 
-def charInt (E : Env) (a : Int) (index : Nat) : Int := (E.world.texts.char (.ofInt 64 a) index).toNat
+def charInt (E : Env) (a : Int) (index : Nat) : Int := (E.world.texts.char a index).toNat
 theorem char_range (E : Env) (a : Int) (index : Nat) : 0 ≤ charInt E a index ∧ charInt E a index ≤ 65535 := by
-  unfold charInt; have := (E.world.texts.char (.ofInt 64 a) index).isLt; omega
+  unfold charInt; have := (E.world.texts.char a index).isLt; omega
 theorem char_same (E : Env) {a a' : Int} (h : a = a') (index : Nat) : charInt E a index = charInt E a' index := by subst h; rfl
 /-- What an object answers, as a function of integers. -/
-def askInt (E : Env) (question : Nat) (a k : Int) : Int := (E.world.texts.ask question a.toNat (.ofInt 64 k)).toInt
+def askInt (E : Env) (question : Nat) (a k : Int) : Int := (E.world.texts.ask question a.toNat k).toInt
 theorem ask_range (E : Env) (question : Nat) (a k : Int) : -9223372036854775808 ≤ askInt E question a k ∧ askInt E question a k ≤ 9223372036854775807 := by
-  unfold askInt; have := in64_toInt (E.world.texts.ask question a.toNat (.ofInt 64 k)); unfold In64 at this; omega
+  unfold askInt; have := in64_toInt (E.world.texts.ask question a.toNat k); unfold In64 at this; omega
 /-- The same question to the same object about the same key has the same answer. -/
 theorem ask_same (E : Env) (question : Nat) {a k a' k' : Int} (h1 : a = a') (h2 : k = k') : askInt E question a k = askInt E question a' k' := by subst h1; subst h2; rfl
 theorem int_ask (E : Env) (question : Nat) (a k : Term) : E.int (.ask question a k) = askInt E question (E.int a) (E.int k) := by simp only [Env.int, askInt]
@@ -130,19 +118,19 @@ include hE in
 /-- Reading the two fields of a string that no store has touched: what `textKnown` puts in holds, also for null, and for an object both heaps have these two numbers. -/
 theorem textFields_sound {l : Loc} {number length : Nat} {nf lf : Field} {c : Class} {w : SWorld} {W : World} {rest : SWorld → VC} (hr : Rep E w W) (hv : (SVal.loc l).Ok E w.news.length)
     (hcls : (locClass E.image E.params l).bind E.image.cls = some c) (hnf : E.image.field number = some nf) (hlf : E.image.field length = some lf)
-    (hc1 : c.bases.contains nf.owner = true) (hc2 : c.bases.contains lf.owner = true) (hk1 : nf.kind = .int64) (hk2 : lf.kind = .int32)
+    (hc1 : c.bases.contains nf.owner = true) (hc2 : c.bases.contains lf.owner = true) (hk1 : nf.kind = .big) (hk2 : lf.kind = .int32)
     (hwr : w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true)
     (h : (textKnown w l number length (rest (w.withText l number length))).holds E) :
-    ∃ w', w.Same w' ∧ Rep E w' W ∧ (rest w').holds E ∧ ∀ (old : Bool) a, E.loc l = some a → ∃ (n : BitVec 64) (m : BitVec 32),
-      E.image.load (if old then E.world.heap else W.heap) a number = some (.num (.i64 n)) ∧ E.image.load (if old then E.world.heap else W.heap) a length = some (.num (.i32 m)) ∧
-      E.int (.field l number) = n.toInt ∧ E.int (.field l length) = m.toInt := by
+    ∃ w', w.Same w' ∧ Rep E w' W ∧ (rest w').holds E ∧ ∀ (old : Bool) a, E.loc l = some a → ∃ (n : Int) (m : BitVec 32),
+      E.image.load (if old then E.world.heap else W.heap) a number = some (.big n) ∧ E.image.load (if old then E.world.heap else W.heap) a length = some (.num (.i32 m)) ∧
+      E.int (.field l number) = n ∧ E.int (.field l length) = m.toInt := by
   have cong (f : Nat) : E.prop (congruence w.reads l f (.field · f)) := congruence_holds fun l' e => by simp only [Env.int, e]
-  have known {rest : VC} (h : (textKnown w l number length rest).holds E) (h1 : In64 (E.int (.field l number))) (h2 : In32 (E.int (.field l length)))
+  have known {rest : VC} (h : (textKnown w l number length rest).holds E) (h2 : In32 (E.int (.field l length)))
       (h3 : E.loc l = none → E.int (.field l length) = 0) : rest.holds E := by
     unfold textKnown at h
     split at h
     · exact h
-    · refine h (cong number) (cong length) ((prop_fits64 E _).mpr h1) ((prop_fits32 E _).mpr h2) ?_
+    · refine h (cong number) (cong length) ((prop_fits32 E _).mpr h2) ?_
       have e0 : E.int (.lit 0) = 0 := by simp only [Env.int]
       simp only [Env.prop, isNull_iff, e0]
       by_cases hl : E.loc l = none
@@ -156,7 +144,7 @@ theorem textFields_sound {l : Loc} {number length : Nat} {nf lf : Field} {c : Cl
   cases hl : E.loc l with
   | none =>
     have e (f : Nat) : E.int (.field l f) = 0 := by simp only [Env.int, hl, Env.slot, Value.int]
-    exact ⟨w', hw'.1, hw'.2, known h (by rw [e]; unfold In64; omega) (by rw [e]; unfold In32; omega) fun _ => e length, fun _ _ h => by cases h⟩
+    exact ⟨w', hw'.1, hw'.2, known h (by rw [e]; unfold In32; omega) fun _ => e length, fun _ _ h => by cases h⟩
   | some a =>
     obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hl hcls
     obtain ⟨en, kn⟩ := slot_number hE hnf hl ho
@@ -166,7 +154,7 @@ theorem textFields_sound {l : Loc} {number length : Nat} {nf lf : Field} {c : Cl
     obtain ⟨m, hm⟩ := kl
     rw [hn] at en; rw [hm] at el
     simp only [Value.int] at en el
-    refine ⟨w', hw'.1, hw'.2, known h (by rw [en]; exact in64_toInt n) (by rw [el]; exact in32_toInt m) (by simp [hl]), ?_⟩
+    refine ⟨w', hw'.1, hw'.2, known h (by rw [el]; exact in32_toInt m) (by simp [hl]), ?_⟩
     intro old b hb; cases hb
     have t1 : types.contains nf.owner = true := by simp only [List.contains_iff_mem] at hc1 ⊢; exact hsub _ hc1
     have t2 : types.contains lf.owner = true := by simp only [List.contains_iff_mem] at hc2 ⊢; exact hsub _ hc2
@@ -209,11 +197,9 @@ theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term 
             cases ha : assoc fields f with
             | none => exact ok_szero _ _
             | some u => exact hr.newsOk _ (List.mem_of_getElem? hn) _ (assoc_mem ha)
-          have on := ok number nf.kind; rw [hn'] at on
           have ol := ok length lf.kind; rw [hl'] at ol
-          have en : E.int tn = (BitVec.ofInt 64 (E.int tn)).toInt := (toInt_ofInt64 on).symm
           have el : E.int tl = (BitVec.ofInt 32 (E.int tl)).toInt := (toInt_ofInt32 ol).symm
-          refine ⟨_, w, (BitVec.ofInt 64 (E.int tn), BitVec.ofInt 32 (E.int tl) &&& 0x7FFFFFFF), .refl w, hr, h, ?_, en, int_masked el, (mask_toInt _).2⟩
+          refine ⟨_, w, (E.int tn, BitVec.ofInt 32 (E.int tl) &&& 0x7FFFFFFF), .refl w, hr, h, ?_, rfl, int_masked el, (mask_toInt _).2⟩
           simp only [Image.textOf, SVal.den, htf, Image.load, hnf, hlf, Bool.false_eq_true, ite_false, hO, hc1, hc2, ite_true, hval number nf hnf, hval length lf hlf, hn', hl']
         · exact h.elim
       · exact h.elim
@@ -238,7 +224,7 @@ theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term 
   · exact h.elim
 
 include hE in
-theorem textsVC_sound {vs : List SVal} : ∀ {sofar : Term × Term} {x : BitVec 64 × BitVec 32} {w : SWorld} {W : World} {k : Term × Term → SWorld → VC}, Rep E w W →
+theorem textsVC_sound {vs : List SVal} : ∀ {sofar : Term × Term} {x : Int × BitVec 32} {w : SWorld} {W : World} {k : Term × Term → SWorld → VC}, Rep E w W →
     (∀ v ∈ vs, v.Ok E w.news.length) → TextRep E sofar x → (textsVC E.image E.params sofar vs w k).holds E →
     ∃ t w' xs, w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ E.image.textsOf W.heap (vs.map (SVal.den E)) = some xs ∧ TextRep E t (xs.foldl E.world.texts.joined x) := by
   induction vs with
@@ -253,8 +239,8 @@ theorem textsVC_sound {vs : List SVal} : ∀ {sofar : Term × Term} {x : BitVec 
 end
 
 /-- The object the model makes of a joined text is the one the run goes on with. -/
-theorem textObj_sound {i : Image} (hi : i = E.image) {c : Class} {number length : Nat} (hf : i.textFields = some (number, length)) {t : Term × Term} {x : BitVec 64 × BitVec 32}
-    (h : TextRep E t x) : ∃ o, i.textObj c x = some o ∧ SObj.Rep E E.image (.inst c [(length, .i32 t.2), (number, .i64 t.1)]) o := by
+theorem textObj_sound {i : Image} (hi : i = E.image) {c : Class} {number length : Nat} (hf : i.textFields = some (number, length)) {t : Term × Term} {x : Int × BitVec 32}
+    (h : TextRep E t x) : ∃ o, i.textObj c x = some o ∧ SObj.Rep E E.image (.inst c [(length, .i32 t.2), (number, .big t.1)]) o := by
   subst hi
   refine ⟨_, by simp only [Image.textObj, hf]; rfl, _, by simp only [Image.blank, setField]; rfl, fun f fd hfd => ?_⟩
   simp only [assoc]
@@ -262,58 +248,57 @@ theorem textObj_sound {i : Image} (hi : i = E.image) {c : Class} {number length 
   · subst e; simp only [ite_true, Option.getD_some, den_i32 h.2.1]
   · have e' : ¬ length = f := fun h => e h.symm
     by_cases e2 : f = number
-    · subst e2; simp only [e, e', ite_true, ite_false, Option.getD_some, den_i64 h.1]
+    · subst e2; simp only [e, e', ite_true, ite_false, Option.getD_some, SVal.den, h.1]
     · have e2' : ¬ number = f := fun h => e2 h.symm
       simp only [e, e', e2, e2', ite_false, hfd, Option.getD_none, den_szero]
 
-theorem TextRep.ok {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) : In64 (E.int t.1) ∧ In32 (E.int t.2) :=
-  ⟨by rw [h.1]; exact in64_toInt _, by rw [h.2.1]; exact in32_toInt _⟩
+theorem TextRep.ok {t : Term × Term} {x : Int × BitVec 32} (h : TextRep E t x) : In32 (E.int t.2) := by rw [h.2.1]; exact in32_toInt _
 
-theorem writtenTerm_sound (a : Term) : TextRep E (writtenTerm a) (decimal (BitVec.ofInt 32 (E.int a))) := by
-  have h := decimalUnits_range (BitVec.ofInt 32 (E.int a))
+theorem decimal_length (n : BitVec 64) : (decimal n).2.toInt = (decimalUnits n.toInt).length ∧ 0 ≤ (decimal n).2.toInt := by
+  have h := decimalUnits_range n
+  simp only [decimal]
+  generalize (decimalUnits n.toInt).length = l at h ⊢
+  rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; split <;> omega
+
+theorem writtenTerm_sound (a : Term) : TextRep E (writtenTerm a) (decimal (BitVec.ofInt 64 (E.int a))) := by
+  have h := decimal_length (BitVec.ofInt 64 (E.int a))
   unfold writtenTerm
   split
-  · rename_i n
-    have hl : 0 ≤ (decimal (BitVec.ofInt 32 (E.int (.lit n)))).2.toInt := by
-      simp only [decimal]
-      generalize (decimalUnits _).length = l at h ⊢
-      rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; split <;> omega
-    exact ⟨by simp only [Env.int], by simp only [Env.int], hl⟩
-  refine ⟨?_, ?_, ?_⟩
-  · simp only [Env.int, int_mkUns32, Bool.false_eq_true, ite_false, leadInt, decimal]
-    generalize hu : (decimalUnits (BitVec.ofInt 32 (E.int a)).toInt).headD 0 = c at h ⊢
-    have hn := (BitVec.ofInt 32 (E.int a)).isLt
-    have hv : ((BitVec.ofInt 32 (E.int a)).toNat : Int) = E.int a % 4294967296 := by rw [BitVec.toNat_ofInt]; omega
-    generalize BitVec.ofInt 32 (E.int a) = n at hn hv
-    have h1 : (decimalMark ++ n : BitVec 48).toNat = 57025 * 4294967296 + n.toNat := by
-      rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt hn, Nat.shiftLeft_eq]; rfl
-    have h2 : (BitVec.ofNat 16 c ++ (decimalMark ++ n : BitVec 48)).toNat = c * 281474976710656 + (57025 * 4294967296 + n.toNat) := by
-      rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt (decimalMark ++ n : BitVec 48).isLt, h1, Nat.shiftLeft_eq, BitVec.toNat_ofNat]; omega
-    rw [BitVec.toInt_eq_toNat_cond, h2]; split <;> omega
-  · simp only [Env.int, ite_true, digitsInt, decimal]
-    generalize (decimalUnits (BitVec.ofInt 32 (E.int a)).toInt).length = l at h ⊢
-    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; split <;> omega
-  · simp only [decimal]
-    generalize (decimalUnits (BitVec.ofInt 32 (E.int a)).toInt).length = l at h ⊢
-    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; split <;> omega
+  · rename_i n; exact ⟨by simp only [Env.int], by simp only [Env.int], h.2⟩
+  refine ⟨?_, ?_, h.2⟩
+  · have hv : ((BitVec.ofInt 64 (E.int a)).toNat : Int) = E.int a % 18446744073709551616 := by rw [BitVec.toNat_ofInt]; omega
+    simp only [Env.int, int_mkUns64, Bool.false_eq_true, ite_false, leadInt, decimal, firstPlace, hv]
+  · rw [h.1]; simp only [Env.int, ite_true, digitsInt]
+
+theorem writtenOf_sound {wide : Bool} {v : SVal} {a : Term} {n : Nat} (hv : v.Ok E n) (h : writtenOf wide v = some a) :
+    ∃ b, v.den E = .num b ∧ written wide b = some (BitVec.ofInt 64 (E.int a)) := by
+  cases v <;> simp only [writtenOf, reduceCtorEq] at h <;> split at h <;> cases h <;> rename_i hw
+  · exact ⟨_, rfl, by simp only [written, hw, signExtend_ofInt hv]; rfl⟩
+  · exact ⟨_, rfl, by simp only [written, hw]; rfl⟩
 
 /-- What `textVC` finds, as the value of a variable that builds a text. -/
-theorem built_den {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) : (SVal.built t.1 t.2).den E = .built x := by
+theorem built_den {t : Term × Term} {x : Int × BitVec 32} (h : TextRep E t x) : (SVal.built t.1 t.2).den E = .built x := by
   simp only [SVal.den, h.1, h.2.1, BitVec.ofInt_toInt]
-theorem built_ok {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) (n : Nat) : (SVal.built t.1 t.2).Ok E n := by
+theorem built_ok {t : Term × Term} {x : Int × BitVec 32} (h : TextRep E t x) (n : Nat) : (SVal.built t.1 t.2).Ok E n := by
   have := BitVec.toInt_lt (x := x.2)
-  exact ⟨h.ok.1, by rw [h.2.1]; exact h.2.2, by rw [h.2.1]; omega⟩
+  exact ⟨by rw [h.2.1]; exact h.2.2, by rw [h.2.1]; omega⟩
 theorem built_rep {number length : Term} {n : Nat} (h : (SVal.built number length).Ok E n) :
-    TextRep E (number, length) (.ofInt 64 (E.int number), .ofInt 32 (E.int length)) := by
-  obtain ⟨h1, h2, h3⟩ := h
+    TextRep E (number, length) (E.int number, .ofInt 32 (E.int length)) := by
+  obtain ⟨h2, h3⟩ := h
   have := toInt_ofInt32 (n := E.int length) (by unfold In32; omega)
-  exact ⟨(toInt_ofInt64 h1).symm, this.symm, by simp only [this]; exact h2⟩
+  exact ⟨rfl, this.symm, by simp only [this]; exact h2⟩
 
-theorem char_sound (a : Term) (index : Nat) : (SVal.i32 (.char a index)).den E = .num (.i32 ((E.world.texts.char (BitVec.ofInt 64 (E.int a)) index).setWidth 32)) ∧
-    In32 (E.int (.char a index)) := by
-  have h := (E.world.texts.char (BitVec.ofInt 64 (E.int a)) index).isLt
-  have e : E.int (.char a index) = ((E.world.texts.char (BitVec.ofInt 64 (E.int a)) index).setWidth 32).toInt := by
-    simp only [Env.int]; rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_setWidth]; split <;> omega
+theorem char_sound (a : Term) (index : Nat) : (SVal.i32 (characterTerm a index)).den E = .num (.i32 ((E.world.texts.at (E.int a) index).setWidth 32)) ∧
+    In32 (E.int (characterTerm a index)) := by
+  have h := (E.world.texts.at (E.int a) index).isLt
+  have e : E.int (characterTerm a index) = ((E.world.texts.at (E.int a) index).setWidth 32).toInt := by
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_setWidth]
+    have e' : E.int (characterTerm a index) = (E.world.texts.at (E.int a) index).toNat := by
+      unfold characterTerm Texts.at
+      split
+      · rw [int_mkMod E, int_mkDiv E, BitVec.toNat_ofInt, firstPlace]; omega
+      · simp only [Env.int]
+    rw [e']; split <;> omega
   exact ⟨den_i32 e, by rw [e]; exact in32_toInt _⟩
 
 end Selvage.Program
