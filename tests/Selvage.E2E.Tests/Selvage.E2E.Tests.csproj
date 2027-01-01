@@ -5,6 +5,8 @@
     Selvage.Contracts is referenced so that the fixture projects built by the tests can bind to it.
   -->
   <PropertyGroup>
+    <!-- As the tool, which most tests call in this process (src/Selvage.Cli). -->
+    <TieredPGO>false</TieredPGO>
     <TargetFramework>net11.0</TargetFramework>
     <IsTestProject>true</IsTestProject>
     <RollForward>LatestMajor</RollForward>
@@ -18,4 +20,19 @@
     <Compile Include="..\fixtures\Images\RawTokens.cs" Link="Fixtures\RawTokens.cs" />
     <Compile Include="..\fixtures\TypeNames\TypeNames.cs" Link="Fixtures\TypeNames.cs" />
   </ItemGroup>
+  <!--
+    The tests start the tool from their own output directory, several hundred times. With this property it gets the compiler with native code that the packages have (pack/Precompiled);
+    with the IL of an ordinary build every start compiles Roslyn anew. eng/coverage/run.sh sets it. The packages have it for Windows and Linux on x64.
+  -->
+  <Target Name="TakePrecompiledRoslyn" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(SelvagePrecompiledRoslyn)' == 'true' and ('$(NETCoreSdkRuntimeIdentifier)' == 'linux-x64' or '$(NETCoreSdkRuntimeIdentifier)' == 'win-x64')">
+    <PropertyGroup>
+      <_Precompiled>$(RepoRoot)pack/Precompiled/Precompiled.csproj</_Precompiled>
+    </PropertyGroup>
+    <MSBuild Projects="$(_Precompiled)" Targets="Restore" Properties="Configuration=Release;MSBuildRestoreSessionId=Precompiled" />
+    <MSBuild Projects="$(_Precompiled)" Targets="PublishPrecompiled" Properties="Configuration=Release;RuntimeIdentifier=$(NETCoreSdkRuntimeIdentifier)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PrecompiledRoslyn" />
+    </MSBuild>
+    <Copy SourceFiles="@(_PrecompiledRoslyn)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

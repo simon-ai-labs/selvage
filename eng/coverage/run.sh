@@ -87,10 +87,14 @@ finish() { # waits for every process by its number, because a plain wait hides a
   [ "$(digests)" = "$before" ] || stop "a DLL of Selvage changed while the tests ran, so the coverage cannot be trusted."
 }
 
-build() { local project; for project in "$@"; do dotnet build "$project" -c Release -nologo -v q || stop "$project does not compile."; done; }
+build() { # <project> [<option>]...
+  dotnet build "$@" -c Release -nologo -v q || stop "$1 does not compile."
+}
 
 unit_tests() {
-  build tests/Selvage.Tests tests/Selvage.Frontend.Tests tests/Filing/Selvage.Filing.Tests
+  build tests/Selvage.Tests
+  build tests/Selvage.Frontend.Tests
+  build tests/Filing/Selvage.Filing.Tests
   before=$(digests)
   distribute unit tests/Selvage.Tests eng/ci/unit-weights.tsv --classes --processes $unit_processes
   start unit-frontend tests/Selvage.Frontend.Tests
@@ -105,7 +109,8 @@ e2e_tests() { # <options for plan.py>...
   rm -rf artifacts/e2e-library
   dotnet "$(dll src/Selvage.Cli | sed 's:/Selvage.Cli.dll:/selvage.dll:')" init --proofs artifacts/e2e-library --name E2E --lock eng/toolchain.lock.json --library proofs > "$out/library.log" 2>&1 &
   local library=$!
-  build tests/Selvage.E2E.Tests
+  # With the compiler that the packages have: without native code every start of the tool compiles Roslyn anew.
+  build tests/Selvage.E2E.Tests -p:SelvagePrecompiledRoslyn=true
   wait $library || { cat "$out/library.log" >&2; stop "the Lean library was not compiled."; }
   export SELVAGE_E2E_LIBRARY=$PWD/artifacts/e2e-library
   before=$(digests)

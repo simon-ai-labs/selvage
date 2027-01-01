@@ -124,6 +124,10 @@ public static class E2E
 
     public static string? CompiledLibrary { get; private set; }
 
+    /// <summary>Whether the packages have the compiler with native code for this machine (pack/Precompiled).</summary>
+    public static bool IsPrecompiledHere => (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+        && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64;
+
     private static int _counter;
 
     [AssemblyInitialize]
