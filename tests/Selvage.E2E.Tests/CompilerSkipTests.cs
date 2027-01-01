@@ -228,11 +228,13 @@ public sealed class CompilerSkipTests
                     $"<SignAssembly>true</SignAssembly><AssemblyOriginatorKeyFile>{file}</AssemblyOriginatorKeyFile>", CompilerOptionTests.Reference(core) + CompilerOptionTests.Reference(rules));
                 content = right => File.ReadAllBytes(right ? key : stranger);
                 break;
-            default:
+            case "response file":
                 fixture = BuildTests.Create(Wrapping);
                 BuildTests.AddProperties(fixture, "<CompilerResponseFile>compiler.rsp</CompilerResponseFile>");
                 (file, content) = (Path.Combine(fixture.Directory, "compiler.rsp"), right => Encoding.UTF8.GetBytes(right ? "/checked-\n" : "/checked+\n"));
                 break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
         }
 
         // What a response file names is not looked at, so with one the compiler always runs.

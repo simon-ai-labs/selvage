@@ -90,6 +90,12 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{477}{A failure ends ``Checking'', and live stop waits for the end of the service}
 {After some failures, such as a file in \code{obj} that another program held, the editor went on showing ``Checking'' although nobody was at work. It now says what is wrong, asks again with the next change, and makes one attempt to reach the service instead of one for each key. \code{selvage live stop} reports the end only when a new service can start.}
 
+\change{527}{Refused evidence names the theorem that differs}
+{If altered evidence named another theorem than the required one, \code{selvage check} refused it with a sentence that gave the same name twice. The sentence now has the name in the evidence and the required one. The unit tests check for every refusal which check refused it, and not only its code.}
+
+\change{475}{report.sarif points at the code, and report.md shows names and values as they are}
+{A refuted rule had no place in \code{report.sarif}, so that code scanning could not show it at the line. Every rule that is not proven now has the file, line and column of the message of the build. Backticks, \code{<Foo>} and line breaks from the code no longer break \code{report.md}, which also shows the hints, and \code{selvage inspect} prints one line for each method whatever its name contains.}
+
 \change{485}{Lean and the search end with Selvage}
 {If \code{selvage} was ended by a signal, Lean and a method under test went on, with up to 4\,GB or a core until somebody ended them. Ctrl+C and \code{kill} now end the tools first, and the command says \code{SEL4035}; if Selvage ends in any other way, Windows and Linux end its tools.}
 
@@ -140,6 +146,12 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{538}{A failed test says which value was wrong}
 {The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
+
+\change{536}{No test passes on Windows with half of its checks left out}
+{Two tests ended early on Windows and were reported as passed, one of them before it had tried that a wrong proof library is refused. One now runs there as a whole, the part of the other about links is reported as skipped, and a check finds the next test of this kind.}
+
+\change{528}{Every check on a kept proof has a test}
+{A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
