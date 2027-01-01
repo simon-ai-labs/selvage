@@ -82,7 +82,8 @@ if ($withTool) {
   }
 }
 Invoke-Dotnet new classlib -n FromPackage --framework net11.0
-Invoke-Dotnet add FromPackage package Selvage.Build --prerelease
+# The version of these files: --prerelease would take a newer one that is published on nuget.org.
+Invoke-Dotnet add FromPackage package Selvage.Build --version $version
 Remove-Item FromPackage/Class1.cs
 Copy-Item FromTemplate/Amounts.cs FromPackage/Amounts.cs
 

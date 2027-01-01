@@ -8,8 +8,8 @@ public sealed record ProjectPlaces(string Lock, string Proofs, string Output)
     {
         var run = await ProcessRunner.RunAsync(Tools.Dotnet,
             [
-                "msbuild", projectPath, "-restore", "-nologo", "-v:q", "-p:Configuration=" + Defaults.Configuration, "-t:_SelvagePlaces",
-                "-p:CustomAfterMicrosoftCSharpTargets=" + ContractProject.Escaped(Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets")),
+                "msbuild", projectPath, "-restore", "-nologo", "-v:q", ContractProject.Property("Configuration", Defaults.Configuration), "-t:_SelvagePlaces",
+                ContractProject.Property("CustomAfterMicrosoftCSharpTargets", Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets")),
                 "-getProperty:SelvageLock,SelvageProofs,SelvageOutput",
             ],
             Path.GetDirectoryName(projectPath), TimeSpan.FromMinutes(10), ContractProject.WithoutWorkers, ct).ConfigureAwait(false);
