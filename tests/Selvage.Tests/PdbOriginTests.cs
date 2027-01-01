@@ -276,6 +276,40 @@ public sealed class PdbOriginTests
             PdbOrigin.Difference(dll, Compilation(directory, Code + "\n"), null, required: true));
     }
 
+    /// <summary>A DLL or a PDB that was cut off or changed. .NET ends with other exceptions here than for a file that is no DLL at all.</summary>
+    [TestMethod] // issue 480
+    [DataRow(DebugInformationFormat.Embedded)]
+    [DataRow(DebugInformationFormat.PortablePdb)]
+    public void DamagedDllOrPdbIsADifferenceAndNoneOfAnotherDllIs(DebugInformationFormat format)
+    {
+        var directory = NewDirectory();
+        var compilation = Compilation(directory);
+        var dll = Emit(compilation, directory, format);
+        var image = File.ReadAllBytes(dll);
+        foreach (var required in new[] { true, false })
+        {
+            Assert.IsNull(PdbOrigin.Difference(dll, compilation, null, required: required), "Neighbouring case, the files of the compiler.");
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: required, bytes: TestAssemblies.WithDamagedPdbEntry(image)), "its PDB cannot be read: The file is damaged. ");
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: required, bytes: TestAssemblies.WithDamagedMetadata(image)), "its PDB cannot be read: The file is damaged. ");
+        }
+
+        if (format == DebugInformationFormat.PortablePdb)
+        {
+            var pdb = Path.Combine(directory, "Pdb.pdb");
+            var written = File.ReadAllBytes(pdb);
+            File.WriteAllBytes(pdb, TestAssemblies.WithDamagedMetadata(written));
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: true), "its PDB cannot be read: The file is damaged. ");
+
+            // The PDB of another DLL, and none at all
+            var other = NewDirectory();
+            Emit(Compilation(other, Code.Replace("=> a", "=> -a", StringComparison.Ordinal)), other);
+            File.Copy(Path.Combine(other, "Pdb.pdb"), pdb, overwrite: true);
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: true), "there is no portable PDB of it");
+            File.Delete(pdb);
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: true), "there is no portable PDB of it");
+        }
+    }
+
     /// <summary>A template that generated code names with <c>#line</c> is no file the compiler read.</summary>
     [TestMethod]
     public void FilesThatOnlyALineDirectiveNamesAreLeftOut()

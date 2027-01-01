@@ -394,7 +394,7 @@ public sealed class ExceptionRuleTests
             [Verify] public static int BadGuard(Account a) { Spec.Ensures((int r) => r == 1); ArgumentNullException.ThrowIfNull(a); return 1; }
             """);
         Assert.AreEqual("SEL1101", results["OtherMax"].Code, run.All);
-        Assert.Contains("Enumerable::Max", results["OtherMax"].Reason!);
+        Assert.Contains("Enumerable::Max", results["OtherMax"].Reason);
         foreach (var name in new[] { "Minimum", "Maximum", "Limit", "Guard" })
         {
             Assert.AreEqual(ResultStatus.Proven, results[name].Status, run.All);

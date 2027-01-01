@@ -28,7 +28,7 @@ public sealed class BuildDirectoriesTests
 
             BuildDirectories.Clean(Path.Combine(root, Name(0)));
 
-            var left = Directory.GetDirectories(root).Select(d => Path.GetFileName(d)!).ToHashSet();
+            var left = Directory.GetDirectories(root).Select(d => Path.GetFileName(d)).ToHashSet();
             Assert.IsTrue(left.Contains(Name(0)), "its own");
             Assert.IsTrue(foreign.All(left.Contains), "names that no build made up");
             Assert.HasCount(1 + foreign.Length + stay, left);

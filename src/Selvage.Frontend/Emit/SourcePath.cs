@@ -112,7 +112,7 @@ namespace Selvage.Frontend.Emit
         }
 
         internal static SourcePath Whole(IrRule rule, IMethodSymbol method, IBlockOperation body)
-            => new SourcePath(new PathTranslator(rule, method, body), null, new Step[0], new Rest(body, null), null);
+            => new SourcePath(new PathTranslator(rule, method, body), null, [], new Rest(body, null), null);
 
         /// <summary>The decisions so far, in the order in which they are taken.</summary>
         public IReadOnlyList<Step> Steps { get; }
@@ -148,7 +148,7 @@ namespace Selvage.Frontend.Emit
                     return Choose(choice.Value, choice.Arms.Select(a => (false, new List<IrExpr?> { Guarded(Matches(value, a.Pattern), a.Guard) }, a.Pattern.Syntax, (IOperation?)a.Value, (Rest?)null)).ToList());
 
                 default:
-                    return new SourcePath[0];
+                    return [];
             }
         }
 
@@ -157,7 +157,7 @@ namespace Selvage.Frontend.Emit
         {
             if (alternatives.Any(a => a.Labels.Contains(null)))
             {
-                return new SourcePath[0];
+                return [];
             }
 
             var paths = new List<SourcePath>();

@@ -41,8 +41,8 @@ async function main() {
     throw new Error("Code.cs does not hold the method Outstanding of the quickstart.");
   }
 
-  const root = process.getuid?.() === 0 ? ["--no-sandbox"] : [];
-  const own = ["--user-data-dir", data, "--extensions-dir", data + path.sep + "extensions", ...root];
+  // A Linux that does not let every program build a sandbox ends VS Code at once without the first option; the library for run.js sets it as well.
+  const own = ["--no-sandbox", "--user-data-dir", data, "--extensions-dir", data + path.sep + "extensions"];
   const executable = await downloadAndUnzipVSCode();
   // What the command `code` starts, without the script around it, which would need a shell on Windows.
   const home = path.dirname(executable);

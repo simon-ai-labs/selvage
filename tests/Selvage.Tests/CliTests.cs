@@ -79,18 +79,28 @@ public sealed class AssemblyInspectorShapeTests
 
     /// <summary>An array of a compiler has 1 to 32 dimensions; the bytes of a signature can name any number.</summary>
     [TestMethod]
-    [DataRow(0, false)]
     [DataRow(1, true)]
     [DataRow(2, true)]
     [DataRow(32, true)]
     [DataRow(33, false)]
     public void SignatureWithAnArrayOfNoOrTooManyDimensionsIsNotRead(int rank, bool read)
     {
+        var image = WithArrayOfRank(rank);
+        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+    }
+
+    /// <summary>An array without dimensions ends a part of .NET with an exception of another kind, so the whole DLL is refused.</summary>
+    [TestMethod] // issue 481
+    public void DllWithAnArrayOfNoDimensionsIsRefused()
+        => Assert.AreEqual("The metadata of the assembly is damaged: it has an array with 0 dimensions.", Assert.ThrowsExactly<BadImageFormatException>(() => InspectBytes(WithArrayOfRank(0))).Message);
+
+    private static byte[] WithArrayOfRank(int rank)
+    {
         var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
         // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
         var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
         image[at] = (byte)rank;
-        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+        return image;
     }
 
     [TestMethod]
@@ -521,7 +531,7 @@ public sealed class ProberDetailTests
         var (crashed, reason) = await Execute("Crashes", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(crashed);
         StringAssert.StartsWith(reason, "The probe process failed: ");
-        Assert.IsFalse(reason!.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
+        Assert.IsFalse(reason.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
     }
 
     [TestMethod]
@@ -1011,7 +1021,7 @@ public sealed class CommandLineTests
         var run = ProcessState.Run("inspect", InvoiceDll, "--method", Outstanding);
         Assert.AreEqual(0, run.Exit, run.Error);
         var subject = EvidenceJson.Read<SubjectIdentity>(run.Out);
-        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject!;
+        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject;
         Assert.AreEqual(EvidenceJson.Write(expected), run.Out);
         Assert.AreEqual(Outstanding, subject.Signature);
         Assert.AreEqual(Hashing.Sha256File(InvoiceDll), subject.AssemblySha256);
@@ -1033,6 +1043,23 @@ public sealed class CommandLineTests
         var bodyless = ProcessState.Run("inspect", shapes, "--method", signature);
         Assert.AreEqual(ExitCodes.TechnicalError, bodyless.Exit);
         StringAssert.StartsWith(bodyless.Error, $"SEL1101: '{signature}' is not a method with a body");
+    }
+
+    /// <summary>.NET ends with an <see cref="OverflowException"/> here, and the tool ended with it.</summary>
+    [TestMethod] // issue 480
+    public void InspectRejectsADllWithADamagedHeader()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "Cut.dll");
+        var image = TestAssemblies.Compile("Cut", "public static class T { public static int M(int a) => a; }");
+        File.WriteAllBytes(file, image);
+        Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
+
+        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        var run = ProcessState.Run("inspect", file);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");
+        Assert.AreEqual("", run.Out);
     }
 
     [TestMethod]
