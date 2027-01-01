@@ -166,9 +166,11 @@ public sealed class LoopClauseTests
     {
         var loop = Bound("var sum = 0L; foreach (var x in " + source + ") { Spec.Invariant((int passed) => sum <= 9L * passed); sum += x; }", Sequences).Declared.Single().Loops.Single();
         CollectionAssert.AreEqual(new[] { IrLoop.Entries, IrLoop.Position, "sum" }, loop.Locals.ToArray(), "No variable of C# has one of the first two names.");
-        CollectionAssert.AreEqual(new[] { IrLoop.Local + 1 + " Int32", IrLoop.Local + ".Length Int32", IrLoop.Local + 2 + " Int64" }, Reads(loop));
-        Assert.AreEqual("0 <= [0] && [0] <= [1] && [2] <= 9 * [0]", Say(loop.Invariant));
-        Assert.AreEqual("[1] - [0]", Say(loop.Measure));
+        CollectionAssert.AreEqual(new[] { IrLoop.Local + " Bool", IrLoop.Local + 1 + " Int32", IrLoop.Local + ".Length Int32", IrLoop.Local + 2 + " Int64" }, Reads(loop));
+        Assert.AreEqual("([0] || 0 <= [1] && [1] <= [2]) && [3] <= 9 * [1]", Say(loop.Invariant));
+        Assert.AreEqual("([0] ? 0 : [2] - [1])", Say(loop.Measure));
+        Assert.AreEqual(IrObservationKind.IsNull, loop.Observations[0].Kind, "An array that is null comes to the condition and has no length there.");
+        Assert.IsTrue(loop.Observations.All(o => o.Kind == IrObservationKind.IsNull || o.Place.Fields.Count == 0 || !o.Place.Old), "The length is read as it is at the loop.");
         TestSources.AssertAt(loop.Place!, "foreach");
         TestSources.AssertAt(loop.InvariantPlaces.Single(), "sum <= 9L * passed");
         Assert.IsNull(loop.MeasurePlace, "No clause says it.");
@@ -179,9 +181,9 @@ public sealed class LoopClauseTests
     public void DecreasesInForeachReplacesTheNumberOfEntriesLeft()
     {
         var loop = Bound("foreach (var x in xs) { Spec.Decreases(passed => 2L * xs.Length - passed); }", Sequences).Declared.Single().Loops.Single();
-        Assert.AreEqual("0 <= [0] && [0] <= [1]", Say(loop.Invariant));
-        Assert.AreEqual("2 * [2] - [0]", Say(loop.Measure));
-        CollectionAssert.AreEqual(new[] { IrLoop.Local + 1 + " Int32", IrLoop.Local + ".Length Int32", "0.Length Int32" }, Reads(loop));
+        Assert.AreEqual("([0] || 0 <= [1] && [1] <= [2])", Say(loop.Invariant));
+        Assert.AreEqual("2 * [3] - [1]", Say(loop.Measure));
+        CollectionAssert.AreEqual(new[] { IrLoop.Local + " Bool", IrLoop.Local + 1 + " Int32", IrLoop.Local + ".Length Int32", "0.Length Int32" }, Reads(loop));
         TestSources.AssertAt(loop.MeasurePlace!, "2L * xs.Length - passed");
         Assert.IsEmpty(loop.InvariantPlaces);
     }
@@ -223,6 +225,8 @@ public sealed class LoopClauseTests
         IrKind.Const => e.Value!,
         IrKind.Param => "[" + e.Index + "]",
         IrKind.Widen => Say(e.Children[0]),
+        IrKind.Cond => $"({Say(e.Children[0])} ? {Say(e.Children[1])} : {Say(e.Children[2])})",
+        _ when e.Op == IrOp.Or => $"({Say(e.Children[0])} || {Say(e.Children[1])})",
         _ => Say(e.Children[0]) + e.Op switch { IrOp.And => " && ", IrOp.Le => " <= ", IrOp.Sub => " - ", IrOp.Mul => " * ", _ => " ? " } + Say(e.Children[1]),
     };
 }

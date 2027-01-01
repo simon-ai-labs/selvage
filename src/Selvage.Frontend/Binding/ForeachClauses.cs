@@ -38,13 +38,13 @@ namespace Selvage.Frontend.Binding
 
         private IrExpr All => Observe(IrObservation.Value(new IrPlace(IrLoop.Local, new[] { IrArray.Length }, false), IrType.Int32));
 
-        private IrExpr Between() => IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Le, IrType.Bool, false, IrExpr.Int32(0), Passed), IrExpr.Binary(IrOp.Le, IrType.Bool, false, Passed, All));
+        /// <summary>An array that is null comes to the condition and throws there.</summary>
+        private IrExpr Missing => Observe(IrObservation.IsNull(new IrPlace(IrLoop.Local, new IrField[0], false)));
 
-        private IrExpr Left()
-        {
-            var passed = Passed;
-            return IrExpr.Binary(IrOp.Sub, IrType.Int64, false, IrExpr.Widen(All), IrExpr.Widen(passed));
-        }
+        private IrExpr Between()
+            => IrExpr.Binary(IrOp.Or, IrType.Bool, false, Missing, IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Le, IrType.Bool, false, IrExpr.Int32(0), Passed), IrExpr.Binary(IrOp.Le, IrType.Bool, false, Passed, All)));
+
+        private IrExpr Left() => IrExpr.Cond(IrType.Int64, Missing, IrExpr.Int64(0), IrExpr.Binary(IrOp.Sub, IrType.Int64, false, IrExpr.Widen(All), IrExpr.Widen(Passed)));
 
         private bool IsPosition(IOperation op) => op is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, _position);
 
