@@ -59,6 +59,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
 
+\change{475}{report.sarif points at the code, and report.md shows names and values as they are}
+{A refuted rule had no place in \code{report.sarif}, so that code scanning could not show it at the line. Every rule that is not proven now has the file, line and column of the message of the build. Backticks, \code{<Foo>} and line breaks from the code no longer break \code{report.md}, which also shows the hints, and \code{selvage inspect} prints one line for each method whatever its name contains.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
