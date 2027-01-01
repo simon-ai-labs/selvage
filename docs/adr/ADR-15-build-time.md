@@ -65,7 +65,7 @@ How point 6 works:
   `linux-x64` as well: to the runtime both are Linux (`IMAGE_FILE_MACHINE_NATIVE_OS_OVERRIDE` in [`pedecoder.h`](https://github.com/dotnet/runtime/blob/v11.0.0/src/coreclr/inc/pedecoder.h)); the tool was started this way in Alpine 3.25, where Lean does not run.
 - **A named file has to be there.** The host does not go back to the IL if a file named for its platform is missing; the start then fails, as it does without any other DLL of the tool. So only publishing, from
   which the packages are made, adds the files and their names, both from one list; `eng/release/pack.sh` and the end-to-end test of the packages look at every file. The build output has neither.
-- **Only packing needs it.** `pack/Precompiled` is not part of the solution, and `src/Selvage.Cli` restores and publishes it only when it is published itself. It downloads `crossgen2` for the machine that
+- **Only packing and the end-to-end tests need it.** `pack/Precompiled` is not part of the solution, and `src/Selvage.Cli` restores and publishes it only when it is published itself. Since [issue 564](https://github.com/simon-ai-labs/selvage/issues/564) the output of the end-to-end tests gets the same files with `-p:SelvagePrecompiledRoslyn=true`. It downloads `crossgen2` for the machine that
   packs (Windows or Linux, x64) and the .NET runtime of both platforms, all in the fixed version 11.0.0 and not in that of the installed SDK. NuGet writes no such download into `packages.lock.json`; the project names
   the content hash of each and stops before `crossgen2` is started if one differs.
 

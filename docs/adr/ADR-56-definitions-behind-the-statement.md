@@ -22,6 +22,7 @@ Lean and the second kernel say that a theorem **with the text** of the required 
 ## Next to nanoda, and once for each rule
 
 `con-leche` also checks the whole proof before it compares. It could replace `nanoda`. Both stay: they have different authors, and a release is the place for that.
+Lean 4.38 no longer contains `nanoda`; what that means for this choice is in [ADR-11](ADR-11-second-kernel.md#the-next-lean).
 
 One comparison for all rules of a run would check the shared library once. It was not built: the messages would no longer belong to a rule, every rule already waits for `nanoda` in the same way, and `accept` is not run in the daily build.
 
