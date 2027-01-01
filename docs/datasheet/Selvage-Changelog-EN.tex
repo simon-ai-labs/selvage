@@ -72,6 +72,9 @@ Not published yet. This version is about lists and the calls that go through the
 \change{566}{How LINQ calls on a list will be proven is decided}
 {\code{Count}, \code{First}, \code{Where} and \code{Select} will be read as ordinary loops, so the order of the calls, their effects and their exceptions are those of .NET, and nobody writes an invariant for them. ADR-70 has the decision, and a trial proves a rule about \code{Count} and one about \code{Where} for lists of every length. No method is proven that was not proven before.}
 
+\change{496}{Each described member of .NET stands in one table}
+{What the model knows about a member such as \code{Math.Clamp} or \code{Enumerable.Any} is now a method of its own, and two tables name these methods in the order in which they are asked. Bodies written for such members share one header, which also fits long ones, and their exceptions one list of numbers. The proof files are the same as before.}
+
 % =============================================================================
 \section{Version 1.6.0 (in development)}
 

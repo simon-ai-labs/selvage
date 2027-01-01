@@ -11,7 +11,7 @@ namespace Selvage.Backend.Lean;
 /// names (<see cref="TokenLabels"/>, ADR-52); only the text of a proof file has it. 0x72: a part of a tuple that no instruction names, and 0x73: a tuple of zeros within another one, by the exact type (ADR-78). 0x77: what asks a condition for every entry (ADR-63), by the type of the entry. 0x78: the questions for a key (ADR-62).
 /// 0x79: the length and the entries of an array as steps of a place (ADR-29).
 /// 0x7A: <c>initobj</c> of a struct, by the row of its type (ADR-23). 0x7B: <c>string</c>, its fields and its constructor (ADR-21), and its
-/// characters from index 1 on (ADR-28). 0x7C: constructors of exceptions that described methods call. 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
+/// characters from index 1 on (ADR-28). 0x7C: constructors of exceptions that described methods call (<see cref="DescribedExceptions"/>). 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
 /// </remarks>
 public static class SyntheticTokens
 {

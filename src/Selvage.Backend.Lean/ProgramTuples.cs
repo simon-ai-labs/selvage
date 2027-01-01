@@ -76,22 +76,21 @@ public static partial class ProgramExtractor
         /// <summary>
         /// The constructor of a tuple, whose meaning is that of the sources of .NET (ValueTuple.cs): it stores every argument into the part with its number. Every other member stays undescribed.
         /// </summary>
-        private bool MakesTuple(ProgramInstruction i, MemberReference member, string from)
+        private bool MakesTuple(CallSite c)
         {
-            if (TupleOf(member.Parent) is not { } tuple)
+            if (TupleOf(c.Member.Parent) is not { } tuple)
             {
                 return false;
             }
 
-            var (token, name) = ((int)i.Operand, md.GetString(member.Name));
-            if (name != ".ctor" || !IsOpenConstructor(md.GetBlobReader(member.Signature), tuple.Parts.Count))
+            if (c.Name != ".ctor" || !IsOpenConstructor(md.GetBlobReader(c.Member.Signature), tuple.Parts.Count))
             {
-                throw new Refused($"{from} calls {tuple.Name}::{name} (IL offset {i.Offset}); of a tuple only its parts, == and != are described.");
+                throw new Refused($"{c.From} calls {tuple.Name}::{c.Name} (IL offset {c.Call.Offset}); of a tuple only its parts, == and != are described.");
             }
 
             Class(tuple.Token);
-            made[token] = tuple;
-            methods[token] = Constructor(token, tuple);
+            made[c.Token] = tuple;
+            methods[c.Token] = Constructor(c.Token, tuple);
             return true;
         }
 
@@ -175,7 +174,7 @@ public static partial class ProgramExtractor
         {
             // ldarg.0, ldarg.s n, stfld for each part; ret.
             byte[] il = [.. tuple.Parts.SelectMany((_, p) => (byte[])[0x02, 0x0E, (byte)(p + 1), 0x7D, .. BitConverter.GetBytes(TokenOf(tuple, p))]), 0x2A];
-            return Described(token, tuple, tuple.Parts, il, ".ctor");
+            return MemberOf(token, tuple, tuple.Parts, il, ".ctor");
         }
 
         /// <summary>What <c>initobj</c> leaves in a tuple. A number is 0 and a reference null, as in every new object; a part that is a tuple or a struct is one of zeros.</summary>
@@ -200,11 +199,11 @@ public static partial class ProgramExtractor
                 il.AddRange([0x02, 0x73, .. BitConverter.GetBytes(zero), 0x7D, .. BitConverter.GetBytes(TokenOf(tuple, part))]);
             }
 
-            return Described(token, tuple, [], [.. il, 0x2A], "initobj");
+            return MemberOf(token, tuple, [], [.. il, 0x2A], "initobj");
         }
 
         /// <summary>A body with a header of twelve bytes (ECMA-335 II.25.4.3): with seven parts it is longer than a short header can say.</summary>
-        private static ProgramMethod Described(int token, ProgramTuple tuple, IReadOnlyList<ProgramKind> parameters, byte[] il, string name)
+        private static ProgramMethod MemberOf(int token, ProgramTuple tuple, IReadOnlyList<ProgramKind> parameters, byte[] il, string name)
         {
             byte[] body = [0x03, 0x30, 2, 0, .. BitConverter.GetBytes(il.Length), 0, 0, 0, 0, .. il];
             return new(token, tuple.Token, false, false, [ProgramKind.Of(tuple.Token), .. parameters], null, 0, [], body, ProgramDecoder.Decode(body, false).Code!, $"{tuple.Name}::{name}");
