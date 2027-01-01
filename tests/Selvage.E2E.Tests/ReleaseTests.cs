@@ -20,7 +20,8 @@ public sealed class ReleaseTests
             return run.Out;
         }
 
-        static int Missing(string text) => text.Split(Codes.NotApproved).Length - 1;
+        // A run that is not released names the command that explains its codes at the end.
+        static int Missing(string text) => text.Split('\n').Where(l => !l.Contains("Explanations:", StringComparison.Ordinal)).Sum(l => l.Split(Codes.NotApproved).Length - 1);
         var outDir = fixture.NewOut();
         Assert.AreEqual(2, Missing(await Run("verify", outDir, ExitCodes.TechnicalError, "--require-approval")), "without a file");
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), EvidenceStore.ReceiptFile)));

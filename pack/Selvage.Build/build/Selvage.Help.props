@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    The page that explains every diagnostic, as it was when this version was released: what the errors of these targets give MSBuild as their help link. The version
+    stands in a file that is written when the package is made. A version in development has no tag, and a checkout has no such file; both take the main branch.
+    SelDiagnostics.HelpLink says the same for the analyzer and the command line.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Selvage.Version.props" Condition="Exists('$(MSBuildThisFileDirectory)Selvage.Version.props')" />
+  <PropertyGroup>
+    <_SelvageHelpState>main</_SelvageHelpState>
+    <_SelvageHelpState Condition="'$(_SelvagePackageVersion)' != '' and !$(_SelvagePackageVersion.Contains('-dev'))">v$(_SelvagePackageVersion)</_SelvageHelpState>
+    <_SelvageHelp>https://github.com/simon-ai-labs/selvage/blob/$(_SelvageHelpState)/docs/diagnostics.md</_SelvageHelp>
+  </PropertyGroup>
+</Project>

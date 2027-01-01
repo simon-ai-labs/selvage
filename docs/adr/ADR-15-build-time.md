@@ -79,8 +79,8 @@ one `PackageReference` has to serve a project on Windows and on Linux.
   evidence of an earlier version is not kept (`--reuse`) but proven again.
 - `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build. For a proof kept from an
   earlier run it is the time of the run that proved the rule ([ADR-19](ADR-19-reuse-per-method.md)), so it says nothing about the build that kept it.
-- A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open. Since
-  [ADR-38](ADR-38-joined-calls.md) the branches of a called method that answers yes or no and only reads are the exception.
+- A method with many independent branches takes exponential time where its proof goes through every path. Exceptions are the branches of a called method that answers yes or no and only reads
+  ([ADR-38](ADR-38-joined-calls.md)), and those whose sides only move and compute numbers and meet again ([ADR-59](ADR-59-branches-that-meet.md)).
 - The native code of Roslyn is not compared with its IL, neither when it is packed nor when it runs (assumption A37).
 - The packages are larger: each of the three has about 29.0 MB, of which 24.4 MB are the four precompiled files, so 4.6 MB without them.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake
@@ -131,10 +131,10 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
   The self-tests run with `lake build Selvage.Cil.Conformance Selvage.Program.Conformance`, which the job `acceptance` does. A wrong `example` added to `Program/ConformanceExamples.lean` made this command end with exit code 1.
   `lake build Selvage` alone no longer notices such a mistake.
 
-- **Two modules do not wait for the end of the chain** (issue 447). Lake compiles a module when all its imports are ready, and the modules build on each other almost in a line. `Threads` imported `Correct` and `Cases`, and `Cases` stood behind `Tactic`, although
-  most of their proofs need neither. Three new modules hold what both use: `Common` (more fuel changes no result), `Free` (programs that do not touch the heap) and `Spans` (what a precondition says about a parameter). `lake build Selvage` without the conformance
-  cases, four cores, before and after in turn, two runs each: 65.0 and 66.4 s before, 48.7 and 48.5 s after. No statement and no proof text changed. Lean lists the same 3705 written names with the same types and axioms before and after; only lemmas that Lean makes
-  for itself have other places and numbers. `eng/ci/test_library.py` keeps a later import from undoing it.
+- **Three modules do not wait for the end of the chain** (issue 447). Lake compiles a module when all its imports are ready, and the modules build on each other almost in a line. `Threads` imported `Correct` and `Cases`, `Cases` stood behind `Tactic`, and `Renaming`
+  (ADR-68) behind `Calls`, although most of their proofs need neither. Four new modules hold what they use: `Common` (more fuel changes no result), `Free` (programs that do not touch the heap), `Spans` (what a precondition says about a parameter) and `Statements`
+  (what a rule with exceptions or with preconditions at calls says). `lake build Selvage` without the conformance cases, four cores, before and after in turn, two runs each: 75.8 and 75.7 s before, 58.4 and 57.5 s after. No statement and no proof text changed. Lean
+  lists the same 4131 written names with the same types and axioms before and after; only lemmas and functions that Lean makes for itself have other places and numbers. `eng/ci/test_library.py` keeps a later import from undoing it.
 
 ### Proofs of the user
 

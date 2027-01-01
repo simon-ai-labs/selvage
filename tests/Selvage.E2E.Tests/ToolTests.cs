@@ -4,7 +4,7 @@ namespace Selvage.E2E.Tests;
 [TestClass]
 public sealed class ToolTests
 {
-    internal static async Task<LeanCheck> CheckAsync(string name, string text)
+    internal static async Task<LeanCheck> CheckAsync(string name, string text, string theorem = "required")
     {
         var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
         await File.WriteAllTextAsync(file, text);
@@ -13,7 +13,7 @@ public sealed class ToolTests
             var runner = new LeanRunner("lake", TimeSpan.FromMinutes(5));
             var library = await Cli.InToolEnvironmentAsync(() => runner.BuildLibraryAsync(E2E.ProofRoot));
             Assert.IsTrue(library.Value, library.Diagnostic);
-            var call = await Cli.InToolEnvironmentAsync(() => runner.CheckAsync(E2E.ProofRoot, file, "SelvageGenerated." + name + ".required"));
+            var call = await Cli.InToolEnvironmentAsync(() => runner.CheckAsync(E2E.ProofRoot, file, "SelvageGenerated." + name + "." + theorem));
             Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
             return call.Value!;
         }

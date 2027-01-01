@@ -20,7 +20,7 @@ internal static class TestSources
     {
         var platform = contracts ? Platform.Value : Platform.Value.Take(Platform.Value.Length - 1);
         var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(language, preprocessorSymbols: symbols), path)], platform.Concat(references),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         if (valid)
         {
             var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();

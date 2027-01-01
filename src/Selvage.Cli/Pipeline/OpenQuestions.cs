@@ -58,7 +58,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
     {
         var (plan, program, rule, blocks) = (planned.Plan, planned.Plan.Program!, _bound.Id, Branches());
         return new(blocks,
-            Hints.Questions(plan.Hull!, rule, plan.Entry, blocks, plan.Fuel, plan.EnumeratesInputs, Hints.Inputs(program, admitted.Select(i => i.Arguments).ToList()), Hints.Starts(bound, program, admitted)),
+            Hints.Questions(plan.Asked!, rule, plan.Entry, blocks, plan.Fuel, plan.EnumeratesInputs, Hints.Inputs(program, admitted.Select(i => i.Arguments).ToList()), Hints.Starts(bound, program, admitted)),
             blocks.ConvertAll(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))));
     }
 
@@ -74,8 +74,15 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
         var asked = clauses.Count == 1 ? [] : clauses.Select(c => c.Condition).ToList();
         try
         {
-            var shown = await ShownAsync([.. asked.Prepend(IrExpr.Bool(true)).Select(Only)], budget, ct).ConfigureAwait(false);
-            if (!shown[0])
+            // For a method with loops their conditions answer whether it returns.
+            var loops = await OpenLoopsAsync(budget, ct).ConfigureAwait(false);
+            if (loops is { Count: > 0 })
+            {
+                return NoReturn() with { OpenLoops = loops };
+            }
+
+            var shown = await ShownAsync([.. (loops is null ? asked.Prepend(IrExpr.Bool(true)) : asked).Select(Only)], budget, ct).ConfigureAwait(false);
+            if (loops is null && !shown[0])
             {
                 // Without a return no postcondition could be shown either.
                 return NoReturn() with
@@ -84,9 +91,9 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
                 };
             }
 
-            var open = clauses.Where((_, i) => asked.Count == 0 || !shown[i + 1]).ToList();
+            var open = clauses.Where((_, i) => asked.Count == 0 || !shown[i + (loops is null ? 1 : 0)]).ToList();
             var paths = await PathsOfAsync(open.ConvertAll(c => c.Condition), budget, ct).ConfigureAwait(false);
-            return new OpenParts(false, [.. open.Zip(paths, (c, path) => Clause(c.Place, path))]);
+            return new OpenParts(false, [.. open.Zip(paths, (c, path) => Clause(c.Place, path))]) { Loops = planned.Plan.Loops is not null };
         }
         finally
         {
@@ -116,11 +123,37 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
                 }
             }
 
-            return new OpenParts(false, open);
+            return new OpenParts(false, open) { Loops = planned.Plan.Loops is not null };
         }
         finally
         {
             File.Delete(_path);
+        }
+    }
+
+    /// <summary>
+    /// Asks the prover about the conditions of every loop, all in one file, and returns the first open one of each loop. Null without loops, and if it answered none with yes: then the
+    /// time was used up or something else than a condition is in the way, and to name one would be a guess.
+    /// </summary>
+    private async Task<List<OpenLoop>?> OpenLoopsAsync(LeanBudget budget, CancellationToken ct)
+    {
+        if (planned.Plan.Loops is null)
+        {
+            return null;
+        }
+
+        var (loops, fuel, asks) = (planned.Source.Loops, planned.Plan.Fuel, LeanEmitter.Asks(_bound));
+        var questions = LoopQuestions.Of(loops.Count);
+        var path = Path.Combine(planned.Directory, JobFile.Loops);
+        try
+        {
+            await File.WriteAllTextAsync(path, LoopQuestions.Text(planned.Plan.Asked!, _bound.Id, asks, fuel, questions), ct).ConfigureAwait(false);
+            var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, questions.Select(q => (LoopQuestions.Theorem(_bound.Id, q), LoopQuestions.Statement(_bound.Id, asks, fuel, q))).ToList(), run.Inputs.Lock.AllowedAxioms, ct, budget).ConfigureAwait(false);
+            return shown.Contains(true) ? LoopQuestions.Open(loops, questions, shown) : null;
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 
@@ -139,7 +172,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
     private async Task<List<bool>> ShownAsync(IReadOnlyList<IrRule> parts, LeanBudget budget, CancellationToken ct)
     {
         var loops = planned.Plan.Loops;
-        var hulls = parts.Select(p => ProofPlan.For(p, planned.Source, planned.Image, planned.Token, planned.Enums, planned.Beside, places: _ => (loops, null)).Hull).ToList();
+        var hulls = parts.Select(p => ProofPlan.For(p, planned.Source, planned.Image, planned.Token, planned.Enums, planned.Beside, places: _ => (loops, null)).Asked).ToList();
         var asked = hulls.OfType<string>().ToList();
         if (asked.Count == 0)
         {

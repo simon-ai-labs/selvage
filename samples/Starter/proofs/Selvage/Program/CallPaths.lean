@@ -11,9 +11,10 @@ def entryObservation : Observation → Observation
   | .isNull q => .isNull { q with old := false }
   | .same q r => .same { q with old := false } { r with old := false }
   | .joined t b => .joined t b
+  | .asked q key ty => .asked q key ty
 
 def entrySupported : Observation → Bool
-  | .joined .. => false
+  | .joined .. | .asked .. => false
   | _ => true
 
 theorem entry_read (i : Image) (E : Env) (args : List SVal) (W : World) (o : Observation)
@@ -102,7 +103,7 @@ def auditVC (params : List Kind) (p : Program) (cs : Calls) (raising : Bool) :
         (fun c w r made => checkEntryVC params p c w
           (auditVC params p cs raising caught fuel c w fun v w => auditVC params p cs raising thrown fuel (r.push (made.or v)) w k) cs)
         k (fun _ _ _ => .fail)
-      if raising then raisesVC caught (raises p f.code.pending f.stack instr) w go else go w
+      if raising then raisesVC caught (raises params p w f.code.pending f.stack instr) w go else go w
 
 /-- How a checked run ends: every entry on the way met its precondition. -/
 inductive Audited (E : Env) (p : Program) (cs : Calls) (thrown : Exn → SWorld → VC) (k : Option SVal → SWorld → VC) (n fuel : Nat)
@@ -209,7 +210,7 @@ theorem audit_sound {p : Program} {cs : Calls} {raising : Bool} (fuel : Nat) :
         exact .returned v w' W' (by simp only [run, hstep, Frame.handle]) (by simp only [audit, hstep, auditHandler]) hr' hv hn hk
     split at h
     · rcases raisesVC_sound _ hr h with ⟨e, w1, h1, h2, h3, h4⟩ | ⟨w1, h1, h2, h3⟩
-      · have hthrew := hstep.trans (raise_sound (m := f.method) (code := f.code) (pc := f.pc) hf.stack h1)
+      · have hthrew := hstep.trans (raise_sound (m := f.method) (code := f.code) (pc := f.pc) hi hE hr hf.stack h1)
         exact land e w1 W (by simp only [run, hthrew]) (by simp only [audit, hthrew]) h3 (by rw [h2.news]; exact Nat.le_refl _) h4
       · exact main w1 h1 h2 h3
     · exact main w (.refl w) hr h
@@ -217,7 +218,7 @@ theorem audit_sound {p : Program} {cs : Calls} {raising : Bool} (fuel : Nat) :
 def callConditions (c : Contract) (cs : Calls) (p : Program) (raising : Bool) (fuel : Nat) : VC :=
   match start c.params 0, p.image.method p.image.entry with
   | some (args, known), some m => if c.items.isEmpty = false then .fail else
-    .assume known (.assume (thisTerm m.isStatic args) (VC.prune (
+    VC.prune (.assume known (.assume (thisTerm m.isStatic args) (
       observeAll c.params p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
         match translate env none c.requires with
         | some (.bool, d, v) => given w (d.mkAnd v) fun _ => (
@@ -253,7 +254,7 @@ theorem callConditions_sound {c : Contract} {cs : Calls} {body : Image} {p : Pro
   rw [hread] at hreq
   rw [hparams] at hstart
   obtain ⟨hknown, hden, hok⟩ := start_sound (by rw [← hEdef]; exact hA) hstart
-  replace h := h hknown
+  replace h := prune_sound h hknown
   have htrue : E.prop (thisTerm m.isStatic vs) := by
     unfold thisTerm
     split
@@ -266,7 +267,7 @@ theorem callConditions_sound {c : Contract} {cs : Calls} {body : Image} {p : Pro
         rw [hargs, ← hden] at this
         simp [SVal.den, hl] at this
     · simp [Env.prop]
-  replace h := prune_sound (h htrue)
+  replace h := h htrue
   have hp0 : PathOk E (learn [] (thisTerm m.isStatic vs) true) :=
     learn_sound (by intro e he; cases he) (by simpa using htrue)
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact hW

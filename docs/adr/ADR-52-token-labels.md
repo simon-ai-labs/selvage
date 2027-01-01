@@ -23,6 +23,6 @@ A forgotten place would be dangerous: an override with the token of the DLL next
 
 ## Consequences
 
-- A rule whose IL names no token of the assembly keeps its proof when members are added anywhere. A rule whose IL calls a method, creates an object, reads a field or uses a type of the assembly keeps it as long as the tokens of these do not move, and so does one with local variables as long as the token of their signature in the header does not move. The rest is a matter for [issue 200](https://github.com/simon-ai-labs/selvage/issues/200).
+- A rule whose IL names no token of the assembly keeps its proof when members are added anywhere. A rule whose IL calls a method, creates an object, reads a field or uses a type of the assembly keeps it as long as the tokens of these do not move, and so does one with local variables as long as the token of their signature in the header does not move. Since [ADR-68](ADR-68-programs-without-tokens.md) the proof is kept when they move, too.
 - Every digest in `selvage.proofs.json` about a program changes once.
 - The numbers in the tables are not those of `ildasm` any more. The comments in the proof file name every entry.

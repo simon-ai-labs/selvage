@@ -363,7 +363,8 @@ public sealed class ReuseTests
         var expected = again.Length == 0 ? 0 : 1;
         var results = await VerifyAsync(fixture, outDir, kept: 5 - expected, "--run", "second");
 
-        Assert.AreEqual(expected, original.Except(File.ReadAllLines(path)).Count());
+        // issue 200: a rule whose bytes name a token has a second line, for the program without tokens.
+        Assert.AreEqual(expected + (NameTokens.Contains(again) ? 1 : 0), original.Except(File.ReadAllLines(path)).Count());
         Assert.AreEqual(again, Names(results.Where(r => r.FreshProof == true)));
         Assert.AreEqual(why, string.Join(' ', Reasons(outDir).Values));
         var delivered = Hashing.Sha256File(fixture.AssemblyPath);
@@ -378,28 +379,290 @@ public sealed class ReuseTests
         Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 5)).All(r => r.ProvenFor is null && r.ProvenIn == ProofIndex.FileName));
     }
 
-    // issue 199
+    private const string FirstType = "public enum Kind";
+
+    /// <summary>A method, a field and a class in front, so that every token behind them moves.</summary>
+    private const string Added = "public static class Added { public static int Count; public static int One() => 1; public static string Name() => \"in front\"; }\n";
+
+    private static JobEvidence EvidenceOf(string outDir, string name)
+    {
+        var rule = E2E.ReadResult(outDir).Results.Single(r => r.Rule.StartsWith(name.ToUpperInvariant(), StringComparison.Ordinal)).Rule;
+        return EvidenceJson.Read<JobEvidence>(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), rule, JobFile.Evidence)));
+    }
+
+    /// <summary>The rules of <see cref="Parts"/> whose bytes name a token of the assembly.</summary>
+    private static readonly string[] NameTokens = ["Called", "Field", "Virtual"];
+
+    // issue 199, issue 200
     [TestMethod]
-    public async Task NewMethodInFrontMovesTheTokensAndOnlyProofsThatNameThemRunAgain()
+    public async Task NewMethodAndNewClassInFrontMoveTheTokensAndKeepEveryProof()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+        Assert.IsTrue(NameTokens.All(n => EvidenceOf(outDir, n) is { PortableSha256: not null, CarriedSha256: null, FreshProof: true }));
+        Assert.IsTrue(new[] { "Clamp", "Member" }.All(n => EvidenceOf(outDir, n).PortableSha256 is null), "Without a token in the bytes there is only one program.");
+
+        fixture.WriteSource(Parts.Replace(FirstType, Added + FirstType, StringComparison.Ordinal));
+        var results = await VerifyAsync(fixture, outDir, kept: 5);
+        Assert.IsEmpty(Reasons(outDir));
+        foreach (var name in NameTokens)
+        {
+            // Lean checked that the bytes are the program of the kept proof, and nothing else.
+            var evidence = EvidenceOf(outDir, name);
+            Assert.AreEqual((Frontend.Emit.LeanEmitter.CarriedTheorem(evidence.Rule), true, false), (evidence.Verifier!.Theorem, evidence.Verifier.Verified, evidence.FreshProof!.Value));
+            Assert.IsNotNull(evidence.CarriedSha256);
+            Assert.IsTrue(evidence.Verifier.Axioms.All(a => a is "propext" or "Quot.sound" or "Classical.choice"));
+            var result = results.Single(r => r.Rule == evidence.Rule);
+            Assert.AreEqual($"SelvageGenerated.{evidence.Rule}.required : SelvageGenerated.{evidence.Rule}.contract.Obligation SelvageGenerated.{evidence.Rule}.Extracted.body", result.Statement);
+            Assert.IsNull(result.Axioms);
+        }
+
+        Assert.IsTrue(new[] { "Clamp", "Member" }.All(n => EvidenceOf(outDir, n) is { Verifier: null, CarriedSha256: null }));
+        var check = await fixture.RunAsync("check", outDir, "--reuse", Path.Join(outDir, ProofIndex.FileName));
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+
+        // The digest of the whole proof file is recorded now, and no Lean starts.
+        await VerifyAsync(fixture, outDir, kept: 5);
+        Assert.IsTrue(NameTokens.All(n => EvidenceOf(outDir, n).Verifier is null));
+    }
+
+    // issue 200
+    [TestMethod]
+    [DataRow("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", "Called", Rerun.Program, DisplayName = "body of a called method")]
+    [DataRow("public int Open;", "public long Open;", "Field", Rerun.Contract, DisplayName = "type of a field")]
+    [DataRow("public virtual long Of() => 3L;", "public virtual long Of() => 6L;", "Virtual", Rerun.Program, DisplayName = "method of the base class")]
+    [DataRow("public override long Of() => 4L;", "public override long Of() => 5L;", "Virtual", Rerun.Program, DisplayName = "override")]
+    [DataRow("public sealed class Higher : Rate { public override long", "public class Middle : Rate; public sealed class Higher : Middle { public override long", "Virtual", Rerun.Program, DisplayName = "base class")]
+    public async Task MovedTokensHideNoOtherChange(string line, string changed, string again, string why)
     {
         var fixture = Fixture.Create("Parts", Parts);
         var outDir = fixture.NewOut();
         await VerifyAsync(fixture, outDir, kept: 0);
 
-        // The new class has no field, so the token of the field in the IL does not move. The IL of the other two calls a method that does.
-        fixture.WriteSource(Parts.Replace("public enum Kind", "public static class Added { public static int One() => 1; }\npublic enum Kind", StringComparison.Ordinal));
-        var results = await VerifyAsync(fixture, outDir, kept: 3);
-        Assert.AreEqual("Clamp Field Member", Names(results.Where(r => r.FreshProof == false)));
-        Assert.AreEqual("Called Virtual", Names(results.Where(r => r.FreshProof == true)));
-        Assert.IsTrue(Reasons(outDir).Values.All(r => r == Rerun.Tokens));
+        Assert.HasCount(2, Parts.Split(line));
+        fixture.WriteSource(Parts.Replace(FirstType, Added + FirstType, StringComparison.Ordinal).Replace(line, changed, StringComparison.Ordinal));
+        var results = await VerifyAsync(fixture, outDir, kept: 4);
+        Assert.AreEqual(again, Names(results.Where(r => r.FreshProof == true)));
+        Assert.AreEqual(why, Reasons(outDir).Values.Single());
+    }
 
-        // Another class in front and a changed body in one step.
-        fixture.WriteSource(Parts.Replace("public enum Kind", "public static class First { public static int One() => 1; }\npublic static class Second { public static int Two() => 2; }\npublic enum Kind", StringComparison.Ordinal)
-            .Replace("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", StringComparison.Ordinal));
-        await VerifyAsync(fixture, outDir, kept: 3);
-        var reasons = Reasons(outDir);
-        Assert.AreEqual(Rerun.Program, reasons.Single(r => r.Key.StartsWith("CALLED", StringComparison.Ordinal)).Value);
-        Assert.AreEqual(Rerun.Tokens, reasons.Single(r => r.Key.StartsWith("VIRTUAL", StringComparison.Ordinal)).Value);
+    /// <summary>Rules with exceptions, with preconditions at calls, with loops, with a catch and with texts. All of them name tokens.</summary>
+    private const string Kinds = """
+        using System;
+        using Selvage;
+        namespace Kinds;
+        public enum First { A }
+        public static class Rules
+        {
+            [Verify]
+            public static int Thrown(int value)
+            {
+                Spec.Throws<ArgumentOutOfRangeException>(value < 0);
+                Spec.Ensures((int r) => r == value);
+                return value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+            }
+
+            [Verify]
+            public static int Halved(int value)
+            {
+                Spec.Requires(value >= 0);
+                Spec.Ensures((int r) => r >= 0 && r <= value);
+                return value / 2;
+            }
+
+            [Verify]
+            public static int Calling(int value)
+            {
+                Spec.Requires(value >= 4 && value <= 1000);
+                Spec.Ensures((int r) => r <= value);
+                return Halved(value - 4);
+            }
+
+            [Verify]
+            public static int CallingAndThrowing(int value)
+            {
+                Spec.Throws<InvalidOperationException>(value < 0);
+                Spec.Ensures((int r) => r <= value);
+                if (value < 0)
+                {
+                    throw new InvalidOperationException();
+                }
+
+                return Halved(value);
+            }
+
+            [Verify]
+            public static int Looping(int value)
+            {
+                Spec.Requires(value >= 0 && value < 1000);
+                Spec.Ensures((int r) => r == value);
+                var i = 0;
+                while (i < value)
+                {
+                    Spec.Invariant(() => 0 <= i && i <= value);
+                    Spec.Decreases(() => value - i);
+                    i = Next(i);
+                }
+
+                return i;
+            }
+
+            [Verify]
+            public static int Caught(int value)
+            {
+                Spec.Ensures((int r) => r == (value == int.MaxValue ? 0 : value + 1));
+                try
+                {
+                    return checked(value + 1);
+                }
+                catch (OverflowException)
+                {
+                    return 0;
+                }
+            }
+
+            [Verify]
+            public static bool Text(string value)
+            {
+                Spec.Ensures((bool r) => r == (value == "one" || value == "two"));
+                return value == "one" || value == "two";
+            }
+
+            private static int Next(int i) => i + 1;
+        }
+        """;
+
+    // issue 200
+    [TestMethod]
+    public async Task EveryKindOfRuleIsCarriedOverToTheMovedTokens()
+    {
+        var fixture = Fixture.Create("Kinds", Kinds);
+        var outDir = fixture.NewOut();
+        const int rules = 7;
+        await VerifyAsync(fixture, outDir, kept: 0);
+        const string added = """
+            public static class Added
+            {
+                public static int Count;
+                public static int One() => 1;
+                public static string Name() => "in front";
+                public static Exception Other() => new InvalidCastException();
+                public static int Sum(int a, int b) { int x = a / 3, y = b / 5; for (var i = 0; i < 3; i++) { x += y; y -= x; } return x * y + x; }
+            }
+
+            """;
+        fixture.WriteSource(Kinds.Replace("public enum First", added + "public enum First", StringComparison.Ordinal));
+        await VerifyAsync(fixture, outDir, kept: rules);
+        var carried = Directory.GetFiles(outDir, JobFile.Carried, SearchOption.AllDirectories).Select(File.ReadAllText).ToList();
+        Assert.IsGreaterThan(5, carried.Count);
+        foreach (var statement in new[] { "contract.Throwing ", "contract.ObligationWithCalls ", "contract.ThrowingWithCalls ", "contract.Obligation " })
+        {
+            Assert.IsTrue(carried.Exists(c => c.Contains("theorem carried : Portable." + statement, StringComparison.Ordinal)), statement);
+        }
+
+        await VerifyAsync(fixture, outDir, kept: rules);
+        Assert.IsEmpty(Directory.GetFiles(outDir, JobFile.Carried, SearchOption.AllDirectories));
+    }
+
+    // issue 200
+    [TestMethod]
+    public async Task LeanCarriesAProofOnlyToTheSameProgram()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+        fixture.WriteSource(Parts.Replace(FirstType, Added + FirstType, StringComparison.Ordinal));
+        await VerifyAsync(fixture, outDir, kept: 5);
+        string Text(string name, string file) => File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), EvidenceOf(outDir, name).Rule, file)).Replace(EvidenceOf(outDir, name).Rule, "CARRY01", StringComparison.Ordinal);
+        var (carried, whole) = (Text("Called", JobFile.Carried), Text("Called", JobFile.Hull));
+        Assert.IsTrue((await ToolTests.CheckAsync("CARRY01", carried, "carried")).Report.Verified);
+        Assert.IsTrue((await ToolTests.CheckAsync("CARRY01", whole)).Report.Verified);
+
+        var exchanges = System.Text.RegularExpressions.Regex.Match(carried, @"\(r := \.of \[\((0x\w+), (0x\w+)\)(?:, \((0x\w+), (0x\w+)\))*").Groups;
+        var last = exchanges[4].Captures[^1].Value;
+        var changes = new (string Name, Func<string, string> Change)[]
+        {
+            ("program without tokens", t => ReplaceFirst(t, "0x64", "0x65")),
+            ("two tokens with one number", t => t.Replace(", " + last + ")]", ", " + exchanges[2].Value + ")]", StringComparison.Ordinal)),
+            ("a token left out", t => t.Replace($"({exchanges[1].Value}, {exchanges[2].Value}), ", "", StringComparison.Ordinal)),
+            ("a number of the model exchanged", t => t.Replace("(r := .of [", "(r := .of [(0x79000000, 0x79010000), ", StringComparison.Ordinal)),
+        };
+        foreach (var (name, change) in changes)
+        {
+            foreach (var (text, theorem) in new[] { (carried, "carried"), (whole, "required") })
+            {
+                var altered = change(text);
+                Assert.AreNotEqual(text, altered, name);
+                Assert.IsFalse((await ToolTests.CheckAsync("CARRY01", altered, theorem)).Report.Verified, name);
+            }
+        }
+
+        static string ReplaceFirst(string text, string old, string by)
+        {
+            var at = text.IndexOf(old, StringComparison.Ordinal);
+            return text[..at] + by + text[(at + old.Length)..];
+        }
+    }
+
+    // issue 200
+    [TestMethod]
+    public async Task AlteredEvidenceOfACarriedProofIsRefused()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var origin = fixture.NewOut();
+        await VerifyAsync(fixture, origin, kept: 0);
+        fixture.WriteSource(Parts.Replace(FirstType, Added + FirstType, StringComparison.Ordinal));
+        await VerifyAsync(fixture, origin, kept: 5);
+        var (rule, other) = (EvidenceOf(origin, "Called").Rule, EvidenceOf(origin, "Field").Rule);
+        var changes = new (string Name, string Code, Action<string, JsonNode> Change)[]
+        {
+            ("nothing", "SEL0000", (_, _) => { }),
+            ("file that carries the proof over", Codes.StatementMismatch, (_, e) => e["carriedSha256"] = new string('0', 64)),
+            ("program without tokens", Codes.StatementMismatch, (_, e) => e["portableSha256"] = new string('0', 64)),
+            ("claims to be the whole proof", Codes.EvidenceTampered, (_, e) => e["carriedSha256"] = null),
+            ("claims to be fresh", Codes.EvidenceTampered, (_, e) => { e["freshProof"] = true; e["provenIn"] = null; }),
+            ("claims to be the whole and fresh proof", Codes.StatementMismatch, (_, e) => { e["freshProof"] = true; e["provenIn"] = null; e["carriedSha256"] = null; }),
+            ("report of another rule", Codes.StatementMismatch, (root, e) =>
+            {
+                var raw = File.ReadAllText(Path.Combine(root, other, JobFile.RawReport));
+                File.WriteAllText(Path.Combine(root, rule, JobFile.RawReport), raw);
+                e["rawReportSha256"] = Hashing.Sha256Hex(raw);
+                e["verifier"] = E2E.ReadJson(Path.Combine(root, other, JobFile.Evidence))["verifier"]!.DeepClone();
+            }),
+        };
+        foreach (var (name, code, change) in changes)
+        {
+            var outDir = fixture.NewOut("altered");
+            E2E.CopyTree(origin, outDir, _ => true);
+            var path = Path.Combine(E2E.ProfileDirectory(outDir), rule, JobFile.Evidence);
+            var evidence = E2E.ReadJson(path);
+            change(E2E.ProfileDirectory(outDir), evidence);
+            File.WriteAllText(path, evidence.ToJsonString());
+            var check = await fixture.RunAsync("check", outDir, "--reuse", Path.Join(outDir, ProofIndex.FileName));
+            Assert.AreEqual(code == "SEL0000" ? 0 : ExitCodes.TechnicalError, check.ExitCode, name);
+            Assert.AreEqual(code, E2E.ReadResult(outDir).Results.Single(r => r.Rule == rule).Code, name);
+        }
+
+        // Without the line in the project file the evidence rests on nothing, and a line of another rule is none.
+        var index = Path.Join(origin, ProofIndex.FileName);
+        foreach (var foreign in new[] { false, true })
+        {
+            var document = JsonNode.Parse(File.ReadAllText(index))!;
+            var lines = document["portable"]!.AsObject();
+            var (own, others) = (lines.Single(l => l.Key.Contains("::Called(", StringComparison.Ordinal)).Key, lines.First(l => !l.Key.Contains("::Called(", StringComparison.Ordinal)).Value!.DeepClone());
+            lines.Remove(own);
+            if (foreign)
+            {
+                lines[own] = others;
+            }
+
+            var changed = Path.Join(fixture.NewOut("index"), ProofIndex.FileName);
+            File.WriteAllText(changed, document.ToJsonString());
+            var check = await fixture.RunAsync("check", origin, "--reuse", changed);
+            Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
+            Assert.AreEqual(Codes.StatementMismatch, E2E.ReadResult(origin).Results.Single(r => r.Rule == rule).Code);
+        }
     }
 
     // issue 199

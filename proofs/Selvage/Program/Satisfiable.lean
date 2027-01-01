@@ -36,6 +36,8 @@ structure Start where
   arrays : List (Bool × Kind × List Value)
   /-- The texts that occur, each with its number and its UTF-16 code units: those of the objects, those the program and the rule name, and those the rule joins (ADR-31). -/
   texts : List (Nat × List Nat) := []
+  /-- What sets, lists and dictionaries answer: the question, the address, the key and the answer (ADR-62). -/
+  asks : List (Nat × Nat × Int × Int) := []
 
 def Start.object (i : Image) (o : Nat × List (Nat × Value)) : Obj :=
   let values := fun t => match assoc o.2 t with
@@ -53,15 +55,18 @@ A start names the texts that occur. Its functions of texts join and read exactly
 /-- The code units of the text with this number. -/
 def unitsOf (known : List (Nat × List Nat)) (n : Nat) : Option (List Nat) := (known.find? (·.1 == n)).map (·.2)
 
-def Texts.of (known : List (Nat × List Nat)) : Texts where
+def Texts.of (known : List (Nat × List Nat)) (asks : List (Nat × Nat × Int × Int) := []) : Texts where
   join a b := match unitsOf known a.toNat, unitsOf known b.toNat with
     | some u, some v => match known.find? (·.2 == u ++ v) with
       | some (n, _) => .ofNat 48 n
       | none => Texts.base.join a b
     | _, _ => Texts.base.join a b
   char a index := match unitsOf known a.toNat with
-    | some u => .ofNat 16 (u[index]?.getD 0)
+    | some u => .ofNat 16 ((if index < 0x1000 then u[index]? else u.reverse[index - 0x1000]?).getD 0)
     | none => Texts.base.char a index
+  ask q a k := match asks.find? fun e => e.1 == q && e.2.1 == a && e.2.2.1 == k.toInt with
+    | some e => .ofInt 64 e.2.2.2
+    | none => 0
 
 /-- The code units of a text with this number and this length, if the start names it. The number of an empty text says nothing. -/
 def named (known : List (Nat × List Nat)) (x : BitVec 64 × BitVec 32) : Option (List Nat) :=
@@ -78,6 +83,9 @@ def Joined.real (known : List (Nat × List Nat)) (i : Image) (v : View) : Joined
   | .join a b => match a.real known i v, b.real known i v with
     | some u, some w => if u = [] ∨ w = [] ∨ known.any (·.2 == u ++ w) = true then some (u ++ w) else none
     | _, _ => none
+  | .decimal p => match (Joined.decimal p).read i v with
+    | some x => named known x
+    | none => none
 
 /-- No text stands there twice. -/
 def distinctTexts : List (Nat × List Nat) → Bool
@@ -86,7 +94,7 @@ def distinctTexts : List (Nat × List Nat) → Bool
 
 /-- The texts of a start are texts: each has one number, the objects and the image have them right, and the rule joins no other ones. -/
 def namesReal (known : List (Nat × List Nat)) (i : Image) (heap : List Obj) (v : View) (observe : List Observation) : Bool :=
-  ordered known && distinctTexts known && i.literals.all known.contains &&
+  ordered known && (distinctTexts known && known.all marksDecimal) && i.literals.all known.contains &&
   (List.range heap.length).all (fun a => match i.text, heap[a]? with
     | some c, some (.inst (some exact) _ _) => exact != c || match i.textOf heap (.ref (some a)) with
       | some x => (named known x).isSome
@@ -96,8 +104,22 @@ def namesReal (known : List (Nat × List Nat)) (i : Image) (heap : List Obj) (v 
     | .joined t _ => (t.read i v).isNone || (t.real known i v).isSome
     | _ => true
 
+/-- A list answers whether it has a key by its entries. What a set or a dictionary has nothing else in the start says; every answer is that of some one. A list the rule asks has to have an entry here, so
+    that the answer of a list the start does not mention is not taken for a no. -/
+def asksReal (asks : List (Nat × Nat × Int × Int)) (i : Image) (heap : List Obj) (v : View) (observe : List Observation) : Bool :=
+  asks.all (fun e => match heap[e.2.1]? with
+    | some (.items _ _ items) => e.1 != 0 || (e.2.2.2 != 0) == items.any fun x => i.keyOf heap x == some (.ofInt 64 e.2.2.1)
+    | _ => true) &&
+  observe.all fun
+    | .asked p key _ => match p.at i v, key.read i v with
+      | some (.ref (some a)), some k => match heap[a]? with
+        | some (.items _ _ _) => asks.any fun e => e.1 == 0 && e.2.1 == a && e.2.2.1 == k.toInt
+        | _ => true
+      | _, _ => true
+    | _ => true
+
 def Start.world (i : Image) (s : Start) : World :=
-  ⟨s.objects.map (Start.object i) ++ s.arrays.map (fun a => .items a.1 a.2.1 a.2.2), fun t => (assoc s.statics t).getD (.ref none), .of s.texts⟩
+  ⟨s.objects.map (Start.object i) ++ s.arrays.map (fun a => .items a.1 a.2.1 a.2.2), fun t => (assoc s.statics t).getD (.ref none), .of s.texts s.asks⟩
 
 def conforms (i : Image) (cls : Option Nat) (o : Obj) : Bool :=
   match cls.bind i.cls with
@@ -151,6 +173,7 @@ def Start.check (s : Start) (c : Contract) (i : Image) : Bool :=
   argsOk i w.heap c.params s.args &&
   (!(i.method i.entry).any (!·.isStatic) || s.args.head? != some (.ref none)) &&
   namesReal s.texts i w.heap ⟨s.args, w.heap, w.heap, none, w.texts⟩ c.observe &&
+  asksReal s.asks i w.heap ⟨s.args, w.heap, w.heap, none, w.texts⟩ c.observe &&
   decide (Selvage.Holds (c.read i ⟨s.args, w.heap, w.heap, none, w.texts⟩) none c.requires)
 
 theorem conforms_sound {i cls o} (h : conforms i cls o = true) : Conforms i cls o := by
@@ -276,7 +299,7 @@ theorem named_sound {known : List (Nat × List Nat)} {x : BitVec 64 × BitVec 32
     · cases h
 
 /-- What a rule reads of a text it joins is the length of the real text, and unless that is empty its number. -/
-theorem Joined.real_read {known : List (Nat × List Nat)} (ho : ordered known = true) {i : Image} {v : View} (ht : v.texts = .of known) : ∀ {t : Joined} {u : List Nat},
+theorem Joined.real_read {known : List (Nat × List Nat)} (ho : ordered known = true) {i : Image} {v : View} {asks : List (Nat × Nat × Int × Int)} (ht : v.texts = .of known asks) : ∀ {t : Joined} {u : List Nat},
     t.real known i v = some u → ∃ x, t.read i v = some x ∧ x.2.toNat = u.length ∧ (u ≠ [] → unitsOf known x.1.toNat = some u) := by
   intro t
   induction t with
@@ -287,6 +310,12 @@ theorem Joined.real_read {known : List (Nat × List Nat)} (ho : ordered known = 
     · rename_i x hx; exact ⟨x, hx, named_sound h⟩
     · cases h
   | literal n l => intro u h; exact ⟨_, rfl, named_sound h⟩
+  | decimal p =>
+    intro u h
+    simp only [real] at h
+    split at h
+    · rename_i x hx; exact ⟨x, hx, named_sound h⟩
+    · cases h
   | join a b iha ihb =>
     intro u h
     simp only [real] at h
@@ -337,7 +366,7 @@ theorem Start.real {c : Contract} {body : Image} (s : Start) (h : s.check c body
     let v : View := ⟨s.args, (s.world body).heap, (s.world body).heap, none, (s.world body).texts⟩
     t.read body v = none ∨ ∃ u x, t.real s.texts body v = some u ∧ t.read body v = some x ∧ x.2.toNat = u.length ∧ (u ≠ [] → unitsOf s.texts x.1.toNat = some u) := by
   simp only [check, Bool.and_eq_true] at h
-  have hr := h.1.2
+  have hr := h.1.1.2
   simp only [namesReal, Bool.and_eq_true] at hr
   have := List.all_eq_true.mp hr.2 _ hm
   simp only [Bool.or_eq_true, Option.isNone_iff_eq_none] at this
@@ -349,7 +378,7 @@ theorem Start.real {c : Contract} {body : Image} (s : Start) (h : s.check c body
 
 theorem Start.admits {c : Contract} {body : Image} (s : Start) (h : s.check c body = true) : Admits c body s.args (s.world body) := by
   simp only [check, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨heap, statics⟩, args⟩, this⟩, _⟩, requires⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨heap, statics⟩, args⟩, this⟩, _⟩, _⟩, requires⟩ := h
   refine ⟨⟨?_, ?_, ?_⟩, argsOk_sound args, ?_, requires⟩
   · intro a exact types values at' f hf
     have := heap _ (List.mem_of_getElem? at')

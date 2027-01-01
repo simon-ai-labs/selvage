@@ -33,13 +33,15 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 - Nothing about code outside the named method and the methods of the same assembly it calls: callers, adapters, encoding, database,
   network, identity checks. See [assumptions.md](assumptions.md).
 - Nothing about other builds. A rebuilt DLL has another hash and needs a new
-  run. Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. `selvage check --delivered` compares the shipped bytes. A release (`accept`) also compares what the statement means with the definitions of this version of Selvage.
+  run. Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If only the numbers of members moved, the proof is kept and Lean checks that it holds for the new bytes ([ADR-68](adr/ADR-68-programs-without-tokens.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file. `selvage check --delivered` compares the shipped bytes. A release (`accept`) also compares what the statement means with the definitions of this version of Selvage.
 - Nothing about the profile `net10.0`. The only profile with evidence is optimised code for .NET 11, as Release makes it, and as Selvage has it made for a build without `Optimize` ([ADR-41](adr/ADR-41-every-build.md)): nothing about the DLL in `bin/Debug`
   ([ADR-02](adr/ADR-02-cil-binding.md)).
 - Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and of the CIL model themselves
   ([soundness.md](soundness.md)).
 - For a rule about objects: nothing about fields that no clause mentions, and nothing about whether callers without `[Verify]` or in other assemblies pass objects
   that satisfy the precondition. A constructor does not guarantee anything about a parameter.
+- For `Spec.Always`: nothing about an object while one of its methods is running, and nothing about one that reflection or a serializer made or changed. It is a fact only
+  because every constructor and every method that writes the fields is proven to keep it; if one is not, the rules that start from it are open ([ADR-66](adr/ADR-66-rules-of-a-class.md)).
 - For `Spec.SameValues`: nothing about `Equals`, `GetHashCode` or `==` of the class, and nothing about whether two objects
   share a child. The CLI compares the declared layout to complete DLL storage. Translation into the rule remains an assumption (A16 in [assumptions.md](assumptions.md)).
 - For `Spec.SameValues` and `Spec.SameValuesInAnyOrder` on two arrays or lists: nothing about a span or an `IEnumerable<T>` with the same content, about
@@ -64,6 +66,6 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 |---|---|---|
 | `Proven` | Theorem checked, all bindings match | 0 |
 | `Refuted` | A concrete counterexample on the DLL exists (SEL2001, SEL2002) | 2 |
-| `Unknown` | Proof open, time or resource limit (SEL3001, SEL3002) | 3 |
+| `Unknown` | Proof open, time or resource limit (SEL3001, SEL3002), or it starts from `Spec.Always` and a method breaks that (SEL3004) | 3 |
 | `Unsupported` | The method, or one it calls, is outside the CIL model (SEL1101) | 3 |
 | `Error` | Evidence is missing, does not match or was altered (SEL40xx) | 4 |

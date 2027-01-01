@@ -156,7 +156,7 @@ public sealed class CallPreconditionTests
         CollectionAssert.AreEqual(before.Select(i => rule.Observed[i]).ToList(), after.Select(i => entry.Observed[i]).ToList());
     }
 
-    private static CSharpCompilation Compilation(string source)
+    internal static CSharpCompilation Compilation(string source)
         => CSharpCompilation.Create("Rates", [CSharpSyntaxTree.ParseText(source, path: "Rates.cs")],
             [.. TestAssemblies.Runtime, MetadataReference.CreateFromFile(typeof(VerifyAttribute).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),

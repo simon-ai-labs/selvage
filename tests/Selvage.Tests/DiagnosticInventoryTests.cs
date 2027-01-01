@@ -16,14 +16,11 @@ public sealed partial class DiagnosticInventoryTests
     [GeneratedRegex(@"^\| (SEL\d{4}) \| `(\w+)\.(\w+)` \| `(\w+)\.(\w+)` \| ([^|]+) \|\r?$", RegexOptions.Multiline)]
     private static partial Regex Row();
 
-    [GeneratedRegex(@"^\| (SEL\d{4}) \|", RegexOptions.Multiline)]
-    private static partial Regex DocumentedRow();
+    [GeneratedRegex(@"^### (SEL\d{4})$\n(.*?)(?=^##|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex Section();
 
-    [GeneratedRegex(@"^(?:The summary diagnostics .*)$", RegexOptions.Multiline)]
-    private static partial Regex SummaryLine();
-
-    [GeneratedRegex("""(SEL\d{4}) \| <a name="(\w+)"></a>|<a name="(\w+)"></a>`(SEL\d{4})`""")]
-    private static partial Regex Anchored();
+    [GeneratedRegex("""Code="(SEL\d{4})"(?: HelpLink="([^"]*)")?""")]
+    private static partial Regex OfATarget();
 
     [GeneratedRegex(@"^https://github\.com/simon-ai-labs/selvage/blob/(?:main|v[^/]+)/([^#]+)#(.+)$")]
     private static partial Regex HelpLink();
@@ -44,9 +41,9 @@ public sealed partial class DiagnosticInventoryTests
         return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 
-    private static string Read(params string[] path) => File.ReadAllText(Path.Combine([Root, .. path]));
+    internal static string Read(params string[] path) => File.ReadAllText(Path.Combine([Root, .. path]));
 
-    private static SortedSet<string> InSource()
+    internal static SortedSet<string> InSource()
     {
         var codes = typeof(Codes).GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => (string)f.GetRawConstantValue()!)
             .Concat(typeof(SelDiagnostics).GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => f.GetValue(null)).OfType<DiagnosticDescriptor>().Select(d => d.Id));
@@ -66,9 +63,17 @@ public sealed partial class DiagnosticInventoryTests
         Assert.IsGreaterThan(30, source.Count, "The search found the codes.");
 
         var documentation = Read("docs", "diagnostics.md");
-        var documented = DocumentedRow().Matches(documentation).Select(m => m.Groups[1].Value)
-            .Concat(SummaryLine().Matches(documentation).SelectMany(m => Code().Matches(m.Value).Select(c => c.Value))).ToList();
+        var sections = Section().Matches(documentation.ReplaceLineEndings("\n"));
+        var documented = sections.Select(m => m.Groups[1].Value).ToList();
         CollectionAssert.AreEqual(source, documented.Order(StringComparer.Ordinal).ToList(), "docs/diagnostics.md");
+        // issue 212
+        foreach (var section in sections.AsEnumerable())
+        {
+            var parts = section.Groups[2].Value.Split("**What to do.** ");
+            Assert.HasCount(2, parts, section.Groups[1].Value);
+            StringAssert.Matches(parts[0].TrimStart(), new Regex(@"\A[A-Z`][^\n]{10,150}[.:][^\n]*\n"), section.Groups[1].Value + " begins with one short sentence.");
+            Assert.IsGreaterThan(10, parts[1].Trim().Length, section.Groups[1].Value);
+        }
 
         var tested = Row().Matches(Read("docs", "diagnostics-tests.md")).Select(m => m.Groups[1].Value).ToList();
         CollectionAssert.AreEqual(source, tested, "docs/diagnostics-tests.md");
@@ -79,12 +84,29 @@ public sealed partial class DiagnosticInventoryTests
     public void EveryDocumentedCodeHasOneAnchorAtItsPlace()
     {
         var documentation = Read("docs", "diagnostics.md");
-        var anchored = Anchored().Matches(documentation)
-            .Select(m => m.Groups[1].Success ? (Code: m.Groups[1].Value, Anchor: m.Groups[2].Value) : (Code: m.Groups[4].Value, Anchor: m.Groups[3].Value))
-            .OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
+        var anchors = DocumentationLinkTests.Anchors(documentation);
+        foreach (var code in InSource())
+        {
+            Assert.AreEqual(1, anchors.Count(a => a == code.ToLowerInvariant()), code);
+        }
+    }
 
-        CollectionAssert.AreEqual(InSource().ToList(), anchored.Select(x => x.Code).ToList(), "docs/diagnostics.md");
-        CollectionAssert.AreEqual(anchored.Select(x => x.Code.ToLowerInvariant()).ToList(), anchored.Select(x => x.Anchor).ToList(), "The anchor is that of its row.");
+    /// <summary>MSBuild hands the link of an error on to whatever shows it (issue 212).</summary>
+    [TestMethod]
+    public void EveryErrorOfTheBuildTargetsLinksToItsSection()
+    {
+        var found = 0;
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Root, "pack", "Selvage.Build", "build"), "*.targets"))
+        {
+            foreach (Match error in OfATarget().Matches(File.ReadAllText(file)))
+            {
+                Assert.AreEqual($"$(_SelvageHelp)#{error.Groups[1].Value.ToLowerInvariant()}", error.Groups[2].Value, $"{Path.GetFileName(file)}: {error.Value}");
+                found++;
+            }
+        }
+
+        Assert.IsGreaterThan(20, found, "The search found the errors.");
+        StringAssert.Contains(Read("pack", "Selvage.Build", "build", "Selvage.Help.props"), "https://github.com/simon-ai-labs/selvage/blob/$(_SelvageHelpState)/docs/diagnostics.md");
     }
 
     [TestMethod]

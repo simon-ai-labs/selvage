@@ -25,7 +25,7 @@ def reached(module):
 
 class LibraryTests(unittest.TestCase):
     def test_modules_that_take_long_do_not_wait_for_the_last_ones(self):
-        for name in ("Common", "Free", "Spans", "Threads"):
+        for name in ("Common", "Free", "Renaming", "Spans", "Statements", "Threads"):
             with self.subTest(module=name):
                 late = {f"Selvage.Program.{late}" for late in ("Correct", "Tactic", "Refines", "Cases")}
                 self.assertEqual(set(), reached(f"Selvage.Program.{name}") & late)

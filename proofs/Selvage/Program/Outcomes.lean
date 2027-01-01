@@ -1,4 +1,5 @@
 import Selvage.Program.Conditions
+import Selvage.Program.Statements
 
 /-!
 # Exceptions as a result, and loops with an invariant (ADR-12)
@@ -44,8 +45,25 @@ def binRaises : Cil.BinOp → SVal → SVal → List Raise
   | .mulOvf, .i64 a, .i64 b => [⟨(a.mkMul b).fits64, false, .overflow⟩]
   | _, _, _ => []
 
+/-- How many entries there are, where the instruction asks for the length: an array, or with `list` a list. -/
+def lengthOf (params : List Kind) (p : Program) (w : SWorld) (list : Bool) : SVal → Option (Term × Kind)
+  | .loc l => match locItems p.image params l with
+    | some (b, e) => if b = list then some (.len l, e) else none
+    | none => none
+  | .new n => match w.news[n]? with
+    | some (.items e vs) => if list then none else some (.lit vs.length, e)
+    | _ => none
+  | _ => none
+
+/-- Reading an entry (ADR-61): null comes before the index. -/
+def entryRaises (params : List Kind) (p : Program) (w : SWorld) (list : Bool) (outside : Exn) (k : Kind) : List SVal → List Raise
+  | .i32 t :: v :: _ => nullAt v ++ match lengthOf params p w list v with
+    | some (n, e) => if k.size = e.size then [⟨(Term.mkLe (.lit 0) t).mkAnd (t.mkLt n), false, outside⟩] else []
+    | none => []
+  | _ => []
+
 /-- In the order in which the instruction checks. Not complete: what is missing here is not proven. -/
-def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr → List Raise
+def raises (params : List Kind) (p : Program) (w : SWorld) (pending : Option Pending) (stack : List SVal) : Instr → List Raise
   | .core (.binop op) => match stack with
     | b :: a :: _ => binRaises op a b
     | _ => []
@@ -76,12 +94,27 @@ def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr 
       | some (.delegateInvoke ps _) => match spop (ps.length + 1) stack with
         | some (this :: _, _) => nullAt this
         | _ => []
+      | some .listCount => match stack with
+        | v :: _ => nullAt v
+        | _ => []
+      | some (.listItem k outside) => entryRaises params p w true outside k stack
       | _ => []
+  | .ldelem t => entryRaises params p w false .indexOutOfRange (.num t) stack
+  | .ldelemI4 => entryRaises params p w false .indexOutOfRange .int32 stack
+  | .ldelemI8 => entryRaises params p w false .indexOutOfRange .int64 stack
+  | .ldelemRef => entryRaises params p w false .indexOutOfRange (.ref none) stack
   | .call t => match p.image.method t, assoc p.image.externals t, stack with
     | none, some (.big (.toInt wide)), .big a :: _ => [⟨a.fits wide, false, .overflow⟩]
     | none, some (.big .decAdd), .big b :: .big a :: _ => [⟨(a.mkAdd b).fitsDec, false, .overflow⟩]
     | none, some (.big .decSub), .big b :: .big a :: _ => [⟨(a.mkSub b).fitsDec, false, .overflow⟩]
     | _, _, _ => []
+  | .tryGet _ _ => match stack with
+    | key :: .loc l :: _ => ⟨isNull l, true, .nullReference⟩ :: (match key with
+      | .null => [⟨.tt, true, .argumentNull⟩]
+      | .loc q => [⟨isNull q, true, .argumentNull⟩]
+      | _ => [])
+    | _ :: .null :: _ => [⟨.tt, true, .nullReference⟩]
+    | _ => []
   | .throwNew e => [⟨.tt, true, e⟩]
   | .throw => [⟨.tt, true, .other⟩]
   | .endfinally => match pending with
@@ -189,8 +222,81 @@ theorem binop_raised {n : Nat} {op : Cil.BinOp} {a b : SVal} (hv : a.Ok E n) (hu
       | (simp only [SVal.den, binop, Cil.binop, toInt_ofInt32 hv, toInt_ofInt32 hu, f32 h]; rfl)
       | (simp only [SVal.den, binop, Cil.binop, toInt_ofInt64 hv, toInt_ofInt64 hu, f64 h]; rfl)
 
-theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {pc : Nat} {W : World} {next n : Nat} {i : Instr} {e : Exn}
-    (hs : AllOk E n stack) (h : Raised E (raises p code.pending stack i) e) :
+theorem Raised.append {as bs : List Raise} {e : Exn} (h : Raised E (as ++ bs) e) : Raised E as e ∨ Raised E bs e := by
+  induction as with
+  | nil => exact .inr h
+  | cons a as ih =>
+    cases h with
+    | here h => exact .inl (.here h)
+    | there hn h => exact (ih h).imp (.there hn) id
+
+theorem entry_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) {list : Bool} {outside : Exn} {k : Kind} {stack : List SVal}
+    (hs : AllOk E w.news.length stack) {e : Exn} (h : Raised E (entryRaises E.params p w list outside k stack) e) :
+    ∃ n v s, stack.map (SVal.den E) = .num (.i32 n) :: v :: s ∧ (v = .ref none ∧ e = .nullReference ∨
+      ∃ a, v = .ref (some a) ∧ element W.heap list k a n = some none ∧ e = outside) := by
+  unfold entryRaises at h
+  split at h
+  case h_2 => exact h.nil.elim
+  rename_i t v s
+  refine ⟨_, _, _, rfl, ?_⟩
+  have hfirst := h
+  rcases h.append with h | h
+  · exact .inl ⟨(null_raised h).2, (null_raised h).1⟩
+  have ht : In32 (E.int t) := hs.head
+  have hidx : ∀ m : Nat, m ≤ 0x7FFFFFC7 → ¬ (0 ≤ E.int t ∧ E.int t < m) → m ≤ (BitVec.ofInt 32 (E.int t)).toNat := by
+    intro m hm hn; have := toNat_ofInt32 (E.int t); unfold In32 at ht; omega
+  split at h
+  case h_2 => exact h.nil.elim
+  rename_i n el hl
+  split at h
+  case isFalse => exact h.nil.elim
+  rename_i hsize
+  obtain ⟨he, h⟩ := h.one
+  simp only [Bool.false_eq_true, false_iff, prop_mkAnd, prop_mkLe, prop_mkLt] at h
+  have h0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+  rw [h0] at h
+  have out {a : Nat} {vs : List Value} (hv : v.den E = .ref (some a)) (hO : W.heap[a]? = some (.items list el vs)) (hlen : E.int n = vs.length)
+      (hmax : vs.length ≤ 0x7FFFFFC7) : ∃ a, v.den E = .ref (some a) ∧ element W.heap list k a (BitVec.ofInt 32 (E.int t)) = some none ∧ e = outside := by
+    refine ⟨a, hv, ?_, he⟩
+    rw [hlen] at h
+    have := hidx _ hmax h
+    simp only [element, hO, hsize, and_self, ite_true, List.getElem?_eq_none this]
+  unfold lengthOf at hl
+  split at hl
+  · rename_i l
+    split at hl
+    case h_2 => cases hl
+    rename_i b el' hli
+    split at hl
+    case isFalse => cases hl
+    rename_i hb
+    subst hb
+    simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
+    cases ha : E.loc l with
+    | none =>
+      -- Null was the first question.
+      simp only [nullAt, List.cons_append, List.nil_append] at hfirst
+      cases hfirst with
+      | here _ => exact .inl ⟨by simp [SVal.den, ha], rfl⟩
+      | there hq _ => exact absurd ((isNull_iff ..).mpr ha) (by simpa using hq)
+    | some a =>
+      rw [hi] at hli
+      obtain ⟨vs, hvs⟩ := hs.tail.head.2 _ _ hli a ha
+      exact .inr (out (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) (by simp only [Env.int, items_eq ha hvs]) (hE.arrays a _ _ _ hvs).1)
+  · rename_i m
+    split at hl
+    case h_2 => cases hl
+    rename_i el' vs hm
+    split at hl
+    case isTrue => cases hl
+    rename_i hb; simp only [Bool.not_eq_true] at hb; subst hb
+    simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
+    obtain ⟨O, hO, rfl⟩ := hr.news m _ hm
+    exact .inr (out rfl hO (by simp only [Env.int, List.length_map]) (by rw [List.length_map]; exact (hr.newsOk _ (List.mem_of_getElem? hm)).1))
+  · cases hl
+
+theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {pc : Nat} {w : SWorld} {W : World} {next : Nat} {i : Instr} {e : Exn}
+    (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) (hs : AllOk E w.news.length stack) (h : Raised E (raises E.params p w code.pending stack i) e) :
     exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next i = .done (.threw e W) := by
   unfold raises at h
   split at h
@@ -261,7 +367,22 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
           obtain ⟨he, h⟩ := null_raised h
           simp only [exec, SFrame.den, hm, hx, h1, List.map_cons, h, he]
         · exact h.nil.elim
+      · rename_i hx
+        split at h
+        · obtain ⟨he, h⟩ := null_raised h
+          simp only [exec, SFrame.den, hm, hx, List.map_cons, h, he]
+        · exact h.nil.elim
+      · rename_i k outside hx
+        obtain ⟨n, v, s, hst, hq⟩ := entry_raised hi hE hr hs h
+        rcases hq with ⟨rfl, rfl⟩ | ⟨a, rfl, hq, rfl⟩
+        · simp only [exec, SFrame.den, hm, hx, hst]
+        · simp only [exec, SFrame.den, hm, hx, hst, hq]
       · exact h.nil.elim
+  iterate 4
+    · obtain ⟨n, v, s, hst, hq⟩ := entry_raised hi hE hr hs h
+      rcases hq with ⟨rfl, rfl⟩ | ⟨a, rfl, hq, rfl⟩
+      · simp only [exec, SFrame.den, hst]
+      · simp only [exec, SFrame.den, hst, hq]
   · split at h
     · rename_i wide a s hm hx
       obtain ⟨he, h⟩ := h.one
@@ -286,6 +407,24 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
       simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.covers, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
       simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
     · exact h.nil.elim
+  · split at h
+    · rename_i n kind _ key l s
+      cases h with
+      | here hq =>
+        have ha := (isNull_iff ..).mp (hq.mp rfl)
+        simp only [exec, SFrame.den, List.map_cons, SVal.den, ha]
+      | there hq h =>
+        cases ha : E.loc l with
+        | none => exact absurd ((isNull_iff ..).mpr ha) (by simpa using hq)
+        | some a =>
+          split at h
+          · rw [h.one.1]; simp only [exec, SFrame.den, List.map_cons, SVal.den, ha]
+          · obtain ⟨he, h⟩ := h.one
+            have hb := (isNull_iff ..).mp (h.mp rfl)
+            simp only [exec, SFrame.den, List.map_cons, SVal.den, ha, hb, he]
+          · exact h.nil.elim
+    · rw [h.one.1]; simp only [exec, SFrame.den, List.map_cons, SVal.den]
+    · exact h.nil.elim
   · rw [h.one.1]; rfl
   · rw [h.one.1]; rfl
   · split at h
@@ -305,9 +444,6 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
 end
 
 /-! ## Runs -/
-
-/-- The run ends with this result, with enough fuel. -/
-def Ends (p : Program) (f : Frame) (w : World) (r : Res) : Prop := r ≠ .outOfFuel ∧ ∃ fuel, run p fuel f w = r
 
 theorem Ends.returned {p : Program} {f : Frame} {w w' : World} {v : Option Value} (h : step p f w = .done (.returned v w')) : Ends p f w (.returned v w') :=
   ⟨by simp, 1, by simp only [run, h, Frame.handle]⟩
@@ -367,7 +503,9 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
     if !first && head f.pc then cut f w else
     match seek f.code f.pc with
     | none => .fail
-    | some (instr, next) =>
+    | some (instr, next) => match fuse head f w next instr with
+      | some g => runX params p wanted thrown head cut false fuel g w k
+      | none =>
       let wants (e : Exn) : Bool := match f.code.land p.image f.pc e with
         | .out e => wanted e
         | .handler .. => true
@@ -376,7 +514,7 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
         | .out e => thrown e w
         | .handler code pc x => runX params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
         | .unknown => .fail
-      let go (w : SWorld) : VC := execVC params p f w next instr
+      let go (w : SWorld) : VC := constantVC instr f w fun f w => execVC params p f w next instr
         (fun f w => runX params p wanted thrown head cut false fuel f w k)
         (fun callee w resume made =>
           let goOn := fun v w => runX params p wanted thrown head cut false fuel (resume.push (made.or v)) w k
@@ -384,7 +522,7 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
           -- Where a joined call does not return, only the exception it ends in is left.
           joinVC p callee w (runVC params p fuel callee w) (fun w => inside w fun _ _ => .fail) (fun _ => inside w goOn) goOn)
         k (fun _ _ _ => .fail)
-      let rs := raises p f.code.pending f.stack instr
+      let rs := raises params p w f.code.pending f.stack instr
       if rs.any (wants ·.exn) then raisesVC caught rs w go else go w
 
 section
@@ -406,6 +544,11 @@ theorem Ran.before {thrown : Exn → SWorld → VC} {cut : SFrame → SWorld →
   | threw e w' W' h1 h2 h3 h4 => exact .threw e w' W' (h _ h1) h2 (by omega) h4
   | cut f' w' W' h1 h2 h3 h4 h5 => exact .cut f' w' W' (fun r hr => h r (h1 r hr)) h2 h3 (by omega) h5
 
+theorem Steps.ends {p : Program} {f g : Frame} {W U : World} (h : Steps p f W g U) {r : Res} (he : Ends p g U r) : Ends p f W r := by
+  induction h with
+  | refl => exact he
+  | next hs _ ih => exact (ih he).next hs
+
 theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.RuleOk p) (fuel : Nat) {wanted : Exn → Bool} {thrown : Exn → SWorld → VC} {head : Nat → Bool}
     {cut : SFrame → SWorld → VC} {first : Bool} {f : SFrame} {w : SWorld} {W : World} {k : Option SVal → SWorld → VC} (hr : Rep E w W)
     (hf : f.Ok E w.news.length) (h : (runX E.params p wanted thrown head cut first fuel f w k).holds E) :
@@ -419,6 +562,10 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
     split at h
     · exact h.elim
     rename_i instr next hfetch
+    split at h
+    · rename_i g hg
+      obtain ⟨hok, hreach⟩ := fuse_sound (p := p) hf hfetch hg W
+      exact (ih hr hok h).before (Nat.le_refl _) fun _ he => hreach.ends he
     have hstep : step p (f.den E) W = exec p (f.den E) W next instr := by simp only [step, SFrame.den, hfetch]
     -- An exception of this instruction or of the method it calls.
     have land : ∀ e w1 W1, Throws p (f.den E) W e W1 → Rep E w1 W1 → w.news.length ≤ w1.news.length →
@@ -436,7 +583,7 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
           · exact AllOk.cons (v := .code 0) trivial (by intro v hv; cases hv)
         · cases x <;> exact he
       · exact h.elim
-    have main : ∀ (wants : Exn → Bool) w1, w.Same w1 → Rep E w1 W → (execVC E.params p f w1 next instr
+    have main : ∀ (wants : Exn → Bool) w1, w.Same w1 → Rep E w1 W → (constantVC instr f w1 fun g w1 => execVC E.params p g w1 next instr
         (fun f w => runX E.params p wanted thrown head cut false fuel f w k)
         (fun callee w resume made => joinVC p callee w (runVC E.params p fuel callee w)
           (fun w => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
@@ -451,10 +598,15 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
           runX E.params p wanted thrown head cut false fuel (resume.push (made.or v)) w k) k (fun _ _ _ => .fail)).holds E →
         Ran E p thrown cut k w.news.length (f.den E) W := by
       intro wants w1 hs1 hr1 h
+      obtain ⟨g, w2, hs2, hr1, hg, hden, _, _, h⟩ := constantVC_sound hr1 (by rw [hs1.news]; exact hf) h
+      replace hs1 := hs1.trans hs2
+      rw [← hs2.news] at hg
+      clear hr
+      generalize w2 = w1 at *
       rw [← hs1.news] at hf land
-      have := exec_sound (m := f.method) (code := f.code) (pc := f.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hf.args hf.locals hf.stack h
-      change Outcome p E _ _ _ _ instr (exec p (f.den E) W next instr) at this
-      rw [← hstep] at this
+      have := exec_sound (m := g.method) (code := g.code) (pc := g.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hg.args hg.locals hg.stack h
+      change Outcome p E _ _ _ _ instr (exec p (g.den E) W next instr) at this
+      rw [hden, ← hstep] at this
       rw [← hs1.news]
       generalize hst : step p (f.den E) W = s at this
       cases this with
@@ -498,7 +650,7 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
     · rcases raisesVC_sound _ hr h with ⟨e, w1, h1, h2, h3, h4⟩ | ⟨w1, h1, h2, h3⟩
       · refine land e w1 W (.here ?_) h3 (by rw [h2.news]; exact Nat.le_refl _) h4
         rw [hstep]
-        exact raise_sound (m := f.method) (code := f.code) (pc := f.pc) hf.stack h1
+        exact raise_sound (m := f.method) (code := f.code) (pc := f.pc) hi hE hr hf.stack h1
       · exact main _ w1 h1 h2 h3
     · exact main _ w (.refl w) hr h
 end

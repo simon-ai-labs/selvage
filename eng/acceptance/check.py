@@ -31,7 +31,8 @@ import sys
 PROFILE = "net11-release"
 ERROR = re.compile(r"^\s*(?:\d+>)?(?P<origin>.*?)\s*:\s*(?:[\w ]+ )?error (?P<code>[A-Z]+\d+)\s*:\s*(?P<text>.*?)\s*(?:\[[^\[\]]*proj(?:::[^\[\]]*)?\])?\s*$")
 PLACE = re.compile(r"^(?P<file>.*)\((?P<line>\d+),\d+\)$")
-REFUTED = re.compile(r"^Method (?P<title>\S+) is refuted\. Input \((?P<input>.*?)\): (?P<form>the DLL|the optimised form) ")
+REFUTED = re.compile(r"^Method (?P<title>\S+(?: \(constructor\))?) is refuted\. Input \((?P<input>.*?)\): (?P<form>the DLL|the optimised form) ")
+PART = re.compile(r'(?:"(?:[^"\\]|\\.)*"|\{(?:"(?:[^"\\]|\\.)*"|[^"}])*\}|(?!, ).)+')
 # The summary errors of the build target itself: SEL2000 follows from the refuted methods.
 SUMMARY = "SEL2000"
 
@@ -71,7 +72,8 @@ def errors_of(log):
 
 
 def title_of(signature):
-    return signature.split("::", 1)[-1].split("(", 1)[0]
+    owner, name = signature.split("(", 1)[0].split("::", 1)
+    return re.split(r"[ ./+]", owner)[-1] + " (constructor)" if name == ".ctor" else name
 
 
 def refutations_of(errors, form):
@@ -87,8 +89,8 @@ def refutations_of(errors, form):
 
 
 def values(text):
-    """The bare values of "a = 1, b = 2"; enum members carry their number as "Name (3)"."""
-    return [] if text == "" else [part.split(" = ", 1)[-1] for part in text.split(", ")]
+    """The bare values of "a = 1, b = 2"; enum members carry their number as "Name (3)". A comma in a text or in a collection separates nothing."""
+    return [] if text == "" else [part.split(" = ", 1)[-1] for part in PART.findall(text)]
 
 
 def same_value(shown, raw):

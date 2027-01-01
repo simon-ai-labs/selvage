@@ -7,5 +7,6 @@ import Selvage.Program
 import Selvage.Program.Calls
 import Selvage.Program.CallPaths
 import Selvage.Program.Threads
+import Selvage.Program.Renaming
 import Selvage.Program.Oracle
 import Selvage.Program.Floats

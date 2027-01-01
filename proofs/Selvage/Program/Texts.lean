@@ -103,7 +103,15 @@ def charInt (E : Env) (a : Int) (index : Nat) : Int := (E.world.texts.char (.ofI
 theorem char_range (E : Env) (a : Int) (index : Nat) : 0 ≤ charInt E a index ∧ charInt E a index ≤ 65535 := by
   unfold charInt; have := (E.world.texts.char (.ofInt 64 a) index).isLt; omega
 theorem char_same (E : Env) {a a' : Int} (h : a = a') (index : Nat) : charInt E a index = charInt E a' index := by subst h; rfl
+/-- What an object answers, as a function of integers. -/
+def askInt (E : Env) (question : Nat) (a k : Int) : Int := (E.world.texts.ask question a.toNat (.ofInt 64 k)).toInt
+theorem ask_range (E : Env) (question : Nat) (a k : Int) : -9223372036854775808 ≤ askInt E question a k ∧ askInt E question a k ≤ 9223372036854775807 := by
+  unfold askInt; have := in64_toInt (E.world.texts.ask question a.toNat (.ofInt 64 k)); unfold In64 at this; omega
+/-- The same question to the same object about the same key has the same answer. -/
+theorem ask_same (E : Env) (question : Nat) {a k a' k' : Int} (h1 : a = a') (h2 : k = k') : askInt E question a k = askInt E question a' k' := by subst h1; subst h2; rfl
+theorem int_ask (E : Env) (question : Nat) (a k : Term) : E.int (.ask question a k) = askInt E question (E.int a) (E.int k) := by simp only [Env.int, askInt]
 theorem int_cap (E : Env) (a : Term) : E.int (.cap a) = min (E.int a) 2147483647 := by simp only [Env.int]
+theorem int_written (E : Env) (length : Bool) (a : Term) : E.int (.written length a) = if length then digitsInt (E.int a) else leadInt (E.int a) := by simp only [Env.int]
 theorem int_join (E : Env) (a la b lb : Term) : E.int (.join a la b lb) = joinInt E (E.int a) (E.int la) (E.int b) (E.int lb) := by simp only [Env.int, joinInt]
 theorem int_char (E : Env) (a : Term) (index : Nat) : E.int (.char a index) = charInt E (E.int a) index := by simp only [Env.int, charInt]
 
@@ -117,6 +125,68 @@ theorem slot_number (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Field}
 
 section
 variable (hE : E.world.Ok E.image)
+
+include hE in
+/-- Reading the two fields of a string that no store has touched: what `textKnown` puts in holds, also for null, and for an object both heaps have these two numbers. -/
+theorem textFields_sound {l : Loc} {number length : Nat} {nf lf : Field} {c : Class} {w : SWorld} {W : World} {rest : SWorld → VC} (hr : Rep E w W) (hv : (SVal.loc l).Ok E w.news.length)
+    (hcls : (locClass E.image E.params l).bind E.image.cls = some c) (hnf : E.image.field number = some nf) (hlf : E.image.field length = some lf)
+    (hc1 : c.bases.contains nf.owner = true) (hc2 : c.bases.contains lf.owner = true) (hk1 : nf.kind = .int64) (hk2 : lf.kind = .int32)
+    (hwr : w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true)
+    (h : (textKnown w l number length (rest (w.withText l number length))).holds E) :
+    ∃ w', w.Same w' ∧ Rep E w' W ∧ (rest w').holds E ∧ ∀ (old : Bool) a, E.loc l = some a → ∃ (n : BitVec 64) (m : BitVec 32),
+      E.image.load (if old then E.world.heap else W.heap) a number = some (.num (.i64 n)) ∧ E.image.load (if old then E.world.heap else W.heap) a length = some (.num (.i32 m)) ∧
+      E.int (.field l number) = n.toInt ∧ E.int (.field l length) = m.toInt := by
+  have cong (f : Nat) : E.prop (congruence w.reads l f (.field · f)) := congruence_holds fun l' e => by simp only [Env.int, e]
+  have known {rest : VC} (h : (textKnown w l number length rest).holds E) (h1 : In64 (E.int (.field l number))) (h2 : In32 (E.int (.field l length)))
+      (h3 : E.loc l = none → E.int (.field l length) = 0) : rest.holds E := by
+    unfold textKnown at h
+    split at h
+    · exact h
+    · refine h (cong number) (cong length) ((prop_fits64 E _).mpr h1) ((prop_fits32 E _).mpr h2) ?_
+      have e0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+      simp only [Env.prop, isNull_iff, e0]
+      by_cases hl : E.loc l = none
+      · exact .inr (h3 hl)
+      · exact .inl hl
+  generalize hread : (w.withText l number length) = w' at h
+  have hw' : w.Same w' ∧ Rep E w' W := by
+    subst hread; unfold SWorld.withText; split
+    · exact ⟨.refl w, hr⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl⟩, hr.same ⟨rfl, rfl, rfl, rfl⟩ hr.path⟩
+  cases hl : E.loc l with
+  | none =>
+    have e (f : Nat) : E.int (.field l f) = 0 := by simp only [Env.int, hl, Env.slot, Value.int]
+    exact ⟨w', hw'.1, hw'.2, known h (by rw [e]; unfold In64; omega) (by rw [e]; unfold In32; omega) fun _ => e length, fun _ _ h => by cases h⟩
+  | some a =>
+    obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hl hcls
+    obtain ⟨en, kn⟩ := slot_number hE hnf hl ho
+    obtain ⟨el, kl⟩ := slot_number hE hlf hl ho
+    rw [hk1] at kn; rw [hk2] at kl
+    obtain ⟨n, hn⟩ := kn
+    obtain ⟨m, hm⟩ := kl
+    rw [hn] at en; rw [hm] at el
+    simp only [Value.int] at en el
+    refine ⟨w', hw'.1, hw'.2, known h (by rw [en]; exact in64_toInt n) (by rw [el]; exact in32_toInt m) (by simp [hl]), ?_⟩
+    intro old b hb; cases hb
+    have t1 : types.contains nf.owner = true := by simp only [List.contains_iff_mem] at hc1 ⊢; exact hsub _ hc1
+    have t2 : types.contains lf.owner = true := by simp only [List.contains_iff_mem] at hc2 ⊢; exact hsub _ hc2
+    refine ⟨n, m, ?_, ?_, en, el⟩ <;> cases old
+    all_goals first
+      | (obtain ⟨values', ho', hv'⟩ := hr.old a _ _ _ ho
+         have keep : ∀ (ws : List (Loc × Nat × SVal)) (f : Nat) (v : Value), ws.all (fun e => e.2.1 != f) = true → applyWrites E a f v ws = v := by
+           intro ws f v
+           induction ws with
+           | nil => intro _; rfl
+           | cons e ws ih =>
+             intro h
+             simp only [List.all_cons, Bool.and_eq_true, bne_iff_ne] at h
+             obtain ⟨l', f', u⟩ := e
+             simp only [applyWrites, h.1, false_and, ite_false]; exact ih h.2
+         simp only [List.all_eq_true, Bool.and_eq_true] at hwr
+         have v1 := hv' number; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).1), hn] at v1
+         have v2 := hv' length; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).2), hm] at v2
+         simp only [Image.load, hnf, hlf, Bool.false_eq_true, ite_false, ite_true, ho', t1, t2, v1, v2]; done)
+      | simp only [Image.load, hnf, hlf, ite_true, ho, t1, t2, hn, hm]
 
 include hE in
 /-- What `textVC` finds is what the model reads from that heap. -/
@@ -154,57 +224,15 @@ theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term 
       split at h
       · rename_i hc
         obtain ⟨hc1, hc2, hk1, hk2, hwr⟩ := hc
-        have cong (f : Nat) : E.prop (congruence w.reads l f (.field · f)) := congruence_holds fun l' e => by simp only [Env.int, e]
-        have known {rest : VC} (h : (textKnown w l number length rest).holds E) (h1 : In64 (E.int (.field l number))) (h2 : In32 (E.int (.field l length)))
-            (h3 : E.loc l = none → E.int (.field l length) = 0) : rest.holds E := by
-          unfold textKnown at h
-          split at h
-          · exact h
-          · refine h (cong number) (cong length) ((prop_fits64 E _).mpr h1) ((prop_fits32 E _).mpr h2) ?_
-            have e0 : E.int (.lit 0) = 0 := by simp only [Env.int]
-            simp only [Env.prop, isNull_iff, e0]
-            by_cases hl : E.loc l = none
-            · exact .inr (h3 hl)
-            · exact .inl hl
-        generalize hread : ({ w with reads := (l, number) :: (l, length) :: w.reads } : SWorld) = w' at h
-        have hw' : w.Same w' ∧ Rep E w' W := by subst hread; exact ⟨⟨rfl, rfl, rfl, rfl⟩, hr.same ⟨rfl, rfl, rfl, rfl⟩ hr.path⟩
+        obtain ⟨w', h1, h2, h, h3⟩ := textFields_sound (rest := k (.field l number, Term.mkBand (.field l length) (.lit 2147483647))) hE hr hv hcls hnf hlf hc1 hc2 hk1 hk2 hwr h
         cases hl : E.loc l with
         | none =>
           have e (f : Nat) : E.int (.field l f) = 0 := by simp only [Env.int, hl, Env.slot, Value.int]
-          replace h := known h (by rw [e]; unfold In64; omega) (by rw [e]; unfold In32; omega) fun _ => e length
-          refine ⟨_, _, (0, 0), hw'.1, hw'.2, h, by simp only [SVal.den, hl, Image.textOf], ?_⟩
+          refine ⟨_, _, (0, 0), h1, h2, h, by simp only [SVal.den, hl, Image.textOf], ?_⟩
           exact ⟨e number, int_masked (l := 0) (e length), by decide⟩
         | some a =>
-          obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hl hcls
-          obtain ⟨en, kn⟩ := slot_number hE hnf hl ho
-          obtain ⟨el, kl⟩ := slot_number hE hlf hl ho
-          rw [hk1] at kn; rw [hk2] at kl
-          obtain ⟨n, hn⟩ := kn
-          obtain ⟨m, hm⟩ := kl
-          rw [hn] at en; rw [hm] at el
-          simp only [Value.int] at en el
-          replace h := known h (by rw [en]; exact in64_toInt n) (by rw [el]; exact in32_toInt m) (by simp [hl])
-          have t1 : types.contains nf.owner = true := by simp only [List.contains_iff_mem] at hc1 ⊢; exact hsub _ hc1
-          have t2 : types.contains lf.owner = true := by simp only [List.contains_iff_mem] at hc2 ⊢; exact hsub _ hc2
-          refine ⟨_, _, (n, m &&& 0x7FFFFFFF), hw'.1, hw'.2, h, ?_, ?_⟩
-          · cases old with
-            | true => simp only [SVal.den, hl, Image.textOf, htf, Image.load, hnf, hlf, ite_true, ho, t1, t2, hn, hm]
-            | false =>
-              obtain ⟨values', ho', hv'⟩ := hr.old a _ _ _ ho
-              have keep : ∀ (ws : List (Loc × Nat × SVal)) (f : Nat) (v : Value), ws.all (fun e => e.2.1 != f) = true → applyWrites E a f v ws = v := by
-                intro ws f v
-                induction ws with
-                | nil => intro _; rfl
-                | cons e ws ih =>
-                  intro h
-                  simp only [List.all_cons, Bool.and_eq_true, bne_iff_ne] at h
-                  obtain ⟨l', f', u⟩ := e
-                  simp only [applyWrites, h.1, false_and, ite_false]; exact ih h.2
-              simp only [List.all_eq_true, Bool.and_eq_true] at hwr
-              have v1 := hv' number; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).1), hn] at v1
-              have v2 := hv' length; rw [keep _ _ _ (List.all_eq_true.mpr fun e he => (hwr e he).2), hm] at v2
-              simp only [SVal.den, hl, Image.textOf, htf, Image.load, hnf, hlf, Bool.false_eq_true, ite_false, ite_true, ho', t1, t2, v1, v2]
-          · exact ⟨en, int_masked el, (mask_toInt m).2⟩
+          obtain ⟨n, m, hn, hm, en, el⟩ := h3 old a hl
+          exact ⟨_, _, (n, m &&& 0x7FFFFFFF), h1, h2, h, by simp only [SVal.den, hl, Image.textOf, htf, hn, hm], en, int_masked el, (mask_toInt m).2⟩
       · exact h.elim
     · exact h.elim
   · exact h.elim
@@ -240,6 +268,34 @@ theorem textObj_sound {i : Image} (hi : i = E.image) {c : Class} {number length 
 
 theorem TextRep.ok {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) : In64 (E.int t.1) ∧ In32 (E.int t.2) :=
   ⟨by rw [h.1]; exact in64_toInt _, by rw [h.2.1]; exact in32_toInt _⟩
+
+theorem writtenTerm_sound (a : Term) : TextRep E (writtenTerm a) (decimal (BitVec.ofInt 32 (E.int a))) := by
+  have h := decimalUnits_range (BitVec.ofInt 32 (E.int a))
+  unfold writtenTerm
+  split
+  · rename_i n
+    have hl : 0 ≤ (decimal (BitVec.ofInt 32 (E.int (.lit n)))).2.toInt := by
+      simp only [decimal]
+      generalize (decimalUnits _).length = l at h ⊢
+      rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; split <;> omega
+    exact ⟨by simp only [Env.int], by simp only [Env.int], hl⟩
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [Env.int, int_mkUns32, Bool.false_eq_true, ite_false, leadInt, decimal]
+    generalize hu : (decimalUnits (BitVec.ofInt 32 (E.int a)).toInt).headD 0 = c at h ⊢
+    have hn := (BitVec.ofInt 32 (E.int a)).isLt
+    have hv : ((BitVec.ofInt 32 (E.int a)).toNat : Int) = E.int a % 4294967296 := by rw [BitVec.toNat_ofInt]; omega
+    generalize BitVec.ofInt 32 (E.int a) = n at hn hv
+    have h1 : (decimalMark ++ n : BitVec 48).toNat = 57025 * 4294967296 + n.toNat := by
+      rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt hn, Nat.shiftLeft_eq]; rfl
+    have h2 : (BitVec.ofNat 16 c ++ (decimalMark ++ n : BitVec 48)).toNat = c * 281474976710656 + (57025 * 4294967296 + n.toNat) := by
+      rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt (decimalMark ++ n : BitVec 48).isLt, h1, Nat.shiftLeft_eq, BitVec.toNat_ofNat]; omega
+    rw [BitVec.toInt_eq_toNat_cond, h2]; split <;> omega
+  · simp only [Env.int, ite_true, digitsInt, decimal]
+    generalize (decimalUnits (BitVec.ofInt 32 (E.int a)).toInt).length = l at h ⊢
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; split <;> omega
+  · simp only [decimal]
+    generalize (decimalUnits (BitVec.ofInt 32 (E.int a)).toInt).length = l at h ⊢
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; split <;> omega
 
 /-- What `textVC` finds, as the value of a variable that builds a text. -/
 theorem built_den {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) : (SVal.built t.1 t.2).den E = .built x := by

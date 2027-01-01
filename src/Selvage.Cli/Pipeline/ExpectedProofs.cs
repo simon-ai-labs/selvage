@@ -46,15 +46,22 @@ public static class ExpectedProofs
     }
 
     private static ExpectedProof? For(SourceRule rule, DeliveredDll dll, AssemblyFacts facts)
-        => AssemblyInspector.Resolve(facts, rule.Rule.Target.Signature, rule.Bound.Target.IsInstance).Subject is { } subject
+    {
+        ExpectedProof Expected(string theorem, string file, ProofPlan plan) => new(theorem, Hashing.Sha256Hex(file), LeanEmitter.ProofDigest(file))
+        {
+            Throws = LeanEmitter.Asks(rule.Bound),
+            Calls = plan.Calls.Count > 0,
+            Independent = plan.Threads?.Order is not null,
+            WithoutMemory = plan.Threads is null,
+            References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
+        };
+        return AssemblyInspector.Resolve(facts, rule.Rule.Target.Signature, rule.Bound.Target.IsInstance).Subject is { } subject
             && ProofPlan.For(rule.Bound, rule.Source, dll.Image, MethodSignature.Token(subject), facts.Enums, dll.Beside, rule.Rule.Examples, m => rule.Loops is { } loops ? (loops, null) : LoopPlaces.Find(dll.Image, dll.Path, m, rule.Source.Loops, "the method")) is { Hull: { } hull } plan
-            ? new ExpectedProof(LeanEmitter.HullTheorem(rule.Rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
+            ? Expected(LeanEmitter.HullTheorem(rule.Rule.Id), hull, plan) with
             {
-                Throws = LeanEmitter.Asks(rule.Bound),
-                Calls = plan.Calls.Count > 0,
-                Independent = plan.Threads?.Order is not null,
-                WithoutMemory = plan.Threads is null,
-                References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
+                PortableSha256 = plan.Carried is null ? null : LeanEmitter.PortableDigest(hull),
+                Carried = plan.Carried is { } carried ? Expected(LeanEmitter.CarriedTheorem(rule.Rule.Id), carried, plan) with { Carries = true } : null,
             }
             : null;
+    }
 }

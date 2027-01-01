@@ -11,8 +11,22 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Program">For a rule about objects: the method with everything it reaches, also without a proof file.</param>
 public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupported, string? Uncovered, ProgramImage? Program = null)
 {
+    /// <summary>
+    /// The proof file without the detour over the program without tokens, if <see cref="Hull"/> has it (ADR-68). It states the same, and every question about the rule starts from it.
+    /// </summary>
+    public string? Direct { get; init; }
+
+    /// <summary>What a question about the rule starts from.</summary>
+    public string? Asked => Direct ?? Hull;
+
+    /// <summary>The proof file that carries a kept proof about the program without tokens over to the bytes of the DLL. Null if <see cref="Hull"/> has no such part.</summary>
+    public string? Carried { get; init; }
+
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
+
+    /// <summary>Why no proof can start from the rule of the class.</summary>
+    public string? ClassProblem { get; init; }
 
     /// <summary>The number the proof file of a program has for the method (<see cref="TokenLabels"/>).</summary>
     public int Entry { get; init; }
@@ -59,6 +73,20 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
         }
 
+        if (source.Class is { } ofClass)
+        {
+            var methods = AssemblyInspector.Methods(image).ToLookup(m => m.Signature, StringComparer.Ordinal);
+            if (ofClass.Keepers.FirstOrDefault(k => methods[k.Signature].Take(2).Count() != 1) is { } absent)
+            {
+                return new ProofPlan(null, "", null, null) { ClassProblem = $"the DLL has no single method '{absent.Signature}', which has to keep it." };
+            }
+
+            if (ClassWrites.Problem(image, ofClass.Fields, ofClass.Keepers.ToDictionary(k => Convert.ToInt32(methods[k.Signature].Single().Token, 16), k => k.Throws)) is { } foreign)
+            {
+                return new ProofPlan(null, "", null, null) { ClassProblem = foreign };
+            }
+        }
+
         if (AssemblyInspector.StorageMismatch(image, bound.Storage) is { } mismatch)
         {
             return new ProofPlan(null, "", mismatch, null);
@@ -67,9 +95,10 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
         var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
             // What is joined is read by the number and the length of its parts.
-            .Concat(bound.Observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
+            .Concat(bound.Observed.Any(o => o.Text is not null || o.Key is { IsText: true }) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
+        var written = IrText.In(bound).Distinct(StringComparer.Ordinal).ToList();
         ProgramExtraction Extract() => ProgramExtractor.Extract(image, methodToken, named.Values,
-            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0, beside, floatingPoint: floatingPoint);
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0, beside, floatingPoint: floatingPoint, written: written);
         var program = Extract();
         if (program.Image is not { } read)
         {
@@ -87,13 +116,15 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
 
             var observed = rule.Observed;
             foreach (var field in observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
-                .Concat(observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()))
+                .Concat(observed.Any(o => o.Text is not null || o.Key is { IsText: true }) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()))
             {
                 named.TryAdd(field, new FieldName(field.DeclaringType, field.Name));
             }
         }
 
-        if (named.Count != originalFields)
+        var ownTexts = written.Count;
+        written = written.Concat(calls.SelectMany(c => IrText.In(c.Rule))).Distinct(StringComparer.Ordinal).ToList();
+        if (named.Count != originalFields || written.Count != ownTexts)
         {
             program = Extract();
             if (program.Image is not { } expanded)
@@ -104,7 +135,6 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             read = expanded;
         }
 
-        var written = IrText.In(bound).Concat(calls.SelectMany(c => IrText.In(c.Rule))).Distinct(StringComparer.Ordinal).ToList();
         if (IrText.Collide(written.Concat(read.Texts.Values), IrText.Number))
         {
             return new ProofPlan(null, "", "two strings of the rule and the code have the same number in the model; it cannot tell them apart", null);
@@ -159,10 +189,11 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var labels = new TokenLabels(read);
-        var contract = LeanEmitter.ProgramContract(bound, name => labels.Text(classes[name]), field => labels.Text(program.Named[named[field]]), loops);
-        if (calls.Count > 0)
+
+        // The contract and those of the methods it calls, with the numbers of one of the two programs in the file.
+        string Contracts(Func<int, string> number)
         {
-            var definitions = new StringBuilder();
+            var text = new StringBuilder(LeanEmitter.ProgramContract(bound, name => number(classes[name]), field => number(program.Named[named[field]]), loops));
             var entries = new List<string>();
             foreach (var (token, rule) in calls)
             {
@@ -172,13 +203,13 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
                     .Append((rule.Target.Result, target.Returns.GetValueOrDefault()))
                     .Where(s => s.Item1.IsReference).GroupBy(s => s.Item1.Element?.Name ?? s.Item1.Name, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.First().Item2.Class, StringComparer.Ordinal);
-                definitions.Append("\nnamespace ").Append(name).Append('\n')
-                    .Append(LeanEmitter.ProgramContract(rule, type => labels.Text(types[type]), field => labels.Text(program.Named[named[field]]), inputs: false))
+                text.Append("\nnamespace ").Append(name).Append('\n')
+                    .Append(LeanEmitter.ProgramContract(rule, type => number(types[type]), field => number(program.Named[named[field]]), inputs: false))
                     .Append("end ").Append(name).Append('\n');
-                entries.Add($"({labels.Text(token)}, {name}.contract)");
+                entries.Add($"({number(token)}, {name}.contract)");
             }
 
-            contract += definitions.Append("\ndef calls : Selvage.Program.Calls := [").Append(string.Join(", ", entries)).Append("]\n").ToString();
+            return (entries.Count == 0 ? text : text.Append("\ndef calls : Selvage.Program.Calls := [").Append(string.Join(", ", entries)).Append("]\n")).ToString();
         }
 
         // The program evaluator follows nested calls. It still enumerates every Boolean assignment
@@ -190,8 +221,14 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         }
 
         var threads = ThreadReads.Of(read);
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature, labels), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken, labels), small, loops.Count > 0, !small && !compares && read.HasCatch, calls.Count > 0, threads.Order?.Select(labels.Of).ToList()), strategy, null, null, read)
+        var portable = PortableProgram.Of(read) is { } moved ? new PortablePart(ProgramText.Section(moved), Contracts(moved.Text), moved.Exchanges(labels)) : null;
+        var (section, contract, satisfiable) = (ProgramText.Section(program, bound.Target.Signature, labels), Contracts(labels.Text), Witness.Program(bound, values, read, image, methodToken, labels));
+        string Hull(PortablePart? without, bool carried = false) => LeanEmitter.ProgramHull(bound, section, contract, small ? SmallRanges.Fuel : program.Fuel, satisfiable, small, loops.Count > 0,
+            !small && !compares && read.HasCatch, calls.Count > 0, threads.Order?.Select(labels.Of).ToList(), without, carried);
+        return new ProofPlan(Hull(portable), strategy, null, null, read)
         {
+            Direct = portable is null ? null : Hull(null),
+            Carried = portable is null ? null : Hull(portable, carried: true),
             EnumeratesInputs = small,
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
             Entry = labels.Of(read.Entry),
@@ -249,6 +286,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         IrType.Single => kind.Shape == ProgramShape.Single,
         IrType.Double => kind.Shape == ProgramShape.Double,
         IrType.BigInteger => kind.Shape == ProgramShape.BigInteger,
+        null when slot.IsKeyed => kind == ProgramKind.Object,
         IrType.Decimal => kind.Shape == ProgramShape.Decimal,
         null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element
             || (!slot.IsList && element.Number is { } entry ? RunDecisions.Fits(IrArray.Stored(entry), kind.Entries) : Fits(element, kind.Element))),

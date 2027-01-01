@@ -5,11 +5,12 @@ namespace Selvage.Frontend.Tests;
 public sealed class ArrayContractTests
 {
     private static string Source(string clauses, string head) => $$"""
-        using Selvage;
+        using Selvage; using System.Collections.Generic;
         public enum Mode { Off, On }
         public class Open { public int Value; }
         public sealed class Line { public int Units; public Line[] Parts; }
         public sealed class Order { public Line[] Lines; public string[] Names; public Open[] Opens; public short[] Shorts; public int[] Ints; }
+        public sealed class Shelf { public IReadOnlyList<Line> Lines { get; } public List<string> Names; public List<double> Sums; public IList<int> Open; }
         public static class T
         {
             [Verify]
@@ -44,15 +45,15 @@ public sealed class ArrayContractTests
         => Assert.AreEqual(observed, string.Join("|", Bind($"Spec.Ensures({clause});", head).Observed.Select(Show)));
 
     [TestMethod]
-    [DataRow("int M(int[] a, int i)", "r == a[i]", "a[i]", "an entry of an array at an index that is no constant from 0 to 255")]
-    [DataRow("int M(int[] a)", "r == a[256]", "a[256]", "an entry of an array at an index that is no constant from 0 to 255")]
-    [DataRow("int M(int[] a)", "r == a[^1]", "a[^1]", "an entry of an array at an index that is no constant from 0 to 255")]
-    [DataRow("int M(int[] a)", "r == Spec.Old(a).Length", "Spec.Old(a).Length", "an array after Spec.Old; write Spec.Old around the whole access")]
-    [DataRow("int M(int[] a)", "r == Spec.Old(a)[0]", "Spec.Old(a)[0]", "an array after Spec.Old; write Spec.Old around the whole access")]
+    [DataRow("int M(int[] a, int i)", "r == a[i]", "a[i]", "an entry of an array or a list at an index that is no constant from 0 to 255")]
+    [DataRow("int M(int[] a)", "r == a[256]", "a[256]", "an entry of an array or a list at an index that is no constant from 0 to 255")]
+    [DataRow("int M(int[] a)", "r == a[^1]", "a[^1]", "an entry of an array or a list at an index that is no constant from 0 to 255")]
+    [DataRow("int M(int[] a)", "r == Spec.Old(a).Length", "Spec.Old(a).Length", "an array or a list after Spec.Old; write Spec.Old around the whole access")]
+    [DataRow("int M(int[] a)", "r == Spec.Old(a)[0]", "Spec.Old(a)[0]", "an array or a list after Spec.Old; write Spec.Old around the whole access")]
     [DataRow("int M(Order o)", "r == o.Opens.Length", "o.Opens", "of type Open[]", DisplayName = "entries of a class that can have derived ones")]
     [DataRow("int M(Order o)", "r == o.Shorts[0]", "o.Shorts", "of type short[]")]
-    [DataRow("int M(bool[] a, bool[] b)", "Spec.SameValues(a, b)", "Spec.SameValues(a, b)", "Spec.SameValues on arrays of bool; it compares entries of int, long, an enum over them or a sealed class of the same assembly")]
-    [DataRow("int M(string[] a, string[] b)", "Spec.SameValues(a, b)", "Spec.SameValues(a, b)", "Spec.SameValues on arrays of string")]
+    [DataRow("int M(bool[] a, bool[] b)", "Spec.SameValues(a, b)", "Spec.SameValues(a, b)", "Spec.SameValues on arrays or lists of bool; it compares entries of int, long, an enum over them or a sealed class of the same assembly")]
+    [DataRow("int M(string[] a, string[] b)", "Spec.SameValues(a, b)", "Spec.SameValues(a, b)", "Spec.SameValues on arrays or lists of string")]
     public void OtherAccessesAreRefusedWhereTheyStand(string head, string clause, string at, string reason)
     {
         var diagnostics = ContractBinder.Bind(TestSources.Compile(Source($"Spec.Ensures((int r) => {clause});", head))).Diagnostics;
@@ -62,10 +63,34 @@ public sealed class ArrayContractTests
     }
 
     [TestMethod]
-    [DataRow("a[0]")]
-    [DataRow("a.Count")]
-    public void AListHasNoSteps(string access)
-        => TestSources.AssertAt(TestSources.Single(ContractBinder.Bind(TestSources.Compile(Source($"Spec.Ensures((int r) => r == {access});", "int M(System.Collections.Generic.List<int> a)"))).Diagnostics, "SEL1002"), access);
+    [DataRow("List<int> a", "a.Count == a[1]", "Value arg0.Length|Value arg0.1")]
+    [DataRow("IReadOnlyList<Line> a", "a.Count == a[0].Units", "Value arg0.Length|Value arg0.0.Units")]
+    [DataRow("IReadOnlyCollection<string> a", "a.Count == 1", "Value arg0.Length")]
+    [DataRow("Shelf a", "a.Lines.Count == Spec.Old(a.Lines[2].Units) && a.Names[0] == null", "Value arg0.<Lines>k__BackingField.Length|Value arg0.<Lines>k__BackingField.2.Units@old|IsNull arg0.Names.0|Value arg0.Names.0.value|Value arg0.Names.0.length")]
+    public void CountAndEntryOfAListAreTheSameSteps(string parameter, string clause, string observed) // issue 117
+        => Assert.AreEqual(observed, string.Join("|", Bind($"Spec.Ensures((bool r) => {clause});", $"bool M({parameter})").Observed.Select(Show)));
+
+    [TestMethod]
+    [DataRow("List<int> a, int i", "a[i] == 0", "a[i]", "SEL1001", "an entry of an array or a list at an index that is no constant from 0 to 255")]
+    [DataRow("List<int> a", "a.Capacity == 0", "a.Capacity", "SEL1002", "call to 'a.Capacity'")]
+    [DataRow("Shelf a", "a.Sums.Count == 0", "a.Sums", "SEL1001", "of type System.Collections.Generic.List<double>")]
+    [DataRow("Shelf a", "a.Open.Count == 0", "a.Open.Count", "SEL1002", "call to 'a.Open.Count'", DisplayName = "an interface that can change it")]
+    public void OtherQuestionsToAListAreRefusedWhereTheyStand(string parameter, string clause, string at, string code, string reason) // issue 117
+    {
+        var diagnostic = TestSources.Single(ContractBinder.Bind(TestSources.Compile(Source($"Spec.Ensures((bool r) => {clause});", $"bool M({parameter})"))).Diagnostics, code);
+        TestSources.AssertAt(diagnostic, at);
+        StringAssert.Contains(diagnostic.GetMessage(), reason);
+    }
+
+    [TestMethod]
+    [DataRow("IReadOnlyList<int>", "System.Collections.Generic.IReadOnlyList`1<System.Int32>")]
+    [DataRow("IReadOnlyCollection<Line>", "System.Collections.Generic.IReadOnlyCollection`1<Line>")]
+    public void AnInterfaceThatReadsAListKeepsItsNameInTheSignature(string type, string name) // issue 117
+    {
+        var slot = Bind("Spec.Ensures((bool r) => r);", $"bool M({type} a)").Target.Declared[0];
+        Assert.IsTrue(slot.IsList);
+        Assert.AreEqual(name, slot.Name);
+    }
 
     [TestMethod]
     public void AnEntryBehindTheEndDoesNotExist()
@@ -85,7 +110,7 @@ public sealed class ArrayContractTests
     }
 
     [TestMethod]
-    public void AStepStandsOnlyBehindAnArray()
+    public void AStepStandsOnlyBehindAnArrayOrAList()
     {
         var rule = Bind("Spec.Ensures((int[] r) => r.Length == 2);", "int[] M(int a)");
         var line = new IrField("Line", "Units");
@@ -97,7 +122,8 @@ public sealed class ArrayContractTests
         Assert.IsEmpty(Problems(ints, IrArray.Length));
         Assert.IsNotEmpty(Problems(ints, line));
         Assert.IsNotEmpty(Problems(IrSlot.Class("Line"), IrArray.Length));
-        Assert.IsNotEmpty(Problems(IrSlot.List(IrSlot.Of(IrType.Int32)), IrArray.Length));
+        Assert.IsEmpty(Problems(IrSlot.List(IrSlot.Of(IrType.Int32)), IrArray.Length)); // issue 117
+        Assert.IsNotEmpty(Problems(IrSlot.List(IrSlot.Of(IrType.Int32)), line));
         Assert.IsEmpty(Problems(IrSlot.Class("Line"), line), "Neighbouring case: a field of an object.");
     }
 

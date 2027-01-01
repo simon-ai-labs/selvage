@@ -5,69 +5,6 @@ import Selvage.Program.Invariants
 namespace Selvage.Program
 open Selvage
 
-abbrev Calls := List (Nat × Contract)
-
-structure FailedCall where
-  caller : Nat
-  offset : Nat
-  target : Nat
-  deriving DecidableEq, Repr
-
-/-- Use the actual target, its receiver and arguments, and the world at entry. -/
-def checkEntry (i : Image) (checks : Calls) (fromFrame toFrame : Frame) (w : World) : Option FailedCall :=
-  if checks.all (fun (t, c) => t != toFrame.method.token ||
-      decide (Selvage.eval (c.read i ⟨toFrame.args, w.heap, w.heap, none, w.texts⟩) none c.requires = .ok (.bool true)))
-  then none else some ⟨fromFrame.method.token, fromFrame.pc, toFrame.method.token⟩
-
-/-- Visit exactly the callbacks reached by runAll, including its short circuit and heap check. -/
-def auditAll (p : Program) (checks : Calls) (caller : Frame) (fuel : Nat)
-    (visit : Frame → World → Option FailedCall) : List Frame → World → Option FailedCall
-  | [], _ => none
-  | c :: rest, w =>
-    checkEntry p.image checks caller c w <|> visit c w <|>
-      match run p fuel c w with
-      | .returned (some (.num (.i32 b))) w' =>
-        if keepsArrays w.heap w'.heap && b != 0 then auditAll p checks caller fuel visit rest w' else none
-      | _ => none
-
-def auditHandler (p : Program) (f : Frame) (visit : Frame → World → Option FailedCall) : Res → Option FailedCall
-  | .threw e w => match f.code.land p.image f.pc e with
-    | .handler code pc exception => visit { f with code, pc, stack := if exception then [.code 0] else [] } w
-    | _ => none
-  | _ => none
-
-/-- First violated entry on the executed prefix. An exception handler cannot erase it. -/
-def audit (p : Program) (checks : Calls) : Nat → Frame → World → Option FailedCall
-  | 0, _, _ => none
-  | fuel + 1, f, w =>
-    let visit := audit p checks fuel
-    let handle := auditHandler p f visit
-    match step p f w with
-    | .next f' w' => visit f' w'
-    | .call c w' resume made =>
-      checkEntry p.image checks f c w' <|> visit c w' <|>
-        match run p fuel c w' with
-        | .returned v w'' => visit (resume.push (made.or v)) w''
-        | r => handle r
-    | .all cs w' resume =>
-      auditAll p checks f fuel visit cs w' <|>
-        match runAll (run p fuel) cs w' with
-        | .returned v w'' => visit (resume.push v) w''
-        | r => handle r
-    | .done r => handle r
-
-/-- A prefix proves safety only when it contains the whole execution, including any handlers. -/
-def Contract.CallsHold (c : Contract) (checks : Calls) (body : Image) : Prop :=
-  ∃ p, load body = some p ∧ ∀ args w, Admits c body args w →
-    ∃ f fuel, enter p body.entry args = some f ∧
-      run p fuel f w ≠ .outOfFuel ∧ run p fuel f w ≠ .stuck ∧ audit p checks fuel f w = none
-
-def Contract.ObligationWithCalls (c : Contract) (checks : Calls) (body : Image) : Prop :=
-  c.Obligation body ∧ c.CallsHold checks body
-
-def Contract.ThrowingWithCalls (c : Contract) (asked : Asked) (checks : Calls) (body : Image) : Prop :=
-  c.Throwing asked body ∧ c.CallsHold checks body
-
 /-- A concrete violation needs only a prefix, regardless of how the method would finish. -/
 def Contract.ViolatesCall (c : Contract) (checks : Calls) (body : Image) (s : Start) (failure : FailedCall) : Prop :=
   Admits c body s.args (s.world body) ∧ ∃ p f fuel, load body = some p ∧

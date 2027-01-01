@@ -57,6 +57,9 @@ public static class Codes
     public const string CallOpen = "SEL3003";
     public const string ProofOpen = "SEL3001";
     public const string ProofResourceLimit = "SEL3002";
+
+    /// <summary>The proof of the rule starts from the rule of its class, and a constructor or a method that writes its fields is not proven to keep that.</summary>
+    public const string ClassRuleOpen = "SEL3004";
     public const string MissingComponent = "SEL4001";
     public const string MissingResult = "SEL4018";
     public const string SubjectMismatch = "SEL4002";

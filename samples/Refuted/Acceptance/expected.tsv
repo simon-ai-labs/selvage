@@ -77,6 +77,7 @@ Programs	Programs.Step Programs.Locals::Next(Programs.Step,System.Boolean)	prove
 Programs	Programs.Money Programs.Money::Plus(Programs.Money)	proven	-	-
 Programs	System.Int64 Programs.Offer::Price(System.Int64,System.Nullable`1<System.Int64>)	proven	-	-
 Programs	System.Void Programs.Offer::SetFloor(System.Int64)	proven	-	-
+Programs	System.Int64 Programs.Offer::Agreed(System.Nullable`1<System.Int64>,System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	proven	-	-
 Programs	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	proven	-	-
 Programs	System.Boolean Programs.Account::TryWithdraw(System.Int64)	proven	-	-
@@ -108,6 +109,7 @@ Programs	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	p
 Programs	System.Boolean Programs.Deliveries::CanTrack(System.String)	proven	-	-
 Programs	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Retries::Left(System.Int32,System.Int32)	proven	-	-
 Programs	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.Numerics.BigInteger,System.Numerics.BigInteger)	proven	-	-
 Programs	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	proven	-	-
 Programs	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	proven	-	-
@@ -121,6 +123,19 @@ Programs	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boo
 Programs	Programs.Zone Programs.Consignment::get_Zone()	proven	-	-
 Programs	System.Boolean Programs.Trip::Equals(Programs.Trip)	proven	-	-
 Programs	System.Boolean Programs.Trip::SameRide(Programs.Trip)	proven	-	-
+Programs	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boolean,System.Boolean)	proven	-	-
+Programs	System.Boolean Programs.Deliveries::IsLabel(System.String)	proven	-	-
+Programs	System.Int32 Programs.Basket::Shipping()	proven	-	-
+Programs	System.Int32 Programs.Basket::PriceOfSecond(System.Collections.Generic.List`1<Programs.Article>)	proven	-	-
+Programs	System.Int32 Programs.Tariffs::PriceFor(System.String)	proven	-	-
+Programs	System.Int32 Programs.Tariffs::Seat(System.Collections.Generic.IReadOnlySet`1<System.Int32>,System.Int32,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.List`1<Programs.CartLine>)	proven	-	-
+Programs	System.Int32 Programs.Checkout::HeavyFee(System.Int32[],System.Int32)	proven	-	-
+Programs	System.String Programs.Orders::Reference(System.Int32)	proven	-	-
+Programs	System.String Programs.Orders::Label(Programs.OrderState)	proven	-	-
+Programs	System.Void Programs.Wallet::.ctor(System.Int64)	proven	-	-
+Programs	System.Boolean Programs.Wallet::Pay(System.Int64)	proven	-	-
+Programs	System.Int64 Programs.Wallet::Available(System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Loops::Points(System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Loops::Packets(System.Int32)	proven	-	-
 Programs	System.Byte Programs.Numbers::LowNibble(System.Byte)	proven	-	-
@@ -189,6 +204,7 @@ Refuted	System.Int32 Enums.Rules::Priority(Enums.Role)	refuted	Rules.cs:101	role
 Refuted	System.Int32 Examples.Checks::Remaining(System.Int32,System.Int32)	refuted	Checks.cs:61	capacity = 0, used = 1
 Refuted	System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)	refuted	Rules.cs:84	status = TooManyRequests (429), attempt = 0, maximum = 0
 Refuted	System.Void Programs.Offer::SetFloor(System.Int64)	refuted	Offers.cs:29	this = new, this.Floor = 0, amount = 0
+Refuted	System.Int64 Programs.Offer::Agreed(System.Nullable`1<System.Int64>,System.Int64)	refuted	Offers.cs:49	own = 0, list = 1
 Refuted	System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)	refuted	Rules.cs:52	region = -9223372036854775808 (no name in Region), weight = 0
 Refuted	System.Int32 Examples.Checks::Sign(System.Int64)	refuted	Checks.cs:29	value = 0
 Refuted	System.Int32 Objects.Collections.Text::Start(System.Int32,System.Int32)	refuted	Text.cs:20	count = -2147483648, length = 0
@@ -237,8 +253,8 @@ Refuted	Programs.Amount Programs.Amounts::Lower(Programs.Amount,Programs.Amount,
 Refuted	System.Boolean Programs.Hall::Book(System.Int32)	refuted	Seats.cs:37	this = new, this._held = false, this._free = 0, seats = 1
 Refuted	System.Int32 Programs.Hall::Release(System.Int32)	refuted	Seats.cs:70	this = new, this._gate = new, this._free = 0, seats = 1
 Refuted	System.Int32 Programs.Fees::Capped(System.Int32)	refuted	Fees.cs:21	units = 1073741823
-Refuted	System.Int32 Programs.Deliveries::Days(System.String)	refuted	Deliveries.cs:15	service = "freight"
-Refuted	System.Boolean Programs.Deliveries::IsCode(System.String)	refuted	Deliveries.cs:41	code = "PPPPPPPPP"
+Refuted	System.Int32 Programs.Deliveries::Days(System.String)	refuted	Deliveries.cs:16	service = "freight"
+Refuted	System.Boolean Programs.Deliveries::IsCode(System.String)	refuted	Deliveries.cs:42	code = "PPPPPPPPP"
 Refuted	System.String Programs.Names::Qualified(System.String,System.String)	refuted	Names.cs:19	space = ".", name = "."
 Refuted	System.String Programs.Names::Entry(System.String,System.String)	refuted	Names.cs:33	key = ": ", value = "a"
 Refuted	System.Void Programs.Names::Move(System.String,System.String)	refuted	Names.cs:41	this = new, this.Room = "", building = null, number = "aaa"
@@ -248,9 +264,10 @@ Refuted	System.Int32 Programs.Levels::Below(System.Int32)	refuted	Levels.cs:36	l
 Refuted	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	refuted	Levels.cs:51	chosen = null, reset = true
 Refuted	System.Boolean Programs.Levels::SameHome(System.Boolean)	refuted	Levels.cs:65	reset = true
 Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	refuted	Weights.cs:17	goods = new, goods.Grams = 0, goods.Fragile = false, boxes = 2
-Refuted	System.Boolean Programs.Deliveries::CanTrack(System.String)	refuted	Deliveries.cs:56	carrier = "gls"
-Refuted	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	refuted	Retries.cs:27	seats = 1073741823, free = 1073741823
-Refuted	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	refuted	Retries.cs:49	seats = 251, free = 0, attempt = 3
+Refuted	System.Boolean Programs.Deliveries::CanTrack(System.String)	refuted	Deliveries.cs:57	carrier = "gls"
+Refuted	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	refuted	Retries.cs:30	seats = 1073741823, free = 1073741823
+Refuted	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	refuted	Retries.cs:52	seats = 251, free = 0, attempt = 3
+Refuted	System.Int32 Programs.Retries::Left(System.Int32,System.Int32)	refuted	Retries.cs:95	seats = 0, free = 0
 Refuted	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.Numerics.BigInteger,System.Numerics.BigInteger)	refuted	Ledger.cs:22	amount = 0, lowest = 0, highest = 0
 Refuted	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	refuted	Ledger.cs:39	price = -9223372036854775808, count = -9223372036854775808, refund = false
 Refuted	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	refuted	Ledger.cs:53	amount = 2147483648
@@ -264,6 +281,19 @@ Refuted	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Bool
 Refuted	Programs.Zone Programs.Consignment::get_Zone()	refuted	Carriers.cs:38	this = new, this.Tariff = new, this.Tariff.Name = null, this.Tariff.Zone = Near (0)
 Refuted	System.Boolean Programs.Trip::Equals(Programs.Trip)	refuted	Trips.cs:21	this = new, this.From = null, this.To = null, other = new, other.From = null, other.To = "b"
 Refuted	System.Boolean Programs.Trip::SameRide(Programs.Trip)	refuted	Trips.cs:35	this = new, this.From = null, this.To = null, this.Stops = -2147483648, other = new, other.From = null, other.To = null, other.Stops = 2147483646
+Refuted	System.Int32 Programs.Scores::Rate(System.Int32,System.Int32,System.Boolean,System.Boolean)	refuted	Scores.cs:34	orders = 2170, years = 1073741826, company = true, insured = true
+Refuted	System.Boolean Programs.Deliveries::IsLabel(System.String)	refuted	Deliveries.cs:73	label = "PKG-a-DE"
+Refuted	System.Int32 Programs.Basket::Shipping()	refuted	Baskets.cs:26	this = new, this._articles = new[0], this.Vouchers = new[0]
+Refuted	System.Int32 Programs.Basket::PriceOfSecond(System.Collections.Generic.List`1<Programs.Article>)	refuted	Baskets.cs:54	articles = new[1], articles[0] = new, articles[0].Cents = 0
+Refuted	System.Int32 Programs.Tariffs::PriceFor(System.String)	refuted	Tariffs.cs:25	this = new, this._cents = {[""] = -2, ["a"] = -1, ["b"] = 0, ["aa"] = 1}, this._blocked = {"", "a", "b", "aa"}, country = ""
+Refuted	System.Int32 Programs.Tariffs::Seat(System.Collections.Generic.IReadOnlySet`1<System.Int32>,System.Int32,System.Int32)	refuted	Tariffs.cs:33	taken = {-1, 0, 1, 2, 3, 7}, wish = 1, other = 1
+Refuted	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.List`1<Programs.CartLine>)	refuted	Checkout.cs:26	lines = new[0]
+Refuted	System.Int32 Programs.Checkout::HeavyFee(System.Int32[],System.Int32)	refuted	Checkout.cs:41	grams = new[3], grams[0] = 30000, grams[1] = 30000, grams[2] = 30000, fee = 30000
+Refuted	System.String Programs.Orders::Reference(System.Int32)	refuted	Orders.cs:25	number = 1
+Refuted	System.String Programs.Orders::Label(Programs.OrderState)	refuted	Orders.cs:41	state = Open (0)
+Refuted	System.Void Programs.Wallet::.ctor(System.Int64)	refuted	Wallets.cs:20	this = new, this._cents = 0, this._payments = 0, cents = -1
+Refuted	System.Boolean Programs.Wallet::Pay(System.Int64)	refuted	Wallets.cs:40	this = new, this._cents = 0, this._payments = 2147483647, price = 0
+Refuted	System.Int64 Programs.Wallet::Available(System.Int64)	refuted	Wallets.cs:68	this = new, this._cents = 0, this._payments = 0, limit = 0
 Refuted	System.Int64 Programs.Loops::Points(System.Int32)	refuted	Loops.cs:32	visits = 1
 Refuted	System.Int32 Programs.Loops::Packets(System.Int32)	refuted	Loops.cs:55	items = 0
 Refuted	System.Byte Programs.Numbers::LowNibble(System.Byte)	refuted	Numbers.cs:17	value = 16

@@ -12,6 +12,9 @@ public static class JobFile
     /// <summary>The proof file.</summary>
     public const string Hull = "hull.lean";
 
+    /// <summary>What carries a kept proof about the program without tokens over to the bytes of the DLL (ADR-68).</summary>
+    public const string Carried = "carried.lean";
+
     /// <summary>The compiled proof file for the second kernel. Lean writes it as <see cref="UnfinishedModule"/> first and then renames it.</summary>
     public const string Module = SecondKernel.ProofModule;
     public const string KernelExport = SecondKernel.ExportFile;
@@ -22,6 +25,9 @@ public static class JobFile
 
     /// <summary>The proof file of a part of an open rule.</summary>
     public const string Part = "part.lean";
+
+    /// <summary>The questions which condition of a loop is open.</summary>
+    public const string Loops = "loops.lean";
 
     /// <summary>The questions which branches of a proven method are never reached.</summary>
     public const string Hints = "hints.lean";
@@ -43,7 +49,7 @@ public static class JobFile
 
     /// <summary>The evidence comes first: without it a half removed directory counts for nothing.</summary>
     public static readonly IReadOnlyList<string> All =
-        [Evidence, Subject, Hull, Module, KernelExport, KernelConfiguration, Challenge, ChallengeModule, ChallengeExport, Part, Hints, Question, Call, Comparison, RawReport, StandardError, ProbeInput];
+        [Evidence, Subject, Hull, Carried, Module, KernelExport, KernelConfiguration, Challenge, ChallengeModule, ChallengeExport, Part, Loops, Hints, Question, Call, Comparison, RawReport, StandardError, ProbeInput];
 
     /// <summary>The compiled proof file while Lean writes it: the number of its process follows. Only a stopped Lean leaves it.</summary>
     private const string UnfinishedModule = Module + ".tmp.*";

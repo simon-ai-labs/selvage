@@ -7,7 +7,7 @@ namespace Selvage
     // Conditional: the compiler checks the attribute but does not write it into the DLL. The shipped
     // assembly therefore does not reference Selvage.Contracts.
     [System.Diagnostics.Conditional("SELVAGE_SPEC_CALLS")]
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
+    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Constructor, AllowMultiple = false, Inherited = false)]
     public sealed class VerifyAttribute : Attribute
     {
     }
@@ -72,6 +72,16 @@ namespace Selvage
         /// </summary>
         [Conditional("SELVAGE_SPEC_CALLS")]
         public static void Throws<TException>(bool condition) where TException : Exception
+        {
+        }
+
+        /// <summary>
+        /// What holds for every object of a sealed class, about its private fields. It stands in a private method of the class that has no
+        /// parameters, returns nothing and contains nothing else. Selvage proves it for every constructor and every method that writes one of
+        /// the fields, with or without [Verify]; the rules of the other methods can rely on it.
+        /// </summary>
+        [Conditional("SELVAGE_SPEC_CALLS")]
+        public static void Always(bool condition)
         {
         }
 

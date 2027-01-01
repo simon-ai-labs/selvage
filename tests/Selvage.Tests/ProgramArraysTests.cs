@@ -43,6 +43,8 @@ public sealed class ProgramArraysTests
 
         Assert.AreEqual(SyntheticTokens.Zeros, Range(ProgramStruct.Zero(0x02000001)));
         Assert.AreEqual(SyntheticTokens.Zeros, Range(ProgramStruct.Zero(0x02FFFFFF)));
+        Assert.AreEqual(SyntheticTokens.Questions, Range(ProgramQuestions.Kept.Token));
+        Assert.AreEqual(SyntheticTokens.Exceptions, Range(ProgramQuestions.Missing.Token));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Class));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Field));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Made.Token));

@@ -110,10 +110,10 @@ public sealed class AliasTests
 
     /// <summary>
     /// The same without an alias: the project hides the enum of the library, and only a constant of the library still has its type. No name in
-    /// the rule leads to it, so the clause is refused. With the enum of the project the wrong body would be proven.
+    /// the rule leads to it, and it counts with its own numbers. With the enum of the project the wrong body would be proven.
     /// </summary>
     [TestMethod]
-    public async Task ConstantWhoseEnumTheProjectHidesIsReported()
+    public async Task ConstantWhoseEnumTheProjectHidesCountsAsThatEnum() // issue 145
     {
         const string library = "namespace Rules; public enum Color : int { Red = 1 } public static class Paint { public const Color Usual = Color.Red; }";
         var fixture = CompilerOptionTests.Create("""
@@ -127,6 +127,13 @@ public sealed class AliasTests
                     Spec.Ensures((long r) => r == (long)(Rules.Paint.Usual + x));
                     return 1L + x;
                 }
+
+                [Verify]
+                public static long Narrow(int x)
+                {
+                    Spec.Ensures((long r) => r == (long)(Rules.Paint.Usual + x));
+                    return unchecked(1 + x);
+                }
             }
 
             namespace Rules { public enum Color : long { Red = 1 } }
@@ -136,7 +143,10 @@ public sealed class AliasTests
 
         Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
         Assert.IsTrue(File.Exists(fixture.AssemblyPath), "The compiler accepts the project: " + build.StandardOutput);
-        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(8,46): error SEL1001");
+        // The constant has the enum over int of the library, so the sum overflows as in C#. The clause needs no name for that enum, because it is read where it is written.
+        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(9,9): error SEL2001: Method Next is refuted. Input (x = 2147483647): the DLL returns 2147483648.");
+        var results = E2E.ReadResult(BuildTests.OutDir(fixture)).Results;
+        Assert.AreEqual(ResultStatus.Proven, results.Single(r => r.Title == "Narrow").Status, build.StandardOutput);
     }
 
     /// <summary>

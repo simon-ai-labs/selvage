@@ -24,7 +24,7 @@ public static class EvidenceStore
     }
 
     /// <summary>The files in which a decision is reported, and how long it took. The receipt is not one of them: it permits a delivery.</summary>
-    internal static readonly string[] Reported = [Timings.FileName, "result.json", "report.md", "report.sarif"];
+    internal static readonly string[] Reported = [Timings.FileName, "result.json", "report.md", "report.sarif", ExplainedRun.FileName];
 
     /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
     internal static void DeleteDecision(VerifyOptions o) => DeleteOutput(o, [.. Reported, ReceiptFile]);

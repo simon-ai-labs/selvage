@@ -58,7 +58,8 @@ public static class ObjectProber
     /// <summary>The first line lists the fields to read afterwards, every other one is an input. False if a library is missing.</summary>
     public static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
     {
-        var method = (MethodInfo)assembly.ManifestModule.ResolveMethod(token)!;
+        var method = assembly.ManifestModule.ResolveMethod(token)!;
+        var returnType = (method as MethodInfo)?.ReturnType ?? typeof(void);
         var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
         // An array in a field has the name of the field in place of that of its type.
         Type? Held(string cell) => fields.GetValueOrDefault(cell[..^2])?.FieldType;
@@ -66,8 +67,8 @@ public static class ObjectProber
         foreach (var line in lines.Skip(1))
         {
             var input = JsonSerializer.Deserialize<Input>(line)!;
-            var made = input.Objects.Select(o => IsArray(o.Type) || IsValue(o.Type) ? null : o.Type == Plain ? typeof(object) : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
-            if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsValue(m.Second.Type)))
+            var made = input.Objects.Select(o => IsArray(o.Type) || IsKeyed(o.Type) || IsValue(o.Type) ? null : o.Type == Plain ? typeof(object) : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
+            if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsKeyed(m.Second.Type) && !IsValue(m.Second.Type)))
             {
                 results.WriteLine(JsonSerializer.Serialize(new Output(false, null, "", [])));
                 continue;
@@ -93,14 +94,19 @@ public static class ObjectProber
                 }
 
                 var declared = Held(input.Objects[index].Type) ?? types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)];
+                if (IsKeyed(input.Objects[index].Type))
+                {
+                    return Filled(declared, input.Objects[index].Fields, input.Texts);
+                }
+
                 var array = Array.CreateInstance(declared.IsArray ? declared.GetElementType()! : declared.GetGenericArguments()[0], input.Objects[index].Fields.Count);
-                return declared.IsArray ? array : Activator.CreateInstance(declared, array)!;
+                return declared.IsArray ? array : Activator.CreateInstance(typeof(List<>).MakeGenericType(declared.GetGenericArguments()), array)!;
             }
 
             var objects = made.Select((_, i) => Create(i)).ToList();
             object? Value(Type type, string text) => text == Null ? null : text[0] != '#' ? Prober.Parse(type, text)
                 : objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] is var at && at is Cell held ? Prober.Parse(Nullable.GetUnderlyingType(type)!, held.Fields.Values.Single()) : at;
-            foreach (var (at, cell) in objects.Zip(input.Objects).Where(o => o.First is not Cell and not string).ToList())
+            foreach (var (at, cell) in objects.Zip(input.Objects).Where(o => o.First is not Cell and not string && !IsKeyed(o.Second.Type)).ToList())
             {
                 if (at is IList list)
                 {
@@ -177,7 +183,21 @@ public static class ObjectProber
                 return Reference(index);
             }
 
-            var returned = method.ReturnType == typeof(void) ? "void" : Text(result, method.ReturnType);
+            // A key and a value as numbers; what is none of them, such as an object, says nothing.
+            string Key(object? value)
+            {
+                if (value is string text)
+                {
+                    var number = Number(text);
+                    texts[number] = text;
+                    return number;
+                }
+
+                return value is bool or char or Enum or sbyte or byte or short or ushort or int or uint or long
+                    ? Convert.ToInt64(value is char character ? (int)character : value, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture) : "0";
+            }
+
+            var returned = returnType == typeof(void) ? "void" : Text(result, returnType);
             var after = new List<Cell>();
             for (var i = 0; i < objects.Count; i++)
             {
@@ -194,6 +214,12 @@ public static class ObjectProber
                     continue;
                 }
 
+                if (Contents(objects[i]) is { } contents)
+                {
+                    after.Add(new Cell(i < made.Count ? input.Objects[i].Type : Contained, contents.ToDictionary(c => Key(c.Key), c => Key(c.Value), StringComparer.Ordinal)));
+                    continue;
+                }
+
                 after.Add(new Cell(objects[i].GetType().FullName!.Replace('+', '/'),
                     fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(f.Value.GetValue(objects[i]), f.Value.FieldType))));
             }
@@ -207,7 +233,46 @@ public static class ObjectProber
     /// <summary>The type of an object that no class of the assembly describes. A rule can only ask whether there is one.</summary>
     internal const string Plain = "System.Object";
 
-    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
+    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || IrSlot.Lists.Any(l => type.StartsWith(l, StringComparison.Ordinal));
+
+    /// <summary>What stands behind the name of a field in place of the type of its set or dictionary.</summary>
+    private const string Contained = "{}";
+
+    internal static bool IsKeyed(string type) => type.EndsWith(Contained, StringComparison.Ordinal) || IrSlot.Keyed.Any(k => type.StartsWith(k, StringComparison.Ordinal));
+
+    /// <summary>A set or a dictionary of the declared type with these keys and values.</summary>
+    private static object Filled(Type declared, Dictionary<string, string> contents, Dictionary<string, string>? texts)
+    {
+        var arguments = declared.GetGenericArguments();
+        var type = (arguments.Length == 2 ? typeof(Dictionary<,>) : typeof(HashSet<>)).MakeGenericType(arguments);
+        var made = Activator.CreateInstance(type)!;
+        var add = type.GetMethod("Add", arguments)!;
+        object? Of(Type of, string number)
+        {
+            if (of == typeof(string))
+            {
+                return texts?.GetValueOrDefault(number);
+            }
+
+            var value = long.Parse(number, System.Globalization.CultureInfo.InvariantCulture);
+            return of.IsEnum ? Enum.ToObject(of, value) : of == typeof(char) ? (char)value : of.IsPrimitive ? Convert.ChangeType(value, of, System.Globalization.CultureInfo.InvariantCulture) : null;
+        }
+
+        foreach (var (key, value) in contents)
+        {
+            add.Invoke(made, arguments.Length == 2 ? [Of(arguments[0], key), Of(arguments[1], value)] : [Of(arguments[0], key)]);
+        }
+
+        return made;
+    }
+
+    /// <summary>The keys of a set or a dictionary of .NET with their values, 0 for a set; null for any other object.</summary>
+    private static List<(object? Key, object? Value)>? Contents(object from)
+    {
+        var generic = from.GetType() is { IsGenericType: true } type ? type.GetGenericTypeDefinition() : null;
+        return generic == typeof(Dictionary<,>) ? [.. ((IDictionary)from).Keys.Cast<object>().Select(k => ((object?)k, ((IDictionary)from)[k]))]
+            : generic == typeof(HashSet<>) ? [.. ((IEnumerable)from).Cast<object?>().Select(k => (k, (object?)0))] : null;
+    }
 
     private static bool IsStruct(Type type, Assembly assembly) => type is { IsValueType: true, IsEnum: false } && type.Assembly == assembly;
 
@@ -265,7 +330,13 @@ public static class ObjectProber
         /// <summary>For an array or a list its type as the signature names it; <see cref="Fields"/> are then the entries of the longest one.</summary>
         public string? Array { get; init; }
         public List<string> Choices { get; } = [];
+
+        /// <summary>For a set or a dictionary what each choice has in it.</summary>
+        public Dictionary<string, Dictionary<string, string>> Contents { get; } = new(StringComparer.Ordinal);
     }
+
+    /// <summary>More keys than this are not put into a set or a dictionary.</summary>
+    private const int MaxKeys = 6;
 
     private const string New = "new";
 
@@ -300,7 +371,7 @@ public static class ObjectProber
             + string.Concat(place.Fields.Where((f, i) => (i == 0 && place.Root == IrPlace.ResultRoot) || !IsValue(f.DeclaringType)).Select(f => IrArray.IsStep(f) && !f.Equals(IrArray.Length) ? $"[{f.Name}]" : "." + Display(f)));
 
     /// <summary>The places an input fills, objects before their fields. Below a parameter two objects deep, and as deep as the contract reads.</summary>
-    private static (List<Slot> Roots, List<Slot> All) Slots(IrRule rule, ProgramImage image, IReadOnlyList<string> names, SortedSet<BigInteger> constants, IReadOnlyCollection<string> texts)
+    private static (List<Slot> Roots, List<Slot> All) Slots(IrRule rule, ProgramImage image, IReadOnlyList<string> names, SortedSet<BigInteger> constants, IReadOnlyDictionary<string, string> texts)
     {
         var all = new List<Slot>();
         var classes = image.Classes.ToDictionary(c => c.Token);
@@ -315,7 +386,7 @@ public static class ObjectProber
                     slot.Choices.AddRange(["false", "true"]);
                     break;
                 case var _ when owner == ProgramStrings.Class:
-                    slot.Choices.AddRange(texts);
+                    slot.Choices.AddRange(texts.Keys);
                     break;
                 case var _ when kind.IsInteger:
                     var number = Enum.Parse<IrNumber>(kind.Shape.ToString());
@@ -351,7 +422,7 @@ public static class ObjectProber
                     }
 
                     break;
-                case ProgramShape.Array when field is not null && below.Exists(p => p.Fields.Count > depth):
+                case ProgramShape.Array or ProgramShape.List when field is not null && below.Exists(p => p.Fields.Count > depth || (p.Fields.Count == depth && kind.Shape == ProgramShape.List)):
                     slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner, Array = field + "[]" };
                     all[^1] = slot;
                     slot.Choices.AddRange(Enumerable.Range(0, MaxLength + 1).Select(NewArray).Reverse());
@@ -359,10 +430,17 @@ public static class ObjectProber
                     for (var i = 0; i < MaxLength; i++)
                     {
                         slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, depth + 1, Under(below, IrArray.Entry(i), depth)));
-                        // The kind does not say whether the entries have a sign.
-                        slot.Fields[^1].Choices.RemoveAll(c => c.StartsWith('-'));
+                        if (kind.Shape == ProgramShape.Array)
+                        {
+                            // The kind does not say whether the entries have a sign.
+                            slot.Fields[^1].Choices.RemoveAll(c => c.StartsWith('-'));
+                        }
                     }
 
+                    break;
+                case ProgramShape.Reference when kind.Class == 0 && image.Fields.FirstOrDefault(f => f.Owner == owner && field is not null && FieldName(f).Equals(field)) is { } held && image.Keyed.TryGetValue(held.Token, out var type):
+                    slot = Keyed(path, kind, type, field + Contained, field, owner);
+                    all[^1] = slot;
                     break;
                 case ProgramShape.Reference when kind.Class == 0 && below.Exists(p => p.Fields.Count == depth):
                     slot.Choices.AddRange([New, Null]);
@@ -372,6 +450,40 @@ public static class ObjectProber
                     break;
             }
 
+            return slot;
+        }
+
+        // All keys at first, so that a question for one of them is met; then none, one and all but one.
+        Slot Keyed(string path, ProgramKind kind, string type, string cell, IrField? field = null, int owner = 0)
+        {
+            var arguments = Prober.TypeNames($"({type[(type.IndexOf('<', StringComparison.Ordinal) + 1)..^1]})");
+            var slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner, Array = cell };
+            List<string> Numbers(string of) => [.. of == ProgramStrings.Name ? texts.Keys : constants.Concat([0, 1, 2, 3, -1, 7]).Where(v => IrNumbers.Parse(of) is { } number ? v >= number.Min() && v <= number.Max() : v >= 0 && v <= (of == "System.Boolean" ? 1 : sbyte.MaxValue))
+                .Where(v => v >= long.MinValue && v <= long.MaxValue).Distinct().Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+            var keys = Numbers(arguments[0]).Take(MaxKeys).ToList();
+            var values = arguments.Count == 2 && IrNumbers.Parse(arguments[1]) is not null ? Numbers(arguments[1]) : ["0"];
+            foreach (var kept in new[] { keys, [] }.Concat(keys.Select(k => new List<string> { k })).Concat(keys.Select(k => keys.Where(o => o != k).ToList())))
+            {
+                for (var first = 0; first < (kept.Count == 0 ? 1 : values.Count); first++)
+                {
+                    var contents = kept.Select((k, at) => (k, Value: values[(first + at) % values.Count])).ToDictionary(k => k.k, k => k.Value, StringComparer.Ordinal);
+                    string Named(string key) => arguments[0] == ProgramStrings.Name ? Quoted(texts[key]) : key;
+                    var shown = "{" + string.Join(", ", contents.Select(c => arguments.Count == 2 ? $"[{Named(c.Key)}] = {c.Value}" : Named(c.Key))) + "}";
+                    if (slot.Contents.TryAdd(shown, contents))
+                    {
+                        slot.Choices.Add(shown);
+                    }
+                }
+            }
+
+            slot.Choices.Add(Null);
+            return slot;
+        }
+
+        Slot Asked(string path, ProgramKind kind, string type)
+        {
+            var slot = Keyed(path, kind, type, type);
+            all.Add(slot);
             return slot;
         }
 
@@ -399,7 +511,7 @@ public static class ObjectProber
         }
 
         var parameters = image.Methods.First(m => m.Token == image.Entry).Parameters;
-        return (parameters.Select((k, i) => k.Shape is ProgramShape.Array or ProgramShape.List ? Entries(names[i], k, rule.Target.Arguments[i].Name, i) : Add(names[i], k, null, 0, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
+        return (parameters.Select((k, i) => k.Shape is ProgramShape.Array or ProgramShape.List ? Entries(names[i], k, rule.Target.Arguments[i].Name, i) : rule.Target.Arguments[i].IsKeyed ? Asked(names[i], k, rule.Target.Arguments[i].Name) : Add(names[i], k, null, 0, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
     }
 
     /// <summary>An input as objects of the contract and as the text for the child process, with the choices that made it.</summary>
@@ -427,6 +539,12 @@ public static class ObjectProber
         };
         foreach (var (at, cell) in objects.Zip(cells))
         {
+            if (IsKeyed(cell.Type))
+            {
+                at.Keys = cell.Fields.ToDictionary(f => long.Parse(f.Key, System.Globalization.CultureInfo.InvariantCulture), f => long.Parse(f.Value, System.Globalization.CultureInfo.InvariantCulture));
+                continue;
+            }
+
             if (IsArray(cell.Type))
             {
                 at.Items = Enumerable.Range(0, cell.Fields.Count).Select(i => Value(cell.Fields[Index(i)])).ToList();
@@ -461,16 +579,21 @@ public static class ObjectProber
 
     /// <summary>
     /// The texts of the rule and the code, and some that neither of them names. Where the length counts, also texts about as long as the numbers there say, and where a character counts,
-    /// also those made of a character named there.
+    /// also those made of a character named there. Where the code looks for a start or an end, also texts that have it and are longer.
     /// </summary>
     private static IEnumerable<string> Texts(IrRule rule, ProgramImage image, IReadOnlyCollection<System.Numerics.BigInteger> constants)
     {
-        var characters = image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
+        var searches = image.Methods.Where(m => m.Name is ProgramStrings.StartName or ProgramStrings.EndName).ToList();
+        var ofCharacters = searches.Any(m => m.Parameters.Count == 2);
+        var characters = ofCharacters || image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
         var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Places).Any(p => p.Fields.Contains(IrText.Length)) || rule.Observed.Any(o => o.Text is not null)
             ? constants.Where(c => c >= 0 && c <= MaxText).SelectMany(c => new[] { (int)c - 1, (int)c, (int)c + 1 }).Where(n => n > 0).Distinct().Order().ToList() : [];
+        // At most eight, because each is also put together with each other one.
+        var sought = (searches.Any(m => m.Parameters.Count == 3) ? image.Texts.Values.Order(StringComparer.Ordinal) : Enumerable.Empty<string>()).Concat(ofCharacters ? characters.Select(c => c.ToString()) : []).Take(8).ToList();
+        var longer = sought.SelectMany(t => new[] { t, t + "a", "a" + t }).Concat(sought.SelectMany(start => sought.Select(end => start + "a" + end)));
         // A text the rule compares with joined ones is made of its beginnings and ends.
         var pieces = rule.Observed.Any(o => o.Text is not null) ? IrText.In(rule).Where(t => t.Length is > 1 and <= MaxPieces).SelectMany(t => Enumerable.Range(1, t.Length - 1).SelectMany(n => new[] { t[..n], t[n..] })) : [];
-        return IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"]).Concat(pieces)
+        return IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"]).Concat(longer).Concat(pieces)
             .Concat(characters.Prepend('a').SelectMany(c => lengths.Select(n => new string(c, n)))).Distinct(StringComparer.Ordinal).Take(MostTexts);
     }
 
@@ -478,7 +601,7 @@ public static class ObjectProber
     {
         var constants = Prober.Constants(rule, code);
         var texts = image.HasTexts ? Texts(rule, image, constants).ToDictionary(Number, t => t, StringComparer.Ordinal) : null;
-        var (roots, all) = Slots(rule, image, names, constants, texts?.Keys.ToList() ?? []);
+        var (roots, all) = Slots(rule, image, names, constants, texts ?? []);
         var classes = image.Classes.ToDictionary(c => c.Token);
         var asked = all.Exists(s => s.Choices.Exists(c => classes.Values.Any(k => c == NewOf(k)))) ? classes.Values.Select(c => c.Name).ToList() : null;
         var found = new List<Candidate>();
@@ -493,6 +616,13 @@ public static class ObjectProber
             {
                 var value = values[slot];
                 candidate.Choices.Add((slot.Path, value, slot.Field, root));
+                if (slot.Contents.TryGetValue(value, out var contents))
+                {
+                    var at = Reference(cells.Count);
+                    cells.Add(new Cell(slot.Array!, contents));
+                    return at;
+                }
+
                 var length = slot.Array is null ? -1 : Enumerable.Range(0, MaxLength + 1).FirstOrDefault(n => value == NewArray(n), -1);
                 var plain = slot.Kind.Class == 0 && value == New;
                 var made = slot.Kind.Shape != ProgramShape.Reference || plain ? null

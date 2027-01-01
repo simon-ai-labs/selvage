@@ -49,20 +49,13 @@ have exactly this type. Rules about state machines are also written in the metho
 **Technique.** `[Verify]`, `[Transition]` and `Spec` are recognised by their symbol in the assembly `Selvage.Contracts`, never by name alone.
 A referenced library can have types of the same names, for example a merged, internal copy; they mark no rule and hide none.
 In `1.0.0`, `1.0.1` and `1.1.0` such a library made every rule of the project disappear (issue 137).
-The binder lowers the Spec calls into the same call chain that it already
-understands for the second notation, and maps every diagnostic back to the position in the
-expression. A clause of a rule about values is judged where it is written and then copied as text into
-that chain, where a name can mean something else, so a constant is written there as its value *and* its type:
-C# computes `uint - short` in `long` and `uint - 1` in `uint`. In `1.0.1` and `1.1.0` a constant of type `short`
-or `sbyte` lost its type there, and a false rule about a `uint` could be proven (issue 131). Only the tokens that
-the compiler has chosen are copied, not the directives between them: a `#define` or `#undef` holds only in the file it stands in,
-so an `#if` in the copy could choose others. In `1.0.0`, `1.0.1` and `1.1.0` the copy kept the `#if`, a condition could disappear
-from a clause or come into it, and a false rule could be proven (issue 132). A type is written with its full name, but another type
-can have the same one: in a library behind `extern alias`, or in the project itself, which then hides that of a library. The copy
-therefore declares the aliases of all references, and the binder asks the compiler what a name means there. It takes the first
-of `global::` and the aliases that leads to the very same type. If none does, the clause is refused (SEL1001); with the wrong type, `Color - Color`
-would be computed in the integer type of another enum (issue 225). A rule about objects
-or with `Spec.Throws` is bound where it is written and is not copied. The build explicitly passes the
+The binder translates each clause once, from the operations of the compiler at the place where it is written (issue 145). There a name, a constant and an `#if` mean what they mean to the compiler,
+and private members and types can be named. For `[Transition]` it adds the bounds of state and action and `result == step` as expressions.
+
+Until `1.1.2` a clause about values was judged there and then copied as text into a generated file, where it was bound again. Three times the copy meant something else than the source, and a false rule could be proven: names looked up outside the class (`0.1.0-pilot.3`),
+a constant of type `short` or `sbyte` without its type (issue 131), and an `#if` decided again (issue 132). The copy was also the reason why a `private` static method on values, a method of a private or `file` class and a cast to a private enum were refused.
+The contracts, and with them the approvals, are the same as before. `ClauseMeaningTests` compares the translation with compiled C# (issue 146). The second notation `Verify.For(...).Rule(...)` is written by the user and bound as before.
+The build explicitly passes the
 verification the DLL that it produced itself.
 
 **Cross-checks.** `samples/Invoice/Acceptance/run.sh` (every broken variant aborts the build with a

@@ -53,6 +53,9 @@ dotnet selvage doctor
 the same version, and uses that lock unless `--lock` names another. Tool and `Selvage.Build` must have the same version: `dotnet tool install selvage --version <version>`.
 With `--global` instead of the manifest the command is `selvage`.
 
+The tool also answers questions about a project without proving anything: `selvage status`, `candidates`, `method`, `bind`, `result`, `explain` and `guide` ([answers.md](answers.md)).
+`dotnet selvage mcp --configure` enters the same seven as a local MCP server for AI assistants in `.mcp.json`.
+
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
 ## 2. New project
@@ -102,7 +105,10 @@ Discounts.cs(25,13): error SEL2001: Method DiscountCents is refuted. Input (tota
 ```
 
 No registration, no additional project, no Lean file. The analyzer reports typos and
-unsupported constructs in the contract ([diagnostics.md](diagnostics.md)). Which operators a clause may use
+unsupported constructs in the contract ([diagnostics.md](diagnostics.md)). `dotnet selvage explain SEL1013` prints what a
+diagnostic means, an example and what to do, without a network.
+For `SEL1005`, `SEL1006`, `SEL1009`, `SEL1012` and `SEL1013` the light bulb of the editor offers the correction where there is only one.
+`dotnet format analyzers --diagnostics SEL1013 --severity error` adds a missing `[Verify]` everywhere. Which operators a clause may use
 and which methods can carry `[Verify]` is in the [README](../README.md#contract-language).
 
 Write a limit that comes from the business as a literal in the clause. If rule and code share a constant, a mistyped
@@ -132,6 +138,36 @@ public void Deposit(long amount)
 
 More of this is in [samples/Programs](../samples/Programs).
 
+What holds for every object of a class is said once, with `Spec.Always`. Each constructor and each method that writes the fields is then proven to keep it, and the others can rely on it
+([ADR-66](adr/ADR-66-rules-of-a-class.md)):
+
+```csharp
+public sealed class Wallet
+{
+    private long _cents;
+
+    private void Holds() => Spec.Always(_cents >= 0L);
+
+    [Verify]
+    public Wallet(long cents)
+    {
+        Spec.Throws<ArgumentOutOfRangeException>(cents < 0L);
+
+        if (cents < 0L) throw new ArgumentOutOfRangeException(nameof(cents));
+        _cents = cents;
+    }
+
+    [Verify]
+    public long Available(long limit)
+    {
+        Spec.Requires(limit >= 0L);
+        Spec.Ensures((long cents) => cents >= 0L && cents <= limit);
+
+        return Math.Min(limit, _cents);
+    }
+}
+```
+
 A method that refuses an input says so with `Spec.Throws`, and a loop says what it keeps and why it ends:
 
 ```csharp
@@ -155,7 +191,8 @@ public static long Sum(int count, int price)
 }
 ```
 
-`Spec.Invariant` and `Spec.Decreases` only help the proof: a wrong one leaves the rule open and never makes it proven. What is covered is in
+`Spec.Invariant` and `Spec.Decreases` only help the proof: a wrong one leaves the rule open and never makes it proven.
+The message then names the condition that is not shown and its clause: the invariant before the first pass, or that a pass keeps it, or that the number of `Spec.Decreases` is not negative and falls. What is covered is in
 [ADR-12](adr/ADR-12-exceptions-and-loops.md).
 
 The transition of a finite workflow needs `[Transition]` in addition to `[Verify]`; without `[Verify]` its `Spec` calls are
@@ -300,7 +337,7 @@ For `dotnet publish` and `dotnet pack`, `publish` applies separately, including 
 
 ### Reusing proofs
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-54](adr/ADR-54-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If a new member only moved the numbers by which the IL names others, the proof is kept too, and Lean checks briefly that it holds for the new bytes ([ADR-68](adr/ADR-68-programs-without-tokens.md)). If nothing at all changed since a verification that proved every rule, the build does not start the verifier ([ADR-54](adr/ADR-54-unchanged-builds.md)). Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
 
 After a checkout the counterexample search runs again. Switching build options may change the IL. A proof that names the digest of the .NET base library (for example for a string) can change between Windows and Linux even with the same SDK. The next build replaces the affected lines. See [ADR-43](adr/ADR-43-proof-digests.md).
 
@@ -309,13 +346,12 @@ Only proven methods get a line, even when an open rule is configured as a warnin
 The build says why it ran a proof although proofs are kept, unless all of them are new:
 
 ```
-Selvage: 3 proofs were run: 2 because only metadata tokens moved, 1 because the method or something it uses changed.
+Selvage: 3 proofs were run: 2 because the contract changed, 1 because the method or something it uses changed.
 ```
 
 | Reason | What to do |
 |---|---|
 | the rule is new, the contract changed, the method or something it uses changed, the rule was not proven before | Nothing: this proof did not exist yet. |
-| only metadata tokens moved | Nothing. The IL of the method names a method, type or field of the assembly, or its local variables, by a number, and another member moved that number. A rule whose IL names none keeps its proof. |
 | the tools changed, the proof library changed, the evidence is of another version of Selvage | Nothing. It happens once after an update of Selvage, Lean or the .NET SDK. If it happens in every build, two different versions build the same directory. |
 | selvage.proofs.json does not list this proof | Commit the file. If it is committed, the last build that wrote it had another state of the method or other tools. |
 
@@ -408,7 +444,7 @@ How long it takes, and how much a build gains, is in [the measurements](live-per
 The first build on a machine that has to prove a rule downloads and unpacks Lean, which takes minutes. The build says which rule that is. Where every proof is kept (`selvage.proofs.json`), for example in a fresh checkout of a project that a colleague built, neither Lean nor its library is fetched, created or read. A terminal shows no progress, only a clock behind the step that is running: `SelvageDownloadsLean`, and
 `SelvagePreparesLeanLibrary` while the Lean library is compiled. Do not interrupt it: the next build would start the download again. `-tl:off` shows what happens (section 4), and
 `dotnet selvage setup`, with the tool from section 1, fetches Lean beforehand. The
-library is compiled once on a machine (measured on 4 cores with Lean 4.37.1: 50 seconds) and kept under `~/.selvage/library` (`SELVAGE_HOME` moves it). A project that references another one with rules is compiled only after the proofs of that one ([ADR-57](adr/ADR-57-a-project-waits-for-the-proofs-of-its-reference.md)). All projects check their proofs against the library where it lies, and before each run that proves a rule its files are compared with the list that came with the package
+library is compiled once on a machine (measured on 4 cores with Lean 4.37.1: 60 seconds) and kept under `~/.selvage/library` (`SELVAGE_HOME` moves it). A project that references another one with rules is compiled only after the proofs of that one ([ADR-57](adr/ADR-57-a-project-waits-for-the-proofs-of-its-reference.md)). All projects check their proofs against the library where it lies, and before each run that proves a rule its files are compared with the list that came with the package
 ([ADR-55](adr/ADR-55-one-library-for-the-machine.md)). A file that differs is named and the library is compiled again. If the directory cannot be written, the library goes into `obj/selvage/library` of each project, and the build says so. An update of Selvage brings a new library by itself.
 
 A project has no Lean package of its own. The directory `proofs/` that version 1.1.1 and before made next to the sources is no longer used, and you can delete it if you wrote nothing into it yourself. After a package from before [ADR-04](adr/ADR-04-own-cil-model.md), the folder `.lake/packages` in the proof directory

@@ -218,6 +218,10 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>Whether a BigInteger or a decimal takes part in it. The model of a single method (ADR-04) has none.</summary>
         public bool HasExact => Type is IrType.BigInteger or IrType.Decimal || Children.Any(c => c.HasExact);
+
+        /// <summary>Whether both are written the same way.</summary>
+        public bool IsSame(IrExpr other) => Kind == other.Kind && Type == other.Type && Op == other.Op && Checked == other.Checked && Value == other.Value && Index == other.Index
+            && Children.Count == other.Children.Count && Children.Zip(other.Children, (a, b) => a.IsSame(b)).All(x => x);
     }
 
     /// <summary>Canonical target method of a rule.</summary>

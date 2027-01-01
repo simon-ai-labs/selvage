@@ -47,7 +47,7 @@ about 22 s for the second kernel. What is checked, by which programs and from wh
    a crash and a used-up time limit so belong to the rule that caused them, with the message they had before.
 3. **The answer has to name the rule.** The decision looks for the statement, its satisfiability, the verdict about other threads if there is one, and the digest of the proof file, in this order and next to each other. Anything else in the answer has to be an allowed axiom or
    to belong to another rule of the same decision; a theorem that nobody asked for is `SEL4028` as before.
-4. **The answers lie in `kernel/` beside the directories of the rules**, each text unchanged in a file named after its SHA-256, and the evidence of a rule names the digest. A missing file is `SEL4018`, a changed one `SEL4017`, as for the original report of Lean. The format is `selvage.evidence/9`.
+4. **The answers lie in `kernel/` beside the directories of the rules**, each text unchanged in a file named after its SHA-256, and the evidence of a rule names the digest. A missing file is `SEL4018`, a changed one `SEL4017`, as for the original report of Lean. The format is `selvage.evidence/10`.
    Evidence of an older format is not read; the next run writes it anew.
 5. **At most 100 proofs in one call.** The names of the modules and theorems stand on the command line of `leanexport`, which has 32,767 characters on Windows, and a proof needs up to 220. More rules get more calls, one after the other.
 

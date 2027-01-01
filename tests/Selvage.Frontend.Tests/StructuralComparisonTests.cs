@@ -228,18 +228,18 @@ public sealed class StructuralComparisonTests
     [DataRow("System.DayOfWeek[]", "System.DayOfWeek[]")]
     [DataRow("List<Open>", "System.Collections.Generic.List<Open>", DisplayName = "list of a class that can have derived ones")]
     [DataRow("List<bool>", "System.Collections.Generic.List<bool>")]
-    [DataRow("List<string>", "System.Collections.Generic.List<string>")]
+    [DataRow("IReadOnlyList<double>", "System.Collections.Generic.IReadOnlyList<double>")]
     [DataRow("List<int[]>", "System.Collections.Generic.List<int[]>")]
     [DataRow("List<List<int>>", "System.Collections.Generic.List<System.Collections.Generic.List<int>>")]
     [DataRow("List<int>[]", "System.Collections.Generic.List<int>[]")]
     [DataRow("IList<int>", "System.Collections.Generic.IList<int>", DisplayName = "interface; what stands behind it is unknown")]
-    [DataRow("HashSet<int>", "System.Collections.Generic.HashSet<int>")]
+    [DataRow("SortedSet<int>", "System.Collections.Generic.SortedSet<int>")]
     public void ArrayOfOtherEntriesIsRefused(string type, string shown)
     {
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + shown);
-        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter a List<T> of int, long, an enum over them or a sealed class of the same assembly");
+        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly");
     }
 
     [TestMethod]
@@ -337,7 +337,7 @@ public sealed class StructuralComparisonTests
     public void ComparisonInAnyOrderNeedsTwoCollectionsThatAreParameters()
     {
         Reject(Arrays("Line", InAnyOrder), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
-        Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a.More, b.More));"), "SEL1001", "a.More");
+        Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a.More, b.More));"), "SEL1001", "Spec.SameValuesInAnyOrder(a.More, b.More)");
         Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValues(a, b) || Spec.SameValuesInAnyOrder(a, b));"), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
         Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(b, a));"), "SEL1001", "Spec.SameValuesInAnyOrder(b, a)");
         Assert.HasCount(1, Bind(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(a, b));")).Observed);
