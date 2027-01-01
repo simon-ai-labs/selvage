@@ -50,28 +50,34 @@ public sealed class ReuseTests
         Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.FreshProof == true && r.ProvenIn is null), "Without the option every proof runs.");
     }
 
+    // issue 536
     [TestMethod]
-    public async Task EvidenceAloneNeverKeepsAProof()
+    [DataRow("another format")]
+    [DataRow("another contract")]
+    [DataRow("another proof file")]
+    [DataRow("another library")]
+    [DataRow("another version of Selvage")]
+    [DataRow("not proven in this run")]
+    public async Task EvidenceAloneNeverKeepsAProof(string changed)
     {
+        Action<JsonObject> change = changed switch
+        {
+            "another format" => e => e["schema"] = "selvage.evidence/3",
+            "another contract" => e => e["contractSha256"] = new string('0', 64),
+            "another proof file" => e => e["hullSha256"] = new string('0', 64),
+            "another library" => e => e["proofTreeSha256"] = new string('0', 64),
+            "another version of Selvage" => e => e["tool"]!["selvageVersion"] = "0.0.1",
+            "not proven in this run" => e => e["freshProof"] = false,
+            _ => throw new ArgumentOutOfRangeException(nameof(changed), changed, null),
+        };
         var sample = await Shared.SampleAsync();
-        foreach (var change in new Action<JsonObject>[]
-        {
-            e => e["schema"] = "selvage.evidence/3",
-            e => e["contractSha256"] = new string('0', 64),
-            e => e["hullSha256"] = new string('0', 64),
-            e => e["proofTreeSha256"] = new string('0', 64),
-            e => e["tool"]!["selvageVersion"] = "0.0.1",
-            e => e["freshProof"] = false,
-        })
-        {
-            var outDir = sample.CopyEvidence("altered");
-            var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
-            var evidence = E2E.ReadJson(path);
-            change(evidence);
-            File.WriteAllText(path, evidence.ToJsonString());
+        var outDir = sample.CopyEvidence("altered");
+        var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
+        var evidence = E2E.ReadJson(path);
+        change(evidence);
+        File.WriteAllText(path, evidence.ToJsonString());
 
-            await VerifyAsync(sample.Fixture, outDir, kept: 0);
-        }
+        await VerifyAsync(sample.Fixture, outDir, kept: 0);
     }
 
     [TestMethod]

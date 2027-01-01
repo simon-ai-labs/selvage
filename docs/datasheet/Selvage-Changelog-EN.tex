@@ -147,6 +147,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{538}{A failed test says which value was wrong}
 {The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
 
+\change{536}{No test passes on Windows with half of its checks left out}
+{Two tests ended early on Windows and were reported as passed, one of them before it had tried that a wrong proof library is refused. One now runs there as a whole, the part of the other about links is reported as skipped, and a check finds the next test of this kind.}
+
 \change{528}{Every check on a kept proof has a test}
 {A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}
 
