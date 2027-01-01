@@ -64,6 +64,9 @@ To run it: `dotnet pack pack/Selvage.Build -c Release -o artifacts/packages`, th
 
 207 rules: 65 in the frontend, 12 in the evidence, 102 in the backend, 3 in the reports and 25 in the command-line tool.
 
+On 2027-01-01 that was 9.6 % of the 2,160 methods and getters with code in the five projects. `SelfVerificationTests.TheDocumentationNamesHowManyMethodsCarryARule` counts `[Verify]` in the source, prints the share of today for each project, and fails if the line above or a README names another
+number of rules. The share is no limit: most new methods are outside of what Selvage can prove.
+
 | Class | Decisions |
 |---|---|
 | `IrJoined` | the three ways to make a text of a rule, and whether it is a literal |
