@@ -103,7 +103,7 @@ public sealed class AnswerTests
         Assert.AreEqual(ExitCodes.Fulfilled, ProcessState.Run("result", "--project", Project).Exit, "Neighbouring case, the result of the build.");
         var file = Path.Combine(Profile, "result.json");
         var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
-        document["results"] = new System.Text.Json.Nodes.JsonArray(null!);
+        document["results"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null);
         File.WriteAllText(file, document.ToJsonString());
 
         var run = ProcessState.Run("result", "--project", Project);

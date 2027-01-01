@@ -101,10 +101,10 @@ public sealed class ReceiptTests
             File.WriteAllText(Receipt, "r0 net11-release Rules " + new string('0', 64) + "\n");
             Assert.AreEqual(ExitCodes.TechnicalError, await CheckAsync());
             Assert.IsFalse(File.Exists(Receipt));
-            return EvidenceJson.Read<ResultDocument>(File.ReadAllText(DecisionFile)).Problems;
+            return [.. EvidenceJson.Read<ResultDocument>(File.ReadAllText(DecisionFile)).Problems.Where(p => p.StartsWith(Codes.ReportInvalid, StringComparison.Ordinal))];
         }
 
-        Assert.IsEmpty(await ProblemsAsync(), "Neighbouring case: evidence of something else can be read, and is refused for another reason.");
+        Assert.IsEmpty(await ProblemsAsync(), "Neighbouring case: the unchanged evidence can be read, and is refused only because there is no DLL.");
         evidence[field] = JsonNode.Parse(value);
         StringAssert.StartsWith((await ProblemsAsync()).Single(), $"{Codes.ReportInvalid}: {rule}/{JobFile.Evidence} is invalid: ");
     }

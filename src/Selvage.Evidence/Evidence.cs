@@ -506,7 +506,8 @@ public static class EvidenceJson
     /// </summary>
     private static void NothingMissing(JsonTypeInfo type)
     {
-        foreach (var property in type.Properties.Where(p => p.AssociatedParameter is { IsNullable: false, HasDefaultValue: false }))
+        // Without a way to set it, a property belongs to an anonymous type, which is only written.
+        foreach (var property in type.Properties.Where(p => p is { Set: not null, AssociatedParameter: { IsNullable: false, HasDefaultValue: false } }))
         {
             property.IsRequired = true;
         }
