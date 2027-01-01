@@ -52,7 +52,8 @@ RUN cd /src \
  && install -m 755 eng/docker/build.sh /opt/selvage/bin/selvage-build \
  && printf '#!/bin/sh\nexec dotnet /opt/selvage/cli/selvage.dll "$@"\n' > /opt/selvage/bin/selvage \
  && chmod 755 /opt/selvage/bin/selvage \
- && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="selvage" value="/opt/selvage/packages" /></packageSources></configuration>\n' > /opt/selvage/NuGet.Config
+ && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="selvage" value="/opt/selvage/packages" /></packageSources></configuration>\n' > /opt/selvage/NuGet.Config \
+ && find /tmp -mindepth 1 -delete
 
 # Unprivileged user; it owns only its home and the starter project.
 RUN useradd --create-home --uid 10001 builder \
