@@ -13,7 +13,7 @@
     <_SelvageToolPattern>^[ ]*("[^"]+"|[^" ]+)( exec)?( --roll-forward [A-Za-z]+)? "([^"]+[/\\])selvage\.dll"[ ]*$</_SelvageToolPattern>
   </PropertyGroup>
 
-  <Target Name="_SelvageLooksForChanges" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs;_SelvageApprovedSets;_SelvageKnowsInputs;_SelvageListsInputs;_SelvageComparesInputs">
+  <Target Name="_SelvageLooksForChanges" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs;_SelvageDescribesBuild;_SelvageApprovedSets;_SelvageKnowsInputs;_SelvageListsInputs;_SelvageComparesInputs">
     <!-- From here on only a run that proves every rule brings them back. -->
     <Delete Condition="'$(_SelvageUnchanged)' != 'true'" Files="$(_SelvageEarlierReceipt);$(_SelvageEarlierInputs)" ContinueOnError="WarnAndContinue" />
   </Target>
