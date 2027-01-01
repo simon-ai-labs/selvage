@@ -56,8 +56,12 @@ inductive Term where
   /-- The number of two joined texts, each given by its number and its length, and a character of a text (ADR-31). -/
   | join (a la b lb : Term)
   | char (a : Term) (index : Nat)
+  /-- What the object at the address answers about the key (ADR-62). -/
+  | ask (question : Nat) (object key : Term)
   /-- The number, or 2147483647 if it is greater: the length of a joined text. -/
   | cap (a : Term)
+  /-- The first character of the decimal text of an `int`, or the length of that text (ADR-64). -/
+  | written (length : Bool) (a : Term)
   | wrap32 (a : Term)
   | wrap64 (a : Term)
   | uns32 (a : Term)
@@ -75,7 +79,7 @@ inductive Term where
   | not (p : Term)
   | and (p q : Term)
   | or (p q : Term)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Repr, Lean.ToExpr
 
 inductive VC where
   | done (goal : Term)
@@ -119,12 +123,12 @@ def Value.address : Value → Option Nat
   | .ref r => r
   | _ => none
 
-/-- The value of a field, or the entry of an array at a step of a place. For a token that is no field: 1 if the object is of this class, otherwise 0 (`isinst`). -/
+/-- The value of a field, or the entry of an array or a list at a step of a place. For a token that is no field: 1 if the object is of this class, otherwise 0 (`isinst`). -/
 def Env.slot (E : Env) (r : Option Nat) (f : Nat) : Value :=
   match r with
   | some a => match E.world.heap[a]? with
     | some (.inst _ types fields) => if (E.image.field f).isSome then fields f else .num (.i32 (if types.contains f then 1 else 0))
-    | some (.items false _ items) => ((entryOf f).bind (items[·]?)).getD (.code 0)
+    | some (.items _ _ items) => ((entryOf f).bind (items[·]?)).getD (.code 0)
     | _ => .code 0
   | none => .code 0
 
@@ -146,6 +150,38 @@ def Env.loc (E : Env) : Loc → Option Nat
       | _ => none
     | none => none
   | .item l => ((E.items (E.loc l))[E.index]?.map Value.address).join
+
+/-- The first character and the length of the decimal text of an `int`. Both stay names for `omega`; what is used of them is their range. -/
+def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 32 n).toInt).headD 0
+def digitsInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 32 n).toInt).length
+
+theorem digitUnits_range : ∀ (fuel n : Nat), n < 10 ^ (fuel + 1) → 1 ≤ (digitUnits fuel n).length ∧ (digitUnits fuel n).length ≤ fuel + 1 ∧ 48 ≤ (digitUnits fuel n).headD 0 ∧ (digitUnits fuel n).headD 0 ≤ 57
+  | 0, n, h => by simp only [digitUnits, List.length_cons, List.length_nil, List.headD_cons]; omega
+  | fuel + 1, n, h => by
+    simp only [digitUnits]
+    split
+    · simp only [List.length_cons, List.length_nil, List.headD_cons]; omega
+    · have := digitUnits_range fuel (n / 10) (by rw [Nat.pow_succ] at h; omega)
+      cases hd : digitUnits fuel (n / 10) with
+      | nil => rw [hd] at this; simp at this
+      | cons d ds => rw [hd] at this; simp only [List.cons_append, List.length_cons, List.length_append, List.length_nil, List.headD_cons] at this ⊢; omega
+
+theorem decimalUnits_range (n : BitVec 32) : 1 ≤ (decimalUnits n.toInt).length ∧ (decimalUnits n.toInt).length ≤ 11 ∧ 45 ≤ (decimalUnits n.toInt).headD 0 ∧ (decimalUnits n.toInt).headD 0 ≤ 57 := by
+  have h1 := BitVec.le_toInt n; have h2 := BitVec.toInt_lt (x := n)
+  have := digitUnits_range 9 n.toInt.natAbs (by omega)
+  unfold decimalUnits
+  split
+  · simp only [List.cons_append, List.nil_append, List.length_cons, List.headD_cons]; omega
+  · simp only [List.nil_append]; omega
+
+theorem lead_range (n : Int) : 45 ≤ leadInt n ∧ leadInt n ≤ 57 := by unfold leadInt; have := decimalUnits_range (BitVec.ofInt 32 n); omega
+theorem digits_range (n : Int) : 1 ≤ digitsInt n ∧ digitsInt n ≤ 11 := by unfold digitsInt; have := decimalUnits_range (BitVec.ofInt 32 n); omega
+/-- Two numbers are different, or their texts begin and are as long as each other. -/
+theorem written_same (n m : Int) : n < m ∨ m < n ∨ (leadInt n = leadInt m ∧ digitsInt n = digitsInt m) := by
+  by_cases h : n = m
+  · exact .inr (.inr (by rw [h]; exact ⟨rfl, rfl⟩))
+  · omega
+theorem written_as (n m l d : Int) (h : leadInt m = l ∧ digitsInt m = d) : n < m ∨ m < n ∨ (leadInt n = l ∧ digitsInt n = d) := h.1 ▸ h.2 ▸ written_same n m
 
 /-- An address as an integer; null is -1. -/
 def number : Option Nat → Int
@@ -174,7 +210,9 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .band a b => bitAnd (E.int a) (E.int b)
   | .join a la b lb => (E.world.texts.joined (.ofInt 64 (E.int a), .ofInt 32 (E.int la)) (.ofInt 64 (E.int b), .ofInt 32 (E.int lb))).1.toInt
   | .char a i => (E.world.texts.char (.ofInt 64 (E.int a)) i).toNat
+  | .ask q a k => (E.world.texts.ask q (E.int a).toNat (.ofInt 64 (E.int k))).toInt
   | .cap a => min (E.int a) 2147483647
+  | .written length a => if length then digitsInt (E.int a) else leadInt (E.int a)
   | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
   | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
   | .uns32 a => E.int a % 4294967296
@@ -243,7 +281,8 @@ def Term.mkEq (a b : Term) : Term :=
   | .flag p, .lit n => if n = 1 then p else if n = 0 then p.mkNot else .ff
   | .lit n, .flag p => if n = 1 then p else if n = 0 then p.mkNot else .ff
   | .flag p, .flag q => .iff p q
-  | a, b => if a = b then .tt else .eq a b
+  -- `==` and not `=`: the kernel evaluates a truth value, not a proof about two terms that are not yet evaluated. That proof can need any amount of memory.
+  | a, b => if a == b then .tt else .eq a b
 
 def Term.mkLt : Term → Term → Term
   | .lit m, .lit n => if m < n then .tt else .ff
@@ -277,6 +316,7 @@ def Term.bounds : Term → Option (Int × Int)
   | .flag _ => some (0, 1)
   | .join _ _ _ _ => some (-9223372036854775808, 9223372036854775807)
   | .char _ _ => some (0, 65535)
+  | .written length _ => some (if length then (1, 11) else (45, 57))
   | .cap a => match a.bounds with
     | some (lo, hi) => some (min lo 2147483647, min hi 2147483647)
     | none => none
@@ -459,7 +499,7 @@ open Classical in
   · rename_i p q
     by_cases h : E.prop p <;> by_cases h' : E.prop q <;> simp [h, h', Env.prop, Env.int]
   · split
-    · rename_i h; subst h; simp [Env.prop]
+    · rename_i h; obtain rfl := eq_of_beq h; simp [Env.prop]
     · simp [Env.prop]
 @[simp] theorem prop_mkLt (a b : Term) : E.prop (a.mkLt b) ↔ E.int a < E.int b := by
   unfold Term.mkLt; split
@@ -485,6 +525,9 @@ theorem bounds_sound {t : Term} {lo hi : Int} (h : t.bounds = some (lo, hi)) : l
     generalize (E.world.texts.joined _ _).1 = x
     have h1 := BitVec.le_toInt x; have h2 := BitVec.toInt_lt (x := x); omega
   | char a i => cases h; simp only [Env.int]; have := (E.world.texts.char (.ofInt 64 (E.int a)) i).isLt; omega
+  | written length a =>
+    have h1 := lead_range (E.int a); have h2 := digits_range (E.int a)
+    cases length <;> (cases h; simp only [Env.int, Bool.false_eq_true, ite_true, ite_false]; omega)
   | mod a k => simp only [Term.bounds] at h; split at h <;> cases h; simp only [Env.int]
                have h1 := Int.emod_nonneg (E.int a) (b := k) (by omega); have h2 := Int.emod_lt_of_pos (E.int a) (b := k) (by omega); omega
   | cap a ih =>

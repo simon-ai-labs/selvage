@@ -43,11 +43,10 @@ public static class ContractComparison
     }
 
     private const string ListKind = "List<";
-    private const string ListName = "System.Collections.Generic.List`1<";
 
     private static IrSlot Slot(string kind, string name)
         => kind.EndsWith("[]", StringComparison.Ordinal) ? IrSlot.Array(Slot(kind[..^2], name[..^2]))
-            : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[ListName.Length..^1]))
+            : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[(name.IndexOf('<', StringComparison.Ordinal) + 1)..^1]), name[..(name.IndexOf('<', StringComparison.Ordinal) + 1)])
             : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind is nameof(IrType.Bool) or nameof(IrType.BigInteger) or nameof(IrType.Decimal) ? IrSlot.Of(Enum.Parse<IrType>(kind), name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
 
     private static IrField Field(JsonNode? field)
@@ -57,13 +56,16 @@ public static class ContractComparison
     {
         var places = o["p"].Required().AsArray().Select(Required).Select(p => new IrPlace(p["root"].Required().GetValueKind() == JsonValueKind.String ? IrPlace.ResultRoot : p["root"].Required().GetValue<int>(),
             p["fields"].Required().AsArray().Select(Field).ToList(), p["old"].Required().GetValue<bool>())).ToList();
-        IrJoined Text(JsonNode? text) => text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
+        IrJoined Text(JsonNode? text) => text is JsonObject number ? IrJoined.Decimal(places[number["decimal"].Required().GetValue<int>()])
+            : text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
             : text?.GetValueKind() == JsonValueKind.Number ? IrJoined.At(places[text.GetValue<int>()]) : IrJoined.Of(text?.GetValue<string>());
         return o["o"].Required().GetValue<string>() switch
         {
             "joined" => IrObservation.Joined(Text(o["joined"]), o["t"].Required().GetValue<string>() == nameof(IrType.Int32)),
             "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
             "isnull" => IrObservation.IsNull(places[0]),
+            "asked" => IrObservation.Asked(places[0], o["key"] is not { } key ? IrKey.At(places[1], o["text"].Required().GetValue<bool>())
+                : Expr(key) is { Text: { } text } ? IrKey.Of(text) : IrKey.Of(long.Parse(Expr(key).Value!, CultureInfo.InvariantCulture)), Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
             "items" => IrObservation.Items(places[0], places[1], o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList(), Expr(o["equal"].Required()), o["anyOrder"]?.GetValue<bool>() ?? false),
             _ => IrObservation.Same(places[0], places[1]),
         };

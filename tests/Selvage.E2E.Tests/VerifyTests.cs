@@ -261,6 +261,8 @@ public sealed class VerifyTests
         StringAssert.StartsWith(line, fixture.SourcePath + "(8,24)", "An open rule is reported at the method.");
         StringAssert.Contains(line, "SumTo");
         StringAssert.Contains(line, "SumTo contains a loop");
+        // issue 214
+        StringAssert.EndsWith(line.TrimEnd(), " Next step: Take what the message names out of the method and pass its result in.");
         var result = E2E.ReadResult(outDir);
         Assert.AreEqual(ResultStatus.Unknown, result.Results.Single().Status);
         Assert.AreEqual(Codes.ProofOpen, result.Results.Single().Code);
@@ -1978,7 +1980,7 @@ public sealed class VerifyTests
                     Spec.Requires(a >= 0L && a <= 1000L && b >= 0L && b <= 1000L);
                     Spec.Ensures((bool r) => r);
 
-                    return checked((a - b) * (a - b)) >= 0L;
+                    return checked((a - b) * (a - b)) % 4L != 2L;
                 }
             }
             """);

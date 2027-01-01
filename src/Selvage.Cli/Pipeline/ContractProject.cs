@@ -35,6 +35,14 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     public bool OwnCompilation { get; init; }
 }
 
+/// <summary>The rule of a class (ADR-66).</summary>
+/// <param name="Fields">The fields it names.</param>
+/// <param name="Keepers">The rules of the constructors and methods that keep it, by their IDs.</param>
+public sealed record KeptClass(IReadOnlyList<string> Fields, IReadOnlyList<Keeper> Keepers);
+
+/// <param name="Throws">Whether the rule of the method names an exception.</param>
+public sealed record Keeper(string Rule, string Signature, bool Throws);
+
 /// <summary>A rule from the source code together with its location for build messages.</summary>
 public sealed record CodeRule
 {
@@ -78,6 +86,14 @@ public sealed record CodeRule
     /// <summary>What the source text says about the loops of the method.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<IrLoop> Loops { get; init; } = [];
+
+    /// <summary>The names of the parameters, also of a constructor without a text of its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> ParameterNames { get; init; } = [];
+
+    /// <summary>The rule of the class that the proof starts from or has to keep; null if the method has nothing to do with one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public KeptClass? Class { get; init; }
 
     public string File { get; init; } = "";
     public int Line { get; init; }
@@ -543,12 +559,14 @@ public static class ContractProject
                         return new SourcePlace(span.Path, span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1, call.Expression.ToString());
                     }).ToList(),
                 Trace = declared.IsContract ? Selvage.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
-                Postconditions = bound is null ? [] : (bound.Postconditions.Count > 0 ? bound.Postconditions : Conjuncts(bound.Rule.Ensures, declared.Postconditions))
-                    .Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
+                Postconditions = bound is null ? [] : bound.Postconditions.Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
                 Throws = bound is null ? [] : bound.Throws.Select(Selvage.Frontend.Emit.SourceTrace.At).ToList(),
                 Loops = declared.Loops,
                 AutoProof = auto,
-                Clauses = declared.IsContract ? Clauses(declared.Method, compilation) : [],
+                ParameterNames = declared.Method.Parameters.Select(p => p.Name).ToList(),
+                Class = declared.Class is not { } standing ? null : new KeptClass(standing.Fields.Select(f => f.MetadataName).ToList(), standing.Keepers.Select(k => AttributeContracts.VerifyId(k))
+                    .Select(id => rules.TryGetValue(id, out var kept) ? new Keeper(id, kept.Target.Signature, kept.Throws.Count > 0) : new Keeper(id, "", false)).ToList()),
+                Clauses = declared.IsContract ? [.. (declared.Class?.Clauses ?? []).Select(c => c.Syntax.NormalizeWhitespace(indentation: "", eol: " ").ToString()), .. Clauses(declared.Method, compilation)] : [],
                 Id = declared.Id,
                 IsContract = declared.IsContract,
                 Assembly = target.Assembly,
@@ -638,25 +656,11 @@ public static class ContractProject
         return (inputs, inputs is null ? $"{Codes.CatalogInvalid}: {problem}" : null);
     }
 
-    /// <summary>The postconditions of a rule on values. They were joined with &amp;&amp; in the order of their places.</summary>
-    private static List<(IrExpr Condition, Location Location)> Conjuncts(IrExpr whole, IReadOnlyList<Location> places)
-    {
-        var parts = new List<(IrExpr, Location)>();
-        foreach (var place in places.Skip(1).Reverse())
-        {
-            parts.Add((whole.Children[1], place));
-            whole = whole.Children[0];
-        }
-
-        parts.AddRange(places.Take(1).Select(p => (whole, p)));
-        parts.Reverse();
-        return parts;
-    }
-
     /// <summary>The clauses of a method as text, for [Transition] with the bounds that belong to the contract.</summary>
     private static List<string> Clauses(IMethodSymbol method, Compilation compilation)
     {
-        if (method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not { } syntax)
+        // A constructor without a text of its own is declared by the class.
+        if (method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not { } syntax || syntax is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax)
         {
             return [];
         }

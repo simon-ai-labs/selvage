@@ -90,8 +90,9 @@ public sealed class CatalogModeTests
         var build = await Cli.RunAsync(Args("check", catalog, outDir, [.. subject, "--format", "msbuild"]));
         Assert.AreEqual(ExitCodes.TechnicalError, build.ExitCode, build.ToString());
         var lines = build.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.HasCount(8, lines, build.Out);
-        Assert.AreEqual("Selvage: " + ProofWorkspace.NotCompared, lines[^1].TrimEnd(), "One line for each rule, and what the tool of a checkout cannot compare.");
+        Assert.HasCount(9, lines, build.Out);
+        Assert.AreEqual("Selvage: " + ProofWorkspace.NotCompared, lines[^2].TrimEnd(), "One line for each rule, and what the tool of a checkout cannot compare.");
+        Assert.StartsWith("Selvage: Explanations: ", lines[^1]); // issue 212
         foreach (var (id, code) in new[] { ("L01", Codes.ProofOpen), ("N01", Codes.UnsupportedExtraction), ("N05", Codes.TargetNotFound) })
         {
             Assert.IsTrue(lines.Any(l => l.StartsWith($"Selvage: error {code}:", StringComparison.Ordinal) && l.Contains(id, StringComparison.Ordinal)), build.Out);

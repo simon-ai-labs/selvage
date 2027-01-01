@@ -9,9 +9,9 @@ public sealed record EarlierRun(bool Found, JobEvidence? Evidence, string? Hull)
     /// <summary>
     /// The evidence whose search for hints holds for a kept proof: that of a proven rule with the same proof file. The offsets are those of its bytes, wherever the method stands now. Otherwise null.
     /// </summary>
-    /// <param name="hullSha256">The digest of the proof file of this run.</param>
-    public static JobEvidence? Searched(JobEvidence? before, string? hullSha256)
-        => before is { Schema: JobEvidence.SchemaId, FreshProof: not null, HullSha256: not null } && before.HullSha256 == hullSha256 ? before : null;
+    /// <param name="now">What this run states about the rule so far. The same program with other tokens has the same offsets.</param>
+    public static JobEvidence? Searched(JobEvidence? before, JobEvidence now)
+        => before is { Schema: JobEvidence.SchemaId, FreshProof: not null, HullSha256: not null } && (before.HullSha256 == now.HullSha256 || (before.PortableSha256 is { } same && same == now.PortableSha256)) ? before : null;
 
     public static async Task<EarlierRun> ReadAsync(string jobDirectory, CancellationToken ct)
     {
@@ -38,8 +38,7 @@ public sealed record EarlierRun(bool Found, JobEvidence? Evidence, string? Hull)
 }
 
 /// <summary>
-/// Why a proof is run although proofs are kept where they can be. It explains a decision that is made: only the digests in <see cref="ProofIndex"/> keep a proof. In particular two proof files
-/// that differ only in tokens are two theorems.
+/// Why a proof is run although proofs are kept where they can be. It explains a decision that is made: only the digests in <see cref="ProofIndex"/> keep a proof.
 /// </summary>
 public static partial class Rerun
 {
@@ -49,7 +48,6 @@ public static partial class Rerun
     public const string Contract = "contract";
     public const string Library = "library";
     public const string Tools = "tools";
-    public const string Tokens = "tokens";
     public const string Program = "program";
     public const string Unlisted = "unlisted";
 
@@ -61,7 +59,6 @@ public static partial class Rerun
         [Contract] = "the contract changed",
         [Library] = "the proof library changed",
         [Tools] = "the tools changed",
-        [Tokens] = "only metadata tokens moved",
         [Program] = "the method or something it uses changed",
         [Unlisted] = ProofIndex.FileName + " does not list this proof",
     };
@@ -69,12 +66,6 @@ public static partial class Rerun
     /// <summary>A line that names a file of the base library with its digest (<see cref="ProgramText.BaseLibrary"/>).</summary>
     [GeneratedRegex(@"^-- .+ SHA-256 [0-9a-f]{64}$", RegexOptions.Multiline)]
     private static partial Regex Runtime();
-
-    [GeneratedRegex(@"0x[0-9A-F]{8}(?![0-9A-F])|0x[0-9A-F]{2}(?:,\s*0x[0-9A-F]{2}(?![0-9A-F]))*(?![0-9A-F])")]
-    private static partial Regex Numbers();
-
-    [GeneratedRegex(@"^def proofSha256 : String := "".*""$", RegexOptions.Multiline)]
-    private static partial Regex Digest();
 
     /// <summary>The first reason that applies.</summary>
     /// <param name="named">Whether the file with the digests has a line for the method, or is one of other tools.</param>
@@ -102,46 +93,11 @@ public static partial class Rerun
         return before.ContractSha256 != now.ContractSha256 ? Contract
             : before.ProofTreeSha256 is { } tree && tree != now.ProofTreeSha256 ? Library // A kept proof names none.
             : before.Tool != now.Tool || (earlier.Hull is { } old && !Runtimes(old).SequenceEqual(Runtimes(hull))) ? Tools
-            : earlier.Hull == hull ? Unlisted
-            : earlier.Hull is { } moved && Normalised(moved) == Normalised(hull) ? Tokens : Program;
+            // The same program with other tokens only needs a line too (ADR-68).
+            : earlier.Hull == hull || (before.PortableSha256 is { } same && same == now.PortableSha256) ? Unlisted : Program;
     }
 
     private static IEnumerable<string> Runtimes(string hull) => Runtime().Matches(hull).Select(m => m.Value);
-
-    /// <summary>
-    /// A proof file with every metadata token replaced by the place at which this token occurs first, also where the bytes of a body hold one, and without its digest. A
-    /// coincidence in the bytes can at worst give a wrong reason.
-    /// </summary>
-    public static string Normalised(string hull)
-    {
-        var tokens = Numbers().Matches(hull).Where(m => m.Length == 10 && !m.Value.Contains(',', StringComparison.Ordinal)).Select(m => Convert.ToUInt32(m.Value[2..], 16)).ToHashSet();
-        var places = new Dictionary<uint, int>();
-        string Place(uint token) => "<" + (places.TryGetValue(token, out var place) ? place : places[token] = places.Count).ToString(CultureInfo.InvariantCulture) + ">";
-        return Numbers().Replace(Digest().Replace(hull, ""), m =>
-        {
-            if (m.Length == 10 && !m.Value.Contains(',', StringComparison.Ordinal))
-            {
-                return Place(Convert.ToUInt32(m.Value[2..], 16));
-            }
-
-            var bytes = m.Value.Split(',', StringSplitOptions.TrimEntries).Select(b => Convert.ToByte(b[2..], 16)).ToArray();
-            var text = new StringBuilder();
-            for (var i = 0; i < bytes.Length; i++)
-            {
-                if (i + 4 <= bytes.Length && BitConverter.ToUInt32(bytes, i) is var token && tokens.Contains(token))
-                {
-                    text.Append(Place(token));
-                    i += 3;
-                }
-                else
-                {
-                    text.Append(bytes[i].ToString("X2", CultureInfo.InvariantCulture)).Append(' ');
-                }
-            }
-
-            return text.ToString();
-        });
-    }
 
     /// <summary>As it stands behind the title of a rule.</summary>
     public static string Text(string reason) => Texts[reason];

@@ -33,6 +33,36 @@ example : answer (.assume (.eq (.arg 0) (.lit 1)) (.need (.eq (.arg 1) (.lit 1))
     some (.or (.not (.eq (.arg 0) (.lit 1))) (.eq (.arg 1) (.lit 1)), .eq (.arg 0) (.lit 1), .tt) := by decide +kernel
 example : answer .fail (.done .tt) = none := by decide +kernel
 
+-- One value for both sides of a branch (ADR-59): `if (arg0) local0 = side;` with these instructions as the side. The frame behind the branch, or none if the sides stay apart.
+private def besides (side : List Instr) (path : List (Term × Bool) := []) (regions : List Region := []) : Option (List SVal × List SVal × Nat) :=
+  let jump := (List.range side.length).map fun n => (n + 1, side[n]?.getD .ldnull, n + 2)
+  let code : List (Nat × Instr × Nat) := (0, .core (.brfalse 90), 1) :: jump ++ [(side.length + 1, .core (.br 90), 80), (90, .core .ret, 91)]
+  let frame : SFrame := ⟨⟨1, 1, true, false, [.int32, .int32], some .int32, 0, [.int32], []⟩, ⟨2, code, regions, none⟩, [.i32 (.arg 0), .i32 (.arg 1)], [.i32 (.arg 1)], [.i32 (.arg 0)], 0⟩
+  (fuse (fun _ => false) frame ⟨[], [], [], path, [], none⟩ 1 (.core (.brfalse 90))).map fun f => (f.locals, f.stack, f.pc)
+
+private def zero : Term := .eq (.arg 0) (.lit 0)
+
+-- An empty side, and one that leaves the same number: the slot is kept.
+example : besides [] = some ([.i32 (.arg 1)], [], 90) := by decide +kernel
+example : besides [.core (.ldarg 1), .stloc 0] = some ([.i32 (.arg 1)], [], 90) := by decide +kernel
+-- Another number: the slot holds the choice, and what both sides have in common stands in front of it.
+example : besides [.core (.ldcI4 5), .stloc 0] = some ([.i32 (.ite zero (.arg 1) (.lit 5))], [], 90) := by decide +kernel
+example : besides [.ldloc 0, .core (.ldcI4 5), .core (.binop .sub), .core .pop] = some ([.i32 (.arg 1)], [], 90) := by decide +kernel
+-- Neighbours that stay apart: checked arithmetic, a call, a side that returns, a protected region, and a path that already knows the condition.
+example : besides [.ldloc 0, .core (.ldcI4 5), .core (.binop .addOvf), .stloc 0] = none := by decide +kernel
+example : besides [.core (.ldcI4 5), .call 20, .stloc 0] = none := by decide +kernel
+example : besides [.core (.ldcI4 5), .core .ret] = none := by decide +kernel
+example : besides [] [(zero, true)] = none := by decide +kernel
+-- Two truth values become a truth value, and a sum grows by one choice.
+example : Term.mkIte zero (.lit 1) (.lit 0) = .flag zero := by decide +kernel
+example : Term.mkIte zero (.add (.arg 1) (.lit 2)) (.arg 1) = .add (.arg 1) (.ite zero (.lit 2) (.lit 0)) := by decide +kernel
+-- What the terms and the path decide is not left to show: a sum of choices lies between its least and its greatest value, and a condition that is known makes its choice.
+private def points : Term := .add (.ite (.lt (.lit 3) (.arg 0)) (.lit 1) (.lit 0)) (.ite (.lt (.lit 5) (.arg 1)) (.lit 2) (.lit 0))
+example : Term.settle [] (.le points (.lit 3)) = .tt := by decide +kernel
+example : Term.settle [] (.le points (.lit 2)) = .le points (.lit 2) := by decide +kernel
+example : Term.settle [(.lt (.lit 7) (.arg 0), true)] (.le (.lit 1) points) = .tt := by decide +kernel
+example : Term.settle [(.lt (.lit 2) (.arg 0), true)] (.le (.lit 1) points) ≠ .tt := by decide +kernel
+
 def cell : Kind := .ref (some 1)
 
 /-- 20 `Pair(a, b) { a.N = 1; b.N = 2; return a.N; }`, 21 `Sub()`, 22 `virtual Id()`, 23 its override in Sub, 24 `new Sub().Id()`,
@@ -207,7 +237,7 @@ def positionsImage (first : Nat) : Image where
       0x02, 0x6F, 0x11, 0x00, 0x00, 0x0A, 0x03, 0x6F, 0x11, 0x00, 0x00, 0x0A, 0x2E, 0x02, 0x16, 0x2A, first, 0x0A, 0x2B, 0x16, 0x02, 0x06, 0x6F,
       0x12, 0x00, 0x00, 0x0A, 0x03, 0x06, 0x6F, 0x12, 0x00, 0x00, 0x0A, 0x2E, 0x02, 0x16, 0x2A, 0x06, 0x17, 0x58, 0x0A, 0x06, 0x02, 0x6F, 0x11,
       0x00, 0x00, 0x0A, 0x32, 0xE1, 0x17, 0x2A]⟩]
-  externals := [(0x0A000011, .listCount), (0x0A000012, .listItem .int32)]
+  externals := [(0x0A000011, .listCount), (0x0A000012, .listItem .int32 .argumentOutOfRange)]
   fields := []
   classes := []
   overrides := []
@@ -239,7 +269,7 @@ def anyOrderImage (first step : Nat) : Image where
     ⟨0x0600000D, 4, true, false, [ints, .int32], some .int32, 0x11000002, [.int32, .int32],
       [0x13, 0x30, 0x02, 0x00, 0x23, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x11, 0x16, 0x0A, first, 0x0B, 0x2B, 0x12, 0x02, 0x07, 0x6F, 0x12, 0x00, 0x00,
         0x0A, 0x03, 0x33, 0x04, 0x06, step, 0x58, 0x0A, 0x07, 0x17, 0x58, 0x0B, 0x07, 0x02, 0x6F, 0x11, 0x00, 0x00, 0x0A, 0x32, 0xE5, 0x06, 0x2A]⟩]
-  externals := [(0x0A000011, .listCount), (0x0A000012, .listItem .int32)]
+  externals := [(0x0A000011, .listCount), (0x0A000012, .listItem .int32 .argumentOutOfRange)]
   fields := []
   classes := []
   overrides := []
@@ -304,31 +334,31 @@ private def anyCell : Contract := ⟨[cell], none, [], [], .const (.bool true), 
 private def withStatics : Image := { image 20 with statics := [(40, .instance 1), (41, .cache 25 true)] }
 private def meets (s : Start) (c : Contract := above ⟨.arg 0, [10], true⟩) (i : Image := image 20) : Bool := s.check c i
 
-example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ (by decide +kernel)
+example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], [], [], []⟩ (by decide +kernel)
 -- The value does not satisfy the clause; null has no field; a derived class will do.
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref none, .num (.i32 1)], [], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], [], []⟩ = true := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref none, .num (.i32 1)], [], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], [], [], []⟩ = true := by decide +kernel
 -- Wrong types: of an argument, of a field, a reference to nothing, too few arguments, an unknown class.
-example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], [], [], []⟩ = false := by decide +kernel
 -- `this` is never null, and a static field that always holds an object is not null either.
-example : meets ⟨[.ref none], [], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
-example : meets ⟨[.ref none], [], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
-example : meets ⟨[.ref none], [], [], [], []⟩ anyCell withStatics = false := by decide +kernel
-example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], [], []⟩ anyCell withStatics = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], [], []⟩ anyCell withStatics = false := by decide +kernel
+example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], [], [], []⟩ anyCell withStatics = true := by decide +kernel
 
 -- Arrays lie behind the objects: a precondition about the entries, entries of the wrong type, another type of entry, a missing array.
 private def sameNumbers : Contract := { numbersRule equalNumbers with requires := .param 0 .bool }
 private def arrays (args : List Value) (made : List (Bool × Kind × List Value)) (c : Contract := sameNumbers) : Bool :=
-  Start.check ⟨args, [], [], made, []⟩ c (numbersImage 0x16 0x17)
+  Start.check ⟨args, [], [], made, [], []⟩ c (numbersImage 0x16 0x17)
 private def seven : List Value := [.num (.i32 7)]
 
 example : sameNumbers.Satisfiable (numbersImage 0x16 0x17) :=
-  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(false, .int32, [.num (.i32 7)]), (false, .int32, [.num (.i32 7)])], []⟩ (by decide +kernel)
+  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(false, .int32, [.num (.i32 7)]), (false, .int32, [.num (.i32 7)])], [], []⟩ (by decide +kernel)
 example : arrays [.ref none, .ref none] [] = true := by decide +kernel
 example : arrays [.ref (some 0), .ref none] [(false, .int32, seven)] = false := by decide +kernel
 example : arrays [.ref (some 0), .ref (some 1)] [(false, .int32, seven), (false, .int32, [])] = false := by decide +kernel
@@ -338,7 +368,7 @@ example : arrays [.ref (some 0), .ref (some 0)] [] = false := by decide +kernel
 
 -- A list is no array, and the other way round.
 private def someLists (list : Bool) : Bool :=
-  Start.check ⟨[.ref (some 0), .ref (some 0)], [], [], [(list, .int32, seven)], []⟩ (listsRule equalNumbers false) (sequenceImage 1)
+  Start.check ⟨[.ref (some 0), .ref (some 0)], [], [], [(list, .int32, seven)], [], []⟩ (listsRule equalNumbers false) (sequenceImage 1)
 example : someLists true = true := by decide +kernel
 example : someLists false = false := by decide +kernel
 example : arrays [.ref (some 0), .ref (some 0)] [(true, .int32, seven)] = false := by decide +kernel
@@ -406,12 +436,33 @@ def share : Contract := ⟨[.num .u32, .num .u32], some (.num .u32), [.value ⟨
   bin .le (bin .mul (.result .uint32) (.param 1 .uint32)) (.param 0 .uint32)⟩
 example : share.Obligation (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) := by sel_program 20
 
-/-- The square of a difference is not negative, but no fact says so: the statement stays open, and that is found quickly. -/
-private def square : Contract := ⟨[.int32, .int32], some .int64, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], [],
-  bin .and (bin .ge (.param 0 .int32) (.const (.int32 0))) (bin .ge (.param 1 .int32) (.const (.int32 0))), bin .ge (.result .int64) (.const (.int64 0))⟩
+private def against (op : Op2) (n : BitVec 32) (p : Expr) : Expr := bin op p (.const (.int32 n))
+private def within (n : BitVec 32) (p : Expr) : Expr := bin .and (against .ge (-n) p) (against .le n p)
+/-- One or two numbers of `int`, and `r op n`. -/
+private def squareOf (count : Nat) (pre : Expr) (op : Op2) (n : BitVec 32) : Contract :=
+  ⟨List.replicate count .int32, some .int32, (List.range count).map fun i => .value ⟨.arg i, [], true⟩ .int32, [], pre, against op n (.result .int32)⟩
+private def oneNumber := squareOf 1 (within 1000 (.param 0 .int32))
+private def twoNumbers := squareOf 2 (bin .and (within 1000 (.param 0 .int32)) (within 1000 (.param 1 .int32)))
+/-- `x * x`, `checked(x * x)`, `x * x + y * y`, `(x - y) * (x - y)` and `x * x - 2 * x * y + y * y` (issue 175). -/
+example : (oneNumber .ge 0).Obligation (numbers [.int32] .int32 [0x12, 0x02, 0x02, 0x5A, 0x2A]) := by sel_program 20
+example : (squareOf 1 (within 46340 (.param 0 .int32)) .ge 0).Obligation (numbers [.int32] .int32 [0x12, 0x02, 0x02, 0xD8, 0x2A]) := by sel_program 20
+example : (twoNumbers .ge 0).Obligation (numbers [.int32, .int32] .int32 [0x22, 0x02, 0x02, 0x5A, 0x03, 0x03, 0x5A, 0x58, 0x2A]) := by sel_program 20
+example : (twoNumbers .ge 0).Obligation (numbers [.int32, .int32] .int32 [0x22, 0x02, 0x03, 0x59, 0x02, 0x03, 0x59, 0x5A, 0x2A]) := by sel_program 20
+example : (twoNumbers .ge 0).Obligation (numbers [.int32, .int32] .int32
+    [0x3A, 0x02, 0x02, 0x5A, 0x18, 0x02, 0x5A, 0x03, 0x5A, 0x59, 0x03, 0x03, 0x5A, 0x58, 0x2A]) := by sel_program 30
+
+/-- `(long)(a - b) * (a - b)` for two numbers that are not negative. -/
+private def square (post : Expr) : Contract := ⟨[.int32, .int32], some .int64, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], [],
+  bin .and (against .ge 0 (.param 0 .int32)) (against .ge 0 (.param 1 .int32)), post⟩
+private def squareIl : List Nat := [0x2A, 0x02, 0x03, 0x59, 0x6A, 0x02, 0x03, 0x59, 0x6A, 0x5A, 0x2A]
+example : (square (bin .ge (.result .int64) (.const (.int64 0)))).Obligation (numbers [.int32, .int32] .int64 squareIl) := by sel_program 20
+/-- A square divided by 4 never leaves 2, but no fact says so: the statement stays open, and that is found quickly. -/
 example : True := by
-  fail_if_success (refine ignore (p := square.Obligation (numbers [.int32, .int32] .int64 [0x2A, 0x02, 0x03, 0x59, 0x6A, 0x02, 0x03, 0x59, 0x6A, 0x5A, 0x2A])) ?_; sel_program 20; done)
+  fail_if_success (refine ignore (p := (square (bin .ne (bin .rem (.result .int64) (.const (.int64 4))) (.const (.int64 2)))).Obligation
+    (numbers [.int32, .int32] .int64 squareIl)) ?_; sel_program 20; done)
   trivial
+example : start (numbers [.int32, .int32] .int64 [0x56, 0x02, 0x6A, 0x02, 0x6A, 0x5A, 0x03, 0x6A, 0x03, 0x6A, 0x5A, 0x58,
+    0x02, 0x6A, 0x03, 0x6A, 0x5A, 0x18, 0x6A, 0x5A, 0x59, 0x2A]) [] [.num (.i32 3), .num (.i32 5)] = .inr 4 := by decide +kernel
 
 /-- The signed division is another instruction, and an operand of another width no operand. -/
 example : start (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) [] [.num (.i32 (-2)), .num (.i32 2)] = .inr 2147483647 := by decide +kernel
@@ -496,6 +547,21 @@ def emptied : Image := optional [.ref (some 5)]
   [0x13, 0x30, 0x02, 0, 0x11, 0, 0, 0, 1, 0, 0, 0x11, 0x12, 0x00, 0xFE, 0x15, 1, 0, 0, 0x1B, 0x12, 0x00, 0x1B, 0x28, 41, 0, 0, 0, 0x2A]
 example : start made [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
 example : start emptied [] [.ref none, .num (.i32 8)] = .inr 5 := by decide +kernel
+/-- `ldarga.s 0; ldarg.1; call GetValueOrDefault`, which is `a ?? b` with two variables (issue 233). -/
+def orElse : Image := optional [] [0x26, 0x0F, 0x00, 0x03, 0x28, 41, 0, 0, 0, 0x2A]
+example : start orElse [.inst (some 5) [5] fun _ => .num (.i32 3)] [.ref (some 0), .num (.i32 8)] = .inr 3 := by decide +kernel
+example : start orElse [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
+example : (load orElse).any (·.valid) = true := by decide +kernel
+/-- The code between the header of a method with a local variable of `bool` and its end. -/
+private def withFlag (code : List Nat) : Image := optional [.bool] ([0x13, 0x30, 0x03, 0, code.length, 0, 0, 0, 1, 0, 0, 0x11] ++ code)
+/-- `ldarga.s 0; ldarg.0; call HasValue; stloc.0; pop; ldloc.0; ret`: the method without an argument is called on the value, and the address stays below it. -/
+example : (load (withFlag [0x0F, 0x00, 0x02, 0x28, 40, 0, 0, 0, 0x0A, 0x26, 0x06, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- The same with `GetValueOrDefault` behind two loads. -/
+example : (load (optional [.int32] [0x13, 0x30, 0x03, 0, 13, 0, 0, 0, 1, 0, 0, 0x11, 0x0F, 0x00, 0x03, 0x03, 0x28, 41, 0, 0, 0, 0x0A, 0x26, 0x06, 0x2A])).any (·.valid) = false := by
+  decide +kernel
+/-- `ldarg.1; brfalse A; ldarga.s 0; L: ldarg.1; call GetValueOrDefault; ret; A: ldarg.0; br L`, and with the jump to the call. -/
+example : (load (optional [] [0x3E, 0x03, 0x2C, 0x09, 0x0F, 0x00, 0x03, 0x28, 41, 0, 0, 0, 0x2A, 0x02, 0x2B, 0xF6])).any (·.valid) = false := by decide +kernel
+example : (load (optional [] [0x42, 0x03, 0x2C, 0x09, 0x0F, 0x00, 0x03, 0x28, 41, 0, 0, 0, 0x2A, 0x02, 0x03, 0x2B, 0xF6])).any (·.valid) = false := by decide +kernel
 
 /-! ## BigInteger (ADR-36) -/
 
@@ -648,6 +714,45 @@ example : True := by fail_if_success (refine refused (countingRule.Obligation (c
 example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 1)) ?_; sel_outcomes 20 ((counted upTo missing).map ({ · with head := 9 })); done)
                      trivial
 
+/-! ### Which condition of a loop is open (issue 215)
+
+Every part is accepted for one loop and refused for another one. -/
+
+/-- The same loop behind `int i = checked(n - n + from)`, with a step that throws when it does not fit. -/
+def countingChecked (start step : Nat) : Image := { counting 1 with
+  methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
+    [0x13, 0x30, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11,
+     0x02, 0x16 + start, 0xD6, 0x0A, 0x2B, 0x04, 0x06, 0x16 + step, 0xD6, 0x0A, 0x06, 0x02, 0x32, 0xF8, 0x06, 0x2A]⟩] }
+def small : Contract := { countingRule with requires := bin .and countingRule.requires (bin .le (.param 0 .int32) (i32 1000)) }
+/-- The head is two bytes further on. -/
+def later : List Invariant := (counted (.const (.bool true)) (.const (.int32 1))).map ({ · with head := 10 })
+def positive : Expr := bin .ge (.param 2 .int32) (i32 1)
+/-- One less than `missing`, so that it is -1 after the last round. -/
+def tooLow : Expr := bin .sub missing (i32 1)
+example : PartHolds small [] later (countingChecked 1 1) 20 .before 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] later (countingChecked 1 1) 20 .before 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .start 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted positive missing) (counting 1) 20 .start 0) ?_; sel_part; done)
+                     trivial
+/-- A round that starts from every number may not fit. -/
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .body 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] later (countingChecked 1 2) 20 .body 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .kept 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted upTo missing) (counting 2) 20 .kept 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .bound 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted upTo tooLow) (counting 1) 20 .bound 0) ?_; sel_part; done)
+                     trivial
+example : PartHolds countingRule [] (counted upTo missing) (counting 1) 20 .falls 0 := by sel_part
+example : True := by fail_if_success (refine refused (PartHolds countingRule [] (counted upTo (.param 0 .int32)) (counting 1) 20 .falls 0) ?_; sel_part; done)
+                     trivial
+/-- One wrong clause does not make the others fail. -/
+example : PartHolds countingRule [] (counted positive missing) (counting 1) 20 .kept 0 := by sel_part
+example : PartHolds countingRule [] (counted positive missing) (counting 1) 20 .falls 0 := by sel_part
+example : PartHolds countingRule [] (counted upTo (.param 0 .int32)) (counting 1) 20 .kept 0 := by sel_part
+
 /-! ## Strings (ADR-21) -/
 
 /-- A method on two strings with the described ones: 40 `op_Equality`, 41 the constructor, 42 the second character, and the literal `0x70000001` with the number 7, which is the
@@ -773,10 +878,10 @@ def meetsRule : Contract where
   requires := bin .and (bin .eq (.param 1 .int32) (i32 2)) (bin .eq (.param 0 .int64) (.const (.int64 0x0078000000000003)))
   ensures := .const (.bool true)
 private def meetsWith (b : Int) (known : List (Nat × List Nat)) : Bool :=
-  Start.check ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 (BitVec.ofInt 64 b))), (8, .num (.i32 1))])], [], [], known⟩ meetsRule (joins 2)
+  Start.check ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 (BitVec.ofInt 64 b))), (8, .num (.i32 1))])], [], [], known, []⟩ meetsRule (joins 2)
 example : meetsRule.Satisfiable (joins 2) :=
   Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 0x0079000000000002)), (8, .num (.i32 1))])], [], [],
-    [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])]⟩ (by decide +kernel)
+    [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])], []⟩ (by decide +kernel)
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = true := by decide +kernel
 /-- The text that is joined is missing; it has the number of another one; the text of an object is missing; one text has two numbers; a literal of the program is missing. -/
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0079000000000002, [121])] = false := by decide +kernel
@@ -784,6 +889,114 @@ example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (
 example : meetsWith 0x0079000000000009 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0078000000000004, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 example : meetsWith 0x0079000000000002 [(0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
+
+/-! ## Numbers and names as texts (ADR-64) -/
+
+example : decimalUnits 0 = [48] := by decide +kernel
+example : decimalUnits (-2147483648) = [45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56] := by decide +kernel
+example : decimalUnits 2147483647 = [50, 49, 52, 55, 52, 56, 51, 54, 52, 55] := by decide +kernel
+/-- `7` has the number of the text of the int 7. No other text may have one of this form, and none that looks like a number but is none .NET writes. -/
+example : marksDecimal (0x0037DEC100000007, [55]) = true := by decide +kernel
+example : marksDecimal (0x0037000000000007, [55]) = false := by decide +kernel
+example : marksDecimal (0x0030DEC100000007, [48, 55]) = false := by decide +kernel
+example : marksDecimal (0x0030000000000007, [48, 55]) = true := by decide +kernel
+example : marksDecimal (0x002D000000000007, [45, 48]) = true := by decide +kernel
+example : marksDecimal (0x002DDEC1FFFFFFFF, [45, 49]) = true := by decide +kernel
+example : marksDecimal (0x0032000000000007, [50, 49, 52, 55, 52, 56, 51, 54, 52, 56]) = true := by decide +kernel
+example : marksDecimal (0x0041DEC100000007, [65]) = false := by decide +kernel
+example : named [(7, [0]), (0x0037000000000007, [55])] = false := by decide +kernel
+
+/-- `n.ToString(CultureInfo.InvariantCulture)` with 61 for the culture and 62 for the call, and `n.ToString()` for an enum with the type 70, whose value 1 has the name behind the literal.
+    `0x7B000005` stands for the number of a value without a name. -/
+def written (params : List Kind) (returns : Kind) (body : List Nat) : Image :=
+  let i := texts params returns body
+  { i with
+    methods := i.methods ++ [⟨70, 0, true, false, [.int32], some (.ref (some 5)), 0, [], [0x46, 0x02, 0x17, 0x33, 6, 0x72, 1, 0, 0, 0x70, 0x2A, 0x02, 0x28, 5, 0, 0, 0x7B, 0x2A]⟩]
+    externals := i.externals ++ [(61, .invariant), (62, .decimal), (63, .nameOf), (0x7B000005, .decimal)] }
+def ofInt (tail : List Nat := [0x2A]) (returns : Kind := .ref (some 5)) : Image :=
+  let il := [0x0F, 0, 0x28, 61, 0, 0, 0, 0x28, 62, 0, 0, 0] ++ tail
+  written [.int32] returns ((il.length * 4 + 2) :: il)
+def ofEnum : Image := written [.int32] (.ref (some 5)) [0x3A, 0x0F, 0, 0xFE, 0x16, 70, 0, 0, 0, 0x6F, 63, 0, 0, 0, 0x2A]
+private def numberOf : Image := ofInt [0x7B, 6, 0, 0, 0, 0x2A] .int64
+example : start numberOf [] [.num (.i32 7)] = .inr 0x0037DEC100000007 := by decide +kernel
+example : start numberOf [] [.num (.i32 (-1))] = .inr 0x002DDEC1FFFFFFFF := by decide +kernel
+example : start (ofInt [0x7B, 8, 0, 0, 0, 0x2A] .int32) [] [.num (.i32 (-120))] = .inr 4 := by decide +kernel
+example : acceptedText ofInt = true := by decide +kernel
+example : acceptedText ofEnum = true := by decide +kernel
+/-- The call on a value instead of its address, the culture alone, another use of the address, and a jump between the two are no valid code. -/
+private def written? (body : List Nat) : Bool := acceptedText (written [.int32] (.ref (some 5)) ((body.length * 4 + 2) :: body))
+example : written? [0x02, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x02, 0x28, 61, 0, 0, 0, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x28, 61, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x0F, 0, 0x14, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x0F, 0, 0x02, 0x2D, 0, 0x28, 61, 0, 0, 0, 0x28, 62, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x02, 0x6F, 63, 0, 0, 0, 0x2A] = false := by decide +kernel
+example : written? [0x0F, 0, 0x6F, 63, 0, 0, 0, 0x2A] = false := by decide +kernel
+
+/-- `Ensures((string r) => r == <text>)`. -/
+private def saysRule (text : Joined) : Contract := { joinRule text with params := [.int32] }
+example : (saysRule (.decimal ⟨.arg 0, [], true⟩)).Obligation ofInt := by sel_program 20
+example : True := by fail_if_success (refine refused ((saysRule (.literal 0x0037DEC100000007 1)).Obligation ofInt) ?_; sel_program 20; done)
+                     trivial
+/-- The text of an int is never the literal with the number 7. A value of the enum without a name is written as its number. -/
+def neverRule : Contract := { saysRule (.literal 7 1) with ensures := .cond (.param 4 .bool) (.const (.bool false)) (bin .ne (.param 0 .int64) (.param 2 .int64)) }
+example : neverRule.Obligation ofInt := by sel_program 20
+example : True := by fail_if_success (refine refused (neverRule.Obligation ofEnum) ?_; sel_program 20; done)
+                     trivial
+def namedRule (name other : Joined) : Contract :=
+  { saysRule name with
+    observe := (saysRule name).observe ++ [.value ⟨.arg 0, [], true⟩ .int32, .joined other false, .joined other true]
+    ensures := .cond (.param 4 .bool) (.const (.bool false)) (.cond (bin .eq (.param 5 .int32) (i32 1)) (bin .eq (.param 0 .int64) (.param 2 .int64)) (bin .eq (.param 0 .int64) (.param 6 .int64))) }
+example : (namedRule (.literal 7 1) (.decimal ⟨.arg 0, [], true⟩)).Obligation ofEnum := by sel_program 20
+/-- Two numbers have the same text only if they are the same: `Requires(b == n.ToString(…))` and `Requires(b == m.ToString(…))` say `n == m`. -/
+def sameRule (op : Op2) : Contract where
+  params := [.int32, .int32]
+  returns := some .bool
+  observe := [.joined (.decimal ⟨.arg 0, [], true⟩) false, .joined (.decimal ⟨.arg 1, [], true⟩) false, .value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32]
+  requires := bin .eq (.param 0 .int64) (.param 1 .int64)
+  ensures := bin op (.param 2 .int32) (.param 3 .int32)
+private def anything : Image := texts [.int32, .int32] .bool [0x0A, 0x16, 0x2A]
+example : (sameRule .eq).Obligation anything := by sel_program 20
+example : True := by fail_if_success (refine refused ((sameRule .ne).Obligation anything) ?_; sel_program 20; done)
+                     trivial
+
+/-! ## What sets, lists and dictionaries answer (ADR-62) -/
+
+/-- Whether an object has a key, as `Contains` of a set: 60 is the question 0. The answer goes through a comparison with 0, and with `other` the key asked for is one more. -/
+def holdsKey (other : Bool) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, [.ref none, .int32], some .bool, 0, [], let il := [0x02, 0x03] ++ (if other then [0x17, 0x58] else []) ++ [0x6A, 0x28, 60, 0, 0, 0, 0x16, 0x6A, 0xFE, 0x03, 0x2A]; (il.length * 4 + 2) :: il⟩]
+  externals := [(60, .ask 0)]
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+/-- The method says yes exactly if the object has the key. -/
+def holdsKeyRule (key : Key := .place ⟨.arg 1, [], true⟩) : Contract where
+  params := [.ref none, .int32]
+  returns := some .bool
+  observe := [.isNull ⟨.arg 0, [], true⟩, .asked ⟨.arg 0, [], true⟩ key .bool]
+  requires := .unary .not true (.param 0 .bool)
+  ensures := bin .eq (.result .bool) (.param 1 .bool)
+
+theorem holdsKey_ok : (holdsKeyRule).Obligation (holdsKey false) := by sel_program 20
+/-- Nothing is known about another key, nor about a key that is only named by the rule. -/
+example : True := by
+  fail_if_success (refine ignore (p := (holdsKeyRule).Obligation (holdsKey true)) ?_; sel_program 20; done)
+  fail_if_success (refine ignore (p := (holdsKeyRule (.literal 5)).Obligation (holdsKey false)) ?_; sel_program 20; done)
+  trivial
+
+/-- The object says yes to one key. A list has to be asked for by name, and its answer is that of its entries. -/
+private def hasKey (asked : List (Nat × Nat × Int × Int)) (list : Bool) : Bool :=
+  Start.check ⟨[.ref (some 0), .num (.i32 7)], if list then [] else [(0, [])], [], if list then [(true, .int32, [.num (.i32 7)])] else [], [], asked⟩
+    { holdsKeyRule with requires := .param 1 .bool } (holdsKey false)
+example : hasKey [(0, 0, 7, 1)] false = true := by decide +kernel
+example : hasKey [(0, 0, 8, 1)] false = false := by decide +kernel
+example : hasKey [(0, 0, 7, 1)] true = true := by decide +kernel
+example : hasKey [(0, 0, 7, 0)] true = false := by decide +kernel
+example : hasKey [(0, 0, 7, 1), (0, 0, 8, 1)] true = false := by decide +kernel
+example : hasKey [] true = false := by decide +kernel
 
 /-! ## Texts that are built piece by piece (ADR-40) -/
 
@@ -1066,6 +1279,11 @@ example (a b : Int) (_ : 0 ≤ a) (_ : 0 ≤ a ∨ 1 ≤ a) (_ : a = b ∨ a = b
 #guard_msgs in example (a b : Int) (_ : a ≤ b) : b ≤ a := by sel_linear
 /-- error: the linear constraints have no contradiction -/
 #guard_msgs in example (a b : Int) (_ : a = b ∨ a = b + 1) : a = b := by sel_linear
+
+-- Three choices that no one of them decides are eight cases, so three may be too few for them.
+example (a b c n : Int) (_ : n = (if 0 < a then 2 else 0) + (if 0 < b then 2 else 0) + (if 0 < c then 2 else 0)) : n % 2 = 0 := by sel_linear
+/-- error: too many cases -/
+#guard_msgs in example (a b c n : Int) (_ : n = (if 0 < a then 2 else 0) + (if 0 < b then 2 else 0) + (if 0 < c then 2 else 0)) : n % 2 = 0 := by sel_linear 3
 
 /-- What a method knows that returns `x * x - 2 * x * y + y * y` for two numbers from -1000 to 1000, with what `sel_facts` adds about the three products. -/
 private def products (x y : Int) : Prop :=

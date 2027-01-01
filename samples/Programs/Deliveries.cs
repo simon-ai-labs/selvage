@@ -1,3 +1,4 @@
+using System;
 using Selvage;
 
 namespace Programs;
@@ -56,6 +57,22 @@ public static class Deliveries
         return carrier == "dhl" || carrier == "ups" || carrier == "dpd" || carrier == "fedex" || IsPost(carrier);
 #else
         return carrier == "dhl" || carrier == "ups" || carrier == "dpd" || carrier == "gls" || carrier == "fedex" || IsPost(carrier);
+#endif
+    }
+
+    // 61 · The start and the end of a text; between them stand at least two characters.
+    [Verify]
+    public static bool IsLabel(string? label)
+    {
+        Spec.Ensures((bool ok) => !ok || (label != null && label.Length >= 9));
+        Spec.Ensures((bool ok) => label != "PKG-17-DE" || ok);
+        Spec.Ensures((bool ok) => label != "PKG-17-AT" || !ok);
+
+#if REFUTED
+        // Broken variant: the length is not looked at.
+        return label != null && label.StartsWith("PKG-", StringComparison.Ordinal) && label.EndsWith("-DE", StringComparison.Ordinal);
+#else
+        return label != null && label.Length >= 9 && label.StartsWith("PKG-", StringComparison.Ordinal) && label.EndsWith("-DE", StringComparison.Ordinal);
 #endif
     }
 

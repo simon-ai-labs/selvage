@@ -17,8 +17,8 @@ public sealed class ProgramTypes
     public const string Function = "System.Func`";
     private const string Collection = "System.Collections.Generic.ICollection`1";
     private const string Indexed = "System.Collections.Generic.IList`1";
-    private const string ReadOnlyCollection = "System.Collections.Generic.IReadOnlyCollection`1";
-    private const string ReadOnlyIndexed = "System.Collections.Generic.IReadOnlyList`1";
+    public const string ReadOnlyCollection = "System.Collections.Generic.IReadOnlyCollection`1";
+    public const string ReadOnlyIndexed = "System.Collections.Generic.IReadOnlyList`1";
     private const string Array = "[]";
 
     /// <summary>One of several types, where paths meet.</summary>

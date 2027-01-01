@@ -12,7 +12,7 @@ public static class ProgramStrings
     private const int Constructor = SyntheticTokens.Strings + 3;
 
     /// <summary>A literal that no table explains. The model stops there, so a proof has to show that it is not reached.</summary>
-    private const int Unknown = SyntheticTokens.Literals;
+    public const int Unknown = SyntheticTokens.Literals;
 
     private const int LengthField = SyntheticTokens.Strings + 4;
     private const int Characters = SyntheticTokens.Strings + 0x10000;
@@ -23,11 +23,19 @@ public static class ProgramStrings
     /// <summary>The highest index at which a character is described.</summary>
     public const int MaxIndex = 255;
 
+    /// <summary>The index of the last character of a text; the one before it has the next index, and so on (ADR-60). No index from the start is this high.</summary>
+    public const int FromTheEnd = 0x1000;
+
+    /// <summary>The longest text a <c>StartsWith</c> or <c>EndsWith</c> is described for.</summary>
+    public const int MaxSought = 256;
+
     /// <summary>Only the lower 31 bits of the field are the length, whatever it holds.</summary>
     private const int LengthMask = int.MaxValue;
 
     public const string LengthName = $"{Name}::get_Length";
     public const string CharacterName = $"{Name}::get_Chars";
+    public const string StartName = $"{Name}::StartsWith";
+    public const string EndName = $"{Name}::EndsWith";
 
     public static FieldName Value { get; } = new(Name, "value");
 
@@ -144,6 +152,103 @@ public static class ProgramStrings
         return Described(token, false, [ProgramKind.Int32], new ProgramKind(ProgramShape.UInt16), "get_Chars", [.. il, 0x72, .. Bytes(Unknown), 0x7A]);
     }
 
+    /// <summary>Whether a method looks for a character or a text, compared by its code units, at the start or at the end of a string (ADR-60); null for any other method.</summary>
+    public static ProgramSearch? Search(string name, bool isStatic, IReadOnlyList<ProgramKind> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        if (isStatic || name is not ("StartsWith" or "EndsWith"))
+        {
+            return null;
+        }
+
+        return parameters switch
+        {
+            [{ Shape: ProgramShape.UInt16 }] => new(name == "EndsWith", false),
+            // Another method of these names takes a bool and a CultureInfo behind the text. StringComparison is the one value type.
+            [var text, var chosen] when text == ProgramKind.Of(Class) && chosen == ProgramKind.Other => new(name == "EndsWith", true),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// What <c>StartsWith</c> and <c>EndsWith</c> do (String.Comparison.cs of the runtime) for the texts the program looks for. A text looked for is longer than the string, or it is as long and the
+    /// same one, or its characters are those of the string: for the literals of the program as they are, for every other text what <see cref="Character"/> says. For another text or another
+    /// comparison the model stops.
+    /// </summary>
+    public static ProgramMethod Sought(int token, ProgramSearch search, IEnumerable<string> sought, IReadOnlyDictionary<long, string> literals)
+    {
+        ArgumentNullException.ThrowIfNull(search);
+        ArgumentNullException.ThrowIfNull(sought);
+        ArgumentNullException.ThrowIfNull(literals);
+        const byte Yes = 0x17, No = 0x16;
+        byte[] Contents(byte argument) => [argument, 0x7B, .. Bytes(Field)];
+
+        // Each step answers or goes on behind itself: a comparison that jumps over (the answer, ret).
+        // the length, ldc, bge.s over (false, ret)
+        byte[] Shorter(int than) => [.. LengthOf(0x02), 0x20, .. Bytes(than), 0x2F, 0x02, No, 0x2A];
+        // the length, ldc, bne.un.s over (the answer, ret)
+        byte[] AsLong(int length, byte[] answer) => [.. LengthOf(0x02), 0x20, .. Bytes(length), 0x33, (byte)(answer.Length + 1), .. answer, 0x2A];
+        // the number, ldc.i8, bne.un.s over (the answer, ret)
+        byte[] Is(long number, byte[] answer) => [.. Contents(0x02), 0x21, .. BitConverter.GetBytes(number), 0x33, (byte)(answer.Length + 1), .. answer, 0x2A];
+        // the number, ldc.i4.s 48, shr.un, conv.u2
+        byte[] first = [.. Contents(0x02), 0x1F, 0x30, 0x64, 0xD1];
+        byte[] Place(int index) => index == 0 ? first : [.. Contents(0x02), 0x28, .. Bytes(Characters + index)];
+        byte[] stop = [0x72, .. Bytes(Unknown), 0x7A];
+        var others = literals.OrderBy(l => l.Key);
+        string method = search.AtEnd ? "EndsWith" : "StartsWith";
+        if (!search.OfText)
+        {
+            // ldarg.1, ceq
+            byte[] Same(byte[] character) => [.. character, 0x03, 0xFE, 0x01];
+            return Described(token, false, [new ProgramKind(ProgramShape.UInt16)], ProgramKind.Bool, method, search.AtEnd
+                ? [.. Shorter(1), .. AsLong(1, Same(first)), .. others.Where(l => l.Value.Length > 1).SelectMany(l => Is(l.Key, Same([0x20, .. Bytes(l.Value[^1])]))), .. Same(Place(FromTheEnd)), 0x2A]
+                : [.. Shorter(1), .. Same(first), 0x2A]);
+        }
+
+        // ldarg.2, ldc.i4.4 (Ordinal), beq.s over the stop; ldarg.1, brtrue.s over the stop
+        List<byte> il = [0x04, 0x1A, 0x2E, (byte)stop.Length, .. stop, 0x03, 0x2D, (byte)stop.Length, .. stop];
+        var paths = 0;
+        foreach (var text in sought)
+        {
+            var number = literals.First(l => l.Value == text).Key;
+            List<byte> found = [];
+            // The two at the front that stop, the length, the whole text, each character and the last answer; and each known text.
+            var ways = 5 + text.Length;
+            if (text.Length > 0)
+            {
+                // Two texts of one length are the same if their numbers are.
+                found.AddRange([.. Shorter(text.Length), .. AsLong(text.Length, [.. Contents(0x02), 0x21, .. BitConverter.GetBytes(number), 0xFE, 0x01])]);
+                foreach (var (other, known) in others.Where(l => l.Value.Length > text.Length))
+                {
+                    ways++;
+                    found.AddRange(Is(other, [(search.AtEnd ? known.EndsWith(text, StringComparison.Ordinal) : known.StartsWith(text, StringComparison.Ordinal)) ? Yes : No]));
+                }
+
+                for (var at = 0; at < text.Length; at++)
+                {
+                    // the character, ldc, beq.s over (false, ret)
+                    found.AddRange([.. Place(search.AtEnd ? FromTheEnd + at : at), 0x20, .. Bytes(search.AtEnd ? text[^(at + 1)] : text[at]), 0x2E, 0x02, No, 0x2A]);
+                }
+            }
+
+            paths = Math.Max(paths, ways);
+            found.AddRange([Yes, 0x2A]);
+            // the number of the text looked for, ldc.i8, bne.un over all of it
+            il.AddRange([.. Contents(0x03), 0x21, .. BitConverter.GetBytes(number), 0x40, .. Bytes(found.Count), .. found]);
+        }
+
+        return Described(token, false, [ProgramKind.Of(Class), ProgramKind.Int32], ProgramKind.Bool, method, [.. il, .. stop]) with { PathsOfACall = paths };
+    }
+
+    /// <summary>The characters behind the first one that <see cref="Sought"/> reads.</summary>
+    public static IEnumerable<ProgramExternal> SoughtCharacters(ProgramSearch search, IEnumerable<string> sought)
+    {
+        ArgumentNullException.ThrowIfNull(search);
+        ArgumentNullException.ThrowIfNull(sought);
+        var length = search.OfText ? sought.Select(t => t.Length).DefaultIfEmpty().Max() : 1;
+        return search.AtEnd ? Enumerable.Range(FromTheEnd, length).Select(Character) : Enumerable.Range(1, search.OfText ? Math.Max(length - 1, 0) : 0).Select(Character);
+    }
+
     /// <summary>
     /// The code with the literals as calls and with the <c>ldnull</c> directly before a comparison marked, as <c>markTexts</c> in
     /// <c>proofs/Selvage/Program/Decode.lean</c> does it. Lean does the same again.
@@ -171,3 +276,6 @@ public static class ProgramStrings
         return new(token, Class, isStatic, false, isStatic ? parameters : [ProgramKind.Of(Class), .. parameters], returns, 0, [], body, Resolve(ProgramDecoder.Decode(body, false).Code!), $"{Name}::{name}");
     }
 }
+
+/// <summary>A search at the start or at the end of a string, for a text or for a character.</summary>
+public sealed record ProgramSearch(bool AtEnd, bool OfText);

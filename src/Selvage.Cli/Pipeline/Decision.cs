@@ -62,13 +62,13 @@ public static class Decision
         var (result, _, expected) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
         if (ownRun && inputs.Index is { } index && o.OnlyRules is null)
         {
-            var decisions = new Dictionary<string, string?>(StringComparer.Ordinal);
+            var decisions = new Dictionary<string, ProofDigests?>(StringComparer.Ordinal);
             var results = result.Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
             foreach (var (rule, _) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
             {
                 var current = results.GetValueOrDefault(rule.Id);
                 decisions[rule.Target.Signature] = current is { Status: ResultStatus.Proven } or { Code: Codes.NotApproved } && current.Run == o.RunId
-                    ? expected[rule.Id].ProofSha256 : null;
+                    ? new ProofDigests(expected[rule.Id].ProofSha256, expected[rule.Id].PortableSha256) : null;
             }
 
             await index.UpdateAsync(decisions, ct).ConfigureAwait(false);
@@ -121,8 +121,9 @@ public static class Decision
         }
 
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun { Run = o.RunId, Rules = [.. result.Results.Select(r => BuildMessages.Explain(inputs, r))] }), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, VerifyPipeline.ToolVersion), ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, VerifyPipeline.ToolVersion, Explanations.Help), ct).ConfigureAwait(false);
         // The build may accept open rules. Mark every DLL separately so even a partial write can never
         // supply a proof receipt. Only the bytes compared with the sources of this run are eligible.
         var warn = ownRun && o.WarningFile is not null && o.OwnReceipt is not null && o.Format == Formats.MsBuild
@@ -156,6 +157,12 @@ public static class Decision
         else
         {
             o.Out.Write(Reports.Console(result));
+        }
+
+        // A project with the package alone has no command 'selvage'.
+        if (!result.Released && Reports.CodesOf(result).Where(c => Explanations.Of(c) is not null).ToList() is { Count: > 0 } codes)
+        {
+            o.Out.WriteLine(o.Format == Formats.MsBuild ? "Selvage: Explanations: " + string.Join(' ', codes.Select(SelDiagnostics.HelpLink)) : "Explanations: selvage explain " + string.Join(' ', codes));
         }
 
         return result.ExitCode;
@@ -231,9 +238,14 @@ public static class Decision
             DeliveredAssemblies = digests,
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             SelvageVersion = VerifyPipeline.ToolVersion,
-            ExpectedProofs = generated.ToDictionary(p => p.Key, p => p.Value with { Listed = inputs.Index?.Matches(signatures[p.Key], p.Value.ProofSha256) == true }, StringComparer.Ordinal),
+            ExpectedProofs = generated.ToDictionary(p => p.Key, p => p.Value with
+            {
+                Listed = inputs.Index?.Matches(signatures[p.Key], p.Value.ProofSha256) == true,
+                Carried = p.Value.Carried is { } carried ? carried with { Listed = inputs.Index?.Carries(signatures[p.Key], p.Value.PortableSha256) == true } : null,
+            }, StringComparer.Ordinal),
             InputProblems = problems,
             OptimisedForms = inputs.OptimisedForms,
+            RestsOn = inputs.Sources.Where(s => s.Value.Class is not null).ToDictionary(s => s.Key, s => (IReadOnlyList<string>)s.Value.Class!.Keepers.Select(k => k.Rule).ToList(), StringComparer.Ordinal),
             SecondKernel = o.SecondKernel,
             LocalProofs = VerifyPipeline.MayUseStore(o, inputs),
             Definitions = o.SecondKernel && ProofWorkspace.Brings(o.Library),

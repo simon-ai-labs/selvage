@@ -436,7 +436,12 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// </summary>
     /// <param name="throws">Whether the rule names exceptions.</param>
     public static string RequiredStatement(string theorem, bool throws = false, bool calls = false)
-        => $"{theorem} : {Space(theorem)}.contract.{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")}{(throws ? $" {Space(theorem)}.asked" : "")}{(calls ? $" {Space(theorem)}.calls" : "")} {Space(theorem)}.Extracted.body";
+    {
+        var space = Space(theorem);
+        string Rule(string of) => $"{of}.contract.{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")}{(throws ? $" {of}.asked" : "")}{(calls ? $" {of}.calls" : "")} {of}.Extracted.body";
+        // This one carries a kept proof about the program without tokens over to the bytes of the DLL (ADR-68).
+        return $"{theorem} : {(theorem.EndsWith(".carried", StringComparison.Ordinal) ? Rule(space + ".Portable") + " → " : "")}{Rule(space)}";
+    }
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
 

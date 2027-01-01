@@ -82,6 +82,9 @@ namespace Selvage.Frontend.Binding
             "Verify.For has no effect here: the rules of this project are the methods marked with [Verify]. Write the rule in the method, with [Verify] and Spec.Ensures; "
             + "a rule written with Verify.For is never proven, in no project");
 
+        public static readonly DiagnosticDescriptor ClassRule = D("SEL1018", "Rule of a class that cannot be used",
+            "The rule of the class {0}: {1}");
+
         private static string Names => string.Join(", ", Ir.IrExceptions.Known.Select(n => n.Substring("System.".Length)));
     }
 }

@@ -1,3 +1,5 @@
+using Selvage.Cli.Answers;
+
 namespace Selvage.Cli.Commands;
 
 /// <summary>Binds the rules of a contract project and lists them with their digests.</summary>
@@ -5,6 +7,7 @@ public static class BindCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
+        var json = AnswerWriter.IsJson(a);
         var project = Path.GetFullPath(a.RequiredPath(OptionNames.Contracts));
         var configuration = a.Single(OptionNames.Configuration) ?? Defaults.Configuration;
         var framework = a.Single(OptionNames.Framework);
@@ -12,6 +15,16 @@ public static class BindCommand
         a.RejectUnused();
 
         var contracts = await ContractProject.BindAsync(project, configuration, framework).ConfigureAwait(false);
+        if (json)
+        {
+            if (output is not null && contracts.Errors.Count == 0)
+            {
+                await File.WriteAllTextAsync(output, contracts.IrJson).ConfigureAwait(false);
+            }
+
+            return AnswerWriter.Write(json, CheckAnswer.Of(contracts, Path.GetDirectoryName(project)!), answer => answer.Summary);
+        }
+
         foreach (var error in contracts.Errors)
         {
             Console.Error.WriteLine(error);

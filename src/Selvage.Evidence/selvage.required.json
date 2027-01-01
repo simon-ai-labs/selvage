@@ -1018,6 +1018,173 @@
       ]
     },
     {
+      "id": "SHOWN0D778D95",
+      "signature": "Selvage.Evidence.OpenCause Selvage.Evidence.ReleaseEvaluator::Shown(System.Boolean,System.Boolean)",
+      "title": "Shown",
+      "contractSha256": "3467b063d890a097a914610f222a8982aea03f212be5f1d52e788e74648a4a80",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Evidence",
+          "type": "Selvage.Evidence.ReleaseEvaluator",
+          "method": "Shown",
+          "parameters": [
+            "Bool",
+            "Bool"
+          ],
+          "returns": "Int32",
+          "signature": "Selvage.Evidence.OpenCause Selvage.Evidence.ReleaseEvaluator::Shown(System.Boolean,System.Boolean)"
+        },
+        "requires": null,
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "and",
+          "a": [
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "and",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "eq",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "result",
+                          "t": "Int32"
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int32",
+                          "v": "2"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "param",
+                      "t": "Bool",
+                      "i": 0
+                    }
+                  ]
+                },
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "eq",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "result",
+                          "t": "Int32"
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int32",
+                          "v": "0"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "and",
+                      "a": [
+                        {
+                          "k": "unary",
+                          "t": "Bool",
+                          "op": "not",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Bool",
+                              "i": 0
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Bool",
+                          "i": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "eq",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "eq",
+                  "a": [
+                    {
+                      "k": "result",
+                      "t": "Int32"
+                    },
+                    {
+                      "k": "const",
+                      "t": "Int32",
+                      "v": "1"
+                    }
+                  ]
+                },
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "and",
+                  "a": [
+                    {
+                      "k": "unary",
+                      "t": "Bool",
+                      "op": "not",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Bool",
+                          "i": 0
+                        }
+                      ]
+                    },
+                    {
+                      "k": "unary",
+                      "t": "Bool",
+                      "op": "not",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Bool",
+                          "i": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((OpenCause r) => (r == OpenCause.Clause) == returns && (r == OpenCause.Loop) == (!returns && loops) && (r == OpenCause.Return) == (!returns && !loops))"
+      ]
+    },
+    {
       "id": "SUBJECT0ADD0D1A",
       "signature": "System.String Selvage.Evidence.Counterexample::Subject(System.Boolean)",
       "title": "Subject",

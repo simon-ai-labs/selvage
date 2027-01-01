@@ -79,9 +79,13 @@ with every method, constructor, override and lambda it can reach in the same ass
   stored (I.12.1). In a contract a `sbyte`, `byte`, `short` or `ushort` is its `int`, as in C#. `/` and `%` are errors for the divisor 0 and for
   the smallest number by -1; the runtime throws in both cases, for `%` too.
 - **Facts beyond linear arithmetic.** `omega` knows no product of two variables. `sel_facts` (`Program/Facts.lean`) adds facts about each such
-  term, each of them a theorem: bounds of a product from the bounds of its factors, two products with a common factor in order,
+  term, each of them a theorem: bounds of a product from the bounds of its factors, `0 <= a * a`, `0 <= a * a - 2 * a * b + b * b` and the same with `+` where all three products occur
+  ([issue 175](https://github.com/simon-ai-labs/selvage/issues/175)), two products with a common factor in order,
   sums as factors, `q * b <= a < q * b + b` for a quotient with `a >= 0` and `b >= 1`, and for `&` that the result does not exceed an operand and
-  that disjoint bits add up. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
+  that disjoint bits add up. Since `1.3.0` also ([issue 427](https://github.com/simon-ai-labs/selvage/issues/427), [issue 428](https://github.com/simon-ai-labs/selvage/issues/428)): two products
+  without a common factor in the order of their factors, a product of two neighbours is not negative, an unknown takes its bounds from what it is compared with; `&`, `|` and `^` stay within
+  the width of their operands whatever the signs, the order of the operands does not matter, equal operands give equal results, and `(a | b) & a` is `a`. Two terms are compared by a truth value
+  and not by a decidable equality, whose proof the kernel evaluated without a limit for `r == (a | 4)`. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
   hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.
   A choice (`known ? price : 7`) inside such a term is hidden from `omega`, so `sel_choices` takes at most four of them apart per path and decides
   each case by itself. A quotient whose divisor becomes a constant only then stays open.
@@ -101,7 +105,7 @@ with every method, constructor, override and lambda it can reach in the same ass
   access to objects runs the same on every heap. Measured with Lean 4.37.1: 11 ms and 2 MB for a case of 15 instructions, hence
   the limit; where the paths could be followed as well, cases times instructions stay below 16384. Everything else gets the
   strategy `program`, chosen by signature and body. It follows at most 512 paths; since
-  [ADR-38](ADR-38-joined-calls.md) those of a called method that answers yes or no and only reads meet again after the call. The third strategy of ADR-04, `paths`, was
+  [ADR-38](ADR-38-joined-calls.md) those of a called method that answers yes or no and only reads meet again after the call, and since [ADR-59](ADR-59-branches-that-meet.md) a branch whose sides only move and compute numbers counts once. The third strategy of ADR-04, `paths`, was
   removed after 1.0.0: it left rules with negative constants open, reached the limit of Lean depending on the order of
   conditions, and its memory grew with the value of a constant. `program` proves these rules.
 - **Enums of other assemblies.** Added after 1.0.0. The metadata of the verified DLL names such an enum but not its

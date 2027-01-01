@@ -482,6 +482,159 @@
       ]
     },
     {
+      "id": "AT984C4B56",
+      "signature": "Selvage.Frontend.Ir.IrKey Selvage.Frontend.Ir.IrKey::At(Selvage.Frontend.Ir.IrPlace,System.Boolean)",
+      "title": "At",
+      "contractSha256": "f5361f920ebed9b949e79f48f793206cc53852eff11e43898b8622c8f2f5d02d",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Frontend",
+          "type": "Selvage.Frontend.Ir.IrKey",
+          "method": "At",
+          "instance": false,
+          "parameters": [
+            "Ref",
+            "Bool"
+          ],
+          "returns": "Ref",
+          "signature": "Selvage.Frontend.Ir.IrKey Selvage.Frontend.Ir.IrKey::At(Selvage.Frontend.Ir.IrPlace,System.Boolean)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "same",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrKey::<Place>k__BackingField"
+                ],
+                "old": false
+              },
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              }
+            ]
+          },
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrKey::<Constant>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrKey::<IsText>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Bool",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "and",
+          "a": [
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "and",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "and",
+                  "a": [
+                    {
+                      "k": "unary",
+                      "t": "Bool",
+                      "op": "not",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Bool",
+                          "i": 0
+                        }
+                      ]
+                    },
+                    {
+                      "k": "param",
+                      "t": "Bool",
+                      "i": 1
+                    }
+                  ]
+                },
+                {
+                  "k": "param",
+                  "t": "Bool",
+                  "i": 2
+                }
+              ]
+            },
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "eq",
+              "a": [
+                {
+                  "k": "param",
+                  "t": "Bool",
+                  "i": 3
+                },
+                {
+                  "k": "param",
+                  "t": "Bool",
+                  "i": 4
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((IrKey r) => r != null && ReferenceEquals(r.Place, place) && r.Constant == null && r.IsText == isText)"
+      ]
+    },
+    {
       "id": "BITS9607A478",
       "signature": "System.Int32 Selvage.Frontend.Ir.IrNumbers::Bits(Selvage.Frontend.Ir.IrNumber)",
       "title": "Bits",
@@ -1542,6 +1695,287 @@
       },
       "clauses": [
         "Spec.Ensures((bool r) => r == (condition == IrType.Bool && whenTrue == result && whenFalse == result))"
+      ]
+    },
+    {
+      "id": "DECIMALED6E6A63",
+      "signature": "Selvage.Frontend.Ir.IrJoined Selvage.Frontend.Ir.IrJoined::Decimal(Selvage.Frontend.Ir.IrPlace)",
+      "title": "Decimal",
+      "contractSha256": "fbb872d6db21af73ef9b5380c47a9859674315c97d5576a7bfbaaea46160e9f3",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Frontend",
+          "type": "Selvage.Frontend.Ir.IrJoined",
+          "method": "Decimal",
+          "instance": false,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "Selvage.Frontend.Ir.IrJoined Selvage.Frontend.Ir.IrJoined::Decimal(Selvage.Frontend.Ir.IrPlace)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "same",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrJoined::<Place>k__BackingField"
+                ],
+                "old": false
+              },
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrJoined::<IsNumber>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrJoined::<Text>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrJoined::<Text>k__BackingField",
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Frontend.Ir.IrJoined::<Text>k__BackingField",
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "and",
+          "a": [
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "and",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "and",
+                  "a": [
+                    {
+                      "k": "unary",
+                      "t": "Bool",
+                      "op": "not",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Bool",
+                          "i": 0
+                        }
+                      ]
+                    },
+                    {
+                      "k": "param",
+                      "t": "Bool",
+                      "i": 1
+                    }
+                  ]
+                },
+                {
+                  "k": "param",
+                  "t": "Bool",
+                  "i": 2
+                }
+              ]
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "param",
+                  "t": "Bool",
+                  "i": 3
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "true"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "true"
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 5
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "cond",
+                          "t": "Bool",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "eq",
+                              "a": [
+                                {
+                                  "k": "binary",
+                                  "t": "Int32",
+                                  "op": "bitand",
+                                  "a": [
+                                    {
+                                      "k": "param",
+                                      "t": "Int32",
+                                      "i": 5
+                                    },
+                                    {
+                                      "k": "const",
+                                      "t": "Int32",
+                                      "v": "2147483647"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "0"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Bool",
+                              "v": "true"
+                            },
+                            {
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "eq",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int64",
+                                  "i": 4
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int64",
+                                  "v": "0"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "false"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((IrJoined r) => r != null && ReferenceEquals(r.Place, place) && r.IsNumber && r.Text == null)"
       ]
     },
     {

@@ -20,6 +20,7 @@
     <Project Path="src/Selvage.Analyzers/Selvage.Analyzers.csproj" />
     <Project Path="src/Selvage.Backend.Lean/Selvage.Backend.Lean.csproj" />
     <Project Path="src/Selvage.Cli/Selvage.Cli.csproj" />
+    <Project Path="src/Selvage.CodeFixes/Selvage.CodeFixes.csproj" />
     <Project Path="src/Selvage.Contracts/Selvage.Contracts.csproj" />
     <Project Path="src/Selvage.Evidence/Selvage.Evidence.csproj" />
     <Project Path="src/Selvage.Frontend/Selvage.Frontend.csproj" />

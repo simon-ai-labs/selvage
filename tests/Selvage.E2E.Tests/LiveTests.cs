@@ -154,6 +154,58 @@ public sealed class LiveTests
         Assert.IsTrue(E2E.ReadResult(outDir).Results.Single().FreshProof);
     }
 
+    /// <summary>
+    /// A proof that was only carried over to other tokens is no report about the whole file, so it never enters the store (ADR-68). Where the store has the whole
+    /// file, that report counts and nothing is carried over.
+    /// </summary>
+    // issue 200
+    [TestMethod]
+    public async Task ACarriedProofNeverEntersTheStoreAndGivesWayToIt()
+    {
+        const string source = """
+            using Selvage;
+
+            namespace Delivery;
+
+            public static class Steps
+            {
+                [Verify]
+                public static int Two(int a)
+                {
+                    Spec.Requires(a >= 0 && a < 1000);
+                    Spec.Ensures((int r) => r == a + 2);
+                    return One(a) + 1;
+                }
+
+                private static int One(int a) => a + 1;
+            }
+            """;
+        var moved = source.Replace("public static class Steps", "public static class Added { public static int Of(int a) => a; }\n\npublic static class Steps", StringComparison.Ordinal);
+        using var home = new Home();
+        var fixture = Create(source);
+        var outDir = BuildTests.OutDir(fixture) + "-Debug";
+        int Entries() => Directory.GetFiles(ProofStore.DirectoryIn(home.Directory), "*.json").Length;
+        string? Origin() => E2E.ReadResult(outDir).Results.Single().ProvenIn;
+        bool Carried() => Directory.GetFiles(outDir, JobFile.Carried, SearchOption.AllDirectories).Length > 0;
+        await BuildAsync(fixture, true);
+        Assert.AreEqual(1, Entries());
+
+        fixture.WriteSource(moved);
+        await BuildAsync(fixture, true);
+        Assert.AreEqual((ProofIndex.FileName, true, 1), (Origin(), Carried(), Entries()));
+
+        // Without the file of the project nothing knows the moved form, and Lean proves it whole.
+        File.Delete(Path.Join(fixture.Directory, ProofIndex.FileName));
+        fixture.WriteSource(moved + "\n");
+        await BuildAsync(fixture, true);
+        Assert.AreEqual((null, false, 2), (Origin(), Carried(), Entries()));
+
+        // The file of the project now knows only the moved form, and the store still has the first one.
+        fixture.WriteSource(source + "\n");
+        await BuildAsync(fixture, true);
+        Assert.AreEqual((ProofStore.Origin, false, 2), (Origin(), Carried(), Entries()));
+    }
+
     /// <summary>An entry that somebody changed is refused once with its warning, Lean proves the rule, and the build after it is quiet.</summary>
     [TestMethod]
     public async Task AChangedEntryCostsAProofAndNothingElse()

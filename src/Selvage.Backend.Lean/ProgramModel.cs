@@ -219,7 +219,14 @@ public sealed record ProgramClass(int Token, IReadOnlyList<int> Bases, bool IsSe
 
 /// <summary>A method of the program with its unchanged body and the decoded instructions.</summary>
 public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsVirtual, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns,
-    int LocalsToken, IReadOnlyList<ProgramKind> Locals, byte[] Body, ProgramCode Code, string Name);
+    int LocalsToken, IReadOnlyList<ProgramKind> Locals, byte[] Body, ProgramCode Code, string Name)
+{
+    /// <summary>
+    /// How many paths one call can take at most, for a described method whose parts are chosen by an argument that is a literal at every call. Null: all paths of its code count.
+    /// It decides only whether the proof is tried (ADR-05).
+    /// </summary>
+    public int? PathsOfACall { get; init; }
+}
 
 public enum ExternalKind
 {
@@ -273,6 +280,22 @@ public enum ExternalKind
 
     /// <summary>A member of <c>decimal</c> the model computes itself (ADR-48); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     Decimal,
+
+    /// <summary>Reading an entry through <c>IReadOnlyList</c>: which exception an index outside ends in is not said (ADR-61).</summary>
+    ReadOnlyItem,
+
+    /// <summary>What an object answers to the question <see cref="ProgramExternal.Index"/> about a key (ADR-62). It is in no assembly; the described <c>Contains</c>, <c>ContainsKey</c> and indexer call it.</summary>
+    Ask,
+
+    /// <summary><c>TryGetValue</c> of a dictionary (ADR-62). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
+    TryGet,
+
+    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-64).</summary>
+    IntText,
+    Invariant,
+
+    /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-64).</summary>
+    NameOf,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -280,7 +303,7 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// <summary>For <see cref="ExternalKind.Exception"/> the name in <c>Selvage.Program.Exn</c>.</summary>
     public string? Exception { get; init; }
 
-    /// <summary>For <see cref="ExternalKind.Character"/> the index in the text.</summary>
+    /// <summary>For <see cref="ExternalKind.Character"/> the index in the text, for <see cref="ExternalKind.Ask"/> the question.</summary>
     public int Index { get; init; }
 
     /// <summary>
@@ -343,6 +366,9 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
 {
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
     public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
+
+    /// <summary>The fields with a set or a dictionary the program asks for a key, with its type as a signature writes it.</summary>
+    public IReadOnlyDictionary<int, string> Keyed { get; init; } = new Dictionary<int, string>();
 
     /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
     public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
@@ -495,10 +521,20 @@ public enum ProgramOp
     /// <summary>Raw IEEE bits. The 32-bit operand is zero-extended, the 64-bit operand uses the entire word.</summary>
     LdcR4,
     LdcR8,
+
+    /// <summary><c>TryGetValue</c> with the address of this local variable. It is in no assembly; <see cref="ProgramQuestions"/> puts it there.</summary>
+    TryGet,
+
+    /// <summary>The type on whose value the next instruction calls a virtual method (ECMA-335 III.2.1).</summary>
+    Constrained,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>
-public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, long Operand, IReadOnlyList<int> Targets, int Next);
+public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, long Operand, IReadOnlyList<int> Targets, int Next)
+{
+    /// <summary>For <see cref="ProgramOp.TryGet"/> the token of the member, whose place the local variable has taken in <see cref="Operand"/>.</summary>
+    public int Called { get; init; }
+}
 
 public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions)
 {

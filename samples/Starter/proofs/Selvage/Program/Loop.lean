@@ -85,7 +85,7 @@ def sameKnown (a b : Nat) : Term :=
       (.or (isNull2 a b) (.or (.eq (.len (.arg a)) (.len (.arg b))) sameFalse))))
 
 /-- The value the comparison has in the expressions of the contract. -/
-def sameEntry : Ty × Option Term := (.bool, some sameTrue)
+def sameEntry : Ty × Option (Term × Term) := (.bool, some (.tt, sameTrue))
 
 /-- After the return: no object from before changed, and the postcondition holds. -/
 def returnVC (c : Contract) (p : Program) (it : Items) (args : List SVal) (r : Option SVal) (w : SWorld) : VC :=
@@ -492,14 +492,14 @@ theorem items_read (hE : E.world.Ok E.image) {w : SWorld} {W : World} (hr : Rep 
 section
 variable {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image)
 
-theorem EnvRep.append {xs ys : List (Ty × Option Term)} {vs us : List Val} (h : EnvRep E xs vs) (h' : EnvRep E ys us) :
+theorem EnvRep.append {xs ys : List (Ty × Option (Term × Term))} {vs us : List Val} (h : EnvRep E xs vs) (h' : EnvRep E ys us) :
     EnvRep E (xs ++ ys) (vs ++ us) := by
   induction h with
   | nil => exact h'
   | cons h _ ih => exact .cons h ih
 
 theorem entry_rep {it : Items} {a b : Nat} (h : E.same = E.compares it a b) : EnvRep E [sameEntry] [.bool (E.compares it a b)] :=
-  .cons ⟨_, rfl, by rw [prop_same.1, h]⟩ .nil
+  .cons (.sure ⟨_, rfl, by rw [prop_same.1, h]⟩) .nil
 
 include hi hE in
 /-- What the return has to show gives the postcondition. -/

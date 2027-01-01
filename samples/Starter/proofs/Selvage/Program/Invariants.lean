@@ -78,7 +78,7 @@ def current (c : Code) : Nat → List SVal → List SVal → List SVal
   | n, a :: as, b :: bs => (if c.assigns n then b else a) :: current c (n + 1) as bs
   | _, _, _ => []
 
-def outcomeVC (env : List (Ty × Option Term)) (k : Option Exn → SWorld → VC) : Asked → Option Exn → SWorld → VC
+def outcomeVC (env : List (Ty × Option (Term × Term))) (k : Option Exn → SWorld → VC) : Asked → Option Exn → SWorld → VC
   | [], e, w => k e w
   | (x, c) :: rest, e, w => match translate env none c with
     | some (.bool, d, v) => need d (branch v w fun b w =>
@@ -89,7 +89,7 @@ def outcomeVC (env : List (Ty × Option Term)) (k : Option Exn → SWorld → VC
 def opening (c : Contract) (asked : Asked) (p : Program) (m : Method) (kinds : List Kind) (args : List SVal) (known : Term)
     (k : Option Exn → SWorld → VC) : VC :=
   if !c.items.isEmpty then .fail else
-  .assume known (.assume (thisTerm m.isStatic args) (VC.prune (
+  VC.prune (.assume known (.assume (thisTerm m.isStatic args) (
     observeAll kinds p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
       match translate env none c.requires with
       | some (.bool, d, v) => given w (d.mkAnd v) fun _ => outcomeVC env k asked none { w with path := learn w.path (d.mkAnd v) true }
@@ -112,7 +112,7 @@ def loopAt (pc : Nat) : List Invariant → Nat → Option (Nat × Invariant)
   | l :: ls, n => if l.head = pc then some (n, l) else loopAt pc ls (n + 1)
 
 /-- Invariant and measure as terms: when both have a value, whether the invariant holds, the measure. -/
-def annotation (l : Invariant) (env : List (Ty × Option Term)) : Option (Term × Term × Term) :=
+def annotation (l : Invariant) (env : List (Ty × Option (Term × Term))) : Option (Term × Term × Term) :=
   match translate env none l.invariant, translate env none l.measure with
   | some (.bool, d, v), some (ty, d', t) => if ty = .bool then none else some (d.mkAnd d', v, t)
   | _, _ => none
@@ -135,16 +135,27 @@ def arriving (loops : List Invariant) (p : Program) (m : Method) (code : Code) (
       | _, _ => .fail
     else .fail
 
+/-- What is asked where a run ends: at the head of a loop, at a return, at an exception. The arguments are those of `arriving`, `closing` and `raising`. -/
+structure Ending where
+  arrive : Method → Code → List Kind → List SVal → Option (Nat × Term) → SFrame → SWorld → VC
+  close : List Kind → List SVal → Option Exn → Option SVal → SWorld → VC
+  raise : Option Exn → Exn → SWorld → VC
+
+/-- What a proof of the rule asks. Only this value has a theorem; `Obligations` asks for parts of it. -/
+def Ending.whole (c : Contract) (loops : List Invariant) (p : Program) : Ending := ⟨arriving loops p, closing c p, raising⟩
+
 /-- The run from the start of the method to its end or to the first head. -/
-def firstVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : VC :=
+def firstWith (ending : Ending) (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : VC :=
   match start c.params 0, p.image.method p.image.entry, assoc p.codes p.image.entry with
   | some (args, known), some m, some code => opening c asked p m c.params args known fun e w =>
       enterVC p p.image.entry args fun f =>
-        runX c.params p (fun x => e == some x) (raising e) (fun pc => loops.any (·.head == pc)) (arriving loops p m code c.params args none) false fuel f w (closing c p c.params args e)
+        runX c.params p (fun x => e == some x) (ending.raise e) (fun pc => loops.any (·.head == pc)) (ending.arrive m code c.params args none) false fuel f w (ending.close c.params args e)
   | _, _, _ => .fail
 
+def firstVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : VC := firstWith (.whole c loops p) c asked loops p fuel
+
 /-- One round of the `n`-th loop. -/
-def roundVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel n : Nat) : VC :=
+def roundWith (ending : Ending) (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel n : Nat) : VC :=
   match p.image.method p.image.entry, assoc p.codes p.image.entry, loops[n]? with
   | some m, some code, some l =>
     let kinds := c.params ++ (m.params ++ m.locals)
@@ -156,12 +167,14 @@ def roundVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program
         observeAll kinds p all none l.observe w fun env w => match annotation l env with
           | some (d, v, t) =>
             let holds := d.mkAnd (v.mkAnd (Term.mkLe (.lit 0) t))
-            .assume holds (runX kinds p (fun x => e == some x) (raising e) (fun pc => loops.any (·.head == pc)) (arriving loops p m code kinds args (some (n, t))) true fuel
+            .assume holds (runX kinds p (fun x => e == some x) (ending.raise e) (fun pc => loops.any (·.head == pc)) (ending.arrive m code kinds args (some (n, t))) true fuel
               ⟨m, code, current code 0 args (state.take m.params.length), state.drop m.params.length, [], l.head⟩
-              { w with path := learn w.path holds true } (closing c p kinds args e))
+              { w with path := learn w.path holds true } (ending.close kinds args e))
           | none => .fail
     | none => .fail
   | _, _, _ => .fail
+
+def roundVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel n : Nat) : VC := roundWith (.whole c loops p) c asked loops p fuel n
 
 def allVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : List VC :=
   firstVC c asked loops p fuel :: (List.range loops.length).map (roundVC c asked loops p fuel)
@@ -175,7 +188,7 @@ section
 variable {E : Env} {p : Program}
 
 /-- A condition that was translated holds exactly if its term does. -/
-theorem truth_sound {env : List (Ty × Option Term)} {vs : List Val} {result : Option (Ty × Term)} {r : Option Val} (he : EnvRep E env vs)
+theorem truth_sound {env : List (Ty × Option (Term × Term))} {vs : List Val} {result : Option (Ty × Term)} {r : Option Val} (he : EnvRep E env vs)
     (hres : ∀ ty t, result = some (ty, t) → ∃ v, r = some v ∧ ValRep E ty t v) {e : Expr} {d v : Term}
     (h : translate env result e = some (.bool, d, v)) : Selvage.Holds vs r e ↔ E.prop (d.mkAnd v) := by
   have hm := translate_sound he hres e h
@@ -192,7 +205,7 @@ theorem truth_sound {env : List (Ty × Option Term)} {vs : List Val} {result : O
     obtain ⟨x, hx, b, rfl, hb⟩ := hm.1 hd
     rw [hx, hb.mpr hv]
 
-theorem outcomeVC_sound {env : List (Ty × Option Term)} {vs : List Val} (he : EnvRep E env vs) {W : World} {k : Option Exn → SWorld → VC}
+theorem outcomeVC_sound {env : List (Ty × Option (Term × Term))} {vs : List Val} (he : EnvRep E env vs) {W : World} {k : Option Exn → SWorld → VC}
     (asked : Asked) {e : Option Exn} {w : SWorld} (hr : Rep E w W) (h : (outcomeVC env k asked e w).holds E) :
     ∃ e' w', outcome vs asked e = some e' ∧ w.Same w' ∧ Rep E w' W ∧ (k e' w').holds E := by
   induction asked generalizing e w with
@@ -245,7 +258,7 @@ theorem opening_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
   rename_i hitems
   have hread := read_plain (by simpa using hitems : c.items.isEmpty = true)
   rw [hread] at hreq ⊢
-  replace h := prune_sound (h hknown htrue)
+  replace h := prune_sound h hknown htrue
   have hp0 : PathOk E (learn [] (thisTerm m.isStatic args) true) := learn_sound (by intro e he; cases he) (by simpa using htrue)
   obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) (initial_rep hp0 (by intro r h; cases h)) (hok _) (by intro u hu; cases hu) h
   simp only [viewOf, Option.map_none] at henv
@@ -374,7 +387,7 @@ theorem current_ok {c : Code} {n : Nat} : ∀ {i : Nat} {as bs : List SVal}, All
   | _, [], _, _, _ => by intro v hv; cases hv
   | _, _ :: _, [], _, _ => by intro v hv; cases hv
 
-theorem annotation_sound {l : Invariant} {env : List (Ty × Option Term)} {vs : List Val} (he : EnvRep E env vs) {d v t : Term}
+theorem annotation_sound {l : Invariant} {env : List (Ty × Option (Term × Term))} {vs : List Val} (he : EnvRep E env vs) {d v t : Term}
     (h : annotation l env = some (d, v, t)) :
     (E.prop d → (Selvage.Holds vs none l.invariant ↔ E.prop v) ∧ ∃ x, eval vs none l.measure = .ok x ∧ numberOf x.ty x = some (E.int t)) ∧
     (∀ x, Selvage.Holds vs none l.invariant → eval vs none l.measure = .ok x → E.prop d) := by
@@ -531,7 +544,8 @@ theorem firstVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p
   have hargs : args = E.args := by rw [← hEdef]
   have hworld : W = E.world := by rw [← hEdef]
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact s.world
-  unfold firstVC at h
+  unfold firstVC firstWith at h
+  simp only [Ending.whole] at h
   split at h
   case h_2 => exact h.elim
   rename_i vs known m code hstart hm hcode
@@ -566,8 +580,8 @@ theorem roundVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p
   have hargs : args ++ (g.args ++ g.locals) = E.args := by rw [← hEdef]
   have hworld : W = E.world := by rw [← hEdef]
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact s.world
-  unfold roundVC at h
-  simp only [hm, hcode, hl, hparams] at h
+  unfold roundVC roundWith at h
+  simp only [Ending.whole, hm, hcode, hl, hparams] at h
   split at h
   case h_2 => exact h.elim
   rename_i all known hstart

@@ -20,7 +20,7 @@ dotnet add package Selvage.Build
 
 - `Selvage.Build`: the package for any `net11.0` project, with the contract attributes, the analyzer, the verifier CLI and the Lean library.
 - `Selvage.Sdk`: the same as an MSBuild SDK.
-- `Selvage`: the command `selvage` for the setup check and the release (`dotnet tool install selvage`), and the project template
+- `Selvage`: the command `selvage` for the setup check, questions about a project and the release (`dotnet tool install selvage`), the same questions as a local MCP server for AI assistants (`selvage mcp`), and the project template
   (`dotnet new install selvage`, then `dotnet new selvage -n MyProject`). A project cannot reference it; that is `Selvage.Build`.
 - `Selvage.Templates`: the same template on its own. Install only one of the two.
 

@@ -21,7 +21,7 @@ public sealed partial class SkillTests
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         var results = E2E.ReadResult(outDir).Results;
-        CollectionAssert.AreEquivalent(new[] { "MayPay", "Sum", "TryWithdraw", "Decide" }, results.Select(r => r.Title).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "MayPay", "Sum", "TryWithdraw", "Wallet (constructor)", "Available", "Decide" }, results.Select(r => r.Title).ToArray());
         Assert.IsTrue(results.All(r => r.Status == ResultStatus.Proven), run.ToString());
     }
 
@@ -63,7 +63,13 @@ public sealed partial class SkillTests
     [TestMethod]
     public async Task NoEntryThatDoesNotWorkIsProven()
     {
-        var rejected = SkillTable.Cases.Where(c => !c.Works && c.Rejected).ToList();
+        await VerifyRejected([.. SkillTable.Cases.Where(c => !c.Works && c.Rejected && !c.Alone)]);
+        await VerifyEntries(false);
+        foreach (var alone in SkillTable.Cases.Where(c => c.Alone)) await (alone.Rejected ? VerifyRejected([alone]) : VerifyEntries(false, alone));
+    }
+
+    private static async Task VerifyRejected(List<SkillCase> rejected)
+    {
         var fixture = Project(rejected);
         var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
         Assert.AreNotEqual(0, run.ExitCode, run.All);
@@ -73,22 +79,20 @@ public sealed partial class SkillTests
             Assert.IsTrue(run.All.Split('\n').Any(line => line.Contains($"Code.cs({i + 2},", StringComparison.Ordinal)
                 && line.Contains("error SEL10", StringComparison.Ordinal)), $"{entry} expected a binding diagnostic on line {i + 2}.\n{run.All}");
         }
-
-        await VerifyEntries(false);
     }
 
     // One source line per case. A separate namespace keeps all helper types local to the example.
     private static Fixture Project(List<SkillCase> cases)
     {
         Assert.IsNotEmpty(cases);
-        const string imports = "using System; using System.Collections.Generic; using System.Linq; using System.Numerics; using Selvage;\n";
+        const string imports = "using System; using System.Collections.Generic; using System.Globalization; using System.Linq; using System.Numerics; using Selvage;\n";
         return Fixture.Create("SkillCases", imports + string.Join('\n', cases.Select((c, i) =>
             $"namespace Case{i} {{ public class C {{ {c.Member.ReplaceLineEndings(" ")} }} }}")));
     }
 
-    private static async Task VerifyEntries(bool works)
+    private static async Task VerifyEntries(bool works, SkillCase? alone = null)
     {
-        var cases = SkillTable.Cases.Where(c => c.Works == works && !c.Rejected).ToList();
+        var cases = alone is not null ? [alone] : SkillTable.Cases.Where(c => c.Works == works && !c.Rejected && !c.Alone).ToList();
         var fixture = Project(cases);
         var output = fixture.NewOut();
         var run = await fixture.RunAsync("verify", output, "--format", "msbuild");

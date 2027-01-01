@@ -584,6 +584,38 @@ public sealed class EvaluatorTests
         AssertRejected(Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(status, code, message!) })), ResultStatus.Error, Codes.ReportInvalid, 4);
     }
 
+    // issue 214
+    [TestMethod]
+    public void CauseOfAnOpenRuleFollowsFromItsEvidence()
+    {
+        static OpenCause? Cause(EvidenceBundle bundle) => Evaluate(bundle).Results.Single(r => r.Rule == "I01").Cause;
+        static OpenCause? Parts(OpenParts? open) => Cause(Bundle(raw: Raw(failureKind: "unsolved-goal"), change: e => e with { Open = open }));
+        static OpenCause? Failed(ResultStatus status, bool generated, string kind = "contract") => Cause(Bundle(change: e => e with
+        {
+            Verifier = null, RawReport = null, RawReportSha256 = null, HullSha256 = generated ? e.HullSha256 : null, StatementKind = kind,
+            Failure = new PipelineFailure(status, status == ResultStatus.Unknown ? Codes.ProofOpen : Codes.ToolFailure, "why"),
+        }) with { RawReportText = null });
+        var clause = new OpenClause(new SourcePlace("A.cs", 1, 2, "r > 0"), null);
+
+        Assert.AreEqual(OpenCause.Loop, Parts(new OpenParts(true, [clause]) { Loops = true }));
+        Assert.AreEqual(OpenCause.Return, Parts(new OpenParts(true, [clause])));
+        Assert.AreEqual(OpenCause.Clause, Parts(new OpenParts(false, [clause]) { Loops = true }), "The loops are shown, the clause is not.");
+        Assert.IsNull(Parts(new OpenParts(false, [])));
+        // issue 215: no clause of a loop can help the code before it.
+        OpenParts Of(LoopPart part) => new(true, []) { Loops = true, OpenLoops = [new OpenLoop(clause.Place, part, null)] };
+        Assert.AreEqual(OpenCause.Return, Parts(Of(LoopPart.Before)));
+        Assert.AreEqual(OpenCause.Loop, Parts(Of(LoopPart.Start)));
+        Assert.AreEqual(OpenCause.Loop, Parts(Of(LoopPart.Body)));
+        Assert.IsNull(Parts(null));
+        Assert.AreEqual(OpenCause.Size, Cause(Bundle(raw: Raw(failureKind: "resource-limit"))));
+        Assert.AreEqual(OpenCause.Size, Cause(Bundle(raw: Raw(failureKind: "memory-limit"))));
+        Assert.AreEqual(OpenCause.Budget, Failed(ResultStatus.Unknown, true));
+        Assert.AreEqual(OpenCause.Uncovered, Failed(ResultStatus.Unknown, false));
+        Assert.IsNull(Failed(ResultStatus.Unknown, false, "named"), "A rule that names a statement has nothing to take out of the method.");
+        Assert.IsNull(Failed(ResultStatus.Error, true));
+        Assert.IsNull(Cause(Bundle()));
+    }
+
     [TestMethod]
     public void OpenFailureNextToASuccessfulReportIsAContradiction()
     {
@@ -670,6 +702,50 @@ public sealed class EvaluatorTests
         Assert.IsNull(EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc)).Results[0].Axioms);
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenIn);
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
+    }
+
+    // issue 200
+    [TestMethod]
+    public void ProofCarriedOverToOtherTokensNeedsTheListedProgramAndTheReportAboutItsOwnFile()
+    {
+        const string space = "SelvageGenerated.I01", theorem = space + ".carried";
+        var (whole, portable, file) = (new string('a', 64), new string('c', 64), new string('d', 64));
+        static string Statement(string to) => $"{theorem} : {space}.Portable.contract.Obligation {space}.Portable.Extracted.body →\n  {space}.contract.Obligation {to}.Extracted.body";
+        static string Carried(string statement, string axioms = "propext") => Report(theorem, 0, Message("information", 40, statement), Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{Sha}\""),
+            Message("information", 42, $"'{theorem}' depends on axioms: [{axioms}]"), Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms"));
+        EvidenceBundle Evidence(Func<JobEvidence, JobEvidence>? change = null, string axioms = "propext") => Bundle(raw: Carried(Statement(space), axioms), change: e =>
+        {
+            var carried = e with { HullTheorem = space + ".required", FreshProof = false, ProvenIn = ProofIndex.FileName, PortableSha256 = portable, CarriedSha256 = file };
+            return change is null ? carried : change(carried);
+        });
+        ReleaseExpectations Expected(Func<ExpectedProof, ExpectedProof>? change = null, bool listed = true)
+        {
+            var proof = new ExpectedProof(space + ".required", whole, OtherSha) { PortableSha256 = portable, Carried = new ExpectedProof(theorem, file, Sha) { Carries = true, Listed = listed } };
+            return Expectations() with { SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = change is null ? proof : change(proof) } };
+        }
+
+        var doc = Evaluate(Evidence(), Expected());
+        Assert.IsTrue(doc.Released, doc.Results[0].Reason);
+        Assert.AreEqual((false, ProofIndex.FileName, space + ".required", null), (doc.Results[0].FreshProof, doc.Results[0].ProvenIn, doc.Results[0].Theorem, doc.Results[0].Axioms));
+        Assert.AreEqual($"{space}.required : {space}.contract.Obligation {space}.Extracted.body", doc.Results[0].Statement);
+
+        void Refused(string code, EvidenceBundle evidence, ReleaseExpectations expectations) => AssertRejected(Evaluate(evidence, expectations), ResultStatus.Error, code, 4);
+        Refused(Codes.StatementMismatch, Evidence(), Expected(listed: false));
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = null }));
+        Refused(Codes.StatementMismatch, Evidence(), Expected() with { SelvageVersion = "next" });
+        Refused(Codes.StatementMismatch, Evidence(e => e with { PortableSha256 = OtherSha }), Expected());
+        Refused(Codes.StatementMismatch, Evidence(e => e with { CarriedSha256 = OtherSha }), Expected());
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { Theorem = space + ".required" } }));
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { Throws = true } }));
+        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { ProofSha256 = OtherSha } }));
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { FreshProof = true }), Expected());
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { ProvenIn = "elsewhere" }), Expected());
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { SecondKernel = new() }), Expected());
+        Refused(Codes.EvidenceTampered, Evidence(e => e with { Definitions = new() }), Expected());
+        Refused(Codes.AxiomNotAllowed, Evidence(axioms: "sorryAx"), Expected());
+        Refused(Codes.SecondKernel, Evidence(), Expected() with { SecondKernel = true });
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Carried(Statement(space + ".Portable"))), "It says nothing about the DLL.");
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Carried($"{theorem} : {space}.contract.Obligation {space}.Extracted.body")));
     }
 
     /// <summary>A proof of the local store (issue 378) counts for the optimised form of a build alone, and its report is judged like that of a fresh one.</summary>
@@ -777,5 +853,39 @@ public sealed class EvaluatorTests
         Assert.AreEqual(2, ExitCodes.From([ResultStatus.Unknown, ResultStatus.Refuted, ResultStatus.Unsupported]));
         Assert.AreEqual(4, ExitCodes.From([ResultStatus.Refuted, ResultStatus.Error, ResultStatus.Unknown]));
         Assert.AreEqual(0, ExitCodes.From([]));
+    }
+
+    /// <summary>I01 to I03 start from the rule of a class that I01 and I02 have to keep; I04 has nothing to do with it.</summary>
+    // issue 354
+    [TestMethod]
+    [DataRow("", "Proven Proven Proven Proven", DisplayName = "all keep it")]
+    [DataRow("I02", "Unknown Open Unknown Proven", DisplayName = "one is open")]
+    [DataRow("I03", "Proven Proven Open Proven", DisplayName = "one that only relies on it is open")]
+    [DataRow("I04", "Proven Proven Proven Open", DisplayName = "one of another class is open")]
+    [DataRow("-I02", "Unknown Error Unknown Proven", DisplayName = "one has no result")]
+    public void WhatStartsFromTheRuleOfAClassHoldsOnlyIfAllKeepIt(string broken, string expected)
+    {
+        string[] ids = ["I01", "I02", "I03", "I04"];
+        var bundles = ids.Where(i => "-" + i != broken).Select(i => Bundle(i, Raw(i, failureKind: i == broken ? "unsolved-goal" : null))).ToList();
+        IReadOnlyList<string> keepers = ["I01", "I02"];
+        var doc = ReleaseEvaluator.Evaluate(Catalog(ids), "p", Expectations(ids: ids) with { RestsOn = new Dictionary<string, IReadOnlyList<string>> { ["I01"] = keepers, ["I02"] = keepers, ["I03"] = keepers } }, bundles, Decision.DecodeRaw);
+        Assert.AreEqual(expected, string.Join(' ', doc.Results.Select(r => r.Code == Codes.ProofOpen ? "Open" : r.Status.ToString())), string.Join('\n', doc.Results.Select(r => r.Reason)));
+        Assert.AreEqual(broken == "", doc.Released);
+        foreach (var result in doc.Results.Where(r => expected.StartsWith("Unknown", StringComparison.Ordinal) && r.Rule is "I01" or "I03" && r.Code != Codes.ProofOpen && r.Status != ResultStatus.Proven))
+        {
+            Assert.AreEqual((Codes.ClassRuleOpen, EvidenceLevel.None), (result.Code, result.Level));
+            StringAssert.Contains(result.Reason, $"'{Signature}' is not proven to keep it");
+            Assert.AreEqual("", Reports.NextStep(result));
+        }
+    }
+
+    /// <summary>What the DLL does with the fields is no question of the automation, so no such step is named.</summary>
+    // issue 354
+    [TestMethod]
+    public void AClassWhoseFieldsOthersWriteIsOpenWithoutAStepOfTheAutomation()
+    {
+        var doc = Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.ClassRuleOpen, "written elsewhere"), Verifier = null, RawReport = null, RawReportSha256 = null, HullSha256 = null, HullTheorem = null }));
+        AssertRejected(doc, ResultStatus.Unknown, Codes.ClassRuleOpen, ExitCodes.Open);
+        Assert.IsNull(doc.Results[0].Cause);
     }
 }

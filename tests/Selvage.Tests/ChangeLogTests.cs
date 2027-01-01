@@ -24,9 +24,12 @@ public sealed partial class ChangeLogTests
     public void VersionOfTheCheckoutHasAChapter()
     {
         var version = Checkout().Match(File.ReadAllText(Path.Combine(DiagnosticInventoryTests.Root, "Directory.Build.props"))).Groups[1].Value;
-        var chapters = Chapter().Matches(File.ReadAllText(Source)).Select(m => m.Groups[1].Value).ToList();
+        var found = Chapter().Matches(File.ReadAllText(Source));
+        var chapters = found.Select(m => m.Groups[1].Value).ToList();
 
-        Assert.AreEqual(version, chapters.FirstOrDefault(), "The newest version stands first.");
+        // Work for a later version, on a branch dev/<version>, has its chapter before the version is raised (issue 407).
+        var newest = found.SkipWhile(m => Version.Parse(m.Groups[1].Value) > Version.Parse(version) && m.Value.EndsWith(" (in development)}", StringComparison.Ordinal)).FirstOrDefault();
+        Assert.AreEqual(version, newest?.Groups[1].Value, "The newest version stands first.");
         CollectionAssert.AreEqual(chapters.Distinct(StringComparer.Ordinal).OrderByDescending(Version.Parse).ToList(), chapters);
     }
 

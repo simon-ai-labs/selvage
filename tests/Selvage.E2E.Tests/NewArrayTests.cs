@@ -112,7 +112,7 @@ public sealed class NewArrayTests
 
     /// <summary>
     /// What stays open: a store into an array of the caller, which others may see or which holds objects of a class derived from the one named, an entry whose class the
-    /// runtime checks and refuses, an array that is read after it was stored into, exceptions of the instructions themselves, and SequenceEqual on new arrays.
+    /// runtime checks and refuses, an array that is read after it was stored into, an exception of an instruction that stores an entry, and SequenceEqual on new arrays.
     /// </summary>
     [TestMethod]
     public async Task WhatIsNotShownStaysOpen()
@@ -130,6 +130,8 @@ public sealed class NewArrayTests
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         Assert.HasCount(6, results);
-        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Unknown), run.ToString());
+        // Reading an entry can end in an exception that is proven (issue 117); storing one cannot.
+        CollectionAssert.AreEquivalent(new[] { "Read", "Null" }, results.Where(r => r.Value.Status == ResultStatus.Proven).Select(r => r.Key).ToArray(), run.ToString());
+        Assert.IsTrue(results.Where(r => r.Key is not ("Read" or "Null")).All(r => r.Value.Status == ResultStatus.Unknown), run.ToString());
     }
 }

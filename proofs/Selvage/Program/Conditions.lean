@@ -138,7 +138,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
   rw [hread] at hreq
   rw [hparams] at hstart
   obtain ⟨hknown, hden, hok⟩ := start_sound (by rw [← hEdef]; exact hA) hstart
-  replace h := h hknown
+  replace h := prune_sound h hknown
   have htrue : E.prop (thisTerm m.isStatic vs) := by
     unfold thisTerm
     split
@@ -151,7 +151,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
         rw [hargs, ← hden] at this
         simp [SVal.den, hl] at this
     · simp [Env.prop]
-  replace h := prune_sound (h htrue)
+  replace h := h htrue
   have hp0 : PathOk E (learn (learn [] known true) (thisTerm m.isStatic vs) true) :=
     learn_sound (learn_sound (by intro e he; cases he) (by simpa using hknown)) (by simpa using htrue)
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact hW

@@ -354,7 +354,20 @@ public static class Prober
     public static IReadOnlyList<string> TypeNames(string signature)
     {
         var inner = signature[(signature.IndexOf('(') + 1)..^1];
-        return inner.Length == 0 ? [] : inner.Split(',');
+        var names = new List<string>();
+        var (start, depth) = (0, 0);
+        for (var at = 0; at < inner.Length; at++)
+        {
+            // A dictionary names two types.
+            depth += inner[at] == '<' ? 1 : inner[at] == '>' ? -1 : 0;
+            if (inner[at] == ',' && depth == 0)
+            {
+                names.Add(inner[start..at]);
+                start = at + 1;
+            }
+        }
+
+        return inner.Length == 0 ? [] : [.. names, inner[start..]];
     }
 
     /// <summary>For every parameter the values its enum names; none for another type.</summary>

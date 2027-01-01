@@ -366,7 +366,7 @@ instance : FromData External := ⟨fun
   | .node ``External.delegateInvoke [p, r] => return .delegateInvoke (← get p) (← get r)
   | .node ``External.exception [e, n] => return .exception (← get e) (← get n)
   | .node ``External.listCount _ => some .listCount
-  | .node ``External.listItem [k] => return .listItem (← get k)
+  | .node ``External.listItem [k, e] => return .listItem (← get k) (← get e)
   | .node ``External.comparerNew _ => some .comparerNew
   | .node ``External.reverseInts _ => some .reverseInts
   | .node ``External.iteratorEqual _ => some .iteratorEqual
@@ -376,6 +376,11 @@ instance : FromData External := ⟨fun
   | .node ``External.join [n] => return .join (← get n)
   | .node ``External.joinAll _ => some .joinAll
   | .node ``External.character [n] => return .character (← get n)
+  | .node ``External.ask [q] => return .ask (← get q)
+  | .node ``External.tryGet [k] => return .tryGet (← get k)
+  | .node ``External.decimal _ => some .decimal
+  | .node ``External.invariant _ => some .invariant
+  | .node ``External.nameOf _ => some .nameOf
   | .node ``External.big [op] => return .big (← get op)
   | .node ``External.builder [op] => return .builder (← get op)
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
@@ -438,13 +443,19 @@ partial def getJoined : Data → Option Joined
   | .node ``Joined.place [p] => (get p).map .place
   | .node ``Joined.literal [n, l] => return .literal (← get n) (← get l)
   | .node ``Joined.join [a, b] => return .join (← getJoined a) (← getJoined b)
+  | .node ``Joined.decimal [p] => (get p).map .decimal
   | _ => none
 instance : FromData Joined := ⟨getJoined⟩
+instance : FromData Key := ⟨fun
+  | .node ``Key.place [p] => return .place (← get p)
+  | .node ``Key.literal [n] => return .literal (← get n)
+  | _ => none⟩
 instance : FromData Observation := ⟨fun
   | .node ``Observation.value [p, t] => return .value (← get p) (← get t)
   | .node ``Observation.isNull [p] => return .isNull (← get p)
   | .node ``Observation.same [p, q] => return .same (← get p) (← get q)
   | .node ``Observation.joined [t, l] => return .joined (← get t) (← get l)
+  | .node ``Observation.asked [p, k, ty] => return .asked (← get p) (← get k) (← get ty)
   | _ => none⟩
 instance : FromData Items := ⟨fun
   | .node ``Items.mk [l, r, o, s, a] => return ⟨← get l, ← get r, ← get o, ← get s, ← get a⟩
@@ -668,11 +679,14 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   replaceMainGoal (valid.mvarId! :: types.mvarId! :: goals)
 
 
+/-- The condition under which a comparison of strings has a value ends in this. As an assumption it says nothing and leaves `omega` a choice. -/
+theorem or_neg (p : Prop) : (p ∨ ¬ p) = True := eq_true (Classical.em p)
+
 /-- The conditions as statements about unknown integers, one goal per path. -/
 macro "sel_split" : tactic => `(tactic| (
   -- The conditions of a long method are nested deeper than the 512 levels Lean allows by default.
   set_option maxRecDepth 4096 in
-  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_dec, int_flag, int_ite, int_join, int_char, int_cap,
+  simp only [VC.holds, Env.prop, or_neg, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_dec, int_flag, int_ite, int_join, int_char, int_ask, int_cap, int_written, Bool.false_eq_true, ite_true, ite_false,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns
@@ -772,9 +786,9 @@ private partial def choicesOf (type : Lean.Expr) : Array FVarIdSet :=
     | _ => #[]
   if leavesChoice type then parts.push (unknownsOf type) else parts
 
-/-- The parts of a statement that leave a choice, outer ones first. -/
+/-- The parts of a statement that join others with "and" or "or", outer ones first. -/
 private partial def partsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : Array Lean.Expr :=
-  if !leavesChoice e || e.hasLooseBVars then found else
+  if e.hasLooseBVars then found else
   let found := match e.getAppFnArgs with
     | (``And, _) | (``Or, _) => if found.contains e then found else found.push e
     | _ => found
@@ -786,22 +800,45 @@ private partial def partsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : A
     answer. What stands in an answered part is not asked again. -/
 elab "sel_answered" : tactic => withMainContext do
   let goal ← getMainGoal
-  let known := (← assumptions).map fun (d, type) => (d.fvarId, unknownsOf type, choicesOf type)
+  let all ← assumptions
+  let known := all.map fun (d, type) => (d.fvarId, unknownsOf type, choicesOf type)
   let mut facts ← connectives
-  let mut answered := 0
-  let mut done : Array Lean.Expr := #[]
+  let mut answered : Array Lean.Expr := #[]
   for part in partsOf (← instantiateMVars (← goal.getType)) do
-    if done.any fun whole => (whole.find? (· == part)).isSome then continue
+    -- `simp` starts inside. A decided part of a decided part would change that one before its own answer is found.
+    if answered.any fun outer => (outer.find? (· == part)).isSome then continue
+    let word (reading : Name) (d : LocalDecl) := mkApp2 (mkConst reading) part d.toExpr
+    let stated := (all.find? (·.2 == part)).map fun (d, _) => word ``eq_true d
+    if let some proof := stated <|> (all.find? (·.2 == mkNot part)).map fun (d, _) => word ``eq_false d then
+      facts ← facts.add (.other (.num `answered answered.size)) #[] proof
+      answered := answered.push part
+      continue
+    unless leavesChoice part do continue
     let mine := unknownsOf part
     let answers (exactly : Bool) := known.find? fun (_, _, choices) => choices.any fun c => within mine c && (!exactly || within c mine)
     let some (_, about, _) := answers true <|> answers false | continue
     if let some proof ← decided? part (known.filterMap fun (h, unknowns, _) => if within unknowns about then none else some h) then
-      facts ← facts.add (.other (.num `answered answered)) #[] proof
-      answered := answered + 1
-      done := done.push part
-  if answered = 0 then throwError "the path answers no part"
+      facts ← facts.add (.other (.num `answered answered.size)) #[] proof
+      answered := answered.push part
+  if answered.isEmpty then throwError "the path answers no part"
   let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
   replaceMainGoal (← simpTarget goal context).1.toList
+
+/-- Removes from each choice among the assumptions the parts that another assumption denies as a whole. A rule about exceptions says that one of its conditions
+    holds, and the path has denied each: `omega` would go through the combinations of all their comparisons. Fails if there is no such part. -/
+elab "sel_denied" : tactic => withMainContext do
+  let all ← assumptions
+  let denied := all.filterMap fun (d, type) => match type.getAppFnArgs with
+    | (``Not, #[p]) => if p.isAppOf ``And || p.isAppOf ``Or then some (p, mkApp2 (mkConst ``eq_false) p d.toExpr) else none
+    | _ => none
+  -- A denial is no choice to simplify: it would be used on itself.
+  let choices := all.filter fun (_, type) => (type.isAppOf ``Or || type.isAppOf ``And) && (partsOf type).any fun part => denied.any (·.1 == part)
+  if choices.isEmpty then throwError "no part of a choice is denied"
+  let mut facts ← connectives
+  for ((_, proof), n) in denied.zipIdx do facts ← facts.add (.other (.num `denied n)) #[] proof
+  let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
+  let (left, _) ← simpGoal (← getMainGoal) context (simplifyTarget := false) (fvarIdsToSimp := choices.map (·.1.fvarId))
+  replaceMainGoal (left.map (·.2)).toList
 
 /-- Decides the question by the comparisons the path states or denies. -/
 elab "sel_compared" : tactic => withMainContext do
@@ -837,6 +874,25 @@ elab "sel_omega_stated" : tactic => withMainContext do
   replaceMainGoal [← (← getMainGoal).tryClearMany (choices.map (·.1.fvarId))]
   evalTactic (← `(tactic| sel_linear))
 
+/-- "These are two objects, or their fields are equal", and several of these. -/
+private partial def saysSameObject (type : Lean.Expr) : Bool :=
+  match type.getAppFnArgs with
+  | (``And, #[a, b]) => saysSameObject a && saysSameObject b
+  | (``Or, #[a, _]) => match a.getAppFnArgs with
+    | (``Not, #[a]) => match a.getAppFnArgs with
+      | (``Eq, #[_, x, y]) => x.isFVar && y.isFVar
+      | _ => false
+    | _ => false
+  | _ => false
+
+/-- `omega` without the assumptions that two references may be one object. A comparison of two objects field by field never needs them, and
+    there is one for each pair of references. Fails if there are none. -/
+elab "sel_omega_apart" : tactic => withMainContext do
+  let same := (← assumptions).filter (saysSameObject ·.2)
+  if same.isEmpty then throwError "no assumption is about one object"
+  replaceMainGoal [← (← getMainGoal).tryClearMany (same.map (·.1.fvarId))]
+  evalTactic (← `(tactic| sel_linear))
+
 /-- One path, first without the assumptions that leave a choice, then with what is left of them. -/
 elab "sel_omega" : tactic => withMainContext do
   if (← assumptions).any (leavesChoice ·.2) then
@@ -845,6 +901,7 @@ elab "sel_omega" : tactic => withMainContext do
       | (sel_or_fail sel_stated
          all_goals first
            | sel_omega_stated
+           | sel_omega_apart
            | sel_linear)))
   else evalTactic (← `(tactic| sel_linear))
 
@@ -935,6 +992,7 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_or_fail sel_denied
   all_goals try sel_bounds
   all_goals try sel_decided
   all_goals try sel_omega
@@ -948,6 +1006,7 @@ macro "sel_all_terms" : tactic => `(tactic| (
   all_goals try sel_texts
   all_goals try sel_or_fail sel_compared
   all_goals try sel_or_fail sel_answered
+  all_goals try sel_or_fail sel_denied
   all_goals try sel_bounds
   all_goals try sel_decided
   first

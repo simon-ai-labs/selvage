@@ -48,15 +48,46 @@ public async Task<bool> PayAsync(Guid id, long amount)
 }
 ```
 
+## Bring it into existing code
+
+The .NET tool `selvage` answers what the code alone does not show. Install it with `dotnet tool install selvage`, in the version of the package. Every command
+below takes `--format json` for an answer in JSON. Only `dotnet build` proves something. None of these commands does.
+
+| Question | Command |
+|---|---|
+| Can this project use Selvage, and what comes next? | `selvage status --project Shop.csproj` |
+| Which methods can carry a rule? | `selvage candidates --project Shop.csproj` |
+| What does a rule at this method need? | `selvage method Shop.Invoices.MayPay --project Shop.csproj` |
+| Are the rules written correctly? | `selvage bind --contracts Shop.csproj` |
+| What did the last build say, and is it still about these files? | `selvage result --project Shop.csproj` |
+| What does a diagnostic mean in general? | `selvage explain SEL3001` |
+| How does this or that work? | `selvage guide`, then `selvage guide <topic>` |
+
+`dotnet selvage mcp --configure` offers the same seven as tools of an MCP server (`selvage_status`, `selvage_candidates`, `selvage_method`, `selvage_check` for `bind`, `selvage_result`,
+`selvage_explain`, `selvage_guide`). Ask the user first: the entry in `.mcp.json` starts a program.
+
+`candidates` gives every method one verdict. `readable`: Selvage can read the code, which does not mean that a certain rule can be shown to hold. `smallChange`: only the outer form
+prevents a rule, and the change is named. `outside`: something in the signature or the code prevents it, with its line. `hasRule` and `notUseful` need nothing.
+
+1. Look at the `readable` methods that decide or calculate something. Leave the others alone.
+2. Ask `selvage method`. It returns the clauses with holes such as `<<condition: ...>>`, and questions. Answer the questions **from the requirement**, and ask the user what it does not say.
+   The code is not evidence: a rule read off a wrong implementation is proven too.
+3. Fill the holes, run `selvage bind`, then `dotnet build`. If the rule is refuted, you may have found an old defect. Tell the user before you change what the code does.
+4. If the decision stands in a method that is `outside`, move it into a small method over plain values and start again with that one.
+
+The project must build `net11.0`. Do not change the target framework without asking the user.
+
 ## What can be proven
 
 | | Works | Does not work |
 |---|---|---|
 | Parameters and result | `bool`, `int`, `long`, `uint`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums over these, `Nullable<T>` of these (`int?`), `string`, `BigInteger` with `+`, `-`, `*`, comparisons and conversions from and to `int` and `long`, `decimal` with constants, comparisons, `+`, `-` and conversions from `int` and `long`, classes, records and structs of the same assembly, `float`, `double` | `char` (fine inside a method, see Strings), `*`, `/`, `%` and rounding of `decimal`, `decimal?`, floating-point addition, `DateTime`, `Guid`, `object`, tuples and other structs of .NET, generic structs, interfaces, `Func`, enums of .NET itself |
-| Strings | `==`, `!=`, `Equals` (also with `StringComparison.Ordinal`), `string.IsNullOrEmpty`, `switch`, `Length`, a character at a constant index from 0 to 255 (`code[0] == 'P'`), a `char` in a local variable or handed to a method of the same assembly, joining strings (`+` and `$"{a}: {b}"` with any number of parts, `string.Concat` with two to four; write the clause with the same parts in the same order as the code) | a number, a `char`, an alignment or a format in `$"…"`, `Substring`, `Trim`, `string.Join`, `StartsWith`, `EndsWith`, `Contains`, `ToString`, `string.IsNullOrWhiteSpace`, comparisons that ignore case, `char.IsDigit` (write `c >= '0' && c <= '9'`), `s[i]` with a variable, `s[^1]`, `foreach` over a string. Open for too many paths: characters at four places in a row, or at three if each is compared twice, as for a digit, or the method decides more besides; a `switch` over texts such as `"one"` to `"seven"` that C# tells apart by several characters (compare with `==` one after another, also twenty texts). Open for memory: two objects compared by four strings |
-| Collections | new arrays of a constant length up to 256 with integers, `bool`, enums, strings or objects of the assembly, stores at constant indices, `[]` and `Array.Empty<T>()`; arrays as parameter, result and in fields, there not of `short`, `sbyte` or `char`; `r.Length` and `r[0]` with constant indices, in the method and in clauses; `Count` of a `List<T>` parameter, only in the method; two array or two `List<T>` parameters, only to compare them with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`: with an index, or with `Enumerable.SequenceEqual(a, b, comparer)` and a comparer made by `EqualityComparer<T>.Create` | a new array of any other length, three or more constants in one array initializer (assign them one by one), `x[i]++`, storing into an array of the caller, an entry at a variable index except in such a comparison, `xs.Length == 0`, `!= 0` or `> 0` in the method (write `xs.Length < 1` or `xs.Length >= 1`; in clauses all work), `Spec.Throws` for an index outside an array or an entry of an array that is null, `a.SequenceEqual(b, …)` on two arrays (C# takes a method for spans; write `Enumerable.SequenceEqual`), `SequenceEqual` on a new array, handing a `string[]` on as another type where the program also reads entries of an array of objects, everything else about arrays, `List<T>` and LINQ, also an entry of a list and `foreach` |
-| Body | `+ - * / %`, shifts, `& \| ^ ~`, comparisons, `if`, `switch`, `?:`, `??`, local variables, fields, `new`, `is`, `as`, `switch` and casts with a class of the same assembly, lambdas made in the method, calls to methods of the same assembly, integer `Math.Min`, `Math.Max` and `Math.Clamp` (also in clauses), `ArgumentNullException.ThrowIfNull(object, string)`, `throw new` of a common exception of .NET, `try` with `catch` of such an exception or of `Exception`, `throw;`, `when` that asks for the type of the exception, parameters and local variables, `finally`, also with an `if` or a call, `using` with a class of the same assembly that has a public `Dispose` and is `sealed` or made in the method, `lock` on an `object`, loops over numbers with `Spec.Invariant` and `Spec.Decreases` | `try`, `using` or `lock` directly inside a `finally` (call a method that has it), loops in the places named below, loops inside loops, `foreach`, loops that read an array (except comparing two arrays or lists), recursion, `e.Message` and everything else about a caught exception, a field or a call in `when` (copy it into a local variable before the `try`), throwing an exception class of your own, `using` with a type of .NET, `System.Threading.Lock`, other calls into .NET (including `Math.Abs` and `ArgumentException.ThrowIfNullOrEmpty`), for an `int? a`: `a ?? b` with a parameter or local variable `int b` (write `a.HasValue ? a.Value : b`; `a ?? 5` and `a ?? b + 1` work), `a.GetValueOrDefault(b)` and assigning to the parameter `a` (copy it first), static fields other than `static readonly` ones with a constant or a new object, or in a type with a field initializer that calls a method or makes an array, `is` with an interface or a type of .NET, changing a field of a struct in place (make a new one), a struct in a field, `==` of two record structs (compare the fields) |
-| Method | static or instance, at most 5 parameters; `get`, `set` and `init` of a property with a body (`[Verify]` before the accessor) | operator, local function, lambda, generic, `async`, `ref`, `out` and `in` parameters, instance method of a struct (use a static method that takes the struct); static method: without parameters (a static getter works), on values also `private` |
+| Strings | `==`, `!=`, `Equals` (also with `StringComparison.Ordinal`), `string.IsNullOrEmpty`, `switch`, `Length`, a character at a constant index from 0 to 255 (`code[0] == 'P'`), `StartsWith` and `EndsWith` with a literal and `StringComparison.Ordinal` or with a `char` (in the code, not in a clause), a `char` in a local variable or handed to a method of the same assembly, joining strings (`+` and `$"{a}: {b}"` with any number of parts, `string.Concat` with two to four; write the clause with the same parts in the same order as the code); an `int` as text with `n.ToString(CultureInfo.InvariantCulture)` and an enum of the project with `state.ToString()`, in the method and in clauses (`r == "R-" + n.ToString(CultureInfo.InvariantCulture)`) | a number, an enum, a `char`, an alignment or a format in `$"…"` (write `{n.ToString(CultureInfo.InvariantCulture)}`), `ToString()` of a number without a culture, with a format or of `long`, `ToString()` of an enum with `[Flags]` or two names for one value, `Substring`, `Trim`, `string.Join`, `StartsWith("x")` without `StringComparison.Ordinal`, `Contains`, `IndexOf`, `string.IsNullOrWhiteSpace`, comparisons that ignore case, `char.IsDigit` (write `c >= '0' && c <= '9'`), `s[i]` with a variable, `s[^1]`, `foreach` over a string. Open for too many paths: characters at four places in a row, or at three if each is compared twice, as for a digit, or the method decides more besides; a `switch` over texts such as `"one"` to `"ten"` that C# tells apart by several characters (compare with `==` one after another, also twenty texts) |
+| Collections | new arrays of a constant length up to 256 with integers, `bool`, enums, strings or objects of the assembly, stores at constant indices, `[]` and `Array.Empty<T>()`; arrays as parameter, result and in fields, there not of `short`, `sbyte` or `char`; `r.Length` and `r[0]` with constant indices, in the method and in clauses; `Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings or sealed classes, as parameter or field, in the method and in clauses; `Spec.Throws` for a null array or list and for an index outside when an entry is read (`IndexOutOfRangeException` for an array, `ArgumentOutOfRangeException` for a `List<T>`); two array or two `List<T>` parameters, only to compare them with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`: with an index, or with `Enumerable.SequenceEqual(a, b, comparer)` and a comparer made by `EqualityComparer<T>.Create` | a new array of any other length, three or more constants in one array initializer (assign them one by one), `x[i]++`, storing into an array of the caller, an entry at a variable index except in such a comparison, `xs.Length == 0`, `!= 0` or `> 0` in the method (write `xs.Length < 1` or `xs.Length >= 1`; in clauses all work), `Spec.Throws` for a store outside an array or for an index outside an `IReadOnlyList<T>` (state the length in `Spec.Requires`), `IReadOnlyList<T>` and `IReadOnlyCollection<T>` in an assembly with a class that implements one of them, `a.SequenceEqual(b, …)` on two arrays (C# takes a method for spans; write `Enumerable.SequenceEqual`), `SequenceEqual` on a new array, handing a `string[]` on as another type where the program also reads entries of an array of objects, everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list and `foreach` |
+| `Any` and `All` | with a condition over an array or list of `int`, `long`, enums over them or a sealed class of the assembly, in the method and in clauses: `Spec.Ensures((bool r) => r == lines.All(l => l != null && l.Units > 0))`. In a clause the source is a parameter, and the condition is a lambda with one expression about its entry that asks for null before it reads a field. Require that the source is not null | a second, different condition in the same rule, also next to `Spec.SameValues`; a condition in a clause that names another parameter, a field of `this` or the result; `Spec.Throws` or `Spec.Invariant` next to it; strings as entries; a string literal in the condition of the method (`l.Name == "big"`); `Any()` (write `xs.Count > 0`), `Count`, `First`, `FirstOrDefault`, `Where`, `Select`, `Sum` |
+| Sets and dictionaries | asking for a key, in the method and in clauses: `Contains` of a `HashSet<T>`, `IReadOnlySet<T>` or `List<T>`; `ContainsKey` and `map[key]` of a `Dictionary<K, V>` or `IReadOnlyDictionary<K, V>`, and `TryGetValue` in the method only (in a clause write `map.ContainsKey(k) ? r == map[k] : r == -1`). As parameter or field. Keys are integers, `bool`, `char`, enums or strings, values `int`, `long` or enums over them (with other values only `ContainsKey`). Require that the collection, and a string key, is not null | `Add`, `Remove`, `map[key] = value`, `Count` of a set or dictionary, `foreach`, `ISet<T>`, `IDictionary<K, V>`, sorted, frozen and immutable collections; in a clause a computed key (`a + 1`) or one of the type `uint` or `ulong`; the two interfaces in an assembly with a class that implements them; that a list contains its own `list[0]`; `Spec.Throws<KeyNotFoundException>` (require `map.ContainsKey(key)`) |
+| Body | `+ - * / %`, shifts, `& \| ^ ~`, comparisons, `if`, `switch`, `?:`, `??`, local variables, fields, `new`, `is`, `as`, `switch` and casts with a class of the same assembly, lambdas made in the method, calls to methods of the same assembly, integer `Math.Min`, `Math.Max` and `Math.Clamp` (also in clauses), `ArgumentNullException.ThrowIfNull(object, string)`, `throw new` of a common exception of .NET or of an exception class of your own that derives from `Exception` or a common one, `try` with `catch` of such an exception or of `Exception`, `throw;`, `when` that asks for the type of the exception, parameters and local variables, `finally`, also with an `if` or a call, `using` with a class of the same assembly that has a public `Dispose` and is `sealed` or made in the method, `lock` on an `object`, loops over numbers with `Spec.Invariant` and `Spec.Decreases` | `try`, `using` or `lock` directly inside a `finally` (call a method that has it), loops in the places named below, loops inside loops, `foreach`, loops that read an array (except comparing two arrays or lists), recursion, `e.Message` and everything else about a caught exception, a field or a call in `when` (copy it into a local variable before the `try`), `Spec.Throws` or `catch` with an exception class of your own (`catch (Exception)` works), an exception class of your own that derives from another one of .NET such as `ApplicationException`, `using` with a type of .NET, `System.Threading.Lock`, other calls into .NET (including `Math.Abs` and `ArgumentException.ThrowIfNullOrEmpty`), for an `int? a`: `a.GetValueOrDefault(b + 1)` with a calculation in it (write `a ?? b + 1`) and assigning to the parameter `a` (copy it first), static fields other than `static readonly` ones with a constant or a new object, or in a type with a field initializer that calls a method or makes an array, `is` with an interface or a type of .NET, changing a field of a struct in place (make a new one), a struct in a field, `==` of two record structs (compare the fields) |
+| Method | static or instance, or a constructor of a class, at most 5 parameters; `get`, `set` and `init` of a property with a body (`[Verify]` before the accessor) | operator, local function, lambda, generic, `async`, `ref`, `out` and `in` parameters, instance method of a struct (use a static method that takes the struct); static method: without parameters (a static getter works) |
 
 **Amounts in `decimal`.** `+` and `-` round and overflow as in .NET, in the method and in the clause. State a sum in the clause as the code computes it (`paid + amount <= total`).
 A sum keeps the order (`paid + amount >= paid` for `amount >= 0m`), but not the strict one. Bound the amounts in `Spec.Requires`: a sum that can overflow is refuted or stays open.
@@ -84,8 +115,9 @@ methods that write or about a check in the caller that is out of date when the m
 
 Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
 outside and pass the outcome in, for example `bool isExpired`. About a product of two
-variables, a quotient and bit operations Selvage knows some facts, for example bounds. With two variables `r == (a | b)` and `(a & n) == n` stay open, and so does `r == (a | 4)` for
-an `int` or a flags enum: say what holds for single flags, as in `(r & Rights.Write) == Rights.Write`. A division whose dividend can be negative often stays open;
+variables, a quotient and bit operations Selvage knows some facts, for example bounds, and that `x * x` and `(x - y) * (x - y)` are not negative where they do not overflow. With one operation `&`, `|` or `^` in the code, a rule with the same operation is proven, as `r == (a | b)`,
+`(a & n) == n` or `r == (a | 4)`, also for a flags enum and with the operands exchanged. Regrouping stays open, as in `(a & b) & c` against `a & (b & c)`: write the rule in the order of the code. A sum in a loop
+is proven against its formula if the invariant is the formula for the numbers added so far, as `sum == (i - 1) * i / 2` for 1 to n; with three factors, as in a sum of squares, it stays open. A division whose dividend can be negative often stays open;
 exclude that in `Spec.Requires` if the callers allow it.
 
 ## How to write a rule
@@ -119,6 +151,7 @@ public static bool MayPay(long total, long paid, long amount)
 | `Spec.Ensures((T result) => condition)` | what must hold afterwards; several are allowed. `T` is exactly the return type |
 | `Spec.Ensures(() => condition)` | the same for `void` |
 | `Spec.Throws<T>(condition)` | where the condition holds, the method throws exactly `T`; otherwise it returns. The condition reads the values before the call |
+| `Spec.Always(condition)` | what holds for every object of a class, see below |
 | `Spec.Invariant(() => condition)` | first in the body of a loop: what holds each time the loop decides whether to go on |
 | `Spec.Decreases(() => number)` | there too, once per loop: a number that is never negative and gets smaller each time |
 | `Spec.Old(value)` | in `Ensures`: the fields named in it as they were before the call |
@@ -176,6 +209,37 @@ public sealed class Account
     }
 }
 ```
+
+**What holds for every object of a class.** Say it once with `Spec.Always` instead of repeating it as `Spec.Requires` in each method:
+
+```csharp
+public sealed class Wallet
+{
+    private long _cents;
+
+    private void Holds() => Spec.Always(_cents >= 0L);     // alone in a private method without parameters
+
+    [Verify]
+    public Wallet(long cents)
+    {
+        Spec.Throws<ArgumentOutOfRangeException>(cents < 0L);
+        if (cents < 0L) throw new ArgumentOutOfRangeException(nameof(cents));
+        _cents = cents;
+    }
+
+    [Verify]
+    public long Available(long limit)
+    {
+        Spec.Requires(limit >= 0L);
+        Spec.Ensures((long cents) => cents >= 0L && cents <= limit);
+        return Math.Min(limit, _cents);
+    }
+}
+```
+
+Every constructor and every method that writes such a field is proven to keep it, also without `[Verify]`; so all of them have to be inside of what can be proven. They have no `Spec.Requires`:
+refuse the input with an exception and `Spec.Throws`, and do that before the first write. The class is sealed, no record, not generic and has no base class. The condition names
+private fields of the object, of a reference only whether it is null, and of an array also `Length`. Write the fields only in methods of the object itself, never through another object, by `ref` or in a lambda.
 
 **A workflow.** States and actions are numbers from 0; the method is `int M(int state, int action)`.
 
@@ -236,27 +300,26 @@ even explicitly, is inconclusive. The search skips it and tries the next input. 
 
 Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/selvage/net11-release/report.md`, with a runtime identifier in a directory of that name between the two. If the build notes that no approved rules are recorded, pass that on to the user.
 
+`dotnet selvage explain SEL3001` prints what a diagnostic means, an example and its correction, for every code and without a network. If the project has no command-line tool, the build prints the links to the same text.
+The table names only what matters for you besides that.
+`dotnet format analyzers --diagnostics SEL1013 --severity error` adds `[Verify]` to every method that already has clauses.
+
 | Diagnostic | Meaning | What to do |
 |---|---|---|
 | `SEL2001` | Refuted. The message names an input, what the DLL returns (in Debug: its optimised form) and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
 | `SEL2003` | An input violates a precondition at a call | Check the arguments and field values at the call. Guard it or fix the arguments. |
 | `SEL3003` | A call precondition remains open. **Not a success** | Check every path to the invocation, including unmarked helpers. If the caller has a loop, call the method before and hand its result to the loop as a parameter. |
-| `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. For a loop, say more in `Spec.Invariant`. For `Spec.Throws`, a text from a call of .NET that is not covered, such as `name.Trim()`, and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
-| `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
+| `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Follow the next step at the end of the message; it depends on what is open. Read the clause and path in it. For a loop it names the first condition that is not shown: correct that one, build again. For `Spec.Throws`, a text from a call of .NET that is not covered, such as `name.Trim()`, and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
+| `SEL3004` | The rule starts from `Spec.Always`, and the method named in the message does not keep that | Correct that method first; it has a message of its own. Check the input before the first write to a field |
+| `SEL1018` | `Spec.Always` cannot be used as written | The message says what is in the way. Do not drop the rule; write the field in a method of the object itself |
 | `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
-| `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
-| `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
-| `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
 | `SEL4029` | Proof library or Lake configuration differs | Only a project that sets `SelvageProofs`, or a command with `--proofs`, can have it. If a custom lakefile is named, ask its owner to move it out of that directory. Then run `selvage init --proofs <directory> --name MyAssembly` with the assembly name, or drop the setting. |
-| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values below. |
+| `SEL4031` | Invalid or unreadable `selvage.config` | Check permissions, syntax and the exact keys and values (`selvage guide settings`). |
 | `SEL1105` | Warning: the local proof store or an entry of it was refused. The rules were proven again | Nothing. If it comes back, run `dotnet selvage live purge` |
 | `SEL4032` | Only from `selvage live` or an editor: no verdict about unsaved text | Not about your code. Run `dotnet build` |
 | `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
-| `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
-| `SEL1016` | `Spec.Throws` names an exception that cannot be told apart | Throw a specific exception of .NET such as `ArgumentException` or `InvalidOperationException`, not a base class or your own |
-| `SEL1012`, `SEL1013` | `Spec` call in the wrong place, or `[Verify]` missing | Move it to the start of the body; add `[Verify]` |
-| `SEL1017` | A rule written as `Verify.For(...)`, which is not checked here | Write it in the method, with `[Verify]` and `Spec.Ensures` |
+| `SEL1009` | Signature not supported | See "What can be proven" |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
 | `SEL4034` | The rule is proven, but this build demands that a person approved it | Not your decision. Tell the user which rule it is and what it says; they approve it with `selvage approve` |
 | `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
@@ -274,7 +337,7 @@ If a rule stays open after a real attempt, tell the user and leave the choice to
 Tell the user which methods are proven, what their rules say in plain words, what you assumed in `Spec.Requires`, and
 which code around them is not proven. Whether a rule says what the business means is for a person to decide.
 
-Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. If nothing changed at all, the build prints `Selvage: nothing changed since the last verification of <Project>.` and does not verify again; warnings of the earlier run do not appear again. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
+Debug and Release regenerate the proof for each rule. If its digest matches the entry in `selvage.proofs.json` beside the project, the build skips Lean for that rule. A new method, class or string elsewhere does not cost a proof either; the build changes lines under `portable` and `proofs` in that file. If nothing changed at all, the build prints `Selvage: nothing changed since the last verification of <Project>.` and does not verify again; warnings of the earlier run do not appear again. Commit this generated file and never edit it. A contributor can invent a matching digest. For untrusted changes run `dotnet build -p:SelvageReuseProofs=false` to prove everything and refresh the file. A second kernel always requires fresh proofs. `selvage accept` neither reads nor writes the file.
 
 All diagnostics and limits: https://github.com/simon-ai-labs/selvage
 
@@ -284,4 +347,4 @@ Check the nearest `selvage.config` above or beside the project. With `warning`, 
 
 `dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
-Skill revision: 6
+Skill revision: 7

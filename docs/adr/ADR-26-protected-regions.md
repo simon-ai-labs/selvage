@@ -16,7 +16,12 @@ exception, and `using` calls a method in its `finally` ([issue 99](https://githu
 3. **Which exceptions a type catches is part of the image** (`caught`): the exceptions of [ADR-12](ADR-12-exceptions-and-loops.md) that are of the type or derive from it, by the sources of .NET 11.0.0. All others are one exception, `other`.
    A `catch` for `Exception` or `object` catches it too. Where a `catch` for another type meets it, the model stops, so the rule stays open.
 4. **The type of `catch` must be one of the core library or of the assembly itself.** One of the core library is recognised by the name, the version and the key of the assembly the DLL refers to, not by its name
-   alone: a library called `mscorlib` can declare a `System.OverflowException` of its own, and the runtime then catches that one ([A13](../assumptions.md)). A method that throws an exception of its own throws `other`.
+   alone: a library called `mscorlib` can declare a `System.OverflowException` of its own, and the runtime then catches that one ([A13](../assumptions.md)). A `throw` of an exception class of the assembly is `other`.
+   The method may make that object if its class derives, directly or through other classes of the assembly, from `Exception` or one of the twelve exceptions of ADR-12
+   ([issue 234](https://github.com/simon-ai-labs/selvage/issues/234)): the constructor of that base class, called with references as arguments, is a small body in the image. It throws `NullReferenceException`
+   for no object and otherwise casts it to the base class and returns ([A43](../assumptions.md)). Where the object is of another class, the cast has no result, so nothing is proven about such a call, which only other IL than that of C# makes.
+   An own class that derives from another exception of .NET, such as `ApplicationException`, stays outside (`SEL1101`). `Spec.Throws` cannot name an own class (`SEL1016`), and a rule about a method in which a `catch` for another type than
+   `Exception` or `object` meets one stays open, also a `catch` for that very class.
 5. **`using` calls `Dispose` of a class of the assembly.** The call through `IDisposable` is a virtual call: the class must be sealed or made in the method, and implement `Dispose` as a public method. An explicit implementation is refused.
 6. **Methods with a `catch` are proven like those that name exceptions** (`sel_outcomes`), because there an exception is a result and not the end of the search.
 

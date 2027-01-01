@@ -79,8 +79,8 @@ one `PackageReference` has to serve a project on Windows and on Linux.
   evidence of an earlier version is not kept (`--reuse`) but proven again.
 - `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build. For a proof kept from an
   earlier run it is the time of the run that proved the rule ([ADR-19](ADR-19-reuse-per-method.md)), so it says nothing about the build that kept it.
-- A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open. Since
-  [ADR-38](ADR-38-joined-calls.md) the branches of a called method that answers yes or no and only reads are the exception.
+- A method with many independent branches takes exponential time where its proof goes through every path. Exceptions are the branches of a called method that answers yes or no and only reads
+  ([ADR-38](ADR-38-joined-calls.md)), and those whose sides only move and compute numbers and meet again ([ADR-59](ADR-59-branches-that-meet.md)).
 - The native code of Roslyn is not compared with its IL, neither when it is packed nor when it runs (assumption A37).
 - The packages are larger: each of the three has about 29.0 MB, of which 24.4 MB are the four precompiled files, so 4.6 MB without them.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake

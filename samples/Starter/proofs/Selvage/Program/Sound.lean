@@ -267,13 +267,13 @@ theorem entryOf_entryStep {n : Nat} (h : n < 256) : entryOf (entryStep n) = some
   have h1 : 0x79010000 ≤ 0x79010000 + n ∧ 0x79010000 + n < 0x79010100 := ⟨Nat.le_add_right .., by omega⟩
   rw [ite_eq_left h1, Nat.add_sub_cancel_left]
 
-/-- An entry of an array from before the call. -/
-theorem readEntry_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {elem : Kind} {vs : List Value} {w : SWorld} {k : SVal → SWorld → VC}
-    (hl : E.loc l = some a) (hk : locItems E.image E.params l = some (false, elem)) (ho : E.world.heap[a]? = some (.items false elem vs))
+/-- An entry of an array or a list from before the call. -/
+theorem readEntry_sound (hE : E.world.Ok E.image) {b : Bool} {l : Loc} {a f n : Nat} {elem : Kind} {vs : List Value} {w : SWorld} {k : SVal → SWorld → VC}
+    (hl : E.loc l = some a) (hk : locItems E.image E.params l = some (b, elem)) (ho : E.world.heap[a]? = some (.items b elem vs))
     (hfd : E.image.field f = none) (hf : entryOf f = some n) (hn : n < vs.length) (h : (readBase l ⟨f, 0, elem⟩ w k).holds E) :
     ∃ v w', w.Same w' ∧ (PathOk E w.path → PathOk E w'.path) ∧ vs[n]? = some (v.den E) ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
   have hget : vs[n]? = some vs[n] := List.getElem?_eq_getElem hn
-  have hkind := (hE.arrays a false elem vs ho).2 _ (List.getElem_mem hn)
+  have hkind := (hE.arrays a b elem vs ho).2 _ (List.getElem_mem hn)
   have hs : E.slot (E.loc l) f = vs[n] := by simp only [Env.slot, hl, ho, hf, Option.bind_some, hget, Option.getD_some]
   suffices hn : ∀ r, vs[n] = .ref r → E.loc (.field l f) = r → E.Knows (.field l f) by
     obtain ⟨v, w', h1, h2, h3, h4, h5⟩ := readBase_slot (fd := ⟨f, 0, elem⟩) rfl hs hkind hn h
@@ -563,7 +563,7 @@ theorem stepVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
     · exact other h
   · rename_i l
     split at h
-    · rename_i elem hli
+    · rename_i b elem hli
       obtain ⟨b, w1, hs, hp1, hb, h⟩ := branch_sound hr.path h
       rw [isNull_iff] at hb
       have hr1 := hr.same hs hp1
@@ -575,7 +575,7 @@ theorem stepVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
         | some a => exact ⟨a, rfl⟩
       obtain ⟨vs, hvs⟩ := hv.2 _ _ hli a ha
       have h := h (lengthTerm_holds hE)
-      have hheap : (if old = true then E.world.heap else W.heap)[a]? = some (.items false elem vs) := by
+      have hheap : (if old = true then E.world.heap else W.heap)[a]? = some (.items b elem vs) := by
         split
         · exact hvs
         · exact hr1.arrays a _ _ _ hvs

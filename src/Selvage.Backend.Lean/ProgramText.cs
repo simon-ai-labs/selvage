@@ -16,17 +16,28 @@ public static class ProgramText
         return sb.ToString();
     }
 
+    /// <summary>The same section about the program without the tokens of the DLL. It has no names either: those the compiler makes up count the members in front.</summary>
+    public static string Section(PortableProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        var sb = new StringBuilder();
+        Section(sb, program.Image, null, program.Text);
+        return sb.ToString();
+    }
+
+    /// <param name="signature">Null: neither the signature nor any other name is written.</param>
     /// <param name="token">The only way of a token into the text.</param>
-    internal static void Section(StringBuilder sb, ProgramImage image, string signature, Func<int, string> token)
+    internal static void Section(StringBuilder sb, ProgramImage image, string? signature, Func<int, string> token)
     {
         string Token(int of) => token(of);
         string Kind(ProgramKind kind) => ProgramText.Kind(kind, token);
         string Kinds(IReadOnlyList<ProgramKind> kinds) => "[" + string.Join(", ", kinds.Select(Kind)) + "]";
+        string? Named(string name) => signature is null ? null : name;
         string Returned(ProgramKind? kind) => kind is { } k ? $"(some ({Kind(k)}))" : "none";
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
-        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
-            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
+        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.ComparerNew
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual or ExternalKind.Ask or ExternalKind.TryGet) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
@@ -44,20 +55,25 @@ public static class ProgramText
             sb.Append(BaseLibrary(typeof(decimal).Assembly));
         }
 
-        sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
-        sb.Append("def signature : String := ").Append(ExtractedText.Quote(signature)).Append("\n\n");
-        sb.Append("/-- The method and everything it can reach: the bodies with their headers, unchanged, and what the tokens in them name. -/\n");
+        if (signature is not null)
+        {
+            sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
+            sb.Append("def signature : String := ").Append(ExtractedText.Quote(signature)).Append("\n\n");
+        }
+
+        sb.Append("/-- The method and everything it can reach: the bodies with their headers, ").Append(signature is null ? "numbers in place of their tokens" : "unchanged").Append(", and what the tokens in them name. -/\n");
         sb.Append("def body : Image where\n");
         sb.Append("  entry := ").Append(Token(image.Entry)).Append('\n');
-        Table(sb, "methods", image.Methods, m => m.Name, m => $"⟨{Token(m.Token)}, {Token(m.Owner)}, {Flag(m.IsStatic)}, {Flag(m.IsVirtual)}, {Kinds(m.Parameters)}, {Returned(m.Returns)}, "
+        Table(sb, "methods", image.Methods, m => Named(m.Name), m => $"⟨{Token(m.Token)}, {Token(m.Owner)}, {Flag(m.IsStatic)}, {Flag(m.IsVirtual)}, {Kinds(m.Parameters)}, {Returned(m.Returns)}, "
             + $"{Token(m.LocalsToken)}, {Kinds(m.Locals)},\n      [{string.Join(", ", m.Body.Select(b => "0x" + b.ToString("X2", CultureInfo.InvariantCulture)))}]⟩");
-        Table(sb, "externals", image.Externals, e => e.Name, e => $"({Token(e.Token)}, {e.Kind switch
+        Table(sb, "externals", image.Externals, e => Named(e.Name), e => $"({Token(e.Token)}, {e.Kind switch
         {
             ExternalKind.ObjectInit => ".objectInit",
             ExternalKind.DelegateNew => ".delegateNew",
             ExternalKind.DelegateInvoke => $".delegateInvoke {Kinds(e.Parameters)} {Returned(e.Returns)}",
             ExternalKind.ListCount => ".listCount",
-            ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)})",
+            ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)}) .argumentOutOfRange",
+            ExternalKind.ReadOnlyItem => $".listItem ({Kind(e.Returns!.Value)}) .other",
             ExternalKind.ComparerNew => ".comparerNew",
             ExternalKind.ReverseInts => ".reverseInts",
             ExternalKind.IteratorEqual => ".iteratorEqual",
@@ -67,15 +83,20 @@ public static class ProgramText
             ExternalKind.Join => $".join {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.JoinAll => ".joinAll",
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
+            ExternalKind.Ask => $".ask {e.Index.ToString(CultureInfo.InvariantCulture)}",
+            ExternalKind.TryGet => $".tryGet {Kind(e.Returns!.Value)}",
+            ExternalKind.IntText => ".decimal",
+            ExternalKind.Invariant => ".invariant",
+            ExternalKind.NameOf => ".nameOf",
             ExternalKind.BigInteger or ExternalKind.Decimal => $".big ({e.Operation})",
             ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
-        Table(sb, "fields", image.Fields, f => f.Name, f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");
-        Table(sb, "classes", image.Classes, c => c.Name, c => $"⟨{Token(c.Token)}, [{string.Join(", ", c.Bases.Select(Token))}], {Flag(c.IsSealed)}⟩");
+        Table(sb, "fields", image.Fields, f => Named(f.Name), f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");
+        Table(sb, "classes", image.Classes, c => Named(c.Name), c => $"⟨{Token(c.Token)}, [{string.Join(", ", c.Bases.Select(Token))}], {Flag(c.IsSealed)}⟩");
         Table(sb, "overrides", image.Overrides, _ => null, o => $"({Token(o.Class)}, {Token(o.Method)}, {Token(o.Target)})");
-        Table(sb, "statics", image.Statics, s => s.Name, s => $"({Token(s.Token)}, {(s.Empty is { } entry ? $".emptyArray ({Kind(entry)})" : s.Method == 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
+        Table(sb, "statics", image.Statics, s => Named(s.Name), s => $"({Token(s.Token)}, {(s.Empty is { } entry ? $".emptyArray ({Kind(entry)})" : s.Method == 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
         if (image.Optionals.Count > 0)
         {
             sb.Append("  optionals := [").Append(string.Join(", ", image.Optionals.Select(Token))).Append("]\n");

@@ -98,6 +98,63 @@ public sealed class IntegerRuleTests
         }
         """);
 
+    /// <summary>A number times itself is not negative, also as the difference of two (issue 175).</summary>
+    [TestMethod]
+    public Task RulesAboutSquaresAreProven() => ProvenAsync("Squares", """
+        public static class M
+        {
+            [Verify] public static int Square(int x) { Spec.Requires(x >= -1000 && x <= 1000); Spec.Ensures((int r) => r >= 0); return x * x; }
+            [Verify] public static long Wide(int x) { Spec.Ensures((long r) => r >= 0); return (long)x * x; }
+            [Verify] public static int Checked(int x) { Spec.Requires(x >= -46340 && x <= 46340); Spec.Ensures((int r) => r >= 0); return checked(x * x); }
+            [Verify] public static int Sum(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                return x * x + y * y;
+            }
+            [Verify] public static int Apart(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                return (x - y) * (x - y);
+            }
+            [Verify] public static int Distance(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                return x * x - 2 * x * y + y * y;
+            }
+        }
+        """);
+
+    /// <summary>A square that wraps around can be negative, and that of zero is not positive (issue 175).</summary>
+    [TestMethod]
+    public async Task WrongRulesAboutSquaresAreRefuted()
+    {
+        var (run, byRule) = await VerifyAsync("WrongSquares", """
+            public static class M
+            {
+                [Verify] public static int Wraps(int x) { Spec.Ensures((int r) => r >= 0); return unchecked(x * x); }
+                [Verify] public static int Positive(int x) { Spec.Requires(x >= -1000 && x <= 1000); Spec.Ensures((int r) => r >= 1); return x * x; }
+                [Verify] public static int Distance(int x, int y)
+                {
+                    Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                    Spec.Ensures((int r) => r >= 1);
+                    return x * x - 2 * x * y + y * y;
+                }
+            }
+            """);
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var results = byRule.Values.ToDictionary(r => r.Title!, StringComparer.Ordinal);
+        Assert.HasCount(3, results, run.ToString());
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Refuted), run.ToString());
+        var wraps = int.Parse(results["Wraps"].Counterexample!.Args[0]);
+        Assert.IsTrue(unchecked(wraps * wraps) < 0);
+        Assert.AreEqual("0", results["Positive"].Counterexample!.Args[0]);
+        var distance = results["Distance"].Counterexample!.Args;
+        Assert.AreEqual(distance[0], distance[1]);
+    }
+
     [TestMethod]
     public async Task BrokenVariantsAreRefutedWithTheirInput()
     {
@@ -187,6 +244,48 @@ public sealed class IntegerRuleTests
         StringAssert.Contains(changed.Out, Codes.ContractMismatch + ": The contract of Whole");
         StringAssert.Contains(changed.Out, "or the way this version of Selvage reads them. It is equivalent: Lean proved");
         Assert.DoesNotContain("another value", changed.Out);
+    }
+
+    // issue 427
+    [TestMethod]
+    public Task RulesAboutTheBitsOfTwoVariablesAreProven() => ProvenAsync("Bits", """
+        public static class M
+        {
+            [Verify] public static int Or(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return a | b; }
+            [Verify] public static int And(int a, int b) { Spec.Ensures((int r) => r == (a & b)); return b & a; }
+            [Verify] public static int Xor(int a, int b) { Spec.Ensures((int r) => r == (a ^ b)); return a ^ b; }
+            [Verify] public static bool Has(int a, int n) { Spec.Ensures((bool r) => r == ((a & n) == n)); return (a & n) == n; }
+            [Verify] public static int Join(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return (a ^ b) + (a & b); }
+            [Verify] public static uint OrUInt(uint a, uint b) { Spec.Ensures((uint r) => r == (a | b)); return b | a; }
+            [Verify] public static uint XorUInt(uint a, uint b) { Spec.Ensures((uint r) => r == (a ^ b)); return b ^ a; }
+            [Verify] public static long OrLong(long a, long b) { Spec.Ensures((long r) => r == (a | b)); return b | a; }
+            [Verify] public static ulong OrULong(ulong a, ulong b) { Spec.Ensures((ulong r) => r == (a | b)); return b | a; }
+            [Verify] public static int Constant(int a) { Spec.Ensures((int r) => r == (a | 4)); return a | 4; }
+            [Verify] public static Color Paint(Color c) { Spec.Ensures((Color r) => r == (c | Color.Green)); return c | Color.Green; }
+            [Verify] public static Color Mix(Color c, Color d) { Spec.Ensures((Color r) => r == (c | d) && (r & c) == c && (r & d) == d); return c | d; }
+            [Verify] public static Color Without(Color c, Color d) { Spec.Ensures((Color r) => r == (c & ~d)); return c & ~d; }
+        }
+        """);
+
+    // issue 427
+    [TestMethod]
+    public async Task WrongCodeAboutTheBitsOfTwoVariablesIsRefuted()
+    {
+        var (run, results) = await VerifyAsync("WrongBits", """
+            public static class M
+            {
+                [Verify] public static int Sum(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return a + b; }
+                [Verify] public static int Either(int a, int b) { Spec.Ensures((int r) => r == (a | b)); return a ^ b; }
+                [Verify] public static bool Any(int a, int n) { Spec.Ensures((bool r) => r == ((a & n) == n)); return (a & n) != 0; }
+            }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.HasCount(3, results);
+        foreach (var (rule, result) in results)
+        {
+            Assert.AreEqual(Codes.Refuted, result.Code, rule + run);
+        }
     }
 
     [TestMethod]

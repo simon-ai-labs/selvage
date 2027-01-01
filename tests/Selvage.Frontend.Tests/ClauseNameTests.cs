@@ -98,7 +98,6 @@ public sealed class ClauseNameTests
     [DataRow("X.P", "SEL1002", "X.P")]
     [DataRow("Q", "SEL1002", "Q")]
     [DataRow("Inner.P", "SEL1002", "Inner.P")]
-    [DataRow("Text.Length", "SEL1002", "Text.Length")]
     [DataRow("G", "SEL1004", "G")]
     [DataRow("X.G", "SEL1004", "X.G")]
     [DataRow("N.X.G", "SEL1004", "N.X.G")]
@@ -259,16 +258,12 @@ public sealed class ClauseNameTests
     }
 
     [TestMethod]
-    public void TypeThatTheContractCannotNameIsReportedAtTheName()
+    public void TypeThatOnlyThisPlaceCanNameIsUsedLikeAnyOther()
     {
-        var secret = Rejected(Ensures("(Secret)r == Secret.One")).Single();
-        Assert.AreEqual("SEL1001", secret.Id);
-        TestSources.AssertAt(secret, "Secret", occurrence: 1);
-
-        var local = Rejected(Ensures("(Local)r == (Local)a", outside: "file enum Local { One }")).Single();
-        Assert.AreEqual("SEL1001", local.Id);
-        TestSources.AssertAt(local, "Local", occurrence: 1);
-
+        // issue 145: refused as long as the clause was copied to another file.
+        Same(Ir.Bin(IrOp.Eq, R, IrExpr.Int32(1)), Bound(Ensures("(Secret)r == Secret.One")).Ensures);
+        Same(Ir.Bin(IrOp.Eq, R, A), Bound(Ensures("(Local)r == (Local)a", outside: "file enum Local { One }")).Ensures);
+        Same(Ir.Bin(IrOp.Eq, R, IrExpr.Int32(2)), Bound(Ensures("r == Text.Length")).Ensures);
         Same(Ir.Bin(IrOp.Eq, R, A), Bound(Ensures("(Color)r == (Color)a")).Ensures);
     }
 
@@ -437,19 +432,16 @@ public sealed class ClauseNameTests
 
     /// <summary>
     /// The type of a constant can be hidden without an alias: the project has one of the same name, and the constant comes from a library. No name leads
-    /// to its type then. Where the whole expression is a number, the type is not needed.
+    /// to its type then, and none is needed.
     /// </summary>
     [TestMethod]
-    public void ConstantWhoseTypeAnotherOneHidesIsReported()
+    public void ConstantWhoseTypeAnotherOneHidesKeepsItsType()
     {
         const string own = "namespace Rules { public enum Color : long { Red = 1 } }";
         var library = Library("Old", Narrow + " public static class Paint { public const Color Usual = Color.Red; }");
         string Source(string clause, string more) => "using Selvage; public static class T { [Verify] public static long F(int x) { Spec.Ensures((long r) => r == " + clause + "); return 1L + x; } } " + more;
 
-        var diagnostic = Rejected(Source("(long)(Rules.Paint.Usual + x)", own), library).Single();
-
-        Assert.AreEqual("SEL1001", diagnostic.Id);
-        TestSources.AssertAt(diagnostic, "Rules.Paint.Usual");
+        Same(Ir.Bin(IrOp.Eq, Ir.R, IrExpr.Widen(Ir.Add(IrExpr.Int32(1), A))), Bound(Source("(long)(Rules.Paint.Usual + x)", own), library).Ensures);
         Same(Ir.Bin(IrOp.Eq, Ir.R, IrExpr.Widen(Ir.Add(IrExpr.Int32(1), A))), Bound(Source("(long)(Rules.Paint.Usual + x)", ""), library).Ensures);
         Same(Ir.Bin(IrOp.Eq, Ir.R, IrExpr.Int64(1)), Bound(Source("(long)Rules.Paint.Usual", own), library).Ensures);
     }
@@ -473,15 +465,13 @@ public sealed class ClauseNameTests
     }
 
     [TestMethod]
-    public void MethodTheContractCannotNameIsReportedOnceAtItsName()
+    public void MethodOutsideTheProfileIsReportedOnceAtItsName()
     {
         const string method = "static class X { [Verify ATTRIBUTE] public static int M(REF int a) { Spec.Ensures((int r) => r == a); return a; } }";
         string Variant(string prefix, string attribute, string modifier) => "using Selvage; " + prefix + method.Replace("ATTRIBUTE", attribute).Replace("REF ", modifier);
         foreach (var (source, id) in new[]
         {
-            (Variant("file ", "", ""), "SEL1009"),
             (Variant("", "", "ref ").Replace("r == a", "r == 1"), "SEL1009"),
-            (Variant("", ", System.Obsolete(\"gone\", true)", ""), "SEL1001"),
         })
         {
             var diagnostic = Rejected(source).Single();
@@ -491,5 +481,8 @@ public sealed class ClauseNameTests
         }
 
         Bound(Variant("", "", ""));
+        // Nobody but the compiler and the user names the method.
+        Bound(Variant("file ", "", ""));
+        Bound(Variant("", ", System.Obsolete(\"gone\", true)", ""));
     }
 }

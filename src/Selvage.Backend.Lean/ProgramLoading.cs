@@ -438,7 +438,7 @@ public static partial class ProgramExtractor
                 needed.AddRange(md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(Mentions, null));
             }
 
-            var tokens = code.Instructions.Where(i => i.Op is >= ProgramOp.Ldfld and <= ProgramOp.Ldftn or ProgramOp.Ldflda or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Initobj or ProgramOp.Newarr or ProgramOp.CaughtIs).Select(i => (int)i.Operand)
+            var tokens = code.Instructions.Where(i => i.Op is >= ProgramOp.Ldfld and <= ProgramOp.Ldftn or ProgramOp.Ldflda or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Initobj or ProgramOp.Newarr or ProgramOp.CaughtIs or ProgramOp.Constrained).Select(i => (int)i.Operand)
                 .Concat(code.Regions.Where(r => r.Catches is not null).Select(r => r.Catches!.Value)).Where(t => t != ProgramFilters.AnyType).Select(MetadataTokens.EntityHandle).ToList();
             needed.AddRange(tokens.SelectMany(Named));
 

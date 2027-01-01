@@ -221,8 +221,8 @@ private def notNull : Contract where
 namespace Object
 def Extracted.body : Image := onObjects
 def contract : Contract := notNull
-sel_never 1 10 from [⟨[.ref none], [], [], [], []⟩, ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 3)), (11, .single 1), (12, .double 2)])], [], [], []⟩,
-  ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 4))])], [], [], []⟩] [3, 15, 17]
+sel_never 1 10 from [⟨[.ref none], [], [], [], [], []⟩, ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 3)), (11, .single 1), (12, .double 2)])], [], [], [], []⟩,
+  ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 4))])], [], [], [], []⟩] [3, 15, 17]
 example : NeverReached contract Extracted.body 1 3 := unreached3
 /-- error: Unknown identifier `unreached15` -/
 #guard_msgs in example : NeverReached contract Extracted.body 1 15 := unreached15

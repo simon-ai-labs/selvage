@@ -39,8 +39,8 @@ e2e="tests/Selvage.E2E.Tests"
 # runs. The parts are cut so that they take about as long as each other; only BuildTests, one class, takes longer.
 e2e_1="BuildTests"
 e2e_2="CompilerSkipTests OriginTests OrdinaryRuleTests"
-e2e_3="ReferencedMemberTests VerifyTests AliasTests CatalogModeTests"
-e2e_4="InitTests ReuseTests ReleaseTests CompilerOptionTests DerivationTests CheckTests"
+e2e_3="ReferencedMemberTests VerifyTests AliasTests CatalogModeTests ProgramModelTests CallPreconditionTests"
+e2e_4="InitTests ReuseTests ReleaseTests CompilerOptionTests DerivationTests CheckTests TimingTests UnchangedTests"
 # A class that is named but was renamed would move to the last part, and one named twice would run twice, both unnoticed.
 wrong=0
 for class in $e2e_1 $e2e_2 $e2e_3 $e2e_4; do

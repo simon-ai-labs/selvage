@@ -49,70 +49,19 @@ internal static class BuildMessages
             return (r.Hints ?? []).Select(hint => new RuleMessage(new SourcePlace(hint.Place.File, hint.Place.Line, hint.Place.Column, ""), hint.Code, hint.Text) { IsHint = true });
         }
 
-        var place = inputs.Sources.TryGetValue(r.Rule, out var source) && source.File.Length > 0 ? new SourcePlace(source.File, source.Line, source.Column, "") : null;
-        var reason = r.Reason.ReplaceLineEndings(" ");
-        if (r.Code is Codes.CallRefuted or Codes.CallOpen)
-        {
-            if (r.Counterexample is { FailedPrecondition: { } failed } violation)
-            {
-                var names = source?.Trace?.ParameterNames;
-                var arguments = violation.Args.Select((a, i) => names is not null && i < names.Count ? names[i] + " = " + a : a);
-                reason = $"Input ({string.Join(", ", arguments)}): {Counterexample.Subject(r.OptimisedForm)} violates the precondition of {failed}.";
-            }
-
-            if (r.CallSite is { } at)
-            {
-                place = new SourcePlace(at.File, at.Line, at.Column, "");
-            }
-        }
-        else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
-        {
-            reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
-            if (known.Violated is { } clause)
-            {
-                reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", known.ClauseOverflows == true);
-            }
-
-            if (known.Leaves is { } left)
-            {
-                place = new SourcePlace(left.File, left.Line, left.Column, "");
-            }
-        }
-        else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
-        {
-            // Explain at the source code: named inputs, the return reached, the violated postcondition.
-            var names = trace.ParameterNames;
-            var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
-            var why = trace.Explain(counter.Args, counter.Actual);
-            var expected = counter.Violated is not null ? counter.Expected is { } wanted ? Counterexample.Wanted(wanted) : null : why.Expected ?? counter.Expected;
-            reason = $"Input ({inputs2}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(trace.DisplayResult(counter.Actual))}" + (expected is null ? "." : $", expected {expected}.");
-            if (counter.Violated is { } asked)
-            {
-                reason += Violated(asked.Text, $"{asked.File}({asked.Line},{asked.Column})", counter.ClauseOverflows == true);
-            }
-            else if (why.Clause is { } clause)
-            {
-                reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", why.ClauseOverflows);
-            }
-
-            if (why.Sequence is { } sequence)
-            {
-                reason += $" Event sequence: {sequence}.";
-            }
-
-            if (why.Return is { } reached)
-            {
-                place = new SourcePlace(reached.File, reached.Line, reached.Column, "");
-            }
-        }
+        var source = inputs.Sources.GetValueOrDefault(r.Rule);
+        var explained = Explain(inputs, r);
+        var place = explained.Place is { } at ? new SourcePlace(at.File, at.Line, at.Column, "") : null;
+        var reason = explained.Message(Counterexample.Subject(r.OptimisedForm)) ?? r.Reason.ReplaceLineEndings(" ");
 
         // With [Verify] the identifier is internal; the developer knows the method.
         var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Method {source.Title}" : $"Rule {r.Rule}";
-        return [new RuleMessage(place, r.Code, $"{subject} {Label(r.Status)}. {reason}")];
+        return [new RuleMessage(place, r.Code, $"{subject} {Label(r.Status)}. {reason}{Reports.Behind(r)}")];
     }
 
-    private static string Violated(string clause, string place, bool overflows)
-        => overflows ? $" The clause {clause} in {place} overflows for this input and therefore does not hold." : $" Violated: {clause} in {place}.";
+    /// <summary>The outcome in terms of the source text. The answers about the last result are made from the same.</summary>
+    internal static RuleExplanation Explain(Inputs inputs, RuleResult r)
+        => RuleExplanation.Of(r, inputs.Sources.GetValueOrDefault(r.Rule), inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar);
 
     private static string Label(ResultStatus status) => status switch
     {

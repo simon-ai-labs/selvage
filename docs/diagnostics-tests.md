@@ -3,7 +3,7 @@
 For every diagnostic in [diagnostics.md](diagnostics.md): the test that produces it, the test that shows a
 neighbouring case without it, and the position that is asserted. `DiagnosticInventoryTests` compares this
 table with the codes in the source, the build targets and `diagnostics.md`, and checks that every test
-named here exists. It also checks that every code has its anchor in `diagnostics.md` and that the links of the analyzer lead
+named here exists. It also checks that every code has its section in `diagnostics.md` and that the links of the analyzer lead
 to these anchors; `DocumentationLinkTests` does the same for the links between the documents. That GitHub shows the page at
 the anchor is not tested. That the tests pass is shown by a run, not by this table.
 
@@ -30,6 +30,7 @@ structured result, where the build places the message at the method.
 | SEL1015 | `WorkflowStateTests.StepIntoAStateOutsideSpecStateIsReportedAtTheStep` | `WorkflowStateTests.WorkflowThatStaysInsideItsStatesIsAccepted` | step |
 | SEL1016 | `ExceptionClauseTests.WhatTheClauseCannotSayIsReportedAtItsPlace` | `ExceptionClauseTests.RuleOnValuesKeepsItsInputsAndNamesTheExceptionsInOrder` | type argument |
 | SEL1017 | `ContractChainTests.ChainNextToAMarkedMethodIsReportedAtEveryPlace` | `ContractChainTests.ContractProjectOfItsOwnIsBoundWithoutADiagnostic` | `Verify.For` |
+| SEL1018 | `ClassRuleTests.WhatWouldBreakItIsReportedAtItsPlace` | `ClassRuleTests.AcceptedForms` | clause or field |
 | SEL1101 | `VerifyTests.CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | method |
 | SEL1102 | `BuildTests.FrameworkWithoutEvidenceIsStated` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
 | SEL1103 | `ProofIndexTests.InvalidIndexWarnsAndIsReplaced` | `ProofIndexTests.RowsBindEveryHeaderFieldAndSurviveIndependentWrites` | run |
@@ -43,6 +44,7 @@ structured result, where the build places the message at the method.
 | SEL3001 | `VerifyTests.MethodOutsideTheAutomationWithoutACounterexampleStaysOpen` | `VerifyTests.WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees` | method |
 | SEL3002 | `EvaluatorTests.ResourceLimitIsUnknown` | `EvaluatorTests.ValidEvidenceIsProven` | result |
 | SEL3003 | `CallPreconditionTests.WithoutAConfirmedCounterexampleTheCallStaysOpen` | `CallPreconditionTests.BookMustEnterRemainingInsideItsDomain` | call |
+| SEL3004 | `EvaluatorTests.WhatStartsFromTheRuleOfAClassHoldsOnlyIfAllKeepIt` | `EvaluatorTests.ValidEvidenceIsProven` | result |
 | SEL4000 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4001 | `VerifyTests.MissingProverIsReportedAsMissingComponent` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
 | SEL4002 | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | run |

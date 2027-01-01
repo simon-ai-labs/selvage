@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="$(MSBuildThisFileDirectory)Selvage.Help.props" Condition="'$(_SelvageHelp)' == ''" />
   <!--
     Records what the compiler receives: its command line, as the Csc task made it, and what source generators
     added to the compilation. Their output is in no Compile item, only the compiler knows it, so the compiler
@@ -24,7 +25,7 @@
 
   <!-- Computed when it is needed: a project may import this file before the SDK has set IntermediateOutputPath. -->
   <Target Name="_SelvageCapturePaths">
-    <Error Condition="'$(IntermediateOutputPath)' == ''" Code="SEL4001" Text="Selvage: IntermediateOutputPath is empty; the compiler inputs cannot be recorded." />
+    <Error Condition="'$(IntermediateOutputPath)' == ''" Code="SEL4001" HelpLink="$(_SelvageHelp)#sel4001" Text="Selvage: IntermediateOutputPath is empty; the compiler inputs cannot be recorded." />
     <PropertyGroup>
       <!-- Without a trailing separator: before the closing quote of a compiler argument it would escape the quote. -->
       <_SelvageGeneratedDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-generated'))</_SelvageGeneratedDirectory>
@@ -256,11 +257,11 @@
     <Exec Command="$(_SelvageFormTool) optimised-form --compilation &quot;$(_SelvageFormDirectory)/compiler.request&quot; --out &quot;$(_SelvageFormDirectory)/compiler.rsp&quot;" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_SelvageFormExitCode" />
     </Exec>
-    <Error Condition="'$(_SelvageFormExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+    <Error Condition="'$(_SelvageFormExitCode)' != '0'" Code="SEL4000" HelpLink="$(_SelvageHelp)#sel4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
     <!-- Everything stands in the response file, only what concerns the process of the compiler does not. The task writes the errors of the compiler. -->
     <Csc ResponseFiles="$(_SelvageFormDirectory)/compiler.rsp" NoConfig="true" EnvironmentVariables="$(CscEnvironment)" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" Utf8Output="$(Utf8Output)"
          UseSharedCompilation="$(UseSharedCompilation)" SharedCompilationId="$(SharedCompilationId)" ContinueOnError="ErrorAndContinue" />
-    <Error Condition="'$(MSBuildLastTaskResult)' == 'false'" Code="SEL4030"
+    <Error Condition="'$(MSBuildLastTaskResult)' == 'false'" Code="SEL4030" HelpLink="$(_SelvageHelp)#sel4030"
            Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one name the lines; a Release build without that symbol would end with them too. Move what those lines miss out of '#if DEBUG', or put the lines into it." />
     <!-- The second compiler reads every file again. One that was changed since the first one read it, or changed and put back, is in one DLL and not in the other, and the PDB does
          not name a file for a source generator. The time shows it, or the content; the reference assemblies of .NET have only a time. -->
@@ -277,7 +278,7 @@
       <_SelvageUnseenTimesBehind>@(_SelvageInputUnseen->'%(ModifiedTime)')</_SelvageUnseenTimesBehind>
     </PropertyGroup>
     <Error Condition="'$(_SelvageInputHashes)' != '$(_SelvageInputHashesNow)'
-                      or '$(_SelvageTimesBefore)' != '$(_SelvageInputTimesBehind)' or '$(_SelvageUnseenTimes)' != '$(_SelvageUnseenTimesBehind)'" Code="SEL4027"
+                      or '$(_SelvageTimesBefore)' != '$(_SelvageInputTimesBehind)' or '$(_SelvageUnseenTimes)' != '$(_SelvageUnseenTimesBehind)'" Code="SEL4027" HelpLink="$(_SelvageHelp)#sel4027"
            Text="Selvage: a file that the compiler reads was written while this build ran, so the DLL that would be verified may have been compiled from another content than that of the build. Build again." />
     <ItemGroup>
       <_SelvageFormWritten Include="$(_SelvageFormDirectory)/**/*" />

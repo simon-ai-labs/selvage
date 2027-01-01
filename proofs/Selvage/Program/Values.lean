@@ -1016,26 +1016,203 @@ theorem given_sound {w : SWorld} (hw : PathOk E w.path) {p : Term} {rest : Unit 
     exact (Bool.false_ne_true ((decided_sound hw hf).mpr hp)).elim
   · exact h hp
 
-theorem prune_sound : ∀ {v : VC} {E : Env}, v.prune.holds E → v.holds E := by
+theorem limit_sound {p t : Term} {b low : Bool} {n : Int} (h : p.limit b = some (t, low, n)) (hb : b = true ↔ E.prop p) : if low then n ≤ E.int t else E.int t ≤ n := by
+  revert hb
+  unfold Term.limit at h
+  split at h <;> cases h <;> simp [Env.prop, Env.int] <;> omega
+
+/-- The limits hold or do not hold together with the comparisons they come from. -/
+theorem limit_complete {p t : Term} {low : Bool} {n : Int} (h : p.limit true = some (t, low, n)) (ht : if low then n ≤ E.int t else E.int t ≤ n) : E.prop p := by
+  unfold Term.limit at h
+  split at h <;> cases h <;> simp [Env.prop, Env.int] at ht ⊢ <;> first | contradiction | omega
+
+theorem known_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : q.known path = some b) : b = true ↔ E.prop q := by
+  unfold Term.known at h
+  split at h
+  · rename_i hd; cases h; exact decided_sound hp hd
+  simp only [Option.bind_eq_some_iff] at h
+  obtain ⟨⟨t, low, n⟩, hq, h⟩ := h
+  obtain ⟨⟨p, c⟩, he, h⟩ := List.exists_of_findSome?_eq_some h
+  simp only [Option.bind_eq_some_iff] at h
+  obtain ⟨⟨u, low', m⟩, hl, h⟩ := h
+  have h1 := limit_sound hl (hp _ he)
+  unfold implies at h
+  split at h <;> (rename_i ha hb; cases ha; cases hb; split at h <;> cases h; rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc; obtain ⟨hc, rfl⟩ := hc; simp at h1)
+  · simp only [true_iff]; exact limit_complete hq (by simp; omega)
+  · simp only [true_iff]; exact limit_complete hq (by simp; omega)
+  · simp only [Bool.false_eq_true, false_iff]; intro hx; have := limit_sound hq (b := true) (by simpa using hx); simp at this; omega
+  · simp only [Bool.false_eq_true, false_iff]; intro hx; have := limit_sound hq (b := true) (by simpa using hx); simp at this; omega
+
+theorem choose_sound (c a b : Term) : E.int (c.choose a b) = E.int (.ite c a b) := by
+  have turned {p q : Term} (h : E.prop q ↔ ¬ E.prop p) {x y : Term} : E.int (.ite q x y) = E.int (.ite p y x) := by
+    by_cases hp : E.prop p <;> simp [Env.int, h, hp]
+  unfold Term.choose
+  split
+  · rename_i x y
+    exact (turned (q := .lt y x) (p := .le x y) (by simp only [Env.prop]; omega)).trans (turned (by simp [Env.prop])).symm
+  · exact (turned (by simp [Env.prop])).symm
+  · exact (turned (by simp [Env.prop])).symm
+  · exact turned (by simp only [Env.prop]; omega)
+  · rfl
+
+theorem plain_sound {path : List (Term × Bool)} (hp : PathOk E path) (t : Term) : E.int (t.plain path) = E.int t := by
+  induction t with
+  | ite c a b _ ha hb =>
+    simp only [Term.plain]
+    split
+    · rename_i h; have := (known_sound hp h).mp rfl; simp only [Env.int, ha, this, ite_true]
+    · rename_i h; have : ¬ E.prop c := fun hc => Bool.false_ne_true ((known_sound hp h).mpr hc)
+      simp only [Env.int, hb, this, ite_false]
+    · rw [choose_sound]; simp only [Env.int, ha, hb]
+  | flag p =>
+    simp only [Term.plain]
+    split
+    · rename_i b h; have := known_sound hp h; cases b <;> simp_all [Env.int]
+    · rw [choose_sound]; simp only [Env.int]
+  | add a b ha hb => simp only [Term.plain, int_mkAdd, ha, hb, Env.int]
+  | sub a b ha hb => simp only [Term.plain, ha, hb, Env.int]
+  | mul a b ha hb => simp only [Term.plain, ha, hb, Env.int]
+  | wrap32 a ha => simp only [Term.plain, int_mkWrap32, ha, Env.int]
+  | wrap64 a ha => simp only [Term.plain, int_mkWrap64, ha, Env.int]
+  | _ => rfl
+
+theorem leastAndMost_sound {t : Term} {path : List (Term × Bool)} (hp : PathOk E path) :
+    (∀ l, (leastAndMost t path).1 = some l → l ≤ E.int t) ∧ (∀ h, (leastAndMost t path).2 = some h → E.int t ≤ h) := by
+  induction path with
+  | nil => simp [leastAndMost]
+  | cons e rest ih =>
+    obtain ⟨ih1, ih2⟩ := ih (fun e he => hp e (List.mem_cons_of_mem _ he))
+    simp only [leastAndMost]
+    split
+    · rename_i u low n hl
+      have hn := limit_sound hl (hp e (List.mem_cons_self ..))
+      split
+      · rename_i hu; subst hu
+        split <;> rename_i hlow <;> simp [hlow] at hn
+        · refine ⟨fun l h => ?_, ih2⟩
+          cases h; cases hx : (leastAndMost u rest).1 with
+          | none => exact hn
+          | some x => have := ih1 x hx; simp only [Option.elim]; omega
+        · refine ⟨ih1, fun l h => ?_⟩
+          cases h; cases hx : (leastAndMost u rest).2 with
+          | none => exact hn
+          | some x => have := ih2 x hx; simp only [Option.elim]; omega
+      · exact ⟨ih1, ih2⟩
+    · exact ⟨ih1, ih2⟩
+
+theorem extent_sound {path : List (Term × Bool)} (hp : PathOk E path) {t : Term} {lo hi : Int} (h : t.extent path = some (lo, hi)) : lo ≤ E.int t ∧ E.int t ≤ hi := by
+  have other {t : Term} {lo hi : Int} (h : (match t.bounds with
+      | some b => some b
+      | none => match leastAndMost t path with
+        | (some l, some h) => some (l, h)
+        | _ => none) = some (lo, hi)) : lo ≤ E.int t ∧ E.int t ≤ hi := by
+    split at h
+    · rename_i hb; cases h; exact bounds_sound E hb
+    · split at h
+      · rename_i hl; cases h
+        have := leastAndMost_sound (t := t) hp; rw [hl] at this
+        exact ⟨this.1 _ rfl, this.2 _ rfl⟩
+      · cases h
+  induction t generalizing lo hi with
+  | div a k ih =>
+    simp only [Term.extent] at h; split at h
+    · rename_i ha; split at h <;> cases h
+      have := ih ha
+      simp only [Env.int]; exact ⟨Int.ediv_le_ediv (by omega) this.1, Int.ediv_le_ediv (by omega) this.2⟩
+    · cases h
+  | add a b iha ihb =>
+    simp only [Term.extent] at h; split at h <;> cases h
+    rename_i ha hb; have := iha ha; have := ihb hb; simp only [Env.int]; omega
+  | sub a b iha ihb =>
+    simp only [Term.extent] at h; split at h <;> cases h
+    rename_i ha hb; have := iha ha; have := ihb hb; simp only [Env.int]; omega
+  | mul a b iha ihb =>
+    cases b
+    case lit =>
+      simp only [Term.extent] at h
+      split at h
+      · rename_i ha; split at h <;> cases h
+        have := iha ha; simp only [Env.int]
+        exact ⟨Int.mul_le_mul_of_nonneg_right this.1 (by omega), Int.mul_le_mul_of_nonneg_right this.2 (by omega)⟩
+      · cases h
+    all_goals exact other h
+  | ite p a b _ iha ihb =>
+    simp only [Term.extent] at h; split at h <;> cases h
+    rename_i ha hb; have := iha ha; have := ihb hb; simp only [Env.int]; split <;> omega
+  | _ => exact other h
+
+/-- What the path and the terms decide holds. -/
+theorem settle_sound {p : Term} : ∀ {path : List (Term × Bool)}, PathOk E path → E.prop (p.settle path) → E.prop p := by
+  induction p with
+  | and p q hp hq => intro path hk; simp only [Term.settle, prop_mkAnd, Env.prop]; exact fun ⟨h, h'⟩ => ⟨hp hk h, hq hk h'⟩
+  | or p q hp hq =>
+    intro path hk; simp only [Term.settle, prop_mkOr, Env.prop]
+    intro h
+    by_cases h' : E.prop p
+    · exact .inl h'
+    · exact .inr (hq (learn_sound hk (by simp [h'])) (h.resolve_left fun h => h' (hp hk h)))
+  | le a b =>
+    intro path hk
+    have ha' := plain_sound hk a; have hb' := plain_sound hk b
+    simp only [Term.settle]
+    split
+    · split
+      · rename_i ha hb h; intro _; have := extent_sound hk ha; have := extent_sound hk hb; simp only [Env.prop]; omega
+      · simp only [Env.prop, ha', hb']; exact id
+    · simp only [Env.prop, ha', hb']; exact id
+  | lt a b =>
+    intro path hk
+    have ha' := plain_sound hk a; have hb' := plain_sound hk b
+    simp only [Term.settle]
+    split
+    · split
+      · rename_i ha hb h; intro _; have := extent_sound hk ha; have := extent_sound hk hb; simp only [Env.prop]; omega
+      · simp only [Env.prop, ha', hb']; exact id
+    · simp only [Env.prop, ha', hb']; exact id
+  | eq a b =>
+    intro path hk
+    have ha' := plain_sound hk a; have hb' := plain_sound hk b
+    simp only [Term.settle]
+    split
+    · rename_i h; intro _; rw [h] at ha'; simp only [Env.prop]; exact ha'.symm.trans hb'
+    · simp only [Env.prop, ha', hb']; exact id
+  | _ =>
+    intro path hk; simp only [Term.settle]
+    split
+    · rename_i h; exact fun _ => (decided_sound hk h).mp rfl
+    · exact id
+
+theorem pruned_sound : ∀ {v : VC} {E : Env} {path : List (Term × Bool)}, PathOk E path → (v.pruned path).holds E → v.holds E := by
   intro v
   induction v with
-  | done | fail => intro E h; exact h
-  | need p v ih => intro E h; exact ⟨h.1, fun hp => ih (h.2 hp)⟩
+  | done => intro E path hk h; exact settle_sound hk h
+  | fail => intro E path hk h; exact h
+  | need p v ih =>
+    intro E path hk h
+    have next (hp : E.prop p) := learn_sound hk (q := p) (b := true) (by simp [hp])
+    simp only [VC.pruned] at h
+    split at h
+    · rename_i hs; have hp := settle_sound (p := p) hk (by rw [hs]; trivial); exact ⟨hp, fun _ => ih (next hp) h⟩
+    · have hp := settle_sound hk h.1; exact ⟨hp, fun _ => ih (next hp) (h.2 h.1)⟩
   | assume p v ih =>
-    intro E h hp
-    refine ih ?_
-    simp only [VC.prune] at h
+    intro E path hk h hp
+    refine ih (learn_sound hk (q := p) (b := true) (by simp [hp])) ?_
+    simp only [VC.pruned] at h
     split at h
     · rename_i hv; rw [hv]; exact h
     · exact h hp
   | fork p a b iha ihb =>
-    intro E h
-    simp only [VC.prune] at h
+    intro E path hk h
+    have yes (hp : E.prop p) := learn_sound hk (q := p) (b := true) (by simp [hp])
+    have no (hp : ¬ E.prop p) := learn_sound hk (q := p) (b := false) (by simp [hp])
+    simp only [VC.pruned] at h
     split at h
-    · rename_i ha hb; exact ⟨fun _ => iha (by rw [ha]; exact h), fun _ => ihb (by rw [hb]; exact h)⟩
-    · rename_i ha _; exact ⟨fun _ => iha (by rw [ha]; trivial), fun hp => ihb (h ((prop_mkNot ..).mpr hp))⟩
-    · rename_i hb _; exact ⟨fun hp => iha (h hp), fun _ => ihb (by rw [hb]; trivial)⟩
-    · exact ⟨fun hp => iha (h.1 hp), fun hp => ihb (h.2 hp)⟩
-  | all b v _ ih => intro E h; exact ⟨h.1, ih h.2⟩
+    · rename_i ha hb; exact ⟨fun hp => iha (yes hp) (by rw [ha]; exact h), fun hp => ihb (no hp) (by rw [hb]; exact h)⟩
+    · rename_i ha _; exact ⟨fun hp => iha (yes hp) (by rw [ha]; trivial), fun hp => ihb (no hp) (h ((prop_mkNot ..).mpr hp))⟩
+    · rename_i hb _; exact ⟨fun hp => iha (yes hp) (h hp), fun hp => ihb (no hp) (by rw [hb]; trivial)⟩
+    · exact ⟨fun hp => iha (yes hp) (h.1 hp), fun hp => ihb (no hp) (h.2 hp)⟩
+  | all b v hb ih => intro E path hk h; exact ⟨fun i hi => hb (path := []) (fun _ he => absurd he List.not_mem_nil) (h.1 i hi), ih hk h.2⟩
+
+theorem prune_sound {v : VC} {E : Env} (h : v.prune.holds E) : v.holds E := pruned_sound (path := []) (fun _ he => absurd he List.not_mem_nil) h
 
 end Selvage.Program

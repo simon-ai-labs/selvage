@@ -39,7 +39,9 @@ public sealed class RerunTests
         Assert.AreEqual(Rerun.Library, Reason(Evidence(tree: "other", sdk: "other"), File()));
         Assert.AreEqual(Rerun.Tools, Reason(Evidence(sdk: "other"), File("b")));
         Assert.AreEqual(Rerun.Tools, Reason(Evidence(), File(library: '1')));
-        Assert.AreEqual(Rerun.Tokens, Reason(Evidence(fresh: false), File("b").Replace("0x06000002", "0x06000009").Replace("0x28, 0x02,", "0x28, 0x09,")));
+        // issue 200: if only tokens moved, the program without them is the same, and the line for it is what is missing.
+        Assert.AreEqual(Rerun.Unlisted, Rerun.Reason(new EarlierRun(true, Evidence() with { PortableSha256 = "q" }, File("b") + " "), true, Evidence() with { PortableSha256 = "q" }, File()));
+        Assert.AreEqual(Rerun.Program, Rerun.Reason(new EarlierRun(true, Evidence() with { PortableSha256 = "q" }, File("b") + " "), true, Evidence() with { PortableSha256 = "r" }, File()));
         Assert.AreEqual(Rerun.Program, Reason(Evidence(), File("b").Replace("0x1F, 0x64", "0x1F, 0x65")));
         Assert.AreEqual(Rerun.Program, Reason(Evidence(), null), "Without the earlier proof file nobody knows better.");
         Assert.AreEqual(Rerun.Unlisted, Reason(Evidence(), File()));
@@ -55,14 +57,18 @@ public sealed class RerunTests
         {
             Rule = "R", Profile = "p", CatalogVersion = "1", StatementKind = "k", ProofModule = "m", ProofTheorem = "t", HullSha256 = "h", Searched = searched, Unreached = searched ? [7] : null,
         }));
-        var known = EarlierRun.Searched(before, "h");
+        static JobEvidence Now(string? hull, string? portable = null) => Evidence() with { HullSha256 = hull, PortableSha256 = portable };
+        var known = EarlierRun.Searched(before, Now("h"));
         Assert.AreEqual(searched, known!.Searched);
         Assert.AreEqual(searched ? 7 : null, known.Unreached?.Single());
-        Assert.IsNull(EarlierRun.Searched(before, "other"), "Another proof file has other branches.");
-        Assert.IsNull(EarlierRun.Searched(before with { FreshProof = null }, "h"));
-        Assert.IsNull(EarlierRun.Searched(before with { Schema = "selvage.evidence/7" }, "h"), "It could not say that a search was left out.");
-        Assert.IsNull(EarlierRun.Searched(before with { HullSha256 = null }, null));
-        Assert.IsNull(EarlierRun.Searched(null, "h"));
+        Assert.IsNull(EarlierRun.Searched(before, Now("other")), "Another proof file has other branches.");
+        // issue 200: the same program with other tokens has the same ones.
+        Assert.IsNotNull(EarlierRun.Searched(before with { PortableSha256 = "p" }, Now("other", "p")));
+        Assert.IsNull(EarlierRun.Searched(before with { PortableSha256 = "p" }, Now("other", "q")));
+        Assert.IsNull(EarlierRun.Searched(before with { FreshProof = null }, Now("h")));
+        Assert.IsNull(EarlierRun.Searched(before with { Schema = "selvage.evidence/7" }, Now("h")), "It could not say that a search was left out.");
+        Assert.IsNull(EarlierRun.Searched(before with { HullSha256 = null }, Now(null)));
+        Assert.IsNull(EarlierRun.Searched(null, Now("h")));
     }
 
     // issue 168
@@ -79,29 +85,14 @@ public sealed class RerunTests
     }
 
     [TestMethod]
-    public void OnlyTokensAreEqualAfterTheyMoved()
-    {
-        static string Moved(string from, string to) => Rerun.Normalised(File("b").Replace(from, to));
-        var normal = Rerun.Normalised(File());
-        Assert.AreEqual(normal, Rerun.Normalised(File("b")), "The digest follows from the rest.");
-        Assert.AreEqual(normal, Moved("0x02000002", "0x02000007"), "a token in the tables");
-        Assert.AreNotEqual(normal, Moved("0x06000002", "0x06000001"), "two tokens became one");
-        Assert.AreNotEqual(normal, Moved("0x06000002", "0x06000009"), "the bytes still name the old one");
-        Assert.AreNotEqual(normal, Moved("0x1F, 0x64", "0x1F, 0x65"), "a constant");
-        Assert.AreNotEqual(normal, Moved("0x0600000100000000", "0x0600000200000000"), "the number of a text is no token");
-        Assert.AreNotEqual(normal, Moved("A::Two", "A::Three"), "a name");
-        Assert.DoesNotContain("0x06000001,", normal);
-    }
-
-    [TestMethod]
     public void SummaryCountsTheReasonsAndIsSilentIfAllRulesAreNew()
     {
         Assert.IsNull(Rerun.Summary([]));
         Assert.IsNull(Rerun.Summary([Rerun.New, Rerun.New]));
         Assert.AreEqual("1 proof was run: 1 because the contract changed.", Rerun.Summary([Rerun.Contract]));
-        Assert.AreEqual("4 proofs were run: 2 because only metadata tokens moved, 1 because the rule is new, 1 because the method or something it uses changed.",
-            Rerun.Summary([Rerun.Program, Rerun.Tokens, Rerun.New, Rerun.Tokens]));
-        foreach (var reason in new[] { Rerun.New, Rerun.Format, Rerun.NotProven, Rerun.Contract, Rerun.Library, Rerun.Tools, Rerun.Tokens, Rerun.Program, Rerun.Unlisted })
+        Assert.AreEqual("4 proofs were run: 2 because the contract changed, 1 because the rule is new, 1 because the method or something it uses changed.",
+            Rerun.Summary([Rerun.Program, Rerun.Contract, Rerun.New, Rerun.Contract]));
+        foreach (var reason in new[] { Rerun.New, Rerun.Format, Rerun.NotProven, Rerun.Contract, Rerun.Library, Rerun.Tools, Rerun.Program, Rerun.Unlisted })
         {
             Assert.AreNotEqual("", Rerun.Text(reason));
         }

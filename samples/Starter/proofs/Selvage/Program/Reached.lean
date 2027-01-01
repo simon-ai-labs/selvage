@@ -102,7 +102,7 @@ instance : FromData Value := ⟨fun
   | .node ``Value.big [n] => .big <$> get n
   | _ => none⟩
 instance : FromData Start := ⟨fun
-  | .node ``Start.mk [a, o, s, r, t] => return ⟨← get a, ← get o, ← get s, ← get r, ← get t⟩
+  | .node ``Start.mk [a, o, s, r, t, k] => return ⟨← get a, ← get o, ← get s, ← get r, ← get t, ← get k⟩
   | _ => none⟩
 
 /-- A number as the search writes it. -/
