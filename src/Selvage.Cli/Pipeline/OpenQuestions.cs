@@ -53,30 +53,13 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
         return [.. Hints.Branches(program.Methods.First(m => m.Token == program.Entry)).Where(b => places(b) is not null)];
     }
 
-    /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
-    /// <param name="budget">The time for it. A process that reaches it shows nothing.</param>
-    public async Task<List<int>> UnreachedAsync(IrRule bound, IReadOnlyList<ObjectProber.Input> admitted, LeanBudget budget, CancellationToken ct)
+    /// <summary>The question to the prover which branches of a proven method no admitted input takes.</summary>
+    public BranchQuestion Unreached(IrRule bound, IReadOnlyList<ObjectProber.Input> admitted)
     {
-        var (plan, program, rule) = (planned.Plan, planned.Plan.Program!, _bound.Id);
-        var blocks = Branches();
-        List<int> unreached = [];
-        if (blocks.Count > 0)
-        {
-            var path = Path.Combine(planned.Directory, JobFile.Hints);
-            try
-            {
-                await File.WriteAllTextAsync(path, Hints.Questions(plan.Asked!, rule, plan.Entry, blocks, plan.Fuel, plan.EnumeratesInputs,
-                    Hints.Inputs(program, admitted.Select(i => i.Arguments).ToList()), Hints.Starts(bound, program, admitted)), ct).ConfigureAwait(false);
-                var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))).ToList(), run.Inputs.Lock.AllowedAxioms, ct, budget).ConfigureAwait(false);
-                unreached = blocks.Where((_, i) => shown[i]).ToList();
-            }
-            finally
-            {
-                File.Delete(path);
-            }
-        }
-
-        return unreached;
+        var (plan, program, rule, blocks) = (planned.Plan, planned.Plan.Program!, _bound.Id, Branches());
+        return new(blocks,
+            Hints.Questions(plan.Asked!, rule, plan.Entry, blocks, plan.Fuel, plan.EnumeratesInputs, Hints.Inputs(program, admitted.Select(i => i.Arguments).ToList()), Hints.Starts(bound, program, admitted)),
+            blocks.ConvertAll(b => (Hints.Theorem(rule, b), Hints.Statement(rule, plan.Entry, b))));
     }
 
     /// <summary>

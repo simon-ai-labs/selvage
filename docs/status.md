@@ -3,6 +3,33 @@
 As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.5.0
+
+**The checks of a pull request in parts ([issue 442](https://github.com/simon-ai-labs/selvage/issues/442)):** `verify` proves the rules of Selvage itself once per run instead of in seven jobs, runs the end-to-end tests in sixteen parts with four processes each, the acceptance in three, the test on Windows in two, and the unit tests once and
+without a network ([test strategy](quality/test-strategy.md#test-levels), [ADR-16](adr/ADR-16-self-verification.md)). A release takes the packages that this run has tried ([issue 458](https://github.com/simon-ai-labs/selvage/issues/458)). The target is a run under ten minutes; **no run has shown it yet**. In the [first run on GitHub](https://github.com/simon-ai-labs/selvage/actions/runs/53115886176), with ten parts, the slowest part took 15 minutes and the one before it 13, and the packages were tried on Windows and on a Mac 12 minutes after the start.
+
+**One call of the second kernel for all rules ([issue 460](https://github.com/simon-ai-labs/selvage/issues/460)):** `accept` and `--second-kernel` check all proofs together after the last of them. A shared answer that is not clean for every rule counts for none, and each proof is checked alone. The answers lie in `kernel/`, the evidence names their digests and is
+`selvage.evidence/10` ([ADR-11](adr/ADR-11-second-kernel.md#addition-of-31-december-2026-one-call-for-all-rules-of-a-run)). Not measured on Windows.
+
+**Shared processes for the hints ([issue 461](https://github.com/simon-ai-labs/selvage/issues/461)):** Questions about branches that are never taken go to Lean together, for several rules at a time ([ADR-15](adr/ADR-15-build-time.md#addition-of-31-december-2026-the-hints-share-their-processes)). The hints are the same.
+
+**An unchanged build on a busy machine ([issue 459](https://github.com/simon-ai-labs/selvage/issues/459)):** The inputs are hashed with one call for each file, because the task of MSBuild that hashes many at once waits for threads that .NET does not start when about 70 % of the memory are in use ([ADR-54](adr/ADR-54-unchanged-builds.md)).
+
+**Names and tables of a DLL are checked once per run and not for every rule ([issue 462](https://github.com/simon-ai-labs/selvage/issues/462)).** **Lean is unpacked by up to eight threads ([issue 455](https://github.com/simon-ai-labs/selvage/issues/455)):** the digest is compared before, and what `ZipFile` refuses is refused.
+
+**Four more modules in the proof library ([issue 447](https://github.com/simon-ai-labs/selvage/issues/447)):** `Program/Common`, `Program/Free`, `Program/Spans` and `Program/Statements` hold lemmas and definitions that stood in `Calls`, `Cases`, `Invariants`, `Sound` and their neighbours, so that three long modules start to compile earlier: 58 s instead of 76 s on 4 cores. **The proof library changes** in its files, not in a statement, a definition of the model or an
+axiom. Its digest is a new one, so every kept proof is made again once.
+
+**What was run on this state**, after the merge with 1.3.0 and 1.4.0, on a virtual machine with 4 cores, Linux x64, with the pinned .NET SDK and the pinned Lean:
+
+- All tests in one run of `eng/coverage/run.sh`, at `87c119f`: 853 end-to-end tests with the real prover and 5913 unit tests passed, none failed; 97.5 % of the lines and 94.0 % of the branches are covered.
+- The release build of `Selvage.slnx` with the proofs of Selvage itself, at `fac03d7`: 154 of 154 rules proven, no warning. The 15 DLLs in the packages are the ones that were proven.
+- The three parts of the acceptance at `fac03d7`: 150 methods of the small samples proven, and 150 of 150 broken variants of them refuted with their inputs, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected.
+- Both halves of `eng/release/try.ps1` with the packed packages, under PowerShell on Linux.
+- The workflow `editors` on GitHub, at `87c119f`, with the extensions for VS Code on Linux and Windows and for Visual Studio ([run 53077201629](https://github.com/simon-ai-labs/selvage/actions/runs/53077201629)).
+
+**Not run when this was written:** the changed `verify` on GitHub, so the time of a whole run of it is calculated and not measured, and with it the packages on Windows and macOS; the container images.
+
 ## In development for 1.2.0
 
 This state also contains the release candidate `1.1.3` and the published `1.1.2`, both below.

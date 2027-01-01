@@ -361,6 +361,51 @@ public sealed class HintTests
         Assert.AreEqual(refuted, await Run("3", "together", 2));
     }
 
+    // issue 461
+    [TestMethod]
+    public async Task SeveralRulesShareAProcessOfTheSearchAndKeepTheirHints()
+    {
+        const int rules = 8;
+        var methods = Enumerable.Range(1, rules).Select(i => $$"""
+                [Verify]
+                public static int Fee{{i}}(int month)
+                {
+                    Spec.Requires(month >= 1 && month <= 12);
+                    Spec.Ensures((int r) => r >= 0 && r <= {{i}});
+                    if (month > {{(i == 1 ? 11 : 12)}})
+                    {
+                        return 0;
+                    }
+
+                    return {{i}};
+                }
+            """);
+        var fixture = Fixture.Create("Fees", $$"""
+            using Selvage;
+
+            public static class Fees
+            {
+            {{string.Join("\n\n", methods)}}
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await Cli.RunAsync(new Dictionary<string, string?> { ["LEAN_NUM_THREADS"] = "2" }, fixture.Args("verify", outDir));
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        // The first method has a month that takes its branch, the others have none.
+        var hints = E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!.Split('.')[^1], r => (r.Hints ?? []).Where(h => h.Code == "SEL5001").Select(h => h.Place.Line).ToList());
+        for (var i = 1; i <= rules; i++)
+        {
+            CollectionAssert.AreEqual(i == 1 ? [] : new[] { 5 + (i - 1) * 13 + 7 }, hints[$"Fee{i}"], $"Fee{i}: " + run);
+        }
+
+        var phases = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().SelectMany(r => r!["phases"]!.AsArray()).ToList();
+        int Processes(string phase) => phases.Where(p => (string)p!["name"]! == phase).Sum(p => (int)p!["processes"]!);
+        Assert.AreEqual(rules, Processes(PhaseName.Lean), "A proof never shares its process (ADR-15).");
+        Assert.AreEqual(2, Processes(PhaseName.Hints), "One for each place.");
+        Assert.AreEqual(rules, phases.Count(p => (string)p!["name"]! == PhaseName.Hints), "Every rule says what its part took.");
+    }
+
     // issue 168
     [TestMethod]
     public async Task SearchThatWasLeftOutIsMadeUpForWithAKeptProof()

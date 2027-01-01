@@ -12,6 +12,8 @@ public sealed class AssemblyImage : IDisposable
 {
     private readonly Lazy<MetadataReader> _metadata;
     private readonly Lazy<ILookup<string, TypeDefinitionHandle>> _types;
+    private readonly Lazy<string?> _disorder;
+    private readonly Lazy<string?> _likeness;
 
     /// <param name="bytes">A copy of them is kept.</param>
     public AssemblyImage(byte[] bytes)
@@ -26,6 +28,8 @@ public sealed class AssemblyImage : IDisposable
         Pe = new PEReader(bytes);
         _metadata = new(() => Pe.GetMetadataReader());
         _types = new(() => Metadata.TypeDefinitions.ToLookup(t => NameOf(Metadata, t), StringComparer.Ordinal));
+        _disorder = new(() => ReferencedAssemblies.DisorderOf(Pe));
+        _likeness = new(() => ProgramExtractor.LikenessOf(this));
     }
 
     /// <summary>Reads the file once.</summary>
@@ -43,6 +47,12 @@ public sealed class AssemblyImage : IDisposable
 
     /// <summary>The types of the assembly by name, in the order of the metadata.</summary>
     internal ILookup<string, TypeDefinitionHandle> Types => _types.Value;
+
+    /// <summary>Why nothing of the DLL can be proven at all; null if nothing speaks against it. Each rule asks, and only the first one goes through the tables.</summary>
+    internal string? Disorder => _disorder.Value;
+
+    /// <summary>Which name in the metadata could be taken for another one; null if there is none. Each rule asks, and only the first one goes through the names.</summary>
+    internal string? Likeness => _likeness.Value;
 
     /// <summary>The name with its namespace and the types around it, as <c>N.T/C</c>.</summary>
     public static string NameOf(MetadataReader md, TypeDefinitionHandle handle)

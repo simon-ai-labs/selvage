@@ -849,7 +849,7 @@ Evidence was altered, contradicts itself or does not state completely how the pr
 
 The result for a required rule is missing.
 
-The result for a required rule is missing, or `selvage result` finds no result yet.
+The result for a required rule is missing, or what Lean, the second kernel or the comparison of the definitions printed for it is no longer there, or `selvage result` finds no result yet.
 
 **What to do.** Verify all required rules in one run, without `--rule`. After `selvage result`, build the project first.
 

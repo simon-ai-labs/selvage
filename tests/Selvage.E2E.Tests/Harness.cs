@@ -116,13 +116,22 @@ public static class E2E
 
     private static string RepoProofs => Path.Combine(RepoRoot, "proofs");
 
+    /// <summary>
+    /// A proof package whose library is compiled already, or null. <c>eng/coverage/run.sh</c> prepares it with <c>selvage init</c> once per machine and names it in this variable, because
+    /// several test processes would otherwise compile the same library at the same moment. Without it, as with a plain <c>dotnet test</c>, each process compiles the library itself.
+    /// </summary>
+    public const string LibraryVariable = "SELVAGE_E2E_LIBRARY";
+
+    public static string? CompiledLibrary { get; private set; }
+
     private static int _counter;
 
     [AssemblyInitialize]
     public static async Task InitializeAsync(TestContext context)
     {
         WorkRoot = Directory.CreateTempSubdirectory("selvage-e2e-").FullName;
-        ProofRoot = NewProofRoot("proofs");
+        CompiledLibrary = CheckedLibrary(Environment.GetEnvironmentVariable(LibraryVariable));
+        ProofRoot = NewProofRoot("proofs", CompiledLibrary);
         var doctor = await Cli.RunAsync("doctor", "--lock", LockPath, "--proofs", ProofRoot);
         if (doctor.ExitCode != 0)
         {
@@ -149,11 +158,26 @@ public static class E2E
         return path;
     }
 
+    /// <summary>The prepared proof package. One without a compiled library ends the run: compiling it after all would hide that the preparation failed.</summary>
+    public static string? CheckedLibrary(string? directory)
+    {
+        if (string.IsNullOrEmpty(directory))
+        {
+            return null;
+        }
+
+        return File.Exists(Path.Combine(directory, ".lake", "build", "lib", "lean", "Selvage.olean")) ? directory
+            : throw new InvalidOperationException($"{LibraryVariable} names '{directory}', which holds no compiled Lean library. Prepare it as eng/coverage/run.sh does, or remove the variable.");
+    }
+
+    /// <summary>A copy of the proof package of the repository with what is compiled already, so that nothing that a test does to the library reaches another one.</summary>
+    public static string NewProofRoot(string name) => NewProofRoot(name, CompiledLibrary);
+
     /// <summary>
-    /// Copies the proof package of the repository without build output: the library and the package
-    /// files. The first verification builds the library in the copy.
+    /// Copies the proof package of the repository without its build output: the library and the package files. The build output comes from <paramref name="compiled"/>, or the first
+    /// verification builds the library in the copy. Lake compares the sources with those that were compiled in either case.
     /// </summary>
-    public static string NewProofRoot(string name)
+    public static string NewProofRoot(string name, string? compiled)
     {
         var root = NewDirectory(name);
         foreach (var file in new[] { "Selvage.lean", "lakefile.toml", "lean-toolchain", "lake-manifest.json" })
@@ -162,6 +186,11 @@ public static class E2E
         }
 
         CopyTree(Path.Combine(RepoProofs, "Selvage"), Path.Combine(root, "Selvage"), _ => true);
+        if (compiled is not null)
+        {
+            CopyTree(Path.Combine(compiled, ".lake"), Path.Combine(root, ".lake"), _ => true);
+        }
+
         return root;
     }
 

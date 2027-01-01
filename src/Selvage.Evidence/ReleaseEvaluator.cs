@@ -1,7 +1,14 @@
 namespace Selvage.Evidence;
 
 /// <summary>A piece of evidence with its original report, as read from the artifact directory.</summary>
-public sealed record EvidenceBundle(JobEvidence Evidence, string? RawReportText, string? Location = null);
+public sealed record EvidenceBundle(JobEvidence Evidence, string? RawReportText, string? Location = null)
+{
+    /// <summary>What the second kernel printed. Null if the evidence names no answer, or if its file is missing.</summary>
+    public string? KernelAnswer { get; init; }
+
+    /// <summary>What the comparison of the definitions printed. Null as for the second kernel.</summary>
+    public string? DefinitionsAnswer { get; init; }
+}
 
 /// <summary>The proof file a rule must have, derived anew from contract and delivered bytes: its theorem, the digest of the text, and the digest that it makes Lean print.</summary>
 public sealed record ExpectedProof(string Theorem, string HullSha256, string ProofSha256)
@@ -177,6 +184,10 @@ public static class ReleaseEvaluator
     {
         var e = bundle.Evidence;
         RuleResult Error(string code, string reason) => Fail(rule, profile, ResultStatus.Error, code, reason, e, bundle.Location);
+        // Like the original report of Lean, an answer is read only if it is there and unchanged.
+        RuleResult? Unusable(string? digest, string? answer, string whose) => digest is null ? null
+            : answer is null ? Error(Codes.MissingResult, $"The original answer of the {whose} is missing.")
+            : Hashing.Sha256Hex(answer) != digest ? Error(Codes.EvidenceTampered, $"The original answer of the {whose} was changed after the check.") : null;
 
         if (e.Schema != JobEvidence.SchemaId)
         {
@@ -483,7 +494,14 @@ public static class ReleaseEvaluator
             return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
         }
 
-        if (e.SecondKernel?.Problem(expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws, expectedProof.Calls, expectedProof.Independent) is { } refusal)
+        if (Unusable(e.SecondKernel?.AnswerSha256, bundle.KernelAnswer, "second kernel") is { } lost)
+        {
+            return lost;
+        }
+
+        // It may have been asked about all proofs of the run at once. Then the answer names the theorems of other rules as well, but none that this decision does not know.
+        if (e.SecondKernel?.Problem(bundle.KernelAnswer!, expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws, expectedProof.Calls, expectedProof.Independent,
+                [.. expectations.ExpectedProofs.Values.Select(p => p.Theorem)]) is { } refusal)
         {
             return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
         }
@@ -494,7 +512,12 @@ public static class ReleaseEvaluator
             return Error(Codes.DefinitionsDiffer, "The definitions behind the proven statement were not compared with those of this version of Selvage, and this decision requires it.");
         }
 
-        if (e.Definitions?.Problem(expectedProof.Theorem, expectedProof.Independent) is { } difference)
+        if (Unusable(e.Definitions?.AnswerSha256, bundle.DefinitionsAnswer, "comparison of the definitions") is { } gone)
+        {
+            return gone;
+        }
+
+        if (e.Definitions?.Problem(bundle.DefinitionsAnswer!, expectedProof.Theorem, expectedProof.Independent) is { } difference)
         {
             return Error(Codes.DefinitionsDiffer, difference);
         }

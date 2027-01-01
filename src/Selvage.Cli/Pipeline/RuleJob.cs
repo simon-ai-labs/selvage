@@ -35,6 +35,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     private StoredProof? _stored;
     private Observations? _seen;
 
+    // The evidence when Lean had accepted the proof, if the second kernel is to check it as well.
+    private JobEvidence? _accepted;
+
     // The admitted inputs the method was run with.
     private IReadOnlyList<ObjectProber.Input> _admitted = [];
 
@@ -576,9 +579,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             _ = run.Store?.Put(Expected, verified.Value.Raw, _o.RunId, _facts.Sha256, (long)verified.Process!.Elapsed.TotalMilliseconds, _evidence.Observations);
         }
 
-        if (report.Verified && module is not null && await SecondKernelAsync(module, ct).ConfigureAwait(false) is { } unchecked_)
+        if (report.Verified && module is not null)
         {
-            return unchecked_;
+            (_accepted, AsksKernel) = (_evidence, true);
         }
 
         await ExplainAsync(report, budget, ct).ConfigureAwait(false);
@@ -623,22 +626,30 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
     }
 
-    private async Task<JobEvidence?> SecondKernelAsync(string module, CancellationToken ct)
+    /// <summary>Whether the second kernel is to check this proof as well.</summary>
+    public bool AsksKernel { get; private set; }
+
+    /// <summary>What the second kernel is asked about this rule after all proofs. Null if this run does not ask it, or if Lean did not accept the proof.</summary>
+    public KernelQuestion? Kernel => !AsksKernel ? null
+        : new(new KernelProof(rule.Id, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id), _plan.Threads?.Order is not null), LeanEmitter.Challenge(_plan.Asked!)), Expected);
+
+    /// <summary>The evidence with the answer to <see cref="Kernel"/>.</summary>
+    /// <param name="evidence">What <see cref="RunAsync"/> returned.</param>
+    /// <param name="profileDirectory">Where the answers are written.</param>
+    public async Task<JobEvidence> CheckedAsync(JobEvidence evidence, ToolCall<KernelReport> second, string profileDirectory, CancellationToken ct)
     {
-        // A tool from a checkout brings no library to compare with, and the result says that nothing was compared.
-        var challenge = run.Library is { } library ? new Challenge(LeanEmitter.Challenge(_plan.Asked!), library) : null;
-        var second = await times.InAsync(PhaseName.SecondKernel, () => new SecondKernel(run.Runner, _o.Timeout).CheckAsync(_o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id), _plan.Threads?.Order is not null), _inputs.Lock.AllowedAxioms, challenge, ct)).ConfigureAwait(false);
         if (second.Value is not { } answer)
         {
-            return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);
+            // Without an answer there is no result, and nothing is said about the code.
+            return _accepted! with { DurationMs = evidence.DurationMs, Failure = new PipelineFailure(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic) };
         }
 
-        _evidence = _evidence with
+        return evidence with
         {
-            SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output },
-            Definitions = answer.Definitions is { } compared ? new DefinitionsCheck { Name = compared.Name, ExitCode = compared.ExitCode, Output = compared.Output } : null,
+            SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, AnswerSha256 = await EvidenceStore.WriteAnswerAsync(profileDirectory, answer.Output, ct).ConfigureAwait(false) },
+            Definitions = answer.Definitions is { } compared
+                ? new DefinitionsCheck { Name = compared.Name, ExitCode = compared.ExitCode, AnswerSha256 = await EvidenceStore.WriteAnswerAsync(profileDirectory, compared.Output, ct).ConfigureAwait(false) } : null,
         };
-        return null;
     }
 
     /// <summary>What there is to say besides the verdict: which part of an open rule is open, and what a finished proof tells about the code.</summary>
@@ -665,19 +676,17 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
     }
 
-    /// <summary>Asks after all proofs which branches of this proven method are never taken.</summary>
+    /// <summary>What to ask after all proofs: which branches of this proven method are never taken.</summary>
+    public BranchQuestion Unreached() => new OpenQuestions(run, Planned).Unreached(_bound!, _admitted);
+
+    /// <summary>The evidence with the answer to <see cref="Unreached"/>.</summary>
     /// <param name="evidence">What <see cref="RunAsync"/> returned, with <c>Searched</c> false.</param>
-    /// <param name="budget">The time for all rules. One rule gets at most half of what is left, so that a slow one does not cost the others theirs. If the time is used up, the evidence stays as it is.</param>
-    /// <param name="search">Takes the time of the search.</param>
-    public async Task<JobEvidence> SearchAsync(JobEvidence evidence, LeanBudget budget, RuleTimings search, CancellationToken ct)
-    {
-        var own = new LeanBudget(budget.Left / 2, budget);
-        var unreached = await search.InAsync(PhaseName.Hints, () => new OpenQuestions(run, Planned).UnreachedAsync(_bound!, _admitted, own, ct)).ConfigureAwait(false);
-        return own.Left == 0 ? evidence : evidence with
+    /// <param name="unreached">Null: there was no time for an answer, and the evidence stays as it is.</param>
+    public JobEvidence Searched(JobEvidence evidence, IReadOnlyList<int>? unreached)
+        => unreached is null ? evidence : evidence with
         {
-            Searched = true, Unreached = unreached is { Count: > 0 } ? unreached : null, Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
+            Searched = true, Unreached = unreached.Count > 0 ? [.. unreached] : null, Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
         };
-    }
 
     /// <summary>The questions take time, and the diagnostic comes at the end of the run.</summary>
     private void SayOpen() => run.Say($"Selvage: {rule.Title} is not proven; asking which part is open.");

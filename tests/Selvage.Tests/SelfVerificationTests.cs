@@ -311,6 +311,52 @@ public sealed class SelfVerificationTests
             "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));
     }
 
+    /// <summary>What MSBuild makes of one of the five projects, with <c>SelvageSelfVerification</c> as given or not given at all.</summary>
+    private static async Task<(int Exit, string Output)> MsBuildAsync(string? value, params string[] arguments)
+    {
+        var run = await ProcessRunner.RunAsync("dotnet", ["msbuild", Path.Combine(Repo.Root, "src", "Selvage.Evidence", "Selvage.Evidence.csproj"), "-nologo", "-p:Configuration=Release", .. arguments],
+            Repo.Root, TimeSpan.FromMinutes(5), new Dictionary<string, string?> { ["SelvageSelfVerification"] = value });
+        return (run.ExitCode, run.StandardOutput + run.StandardError);
+    }
+
+    // issue 444
+    [TestMethod]
+    [DataRow(null, true)]
+    [DataRow("true", true)]
+    [DataRow("false", false)]
+    public async Task OnlyTheSwitchLeavesThePublishedPackageOutOfTheBuild(string? value, bool proves)
+    {
+        // One project: all five import the same file, as the next test but one says.
+        var (exit, output) = await MsBuildAsync(value, "-getItem:PackageReference", "-getItem:Reference");
+        Assert.AreEqual(0, exit, output);
+        using var evaluated = JsonDocument.Parse(output);
+        var items = evaluated.RootElement.GetProperty("Items");
+        var package = items.GetProperty("PackageReference").EnumerateArray().Single(p => p.GetProperty("Identity").GetString() == "Selvage.Build");
+        // The package stays referenced, so its digest in packages.lock.json is checked in both cases.
+        Assert.AreEqual(proves ? null : "none", package.TryGetProperty("IncludeAssets", out var assets) ? assets.GetString() : null);
+        // Without its targets the attributes still have to come from it, or nothing compiles.
+        // The targets of the package add the same reference; they are there or not depending on the last restore.
+        var contracts = items.GetProperty("Reference").EnumerateArray().Where(r => r.GetProperty("DefiningProjectName").GetString() == "SelfVerification").ToList();
+        Assert.HasCount(proves ? 0 : 1, contracts);
+        Assert.IsTrue(contracts.All(c => c.GetProperty("HintPath").GetString()!.Replace('\\', '/').EndsWith("/contracts/Selvage.Contracts.dll", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A value that is neither would otherwise turn the proof off or leave it on without a word.</summary>
+    // issue 444
+    [TestMethod]
+    [DataRow("no", false)]
+    [DataRow("off", false)]
+    [DataRow("False", false)]
+    [DataRow("1", false)]
+    [DataRow("true", true)]
+    [DataRow("false", true)]
+    public async Task OtherValueOfTheSwitchIsRefusedByName(string value, bool known)
+    {
+        var (exit, output) = await MsBuildAsync(value, "-t:_SelvageSelfVerificationValue");
+        Assert.AreEqual(known, exit == 0, output);
+        Assert.AreEqual(!known, output.Contains($"SelvageSelfVerification is '{value}'. It can only be 'true' or 'false'.", StringComparison.Ordinal), output);
+    }
+
     [TestMethod]
     public void EveryAssemblyWithRulesIsVerifiedByThePublishedPackage()
     {

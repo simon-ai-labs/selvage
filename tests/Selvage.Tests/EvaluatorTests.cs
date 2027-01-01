@@ -178,10 +178,11 @@ public sealed class EvaluatorTests
     {
         const string same = "con-leche: accepted 4185 declarations, 2 axioms justified by the solution x (7676 declarations accepted) (--verified)\n"
             + "con-leche: theorem SelvageGenerated.I01.required justified by the solution\ncon-leche: theorem SelvageGenerated.I01.satisfiable justified by the solution\n";
-        static DefinitionsCheck Answer(string output, int exit = 0) => new() { Name = "con-leche", ExitCode = exit, Output = output };
+        static (string Text, DefinitionsCheck Check) Answer(string output, int exit = 0) => (output, new() { Name = "con-leche", ExitCode = exit, AnswerSha256 = Hashing.Sha256Hex(output) });
+        static EvidenceBundle With((string Text, DefinitionsCheck Check) answer) => Bundle(change: e => e with { Definitions = answer.Check }) with { DefinitionsAnswer = answer.Text };
         var demanded = Expectations() with { Definitions = true };
-        Assert.IsTrue(Evaluate(Bundle(change: e => e with { Definitions = Answer(same) }), demanded).Released);
-        Assert.IsTrue(Evaluate(Bundle(change: e => e with { Definitions = Answer(same.Replace("\n", "\r\n")) }), demanded).Released);
+        Assert.IsTrue(Evaluate(With(Answer(same)), demanded).Released);
+        Assert.IsTrue(Evaluate(With(Answer(same.Replace("\n", "\r\n"))), demanded).Released);
 
         AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
         foreach (var (refused, says) in new[]
@@ -195,15 +196,16 @@ public sealed class EvaluatorTests
         })
         {
             // It counts also where nobody asked for it.
-            var result = Evaluate(Bundle(change: e => e with { Definitions = refused }));
+            var result = Evaluate(With(refused));
             AssertRejected(result, ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
             StringAssert.Contains(result.Results[0].Reason, says);
         }
 
         // Where the proof file also speaks of other threads (issue 352), that statement was compared as well.
-        Assert.IsNull(Answer(same).Problem("SelvageGenerated.I01.required"));
-        StringAssert.EndsWith(Answer(same).Problem("SelvageGenerated.I01.required", independent: true), "does not name independent.");
-        Assert.IsNull(Answer(same + "con-leche: theorem SelvageGenerated.I01.independent justified by the solution\n").Problem("SelvageGenerated.I01.required", independent: true));
+        var check = Answer(same).Check;
+        Assert.IsNull(check.Problem(same, "SelvageGenerated.I01.required"));
+        StringAssert.EndsWith(check.Problem(same, "SelvageGenerated.I01.required", independent: true), "does not name independent.");
+        Assert.IsNull(check.Problem(same + "con-leche: theorem SelvageGenerated.I01.independent justified by the solution\n", "SelvageGenerated.I01.required", independent: true));
     }
 
     // issue 352
@@ -239,22 +241,88 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void SecondKernelHasToAcceptThisTheoremInThisProofFile()
     {
-        static SecondKernelCheck Answer(string output, int exit = 0) => new() { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = exit, Output = output };
         var demanded = Expectations() with { SecondKernel = true };
-        var accepted = Evaluate(Bundle(change: e => e with { SecondKernel = Answer(KernelAnswer) }), demanded);
+        var accepted = Evaluate(WithKernel(KernelAnswer), demanded);
         Assert.AreEqual(ResultStatus.Proven, accepted.Results[0].Status, accepted.Results[0].Reason);
         Assert.AreEqual("nanoda 0.4", accepted.Results[0].SecondKernel);
-        Assert.IsTrue(Evaluate(Bundle(change: e => e with { SecondKernel = Answer(KernelAnswer.Replace("Program.", "").Replace("Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body", "Satisfiable SelvageGenerated.I01.contract")) }), demanded).Released, "Rules about values use the other model.");
+        Assert.IsTrue(Evaluate(WithKernel(KernelAnswer.Replace("Program.", "").Replace("Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body", "Satisfiable SelvageGenerated.I01.contract")), demanded).Released, "Rules about values use the other model.");
 
         AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
         foreach (var refused in new[]
         {
-            Answer("panicked", 101), Answer(KernelAnswer, 1), Answer(""), Answer(KernelAnswer.Replace("I01.contract", "I02.contract")), Answer(KernelAnswer.Replace("Contract.Obligation", "Trivial")), Answer(KernelAnswer.Replace("Contract.Satisfiable", "Trivial")),
-            Answer(KernelAnswer.Replace(Sha, new string('0', 64))), Answer(KernelAnswer + "axiom sorryAx.{u} (a : Sort u) : a\n\n"), Answer(KernelAnswer + "axiom propextra : False\n\n"),
+            WithKernel("panicked", 101), WithKernel(KernelAnswer, 1), WithKernel(""), WithKernel(KernelAnswer.Replace("I01.contract", "I02.contract")), WithKernel(KernelAnswer.Replace("Contract.Obligation", "Trivial")), WithKernel(KernelAnswer.Replace("Contract.Satisfiable", "Trivial")),
+            WithKernel(KernelAnswer.Replace(Sha, new string('0', 64))), WithKernel(KernelAnswer + "axiom sorryAx.{u} (a : Sort u) : a\n\n"), WithKernel(KernelAnswer + "axiom propextra : False\n\n"),
         })
         {
             // It counts also where nobody asked for it.
-            AssertRejected(Evaluate(Bundle(change: e => e with { SecondKernel = refused })), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
+            AssertRejected(Evaluate(refused), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
+        }
+    }
+
+    private static EvidenceBundle WithKernel(string answer, int exit = 0, string id = "I01")
+        => Bundle(id, change: e => e with { SecondKernel = new() { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = exit, AnswerSha256 = Hashing.Sha256Hex(answer) } }) with { KernelAnswer = answer };
+
+    /// <summary>The proofs of a run are checked together. Each rule looks for its own part of the answer, and everything else in it has to be explained.</summary>
+    // issue 460
+    [TestMethod]
+    public void AnswerOfTheSecondKernelMayBeAboutSeveralRules()
+    {
+        var first = KernelAnswer[..KernelAnswer.IndexOf("axiom", StringComparison.Ordinal)];
+        var axioms = KernelAnswer[first.Length..];
+        var second = first.Replace("I01", "I02", StringComparison.Ordinal);
+        var demanded = Expectations(ids: ["I01", "I02"]) with { SecondKernel = true };
+        ResultDocument Both(string answer) => ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", demanded, [WithKernel(answer), WithKernel(answer, id: "I02")], Decision.DecodeRaw);
+        foreach (var answer in new[] { first + second + axioms, second + first + axioms, axioms + second + first })
+        {
+            var both = Both(answer);
+            Assert.IsTrue(both.Released, string.Join(" | ", both.Results.Select(r => r.Reason)));
+        }
+
+        const string names = "does not name the required statement", more = "names something other than the allowed axioms: ";
+        string[] parts = first.Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+        foreach (var (answer, says) in new[]
+        {
+            (second + axioms, names),
+            (second + first.Replace(Sha, new string('0', 64), StringComparison.Ordinal) + axioms, names),
+            // The digest of the proof file stands with another statement.
+            (string.Join("\n\n", parts[0], parts[1], second.TrimEnd('\n'), parts[2], axioms), names),
+            (string.Join("\n\n", parts[1], parts[0], parts[2], second, axioms), names),
+            // The same theorem once more, as a rule nobody knows, and under a name the kernel was not asked about.
+            (first + first.Replace("Contract.Obligation", "Trivial", StringComparison.Ordinal) + second + axioms, more + "theorem SelvageGenerated.I01.required"),
+            (first + second + second.Replace("I02", "I03", StringComparison.Ordinal) + axioms, more + "theorem SelvageGenerated.I03.required"),
+            (first + second + "theorem SelvageGenerated.I02.other : False := _\n\n" + axioms, more + "theorem SelvageGenerated.I02.other"),
+            (first + second + "axiom SelvageGenerated.I02.required : False\n\n" + axioms, more + "axiom SelvageGenerated.I02.required"),
+            (first + second + axioms + "axiom sorryAx.{u} (a : Sort u) : a\n\n", more + "axiom sorryAx"),
+        })
+        {
+            var result = Both(answer).Results[0];
+            Assert.AreEqual(Codes.SecondKernel, result.Code, answer);
+            StringAssert.Contains(result.Reason, says);
+        }
+
+        // What is wrong with one rule does not touch the other.
+        Assert.AreEqual(ResultStatus.Proven, Both(second + axioms).Results[1].Status);
+    }
+
+    // issue 460
+    [TestMethod]
+    public void AnswersThatAreMissingOrChangedAreRefused()
+    {
+        const string same = "con-leche: theorem SelvageGenerated.I01.required justified by the solution\ncon-leche: theorem SelvageGenerated.I01.satisfiable justified by the solution\n";
+        var whole = WithKernel(KernelAnswer);
+        whole = whole with { Evidence = whole.Evidence with { Definitions = new() { Name = "con-leche", AnswerSha256 = Hashing.Sha256Hex(same) } }, DefinitionsAnswer = same };
+        Assert.IsTrue(Evaluate(whole).Released);
+        foreach (var (bundle, code, says) in new[]
+        {
+            (whole with { KernelAnswer = null }, Codes.MissingResult, "The original answer of the second kernel is missing."),
+            (whole with { KernelAnswer = KernelAnswer + "\n" }, Codes.EvidenceTampered, "The original answer of the second kernel was changed after the check."),
+            (whole with { DefinitionsAnswer = null }, Codes.MissingResult, "The original answer of the comparison of the definitions is missing."),
+            (whole with { DefinitionsAnswer = same + "\n" }, Codes.EvidenceTampered, "The original answer of the comparison of the definitions was changed after the check."),
+        })
+        {
+            var result = Evaluate(bundle);
+            AssertRejected(result, ResultStatus.Error, code, ExitCodes.TechnicalError);
+            Assert.AreEqual(says, result.Results[0].Reason);
         }
     }
 

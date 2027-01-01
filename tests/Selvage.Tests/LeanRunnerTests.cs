@@ -22,10 +22,12 @@ public sealed class LeanRunnerTests
         return hull;
     }
 
+    private static KernelProof Proof(string rule = "I01") => new(rule, ["a"], "the statement");
+
     [TestMethod]
     public async Task SecondKernelWithoutLeanIsNotFound()
     {
-        var call = await new SecondKernel(new LeanRunner("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.Combine(Path.GetTempPath(), "hull.olean"), [], []);
+        var call = await new SecondKernel(new LeanRunner("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.GetTempPath(), [Proof()], []);
         Assert.AreEqual(ToolOutcome.NotFound, call.Outcome);
         Assert.IsNull(call.Value);
         StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: Lean was not found: ");
@@ -41,11 +43,11 @@ public sealed class LeanRunnerTests
         }
 
         using var tool = new FakeTool();
-        var module = Path.Combine(tool.Home, "hull.olean");
+        var module = Path.Combine(tool.Home, "I01", "hull.olean");
         var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
         File.Copy(tool.Executable, Path.Combine(bin, "nanoda_bin"));
-        File.WriteAllText(Path.Combine(bin, "stderr.txt"), $"unknown module prefix 'hull'\nfailed to read file '{module}', invalid header\n");
-        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1), FakeTool.ExitCode(1)).CheckAsync(tool.Home, module, [], []);
+        File.WriteAllText(Path.Combine(bin, "stderr.txt"), $"unknown module prefix 'I01.hull'\nfailed to read file '{module}', invalid header\n");
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1), FakeTool.ExitCode(1)).CheckAsync(tool.Home, tool.Home, [Proof()], []);
         Assert.AreEqual($"{tool.Home}/compiled:{tool.Home}", File.ReadAllText(Path.Combine(bin, "leanpath.txt")).Trim(), "What the proof file imports is found where Lean found it.");
         Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
         Assert.AreEqual("The second kernel could not be run: nanoda_bin --help exited with code 1: "
@@ -69,7 +71,7 @@ public sealed class LeanRunnerTests
         }
 
         using var tool = new FakeTool();
-        var module = Path.Combine(tool.Home, "hull.olean");
+        var rule = Directory.CreateDirectory(Path.Combine(tool.Home, "I01")).FullName;
         var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
         void Script(string name, string body)
         {
@@ -89,13 +91,13 @@ public sealed class LeanRunnerTests
             Script("con-leche", $"echo \"$1 $(cat \"$2\") $(cat \"$3\")\"; echo \"accepted $3\"; echo 'con-leche: stats: 1' >&2; echo \"differs in $3\" >&2; exit {comparer}");
         }
 
-        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, module, ["a"], [], new Challenge("the statement", tool.Home));
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, tool.Home, [Proof()], [], tool.Home);
 
         Assert.AreEqual(outcome, call.Outcome, call.Diagnostic);
         StringAssert.StartsWith(call.Diagnostic, diagnostic);
         Assert.AreEqual("the statement", File.ReadAllText(Path.Combine(tool.Home, "seen.txt")));
-        Assert.AreEqual(outcome == ToolOutcome.Ok ? new DefinitionsReport("con-leche", comparer, comparer == 0 ? "--compare challenge hull\naccepted the generated proof file\n" : "differs in the generated proof file") : null, call.Value?.Definitions);
-        Assert.IsEmpty(Directory.GetFiles(tool.Home, "challenge.*").Concat(Directory.GetFiles(tool.Home, "kernel.*")));
+        Assert.AreEqual(outcome == ToolOutcome.Ok ? new DefinitionsReport("con-leche", comparer, comparer == 0 ? "--compare I01.challenge I01.hull\naccepted the generated proof file\n" : "differs in the generated proof file") : null, call.Value?.Definitions);
+        Assert.IsEmpty(Directory.GetFiles(rule));
     }
 
     // issue 181
@@ -104,7 +106,7 @@ public sealed class LeanRunnerTests
     {
         using var tool = new FakeTool();
         tool.Names($"LEAN={tool.Executable}\nLEAN_PATH=/x\n");
-        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, Path.Combine(tool.Home, "hull.olean"), [], []);
+        var call = await new SecondKernel(tool.Runner(), TimeSpan.FromMinutes(1)).CheckAsync(tool.Home, tool.Home, [Proof()], []);
         Assert.AreEqual(ToolOutcome.InvalidReport, call.Outcome);
         Assert.AreEqual("The second kernel could not be run: lake env names no directory of the toolchain.", call.Diagnostic);
     }

@@ -6,7 +6,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/9";
+    public const string SchemaId = "selvage.evidence/10";
 
     /// <summary><see cref="ProvenIn"/> of a proof that Lean accepted in an earlier run of this user, whose report lies beside this evidence (ADR-50).</summary>
     public const string LocalStore = "local proof store";
@@ -201,7 +201,7 @@ public sealed record Counterexample
 }
 
 /// <summary>
-/// The answer of a second kernel, unchanged. There is no field that says "accepted": <see cref="Problem"/> derives it from the answer,
+/// The answer of a second kernel. There is no field that says "accepted": <see cref="Problem"/> derives it from the answer,
 /// which has to name the required theorem, the proof file it is about and no axiom that is not allowed.
 /// </summary>
 public sealed record SecondKernelCheck
@@ -211,8 +211,11 @@ public sealed record SecondKernelCheck
     [JsonRequired] public string Exporter { get; init; } = "";
     [JsonRequired] public int ExitCode { get; init; }
 
-    /// <summary>What it printed: after a success the statement and the axioms, otherwise its message.</summary>
-    [JsonRequired] public string Output { get; init; } = "";
+    /// <summary>
+    /// The digest of what it printed: after a success the statements, the digests of the proof files and the axioms, otherwise its message. That text lies unchanged in a file named after the digest,
+    /// once for all rules it is about (<see cref="EvidenceBundle.KernelAnswer"/>).
+    /// </summary>
+    [JsonRequired] public string AnswerSha256 { get; init; } = "";
 
     /// <summary>The definitions the kernel has to print back for a proof.</summary>
     /// <param name="independent">Whether the proof file also proves that the rule holds although other threads write.</param>
@@ -220,31 +223,39 @@ public sealed record SecondKernelCheck
         => [theorem, Space(theorem) + ".satisfiable", .. independent ? [Space(theorem) + ".independent"] : Array.Empty<string>(), Digest(theorem)];
 
     /// <summary>Why the answer is no acceptance of this theorem in this proof file. Null: it is one.</summary>
+    /// <param name="answer">What the kernel printed.</param>
     /// <param name="throws">Whether the rule names exceptions; then the statement is another one.</param>
     /// <param name="calls">Whether the statement must include preconditions at calls.</param>
     /// <param name="independent">Whether the proof file also has to prove that the rule holds although other threads write.</param>
-    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false, bool calls = false, bool independent = false)
+    /// <param name="others">The theorems of the other rules, which the kernel may have been asked about together with this one.</param>
+    public string? Problem(string answer, string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false, bool calls = false, bool independent = false, IReadOnlyCollection<string>? others = null)
     {
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(theorem);
         if (ExitCode != 0)
         {
-            return $"it ended with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {Output}";
+            return $"it ended with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {answer}";
         }
 
         var space = Space(theorem);
-        var parts = Output.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
+        var parts = answer.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
         var asked = $"{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")} {space}.contract{(throws ? $" {space}.asked" : "")}{(calls ? $" {space}.calls" : "")}";
         (string Model, string About)[] models = [("Selvage.Contract", ""), ("Selvage.Program.Contract", $" {space}.Extracted.body")];
-        // The digest comes last, behind the statement about other threads if there is one.
-        var last = independent ? 3 : 2;
-        if (parts.Count <= last || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{asked} {space}.Extracted.body := _"
-                && parts[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
-            || (independent && parts[2] != $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _")
-            || parts[last] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
+        // What it says about this proof file stands together. The digest comes last, behind the statement about other threads if there is one.
+        var own = parts.SkipWhile(p => !p.StartsWith($"theorem {theorem} ", StringComparison.Ordinal)).Take(independent ? 4 : 3).ToList();
+        if (own.Count < (independent ? 4 : 3) || !models.Any(m => own[0] == $"theorem {theorem} : {m.Model}.{asked} {space}.Extracted.body := _"
+                && own[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
+            || (independent && own[2] != $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _")
+            || own[^1] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
         {
             return "its answer does not name the required statement in this proof file";
         }
 
-        return parts.Skip(last + 1).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
+        // Everything else has to be an allowed axiom, or about another rule, which is judged on its own.
+        var known = (others ?? []).Where(o => o != theorem).SelectMany(o => Shown(o, independent: true)).ToHashSet(StringComparer.Ordinal);
+        parts.RemoveRange(parts.IndexOf(own[0]), own.Count);
+        return parts.Find(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))
+                && !(p.Split(' ', 3) is ["theorem" or "def", var name, _] && known.Contains(name))) is { } other
             ? "it names something other than the allowed axioms: " + other : null;
     }
 
@@ -254,7 +265,7 @@ public sealed record SecondKernelCheck
 }
 
 /// <summary>
-/// The answer to the question whether what was proven means the same as the statement in the library of this version, unchanged. As with <see cref="SecondKernelCheck"/> no field says "yes".
+/// The answer to the question whether what was proven means the same as the statement in the library of this version. As with <see cref="SecondKernelCheck"/> no field says "yes".
 /// </summary>
 public sealed record DefinitionsCheck
 {
@@ -263,12 +274,14 @@ public sealed record DefinitionsCheck
     /// <summary>0: compared and the same. 1: something differs. 2: the program does not know a feature. Everything else is a failure of the program.</summary>
     [JsonRequired] public int ExitCode { get; init; }
 
-    /// <summary>What it printed: after a success the theorems it compared, otherwise its message.</summary>
-    [JsonRequired] public string Output { get; init; } = "";
+    /// <summary>The digest of what it printed: after a success the theorems it compared, otherwise its message. The text lies in a file named after it (<see cref="EvidenceBundle.DefinitionsAnswer"/>).</summary>
+    [JsonRequired] public string AnswerSha256 { get; init; } = "";
 
     /// <summary>Why the answer does not say that this theorem means the same. Null: it says so. Two empty texts are the same as well, so the theorem has to be named.</summary>
-    public string? Problem(string theorem, bool independent = false)
+    /// <param name="answer">What the program printed.</param>
+    public string? Problem(string answer, string theorem, bool independent = false)
     {
+        ArgumentNullException.ThrowIfNull(answer);
         if (ExitCode != 0)
         {
             var what = ExitCode switch
@@ -277,10 +290,10 @@ public sealed record DefinitionsCheck
                 2 => "The definitions behind the proven statement could not be compared, because the program does not know something in them",
                 _ => $"The comparison of the definitions behind the proven statement failed with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
             };
-            return $"{what} ({Name}): {Output}";
+            return $"{what} ({Name}): {answer}";
         }
 
-        var lines = Output.ReplaceLineEndings("\n").Split('\n');
+        var lines = answer.ReplaceLineEndings("\n").Split('\n');
         return SecondKernelCheck.Shown(theorem, independent).SkipLast(1).FirstOrDefault(t => !lines.Any(l => l.EndsWith($"theorem {t} justified by the solution", StringComparison.Ordinal))) is { } missing
             ? $"The comparison of the definitions behind the proven statement ({Name}) does not name {missing[(missing.LastIndexOf('.') + 1)..]}." : null;
     }

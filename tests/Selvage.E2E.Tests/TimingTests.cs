@@ -106,7 +106,8 @@ public sealed class TimingTests
     {
         static string Rule(string name, string body = "") => $"    [Verify] public static int {name}(int a) {{ Spec.Ensures((int r) => r == a); {body}return a; }}\n";
         static string Project(params string[] rules) => "using Selvage;\npublic static class Many\n{\n" + string.Concat(rules) + "}\n";
-        var names = Enumerable.Range(0, 24).Select(i => "Same" + i).ToArray();
+        // issue 450: two more than cores, because fewer rules would not have to share. Six, because the last part of the test takes three before and three after the one that ends the process.
+        var names = Enumerable.Range(0, Math.Max(6, Environment.ProcessorCount + 2)).Select(i => "Same" + i).ToArray();
         var fixture = Fixture.Create("Many", Project([.. names.Select(n => Rule(n))]));
         async Task<List<int>> Processes(string command, string outDir, string written, int code)
         {
@@ -120,10 +121,7 @@ public sealed class TimingTests
         var shared = await Processes("verify", outDir, outDir, 0);
         Assert.HasCount(2 * names.Length, shared);
         Assert.IsLessThanOrEqualTo(2 * Environment.ProcessorCount, shared.Sum(), "At most one for each mode and rule at work.");
-        if (names.Length > Environment.ProcessorCount)
-        {
-            Assert.IsLessThan(2 * names.Length, shared.Sum());
-        }
+        Assert.IsLessThan(2 * names.Length, shared.Sum());
 
         var release = fixture.NewOut("accept");
         Assert.IsTrue((await Processes("accept", release, Path.Combine(release, "run-1"), 0)).TrueForAll(p => p == 1), "Each rule alone.");

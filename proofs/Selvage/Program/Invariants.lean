@@ -16,41 +16,6 @@ or comes to the head of a later loop. The induction over the measure gives that 
 namespace Selvage.Program
 open Selvage
 
-/-- An exception and the condition under which the rule asks for it. -/
-abbrev Asked := List (Exn × Expr)
-
-/-- The exception asked for, `some none` if the method has to return, `none` if the rule has no meaning for this input. -/
-def outcome (env : List Val) : Asked → Option Exn → Option (Option Exn)
-  | [], e => some e
-  | (x, c) :: rest, e => match eval env none c with
-    | .ok (.bool true) => if e = none ∨ e = some x then outcome env rest (some x) else none
-    | .ok (.bool false) => outcome env rest e
-    | _ => none
-
-def EndsAs (c : Contract) (p : Program) (args : List Value) (w : World) (frame : Frame) : Option (Option Exn) → Prop
-  | some none => ∃ v w', Ends p frame w (.returned v w') ∧
-      Selvage.Holds (c.read p.image ⟨args, w.heap, w'.heap, v, w.texts⟩) (resultVal c.returns v) c.ensures
-  | some (some e) => ∃ w', Ends p frame w (.threw e w')
-  | none => False
-
-def HoldsT (c : Contract) (asked : Asked) (p : Program) : Prop :=
-  ∀ (args : List Value) (w : World), w.Ok p.image → ArgsOk p.image w.heap c.params args →
-    ((p.image.method p.image.entry).any (!·.isStatic) = true → args.head? ≠ some (.ref none)) →
-    Selvage.Holds (c.read p.image ⟨args, w.heap, w.heap, none, w.texts⟩) none c.requires →
-    ∃ frame, enter p p.image.entry args = some frame ∧
-      EndsAs c p args w frame (outcome (c.read p.image ⟨args, w.heap, w.heap, none, w.texts⟩) asked none)
-
-/-- The required type of a rule with `Spec.Throws`. -/
-def Contract.Throwing (c : Contract) (asked : Asked) (body : Image) : Prop :=
-  ∃ p, load body = some p ∧ p.valid = true ∧
-    (body.method body.entry).any (fun m => m.params == c.params && m.returns == c.returns) = true ∧ HoldsT c asked p
-
-/-- Without exceptions it is the rule as before. -/
-theorem HoldsT.plain {c : Contract} {p : Program} (h : HoldsT c [] p) : Holds c p := by
-  intro args w hw ha ht hr
-  obtain ⟨frame, hf, v, w', ⟨_, fuel, he⟩, hens⟩ := h args w hw ha ht hr
-  exact ⟨frame, fuel, v, w', hf, he, hens⟩
-
 /-! ## The conditions -/
 
 /-- `head`: offset of the instruction with which every round starts. `observe` counts the arguments of the call first, then the
@@ -675,16 +640,6 @@ theorem allVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p :
   · exact h'
   · refine (loop_ends (fuel := fuel) s hm hcode (htypes m hm) (fun i hi => h _ ?_) j l h1 n g h2).before h4
     exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩)
-
-theorem load_image {body : Image} {p : Program} (h : load body = some p) : p.image = body := by
-  unfold load at h
-  split at h
-  · cases h
-  cases hl : loadAll body body.methods with
-  | none => rw [hl] at h; cases h
-  | some codes =>
-    simp only [hl, Option.bind_some] at h
-    cases h; rfl
 
 /-- The conditions of a rule with exceptions, loops or both give the rule. -/
 theorem throwing {c : Contract} {asked : Asked} {loops : List Invariant} {body : Image} {p : Program} {fuel : Nat} (hload : load body = some p)

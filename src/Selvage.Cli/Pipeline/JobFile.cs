@@ -16,7 +16,7 @@ public static class JobFile
     public const string Carried = "carried.lean";
 
     /// <summary>The compiled proof file for the second kernel. Lean writes it as <see cref="UnfinishedModule"/> first and then renames it.</summary>
-    public const string Module = "hull.olean";
+    public const string Module = SecondKernel.ProofModule;
     public const string KernelExport = SecondKernel.ExportFile;
     public const string KernelConfiguration = SecondKernel.ConfigurationFile;
     public const string Challenge = SecondKernel.ChallengeFile;

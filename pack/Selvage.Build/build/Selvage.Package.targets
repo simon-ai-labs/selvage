@@ -247,7 +247,7 @@
     <ItemGroup>
       <_SelvagePublished Include="@(IntermediateAssembly->'%(FullPath)')" Condition="Exists('%(FullPath)')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvagePublished)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvagePublished)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvagePublishedHash" />
     </GetFileHash>
     <ItemGroup>
@@ -289,7 +289,7 @@
       <_SelvagePublishFound Include="@(_SelvagePlaced->'%(FullPath)')" />
       <_SelvagePublishNamed Include="@(_SelvagePublishFound->Distinct())" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvagePublishNamed)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvagePublishNamed)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvagePublishNamedUnproven" />
     </GetFileHash>
     <ItemGroup>
@@ -307,7 +307,7 @@
     <ItemGroup>
       <_SelvageReferenced Include="$(TargetPath)" Condition="Exists('$(TargetPath)')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageReferenced)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageReferenced)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageReferencedHash" />
     </GetFileHash>
     <ItemGroup>
@@ -338,7 +338,7 @@
       <_SelvageReferenceFound Include="@(_SelvageBeside)" />
       <_SelvageReferenceNamed Include="@(_SelvageReferenceFound->Distinct())" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageReferenceNamed)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageReferenceNamed)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageReferenceUnproven" />
     </GetFileHash>
     <ItemGroup>
@@ -362,7 +362,7 @@
       <_SelvageHandedOnFound Include="@(_SelvageHandedOnPlaced)" />
       <_SelvageHandedOnNamed Include="@(_SelvageHandedOnFound->Distinct())" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageHandedOnNamed)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageHandedOnNamed)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageHandedOnUnproven" />
     </GetFileHash>
     <ItemGroup>
@@ -377,7 +377,7 @@
       <_SelvagePackCandidate Include="$(TargetPath);@(BuiltProjectOutputGroupOutput->'%(FinalOutputPath)');@(BuildOutputInPackage->'%(FinalOutputPath)')" />
       <_SelvagePacked Include="@(_SelvagePackCandidate->'%(FullPath)'->Distinct())" Condition="'%(Filename)%(Extension)' == '$(TargetFileName)' and Exists('%(FullPath)')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvagePacked)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvagePacked)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvagePackedHash" />
     </GetFileHash>
     <ItemGroup>
@@ -405,7 +405,7 @@
       <_SelvagePackLoaded Include="@(_SelvagePackNamed)" Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(_SelvagePackNamed.PackagePath)', '^[/\\]?(ref[/\\]|(runtimes[/\\][^/\\;]+[/\\])?lib[/\\]net(?!11\.0)(standard|coreapp|[0-9]))[^;]*$'))" />
       <_SelvagePackLoaded Remove="$(PublishDir)/**" Condition="'$(PackAsTool)' == 'true' and ('$(PublishTrimmed)' == 'true' or '$(PublishReadyToRun)' == 'true' or '$(PublishAot)' == 'true')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvagePackLoaded)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvagePackLoaded)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvagePackUnproven" />
     </GetFileHash>
     <ItemGroup>

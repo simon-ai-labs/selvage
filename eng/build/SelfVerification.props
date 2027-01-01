@@ -1,13 +1,17 @@
-<Project>
+<Project InitialTargets="_SelvageSelfVerificationValue">
   <!--
     Selvage proves its own decisions with the published Selvage.Build (docs/adr/ADR-16-self-verification.md). The verifier is a
     release from nuget.org and never the code of this checkout, so a defect introduced here cannot approve itself.
     packages.lock.json holds the digest of that package: a package of the same version built from this checkout is refused by the restore.
     With the version used here, 1.1.0, a Release build proves the rules; a Debug build proves nothing and needs neither Lean nor a network. Later versions
-    verify every build (docs/adr/ADR-41-every-build.md). Whoever raises the reference to one adds a condition on the configuration to the PackageReference below,
+    verify every build (docs/adr/ADR-41-every-build.md). Whoever raises the reference to one sets SelvageSelfVerification to false for the Debug builds, below,
     because the unit tests of this repository run in Debug and without the prover.
+
+    SelvageSelfVerification=false leaves the proof out. It is only for the jobs of a workflow in which the job self-verification proves the same bytes; there it is an
+    environment variable (eng/ci/test_workflows.py names the jobs). A build that says nothing proves.
   -->
   <PropertyGroup>
+    <SelvageSelfVerification Condition="'$(SelvageSelfVerification)' == ''">true</SelvageSelfVerification>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- Not the library in proofs/: that is the one of this checkout, and the released verifier brings its own. -->
     <SelvageProofs>$(ArtifactsPath)/self-verification/$(MSBuildProjectName)/proofs</SelvageProofs>
@@ -17,7 +21,29 @@
     <!-- The source of the skill is pack/skills; a copy in this repository would drift from it. -->
     <SelvageSkill>false</SelvageSkill>
   </PropertyGroup>
-  <ItemGroup>
+  <!-- Everything but the one word 'false' gets the package with its targets. -->
+  <ItemGroup Condition="'$(SelvageSelfVerification)' != 'false'">
     <PackageReference Include="Selvage.Build" PrivateAssets="all" />
   </ItemGroup>
+  <!-- Only the attributes, to compile, as in Selvage.Analyzers. The package stays referenced, so packages.lock.json with its digest holds in both cases. -->
+  <ItemGroup Condition="'$(SelvageSelfVerification)' == 'false'">
+    <PackageReference Include="Selvage.Build" PrivateAssets="all" IncludeAssets="none" GeneratePathProperty="true" />
+    <Reference Include="Selvage.Contracts" HintPath="$(PkgSelvage_Build)/contracts/Selvage.Contracts.dll" Private="false" />
+  </ItemGroup>
+  <!--
+    The targets of the package have the compiler write the generated sources to this directory. The generator of regular expressions names its types with a digest of
+    that path, so without the same path here the DLLs would not be the ones that the job self-verification proves.
+  -->
+  <Target Name="_SelvageSameGeneratedPath" BeforeTargets="CreateCompilerGeneratedFilesOutputPath;CoreCompile" Condition="'$(SelvageSelfVerification)' == 'false' and '$(Optimize)' == 'true'">
+    <PropertyGroup>
+      <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+      <CompilerGeneratedFilesOutputPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-generated'))</CompilerGeneratedFilesOutputPath>
+    </PropertyGroup>
+    <MakeDir Directories="$(CompilerGeneratedFilesOutputPath)" />
+  </Target>
+  <!-- An initial target, so it runs before the restore and before the build, whatever was asked for. Compared as text: for a condition of MSBuild 'no' and 'off' are 'false'. -->
+  <Target Name="_SelvageSelfVerificationValue">
+    <Error Condition="!$(SelvageSelfVerification.Equals('true', StringComparison.Ordinal)) and !$(SelvageSelfVerification.Equals('false', StringComparison.Ordinal))"
+           Text="SelvageSelfVerification is '$(SelvageSelfVerification)'. It can only be 'true' or 'false'." />
+  </Target>
 </Project>

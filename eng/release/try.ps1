@@ -13,13 +13,18 @@
     pwsh -File eng/release/try.ps1 -Files artifacts/release                                    Windows, Linux or a Mac
 
   -LeanArchive <file>  takes the pinned Lean archive from a file instead of downloading it.
+  -Part Builds|Tool    does one half, each on a machine of its own: the builds of both projects, or the tool, the guided setup, the tests and the edits.
+                       Both halves start without Lean and together do all that the script does without this.
 #>
 param(
   [Parameter(Mandatory)][string]$Files,
   [string]$LeanArchive = '',
+  [ValidateSet('All', 'Builds', 'Tool')][string]$Part = 'All',
   [string]$Work = (Join-Path ([IO.Path]::GetTempPath()) "selvage-try-$([Guid]::NewGuid().ToString('N').Substring(0, 8))")
 )
 $ErrorActionPreference = 'Stop'
+$builds = $Part -ne 'Tool'
+$withTool = $Part -ne 'Builds'
 $Files = (Resolve-Path $Files).Path
 New-Item -ItemType Directory $Work | Out-Null
 $Work = (Resolve-Path $Work).Path
@@ -64,40 +69,43 @@ $template = @(Get-ChildItem $Files -Filter 'Selvage.Templates.*.nupkg')
 if ($template.Count -ne 1) { throw "$Files holds $($template.Count) template packages." }
 Invoke-Dotnet new install $template[0].FullName
 Invoke-Dotnet new selvage -n FromTemplate
-# The package of the tool holds the same template. Both at once would offer 'selvage' twice.
-Invoke-Dotnet new uninstall Selvage.Templates
 $tool = @(Get-ChildItem $Files -Filter 'Selvage.*.nupkg' | Where-Object Name -match '^Selvage\.(\d.*)\.nupkg$')
 if ($tool.Count -ne 1) { throw "$Files holds $($tool.Count) tool packages." }
 $version = $tool[0].Name -replace '^Selvage\.(\d.*)\.nupkg$', '$1'
-Invoke-Dotnet new install $tool[0].FullName
-Invoke-Dotnet new selvage -n FromTool
-foreach ($file in 'Amounts.cs', 'global.json', '.gitignore') {
-  if ((Get-Content "FromTool/$file" -Raw).Replace('FromTool', 'FromTemplate') -ne (Get-Content "FromTemplate/$file" -Raw)) { throw "The two templates differ in $file." }
+if ($withTool) {
+  # The package of the tool holds the same template. Both at once would offer 'selvage' twice.
+  Invoke-Dotnet new uninstall Selvage.Templates
+  Invoke-Dotnet new install $tool[0].FullName
+  Invoke-Dotnet new selvage -n FromTool
+  foreach ($file in 'Amounts.cs', 'global.json', '.gitignore') {
+    if ((Get-Content "FromTool/$file" -Raw).Replace('FromTool', 'FromTemplate') -ne (Get-Content "FromTemplate/$file" -Raw)) { throw "The two templates differ in $file." }
+  }
 }
 Invoke-Dotnet new classlib -n FromPackage --framework net11.0
 Invoke-Dotnet add FromPackage package Selvage.Build --prerelease
 Remove-Item FromPackage/Class1.cs
 Copy-Item FromTemplate/Amounts.cs FromPackage/Amounts.cs
 
-# PowerShell keeps a bare -- for itself, and dotnet would take the second --yes as its own then.
-# The guided setup of issue 379 in a repository of its own, without a person and without an editor.
-New-Item -ItemType Directory Guided | Out-Null
-git init --quiet Guided
-Invoke-Dotnet new classlib -n App -o (Get-Native 'Guided/App') --framework net11.0
-Copy-Item FromTemplate/Amounts.cs Guided/App/Amounts.cs
-Push-Location Guided
-Invoke-Dotnet tool exec selvage --version $version --yes '--' start --yes --editor none
-# The setup ends with a build. If it proved every rule and nothing changed since, this one says so instead of verifying again (ADR-54).
-& dotnet build App | Tee-Object -Variable guided | Out-Host
-if ($LASTEXITCODE -ne 0 -or -not ($guided -match 'Selvage: (all rules of App are proven|nothing changed since the last verification of App)') -or -not (Test-Path dotnet-tools.json)) { throw 'The guided setup did not leave a proven project and the tool.' }
-Pop-Location
+if ($withTool) {
+  # The guided setup of issue 379 in a repository of its own, without a person and without an editor.
+  New-Item -ItemType Directory Guided | Out-Null
+  git init --quiet Guided
+  Invoke-Dotnet new classlib -n App -o (Get-Native 'Guided/App') --framework net11.0
+  Copy-Item FromTemplate/Amounts.cs Guided/App/Amounts.cs
+  Push-Location Guided
+  # PowerShell keeps a bare -- for itself, and dotnet would take the second --yes as its own then.
+  Invoke-Dotnet tool exec selvage --version $version --yes '--' start --yes --editor none
+  # The setup ends with a build. If it proved every rule and nothing changed since, this one says so instead of verifying again (ADR-54).
+  & dotnet build App | Tee-Object -Variable guided | Out-Host
+  if ($LASTEXITCODE -ne 0 -or -not ($guided -match 'Selvage: (all rules of App are proven|nothing changed since the last verification of App)') -or -not (Test-Path dotnet-tools.json)) { throw 'The guided setup did not leave a proven project and the tool.' }
+  Pop-Location
 
-# The tool beside the packages, as a local tool of the work directory. --lock is left out: its own lock applies.
-Invoke-Dotnet new tool-manifest
-Invoke-Dotnet tool install selvage --version $version
-$toolArguments = '--project', (Get-Native 'FromPackage/FromPackage.csproj'), '--required', (Get-Native 'FromPackage/selvage.required.json')
+  # The tool beside the packages, as a local tool of the work directory. --lock is left out: its own lock applies.
+  Invoke-Dotnet new tool-manifest
+  Invoke-Dotnet tool install selvage --version $version
+  $toolArguments = '--project', (Get-Native 'FromPackage/FromPackage.csproj'), '--required', (Get-Native 'FromPackage/selvage.required.json')
 
-$tests = @'
+  $tests = @'
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Checks;
@@ -109,10 +117,11 @@ public class AmountsTests
     public void NothingIsOwedAfterTheWholeSum() => Assert.AreEqual(0L, FromTemplate.Amounts.Outstanding(5L, 5L));
 }
 '@
-Invoke-Dotnet new mstest -n Checks --framework net11.0
-Get-ChildItem Checks -Filter '*.cs' | Remove-Item
-Set-Content Checks/AmountsTests.cs $tests
-Invoke-Dotnet add Checks reference (Get-Native 'FromPackage/FromPackage.csproj')
+  Invoke-Dotnet new mstest -n Checks --framework net11.0
+  Get-ChildItem Checks -Filter '*.cs' | Remove-Item
+  Set-Content Checks/AmountsTests.cs $tests
+  Invoke-Dotnet add Checks reference (Get-Native 'FromPackage/FromPackage.csproj')
+}
 
 # A command that must fail. Its output is shown indented, so that GitHub does not mark the expected errors as errors of
 # the run: the problem matcher of setup-dotnet takes only lines that start without a space. The check reads the original.
@@ -163,9 +172,12 @@ foreach ($skill in $skills) {
 
 $body = 'return total > paid ? checked(total - paid) : 0L;'
 foreach ($project in 'FromPackage', 'FromTemplate') {
+  $tooled = $withTool -and $project -eq 'FromPackage'
+  if (-not $builds -and -not $tooled) { continue }
+
   # The first build is the one everybody types: Debug, which proves the optimised form of the build.
   Assert-Proven $project 'the optimised form of this build'
-  Assert-Proven $project '.*Release' @('-c', 'Release')
+  if ($builds) { Assert-Proven $project '.*Release' @('-c', 'Release') }
 
   if ($project -eq 'FromPackage') {
     foreach ($skill in $skills) {
@@ -173,6 +185,8 @@ foreach ($project in 'FromPackage', 'FromTemplate') {
       if ($text -match 'earlier version' -or $text -notmatch '(?m)^Skill revision: \d+') { throw "The build did not replace the older $skill." }
       if (@(Get-ChildItem (Split-Path $skill) -Force).Count -ne 1) { throw "The build left more than the skill beside $skill." }
     }
+  }
+  if ($tooled) {
     Invoke-Dotnet selvage doctor
     Invoke-Dotnet selvage approve @toolArguments --out (Get-Native 'tool/approve')
     Invoke-Dotnet selvage accept @toolArguments --out (Get-Native 'tool/accept')
@@ -183,17 +197,24 @@ foreach ($project in 'FromPackage', 'FromTemplate') {
   $source = Get-Content $project/Amounts.cs -Raw
   if (-not $source.Contains($body)) { throw 'The template no longer contains the method body this script breaks.' }
   Set-Content $project/Amounts.cs $source.Replace($body, 'return checked(total - paid);')
-  Assert-Refuted build $project
-  Assert-Refuted build $project -c Release
-  if ($project -eq 'FromPackage') { Assert-Refuted test Checks }
+  if ($builds) {
+    Assert-Refuted build $project
+    Assert-Refuted build $project -c Release
+  }
+  if ($tooled) { Assert-Refuted test Checks }
 
   # Corrected, it is proven again, and nothing of the defect is left behind.
   Set-Content $project/Amounts.cs $source
-  Assert-Proven $project 'the optimised form of this build'
-  if ($project -eq 'FromPackage') { Invoke-Dotnet test Checks }
+  if ($builds) { Assert-Proven $project 'the optimised form of this build' }
+  if ($tooled) { Invoke-Dotnet test Checks }
   Set-Content $project/Amounts.cs $source.Replace($body, 'return checked(total - paid);')
 }
-dotnet selvage verify @toolArguments --out (Get-Native 'tool/refuted') | Out-Host
-if ($LASTEXITCODE -ne 2) { throw "The tool ended with exit code $LASTEXITCODE instead of 2 for the project with the defect." }
-Write-Output 'The packages are usable: both projects are proven in Debug and Release, a defect in each is refuted by both, the tool decides the same, and an edit is judged without a build.'
+if ($withTool) {
+  dotnet selvage verify @toolArguments --out (Get-Native 'tool/refuted') | Out-Host
+  if ($LASTEXITCODE -ne 2) { throw "The tool ended with exit code $LASTEXITCODE instead of 2 for the project with the defect." }
+}
+$shown = @()
+if ($builds) { $shown += 'both projects are proven in Debug and Release, and a defect in each is refuted by both' }
+if ($withTool) { $shown += 'the guided setup leaves a proven project, the tool accepts a proven project and refuses one with a defect, a test run stops at the defect, and an edit is judged without a build' }
+Write-Output "The packages are usable: $($shown -join '; ')."
 exit 0

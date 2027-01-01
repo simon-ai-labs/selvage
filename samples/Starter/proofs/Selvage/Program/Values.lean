@@ -125,10 +125,6 @@ theorem compare_sound {n : Nat} {c : Cil.Cond} {v u : SVal} {z : Term} (hv : v.O
         rw [ha, hb]; exact ⟨_, rfl, by simp [hab]⟩
     · cases h
 
-theorem toNat_ofInt32 (n : Int) : ((BitVec.ofInt 32 n).toNat : Int) = n % 4294967296 := by
-  rw [BitVec.toNat_ofInt]; omega
-theorem toNat_ofInt64 (n : Int) : ((BitVec.ofInt 64 n).toNat : Int) = n % 18446744073709551616 := by
-  rw [BitVec.toNat_ofInt]; omega
 
 theorem orderUn_sound (c : UCond) {a b : Term} {x y : Nat} (ha : E.int a = x) (hb : E.int b = y) :
     (compareUn.rel c x y = true ↔ E.prop (orderUn c a b)) := by

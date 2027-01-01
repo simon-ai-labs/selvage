@@ -1,4 +1,5 @@
-import Selvage.Program.Calls
+import Selvage.Program.Statements
+import Selvage.Program.Common
 
 /-!
 # A proof about a program does not depend on its tokens (ADR-68)

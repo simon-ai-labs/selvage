@@ -6,15 +6,22 @@
 
   The project has the method Outstanding of the quickstart in Code.cs. Visual Studio cannot be told to wait for a diagnostic, so its error list is
   asked until it says what is expected.
+
+  The installation takes minutes and does not need the project. In two calls the project can be built meanwhile:
+
+    powershell -ExecutionPolicy Bypass -File run.ps1 -InstallOnly -Vsix <file>
+    powershell -ExecutionPolicy Bypass -File run.ps1 -Installed -Tool <selvage.dll> -Project <Delivery.csproj>
 #>
-param([Parameter(Mandatory)][string]$Tool, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Vsix, [string]$Screenshot = '')
+[CmdletBinding(DefaultParameterSetName = 'Whole')]
+param(
+  [Parameter(Mandatory, ParameterSetName = 'Whole')][Parameter(Mandatory, ParameterSetName = 'Installed')][string]$Tool,
+  [Parameter(Mandatory, ParameterSetName = 'Whole')][Parameter(Mandatory, ParameterSetName = 'Installed')][string]$Project,
+  [Parameter(Mandatory, ParameterSetName = 'Whole')][Parameter(Mandatory, ParameterSetName = 'InstallOnly')][string]$Vsix,
+  [Parameter(ParameterSetName = 'Whole')][Parameter(ParameterSetName = 'Installed')][string]$Screenshot = '',
+  [Parameter(Mandatory, ParameterSetName = 'InstallOnly')][switch]$InstallOnly,
+  [Parameter(Mandatory, ParameterSetName = 'Installed')][switch]$Installed
+)
 $ErrorActionPreference = 'Stop'
-$Project = (Resolve-Path $Project).Path
-$source = Join-Path (Split-Path $Project) 'Code.cs'
-$config = Join-Path (Split-Path $Project) 'selvage.config'
-$solution = Join-Path (Split-Path $Project) 'Try.sln'
-dotnet new sln --name Try --output (Split-Path $Project) --format sln --force | Out-Null
-dotnet sln $solution add $Project | Out-Null
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $path = & $vswhere -latest -prerelease -property installationPath
 $major = (& $vswhere -latest -prerelease -property installationVersion).Split('.')[0]
@@ -24,14 +31,24 @@ function Find-Extension {
   Get-ChildItem "$env:LOCALAPPDATA\Microsoft\VisualStudio\$major.*\Extensions", "$path\Common7\IDE\Extensions", "$path\Common7\IDE\VSExtensions" -Recurse -Filter Selvage.VisualStudio.dll -ErrorAction SilentlyContinue | Select-Object -First 1
 }
 
-# VSIXInstaller hands over to this program and gives up quietly there, because the extension is not signed. A person is asked, a test says so.
-$setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-$installer = Start-Process $setup -ArgumentList 'modify', '--installPath', "`"$path`"", '--vsix', "`"$((Resolve-Path $Vsix).Path)`"", '--quiet', '--norestart', '--allowUnsignedExtensions' -Wait -PassThru
-Write-Output "Installer: $($installer.ExitCode)"
+if (-not $Installed) {
+  # VSIXInstaller hands over to this program and gives up quietly there, because the extension is not signed. A person is asked, a test says so.
+  $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+  $installer = Start-Process $setup -ArgumentList 'modify', '--installPath', "`"$path`"", '--vsix', "`"$((Resolve-Path $Vsix).Path)`"", '--quiet', '--norestart', '--allowUnsignedExtensions' -Wait -PassThru
+  Write-Output "Installer: $($installer.ExitCode)"
+}
 if (-not (Find-Extension)) {
   throw 'The extension was not installed.'
 }
 Write-Output "Installed: $((Find-Extension).FullName)"
+if ($InstallOnly) { exit 0 }
+
+$Project = (Resolve-Path $Project).Path
+$source = Join-Path (Split-Path $Project) 'Code.cs'
+$config = Join-Path (Split-Path $Project) 'selvage.config'
+$solution = Join-Path (Split-Path $Project) 'Try.sln'
+dotnet new sln --name Try --output (Split-Path $Project) --format sln --force | Out-Null
+dotnet sln $solution add $Project | Out-Null
 
 $env:SELVAGE_LSP_COMMAND = "dotnet $Tool"
 $env:SELVAGE_LSP_TRUST = '1'

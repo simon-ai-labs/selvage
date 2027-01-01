@@ -138,7 +138,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
   modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
   Which object `Reverse` returns differs: .NET shares the empty array, the model does not. `Program.valid` refuses every method that could ask.
   Changing the verifier's CoreLib or LINQ binary changes the generated proof file. Deployment still has to preserve these semantics.
-- **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`, and
+- **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Statements.lean`, and
   which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not run, whatever their arguments are (A19).
 - **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
   contain them, and the theorem that a loop with them ends and keeps the rule is proven in `Invariants.lean`.
@@ -153,7 +153,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
   else writes the fields, and that an exception leaves no object behind that breaks it, is read from the DLL by `ClassWrites` in C#, and that all of the rules are proven is decided with the evidence.
   An error in either could let a method start from a condition that does not hold ([ADR-66](adr/ADR-66-rules-of-a-class.md), A48).
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
-  and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
+  and `verify` with `--second-kernel`, has `nanoda` check the finished proofs again in one call, with everything they rest on
   ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
   `con-leche` then compares every definition behind the statement with the library that came with the tool (`SEL4033`, [ADR-56](adr/ADR-56-definitions-behind-the-statement.md)), so a release does not rest on a library that somebody replaced. An ordinary `verify` does not compare
   the compiled files of a Lean package named with `--proofs`, and a tool from a checkout has nothing to compare with.
@@ -161,7 +161,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
   Whoever can write there can replace the prover. The images of `eng/docker` take the same archive and compare the same digest while they are built
-  (`eng/docker/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
+  (`eng/ci/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
 - **Compiled library.** Lean loads the library from `~/.selvage/library`. Before each run that starts Lean, every module there is compared with the list of digests that came with the packages, and a module that is changed, missing or
   additional is never used ([ADR-55](adr/ADR-55-one-library-for-the-machine.md), `SEL4010`). Whoever can write there can still change a file between the comparison and the moment when Lean opens it. A tool without that list (from a checkout), and a Lean package named with
   `--proofs` or `SelvageProofs`, are compared only with what this machine compiled: whoever can write there can change what the names mean without changing the hashed sources. For a release with one of these, verify from a clean checkout and without a `library` directory below the home of Selvage.

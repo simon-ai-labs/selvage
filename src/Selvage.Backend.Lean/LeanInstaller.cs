@@ -103,13 +103,9 @@ public sealed class LeanInstaller(HttpMessageHandler? handler = null)
             return new LeanInstallResult(LeanInstallOutcome.WrongArchive, $"The Lean archive from {localArchive ?? url.ToString()} is not the pinned one: SHA-256 {actual}, expected {sha256}.");
         }
 
-        stream.Position = 0;
         output.WriteLine($"Selvage: unpacking Lean to {target} ...");
         var unpacked = Path.Combine(work, "unpacked");
-        await using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
-        {
-            await zip.ExtractToDirectoryAsync(unpacked, ct).ConfigureAwait(false);
-        }
+        await ArchiveUnpacking.UnpackAsync(stream.SafeFileHandle, unpacked, ct).ConfigureAwait(false);
 
         // The archive holds one directory, named after version and platform.
         if (Directory.GetDirectories(unpacked) is not [var root] || !HasLake(root))

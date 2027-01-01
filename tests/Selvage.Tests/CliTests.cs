@@ -2043,10 +2043,12 @@ public sealed class ContractCommandTests
         _directory = Directory.CreateTempSubdirectory("selvage-contracts").FullName;
         _project = Path.Combine(_directory, "Rules.csproj");
         var contracts = typeof(Selvage.VerifyAttribute).Assembly.Location;
+
+        // issue 452: the framework of the SDK. The SDK has no reference assemblies of an earlier one, so a build would fetch them from the network.
         File.WriteAllText(_project, $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
                 <Reference Include="Selvage.Contracts">
@@ -2067,7 +2069,7 @@ public sealed class ContractCommandTests
     public void BindListsEveryRuleWithDigestAndSignatureAndWritesTheContract()
     {
         var output = Path.Combine(_directory, "contract.ir.json");
-        var run = ProcessState.Run("bind", "--contracts", _project, "--framework", "net10.0", "--out", output);
+        var run = ProcessState.Run("bind", "--contracts", _project, "--framework", "net11.0", "--out", output);
         Assert.AreEqual(0, run.Exit, run.Error);
         Assert.AreEqual("", run.Error);
         var lines = run.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -2122,7 +2124,7 @@ public sealed class ContractCommandTests
         var directory = Directory.CreateTempSubdirectory("selvage-names").FullName;
         File.WriteAllText(Path.Combine(directory, "Code.cs"), source);
         var path = Path.Combine(directory, "Code.csproj");
-        File.WriteAllText(path, File.ReadAllText(_project).Replace("<TargetFramework>net10.0", $"<AssemblyName>{assembly}</AssemblyName><TargetFramework>net11.0", StringComparison.Ordinal));
+        File.WriteAllText(path, File.ReadAllText(_project).Replace("<TargetFramework>", $"<AssemblyName>{assembly}</AssemblyName><TargetFramework>", StringComparison.Ordinal));
         return path;
     }
 

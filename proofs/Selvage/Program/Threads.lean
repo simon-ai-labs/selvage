@@ -1,5 +1,4 @@
-import Selvage.Program.Correct
-import Selvage.Program.Cases
+import Selvage.Program.Free
 
 /-! Methods that read while other threads write (ADR-47). -/
 namespace Selvage.Program

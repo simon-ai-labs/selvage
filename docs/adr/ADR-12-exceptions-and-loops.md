@@ -40,7 +40,7 @@ to exclude that input with `Spec.Requires`, and that it is refused, and with whi
 
 ## Consequences
 
-- **Trust base.** `Model.lean` (the kinds of exceptions), `Decode.lean`, and the definitions `Asked`, `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`.
+- **Trust base.** `Model.lean` (the kinds of exceptions), `Decode.lean`, and the definitions `Asked`, `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Statements.lean`.
   The conditions and the induction over the measure in the same file are proven, the tactic is untrusted. The axioms and the toolchain lock are unchanged.
 - **Compared with the runtime.** The search runs the DLL, compares the type of the exception and reports a deviation as `SEL2001`. `ExceptionRuleTests` and `LoopRuleTests` prove, refute and leave open with
   the real prover.

@@ -1,4 +1,5 @@
 import Selvage.Program.Conditions
+import Selvage.Program.Statements
 
 /-!
 # Exceptions as a result, and loops with an invariant (ADR-12)
@@ -443,9 +444,6 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
 end
 
 /-! ## Runs -/
-
-/-- The run ends with this result, with enough fuel. -/
-def Ends (p : Program) (f : Frame) (w : World) (r : Res) : Prop := r ≠ .outOfFuel ∧ ∃ fuel, run p fuel f w = r
 
 theorem Ends.returned {p : Program} {f : Frame} {w w' : World} {v : Option Value} (h : step p f w = .done (.returned v w')) : Ends p f w (.returned v w') :=
   ⟨by simp, 1, by simp only [run, h, Frame.handle]⟩

@@ -108,7 +108,7 @@
       <_SelvageInputToHash Include="@(_SelvageInputTimed);@(ReferencePathWithRefAssemblies);@(AddModules)" />
       <_SelvageInputToHash Remove="@(_SelvageInputToHash)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageInputHash" />
     </GetFileHash>
     <PropertyGroup>
@@ -177,7 +177,7 @@
     <PropertyGroup>
       <_SelvageUnseenTimes>@(_SelvageInputUnseen->'%(ModifiedTime)')</_SelvageUnseenTimes>
     </PropertyGroup>
-    <GetFileHash Files="@(_SelvageOutput)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageOutput)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageOutputHash" />
     </GetFileHash>
     <ReadLinesFromFile Condition="'$(_SelvageCompiled)' == 'true'" File="$(_SelvageCompileMarker).compiling" ContinueOnError="WarnAndContinue">
@@ -188,7 +188,8 @@
       <_SelvageCompilationHash>$([MSBuild]::StableStringHash('$(_SelvageCompilationText)', 'Sha256'))</_SelvageCompilationHash>
       <_SelvageCompiledAlone Condition="'$(_SelvageCompiled)' == 'true' and '@(_SelvageCompiling)' == '$(_SelvageInputsHash)'">true</_SelvageCompiledAlone>
       <_SelvageInputTimesNow>@(_SelvageInputFile->'%(ModifiedTime)')</_SelvageInputTimesNow>
-      <_SelvageWriteMarker Condition="'$(_SelvageCompiledAlone)' == 'true' and '$(_SelvageMaySkipCompiler)' != 'true' and '@(_SelvageInputUnseen)' == '' and '$(_SelvageInputTimes)' == '$(_SelvageInputTimesNow)'">true</_SelvageWriteMarker>
+      <_SelvageWriteMarker Condition="'$(_SelvageCompiledAlone)' == 'true' and '$(_SelvageMaySkipCompiler)' != 'true' and '@(_SelvageInputUnseen)' == '' and '$(_SelvageInputTimes)' == '$(_SelvageInputTimesNow)'
+                                      and '@(_SelvageOutputHash->Count())' == '@(_SelvageOutput->Count())'">true</_SelvageWriteMarker>
     </PropertyGroup>
     <PropertyGroup Condition="'$(_SelvageCompiled)' != 'true' and '$(_SelvageMaySkipCompiler)' == 'true'">
       <_SelvageKept>false</_SelvageKept>
@@ -230,7 +231,7 @@
     <ItemGroup Condition="'$(_SelvageFormEarlier)' != ''">
       <_SelvageFormFile Include="$(_SelvageFormEarlier)/**/*" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageFormFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageFormFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageFormHash" />
     </GetFileHash>
     <PropertyGroup Condition="'$(_SelvageFormEarlier)' != ''">
@@ -265,7 +266,7 @@
            Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one name the lines; a Release build without that symbol would end with them too. Move what those lines miss out of '#if DEBUG', or put the lines into it." />
     <!-- The second compiler reads every file again. One that was changed since the first one read it, or changed and put back, is in one DLL and not in the other, and the PDB does
          not name a file for a source generator. The time shows it, or the content; the reference assemblies of .NET have only a time. -->
-    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageInputAgain" />
     </GetFileHash>
     <PropertyGroup>
@@ -283,7 +284,7 @@
     <ItemGroup>
       <_SelvageFormWritten Include="$(_SelvageFormDirectory)/**/*" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageFormWritten)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Condition="'%(FullPath)' != ''" Files="@(_SelvageFormWritten)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageFormWrittenHash" />
     </GetFileHash>
     <PropertyGroup>

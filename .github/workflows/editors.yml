@@ -8,6 +8,11 @@ on:
     paths: ['editors/**', 'eng/release/editors.sh', '.github/workflows/editors.yml', 'Directory.Build.props']
   workflow_call:
 
+concurrency:
+  # A newer commit of a branch replaces the run of the older one, but never on main, on dev/** or for a tag: there each run is alone in its group.
+  group: editors-${{ (github.ref_type != 'branch' || github.ref_name == 'main' || startsWith(github.ref_name, 'dev/')) && github.run_id || github.ref_name }}
+  cancel-in-progress: ${{ !(github.ref_type != 'branch' || github.ref_name == 'main' || startsWith(github.ref_name, 'dev/')) }}
+
 permissions:
   contents: read
 
@@ -54,11 +59,12 @@ jobs:
     if: github.ref_type == 'branch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The workflow verify proves the rules of Selvage itself for the same commit (ADR-16). These packages are tried and never published.
+    env:
+      SelvageSelfVerification: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: 11.0.x
+      - uses: ./.github/actions/verifier
       - run: bash eng/release/pack.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -82,15 +88,15 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 11.0.x
-      - name: A project with the package, built once
-        shell: pwsh
-        run: editors\visualstudio\test\project.ps1 -Packages packages-to-try -Tool C:\tool -Project C:\Delivery
+      - name: A project with the package, built once, while the extension is installed
+        timeout-minutes: 40
+        shell: powershell
+        run: editors\visualstudio\test\prepare.ps1 -Packages packages-to-try -Extension editors-windows -Tool C:\tool -Project C:\Delivery
       - name: The extension in Visual Studio
         timeout-minutes: 40
         shell: powershell
         run: |
-          $vsix = @(Get-ChildItem editors-windows -Filter *.vsix)
-          editors\visualstudio\test\run.ps1 -Tool C:\tool\tools\net11.0\any\selvage.dll -Project C:\Delivery\Delivery.csproj -Vsix $vsix[0].FullName -Screenshot "$pwd\visualstudio.png"
+          editors\visualstudio\test\run.ps1 -Installed -Tool C:\tool\tools\net11.0\any\selvage.dll -Project C:\Delivery\Delivery.csproj -Screenshot "$pwd\visualstudio.png"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

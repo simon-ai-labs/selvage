@@ -188,6 +188,16 @@ public static class Hints
         return sb.ToString();
     }
 
+    /// <summary>One file with the questions of several rules. Each has names of its own, and what they import stands once at the start.</summary>
+    /// <param name="files">Files of <see cref="Questions"/>.</param>
+    public static string Together(IReadOnlyList<string> files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        static bool Imports(string line) => line.StartsWith("import ", StringComparison.Ordinal);
+        var lines = files.Select(f => f.Split('\n')).ToList();
+        return string.Join('\n', lines.SelectMany(f => f.Where(Imports)).Distinct(StringComparer.Ordinal).Concat(lines.SelectMany(f => f.Where(l => !Imports(l)))));
+    }
+
     private static string Space(string rule) => Frontend.Emit.LeanEmitter.GeneratedNamespace + "." + rule;
     public static string Theorem(string rule, int offset) => string.Create(CultureInfo.InvariantCulture, $"{Space(rule)}.unreached{offset}");
 

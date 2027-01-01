@@ -193,6 +193,119 @@ public sealed class LeanInstallerTests
             }
         });
 
+    /// <summary>One entry of an archive: its name, its content and, for Unix, its type and mode.</summary>
+    private sealed record Entry(string Name, string Content = "", int Mode = 0x81A4);
+
+    private static byte[] Archive(IEnumerable<Entry> entries)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create))
+        {
+            foreach (var (entry, i) in entries.Select((e, i) => (e, i)))
+            {
+                var added = zip.CreateEntry(entry.Name);
+                added.ExternalAttributes = entry.Mode << 16;
+                added.LastWriteTime = new DateTimeOffset(2026, 1, 1 + i % 28, 12, 0, 0, TimeSpan.Zero);
+                using var content = added.Open();
+                content.Write(Encoding.UTF8.GetBytes(entry.Content));
+            }
+        }
+
+        return buffer.ToArray();
+    }
+
+    private static readonly Entry Lake = new($"lean-9.9.9/bin/{LakeFile}", "the program", 0x81ED);
+
+    /// <summary>Path, content, time and mode of everything in the directory, and the directories without a file.</summary>
+    private static List<string> Content(string directory)
+        => [.. Directory.GetFileSystemEntries(directory, "*", SearchOption.AllDirectories).Select(path => Path.GetRelativePath(directory, path)
+            + (Directory.Exists(path) ? "" : $" {File.GetLastWriteTimeUtc(path):O} {(OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(path))} {Hashing.Sha256File(path)}")).Order(StringComparer.Ordinal)];
+
+    // issue 455
+    [TestMethod]
+    public void EveryFileIsUnpackedAsThePlatformDoesIt()
+        => InDirectory(directory =>
+        {
+            // Many more files than workers, of sizes that do not follow their order, and some that need more than one read.
+            var files = Enumerable.Range(0, 300).Select(i => new Entry($"lean-9.9.9/lib/m{i % 7}/M{i}.olean", string.Concat(Enumerable.Repeat($"module {i}\n", i * 37 % 101 * (i % 50 == 0 ? 400 : 1))), i % 3 == 0 ? 0x8124 : 0x81A4));
+            // A directory without a file, a file at the top, one without content, and a link, which is written as a file with its target as content.
+            var archive = Archive([Lake, new("lean-9.9.9/empty/", Mode: 0x41ED), .. files, new("lean-9.9.9/LICENSE", "text"), new("lean-9.9.9/none"), new("lean-9.9.9/link", "bin/lake", 0xA1FF)]);
+            using (var zip = new ZipArchive(new MemoryStream(archive)))
+            {
+                zip.ExtractToDirectory(Path.Combine(directory, "expected"));
+            }
+
+            var (result, _) = Install(directory, Serves(archive), Hashing.Sha256Hex(archive));
+
+            Assert.AreEqual(LeanInstallOutcome.Installed, result.Outcome, result.Diagnostic);
+            CollectionAssert.AreEqual(Content(Path.Combine(directory, "expected", "lean-9.9.9")), Content(Path.Combine(directory, "lean", "v9.9.9")));
+            Assert.HasCount(304, Directory.GetFiles(Path.Combine(directory, "lean", "v9.9.9"), "*", SearchOption.AllDirectories));
+        });
+
+    // issue 455
+    [TestMethod]
+    [DataRow("../../../outside", "", "lies outside of it")]
+    [DataRow("lean-9.9.9/../../unpacked-too/outside", "", "lies outside of it")]
+    [DataRow("/outside-of-everything", "", "lies outside of it")]
+    [DataRow("lean-9.9.9/LICENSE", "", "already exists")]
+    [DataRow("lean-9.9.9/a\0b", "", "names a file that this system cannot have: lean-9.9.9/a?b")]
+    [DataRow("lean-9.9.9/directory/", "text", "is a directory with content")]
+    public void EntryThatThePlatformRefusesEndsTheInstallation(string name, string content, string expected)
+        => InDirectory(directory =>
+        {
+            var archive = Archive([Lake, new("lean-9.9.9/LICENSE", "text"), .. Enumerable.Range(0, 20).Select(i => new Entry($"lean-9.9.9/lib/M{i}.olean", "module")), new(name, content)]);
+            using (var zip = new ZipArchive(new MemoryStream(archive)))
+            {
+                if (!name.Contains('\0', StringComparison.Ordinal))
+                {
+                    Assert.Throws<IOException>(() => zip.ExtractToDirectory(Path.Combine(directory, "expected", "inner")));
+                }
+            }
+
+            var (result, _) = Install(directory, Serves(archive), Hashing.Sha256Hex(archive));
+
+            Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
+            StringAssert.Contains(result.Diagnostic, expected);
+            AssertNothingInstalled(directory);
+            Assert.IsEmpty(Directory.GetFiles(directory, "outside*", SearchOption.AllDirectories));
+        });
+
+    /// <summary>The digest was right, so this is a pinned archive that cannot be read. The others at work stop as well.</summary>
+    // issue 455
+    [TestMethod]
+    public void EntryThatCannotBeReadEndsTheInstallation()
+        => InDirectory(directory =>
+        {
+            var content = string.Concat(Enumerable.Range(0, 5000).Select(i => $"{i * 7919 % 10007} "));
+            var archive = Archive([Lake, .. Enumerable.Range(0, 20).Select(i => new Entry($"lean-9.9.9/lib/M{i}.olean", content))]);
+            var name = Encoding.UTF8.GetBytes("lean-9.9.9/lib/M10.olean");
+            // The first block of the compressed data gets a type that does not exist.
+            archive[archive.AsSpan().IndexOf(name) + name.Length] = 0xFF;
+
+            var (result, _) = Install(directory, Serves(archive), Hashing.Sha256Hex(archive));
+
+            Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
+            AssertNothingInstalled(directory);
+        });
+
+    /// <summary>What the lock names has the right digest and is no archive: empty, too short to be one, and without its end.</summary>
+    // issue 455
+    [TestMethod]
+    [DataRow(0, "The archive is empty.")]
+    [DataRow(10, "")]
+    [DataRow(200, "")]
+    public void FileThatIsNoArchiveEndsTheInstallation(int length, string expected)
+        => InDirectory(directory =>
+        {
+            var archive = Lean()[..length];
+
+            var (result, _) = Install(directory, Serves(archive), Hashing.Sha256Hex(archive));
+
+            Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
+            StringAssert.Contains(result.Diagnostic, expected);
+            AssertNothingInstalled(directory);
+        });
+
     [TestMethod]
     public void RemainsOfAnInterruptedRunAreReplaced()
         => InDirectory(directory =>
@@ -225,6 +338,35 @@ public sealed class LeanInstallerTests
 
             Assert.Throws<OperationCanceledException>(() => Install(directory, Serves(archive), Hashing.Sha256Hex(archive), ct: new CancellationToken(true)));
 
+            AssertNothingInstalled(directory);
+        });
+
+    /// <summary>Cancels when the text is written.</summary>
+    private sealed class CancelsAt(string text, CancellationTokenSource source) : StringWriter
+    {
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (value!.Contains(text, StringComparison.Ordinal))
+            {
+                source.Cancel();
+            }
+        }
+    }
+
+    // issue 455
+    [TestMethod]
+    public void CancellationWhileUnpackingStopsAndLeavesNothing()
+        => InDirectory(directory =>
+        {
+            var archive = Lean();
+            using var source = new CancellationTokenSource();
+            using var output = new CancelsAt("unpacking Lean to", source);
+
+            Assert.Throws<OperationCanceledException>(() => new LeanInstaller(Serves(archive))
+                .InstallAsync(Path.Combine(directory, "lean", "v9.9.9"), Address, Hashing.Sha256Hex(archive), null, output, source.Token).GetAwaiter().GetResult());
+
+            StringAssert.Contains(output.ToString(), "unpacking Lean to");
             AssertNothingInstalled(directory);
         });
 

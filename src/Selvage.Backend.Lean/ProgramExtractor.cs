@@ -39,7 +39,7 @@ public sealed class ProgramSource
         ArgumentNullException.ThrowIfNull(image);
         Image = image;
         Referenced = new ReferencedAssemblies(image, beside);
-        Disorder = Referenced.Disorder();
+        Disorder = image.Disorder;
     }
 
     internal AssemblyImage Image { get; }

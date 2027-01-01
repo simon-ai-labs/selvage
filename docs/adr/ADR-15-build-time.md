@@ -21,7 +21,7 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 | Lean 4.37.1, `--incr-header-save` and `--incr-load` | save the state after the imports and start from it; marked EXPERIMENTAL in `Shell.lean`. The import alone falls from 0.284 s to 0.110 s, but a real proof file takes 2.62 s instead of 1.68 s, and its memory grows from 797 MB to 1501 MB | not taken over: slower where it counts, and the snapshot would be one more unchecked file that a proof rests on. To be looked at again when Lean drops the mark |
 | Lake, `precompileModules` | compiles the tactics of a library to native code. `simp` and `omega` belong to Lean and are native already; interpreting our own takes 0.04 s to 0.32 s per proof file, which is the most it can save | not taken over: a native library for each platform, built on the user's machine or shipped, and loaded with `--load-dynlib` |
 | Lean 4.37.1, module system | a `module` can import only a `module`, so all files of the library, 45 at that time, would have to become one. It can save at most the import, 0.284 s per process | not taken over: everything the kernel unfolds would have to be exposed by hand |
-| Several rules in one Lean process | saves the start of a process per rule, about 0.3 s | not taken over: an error, the time limit or the memory limit of one rule would take the report of the others with it, and a report would no longer belong to one proof. Questions that decide no rule may share a process |
+| Several rules in one Lean process | saves the start of a process per rule, about 0.3 s | not taken over: an error, the time limit or the memory limit of one rule would take the report of the others with it, and a report would no longer belong to one proof. Questions that decide no rule may share a process, and those of the hints do (see "The hints share their processes") |
 | Starting Lean while Roslyn still binds | `lean --version` 0.050 s, `lake env` 0.061 s, `lake build` with nothing to do 0.159 s: together about 0.3 s per build | not taken over: the time before the first proof was Roslyn, 3.5 s to 8.4 s measured on two projects of Selvage. Issues 178 and 179 have made that part shorter since (point 6); the 0.3 s stay the most this can save |
 | Parsing the sources in parallel | parsing all sources of `Selvage.Cli` took 0.14 s of the 8.4 s | not taken over |
 | File times instead of digests | the digest of the proof library takes 0.02 s | not taken over: a file time says nothing about the content, and evidence is bound to content |
@@ -85,7 +85,7 @@ one `PackageReference` has to serve a project on Windows and on Linux.
 - The packages are larger: each of the three has about 29.0 MB, of which 24.4 MB are the four precompiled files, so 4.6 MB without them.
 - Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake
   fell from 8.2 s to 6.3 s (median of five runs each) and the processor time of the tool up to there from 3.2 s to 1.9 s (three runs each). Packing takes longer, because `crossgen2` compiles both files for both platforms.
-- The precompiled files for Windows were made on Linux. That the tool runs with them on Windows is shown only by the job `try` of `release.yml`, which installs the packages there; it does not look which of the files the host took.
+- The precompiled files for Windows were made on Linux. That the tool runs with them on Windows is shown only by the job `windows` of `verify.yml`, which installs the packages there; it does not look which of the files the host took.
 
 ## Addition of 30 December 2026: places for Lean, and the order of the rules
 
@@ -130,6 +130,11 @@ proof library. The times were taken on 4 cores and 15 GB with Lean 4.37.1 while 
   `ConformanceFloatExamples.lean` now, so the rule that keeps `Conformance*.lean` out of the packages covers them. `Program/ConformanceExamples.lean` took 61 s, at a point where nothing else was left to compile.
   The self-tests run with `lake build Selvage.Cil.Conformance Selvage.Program.Conformance`, which the job `acceptance` does. A wrong `example` added to `Program/ConformanceExamples.lean` made this command end with exit code 1.
   `lake build Selvage` alone no longer notices such a mistake.
+
+- **Three modules do not wait for the end of the chain** (issue 447). Lake compiles a module when all its imports are ready, and the modules build on each other almost in a line. `Threads` imported `Correct` and `Cases`, `Cases` stood behind `Tactic`, and `Renaming`
+  (ADR-68) behind `Calls`, although most of their proofs need neither. Four new modules hold what they use: `Common` (more fuel changes no result), `Free` (programs that do not touch the heap), `Spans` (what a precondition says about a parameter) and `Statements`
+  (what a rule with exceptions or with preconditions at calls says). `lake build Selvage` without the conformance cases, four cores, before and after in turn, two runs each: 75.8 and 75.7 s before, 58.4 and 57.5 s after. No statement and no proof text changed. Lean
+  lists the same 4131 written names with the same types and axioms before and after; only lemmas and functions that Lean makes for itself have other places and numbers. `eng/ci/test_library.py` keeps a later import from undoing it.
 
 ### Proofs of the user
 
@@ -212,3 +217,22 @@ by side, one run each, on a machine that other work was using; the time of a rul
 
 In `Selvage.Evidence`, `Selvage.Reporting` and `Selvage.Cli`, measured after #171, the slowest rule takes 2.2 of 12 s, 2.9 of 14 s and 4.8 of 66 s. So no rule needs a quarter of the wall time of its project, the limit the issue names, and neither parallel goals in
 the tactic nor several theorems in the file are built. If a rule bounds a build again, the issue describes both ways and what is to be solved for each: the auxiliary theorems of `omega`, `lean -j`, and the memory limit of one process.
+
+## Addition of 31 December 2026: the hints share their processes
+
+**Context.** Since the hints are asked for after all proofs, each rule with an open branch started a Lean of its own for them. A large part of such a process is its start and the import, which are the same for all
+([issue 461](https://github.com/simon-ai-labs/selvage/issues/461)).
+
+**Decision.**
+
+1. **As many files as places.** The rules with a question are dealt out to as many groups as there are places for Lean (`BranchSearch`). One process answers the questions of a group. Each question keeps its text and the names of its own rule;
+   only the imports stand once at the start.
+2. **Whoever got no answer is asked alone.** If the process ends before it comes to a question, by the time limit, the memory limit or a crash, each question without an answer is asked once more in a process of its own. The first of them comes last,
+   because it may be the reason. A branch for which Lean found no proof is an answer: the file then has no theorem of that name, and Lean says so.
+3. **The time is shared fairly.** A process gets at most half of what is left of `SelvageHintSeconds`, so that a slow question leaves time for the others. A rule without an answer is counted as left out, as before, and the next build makes up for it.
+4. **Proofs still share nothing.** The report of a proof belongs to one file and one process. No hint decides about a rule, so here a report may belong to several.
+
+`timings.json` divides the time of a shared process among its rules and counts the process at the first of them, so that the sum over the rules is right.
+
+**Measured** (2026-12-31, 4 cores, 15 GB, Lean 4.37.1, .NET SDK 11.0.100; `selvage verify`, the state before and after in turns, three runs each, the same hints in both). The step `search` over the ten rules of `samples/Examples`: 0.5 s to 0.6 s in 8 processes
+before, 0.4 s in 4 processes now. Over the same rules four times, in four namespaces, so 40 rules: 2.2 s in 32 processes before, 0.7 s to 0.8 s in 4 processes now. The other steps are the same.

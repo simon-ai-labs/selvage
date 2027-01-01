@@ -81,6 +81,8 @@ public sealed class ProofLibraryTests
     private async Task<(int Exit, string[] Lines)> RunAsync(string command, string format = "msbuild", string lake = "lake-gibt-es-nicht", string? library = null, string? required = null, string run = "r1")
     {
         using var state = new ProcessState();
+        // issue 452: the caller provides Lean. Without that a release run fetches it before it looks at anything else.
+        Environment.SetEnvironmentVariable("SELVAGE_LAKE", Path.Combine(_directory.Path, "own-lake"));
         var output = new StringWriter { NewLine = "\n" };
         var options = new VerifyOptions
         {

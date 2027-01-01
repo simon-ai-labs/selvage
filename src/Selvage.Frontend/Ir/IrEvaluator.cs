@@ -187,7 +187,7 @@ namespace Selvage.Frontend.Ir
         }
 
         /// <summary>
-        /// What the rule asks for an admitted input, as <c>outcome</c> in proofs/Selvage/Program/Invariants.lean gives it.
+        /// What the rule asks for an admitted input, as <c>outcome</c> in proofs/Selvage/Program/Statements.lean gives it.
         /// <paramref name="inputs"/> are the values before the call.
         /// </summary>
         public static IrOutcome Outcome(IrRule rule, IReadOnlyList<IrValue> inputs)
