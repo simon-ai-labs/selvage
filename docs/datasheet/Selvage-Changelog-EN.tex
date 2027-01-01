@@ -95,6 +95,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{480}{A damaged DLL or PDB gets a message}
 {A DLL or PDB that was cut off or changed while it was copied could end the run with an exception. Now \code{selvage inspect} says \code{SEL4005}, and for a damaged PDB or library the message names the file that cannot be read.}
 
+\change{481}{Limits for what a DLL can say about its types}
+{A DLL whose types or signatures have no end, or a library that puts types together from thousands of others, could use up the stack or the memory. Selvage now asks for that first: a damaged DLL ends with \code{SEL4005}, and a library that is damaged or needs too much is named in \code{SEL1101}.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}

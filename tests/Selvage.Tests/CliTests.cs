@@ -79,18 +79,28 @@ public sealed class AssemblyInspectorShapeTests
 
     /// <summary>An array of a compiler has 1 to 32 dimensions; the bytes of a signature can name any number.</summary>
     [TestMethod]
-    [DataRow(0, false)]
     [DataRow(1, true)]
     [DataRow(2, true)]
     [DataRow(32, true)]
     [DataRow(33, false)]
     public void SignatureWithAnArrayOfNoOrTooManyDimensionsIsNotRead(int rank, bool read)
     {
+        var image = WithArrayOfRank(rank);
+        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+    }
+
+    /// <summary>An array without dimensions ends a part of .NET with an exception of another kind, so the whole DLL is refused.</summary>
+    [TestMethod] // issue 481
+    public void DllWithAnArrayOfNoDimensionsIsRefused()
+        => Assert.AreEqual("The metadata of the assembly is damaged: it has an array with 0 dimensions.", Assert.ThrowsExactly<BadImageFormatException>(() => InspectBytes(WithArrayOfRank(0))).Message);
+
+    private static byte[] WithArrayOfRank(int rank)
+    {
         var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
         // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
         var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
         image[at] = (byte)rank;
-        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+        return image;
     }
 
     [TestMethod]
