@@ -19,7 +19,7 @@ public sealed class ProofStoreTests
 
     private static string Entry(string home) => Directory.GetFiles(ProofStore.DirectoryIn(home), "*.json").Single();
 
-    private static string? Put(ProofStore store, ExpectedProof? expected = null, string? raw = null) => store.Put(expected ?? Expected, raw ?? EvaluatorTests.Raw(), "r1", new string('c', 64), 12, Seen);
+    private static string? Put(ProofStore store, ExpectedProof? expected = null, string? raw = null) => store.Put(expected ?? Expected, raw ?? EvidenceSamples.Raw(), "r1", new string('c', 64), 12, Seen);
 
     [TestMethod]
     public void AnAcceptedProofIsFoundAgainWithItsOrigin()
@@ -30,7 +30,7 @@ public sealed class ProofStoreTests
         var (outcome, entry, problem) = Open(home.Path).Find(Expected);
         Assert.AreEqual((StoreOutcome.Hit, null), (outcome, problem));
         Assert.AreEqual(("r1", new string('c', 64), 12L, 3), (entry!.Run, entry.AssemblySha256, entry.DurationMs, entry.Observations!.CandidatesTried));
-        Assert.AreEqual(EvaluatorTests.Raw(), entry.RawReport);
+        Assert.AreEqual(EvidenceSamples.Raw(), entry.RawReport);
         Assert.AreEqual(ProofStore.CurrentRuntime, entry.Runtime);
         Assert.DoesNotContain(f => f.EndsWith(".tmp", StringComparison.Ordinal), Directory.GetFiles(ProofStore.DirectoryIn(home.Path)));
         if (!OperatingSystem.IsWindows())
@@ -46,8 +46,8 @@ public sealed class ProofStoreTests
         var store = Open(home.Path);
         foreach (var (raw, why) in new[]
         {
-            (EvaluatorTests.Raw(failureKind: "unsolved-goal"), "does not say that Lean accepted"), (EvaluatorTests.Raw(id: "I02"), "another theorem"), (EvaluatorTests.Raw(sha: new string('0', 64)), "another theorem"),
-            (EvaluatorTests.Raw(satisfiable: false), "another theorem"), (EvaluatorTests.Raw(axioms: "propext, sorryAx"), "sorryAx"), ("{}", ""), ("not json", ""),
+            (EvidenceSamples.Raw(failureKind: "unsolved-goal"), "does not say that Lean accepted"), (EvidenceSamples.Raw(id: "I02"), "another theorem"), (EvidenceSamples.Raw(sha: new string('0', 64)), "another theorem"),
+            (EvidenceSamples.Raw(satisfiable: false), "another theorem"), (EvidenceSamples.Raw(axioms: "propext, sorryAx"), "sorryAx"), ("{}", ""), ("not json", ""),
         })
         {
             StringAssert.Contains(Put(store, raw: raw), why);
@@ -61,10 +61,10 @@ public sealed class ProofStoreTests
     public void AProofCountsOnlyForAllThatIsAskedOfIt()
     {
         const string space = "SelvageGenerated.I01";
-        var plain = EvaluatorTests.Raw();
+        var plain = EvidenceSamples.Raw();
         var free = System.Text.Json.Nodes.JsonNode.Parse(plain)!.AsObject();
-        free["output"] = free["output"]!.GetValue<string>() + EvaluatorTests.Message("information", 45, $"{space}.independent : Selvage.Program.Independent {space}.Extracted.body") + "\n"
-            + EvaluatorTests.Message("information", 46, $"'{space}.independent' does not depend on any axioms") + "\n";
+        free["output"] = free["output"]!.GetValue<string>() + EvidenceSamples.Message("information", 45, $"{space}.independent : Selvage.Program.Independent {space}.Extracted.body") + "\n"
+            + EvidenceSamples.Message("information", 46, $"'{space}.independent' does not depend on any axioms") + "\n";
         using var home = new TempDirectory();
         var store = Open(home.Path);
         StringAssert.Contains(Put(store, Expected with { Independent = true }), "another theorem");
@@ -83,7 +83,7 @@ public sealed class ProofStoreTests
         Func<StoredProof, StoredProof>[] forgeries =
         [
             e => e with { Theorem = "SelvageGenerated.I02.required" }, e => e with { HullSha256 = new string('0', 64) }, e => e with { ProofSha256 = new string('0', 64) }, e => e with { Context = "x" },
-            e => e with { RawReport = EvaluatorTests.Raw(axioms: "propext") }, e => e with { RawReport = e.RawReport[..^20] }, e => e with { Run = "r2" }, e => e with { AssemblySha256 = Sha }, e => e with { DurationMs = 0 },
+            e => e with { RawReport = EvidenceSamples.Raw(axioms: "propext") }, e => e with { RawReport = e.RawReport[..^20] }, e => e with { Run = "r2" }, e => e with { AssemblySha256 = Sha }, e => e with { DurationMs = 0 },
             e => e with { Observations = new Observations() }, e => e with { Observations = null }, e => e with { Runtime = "another" }, e => e with { Seal = "" }, e => e with { Seal = new string('0', 64) },
         ];
         foreach (var forge in forgeries)
@@ -147,7 +147,7 @@ public sealed class ProofStoreTests
         Put(store);
         var first = Entry(home.Path);
         var other = Expected with { ProofSha256 = new string('d', 64) };
-        Put(store, other, EvaluatorTests.Raw(sha: new string('d', 64)));
+        Put(store, other, EvidenceSamples.Raw(sha: new string('d', 64)));
         var second = Directory.GetFiles(ProofStore.DirectoryIn(home.Path)).Single(f => f != first);
         File.Copy(second, first, overwrite: true);
         var found = store.Find(Expected);
