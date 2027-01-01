@@ -2,10 +2,10 @@
   "schema": "selvage.proofs/1",
   "selvageVersion": "1.2.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "28ea3a32bbaaf81e74a9dcf1ef7c577eda04ac4f1f8f4a0cab1ebba52c9cb304",
+  "proofLibrarySha256": "6a4e31e853399ba64a73d75f42b09a85e7940febc5682e28caf69820d24444e0",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "System.Int64 Invoice.Amounts::ApplyDiscount(System.Int64,System.Int64)": "2e15cc3a6645f368cba8e233f5ce0d5c936e07019819367a31426fdd62aab465",
-    "System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)": "ada429115f9b945036937b57109efc6f05962d3c9c99d5607a2db3cfc79065fb"
+    "System.Int64 Invoice.Amounts::ApplyDiscount(System.Int64,System.Int64)": "cc1e26a6007ab006623e2bc3d8872b919c6c51cc3b6205fcdbbff6905623ffa3",
+    "System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)": "e3d5471bd447dc6417fd1ea41500cd6aa00787fc557761deb7c33752abb1c281"
   }
 }
