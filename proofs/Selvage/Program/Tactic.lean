@@ -217,7 +217,12 @@ def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (c
   if heads.isEmpty then return { loops := false, head := code.instrs.foldl (fun n (pc, _, _) => max n (pc + 1)) 0, args := [], locals := [], facts := [], choices }
   heads.findSome? fun head => Search.guess {
     head
-    first := arrivals (enterVC p p.image.entry args fun f => runToVC c.params p head fuel f ⟨[], [], [], [], [], rule⟩ pack fun _ _ => .fail)
+    -- With what the precondition says, as in `enterLoop`.
+    first := arrivals (observeAll c.params p args none c.observe ⟨[], [], [], [], [], rule⟩ fun env w =>
+      match translate (env ++ sameEntries false 0 pairs) none c.requires with
+      | some (.bool, d, v) => enterVC p p.image.entry args fun f =>
+        runToVC c.params p head fuel f { w with path := learn w.path (d.mkAnd v) true } pack fun _ _ => .fail
+      | _ => .fail)
     pass := fun L => arrivals (runToVC c.params p head fuel ⟨m, code, L.args, L.locals, [], head⟩
       ⟨[], [], [], learnAll [] L.facts, [], rule⟩ pack fun _ _ => .fail) } ({ · with choices })
 
