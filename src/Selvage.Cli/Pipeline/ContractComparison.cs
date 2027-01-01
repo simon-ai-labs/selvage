@@ -63,7 +63,7 @@ public static class ContractComparison
         IrObservation Items()
         {
             var entries = o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList();
-            return IrObservation.Items(places[0], places[1], entries, Expr(o["equal"].Required(), entries), o["anyOrder"]?.GetValue<bool>() ?? false);
+            return IrObservation.Items(places[0], places[1], entries, Expr(o["equal"].Required(), entries), o["anyOrder"]?.GetValue<bool>() ?? false, o["t"].Required().GetValue<string>() == nameof(IrType.Int32));
         }
 
         return o["o"].Required().GetValue<string>() switch

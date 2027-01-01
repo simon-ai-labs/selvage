@@ -253,6 +253,11 @@ namespace Selvage.Frontend.Binding
                 return OfEntries(call);
             }
 
+            if (AsksForLength(call))
+            {
+                return OfLength(call);
+            }
+
             return IsQuestion(call.TargetMethod) ? Ask(call, call.Instance!, call.Arguments[0].Value, IrType.Bool) : base.Translate(call);
         }
 

@@ -336,6 +336,21 @@ public sealed class IrTypeCheckerTests
         CollectionAssert.Contains(Errors(null, At(1), anyOrder: true, times: 2).ToList(), "observe: a rule compares at most one pair of arrays or lists in any order.");
     }
 
+    /// <summary>Only the entries of one array or list are counted (ADR-74).</summary>
+    [TestMethod] // issue 568
+    public void ANumberOfEntriesIsAboutOneArray()
+    {
+        static IrPlace At(int root) => new(root, [], true);
+        var array = IrSlot.Array(IrSlot.Of(IrType.Int32));
+        IReadOnlyList<string> Errors(int right, bool anyOrder = false)
+            => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [array, array], IrSlot.Of(IrType.Int32)), null, Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Result(IrType.Int32)),
+                [IrObservation.Items(At(0), At(right), [IrObservation.Value(At(0), IrType.Int32)], Ir.Bin(IrOp.Gt, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), anyOrder, counts: true)]));
+
+        Assert.IsEmpty(Errors(0));
+        CollectionAssert.Contains(Errors(1).ToList(), "observe/0: only the entries of one array or list are counted.");
+        CollectionAssert.Contains(Errors(0, anyOrder: true).ToList(), "observe/0: only the entries of one array or list are counted.");
+    }
+
     [TestMethod]
     public void ClausesMustBeBool()
     {

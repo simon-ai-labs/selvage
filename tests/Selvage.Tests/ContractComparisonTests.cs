@@ -255,6 +255,23 @@ public sealed class ContractComparisonTests
         return new("R", new IrTarget("A", "N.T", "Same", false, [list, list], IrSlot.Of(IrType.Bool)), null, IrExpr.Param(0, IrType.Bool), [entries], storage: storage);
     }
 
+    /// <summary>A number of entries is read again as one, and is not the comparison with the same condition (ADR-74).</summary>
+    [TestMethod] // issue 568
+    public void ANumberOfEntriesIsReadAgain()
+    {
+        var at = new IrPlace(0, [], true);
+        IrRule Counts(bool counts) => new("R", new IrTarget("A", "N.T", "Same", false, [IrSlot.Array(IrSlot.Of(IrType.Int32))], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true),
+            [IrObservation.Items(at, at, [IrObservation.Value(at, IrType.Int32)], IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), counts: counts)]);
+
+        foreach (var counts in new[] { true, false })
+        {
+            var rule = Counts(counts);
+            Assert.AreEqual(rule.Observed[0], ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!.Observed[0]);
+        }
+
+        Assert.AreNotEqual(ApprovedContracts.Digest(Counts(true)), ApprovedContracts.Digest(Counts(false)));
+    }
+
     [TestMethod]
     public async Task ComparisonOfArraysIsNotDecidedWhicheverWayItChanged()
     {
