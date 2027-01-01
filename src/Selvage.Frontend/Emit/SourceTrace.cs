@@ -173,10 +173,16 @@ namespace Selvage.Frontend.Emit
         /// <summary>The place of a clause for the message.</summary>
         public static Place At(Location location) => At(location.SourceTree!.GetRoot().FindNode(location.SourceSpan, getInnermostNodeForTie: true));
 
+        /// <summary>The tuples in a type: itself, those in its parts and the entries of a list of them.</summary>
+        private static IEnumerable<INamedTypeSymbol> Tuples(ITypeSymbol type)
+            => type is not INamedTypeSymbol { IsGenericType: true } named ? Enumerable.Empty<INamedTypeSymbol>()
+                : named.TypeArguments.SelectMany(Tuples).Concat(Binding.ContractBinder.IsTuple(named) ? new[] { named } : new INamedTypeSymbol[0]);
+
         /// <summary>The value of a field for the reader, with the name of an enum value.</summary>
         public string DisplayField(Ir.IrField field, string value)
         {
-            var type = compilation.GetTypeByMetadataName(field.DeclaringType.Replace('/', '+'))?.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.MetadataName == field.Name)?.Type;
+            var tuple = method.Parameters.Select(p => p.Type).Append(method.ReturnType).SelectMany(Tuples).FirstOrDefault(t => Binding.ContractBinder.NameOf(t) == field.DeclaringType);
+            var type = (tuple ?? compilation.GetTypeByMetadataName(field.DeclaringType.Replace('/', '+')))?.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.MetadataName == field.Name)?.Type;
             return type is null ? value : Display(type, value);
         }
 
