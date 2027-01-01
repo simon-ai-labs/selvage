@@ -112,7 +112,7 @@ public sealed class ExceptionOutcomeTests
         var plain = new IrRule("R", Target, null, Rule().Ensures);
         foreach (var (old, current) in new[] { (Rule(), plain), (plain, Rule()) })
         {
-            Assert.AreEqual(ContractComparison.Undecided + ": it names exceptions.", await ContractComparison.VerdictAsync(old, current, ["a"], null, "", "", [], CancellationToken.None));
+            Assert.AreEqual(ContractComparison.Undecided + ": it names exceptions.", await ContractComparison.VerdictAsync(ContractComparisonTests.Approval(old), current, ["a"], null, "", "", [], CancellationToken.None));
         }
     }
 
