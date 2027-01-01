@@ -18,7 +18,7 @@ dependencies {
         create(IntelliJPlatformType.Rider, rider) { useInstaller = false }
         jetbrainsRuntime()
         // The plugin as a user installs it, built before by "gradle buildPlugin" in the directory above.
-        localPlugin(file("../build/distributions/selvage-rider-1.3.0.zip"))
+        localPlugin(file("../build/distributions/selvage-rider-1.7.0.zip"))
         bundledLibrary("lib/testFramework.jar")
     }
     for (part in listOf("rider-test-framework", "rider-test-framework-core", "rider-test-framework-junit")) {

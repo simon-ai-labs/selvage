@@ -107,7 +107,7 @@ public static class ProgramRegions
         ArgumentNullException.ThrowIfNull(code);
         return code.Regions.Select((r, at) => (Region: r, Behind: code.Regions.Skip(at + 1))).All(e =>
             Closed(code, e.Region.Start, e.Region.Stop, e.Region.Start, true) && Closed(code, e.Region.Handler, e.Region.Last, null, e.Region.Catches is not null)
-            && e.Region.Start < e.Region.Stop && Own(e.Region) is (> 0, _) own && e.Region.Handler < e.Region.Last && (e.Region.Stop <= own.Start || e.Region.Last <= e.Region.Start)
+            && e.Region.Start < e.Region.Stop && Own(e.Region) is ( > 0, _) own && e.Region.Handler < e.Region.Last && (e.Region.Stop <= own.Start || e.Region.Last <= e.Region.Start)
             && e.Behind.All(s => Follows(e.Region, s))) && code.Instructions.All(i => IsPlaced(code, i));
     }
 

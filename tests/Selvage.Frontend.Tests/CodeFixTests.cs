@@ -23,7 +23,7 @@ public sealed class CodeFixTests
     }
 
     private static async Task<ImmutableArray<Diagnostic>> Find(Document document)
-        => ContractBinder.Bind((CSharpCompilation)(await document.Project.GetCompilationAsync())!).Diagnostics.ToImmutableArray();
+        => ContractBinder.Bind((CSharpCompilation)(await document.Project.GetCompilationAsync())!).Diagnostics;
 
     private static async Task<List<(CodeAction Action, Diagnostic Diagnostic, CodeFixProvider Provider)>> Offers(Document document)
     {
@@ -96,7 +96,7 @@ public sealed class CodeFixTests
         Assert.AreEqual(after.ReplaceLineEndings(lines), text);
         var result = ContractBinder.Bind(TestSources.Compile(text));
         Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
-        Assert.AreEqual(1, result.Rules.Count());
+        Assert.AreEqual(1, result.Rules.Length);
     }
 
     // issue 213

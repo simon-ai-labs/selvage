@@ -70,7 +70,7 @@ internal static class TestSources
     public static void AssertAt(Location location, string snippet, int occurrence = 0, string? what = null)
     {
         Assert.IsTrue(location.IsInSource, "The location must be in source: " + what);
-        var text = location.SourceTree!.GetText();
+        var text = location.SourceTree.GetText();
         var source = text.ToString();
         var index = -1;
         for (var i = 0; i <= occurrence; i++)

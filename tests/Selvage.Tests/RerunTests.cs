@@ -55,7 +55,15 @@ public sealed class RerunTests
     {
         var before = EvidenceJson.Read<JobEvidence>(EvidenceJson.Write(Evidence() with
         {
-            Rule = "R", Profile = "p", CatalogVersion = "1", StatementKind = "k", ProofModule = "m", ProofTheorem = "t", HullSha256 = "h", Searched = searched, Unreached = searched ? [7] : null,
+            Rule = "R",
+            Profile = "p",
+            CatalogVersion = "1",
+            StatementKind = "k",
+            ProofModule = "m",
+            ProofTheorem = "t",
+            HullSha256 = "h",
+            Searched = searched,
+            Unreached = searched ? [7] : null,
         }));
         static JobEvidence Now(string? hull, string? portable = null) => Evidence() with { HullSha256 = hull, PortableSha256 = portable };
         var known = EarlierRun.Searched(before, Now("h"));

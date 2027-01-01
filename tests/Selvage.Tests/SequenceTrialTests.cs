@@ -10,6 +10,7 @@ namespace Selvage.Tests;
 public sealed partial class SequenceTrialTests // issue 566
 {
     /// <summary>The object the described <c>Where</c> makes.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1051", Justification = "The described IL reads and writes these fields.")]
     public sealed class Query(int[]? source, Func<int, bool>? condition)
     {
         public int[]? Source = source;
@@ -85,12 +86,23 @@ public sealed partial class SequenceTrialTests // issue 566
         where TSource : class, IList<int>
     {
         var calls = new List<int>();
+        Func<int, bool> Noted(Func<int, bool> answer) => x =>
+        {
+            calls.Add(x);
+            return answer(x);
+        };
+        bool Change(int x)
+        {
+            source![source.Count - 1] = -1;
+            return x > 0;
+        }
+
         Func<int, bool>? asked = condition switch
         {
             "null" => null,
-            "positive" => x => { calls.Add(x); return x > 0; },
-            "throws" => x => { calls.Add(x); return x > 0 ? true : throw new InvalidOperationException(); },
-            _ => x => { calls.Add(x); source![source.Count - 1] = -1; return x > 0; },
+            "positive" => Noted(x => x > 0),
+            "throws" => Noted(x => x > 0 ? true : throw new InvalidOperationException()),
+            _ => Noted(Change),
         };
         string end;
         try

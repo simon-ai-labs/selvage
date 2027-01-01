@@ -181,6 +181,34 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotEqual(0, subprocess.run(["bash", "-e", "-c", script[1]], cwd=directory, capture_output=True).returncode)
 
 
+class RarelyUsedTests(unittest.TestCase):
+    """issue 520: what nobody starts for weeks can be broken without anybody seeing it."""
+
+    def test_the_container_runs_the_commands_of_the_documentation(self):
+        readme = (REPOSITORY / "README.md").read_text(encoding="utf-8")
+        commands = re.search(r"```bash\n(docker build -f eng/docker/Dockerfile\.build .*\n(?:docker run .*\n)+)```", readme)[1]
+        for place in ("docs/quickstart.md", "docs/datasheet/Selvage-EN.tex"):
+            self.assertIn(commands, (REPOSITORY / place).read_text(encoding="utf-8"), place)
+        job = jobs(text("container"))["container"]
+        for command in commands.splitlines():
+            self.assertIn(f"run: {command}\n", job)
+        triggers = block(text("container"), "on")
+        for trigger in ("schedule", "workflow_dispatch"):
+            self.assertIn(f"  {trigger}:", triggers)
+        # Not for every push, only for one that changes the container.
+        self.assertEqual(["eng/docker/**", ".github/workflows/container.yml"], re.findall(r"'([^']*)'", re.search(r"paths: \[(.*)\]", block(triggers, "push", 2))[1]))
+
+    def test_every_test_of_the_extension_for_vs_code_runs(self):
+        job = jobs(text("editors"))["journey"]
+        for name in ("deactivate.test.js", "journey.js", "run.js", "trust.js"):
+            self.assertRegex(job, rf"node (?:--test )?editors/vscode/test/{re.escape(name)}", name)
+
+    def test_the_generated_conformance_cases_are_compared_with_their_script(self):
+        job = jobs(text("verify"))["tests"]
+        script = re.search(r"- name: The conformance cases are what their script writes\n +run: \|\n((?: {10}.*\n)+)", job)[1]
+        self.assertEqual(["python3 eng/conformance/programs.py", "git diff --exit-code -- proofs/Selvage/Cil/ConformancePrograms.lean"], [line.strip() for line in script.splitlines()])
+
+
 class PermissionTests(unittest.TestCase):
     # issue 443: GitHub refuses a called workflow that asks for more than its caller grants, and then no release starts
     def test_a_release_grants_verify_what_it_asks_for(self):
