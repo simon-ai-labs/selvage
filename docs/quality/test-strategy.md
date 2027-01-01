@@ -159,20 +159,23 @@ decides how many verifications fit on one machine. `python3 eng/perf/bench.py` b
 proofs were kept, to `artifacts/perf/<commit>.json` and as a table. `--compare <old.json>` marks every counter that differs. It is started by hand and is not a gate: it never fails because of a time, and times of two machines are not comparable.
 What the counters say about an unchanged DLL, a changed body and a comment is checked by `KeptProofStartsNoProver` in every run of the end-to-end tests.
 
-Measured on 2026-12-30 on a virtual machine with 4 cores and 15 GB (not the machine type of the CI), Linux x64, .NET SDK 11.0.100, Lean 4.37.1, library compiled before, the smallest of three builds. The projects have the ten methods of
+Measured on 2027-01-01 at `c2737a3` on a virtual machine with 4 cores and 15 GB (not the machine type of the CI), Linux x64, .NET SDK 11.0.100, Lean 4.37.1, library compiled before, the smallest of three builds. The projects have the ten methods of
 `samples/Examples` repeatedly and one more rule; `branches-7` is one method with seven independent `if`:
 
 | Build | examples-10 | examples-50 | examples-200 | branches-7 |
 |---|---:|---:|---:|---:|
-| every proof is run (`full`) | 6.3 s | 17.0 s | 51.8 s | 9.2 s |
-| every proof is run and kept (`incr-full`) | 7.7 s | 18.0 s | 50.9 s | 9.6 s |
-| nothing changed, the verifier runs (`incr-unchanged`) | 4.0 s | 4.4 s | 6.1 s | 3.7 s |
-| a comment line (`incr-comment`) | 4.7 s | 4.8 s | 8.3 s | 5.3 s |
-| the body of one method (`incr-body`) | 5.5 s | 5.6 s | 9.8 s | 9.7 s |
-| the body of a called method (`incr-callee`) | 5.6 s | 6.0 s | 10.0 s | - |
-| one contract (`incr-contract`) | 5.6 s | 6.1 s | 9.4 s | 9.8 s |
-| a new method in the first class (`incr-new-method`) | 5.5 s | 5.8 s | 8.8 s | 5.2 s |
-| nothing changed at all (`default-unchanged`) | 2.3 s | 2.1 s | 2.1 s | 2.2 s |
+| every proof is run (`full`) | 4.4 s | 10.0 s | 34.9 s | 6.1 s |
+| every proof is run and kept (`incr-full`) | 4.6 s | 10.3 s | 35.8 s | 6.2 s |
+| nothing changed, the verifier runs (`incr-unchanged`) | 2.3 s | 2.6 s | 4.1 s | 2.1 s |
+| a comment line (`incr-comment`) | 2.6 s | 3.1 s | 5.2 s | 3.3 s |
+| the body of one method (`incr-body`) | 3.1 s | 3.5 s | 5.4 s | 6.2 s |
+| the body of a called method (`incr-callee`) | 3.3 s | 3.8 s | 5.3 s | - |
+| one contract (`incr-contract`) | 3.3 s | 3.8 s | 5.4 s | 6.4 s |
+| a new method in the first class (`incr-new-method`) | 3.3 s | 3.8 s | 5.4 s | 3.3 s |
+| nothing changed at all (`default-unchanged`) | 1.2 s | 1.1 s | 1.1 s | 1.1 s |
+
+The five rows with one change of `examples-200` are from a second measurement: in the first, three of them took 11.6 s to 11.9 s, and nothing in the counters or in the steps of a later run explains that. At the state of 2026-12-30 the same table had 6.3 s, 17.0 s, 51.8 s and 9.2 s in its first row and 2.1 s to 2.3 s in its last.
+How a build without a change behaves when little memory is free is in [ADR-54](../adr/ADR-54-unchanged-builds.md).
 
 A change to one method runs one proof and searches all rules for counterexamples again, because the DLL is another one. In all runs of a scenario the counters were the same.
 
