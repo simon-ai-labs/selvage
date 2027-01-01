@@ -83,7 +83,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-The published version is [1.1.2](docs/release-notes-1.1.2.md); [1.1.3](docs/release-notes-1.1.3.md) is a release candidate, and this checkout is the development of 1.2.0. There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+The published version is [1.1.2](docs/release-notes-1.1.2.md); this checkout prepares [1.5.0](docs/release-notes-1.5.0.md). There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Selvage and unit tests
 
@@ -103,7 +103,7 @@ Related tools: Code Contracts had the same idea. Its static checker used [abstra
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) stops the build with `SEL4009` before Lean is fetched; a `global.json` selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
-From 1.1.3 on, `dotnet tool exec selvage start` sets everything up, the editor too, and asks before it changes anything ([quickstart](docs/quickstart.md#1-add-the-package)). By hand:
+From 1.5.0 on, `dotnet tool exec selvage start` sets everything up, the editor too, and asks before it changes anything ([quickstart](docs/quickstart.md#1-add-the-package)). By hand:
 
 ```powershell
 dotnet add package Selvage.Build
@@ -212,7 +212,7 @@ The rule is written inside the method, at the start of its body:
 | `Spec.Ensures((T r) => condition)` | Postcondition over the parameters, the return value and their fields after the call; several are allowed |
 | `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
 | `Spec.Throws<TException>(condition)` (from `1.0.1` on) | Where the condition holds before the call, the method has to throw exactly this exception of the namespace `System`; where none holds it has to return ([ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)). A rule with it needs no `Spec.Ensures` |
-| `Spec.Always(condition)` (from `1.3.0` on) | Said once in a private method of a sealed class: what holds for the private fields of every object. Every constructor and every method that writes one of them is proven to keep it, also without `[Verify]`, and the other public methods start from it ([ADR-66](docs/adr/ADR-66-rules-of-a-class.md)) |
+| `Spec.Always(condition)` (from `1.5.0` on) | Said once in a private method of a sealed class: what holds for the private fields of every object. Every constructor and every method that writes one of them is proven to keep it, also without `[Verify]`, and the other public methods start from it ([ADR-66](docs/adr/ADR-66-rules-of-a-class.md)) |
 | `Spec.Invariant(() => condition)`, `Spec.Decreases(() => number)` (from `1.0.1` on) | At the start of the body of a `for`, `while` or `do` loop: what holds each time the loop decides whether to go on, and a number that is never negative there and falls with every pass. They help the proof and are no part of the contract |
 | `Spec.SameValues(left, right)` (from `1.0.1` on) | [Compare stored fields recursively](docs/structural-comparison.md) for sealed classes and records, including nulls, and two array or `List<T>` parameters entry by entry for every length. Use `Spec.Old` on either side in a postcondition |
 | `Spec.SameValuesInAnyOrder(left, right)` (from `1.0.1` on) | The same for two array or `List<T>` parameters whose order does not matter: every entry occurs equally often in both |

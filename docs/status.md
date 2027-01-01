@@ -1,9 +1,13 @@
 # State of the pilot against the implementation plan
 
-As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of 2027-01-01, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
-## In development for 1.5.0
+## Release candidate 1.5.0
+
+Version `1.5.0` is prepared and not published. It contains `1.1.3`, `1.2.0` and `1.3.0`, which were never published on their own. Run on 2027-01-01 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs:
+the four packages were built; the library with its conformance runs; with the package `Selvage.Sdk` of this checkout 150 of 150 methods of the samples were proven and 150 of 150 of `samples/Refuted` refuted, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected;
+and the unit tests (4317 of 4317 in `Selvage.Tests`, 1558 of 1558 in `Selvage.Frontend.Tests`). These runs were made at `cb00dd7`, before the [security fixes](#security-fixes) were merged. That merged state, the end-to-end tests, Windows, the Mac, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.5.0.md).
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
 is refuted by the real prover. Two more methods of Selvage itself are readable.
@@ -44,9 +48,9 @@ The [run on GitHub](https://github.com/simon-ai-labs/selvage/actions/runs/531257
 
 **Not run when this was written:** the changed `verify` on GitHub, so the time of a whole run of it is calculated and not measured, and with it the packages on Windows and macOS; the container images.
 
-## In development for 1.2.0
+## Developed as 1.2.0, part of 1.5.0
 
-This state also contains the release candidate `1.1.3` and the published `1.1.2`, both below.
+This state also contains `1.1.3`, which was not published on its own, and the published `1.1.2`, both below.
 
 **Fewer processes for the questions about an open rule ([issue 202](https://github.com/simon-ai-labs/selvage/issues/202)):** Whether the method returns and whether each postcondition holds are asked in one Lean process, and
 each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
@@ -102,9 +106,9 @@ Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the ve
 **With the verification of edits of `1.1.3` merged** (`d973f8b`, 2026-12-31, on Linux x64 with the real Lean): 5,068 unit tests, the 11 `LiveTests`, the five projects of the self-verification proven, and the acceptance runs of Invoice, Filing and Refuted passed.
 The extensions for the editors were not run again on this state; the other end-to-end tests and the coverage are left to the CI.
 
-## Release candidate 1.1.3
+## Prepared as 1.1.3, part of 1.5.0
 
-Version `1.1.3` is prepared and not published. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
+Version `1.1.3` was prepared and never published. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
 this checkout 134 of 134 methods of the samples were proven and 134 of 134 of `samples/Refuted` refuted, in Release and in Debug; `Invoice` and `Filing` with their broken variants; and the unit tests (3655 of 3655 in `Selvage.Tests`,
 1245 of 1245 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.1.3.md).
 
@@ -185,7 +189,7 @@ equal. Each library has a number of its own now, names with other characters tha
 of the search path that is no full path ([GHSA-f3mp-rgpq-v33g](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-f3mp-rgpq-v33g)); `selvage status` ran targets a response file named, started an SDK that a `global.json` of the repository named (`sdk.paths`) and was marked as read-only ([GHSA-6gx4-wm2w-j666](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-6gx4-wm2w-j666)); the language server read files of a workspace before it was trusted ([GHSA-9pwq-6w7x-29pg](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-9pwq-6w7x-29pg)).
 The extension for Visual Studio was built with these changes on Linux and not run.
 
-## In development for 1.3.0
+## Developed as 1.3.0, part of 1.5.0
 
 This state contains `main` with everything of `1.2.0` above and of `1.1.3` below, among it the verification of edits. A kept proof that only needs new numbers is carried over there too. The local proof store holds reports about whole proofs alone, so a proof that was carried over is never put into it.
 
