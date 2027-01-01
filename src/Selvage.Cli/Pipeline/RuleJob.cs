@@ -11,6 +11,8 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="earlier">What an earlier run left, if proofs are kept where they can be. The rule is named only when it is known why its proof is run.</param>
 internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, string directory, JobEvidence? kept, RuleTimings times, EarlierRun? earlier = null)
 {
+    private static readonly string[] This = ["this"];
+
     private readonly VerifyOptions _o = run.Options;
     private readonly Inputs _inputs = run.Inputs;
     private JobEvidence _evidence = new() { Schema = JobEvidence.SchemaId };
@@ -465,7 +467,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return new(null, null, Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered));
         }
 
-        var names = (_bound!.Target.IsInstance ? new[] { "this" } : []).Concat(_source!.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        var names = (_bound!.Target.IsInstance ? This : []).Concat(_source!.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token));
         _admitted = candidates.Select(c => c.Input).ToList();
         var (outputs, probeError) = await times.InAsync(PhaseName.Probe, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside, children: children)).ConfigureAwait(false);

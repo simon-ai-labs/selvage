@@ -5,7 +5,7 @@ namespace Selvage.Frontend.Binding
     {
         public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null, IReadOnlyList<Location>? throws = null)
         {
-            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0]; Throws = throws ?? new Location[0];
+            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? []; Throws = throws ?? [];
         }
 
         /// <summary>Where the conditions of <see cref="IrRule.Throws"/> are written.</summary>
@@ -54,17 +54,17 @@ namespace Selvage.Frontend.Binding
         private const string ContractsNamespace = "Selvage.Contracts";
 
         public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken = default)
-            => Bind(compilation, cancellationToken, floatingPoint: false);
+            => Bind(compilation, floatingPoint: false, cancellationToken);
 
         /// <summary>Opt into floating-point clauses for program proofs (issue 351).</summary>
-        public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken, bool floatingPoint)
+        public static BindingResult Bind(Compilation compilation, bool floatingPoint, CancellationToken cancellationToken = default)
         {
             var rules = ImmutableArray.CreateBuilder<BoundRule>();
             var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
             var chains = Chains(compilation, cancellationToken).ToImmutableArray();
 
-            var marked = AttributeContracts.Read(compilation, diagnostics.Add, cancellationToken, floatingPoint);
+            var marked = AttributeContracts.Read(compilation, diagnostics.Add, floatingPoint, cancellationToken);
             rules.AddRange(marked.Bound);
             foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
             {
@@ -429,7 +429,7 @@ namespace Selvage.Frontend.Binding
                 requires = requires is null ? untouched : Both(requires, untouched);
             }
 
-            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : [])
             {
                 var condition = translator.TranslateStanding(standing, atEnd: false);
                 complete &= condition != null;
@@ -482,7 +482,7 @@ namespace Selvage.Frontend.Binding
                 }
             }
 
-            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : [])
             {
                 if (translator.TranslateStanding(standing, atEnd: true) is not { } condition)
                 {
@@ -904,7 +904,7 @@ namespace Selvage.Frontend.Binding
         private static IrExpr Exact(IrExpr value)
             => value.Type == IrType.BigInteger ? value : value.Kind == IrKind.Const ? IrExpr.Const(IrType.BigInteger, value.Value!) : IrExpr.WidenBig(value);
 
-        private IrExpr? TranslateConstant(IOperation op)
+        private static IrExpr? TranslateConstant(IOperation op)
         {
             var type = ContractBinder.MapType(op.Type);
             var value = op.ConstantValue.Value;

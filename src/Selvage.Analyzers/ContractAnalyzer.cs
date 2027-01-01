@@ -33,7 +33,7 @@ namespace Selvage.Analyzers
             // compilation only appear there after a build.
             context.RegisterCompilationStartAction(start =>
             {
-                var bound = new System.Lazy<BindingResult>(() => ContractBinder.Bind(start.Compilation, start.CancellationToken, floatingPoint: true));
+                var bound = new System.Lazy<BindingResult>(() => ContractBinder.Bind(start.Compilation, floatingPoint: true, start.CancellationToken));
                 start.RegisterSemanticModelAction(model =>
                 {
                     foreach (var diagnostic in bound.Value.Diagnostics)

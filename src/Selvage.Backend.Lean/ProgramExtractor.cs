@@ -981,7 +981,7 @@ public static partial class ProgramExtractor
                 return;
             }
 
-            if (type == "System.Nullable`1" && kinds.IsCollections(member.Parent) && arguments is [var held] && kinds.Optional(held) is { } optional
+            if (type == "System.Nullable`1" && kinds.IsCollections(member.Parent) && arguments is [var held] && KindProvider.Optional(held) is { } optional
                 && i.Op == (name == ".ctor" && i.Op == ProgramOp.Newobj ? ProgramOp.Newobj : ProgramOp.Call)
                 && ProgramOptional.Method(token, optional.Class, name, signature.ParameterTypes.Length) is { } method)
             {
@@ -2146,7 +2146,7 @@ public static partial class ProgramExtractor
         public static ProgramKind Handler => new(ProgramShape.Other, -3);
 
         /// <summary>The kind of a <c>Nullable</c> whose value the model describes; null for another one.</summary>
-        public ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
+        public static ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
 
         /// <summary>The delegate type a member belongs to, with <see cref="ProgramKind.Delegate"/> and <see cref="ProgramKind.Type"/>.</summary>
         public ProgramKind DelegateTypeOf(EntityHandle type) => TypeOf(type) is { Delegate: > 0 } known ? known : ProgramKind.Object;

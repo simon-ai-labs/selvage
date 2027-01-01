@@ -24,6 +24,8 @@ namespace Selvage.Frontend.Ir
 
         public bool Equals(IrValue other) => IsOverflow == other.IsOverflow && (IsOverflow || (Type == other.Type && Number == other.Number));
         public override bool Equals(object? obj) => obj is IrValue v && Equals(v);
+        public static bool operator ==(IrValue left, IrValue right) => left.Equals(right);
+        public static bool operator !=(IrValue left, IrValue right) => !left.Equals(right);
         public override int GetHashCode() => IsOverflow ? -1 : Number.GetHashCode() ^ (int)Type;
 
         public override string ToString()
