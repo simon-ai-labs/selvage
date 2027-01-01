@@ -139,7 +139,7 @@ public sealed class EvaluatorTests
 
     private static void AssertRejected(ResultDocument doc, ResultStatus status, string code, int exit)
     {
-        Assert.AreEqual(1, doc.Results.Count);
+        Assert.HasCount(1, doc.Results);
         Assert.AreEqual(status, doc.Results[0].Status, doc.Results[0].Reason);
         Assert.AreEqual(code, doc.Results[0].Code, doc.Results[0].Reason);
         Assert.AreEqual(EvidenceLevel.None, doc.Results[0].Level);
@@ -412,7 +412,7 @@ public sealed class EvaluatorTests
         var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "other", Expectations(), [Bundle()], Decision.DecodeRaw);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
-        Assert.AreEqual(0, doc.Results.Count);
+        Assert.IsEmpty(doc.Results);
     }
 
     [TestMethod]

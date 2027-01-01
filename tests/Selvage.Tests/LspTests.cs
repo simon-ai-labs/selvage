@@ -633,7 +633,7 @@ public sealed class LspServerTests
         Run(LspServer.Recheck);
         Assert.AreEqual(TimeSpan.Zero, bench.After[^1]);
         await bench.PausedAsync();
-        Assert.AreEqual(before + 2, bench.Asked.Count, "The running request is cancelled and a new one sent.");
+        Assert.HasCount(before + 2, bench.Asked, "The running request is cancelled and a new one sent.");
     }
 
     [TestMethod]

@@ -69,7 +69,7 @@ public sealed class ForeignEnumTests
 
         Assert.AreEqual(correct ? ExitCodes.Fulfilled : ExitCodes.Refuted, run.ExitCode, run.ToString());
         var result = E2E.ReadResult(outDir);
-        Assert.AreEqual(1, result.Notes.Count(n => n == $"The search ran the IL of Api.dll on {BuildTests.Architectures.Own}; the DLL is built for {BuildTests.Architectures.Other}."), string.Join('\n', result.Notes));
+        Assert.ContainsSingle(n => n == $"The search ran the IL of Api.dll on {BuildTests.Architectures.Own}; the DLL is built for {BuildTests.Architectures.Other}.", result.Notes, string.Join('\n', result.Notes));
         if (!correct)
         {
             StringAssert.Contains(run.Out, "the DLL returns 200. Violated: (int r) => r == (outcome == Outcome.Ok");

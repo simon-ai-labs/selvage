@@ -98,6 +98,15 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{480}{A damaged DLL or PDB gets a message}
 {A DLL or PDB that was cut off or changed while it was copied could end the run with an exception. Now \code{selvage inspect} says \code{SEL4005}, and for a damaged PDB or library the message names the file that cannot be read.}
 
+\change{481}{Limits for what a DLL can say about its types}
+{A DLL whose types or signatures have no end, or a library that puts types together from thousands of others, could use up the stack or the memory. Selvage now asks for that first: a damaged DLL ends with \code{SEL4005}, and a library that is damaged or needs too much is named in \code{SEL1101}.}
+
+\change{482}{Changed evidence gets a message in every case}
+{A \code{null} in a list, a missing value or a number in the place of a status could end \code{selvage check} and \code{selvage result} with an exception. Now they say \code{SEL4007}; a catalog written by hand needs the name of a level, such as \code{"Cil"}, and no longer takes its number.}
+
+\change{483}{No forbidden word hides behind a literal}
+{Selvage refuses an \code{axiom} and similar words in the Lean files of a project. A word behind a name, number or symbol that ends like the start of a text could be taken for a part of the text; now the filter splits the file as Lean does.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
@@ -122,6 +131,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{520}{The container and the tests of VS Code are tried by themselves}
 {The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
+
+\change{538}{A failed test says which value was wrong}
+{The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
