@@ -39,6 +39,11 @@ jobs:
         with:
           lean: 'false'
       - run: python3 reference/check_workflow.py --check
+      # The file is committed, and the job acceptance has Lean check it. Here it must be the one that the script describes.
+      - name: The conformance cases are what their script writes
+        run: |
+          python3 eng/conformance/programs.py
+          git diff --exit-code -- proofs/Selvage/Cil/ConformancePrograms.lean
       - run: python3 eng/acceptance/test_check.py
       - run: python3 eng/acceptance/test_run.py
       - run: python3 eng/ci/test_check_tests.py
@@ -226,10 +231,11 @@ jobs:
         with:
           name: packages-to-try
           path: packages-to-try
-      # The .NET SDK 11 is what a user must have; Lean comes with the first build.
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      # The newest patch of the .NET SDK, as a user has it; Lean comes with the first build.
+      - uses: ./.github/actions/verifier
         with:
-          dotnet-version: 11.0.x
+          lean: 'false'
+          newest-patch: 'true'
       - name: Install and use the packages like a user
         shell: powershell
         env:
@@ -248,9 +254,10 @@ jobs:
         with:
           name: packages-to-try
           path: packages-to-try
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: ./.github/actions/verifier
         with:
-          dotnet-version: 11.0.x
+          lean: 'false'
+          newest-patch: 'true'
       - name: This machine has an Apple processor and no Lean
         run: |
           [ "$(uname -sm)" = "Darwin arm64" ]

@@ -200,7 +200,7 @@ public sealed class ClauseMeaningTests
             wrong.AddRange(Compare(conditions[i], rule, compiled.GetType("T")!.GetMethod("E" + i)!).Take(1));
         }
 
-foreach (var op in conditions.Select(c => c.Operator).Distinct().Where(op => seen.Contains(op) != Supported(op, left)))
+        foreach (var op in conditions.Select(c => c.Operator).Distinct().Where(op => seen.Contains(op) != Supported(op, left)))
         {
             wrong.Add($"{op} of {left.Name}: {(seen.Contains(op) ? "bound, but the table says that it is outside the language" : "in the language, but no condition with it is bound")}");
         }

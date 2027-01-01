@@ -1,0 +1,35 @@
+root = true
+
+[*.cs]
+csharp_new_line_before_members_in_object_initializers = false
+csharp_indent_case_contents_when_block = false
+
+# More rules than the level has: layout, braces, what is never used, a "!" without effect, lost cancellation tokens and tasks.
+dotnet_diagnostic.IDE0055.severity = warning
+dotnet_diagnostic.IDE0011.severity = warning
+dotnet_diagnostic.IDE0051.severity = warning
+dotnet_diagnostic.IDE0052.severity = warning
+dotnet_diagnostic.IDE0059.severity = warning
+dotnet_diagnostic.IDE0060.severity = warning
+dotnet_diagnostic.IDE0370.severity = warning
+dotnet_diagnostic.CA2016.severity = warning
+dotnet_diagnostic.CA2025.severity = warning
+
+# CA1001: the clean-up of the test class disposes the field
+dotnet_diagnostic.CA1001.severity = none
+
+# CA1720: names such as Int32 are those of .NET
+dotnet_diagnostic.CA1720.severity = none
+
+# CA1859: a private method may keep an interface in its signature
+dotnet_diagnostic.CA1859.severity = none
+
+# CA1861: the speed of an array as an argument does not matter in a test
+dotnet_diagnostic.CA1861.severity = none
+
+# CA5385: two short keys are test data
+dotnet_diagnostic.CA5385.severity = none
+
+[Selvage.Tests/LeanInstallerTests.cs]
+# CA2025: these tests wait for the task at once with GetResult, and the rule knows only await
+dotnet_diagnostic.CA2025.severity = none

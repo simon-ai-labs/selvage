@@ -55,13 +55,13 @@ public sealed class AutoProofTests
     {
         var smallest = For("[Transition(InitialState = 0, StateCount = 1, ActionCount = 1)] public static int M(int s, int a) => s;");
         Assert.AreEqual("transition-cases", smallest.Strategy);
-        Assert.AreEqual(1, Regex.Matches(smallest.Preamble, "private theorem c_").Count);
+        Assert.AreEqual(1, Regex.Count(smallest.Preamble, "private theorem c_"));
         Assert.Contains("private theorem c_0_0 : Case (BitVec.ofInt 32 0) (BitVec.ofInt 32 0) := by\n", smallest.Preamble);
         Assert.Contains("  have hs : p0.toInt = 0 := by omega\n  have ha : p1.toInt = 0 := by omega\n  rcases hs with hs\n", smallest.Proof);
         Assert.Contains("    · obtain rfl := eq_ofInt_32 ha; exact c_0_0 pre\n", smallest.Proof);
 
         var largest = For("[Transition(InitialState = 0, StateCount = 64, ActionCount = 64)] public static int M(int s, int a) => s;");
-        Assert.AreEqual(64 * 64, Regex.Matches(largest.Preamble, "private theorem c_").Count);
+        Assert.AreEqual(64 * 64, Regex.Count(largest.Preamble, "private theorem c_"));
         Assert.Contains("exact c_63_63 pre", largest.Proof);
         Assert.DoesNotContain("c_64_", largest.Preamble);
 
