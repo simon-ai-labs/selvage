@@ -62,9 +62,11 @@ async function main() {
   }
 
   // issue 544: the developer comes back and closes the window. The service stays for the other editors, also on Windows. A test run as above ends VS Code in another way.
-  const code = spawn(executable, [repository, repository + path.sep + "Shop" + path.sep + "Amounts.cs", "--remote-debugging-port=0", "--disable-gpu", "--skip-welcome", ...own], { env, stdio: "ignore" });
-  const closed = new Promise(over => code.once("exit", over));
-  const { until, closeWindow } = await attach(data, () => code.exitCode !== null);
+  // A Linux that does not let every program build a sandbox ends VS Code at once without the first option; the library for the run above sets it as well.
+  const code = spawn(executable, ["--no-sandbox", repository, repository + path.sep + "Shop" + path.sep + "Amounts.cs", "--remote-debugging-port=0", "--disable-gpu", "--skip-welcome", ...own], { env, stdio: "ignore" });
+  let over = false;
+  const closed = new Promise(go => code.once("exit", () => { over = true; go(); }));
+  const { until, closeWindow } = await attach(data, () => over);
   await until(`[...document.querySelectorAll(".statusbar-item")].some(e => e.textContent.includes("Selvage: 1 proven for this text"))`);
   closeWindow();
   await closed;
