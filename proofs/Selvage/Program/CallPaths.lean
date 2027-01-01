@@ -198,7 +198,7 @@ theorem audit_sound {p : Program} {cs : Calls} {raising : Bool} (fuel : Nat) :
           · simp only [audit, hstep, checked, ha, h1]
             rw [push_den]
             cases made <;> cases v <;> rfl
-      | counted _ _ _ _ _ _ _ _ _ hk hcall =>
+      | counted _ _ _ _ _ _ _ _ _ _ hk hcall =>
         obtain ⟨_, rfl, short⟩ := hcall
         simp only [continueVC, short, ite_true] at hk
         exact hk.elim

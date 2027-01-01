@@ -191,6 +191,39 @@ public sealed class DescribedCodeTests
             ]);
     }
 
+    /// <summary>The searches through an array or a list (ADR-74). <c>scanOf</c> in <c>proofs/Selvage/Program/Scans.lean</c> recognises exactly these instructions; another order costs the proof and never makes one.</summary>
+    // issue 568
+    [TestMethod]
+    public void BodiesOfSearches()
+    {
+        string[] members =
+        [
+            "public static bool M(IEnumerable<int> a) => a.Any();",
+            "public static int M(IEnumerable<int> a) => a.Count();",
+            "public static int M(IEnumerable<int> a) => a.Count(x => x > 1);",
+            "public static int M(IEnumerable<int> a) => a.First(x => x > 1);",
+            "public static int M(IEnumerable<int> a) => a.FirstOrDefault(x => x > 1);",
+        ];
+        const string start = "022D0673030000" + "7C7A";
+        const string begin = start + "032D0673030000" + "7C7A026F300000760A160B";
+        const string pass = "07062F1902076F310000760C03086F320000762C02082A0717580B2BE3";
+        AreEqual($"""
+            System.Linq.Enumerable::Any 0 []: 4E{start}026F3000007616FE032A
+            System.Linq.Enumerable::Count 0 []: 42{start}026F300000762A
+            System.Linq.Enumerable::Count 76000033 [Int32, Int32, Int32]: 133008003C00000033000076{begin}160C07062F190302076F310000766F320000762C040817580C0717580B2BE3082A
+            System.Linq.Enumerable::First 76000034 [Int32, Int32, Int32]: 133008003E00000034000076{begin}{pass}730100007C7A
+            System.Linq.Enumerable::FirstOrDefault 76000035 [Int32, Int32, Int32, Int32]: 133008003A00000035000076{begin}{pass}092A
+            """,
+            members.Select(m => Program(m).Methods.Single(m => m.Name.StartsWith("System.Linq", StringComparison.Ordinal)))
+                .Select(m => $"{m.Name} {m.LocalsToken.ToString("X", CultureInfo.InvariantCulture)} [{string.Join(", ", m.Locals.Select(l => l.Shape))}]: {Convert.ToHexString(m.Body)}"));
+        AreEqual("""
+            76000030 SequenceLength System.Linq.Enumerable::the length of the sequence
+            76000031 SequenceItem System.Linq.Enumerable::an entry of the sequence
+            76000032 DelegateInvoke delegate Invoke
+            """,
+            Program(members[2]).Externals.Where(e => e.Token >> 24 == 0x76).Select(e => $"{e.Token.ToString("X8", CultureInfo.InvariantCulture)} {e.Kind} {e.Name}"));
+    }
+
     // issue 496
     [TestMethod]
     public void ExceptionsThatDescribedMethodsThrow()
