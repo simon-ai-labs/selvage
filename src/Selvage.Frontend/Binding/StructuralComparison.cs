@@ -71,7 +71,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            bool IsArray(IrPlace place) => place.Fields.Count == 0 && place.Root != IrPlace.ResultRoot && _target.Arguments[place.Root].Element != null;
+            bool IsArray(IrPlace place) => place.Fields.Count == 0 && place.Root >= 0 && place.Root < _target.Arguments.Count && _target.Arguments[place.Root].Element != null;
 
             IrExpr? Expand(ITypeSymbol type, IrPlace a, IrPlace b)
             {

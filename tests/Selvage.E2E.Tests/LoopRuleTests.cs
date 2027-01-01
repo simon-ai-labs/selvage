@@ -321,6 +321,319 @@ public sealed class LoopRuleTests
             "Nothing is asked about a proven rule.");
     }
 
+    private const string Orders = """
+            public sealed class Order { public int Price; public bool Open; }
+
+            public sealed class Basket { public System.Collections.Generic.List<Order> Lines = new(); public int[] Prices = new int[0]; }
+
+            public sealed class Totals { public long Sum; public int Count; public Order? Last; }
+
+        """;
+
+    private const string Total = """
+            [Verify] public static long Total(int[] xs)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((long r) => r >= int.MinValue * (long)xs.Length && r <= int.MaxValue * (long)xs.Length);
+                long sum = 0;
+                for (var i = 0; i < xs.Length; i++)
+                {
+                    Spec.Invariant(() => 0 <= i && i <= xs.Length && sum >= int.MinValue * (long)i && sum <= int.MaxValue * (long)i);
+                    Spec.Decreases(() => (long)xs.Length - i);
+                    sum += xs[i];
+                }
+
+                return sum;
+            }
+
+        """;
+
+    // issue 580
+    [TestMethod]
+    public async Task ALoopReadsTheEntriesOfArraysAndLists()
+    {
+        var (run, results, _, _) = await VerifyAsync(Orders + Total + """
+                [Verify] public static int Find(int[] xs, int key)
+                {
+                    Spec.Throws<ArgumentNullException>(xs == null);
+                    Spec.Ensures((int r) => r >= -1 && r < xs.Length);
+                    if (xs == null) throw new ArgumentNullException(nameof(xs));
+                    for (var i = 0; i < xs.Length; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= xs.Length);
+                        Spec.Decreases(() => (long)xs.Length - i);
+                        if (xs[i] == key) return i;
+                    }
+
+                    return -1;
+                }
+
+                [Verify] public static int Backwards(byte[] xs)
+                {
+                    Spec.Requires(xs != null);
+                    Spec.Ensures((int r) => r >= 0 && r <= 255);
+                    var most = 0;
+                    for (var i = xs.Length - 1; i >= 0; i--)
+                    {
+                        Spec.Invariant(() => i >= -1 && i < xs.Length && most >= 0 && most <= 255);
+                        Spec.Decreases(() => i + 1L);
+                        if (xs[i] > most) most = xs[i];
+                    }
+
+                    return most;
+                }
+
+                [Verify] public static int Open(System.Collections.Generic.List<Order?> orders)
+                {
+                    Spec.Requires(orders != null);
+                    Spec.Ensures((int r) => 0 <= r && r <= orders.Count);
+                    var open = 0;
+                    for (var i = 0; i < orders.Count; i++)
+                    {
+                        Spec.Invariant(() => 0 <= open && open <= i && i <= orders.Count);
+                        Spec.Decreases(() => (long)orders.Count - i);
+                        var order = orders[i];
+                        if (order != null && order.Open) open++;
+                    }
+
+                    return open;
+                }
+
+                [Verify] public static long Held(Basket basket)
+                {
+                    Spec.Requires(basket != null && basket.Prices != null);
+                    Spec.Ensures((long r) => r >= 0 && r <= 100L * basket.Prices.Length);
+                    var prices = basket.Prices;
+                    long sum = 0;
+                    for (var i = 0; i < prices.Length; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= prices.Length && sum >= 0 && sum <= 100L * i);
+                        Spec.Decreases(() => (long)prices.Length - i);
+                        var price = prices[i];
+                        if (price > 0) sum += price > 100 ? 100 : price;
+                    }
+
+                    return sum;
+                }
+
+                [Verify] public static Order? Dearest(Order?[] orders)
+                {
+                    Spec.Requires(orders != null);
+                    Spec.Ensures((Order? r) => r == null || r.Price > 10);
+                    Order? best = null;
+                    for (var i = 0; i < orders.Length; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= orders.Length && (best == null || best.Price > 10));
+                        Spec.Decreases(() => (long)orders.Length - i);
+                        var order = orders[i];
+                        if (order != null && order.Price > 10 && (best == null || order.Price > best.Price)) best = order;
+                    }
+
+                    return best;
+                }
+
+                [Verify] public static long First(int[] xs, int n)
+                {
+                    Spec.Requires(xs != null && n >= 0);
+                    Spec.Throws<IndexOutOfRangeException>(n > xs.Length);
+                    Spec.Ensures((long r) => n > 0 || r == 0);
+                    long sum = 0;
+                    for (var i = 0; i < n; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= n && i <= xs.Length && (n > 0 || sum == 0));
+                        Spec.Decreases(() => (long)n - i);
+                        sum += xs[i];
+                    }
+
+                    return sum;
+                }
+            """);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.HasCount(7, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), run.ToString());
+    }
+
+    // issue 580
+    [TestMethod]
+    public async Task ALoopThatReadsOneEntryTooManyIsRefutedAndAWrongInvariantStaysOpen()
+    {
+        static string Variant(string name, params (string From, string To)[] changes)
+            => changes.Aggregate(Total.Replace("long Total(", $"long {name}(", StringComparison.Ordinal), (text, c) => text.Contains(c.From, StringComparison.Ordinal)
+                ? text.Replace(c.From, c.To, StringComparison.Ordinal) : throw new InvalidOperationException(c.From));
+        var (run, results, _, _) = await VerifyAsync(Orders
+            + Variant("TooFar", ("i < xs.Length; i++", "i <= xs.Length; i++"))
+            + Variant("Wrong", ("r >= int.MinValue * (long)xs.Length &&", "r >= 0 &&"))
+            + Variant("Negative", ("sum >= int.MinValue * (long)i", "sum >= 0"))
+            + Variant("Short", ("i <= xs.Length &&", "i < xs.Length &&"))
+            + """
+                // Nothing says that the position is not negative.
+                [Verify] public static int Outside(int[] xs)
+                {
+                    Spec.Requires(xs != null);
+                    Spec.Ensures((int r) => r <= xs.Length);
+                    for (var i = 0; i < xs.Length; i++)
+                    {
+                        Spec.Invariant(() => i <= xs.Length);
+                        Spec.Decreases(() => (long)xs.Length - i);
+                        if (xs[i] > 0) return i;
+                    }
+
+                    return 0;
+                }
+
+                // Every pass makes an object, so the heap has no shape that is the same in every pass.
+                [Verify] public static int Fresh(int n)
+                {
+                    Spec.Requires(0 <= n && n <= 10);
+                    Spec.Ensures((int r) => r == n);
+                    var sum = 0;
+                    for (var i = 0; i < n; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= n && sum == i);
+                        Spec.Decreases(() => (long)n - i);
+                        var order = new Order { Price = 1 };
+                        sum += order.Price;
+                    }
+
+                    return sum;
+                }
+
+                [Verify] public static bool Other(Order?[] orders)
+                {
+                    Spec.Requires(orders != null);
+                    Spec.Ensures((bool r) => !r || orders.Length > 1);
+                    Order? last = null;
+                    for (var i = 0; i < orders.Length; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= orders.Length && last == null);
+                        Spec.Decreases(() => (long)orders.Length - i);
+                        last = orders[i];
+                    }
+
+                    return last != null && orders.Length > 1;
+                }
+            """);
+
+        Assert.AreEqual(Codes.Refuted, results["TooFar"].Code, run.ToString());
+        StringAssert.Contains(run.Out, "IndexOutOfRangeException");
+        Assert.AreEqual(Codes.Refuted, results["Wrong"].Code, run.ToString());
+        foreach (var open in new[] { "Negative", "Outside", "Short", "Fresh", "Other" })
+        {
+            Assert.AreEqual(Codes.ProofOpen, results[open].Code, open + run);
+        }
+
+        // The part of the loop is named as for a loop that only calculates.
+        StringAssert.Contains(results["Negative"].Reason, " keeps 0 <= i && i <= xs.Length && sum >= 0 && ");
+        StringAssert.Contains(results["Fresh"].Reason, " keeps 0 <= i && i <= n && sum == i ");
+        StringAssert.Contains(results["Short"].Reason, " holds before the first pass of the loop in line ");
+    }
+
+    private const string Collect = """
+            [Verify] public static Totals Collect(Order[] orders)
+            {
+                Spec.Requires(orders != null);
+                Spec.Ensures((Totals r) => r != null && 0 <= r.Count && r.Count <= orders.Length && r.Sum <= 100L * r.Count);
+                var totals = new Totals();
+                for (var i = 0; i < orders.Length; i++)
+                {
+                    Spec.Invariant(() => 0 <= i && i <= orders.Length && 0 <= totals.Count && totals.Count <= i && -2147483648L * totals.Count <= totals.Sum && totals.Sum <= 100L * totals.Count);
+                    Spec.Decreases(() => (long)orders.Length - i);
+                    var order = orders[i];
+                    if (order == null || order.Price > 100) continue;
+                    totals.Sum += order.Price;
+                    totals.Count++;
+                    totals.Last = order;
+                }
+
+                return totals;
+            }
+
+        """;
+
+    // issue 580
+    [TestMethod]
+    public async Task ALoopWritesToWhatTheMethodHasMadeAndNothingElseChanges()
+    {
+        var (run, results, _, _) = await VerifyAsync(Orders + Collect + """
+                [Verify] public static int[] Signs(int[] xs)
+                {
+                    Spec.Requires(xs != null);
+                    Spec.Ensures((int[] r) => r != null && r.Length == 2 && r[0] >= 0 && r[1] >= 0 && (long)r[0] + r[1] <= xs.Length);
+                    var signs = new int[2];
+                    for (var i = 0; i < xs.Length; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= xs.Length && signs[0] >= 0 && signs[1] >= 0 && (long)signs[0] + signs[1] <= i);
+                        Spec.Decreases(() => (long)xs.Length - i);
+                        if (xs[i] < 0) signs[0] = signs[0] + 1;
+                        else if (xs[i] > 0) signs[1] = signs[1] + 1;
+                    }
+
+                    return signs;
+                }
+
+                [Verify] public static int Untouched(Order order, int n)
+                {
+                    Spec.Requires(order != null && 0 <= n && n <= 100);
+                    Spec.Ensures((int r) => r == n && order.Price == Spec.Old(order.Price));
+                    var totals = new Totals();
+                    for (var i = 0; i < n; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= n && totals.Count == i);
+                        Spec.Decreases(() => (long)n - i);
+                        totals.Count++;
+                        totals.Last = order;
+                    }
+
+                    return totals.Count;
+                }
+            """);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.HasCount(3, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), run.ToString());
+    }
+
+    // issue 580
+    [TestMethod]
+    public async Task ALoopThatChangesAnObjectOfTheCallerIsNotProven()
+    {
+        var (run, results, _, _) = await VerifyAsync(Orders + Collect.Replace("totals.Count++;", "totals.Count += 2;", StringComparison.Ordinal) + """
+                [Verify] public static int Through(Order order, int n)
+                {
+                    Spec.Requires(order != null && 0 <= n && n <= 100);
+                    Spec.Ensures((int r) => order.Price == Spec.Old(order.Price));
+                    var totals = new Totals { Last = order };
+                    for (var i = 0; i < n; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= n);
+                        Spec.Decreases(() => (long)n - i);
+                        totals.Last!.Price = 7;
+                    }
+
+                    return totals.Count;
+                }
+
+                [Verify] public static int Same(Order order, int n)
+                {
+                    Spec.Requires(order != null && 0 <= n && n <= 100);
+                    Spec.Ensures((int r) => order.Price == Spec.Old(order.Price));
+                    for (var i = 0; i < n; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= n);
+                        Spec.Decreases(() => (long)n - i);
+                        order.Price = order.Price;
+                    }
+
+                    return n;
+                }
+            """);
+
+        Assert.AreEqual(Codes.Refuted, results["Collect"].Code, run.ToString());
+        Assert.AreEqual(Codes.Refuted, results["Through"].Code, run.ToString());
+        Assert.AreEqual(Codes.ProofOpen, results["Same"].Code, "Even a store that changes nothing is one the proof has no account of." + run);
+    }
+
     [TestMethod]
     public async Task EvidenceIsCheckedWithoutThePdbAndAnotherPlaceIsRejected()
     {

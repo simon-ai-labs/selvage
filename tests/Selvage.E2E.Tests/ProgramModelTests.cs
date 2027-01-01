@@ -1150,6 +1150,11 @@ public sealed class ProgramModelTests
             public static int Last(int[] a, int[] b, int i) { if (i < 0) return a[i]; while (i < a.Length) i++; return a[i - 1]; }
             public static bool Numbers(int[] a, int[] b, int i) { if (a.Length != b.Length) return false; for (var n = 0; n < a.Length; n++) if (a[n] != b[n]) return false; return true; }
             public static bool Items(Item[] a, Item[] b, int i) { if (a == null) return b == null; if (b == null || a.Length != b.Length) return false; for (var n = 0; n < a.Length; n++) if (!Alike(a[n], b[n])) return false; return true; }
+            // Loops that keep references in local variables, read one entry too many, or write to what the method has made (issue 580).
+            public static int Dearest(Item[] a, Item[] b, int i) { Item best = null; for (var n = 0; n < a.Length; n++) { var x = a[n]; if (x != null && (best == null || x.V > best.V)) best = x; } return best == null ? i : best.V; }
+            public static bool Held(long[] a, long[] b, int i) { var all = i > 0 ? a : b; var n = 0; while (n < all.Length) { if (all[n] > 0) return true; n++; } return false; }
+            public static long Beyond(long[] a, long[] b, int i) { var s = 0L; for (var n = 0; n <= a.Length; n++) s = unchecked(s + a[n]); return s; }
+            public static int Gathered(Item[] a, Item[] b, int i) { var sum = new Item(); var signs = new int[2]; for (var n = 0; n < a.Length; n++) { if (a[n] == null) signs[0] = signs[0] + 1; else { sum.V = unchecked(sum.V + a[n].V); signs[1] = n; } } return unchecked(sum.V * 100 + signs[0] * 10 + signs[1]); }
         }
         """;
 
