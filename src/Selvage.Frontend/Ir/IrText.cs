@@ -24,14 +24,13 @@ namespace Selvage.Frontend.Ir
         public static BigInteger Number(string text)
         {
             var first = (BigInteger)(text.Length == 0 ? 0 : text[0]) << Rest;
-            if (text.Length <= 20 && long.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value)
-                && value.ToString(System.Globalization.CultureInfo.InvariantCulture) == text)
-            {
-                return first + (BigInteger.One << 64) + unchecked((ulong)value);
-            }
-
-            return first + Hash(text);
+            return first + (Written(text) is { } value ? (BigInteger.One << 64) + unchecked((ulong)value) : Hash(text));
         }
+
+        /// <summary>The <c>long</c> with this decimal text, or null if it is the text of none, such as <c>"042"</c>.</summary>
+        public static long? Written(string text)
+            => text.Length <= 20 && long.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value)
+                && value.ToString(System.Globalization.CultureInfo.InvariantCulture) == text ? value : (long?)null;
 
         /// <summary>
         /// The number of a literal in the recorded contract (spec/contract-ir-v1.md, section 2): the one that versions before 1.7.0 computed with. It only keeps the digest of an approved contract as it was.
