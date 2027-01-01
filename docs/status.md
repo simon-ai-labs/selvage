@@ -24,7 +24,7 @@ axiom. Its digest is a new one, so every kept proof is made again once.
 
 - All tests in one run of `eng/coverage/run.sh`, at `87c119f`: 853 end-to-end tests with the real prover and 5913 unit tests passed, none failed; 97.5 % of the lines and 94.0 % of the branches are covered.
 - The release build of `Selvage.slnx` with the proofs of Selvage itself, at `fac03d7`: 154 of 154 rules proven, no warning. The 15 DLLs in the packages are the ones that were proven.
-- The three parts of the acceptance at `fac03d7`: 146 methods of the small samples proven, and 150 of 150 broken variants of them refuted with their inputs, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected.
+- The three parts of the acceptance at `fac03d7`: 150 methods of the small samples proven, and 150 of 150 broken variants of them refuted with their inputs, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected.
 - Both halves of `eng/release/try.ps1` with the packed packages, under PowerShell on Linux.
 
 **Not run:** the changed workflows on GitHub, so the time of a whole run of `verify` is calculated and not measured; Windows, macOS, Visual Studio and the container images.
