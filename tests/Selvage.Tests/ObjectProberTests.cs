@@ -563,7 +563,7 @@ public sealed class ObjectProberTests
         Assert.IsNull(Judge("Store", "Has" + name, right, "this").Counterexample);
 
         var wrong = Judge("Store", "Has" + name, Rule("Store", "Has" + name, null, Is(false), IrObservation.IsNull(At(0, true, field))), "this").Counterexample!;
-        Assert.IsTrue(wrong.Args.Any(a => a.StartsWith("this." + name + " = ", StringComparison.Ordinal)), string.Join(", ", wrong.Args));
+        Assert.Contains(a => a.StartsWith("this." + name + " = ", StringComparison.Ordinal), wrong.Args, string.Join(", ", wrong.Args));
     }
 
     // issue 467
