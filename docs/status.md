@@ -5,7 +5,9 @@ what is missing.
 
 ## Release candidate 1.5.1
 
-Version `1.5.1` is prepared and not published. It gives the extension for VS Code the name `selvage-live-verification`, because the Marketplace refused `selvage`, which belongs to another product. Nothing else changes. The extension was built with this name; the other runs with this number are not recorded here yet. See the [release notes](release-notes-1.5.1.md).
+Version `1.5.1` is prepared and not published. It gives the extension for VS Code the name `selvage-live-verification`, because the Marketplace refused `selvage`, which belongs to another product. Nothing else changes. Run on 2027-01-01 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs:
+the extension was built with the new name; with the package `Selvage.Sdk` of this checkout 150 of 150 methods of the samples were proven and 150 of 150 of `samples/Refuted` refuted, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected;
+and the unit tests (4356 of 4356 in `Selvage.Tests`, 1558 of 1558 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows, the Mac, the tests of the extensions in the editors and the coverage were left to the CI. See the [release notes](release-notes-1.5.1.md).
 
 ## Changes in 1.5.0
 
