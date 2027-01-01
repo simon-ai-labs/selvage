@@ -72,6 +72,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{555}{When code becomes a lambda, a local function, a method or a class}
 {\code{AGENTS.md} has ten short rules about the form of code, each with its origin and most with an example. The question came up in nearly every change, and each was answered anew. Nothing is rewritten only to follow them.}
 
+\change{519}{A new .NET SDK no longer stops the checks}
+{The workflows took the newest .NET SDK, so the next feature band would have blocked every merge and release with \code{SEL4009}. The packages are now built with exactly SDK 11.0.101, and tried with the newest patch of 11.0.1xx. Which SDKs a user may have is unchanged.}
+
 % =============================================================================
 \section{Version 1.5.0 (in development)}
 
