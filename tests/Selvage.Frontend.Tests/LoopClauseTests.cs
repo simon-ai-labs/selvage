@@ -121,6 +121,16 @@ public sealed class LoopClauseTests
         TestSources.AssertAt(diagnostic.Location, at, at == "built" ? 1 : 0);
     }
 
+    /// <summary>Without the diagnostic the rule would be gone, and the other rules of the project would be proven as if it had never been there.</summary>
+    [TestMethod]
+    public void ASignatureOutsideTheProfileIsReportedAlsoNextToClausesAtLoops() // issue 580
+    {
+        var diagnostics = Bind("Spec.Ensures((int r) => r == 0); while (n > 0) { Spec.Decreases(() => n); n--; }", "public static int M(DateTime day, int n)").Diagnostics;
+        Assert.AreEqual("SEL1009", diagnostics.Single().Id);
+        TestSources.AssertAt(diagnostics.Single().Location, "M");
+        Assert.IsEmpty(Bind("Spec.Ensures((int r) => r == 0); while (n > 0) { Spec.Decreases(() => n); n--; }", "public static int M(Row day, int n)").Diagnostics);
+    }
+
     [TestMethod]
     public void ClausesAtLoopsAreNoPartOfTheContract()
     {

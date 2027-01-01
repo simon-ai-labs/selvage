@@ -70,9 +70,15 @@ namespace Selvage.Frontend.Binding
                 Refuse(call.GetLocation(), "Spec." + Name(call) + " expects a lambda of the form () => " + (Name(call) == "Decreases" ? "number" : "condition"));
             }
 
-            if (!complete || ContractBinder.TargetOf(method) is not { } target)
+            if (!complete)
             {
                 return null;
+            }
+
+            // The binder of the rule reports the signature.
+            if (ContractBinder.TargetOf(method) is not { } target)
+            {
+                return new IrLoop[0];
             }
 
             var assigned = new HashSet<ISymbol>(model.GetOperation(syntax)!.Descendants().SelectMany(PathTranslator.Assigned).OfType<IParameterSymbol>(), SymbolEqualityComparer.Default);
