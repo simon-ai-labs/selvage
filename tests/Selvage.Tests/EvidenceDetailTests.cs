@@ -49,7 +49,7 @@ public sealed class CatalogValidationTests
     {
         var result = CatalogLoader.Load("{ \"schema\": ");
         Assert.IsNull(result.Catalog);
-        Assert.AreEqual(1, result.Errors.Count);
+        Assert.HasCount(1, result.Errors);
         StringAssert.StartsWith(result.Errors[0], "The catalog is not a valid document: ");
     }
 
@@ -80,7 +80,7 @@ public sealed class CatalogValidationTests
     {
         var result = Load(r => r with { SupersededBy = "I01" });
         AssertRejected(result, "An empty release list is not allowed: the catalog contains no active rule.");
-        Assert.AreEqual(1, result.Errors.Count, "A superseded rule is not checked any further.");
+        Assert.HasCount(1, result.Errors, "A superseded rule is not checked any further.");
     }
 
     [TestMethod]
@@ -214,7 +214,7 @@ public sealed class CatalogValidationTests
     {
         var result = Load(r => r with { ContractVersion = 0, Profiles = [], Level = EvidenceLevel.None });
         Assert.IsNull(result.Catalog);
-        Assert.AreEqual(3, result.Errors.Count, string.Join(" | ", result.Errors));
+        Assert.HasCount(3, result.Errors, string.Join(" | ", result.Errors));
     }
 
     [TestMethod]
@@ -225,7 +225,7 @@ public sealed class CatalogValidationTests
         catalog.Rules[1] = catalog.Rules[1] with { Profiles = ["q", "p"] };
         CollectionAssert.AreEqual(new[] { ("I01", "p"), ("I01", "q"), ("I02", "p") }, CatalogLoader.RequiredSet(catalog).Select(x => (x.Rule.Id, x.Profile)).ToArray());
         CollectionAssert.AreEqual(new[] { ("I01", "q") }, CatalogLoader.RequiredSet(catalog, "q").Select(x => (x.Rule.Id, x.Profile)).ToArray());
-        Assert.AreEqual(0, CatalogLoader.RequiredSet(catalog, "r").Count);
+        Assert.IsEmpty(CatalogLoader.RequiredSet(catalog, "r"));
     }
 
     [TestMethod]
@@ -302,10 +302,10 @@ public sealed class IdentityAndSerializationTests
         var a = new string('a', 64);
         var b = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         var parsed = Hashing.ParseDigestFile($"{a}  lib\\A.dll\r\n\r\n{b} *B.dll\n");
-        Assert.AreEqual(2, parsed.Count);
+        Assert.HasCount(2, parsed);
         Assert.AreEqual(a, parsed["lib/A.dll"]);
         Assert.AreEqual(b, parsed["B.dll"]);
-        Assert.AreEqual(0, Hashing.ParseDigestFile("").Count);
+        Assert.IsEmpty(Hashing.ParseDigestFile(""));
     }
 
     [TestMethod]
@@ -412,7 +412,7 @@ public sealed class ReleaseDecisionTests
 
     private static RuleResult AssertRejected(ResultDocument doc, ResultStatus status, string code, string reason)
     {
-        Assert.AreEqual(1, doc.Results.Count);
+        Assert.HasCount(1, doc.Results);
         var result = doc.Results[0];
         Assert.AreEqual(status, result.Status, result.Reason);
         Assert.AreEqual(code, result.Code, result.Reason);
@@ -454,7 +454,7 @@ public sealed class ReleaseDecisionTests
         CollectionAssert.AreEqual(new[] { "Evidence for X9 does not belong to the required set and is ignored." }, doc.Notes);
         Assert.IsEmpty(doc.Problems);
         StringAssert.Contains(Reports.Markdown(doc), "\nNote: Evidence for X9");
-        Assert.AreEqual(1, doc.Results.Count);
+        Assert.HasCount(1, doc.Results);
         AssertProven(doc);
     }
 
@@ -467,7 +467,7 @@ public sealed class ReleaseDecisionTests
             "SEL4019: Profile 'q' is not defined in the catalog.",
             "SEL4019: The required set for profile 'q' is empty. An empty check is not a release.",
         }, doc.Problems);
-        Assert.AreEqual(0, doc.Results.Count);
+        Assert.IsEmpty(doc.Results);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
         Assert.AreEqual("q", doc.Profile);
@@ -479,7 +479,7 @@ public sealed class ReleaseDecisionTests
         var catalog = EvaluatorTests.Catalog("I01");
         catalog.Profiles["q"] = new CatalogProfile { TargetFramework = "net11.0", Configuration = "Release" };
         var doc = ReleaseEvaluator.Evaluate(catalog, "q", EvaluatorTests.Expectations(), [], Decision.DecodeRaw);
-        Assert.AreEqual(1, doc.Problems.Count);
+        Assert.HasCount(1, doc.Problems);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
     }
