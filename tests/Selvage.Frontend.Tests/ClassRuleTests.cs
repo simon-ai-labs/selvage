@@ -8,7 +8,13 @@ public class ClassRuleTests // issue 354
 
     private static string Class(string members, string head = "public sealed class T") => "using System;\nusing System.Collections.Generic;\nusing Selvage;\n" + head + "\n{\n    private int _a;\n    " + members + "\n}\n";
 
-    private static BindingResult Bind(string source, bool valid = true) => ContractBinder.Bind(TestSources.Compile(source, valid: valid));
+    private static BindingResult Bind(string source, bool valid = true)
+    {
+        var compilation = TestSources.Compile(source, valid: valid);
+        var result = ContractBinder.Bind(compilation);
+        TestSources.AssertEditorAgrees(compilation, result); // issue 471
+        return result;
+    }
 
     private static BindingResult Accepted(string members)
     {
