@@ -28,7 +28,7 @@ public sealed class LiveServiceTests
         private static LiveStatus Status(LiveLoad load) => new()
         {
             Process = Environment.ProcessId, Clients = load.Clients, Waiting = load.Waiting, Running = load.Running, Started = load.Started, Judged = load.Judged, Cancelled = load.Cancelled, Superseded = load.Superseded,
-            MemoryBytes = 0, Projects = [], StoredVerdicts = 0, FreshProofs = 7,
+            MemoryBytes = 0, Projects = 0, FreshProofs = 7, KeptProofs = 0, StoredProofs = 0, LeanStarts = 0, ProbeStarts = 0, ParsedFiles = 0,
         };
 
         public LiveEndpoint Endpoint { get; }
@@ -331,7 +331,7 @@ public sealed class LiveServiceTests
     {
         LiveRequest[] requests = [new LiveRequest.Hello("1", 2, "3"), new LiveRequest.Submit("1", "/p/A.csproj", new Dictionary<string, string> { ["/p/A.cs"] = "ä" }, true), new LiveRequest.Cancel("/p/A.csproj"), new LiveRequest.Status("1"), new LiveRequest.Shutdown("1")];
         var place = new SourcePlace("/p/A.cs", 1, 2, "x");
-        var status = new LiveStatus { Process = 1, Clients = 2, Waiting = 3, Running = 4, Started = 5, Judged = 6, Cancelled = 7, Superseded = 8, MemoryBytes = 9, Projects = ["/p/A.csproj"], StoredVerdicts = 10, FreshProofs = 11 };
+        var status = new LiveStatus { Process = 1, Clients = 2, Waiting = 3, Running = 4, Started = 5, Judged = 6, Cancelled = 7, Superseded = 8, MemoryBytes = 9, Projects = 10, FreshProofs = 11, KeptProofs = 12, StoredProofs = 13, LeanStarts = 14, ProbeStarts = 15, ParsedFiles = 16 };
         LiveEvent[] events =
         [
             new LiveEvent.Hello("1", 2, "3"), new LiveEvent.Progress("1", "compile"), new LiveEvent.Verdict("1", [new LiveRule("M", place, ResultStatus.Refuted, false, [new RuleMessage(place, "c", "t"), new RuleMessage(null, "c", "t") { IsHint = true }])], [new LivePhase("compile", 3)]),

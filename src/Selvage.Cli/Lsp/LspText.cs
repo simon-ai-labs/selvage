@@ -37,7 +37,7 @@ public static class LspText
     }
 
     /// <summary>The text after a change as the editor describes it. Without a range the change is the whole text.</summary>
-    public static string Apply(string text, TextChange change)
+    public static string Apply(string text, DocumentChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
         if (change.Range is not { } range)

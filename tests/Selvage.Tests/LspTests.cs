@@ -22,7 +22,7 @@ public sealed class LspTextTests
     [DataRow("ab", 0, -1, 0)]
     public void APositionCountsLinesAndUtf16Units(string text, int line, int character, int offset) => Assert.AreEqual(offset, LspText.Offset(text, line, character));
 
-    private static TextChange Change(string text, int fromLine, int from, int toLine, int to) => new(text, new TextRange(new TextPosition(fromLine, from), new TextPosition(toLine, to)));
+    private static DocumentChange Change(string text, int fromLine, int from, int toLine, int to) => new(text, new TextRange(new TextPosition(fromLine, from), new TextPosition(toLine, to)));
 
     [TestMethod]
     public void AChangeReplacesItsRange()
@@ -30,8 +30,8 @@ public sealed class LspTextTests
         Assert.AreEqual("aXd", LspText.Apply("ab\r\ncd", Change("X", 0, 1, 1, 1)));
         Assert.AreEqual("ä😀!b", LspText.Apply("ä😀b", Change("!", 0, 3, 0, 3)));
         Assert.AreEqual("ab", LspText.Apply("ab", Change("X", 0, 2, 0, 1)), "A range that runs backwards changes nothing.");
-        Assert.AreEqual("new", LspText.Apply("old", new TextChange("new")));
-        Assert.AreEqual("", LspText.Apply("old", new TextChange("")));
+        Assert.AreEqual("new", LspText.Apply("old", new DocumentChange("new")));
+        Assert.AreEqual("", LspText.Apply("old", new DocumentChange("")));
     }
 
     [TestMethod]
@@ -785,7 +785,27 @@ public sealed class LspServerTests
         }
 
         Assert.AreEqual(BuiltProject.Rule + "\n\n", (await bench.PausedAsync()).Buffers[bench.Built.Source]);
-        Assert.AreEqual(asked + 1, bench.Asked.Count);
+        Assert.HasCount(asked + 1, bench.Asked);
+    }
+
+    /// <summary>A list of a message can have null as an entry. That is a message that cannot be read, and not the end of the server.</summary>
+    // issue 511
+    [TestMethod]
+    public async Task AnEmptyEntryOfAListIsAMessageThatCannotBeRead()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        await bench.PausedAsync();
+        bench.Tell("textDocument/didChange", new JsonObject { ["textDocument"] = bench.Document(), ["contentChanges"] = new JsonArray((JsonNode?)null) });
+        Assert.AreEqual("Unavailable", bench.StateName);
+
+        bench.Open();
+        var asked = (await bench.PausedAsync()).Id;
+        bench.Tell("workspace/didChangeWatchedFiles", new JsonObject { ["changes"] = new JsonArray((JsonNode?)null) });
+        Assert.AreNotEqual(asked, (await bench.PausedAsync()).Id);
+
+        bench.Ask("initialize", new JsonObject { ["workspaceFolders"] = new JsonArray((JsonNode?)null) });
+        Assert.AreEqual(-32602, (int)bench.Sent[^1]["error"]!["code"]!);
     }
 
     // issue 511

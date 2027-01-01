@@ -392,14 +392,14 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
                 return;
             }
 
-            Action show = said switch
+            Action? show = said switch
             {
                 LiveEvent.Verdict verdict => () => Judged(project, view, verdict),
                 LiveEvent.Done done => () => Done(project, view, done),
                 LiveEvent.Error error => () => Done(project, view, new LiveEvent.Done(error.Id, LiveOutcome.Unavailable, null, error.Text)),
-                LiveEvent.Hello or LiveEvent.Progress or LiveEvent.Status or LiveEvent.Stopping => () => { },
+                LiveEvent.Hello or LiveEvent.Progress or LiveEvent.Status or LiveEvent.Stopping => null,
             };
-            show();
+            show?.Invoke();
         }
     }
 
@@ -641,7 +641,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
             if (connection.Problem is { } problem)
             {
-                await errors.WriteLineAsync($"Error: {Codes.LiveUnavailable}: The editor sent something that is no message of the Language Server Protocol. {problem}").ConfigureAwait(false);
+                await errors.WriteLineAsync($"Error: {Codes.LiveUnavailable}: The editor sent something that is no message of the Language Server Protocol. {problem}", CancellationToken.None).ConfigureAwait(false);
             }
         }
 

@@ -154,7 +154,7 @@ public sealed class LiveSchedulerTests
         work.End.SetResult(new LiveEnd(LiveOutcome.Judged));
         (await bench.NextAsync()).End.SetResult(new LiveEnd(LiveOutcome.Incomplete, "why"));
         Assert.AreEqual((LiveOutcome.Judged, LiveOutcome.Incomplete), ((await first).Outcome, (await second).Outcome));
-        Assert.AreEqual("why", (await second).Text);
+        Assert.AreEqual("why", Assert.IsInstanceOfType<LiveEvent.Done>(await second).Text);
     }
 
     [TestMethod]

@@ -6,17 +6,15 @@ public sealed record TextPosition(int Line, int Character);
 public sealed record TextRange(TextPosition Start, TextPosition End);
 
 /// <summary>A change of a text. Without a range <paramref name="Text"/> is the whole new one.</summary>
-public sealed record TextChange(string Text, TextRange? Range = null);
+public sealed record DocumentChange(string Text, TextRange? Range = null);
 
 /// <summary>
 /// What the editor sends with the seven methods this server reads, as far as it is used. What else stands in a message is no mistake: every editor knows more than this server.
 /// </summary>
 internal static class LspMessages
 {
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true,
-    };
+    /// <summary>Strict as for every document of Selvage, except that a field nobody knows here is no mistake.</summary>
+    private static readonly JsonSerializerOptions Options = new(EvidenceJson.Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip };
 
     /// <summary>The only place that reads the parameters of a message.</summary>
     /// <returns>The parameters, or why they cannot be read.</returns>
@@ -46,7 +44,7 @@ internal static class LspMessages
     public sealed record Open(Opened TextDocument);
 
     /// <summary><c>textDocument/didChange</c></summary>
-    public sealed record Change(Versioned TextDocument, IReadOnlyList<TextChange> ContentChanges);
+    public sealed record Change(Versioned TextDocument, IReadOnlyList<DocumentChange> ContentChanges);
 
     /// <summary><c>textDocument/didClose</c> and <c>textDocument/codeLens</c></summary>
     public sealed record About(Named TextDocument);
