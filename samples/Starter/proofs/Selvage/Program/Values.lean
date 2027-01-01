@@ -590,7 +590,7 @@ theorem eqInt_false {a b : Int} : eqInt a b = false ↔ a ≠ b := by
 theorem bif_false {a b : Bool} : (bif a then b else false) = true ↔ a = true ∧ b = true := by cases a <;> simp
 
 theorem loc_alike {a b : Loc} (h : a.alike b = true) : a = b := by
-  fun_induction Loc.alike a b <;> simp_all [eqInt_iff]
+  fun_induction Loc.alike a b <;> simp_all
 
 theorem alike_sound {a b : Term} (h : a.alike b = true) : a = b := by
   fun_induction Term.alike a b <;> grind [loc_alike, eqInt_iff, Nat.eq_of_beq_eq_true]

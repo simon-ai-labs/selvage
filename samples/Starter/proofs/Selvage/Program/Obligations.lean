@@ -46,15 +46,14 @@ def VC.reached : VC → VC
   | .all _ v => v.reached
 
 /-- The question at the head of the `n`-th loop. Every other end answers it. -/
-def Ending.part (part : Part) (n : Nat) (c : Contract) (cuts : List Cut) (p : Program) : Ending where
-  arrive := fun m code kinds args last f w => match loopAt f.pc cuts 0 with
+def Ending.part (part : Part) (n : Nat) (loops : List Invariant) (p : Program) : Ending where
+  arrive := fun m _ kinds args last f w => match loopAt f.pc loops 0 with
     | none => .done .tt
     | some (j, l) =>
       -- A round comes back to its own loop; the others come to it for the first time.
       if j ≠ n ∨ (part = .start) = (last.any (·.1 = n) = true) then .done .tt else
-      -- Nobody can show a state of another shape, so it is what is open. Without this line `reached` would leave it out.
-      if (part = .start ∨ part = .kept) ∧ hasShape c l p kinds f w = false then .done .ff else
-      meeting c l p m code kinds args f w fun env => match annotation l.loop env with
+      match acceptAllTerm m.params f.args, acceptAllTerm m.locals f.locals with
+      | some a, some b => .need (a.mkAnd b) (observeAll kinds p (args ++ (f.args ++ f.locals)) none l.observe w fun env _ => match annotation l env with
         | some (d, v, t) =>
           let holds := d.mkAnd v
           let low := Term.mkLe (.lit 0) t
@@ -66,7 +65,8 @@ def Ending.part (part : Part) (n : Nat) (c : Contract) (cuts : List Cut) (p : Pr
             | some (_, t0) => t.mkLt t0
             | none => .tt))
           | _ => .done .tt
-        | none => .fail
+        | none => .fail)
+      | _, _ => .fail
   close := fun _ _ _ _ _ => .done .tt
   raise := fun _ _ _ => .done .tt
 
@@ -74,18 +74,14 @@ def Ending.part (part : Part) (n : Nat) (c : Contract) (cuts : List Cut) (p : Pr
 def Ending.run (c : Contract) (p : Program) : Ending := ⟨fun _ _ _ _ _ _ _ => .done .tt, closing c p, raising⟩
 
 /-- The conditions for one part of the `n`-th loop. -/
-def partVC (c : Contract) (asked : Asked) (cuts : List Cut) (p : Program) (fuel n : Nat) : Part → List VC
-  | .before => [(firstWith (.run c p) c asked cuts p fuel).ends.prune]
-  | .body => [(roundWith (.run c p) c asked cuts p fuel n).ends.prune]
-  | .start => (firstWith (.part .start n c cuts p) c asked cuts p fuel :: (List.range n).map (roundWith (.part .start n c cuts p) c asked cuts p fuel)).map (·.reached.prune)
-  | part => [(roundWith (.part part n c cuts p) c asked cuts p fuel n).reached.prune]
+def partVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel n : Nat) : Part → List VC
+  | .before => [(firstWith (.run c p) c asked loops p fuel).ends.prune]
+  | .body => [(roundWith (.run c p) c asked loops p fuel n).ends.prune]
+  | .start => (firstWith (.part .start n loops p) c asked loops p fuel :: (List.range n).map (roundWith (.part .start n loops p) c asked loops p fuel)).map (·.reached.prune)
+  | part => [(roundWith (.part part n loops p) c asked loops p fuel n).reached.prune]
 
 def PartHolds (c : Contract) (asked : Asked) (loops : List Invariant) (body : Image) (fuel : Nat) (part : Part) (n : Nat) : Prop :=
-  ∃ p, load body = some p ∧ ∃ cuts : List Cut, cuts.map (·.loop) = loops ∧ AllHold (partVC c asked cuts p fuel n part)
-
-theorem part_holds {c : Contract} {asked : Asked} {loops : List Invariant} {body : Image} {fuel : Nat} {part : Part} {n : Nat} {p : Program} {cuts : List Cut}
-    (hload : load body = some p) (hsame : cuts.map Cut.loop = loops) (h : AllHold (partVC c asked cuts p fuel n part)) : PartHolds c asked loops body fuel part n :=
-  ⟨p, hload, cuts, hsame, h⟩
+  ∃ p, load body = some p ∧ AllHold (partVC c asked loops p fuel n part)
 
 instance : FromData Part := ⟨fun
   | .node ``Part.before [] => some .before
@@ -103,12 +99,9 @@ elab "sel_part_conditions" : tactic => withMainContext do
   let some p := load (← readValue body) | throwError "the body does not decode"
   let program := toExpr p
   let hload ← byKernel (← mkEq (← mkAppM ``load #[body]) (← mkAppM ``Option.some #[program])) (← mkAppM ``Option.some #[program])
-  let (rule, exceptions, steps) := (← readValue c, ← readValue asked, ← readValue fuel)
-  let cuts := guessCuts rule exceptions (← readValue loops) p steps
-  let shapes ← mkAppM ``withShapes #[loops, toExpr (cuts.map (·.shape))]
-  let found := partVC rule exceptions cuts p steps (← readValue n) (← readValue part)
+  let found := partVC (← readValue c) (← readValue asked) (← readValue loops) p (← readValue fuel) (← readValue n) (← readValue part)
   let vcs := toExpr found
-  let hvc ← byKernel (← mkEq (← mkAppM ``partVC #[c, asked, shapes, program, fuel, n, part]) vcs) vcs
+  let hvc ← byKernel (← mkEq (← mkAppM ``partVC #[c, asked, loops, program, fuel, n, part]) vcs) vcs
   let mut goals := []
   let mut proof := mkConst ``AllHold.nil
   for vc in found.reverse do
@@ -116,8 +109,9 @@ elab "sel_part_conditions" : tactic => withMainContext do
     goals := left.mvarId! :: goals
     proof ← mkAppM ``AllHold.cons #[left, proof]
   let holds ← mkAppM ``all_of_eq #[hvc, proof]
-  let same ← byKernel (← mkEq (← mkAppM ``List.map #[mkConst ``Cut.loop, shapes]) loops) loops
-  goal.assign (← mkAppM ``part_holds #[hload, same, holds])
+  let motive ← withLocalDeclD `p (mkConst ``Program) fun q => do
+    mkLambdaFVars #[q] (← mkAppM ``And #[← mkEq (← mkAppM ``load #[body]) (← mkAppM ``Option.some #[q]), ← mkAppM ``AllHold #[← mkAppM ``partVC #[c, asked, loops, q, fuel, n, part]]])
+  goal.assign (← mkAppOptM ``Exists.intro #[mkConst ``Program, motive, program, ← mkAppM ``And.intro #[hload, holds]])
   replaceMainGoal goals
 
 macro "sel_part" : tactic => `(tactic| (sel_part_conditions <;> (intro E; sel_all_terms)))

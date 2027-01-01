@@ -317,40 +317,6 @@ theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.
     exact found (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) h3 (hs.trans h1) ((hr.same hs hp).same h1 (h2 hp)) (h4 _) h5
   · exact h.elim
 
-/-- An entry of an array or a list from before the call, at a position that is no constant. -/
-theorem atVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {b : Bool} {k : Kind} {t : Term} {l : Loc} {w : SWorld}
-    {W : World} {goOn : SVal → SWorld → VC} (hr : Rep E w W) (ht : In32 (E.int t)) (hv : E.Knows l)
-    (h : (atVC E.params p b k t l w goOn).holds E) :
-    ∃ a u w', E.loc l = some a ∧ element W.heap b k a (BitVec.ofInt 32 (E.int t)) = some (some (u.den E)) ∧
-      w.Same w' ∧ Rep E w' W ∧ (∀ n, u.Ok E n) ∧ (goOn u w').holds E := by
-  unfold atVC at h
-  split at h
-  case h_2 => exact h.elim
-  rename_i l' elem at_ hl hpos
-  split at h
-  case h_2 => exact h.elim
-  rename_i u known hu
-  split at h
-  case h_2 => exact h.elim
-  rename_i ok hok
-  split at hok
-  case isFalse => cases hok
-  rename_i hsame; obtain ⟨rfl, hsize⟩ := hsame
-  rw [hi] at hl
-  obtain ⟨a, w1, ha, hs, hp, h⟩ := nonNull_loc hr.path h
-  obtain ⟨hlt, h⟩ := need_sound (h (lengthTerm_holds hE))
-  obtain ⟨vs, hvs⟩ := hv.2 _ _ hl a ha
-  have hlen : E.int (.len l) = vs.length := by simp only [Env.int, items_eq ha hvs]
-  have h0 : E.int (.lit 0) = 0 := by simp only [Env.int]
-  rw [prop_mkAnd, prop_mkLe, prop_mkLt, h0, hlen] at hlt
-  have hat := position_sound (E := E) hpos
-  have hidx : (BitVec.ofInt 32 (E.int t)).toNat = (E.position at_).toNat := by
-    have := toNat_ofInt32 (E.int t); unfold In32 at ht; omega
-  obtain ⟨hget, hok', hknown⟩ := entryValue_sound (p := at_) hE ha hl hvs (by omega) hu
-  obtain ⟨hp', h⟩ := need_sound (h hknown)
-  refine ⟨a, u, { w1 with path := learn w1.path known true }, ha, ?_, hs.trans ⟨rfl, rfl, rfl, rfl⟩, (hr.same hs hp).same ⟨rfl, rfl, rfl, rfl⟩ (learn_sound hp (by simpa using hknown)), hok', h⟩
-  simp only [element, hr.arrays a _ _ _ hvs, hsize, and_self, ite_true, hidx, hget, accept_sound hok hp']
-
 theorem elementVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {b' : Bool} {k : Kind} {stack : List SVal} {w : SWorld}
     {W : World} {goOn : SVal → List SVal → SWorld → VC} (hr : Rep E w W) (hs : AllOk E w.news.length stack)
     (h : (elementVC E.params p b' k stack w goOn).holds E) :
@@ -389,11 +355,6 @@ theorem elementVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok 
     case isTrue => exact h.elim
     obtain ⟨a, u, w', ha, hget, hsame, hr', hu, h⟩ := entryVC_sound hi hE hr hs.tail.head h
     exact ⟨BitVec.ofInt 32 n, a, u, s, w', by simp only [List.map_cons, ha]; simp only [SVal.den, Env.int], hget, hsame, hr', AllOk.cons hu hs.tail.tail, h⟩
-  · rename_i t l s _ _
-    split at h
-    · exact h.elim
-    obtain ⟨a, u, w', ha, hget, hsame, hr', hu, h⟩ := atVC_sound hi hE hr hs.head hs.tail.head h
-    exact ⟨_, a, u, s, w', by simp only [List.map_cons, SVal.den, ha], hget, hsame, hr', AllOk.cons (hu _) hs.tail.tail, h⟩
   · exact h.elim
 
 theorem switchVC_sound {t : Term} {v : Nat} (ht : E.int t = v) {n next : Nat} {ts : List Nat} {w : SWorld} {W : World}
