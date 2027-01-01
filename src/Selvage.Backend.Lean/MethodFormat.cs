@@ -181,7 +181,7 @@ public static class ToolRun
         return !started ? ToolOutcome.NotFound : timedOut ? ToolOutcome.TimedOut : exitCode != 0 ? ToolOutcome.Failed : ToolOutcome.Ok;
     }
 
-    /// <summary>128 + SIGKILL: nobody but the system ends Lean this way, and it does so when memory runs out.</summary>
+    /// <summary>128 + SIGKILL: somebody else ended the process. Most often it is the system, when the memory of the machine is used up. It says nothing about the rule (ADR-72).</summary>
     [Verify]
     public static bool IsOutOfMemory(int exitCode)
     {

@@ -494,6 +494,12 @@ namespace Selvage.Frontend.Binding
                 ensures = Both(ensures, condition);
             }
 
+            if (ExpressionTranslator.IsTooDeep(requires) || ExpressionTranslator.IsTooDeep(ensures))
+            {
+                report(ExpressionTranslator.TooManyClauses(location, method.Name));
+                return null;
+            }
+
             if (!complete)
             {
                 return null;
@@ -635,6 +641,50 @@ namespace Selvage.Frontend.Binding
             _rule = rule; _target = target; _report = report;
         }
 
+        /// <summary>
+        /// How many levels a condition may have. Every level is a call inside a call for all code that reads it, and .NET ends a process whose stack is used up without a word.
+        /// Lean gives up between 200 and 250 (ADR-72).
+        /// </summary>
+        internal const int MostLevels = 500;
+
+        /// <summary>Whether a tree has more than <see cref="MostLevels"/> levels. It goes level by level and needs no stack, and it looks once at what several parents of a level share.</summary>
+        internal static bool IsTooDeep<T>(T root, System.Func<T, IEnumerable<T>> children)
+            where T : class
+        {
+            var level = new List<T> { root };
+            for (var levels = 1; levels <= MostLevels; levels++)
+            {
+                level = level.SelectMany(children).Distinct().ToList();
+                if (level.Count == 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal static bool IsTooDeep(IrExpr? condition) => condition != null && IsTooDeep(condition, e => e.Children);
+
+        /// <summary>That several clauses, each of which may be read, are too many together.</summary>
+        internal static Diagnostic TooManyClauses(Location location, string rule)
+            => Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, location, rule, Inv($"more than {MostLevels} clauses and operations inside each other"));
+
+        /// <summary>A condition from its first operation on. Everything that reads one comes in here.</summary>
+        protected IrExpr? TranslateWhole(IOperation op)
+        {
+            // The operations first, because the translation itself goes down level by level. A few of them, such as Math.Clamp, become several levels.
+            if (!IsTooDeep(op, o => o.ChildOperations) && Translate(op) is var condition && !IsTooDeep(condition))
+            {
+                return condition;
+            }
+
+            Unsupported(op.Syntax, Inv($"a condition with more than {MostLevels} operations inside each other"));
+            return null;
+        }
+
+        private static string Inv(System.FormattableString text) => System.FormattableString.Invariant(text);
+
         // ADR-44. Only the integer overloads on the same core library as the primitive result type.
         internal static bool IsIntegerMath(IMethodSymbol method)
             => method.IsStatic && method.Name is "Min" or "Max" or "Clamp"
@@ -705,7 +755,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var body = Translate(ret.ReturnedValue);
+            var body = TranslateWhole(ret.ReturnedValue);
             if (body != null && body.Type != IrType.Bool)
             {
                 Unsupported(ret.ReturnedValue.Syntax, "predicate without Bool result");
