@@ -21,6 +21,8 @@ An assistant that brings Selvage into existing code asks where a rule can stand,
 
 What is no answer of a command, such as a crash, text that is not JSON, another schema or an exit code that differs from the one in the answer, is an error with `isError: true` and never an empty list.
 Projects outside `--root` are refused after links are resolved. That prevents mistakes and is no sandbox: a build runs the MSBuild code of the repository.
+`selvage_status` only has the project evaluated, by the installed SDK and never by one a `global.json` names, and without response files. It is still not marked as read-only, because MSBuild reads what the project imports and can download SDK packages ([GHSA-6gx4-wm2w-j666](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-6gx4-wm2w-j666)). What a caller
+passes on, such as the target framework, is one value for MSBuild and can bring no further property ([GHSA-cg7h-qmg9-wvh3](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-cg7h-qmg9-wvh3)).
 
 ## What was tried
 

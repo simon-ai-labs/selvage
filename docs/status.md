@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of 2027-01-01, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 ## In development for 1.7.0
@@ -9,7 +9,11 @@ what is missing.
 ended without a diagnostic. Lean ended from outside (code 137) is `SEL4010` instead of `SEL3002`. The proof library, the axioms and the generated proofs are unchanged. What each issue of this version costs stands in [library-size.md](library-size.md); the issue stays open until the last row.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build, the unit tests, the end-to-end tests `OracleTests`, `ToolTests` and `SkillTests`, and `eng/acceptance/run.sh`. A rule with 300 multiplications in a row was `SEL4010` before and is `SEL3002` now. **Not run:** the other end-to-end tests and the coverage.
 
-## In development for 1.5.0
+## Release candidate 1.5.0
+
+Version `1.5.0` is prepared and not published. It contains `1.1.3`, `1.2.0` and `1.3.0`, which were never published on their own. Run on 2027-01-01 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs:
+the four packages were built; the library with its conformance runs; with the package `Selvage.Sdk` of this checkout 150 of 150 methods of the samples were proven and 150 of 150 of `samples/Refuted` refuted, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected;
+and the unit tests (4317 of 4317 in `Selvage.Tests`, 1558 of 1558 in `Selvage.Frontend.Tests`). These runs were made at `cb00dd7`, before the [security fixes](#security-fixes) were merged. That merged state, the end-to-end tests, Windows, the Mac, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.5.0.md).
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
 is refuted by the real prover. Two more methods of Selvage itself are readable.
@@ -50,9 +54,9 @@ The [run on GitHub](https://github.com/simon-ai-labs/selvage/actions/runs/531257
 
 **Not run when this was written:** the changed `verify` on GitHub, so the time of a whole run of it is calculated and not measured, and with it the packages on Windows and macOS; the container images.
 
-## In development for 1.2.0
+## Developed as 1.2.0, part of 1.5.0
 
-This state also contains the release candidate `1.1.3` and the published `1.1.2`, both below.
+This state also contains `1.1.3`, which was not published on its own, and the published `1.1.2`, both below.
 
 **Fewer processes for the questions about an open rule ([issue 202](https://github.com/simon-ai-labs/selvage/issues/202)):** Whether the method returns and whether each postcondition holds are asked in one Lean process, and
 each decision of the open paths in one more, whatever the number of clauses. At most 32 questions are about paths; the one about the return and one for each postcondition, if there are several, come on top. If a process ends
@@ -103,14 +107,14 @@ compiles ([176](https://github.com/simon-ai-labs/selvage/issues/176)). The numbe
 **What was run on the state of 2026-12-31, with what is in development for `1.1.2` merged:** [CI run 52892933268](https://github.com/simon-ai-labs/selvage/actions/runs/52892933268) for `1f0b9c9`, with the SDK 11.0.100 and Lean 4.37.1:
 4,941 unit tests and 778 end-to-end tests passed; together they cover 97.9 % of the lines and 94.6 % of the branches. The acceptance runs of Invoice and Filing, nine more samples proven, all 135 broken variants refuted in Release and Debug,
 the packages on Linux, Windows and a Mac. By hand on Linux x64, before that merge (`65cf5bc`): the build container was built with its library (the Starter is proven while it is built), and Invoice was proven in it as the user of the image, 3 of 3.
-Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
+Docker reports 9.25 GB for it, 2.3 GB of them compressed layers. On 2027-01-01 the workflow `container` built it with its two commands from the README ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53166812681)): the Starter 4 of 4 while it was built, and Invoice 3 of 3 as the user who owns the checkout (`--user`), no longer as the user of the image. Not run: the verifier container, and the end-to-end tests on Windows and the Mac.
 
 **With the verification of edits of `1.1.3` merged** (`d973f8b`, 2026-12-31, on Linux x64 with the real Lean): 5,068 unit tests, the 11 `LiveTests`, the five projects of the self-verification proven, and the acceptance runs of Invoice, Filing and Refuted passed.
 The extensions for the editors were not run again on this state; the other end-to-end tests and the coverage are left to the CI.
 
-## Release candidate 1.1.3
+## Prepared as 1.1.3, part of 1.5.0
 
-Version `1.1.3` is prepared and not published. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
+Version `1.1.3` was prepared and never published. Run on 2026-12-31 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs: the four packages were built; with the package `Selvage.Sdk` of
 this checkout 134 of 134 methods of the samples were proven and 134 of 134 of `samples/Refuted` refuted, in Release and in Debug; `Invoice` and `Filing` with their broken variants; and the unit tests (3655 of 3655 in `Selvage.Tests`,
 1245 of 1245 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.1.3.md).
 
@@ -119,7 +123,7 @@ this checkout 134 of 134 methods of the samples were proven and 134 of 134 of `s
 | What | State |
 |---|---|
 | Service, compiler, store and language server | unit tests with a pipe of the system and a verification controlled by the test; end-to-end tests with the real Lean (`LiveTests`), both on Linux and Windows |
-| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux (2026-12-30) and Windows (2026-12-31): mistake, input, repair, pause and resume in unsaved text with the real prover. When its window is closed, the service stays for other editors, shown on Windows and Linux on 2027-01-01 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53129832044)); before [issue 544](https://github.com/simon-ai-labs/selvage/issues/544) it was gone in 1 of 3 cases on Windows ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53126420700)). If VS Code crashes, the service can still end with it. Whether it stays with Rider or Visual Studio was not tried |
+| VS Code | `editors/vscode/test/run.js` passed in VS Code 1.151.1 on Linux (2026-12-30) and Windows (2026-12-31): mistake, input, repair, pause and resume in unsaved text with the real prover. When its window is closed, the service stays for other editors, shown on Windows and Linux on 2027-01-01 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53129832044)); before [issue 544](https://github.com/simon-ai-labs/selvage/issues/544) it was gone in 1 of 3 cases on Windows ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53126420700)). If VS Code crashes, the service can still end with it. Whether it stays with Rider or Visual Studio was not tried. Since 2027-01-01 `run.js` and `trust.js` run in the job `journey` on Linux as well, with the packages of the commit ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53169017271)); `trust.js`, trust that is given and taken by clicks, had no run on record before |
 | Rider | `editors/rider/test` passed in Rider 2026.3.2.1 on Linux on 2026-12-31 in 6 of 6 runs, and later, longer forms of it in 4 of 5, with the test framework of JetBrains, the built plugin and the real prover: a mistake in unsaved text was marked at its `return` with its input, and after the repair the mark was gone and the rule proven. Since then the test also covers text that does not compile, `liveVerification` false, wrong and left out again, trust that is taken and given while the solution is open, and a saved mistake that stops the build. The test starts the highlighting itself. In the fifth run every step passed too, but the framework counts an exception that Rider threw in its own code while it opened the solution. The same steps worked in Rider 2025.2, which reports, however, that it does not know the MSBuild of .NET 11. Not tried by hand in the window of Rider, and not on Windows. The runs found three defects, all repaired: the server went on after the trust was taken back, the plugin asked for a module that Rider does not have and was not loaded, and Rider could lose the message that takes a mark back |
 | Visual Studio | `editors/visualstudio/test/run.ps1` passed in Visual Studio 2026 18.13 on Windows on 2026-12-31 ([run](https://github.com/simon-ai-labs/selvage/actions/runs/52961902311/job/163979270932)): the VSIX was built and installed, a mistake was made in unsaved text, the error list showed `SEL2001` with its input and was empty for text that does not compile, after the repair and with `liveVerification` false, and a build stopped at the saved mistake. Not tried in Visual Studio 2022 |
 | Guided setup | `selvage start` ran through on Linux on 2026-12-31 with the packages of this checkout, in a terminal, from an empty class library to a proven build; `eng/release/try.ps1` starts it on Windows. `editors/vscode/test/journey.js` passed on Linux and Windows on the same day: from an empty class library through `selvage start` and the built extension to a mistake marked in VS Code 1.151.1 before it was saved, its repair and the build that confirmed it. Its download of an extension was tested with a stand-in only, because no release has one yet |
@@ -182,7 +186,16 @@ Lean 4.37.1 (2026-12-30): all acceptance scripts, among them `samples/Programs` 
 refuted, in Release and in Debug), and the unit tests (3366 of 3366 in `Selvage.Tests`, 1189 of 1189 in `Selvage.Frontend.Tests`).
 The end-to-end tests and the coverage were left to the CI.
 
-## In development for 1.3.0
+## Security fixes
+
+**A rule about a method that .NET cannot load could be proven ([GHSA-fwhr-q2vv-5v9r](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-fwhr-q2vv-5v9r)), also in the published `1.1.1` and `1.1.2`.** The extractor compared types by a text made of the name of their assembly and a number. A name such as `!Lib`, which no compiler gives but the metadata allow, could make the texts of two types
+equal. Each library has a number of its own now, names with other characters than letters, digits, `.`, `-` and `_` are no friends (`InternalsVisibleTo`), and a library with a name that is no valid UTF-8 is refused, because two such names read the same. The proof library, the axioms and the lock are unchanged.
+
+**Four ways to run or read something of a repository that nobody had trusted:** a target framework given to `selvage mcp`, `candidates`, `method` or `bind` could bring further properties for MSBuild ([GHSA-cg7h-qmg9-wvh3](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-cg7h-qmg9-wvh3)); `selvage live start` and `live verify` could start a program `dotnet` of the current directory on Windows, and every tool could be found through an entry
+of the search path that is no full path ([GHSA-f3mp-rgpq-v33g](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-f3mp-rgpq-v33g)); `selvage status` ran targets a response file named, started an SDK that a `global.json` of the repository named (`sdk.paths`) and was marked as read-only ([GHSA-6gx4-wm2w-j666](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-6gx4-wm2w-j666)); the language server read files of a workspace before it was trusted ([GHSA-9pwq-6w7x-29pg](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-9pwq-6w7x-29pg)).
+The extension for Visual Studio was built with these changes on Linux and not run.
+
+## Developed as 1.3.0, part of 1.5.0
 
 This state contains `main` with everything of `1.2.0` above and of `1.1.3` below, among it the verification of edits. A kept proof that only needs new numbers is carried over there too. The local proof store holds reports about whole proofs alone, so a proof that was carried over is never put into it.
 
@@ -987,7 +1000,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | Release and publication of `1.0.0` on GitHub | `release.yml` passed for the tag on `20d4a82` (run 51169269713), with the installation and use of the packages on a fresh Windows machine. `publish.yml` passed (run 51175095362); `1.0.0` of all three packages is on nuget.org |
 | Build with the .NET SDK 10.0.405 | run by hand on Linux with the packages of this state: a `net11.0` project with `Selvage.Build` stops in the restore with `NETSDK1045` of the SDK, a `net10.0` project with it and a project with `Selvage.Sdk` with `SEL4001`. In `0.1.0-pilot.3` the project with `Selvage.Sdk` still gets `NETSDK1045` |
 | Lean fetched by the build, before this state | passed on Windows: a class library and a web project built at the same time without Lean; one build downloaded, checked and unpacked it, the other waited. Download, unpacking, library and proof took 71 seconds on one machine |
-| The compilation container `eng/docker/Dockerfile.build` | built from `adfbf6e`, before Lean was fetched in the build, with Docker on Windows (2026-12-22): Starter 4 of 4 proven while building, and Invoice 3 of 3 with the finished image, run as root. Not run as the unprivileged user of the image with a mounted project |
+| The compilation container `eng/docker/Dockerfile.build` | built from `adfbf6e`, before Lean was fetched in the build, with Docker on Windows (2026-12-22): Starter 4 of 4 proven while building, and Invoice 3 of 3 with the finished image, run as root. Since 2027-01-01 the workflow `container` runs both commands of the README each week, Invoice as the user who owns the mounted checkout ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53166812681)) |
 | Rules from source generators | end-to-end tests: such a rule is proven or refuted at its line in the generated file; compiler inputs without the generated file are rejected (`SEL4019`) |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
 | SAST with Semgrep 1.190.0, community rules (`.github/workflows/semgrep.yml`) | no open finding in 398 files (2026-12-23, the same version installed with pip); seven findings are excepted at the line with rule id and reason. The commands were run locally with the image of the workflow; a finding of the lowest severity, an exception without rule id and an empty scan were each rejected |

@@ -41,14 +41,14 @@ namespace Selvage.Frontend.Binding
         {
             for (var i = 0; i < _target.Parameters.Count; i++)
             {
-                Observe(IrObservation.Value(new IrPlace(i, new IrField[0], true), _target.Parameters[i]));
+                Observe(IrObservation.Value(new IrPlace(i, [], true), _target.Parameters[i]));
             }
         }
 
         /// <summary>That no argument that is a struct is null, and no struct in a tuple; <c>null</c> without such an argument.</summary>
         public IrExpr? Structs()
         {
-            return _method.Parameters.SelectMany(p => Values(p.Type, new IrPlace(Argument(p), new IrField[0], true)))
+            return _method.Parameters.SelectMany(p => Values(p.Type, new IrPlace(Argument(p), [], true)))
                 .Select(p => Not(Observe(IrObservation.IsNull(p))))
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
@@ -442,7 +442,7 @@ namespace Selvage.Frontend.Binding
         /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are, and neither is a struct in a tuple.</summary>
         private bool CanFail(IrPlace place)
             => place.Fields.Count > (_entry is null && place.Root == 0 && _target.IsInstance ? 1
-                : _entry is null && _method.Parameters.FirstOrDefault(p => Argument(p) == place.Root) is { } parameter ? Values(parameter.Type, new IrPlace(place.Root, new IrField[0], place.Old)).Count(v => place.Fields.Take(v.Fields.Count).SequenceEqual(v.Fields)) : 0);
+                : _entry is null && _method.Parameters.FirstOrDefault(p => Argument(p) == place.Root) is { } parameter ? Values(parameter.Type, new IrPlace(place.Root, [], place.Old)).Count(v => place.Fields.Take(v.Fields.Count).SequenceEqual(v.Fields)) : 0);
 
         /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
         private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
@@ -1057,7 +1057,7 @@ namespace Selvage.Frontend.Binding
                     return Old(call, () => PlaceOf(call.Arguments[0].Value));
 
                 case IParameterReferenceOperation { Parameter: var entry } when SymbolEqualityComparer.Default.Equals(entry, _entry):
-                    return new IrPlace(0, new IrField[0], _old);
+                    return new IrPlace(0, [], _old);
 
                 case IInstanceReferenceOperation or IParameterReferenceOperation when _entry != null:
                     Unsupported(op.Syntax, "a condition for entries that names something else than the entry: " + op.Syntax);
@@ -1131,7 +1131,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(root, new IrField[0], root != IrPlace.ResultRoot);
+            return new IrPlace(root, [], root != IrPlace.ResultRoot);
         }
 
         private IrPlace? Entry(IOperation op, IOperation owner, IOperation at)

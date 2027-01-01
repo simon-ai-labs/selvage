@@ -129,7 +129,11 @@ public static partial class ProgramExtractor
                 ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program, Place = At(invalid, (analysis.Method, 0)) }
                 : empty with
                 {
-                    Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered,
+                    Image = program,
+                    Fuel = analysis.Fuel,
+                    Named = tokens,
+                    ForeignEnums = reader.ForeignEnums,
+                    Uncovered = analysis.Uncovered,
                     Place = analysis.Uncovered is { } uncovered ? At(uncovered, (analysis.Method, 0)) : null,
                 };
         }
@@ -320,7 +324,8 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
                 [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)], [.. cleared.Keys.Order()]) { Texts = literals, Keyed = fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = entries, Types = Related(), Puts = puts }, tokens);
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)], [.. cleared.Keys.Order()])
+            { Texts = literals, Keyed = fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = entries, Types = Related(), Puts = puts }, tokens);
         }
 
         /// <summary>The exact types of the sets and dictionaries that are asked, as a signature writes them.</summary>
@@ -1001,7 +1006,7 @@ public static partial class ProgramExtractor
                 return;
             }
 
-            if (type == "System.Nullable`1" && kinds.IsCollections(member.Parent) && arguments is [var held] && kinds.Optional(held) is { } optional
+            if (type == "System.Nullable`1" && kinds.IsCollections(member.Parent) && arguments is [var held] && KindProvider.Optional(held) is { } optional
                 && i.Op == (name == ".ctor" && i.Op == ProgramOp.Newobj ? ProgramOp.Newobj : ProgramOp.Call)
                 && ProgramOptional.Method(token, optional.Class, name, signature.ParameterTypes.Length) is { } method)
             {
@@ -2176,7 +2181,7 @@ public static partial class ProgramExtractor
         public static ProgramKind Handler => new(ProgramShape.Other, -3);
 
         /// <summary>The kind of a <c>Nullable</c> whose value the model describes; null for another one.</summary>
-        public ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
+        public static ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
 
         /// <summary>The delegate type a member belongs to, with <see cref="ProgramKind.Delegate"/> and <see cref="ProgramKind.Type"/>.</summary>
         public ProgramKind DelegateTypeOf(EntityHandle type) => TypeOf(type) is { Delegate: > 0 } known ? known : ProgramKind.Object;
@@ -2348,7 +2353,8 @@ public static partial class ProgramExtractor
         /// </remarks>
         public ProgramKind GetSZArrayType(ProgramKind elementType)
             => (elementType.Shape is ProgramShape.Bool or ProgramShape.Byte or ProgramShape.UInt16 or ProgramShape.UInt32 or ProgramShape.UInt64
-                || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with { Type = types.ArrayOf(elementType.Type) };
+                || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with
+            { Type = types.ArrayOf(elementType.Type) };
 
         /// <summary>The kind of a type <c>newarr</c> or <c>initobj</c> names. In a signature a primitive type has a code of its own, here it is a type of the core library.
         /// Any other type of another assembly has none: whether the runtime finds it, and gives access to it, is not known here. <c>TryParse</c> alone
@@ -2432,7 +2438,8 @@ public static partial class ProgramExtractor
             => (genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
                 : genericType.Delegate == OpenFunc && typeArguments.Length > 0 ? ProgramKind.Object with { Delegate = Function(typeArguments[..^1], typeArguments[^1]) }
                 : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : ProgramTuple.IsOpen(genericType, typeArguments.Length) ? TupleOf(genericType.Type, typeArguments) : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)
-                with { Type = types.Of(genericType.Type, typeArguments.Select(a => a.Type)) };
+                with
+            { Type = types.Of(genericType.Type, typeArguments.Select(a => a.Type)) };
 
         /// <summary>The tuples that a signature names (ADR-78).</summary>
         public Dictionary<int, ProgramTuple> Tuples { get; } = [];

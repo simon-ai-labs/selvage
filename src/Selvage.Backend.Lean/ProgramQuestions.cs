@@ -94,7 +94,8 @@ public static class ProgramQuestions
             // ldarg.0, the key, call, ldc.i4.0, conv.i8, bne.un.s over the other value
             0x02, .. Number(key), 0x28, .. Bytes(Has.Token), 0x16, 0x6A, 0x33, (byte)other.Length, .. other,
             0x02, .. Number(key), 0x28, .. Bytes(Kept.Token), .. value.IsWide ? Array.Empty<byte>() : [0x69], 0x2A,
-        ]) with { IsStatic = true, Parameters = given ? [self, key, value] : [self, key] };
+        ]) with
+        { IsStatic = true, Parameters = given ? [self, key, value] : [self, key] };
     }
 
     /// <summary>
