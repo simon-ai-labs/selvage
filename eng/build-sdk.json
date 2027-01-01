@@ -1,0 +1,4 @@
+{
+  "version": "11.0.101",
+  "notes": "The .NET SDK that Selvage is built and tested with, in the workflows and the images of eng/docker. Not a statement about users: which SDKs they may have stands in toolchain.lock.json, which has to admit this one (ADR-06). Another compiler comes with it, so a change needs a full acceptance run."
+}

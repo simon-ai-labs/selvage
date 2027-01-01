@@ -12,7 +12,8 @@
 # code in the container only without credentials.
 FROM ubuntu:24.04
 
-ARG DOTNET_SDK=11.0.100
+# The SDK of eng/build-sdk.json; VersionTests compares the two.
+ARG DOTNET_SDK=11.0.101
 
 ENV DEBIAN_FRONTEND=noninteractive \
     DOTNET_ROOT=/opt/dotnet \
