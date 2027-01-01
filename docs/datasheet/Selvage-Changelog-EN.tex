@@ -62,6 +62,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{467}{A rule about a set or dictionary that may be null is checked}
 {A rule that only asks whether a field with a set or dictionary is there ended in \code{SEL4010} if the keys were texts, a \code{Guid} or another type without a number. It is now proven or refuted like one about any other field.}
 
+\change{465}{A short method with an empty Nullable or an array is proven}
+{For a method with at most 256 inputs Selvage runs every case. It chose that also where the method uses an empty \code{Nullable} or reads an array, which the proof library refuses, and a true rule stayed open. Such a method now gets the ordinary proof, or a message that says what is missing.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}
