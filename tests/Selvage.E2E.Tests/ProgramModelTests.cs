@@ -1606,7 +1606,7 @@ public sealed class ProgramModelTests
             public static int OrZero(List<int> a, List<int> b, int i) => a.FirstOrDefault(x => x > 1);
             public static bool OrZeroLong(List<long> a, List<long> b, int i) => a.FirstOrDefault(x => x > i) == 0;
             public static int OrNull(List<Item> a, List<Item> b, int i) => a.FirstOrDefault(x => x != null && x.V > 0)?.V ?? 40;
-            public static int FirstRead(List<Item> a, List<Item> b, int i) => a.FirstOrDefault(x => x.V > 0)?.V ?? 40;
+            public static int FirstRead(List<Item> a, List<Item> b, int i) => a.FirstOrDefault(x => x.V > 5)?.V ?? 40;
             public static int Calls(List<int> a, List<int> b, int i) { var n = 0; a.FirstOrDefault(x => { n++; return x > 0; }); a.Count(x => { n += 100; return x > 0; }); return n; }
             public static int NoCount(List<int> a, List<int> b, int i) { Func<int, bool> none = null; return a.Count(none); }
             public static int NoFirst(List<int> a, List<int> b, int i) { Func<int, bool> none = null; return a.First(none); }

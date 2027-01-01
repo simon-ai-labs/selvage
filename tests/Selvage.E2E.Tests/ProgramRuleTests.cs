@@ -668,7 +668,7 @@ public sealed class ProgramRuleTests
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Is(ResultStatus.Proven, "Some", "Size", "Filled", "Positive", "Turned", "Part", "AtLeast", "Rest", "Full", "First", "FirstLine", "OrZero", "OrNull", "Known");
-        string[] wrong = ["SomeWrong", "PositiveWrong", "PartWrong", "AtLeastWrong", "FirstWrong", "OrZeroWrong", "NoMatch", "NoList", "NoCondition"];
+        string[] wrong = ["SomeWrong", "PositiveWrong", "PartWrong", "AtLeastWrong", "FirstWrong", "OrZeroWrong"];
         Is(ResultStatus.Refuted, wrong);
         var source = await File.ReadAllLinesAsync(fixture.SourcePath);
         foreach (var name in wrong)
@@ -676,6 +676,14 @@ public sealed class ProgramRuleTests
             var found = Result(outDir, name).Counterexample!;
             Assert.AreEqual(Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1, found.Violated!.Line, name);
             Assert.Contains("xs", string.Join(", ", found.Args), name);
+        }
+
+        // An exception violates no clause; it is reported at the method.
+        string[] throwing = ["NoMatch", "NoList", "NoCondition"];
+        Is(ResultStatus.Refuted, throwing);
+        foreach (var name in throwing)
+        {
+            Assert.AreEqual(Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1, Result(outDir, name).SourceLine, name);
         }
 
         Assert.Contains("InvalidOperationException", Result(outDir, "NoMatch").Counterexample!.Actual);
