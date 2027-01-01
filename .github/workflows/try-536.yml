@@ -27,5 +27,7 @@ jobs:
           tar -xf "$env:RUNNER_TEMP\lean.zip" -C $env:RUNNER_TEMP
           "$env:RUNNER_TEMP\lean-4.37.1-windows\bin" >> $env:GITHUB_PATH
       - run: lake --version
+      # As on the machine of a user: 'selvage setup' puts Lean where the build looks for it.
+      - run: dotnet run --project src/Selvage.Cli -c Release -- setup --lock eng/toolchain.lock.json --archive "$env:RUNNER_TEMP\lean.zip"
       - run: dotnet build tests/Selvage.E2E.Tests -c Release -nologo -v q
       - run: dotnet test tests/Selvage.E2E.Tests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~ProofsAreCheckedAgainstTheOneLibraryOfTheMachine|FullyQualifiedName~EvidenceAloneNeverKeepsAProof|FullyQualifiedName~ChangedFileWithAnOlderTimeCompiles|FullyQualifiedName~CrashOfLeanIsExplained|FullyQualifiedName~SecondBuildStartsNoProcess|FullyQualifiedName~HintTests"
