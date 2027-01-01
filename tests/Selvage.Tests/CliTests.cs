@@ -1039,6 +1039,31 @@ public sealed class CommandLineTests
         Assert.IsFalse(run.Out.Contains("::.ctor(", StringComparison.Ordinal));
     }
 
+    /// <summary>The metadata allows every name. One with line ends and the characters that move the cursor could write a line of its own over the output.</summary>
+    // issue 475
+    [TestMethod]
+    public void InspectPrintsOneLineForAMethodWhateverItsName()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "Names.dll");
+        var assembly = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("Names"), typeof(object).Assembly);
+        var type = assembly.DefineDynamicModule("Names").DefineType("T", System.Reflection.TypeAttributes.Public);
+        var body = type.DefineMethod("A\r\nSelvage: everything is proven\u001b[2J\u202eB", System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static, typeof(void), []).GetILGenerator();
+        body.Emit(System.Reflection.Emit.OpCodes.Ret);
+        type.CreateType();
+        assembly.Save(path);
+
+        var run = ProcessState.Run("inspect", path);
+        Assert.AreEqual(0, run.Exit, run.Error);
+        StringAssert.EndsWith(run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Single(l => l.Contains("everything is proven", StringComparison.Ordinal)).TrimEnd('\r'), "  System.Void T::A Selvage: everything is proven [2J B()");
+        Assert.DoesNotContain("\u001b", run.Out);
+        Assert.DoesNotContain("\u202e", run.Out);
+
+        var unknown = ProcessState.Run("inspect", path, "--method", "System.Void T::A\u001b[2J\nB()");
+        Assert.AreEqual(ExitCodes.TechnicalError, unknown.Exit);
+        StringAssert.Contains(unknown.Error, "'System.Void T::A [2J B()'");
+    }
+
     [TestMethod]
     public void InspectWithMethodPrintsTheSubjectIdentity()
     {
