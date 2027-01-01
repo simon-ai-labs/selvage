@@ -98,6 +98,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{481}{Limits for what a DLL can say about its types}
 {A DLL whose types or signatures have no end, or a library that puts types together from thousands of others, could use up the stack or the memory. Selvage now asks for that first: a damaged DLL ends with \code{SEL4005}, and a library that is damaged or needs too much is named in \code{SEL1101}.}
 
+\change{482}{Changed evidence gets a message in every case}
+{A \code{null} in a list, a missing value or a number in the place of a status could end \code{selvage check} and \code{selvage result} with an exception. Now they say \code{SEL4007}; a catalog written by hand needs the name of a level, such as \code{"Cil"}, and no longer takes its number.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}

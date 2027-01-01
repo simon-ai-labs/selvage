@@ -100,6 +100,21 @@ public sealed class AnswerTests
         Assert.AreEqual("notDecided", answer.Release);
     }
 
+    [TestMethod] // issue 482
+    public void ResultWithANullInPlaceOfARuleCannotBeRead()
+    {
+        Verified();
+        Assert.AreEqual(ExitCodes.Fulfilled, ProcessState.Run("result", "--project", Project).Exit, "Neighbouring case, the result of the build.");
+        var file = Path.Combine(Profile, "result.json");
+        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+        document["results"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null);
+        File.WriteAllText(file, document.ToJsonString());
+
+        var run = ProcessState.Run("result", "--project", Project);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.Contains(run.Error, "SEL4007: The last result cannot be read: A list or a map has null as an entry.");
+    }
+
     [TestMethod]
     [DataRow(ResultStatus.Unknown, ResultStatus.Refuted, ResultStatus.Refuted)]
     [DataRow(ResultStatus.Refuted, ResultStatus.Error, ResultStatus.Error)]
