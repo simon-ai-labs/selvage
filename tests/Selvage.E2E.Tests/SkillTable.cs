@@ -181,11 +181,35 @@ internal static class SkillTable
         Open("`SequenceEqual` on a new array", "bool M(int a) { Spec.Ensures((bool r) => r); return Enumerable.SequenceEqual(new[]{a},new[]{a},EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
         Open("handing a `string[]` on as another type where the program also reads entries of an array of objects",
             "bool M(string[] a, Leaf[] b) { Spec.Requires(a != null && b != null && b.Length > 0); Spec.Ensures((bool r) => !r || a.Length > 0); return Any(a) && b[0] != null; } static bool Any(object[] x) => x.Length >= 1; public sealed class Leaf {}");
-        Open("everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list and `foreach`",
+        Open("everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list of the caller and `foreach`",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); Array.Reverse(a); return a.Length; }",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count < 9); Spec.Ensures((int r) => r >= 0); a.Add(1); return a.Count; }",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Where(x => x > 0).Count(); }",
             "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; foreach(int x in a) n++; return n; }");
+
+        // issue 573
+        row = "Lists made in the method";
+        static string Makes(string ensures, string body, string parameters = "int a", string type = "int") => $"{type} M({parameters}) {{ Spec.Requires(a < 9); Spec.Ensures(({type} r) => {ensures}); {body} }}";
+        Works("`new List<T>()`, `new List<T>(n)` and `new List<T> { a, b }` with the same entries as above",
+            Makes("r == 0", "var x = new List<int>(); return x.Count;"), Makes("r == 1", "List<E> x = []; x.Add(E.B); return x.Count;") + " public enum E { A, B }",
+            Makes("r == a", "var x = new List<long>(4); x.Add(a); return x[0];", "long a", "long"), Makes("r == null", "var x = new List<string?> { \"\", null }; return x[1];", type: "string"),
+            Makes("r == a", "var x = new List<Leaf?> { null, new Leaf { N = a } }; return x[1]!.N;") + " public sealed class Leaf { public int N; }");
+        Works("`Add`, `Count`, and `list[0]` with constant indices, also to replace an entry", Makes("r == a + 2", "var x = new List<int> { 1, 2 }; x.Add(7); x[2] = a; x[0]++; return x[2] + x[0];"));
+        Works("Read from the list what the rule is about: `Spec.Ensures((int r) => r == a + 2)` for `list[0] + list.Count`", Makes("r == a + 2", "var x = new List<int>(); x.Add(a); x.Add(5); return x[0] + x.Count;"));
+        Works("Two variables for one list see the same entries, also through a field, a lambda or a call within the assembly",
+            Makes("r == a", "var x = new List<int> { 1 }; var y = x; y[0] = a; return x[0];"), Makes("r == 1", "var c = new Box(); var x = new List<int>(); c.Row = x; x.Add(a); return c.Row.Count;") + " public sealed class Box { public List<int>? Row; }",
+            Makes("r == 1", "var x = new List<int>(); Action f = () => x.Add(a); f(); return x.Count;"), Makes("r == a", "var x = new List<int>(); Put(x, a); return x[0];") + " static void Put(List<int> x, int a) => x.Add(a);");
+        Works("`Spec.Throws<ArgumentOutOfRangeException>` for a negative capacity and for an index outside",
+            "int M(int n) { Spec.Throws<ArgumentOutOfRangeException>(n < 0); Spec.Requires(n < 9); Spec.Ensures((int r) => r == 0); var x = new List<int>(n); return x.Count; }",
+            "int M(int i) { Spec.Requires(i < 0 || i > 1); Spec.Throws<ArgumentOutOfRangeException>(true); var x = new List<int> { 1, 2 }; x[i] = 3; return 0; }",
+            "int M(int a) { Spec.Throws<ArgumentOutOfRangeException>(true); var x = new List<int> { a }; return x[1]; }");
+        Open("`Add` in a loop", "int M(int a) { Spec.Requires(a >= 0 && a < 9); Spec.Ensures((int r) => r == a); var x = new List<int>(); int i = 0; while (i < a) { Spec.Invariant(() => i >= 0 && i <= a); Spec.Decreases(() => a - i); x.Add(i); i++; } return i; }");
+        Open("an entry at a variable index", "int M(int i) { Spec.Requires(i >= 0 && i < 2); Spec.Ensures((int r) => r == 1); var x = new List<int> { 1, 1 }; return x[i]; }");
+        Open("`new List<int>().Count` without a variable", Makes("r == 0", "return new List<int>().Count;"));
+        Open("a collection expression with entries (`[a, b]`; write `new List<int> { a, b }`)", Makes("r == 2", "List<int> x = [a, a]; return x.Count;"));
+        Open("`Contains` next to `Add` on lists of the same type", Makes("r || !r", "var x = new List<int>(); x.Add(a); return x.Contains(a);", type: "bool"));
+        Open("every other member such as `Insert`, `Remove`, `Clear`, `AddRange`, `Sort` or `Capacity`",
+            [.. new[] { "x.Insert(0, a)", "x.Remove(a)", "x.Clear()", "x.AddRange(new[] { a })", "x.Sort()", "x.Capacity = 9" }.Select(change => Makes("r >= 0", $"var x = new List<int>(); x.Add(a); {change}; return x.Count;"))]);
 
         row = "`Any` and `All`";
         const string Lines = "public enum E { A, B } public sealed class Line { public int Units; public string? Name; }";

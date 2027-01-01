@@ -3,6 +3,13 @@
 As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.8.0
+
+**Lists a method makes and fills ([issue 573](https://github.com/simon-ai-labs/selvage/issues/573), [ADR-81](adr/ADR-81-lists-a-method-makes.md)), the part without a loop:** `new List<T>()`, with a capacity as well, `Add` and replacing an entry are in the model, next to `Count` and reading. A rule about values that are read from the list is proven. **The proof library changes:** `Model.lean`
+has three more members of .NET, and the search for proofs follows them. No axiom is new, and every kept proof is made again once. **Open in this issue:** `Add` in a loop ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580)) and the list as the result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570)).
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build of `Selvage.slnx` without a warning, the unit tests, the end-to-end tests of this change, of the model, of the rules about programs and of the skill (59), the self-tests of the library, and `eng/acceptance/run.sh` in all three parts with 151 of 151 broken variants refuted in Release and in Debug.
+**Not run:** the other end-to-end tests, the coverage, Windows and macOS.
+
 ## In development for 1.5.0
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
