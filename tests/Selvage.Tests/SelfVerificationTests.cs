@@ -30,6 +30,8 @@ public sealed class SelfVerificationTests
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
     private const string SearchesStrings = $"uses StartsWith or EndsWith; version {Published}, which checks this build, does not describe them (ADR-60, issue 116)";
 
+    private const string UsesATuple = $"takes or returns a tuple; version {Published}, which checks this build, does not describe that (ADR-78, issue 579)";
+
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
@@ -41,6 +43,7 @@ public sealed class SelfVerificationTests
         ["Reader.IsOutside/1"] = SearchesStrings,
         ["ObjectProber.IsOptional/1"] = SearchesStrings,
         ["ObjectProber.IsText/1"] = SearchesStrings,
+        ["ObjectProber.IsTuple/1"] = SearchesStrings,
         ["ProofPolicy.IsReviewedLibrary/1"] = SearchesStrings,
         ["ProofPolicy.IsProofSource/1"] = SearchesStrings,
         ["LeanEmitter.Asks/1"] = ReadsAList,
@@ -60,6 +63,7 @@ public sealed class SelfVerificationTests
         ["ProgramPaths.Text/1"] = WritesANumber,
         ["LeanEmitter.Part/2"] = WritesANumber,
         ["LeanEmitter.PartName/1"] = WritesANumber,
+        ["Reader.PartName/1"] = WritesANumber,
         ["LoopPlaces.Text/1"] = WritesANumber,
         ["ObjectProber.Index/1"] = WritesANumber,
         ["ObjectProber.Reference/1"] = WritesANumber,
@@ -67,6 +71,8 @@ public sealed class SelfVerificationTests
         ["NameProvider.GetGenericMethodParameter/2"] = WritesANumber,
         ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
         ["ProgramTypes.IsClass/1"] = AsksASet,
+        ["ProgramRegions.Own/1"] = UsesATuple,
+        ["ProgramRegions.Nested/2"] = UsesATuple,
         ["ProofIndex.Names/1"] = AsksASet,
         ["PortableProgram.Of/1"] = AsksASet, // issue 565
         ["TokenLabels.Of/1"] = AsksASet,

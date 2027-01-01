@@ -25,23 +25,60 @@ public sealed record ProgramTuple(int Token, string Name, IReadOnlyList<ProgramK
     private const int Classes = 0x07000000;
 
     /// <summary>The token of the tuple with this number among the exact types.</summary>
-    public static int Class(int type) => Classes + type;
+    [Verify]
+    public static int Class(int type)
+    {
+        Spec.Requires(type >= 0 && type <= 0x00FFFFFF);
+        Spec.Ensures((int r) => r == type + 0x07000000);
+
+        return Classes + type;
+    }
 
     /// <summary>The generic type with this name before its type arguments, or null. No slot has this kind.</summary>
     public static ProgramKind? Open(string name) => name.StartsWith(Generic, StringComparison.Ordinal) && int.TryParse(name.AsSpan(Generic.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var parts)
         && parts is >= Fewest and <= Most ? new ProgramKind(ProgramShape.Other, Marker - parts) : null;
 
     /// <summary>Whether it is the open type with this number of parts.</summary>
-    public static bool IsOpen(ProgramKind kind, int parts) => kind.Shape == ProgramShape.Other && kind.Class == Marker - parts && parts is >= Fewest and <= Most;
+    [Verify]
+    public static bool IsOpen(ProgramKind kind, int parts)
+    {
+        Spec.Ensures((bool r) => r == (parts >= 2 && parts <= 7 && kind.Shape == ProgramShape.Other && kind.Class == -10 - parts));
+
+        return parts is >= Fewest and <= Most && kind.Shape == ProgramShape.Other && kind.Class == Marker - parts;
+    }
 
     /// <summary>The token of a part that no instruction names, from 0 on.</summary>
-    public int Unnamed(int part) => SyntheticTokens.Parts + ((Token - Classes) * (Most + 1)) + part;
+    [Verify]
+    public int Unnamed(int part)
+    {
+        Spec.Requires(Token >= 0x07000000 && Token < 0x07200000 && part >= 0 && part < 7);
+        Spec.Ensures((int r) => r == (Token * 8) + part + 0x3A000000 && r >= 0x72000000 && r < 0x73000000);
+
+        return SyntheticTokens.Parts + ((Token - Classes) * (Most + 1)) + part;
+    }
 
     /// <summary>The constructor of the zeros for a tuple that is a part of another one.</summary>
-    public int Zero => SyntheticTokens.EmptyTuples + Token - Classes;
+    public int Zero
+    {
+        [Verify]
+        get
+        {
+            Spec.Requires(Token >= 0x07000000 && Token <= 0x07FFFFFF);
+            Spec.Ensures((int r) => r == Token + 0x6C000000);
+
+            return SyntheticTokens.EmptyTuples - Classes + Token;
+        }
+    }
 
     /// <summary>The instruction <c>initobj</c> names a tuple by a specification, and Lean adds the same as for a struct of the assembly (<c>zeroOf</c>).</summary>
-    public static int ZeroOf(int specification) => unchecked(specification + ProgramStruct.Zeros);
+    [Verify]
+    public static int ZeroOf(int specification)
+    {
+        Spec.Requires(specification >= 0x1B000000 && specification <= 0x1BFFFFFF);
+        Spec.Ensures((int r) => r == specification - 0x1B000000 - 0x6D000000);
+
+        return unchecked(specification + ProgramStruct.Zeros);
+    }
 }
 
 public static partial class ProgramExtractor
