@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Selvage.Cli.Answers;
+using Selvage.Cli.Mcp;
 
 namespace Selvage.E2E.Tests;
 
@@ -47,6 +48,54 @@ public sealed class AnswerTests
 
         var status = Json(await Cli.RunAsync("status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--format", "json"));
         Assert.AreEqual((true, "Selvage.Sdk", "personApproves"), ((bool)status["usable"]!, (string?)status["package"], (string?)status["next"]!["kind"]), status.ToJsonString());
+    }
+
+    /// <summary>The project chooses the directory of the evidence and the file with the approved rules. Both commands and the server find them.</summary>
+    // issue 476
+    [TestMethod]
+    public async Task ResultAndStatusGoWhereTheBuildWent()
+    {
+        var fixture = BuildTests.Create(Two.Replace("BODY", "total > paid ? total - paid : 0L", StringComparison.Ordinal));
+        var approved = Path.Combine(fixture.Directory, "approved.json");
+        Assert.AreEqual(0, (await fixture.RunAsync("approve", fixture.NewOut("approve"), "--required", approved)).ExitCode);
+        BuildTests.AddProperties(fixture, "<SelvageOutput>evid</SelvageOutput><SelvageRequired>approved.json</SelvageRequired>");
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+
+        Task<CliResult> Ask(string command) => Cli.RunAsync([command, "--project", fixture.ProjectPath, .. command == "status" ? ["--lock", E2E.LockPath] : Array.Empty<string>(), "--format", "json"]);
+        var status = Json(await Ask("status"));
+        Assert.AreEqual((1, "Proven", false), ((int)status["approvedRules"]!, (string?)status["lastResult"]!["status"], (bool)status["lastResult"]!["outdated"]!), status.ToJsonString());
+        var result = Json(await Ask("result"));
+        Assert.AreEqual(("Proven", false), ((string?)result["status"], (bool)result["outdated"]!), result.ToJsonString());
+        using var calls = new ToolCalls(new ProjectRoot(fixture.Directory), null, async (arguments, _) =>
+        {
+            var ended = await Cli.RunAsync([.. arguments]);
+            return new ProcessResult(ended.ExitCode, ended.Out, ended.Error, TimedOut: false, TimeSpan.Zero, "selvage");
+        });
+        var called = await calls.CallAsync(ToolCatalog.All.Single(t => t.Name == ResultAnswer.ToolName), null, CancellationToken.None);
+        Assert.IsTrue(JsonNode.DeepEquals(result, JsonNode.Parse(called.StructuredContent!.Value.GetRawText())), called.StructuredContent.ToString());
+
+        // A file that every build refuses is no approval, and the answer does not hide it.
+        var text = File.ReadAllText(approved);
+        File.WriteAllText(approved, text.Replace(RequiredSet.SchemaId, "selvage.required/99", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(approved, DateTime.UtcNow.AddHours(1));
+        var refused = Json(await Ask("status"));
+        Assert.IsNull(refused["approvedRules"]);
+        StringAssert.Contains(refused["problems"]!.AsArray().Single()!.ToString(), "'approved.json' has the unknown schema 'selvage.required/99'");
+        Assert.AreEqual("approved.json is younger than the verification", (string?)Json(await Ask("result"))["outdatedReason"]);
+        File.Delete(approved);
+        StringAssert.Contains(Json(await Ask("status"))["problems"]!.AsArray().Single()!.ToString(), "'approved.json' were not found");
+        File.WriteAllText(approved, text);
+        File.SetLastWriteTimeUtc(approved, DateTime.UtcNow.AddHours(-1));
+
+        var pdb = Path.ChangeExtension(Path.Combine(fixture.Directory, "obj", "Release", "net11.0", "Delivery.dll"), ".pdb");
+        File.WriteAllBytes(pdb, File.ReadAllBytes(pdb)[..^200]);
+        Assert.IsTrue((bool)Json(await Ask("result"))["outdated"]!);
+        Assert.IsTrue((bool)Json(await Ask("status"))["lastResult"]!["outdated"]!);
+
+        // The rules of another project are an item.
+        BuildTests.AddProperties(fixture, "", """<SelvageProject Include="Other.csproj" />""");
+        StringAssert.Contains((await Cli.RunAsync("status", "--project", fixture.ProjectPath, "--lock", E2E.LockPath)).Out, "SelvageProject = Other.csproj");
     }
 
     /// <summary>One build with a rule of each kind: each has its status, its diagnostic and its line. A proven build without its receipt is an error and never proven (issue 411).</summary>
