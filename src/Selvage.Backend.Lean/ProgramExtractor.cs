@@ -251,7 +251,9 @@ public static partial class ProgramExtractor
             this.entry = entry;
             At = (entry, 0);
             AsksForTexts = texts is null && TakesText(entry);
-            var tokens = named.ToDictionary(n => n, Field);
+            // Which token a part of a tuple has is known only after the code.
+            var ofTuples = named.Where(n => n.Class.StartsWith(ProgramTuple.Generic, StringComparison.Ordinal)).ToList();
+            var tokens = named.Except(ofTuples).ToDictionary(n => n, Field);
             pending.Enqueue(entry);
             while (pending.Count > 0)
             {
@@ -273,6 +275,13 @@ public static partial class ProgramExtractor
                 }
 
                 Dispatch();
+            }
+
+            DescribeTuples();
+            var tuples = classes.Keys.Where(kinds.Tuples.ContainsKey).Select(t => kinds.Tuples[t]).ToList();
+            foreach (var part in ofTuples)
+            {
+                tokens[part] = Field(part, tuples);
             }
 
             // It loads a type with all its fields and methods, also with those the program does not use.
@@ -311,7 +320,7 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
                 [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Keyed = fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = entries, Types = Related(), Puts = puts }, tokens);
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)], [.. cleared.Keys.Order()]) { Texts = literals, Keyed = fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = entries, Types = Related(), Puts = puts }, tokens);
         }
 
         /// <summary>The exact types of the sets and dictionaries that are asked, as a signature writes them.</summary>
@@ -523,7 +532,7 @@ public static partial class ProgramExtractor
                         Reference(i, code.Instructions, name);
                         break;
                     case ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldflda:
-                        Field((int)i.Operand, name);
+                        Field((int)i.Operand, name, i.Op);
                         break;
                     case ProgramOp.Ldstr:
                         Literal((int)i.Operand, name);
@@ -595,8 +604,8 @@ public static partial class ProgramExtractor
                 .Where(m => (m.Definition.Attributes & MethodAttributes.Static) == 0 && kinds.IsStruct(MetadataTokens.GetToken(m.Definition.GetDeclaringType())))
                 .ToLookup(m => Returned(m.Definition.DecodeSignature(kinds, [])) is null, m => m.Token);
             var types = method.Parameters.Concat(method.Locals).Select(k => k.Class).Where(kinds.IsStruct)
-                .Concat(method.Code.Instructions.Where(i => i.Op == ProgramOp.Initobj).Select(i => (int)i.Operand).Where(kinds.IsStruct)).ToHashSet();
-            return new(types, called[false].ToHashSet(), called[true].ToHashSet(), method.Parameters, method.Locals);
+                .Concat(method.Code.Instructions.Where(i => i.Op == ProgramOp.Initobj).Select(i => (int)i.Operand).Where(t => kinds.IsStruct(t) || cleared.ContainsKey(t))).ToHashSet();
+            return new(types, called[false].ToHashSet(), called[true].Concat(made.Keys).ToHashSet(), method.Parameters, method.Locals);
         }
 
         /// <summary>The class an object is tested for or cast to. An object knows its classes of this assembly, no interfaces and no type arguments.</summary>
@@ -625,6 +634,11 @@ public static partial class ProgramExtractor
                 Tested(token, from, name, i.Offset);
                 methods[ProgramStruct.Zero(token)] = ProgramStruct.ZeroMethod(token, classes[token].Name);
             }
+            else if (TupleOf(type) is { } tuple)
+            {
+                Class(tuple.Token);
+                cleared[token] = tuple;
+            }
             else if (kinds.IsBigInteger(type))
             {
                 externals[token] = ProgramBigInteger.Empty(token);
@@ -650,7 +664,7 @@ public static partial class ProgramExtractor
                     ProgramOp.Ldarga => method.Parameters.ElementAtOrDefault(at),
                     ProgramOp.Ldloca => method.Locals.ElementAtOrDefault(at),
                     // Not from the table of fields: there one with a struct counts as unknown.
-                    ProgramOp.Ldflda => md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(at)).DecodeSignature(kinds, []),
+                    ProgramOp.Ldflda when MetadataTokens.EntityHandle(at).Kind == HandleKind.FieldDefinition => md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(at)).DecodeSignature(kinds, []),
                     _ => null,
                 };
                 if (held == ProgramBuilder.Kind)
@@ -905,6 +919,11 @@ public static partial class ProgramExtractor
                 return;
             }
 
+            if (MakesTuple(i, member, from))
+            {
+                return;
+            }
+
             if (i.Op == ProgramOp.Call && type is "System.Math" or "System.ArgumentNullException" && RuntimeCall(token, member, type, name, signature))
             {
                 return;
@@ -1083,7 +1102,7 @@ public static partial class ProgramExtractor
         private void RequireDeclared(MemberReferenceHandle handle, ProgramInstruction i, string from)
         {
             var member = md.GetMemberReference(handle);
-            if (referenced.Lacks(handle, i.Op, kinds.IsBuilder(member.Parent) || (kinds.IsDecimal(member.Parent) && Computed(member, md.GetString(member.Name)) is { } made && ProgramDecimal.Makes(made))) is { } lacks)
+            if (referenced.Lacks(handle, i.Op, kinds.IsBuilder(member.Parent) || TupleOf(member.Parent) is not null || (kinds.IsDecimal(member.Parent) && Computed(member, md.GetString(member.Name)) is { } result && ProgramDecimal.Makes(result))) is { } lacks)
             {
                 throw new Refused($"{from} uses {kinds.Parent(member.Parent).Name}::{md.GetString(member.Name)}{lacks} (IL offset {i.Offset}); {(lacks.Contains(", but ", StringComparison.Ordinal) ? "that is outside the profile" : "the runtime throws there")}.");
             }
@@ -1655,6 +1674,11 @@ public static partial class ProgramExtractor
                 return known;
             }
 
+            if (kinds.Tuples.TryGetValue(token, out var tuple))
+            {
+                return Class(tuple);
+            }
+
             if (ProgramOptional.IsClass(token))
             {
                 var value = ProgramOptional.Field(token);
@@ -1848,7 +1872,7 @@ public static partial class ProgramExtractor
 
         /* Fields */
 
-        private void Field(int token, string from)
+        private void Field(int token, string from, ProgramOp op = ProgramOp.Ldfld)
         {
             if (fields.ContainsKey(token))
             {
@@ -1856,6 +1880,11 @@ public static partial class ProgramExtractor
             }
 
             var handle = MetadataTokens.EntityHandle(token);
+            if (PartOfTuple(token, handle, op, from))
+            {
+                return;
+            }
+
             if (handle.Kind != HandleKind.FieldDefinition)
             {
                 throw new Refused($"{from} uses a field of a generic type or of another assembly; that is outside the profile.");
@@ -2214,6 +2243,11 @@ public static partial class ProgramExtractor
         /// </summary>
         public bool IsStruct(int token)
         {
+            if (Tuples.ContainsKey(token))
+            {
+                return true;
+            }
+
             // Class 0 and the classes of Nullable are no rows of metadata.
             if (token >> 24 != (int)HandleKind.TypeDefinition || (token & 0xFFFFFF) == 0)
             {
@@ -2281,6 +2315,11 @@ public static partial class ProgramExtractor
                 return Handler;
             }
 
+            if (IsCore(handle) && ProgramTuple.Open(name) is { } open)
+            {
+                return open;
+            }
+
             if (!foreign.TryGetValue(name, out var kind))
             {
                 return ProgramKind.Other;
@@ -2327,7 +2366,7 @@ public static partial class ProgramExtractor
         public string Describe(EntityHandle type) => type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : type.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type) : "arrays or generic types";
 
         /// <summary>A list the model describes. Nothing converts a list to one of entries of another type, except to one of objects, which is not described; so strings need no shape of their own here as in an array.</summary>
-        public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) || elementType == ProgramKind.Of(ProgramStrings.Class) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
+        public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) || elementType == ProgramKind.Of(ProgramStrings.Class) || Tuples.ContainsKey(elementType.Class) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
 
         private bool IsEntry(ProgramKind type) => type.Shape is ProgramShape.Int32 or ProgramShape.Int64
             || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class) && !IsStruct(type.Class)
@@ -2386,8 +2425,24 @@ public static partial class ProgramExtractor
         private ProgramKind Generic(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
             => (genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
                 : genericType.Delegate == OpenFunc && typeArguments.Length > 0 ? ProgramKind.Object with { Delegate = Function(typeArguments[..^1], typeArguments[^1]) }
-                : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)
+                : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : ProgramTuple.IsOpen(genericType, typeArguments.Length) ? TupleOf(genericType.Type, typeArguments) : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)
                 with { Type = types.Of(genericType.Type, typeArguments.Select(a => a.Type)) };
+
+        /// <summary>The tuples that a signature names (ADR-78).</summary>
+        public Dictionary<int, ProgramTuple> Tuples { get; } = [];
+
+        /// <summary>A tuple whose parts the model all describes. Two with the same types are one type, whatever their parts are called.</summary>
+        private ProgramKind TupleOf(int generic, ImmutableArray<ProgramKind> parts)
+        {
+            if (types.Of(generic, parts.Select(p => p.Type)) is not (> 0 and var type) || parts.Any(p => p.Shape is ProgramShape.Other or ProgramShape.Builder))
+            {
+                return ProgramKind.Other;
+            }
+
+            var token = ProgramTuple.Class(type);
+            Tuples.TryAdd(token, new ProgramTuple(token, types.NameOf(type, t => NameOf((TypeDefinitionHandle)MetadataTokens.EntityHandle(t))), parts));
+            return ProgramKind.Of(token);
+        }
 
         // The marker of an init accessor stands on its result; the calling code is the same.
         [Verify]

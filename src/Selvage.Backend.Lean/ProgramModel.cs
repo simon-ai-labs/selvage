@@ -253,7 +253,7 @@ public static class ProgramOptional
 public static class ProgramStruct
 {
     /// <summary>What turns the token of a type, 0x02000000 and its row, into one of the range for the zeros. Lean adds the same (<c>zeroOf</c>).</summary>
-    private const int Zeros = SyntheticTokens.Zeros - 0x02000000;
+    internal const int Zeros = SyntheticTokens.Zeros - 0x02000000;
 
     /// <summary>The constructor that stands for <c>initobj</c>: the row of the struct in a table that metadata does not have. Its body does nothing.</summary>
     [Verify]
@@ -428,7 +428,7 @@ public sealed record ProgramOverride(int Class, int Method, int Target);
 
 /// <summary>A method together with everything it can reach, as <c>Selvage.Program.Image</c> describes it.</summary>
 public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Methods, IReadOnlyList<ProgramExternal> Externals, IReadOnlyList<ProgramField> Fields,
-    IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics)
+    IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics, IReadOnlyList<int>? Cleared = null)
 {
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
     public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
@@ -485,8 +485,8 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
     public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
 
-    /// <summary>The structs. IL calls their methods on an address as well.</summary>
-    public IReadOnlyList<int> Structs { get; } = [.. Classes.Where(c => c.IsStruct).Select(c => c.Token)];
+    /// <summary>The structs. IL calls their methods on an address as well. An <c>initobj</c> names a tuple by a specification, which stands here beside the token of the tuple (<see cref="Cleared"/>).</summary>
+    public IReadOnlyList<int> Structs { get; } = [.. Classes.Where(c => c.IsStruct).Select(c => c.Token), .. Cleared ?? []];
 }
 
 /// <summary>The instructions that only the model of programs has; <see cref="Core"/> stands for one of <see cref="CilOp"/>.</summary>
