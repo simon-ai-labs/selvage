@@ -67,7 +67,7 @@ public sealed class LoopQuestionsTests
         var text = LoopQuestions.Text(Hull, "R1", false, 9, questions);
         Assert.DoesNotContain("theorem required", text);
         Assert.AreEqual(questions.Count, text.Split(" := by sel_part\n").Length - 1);
-        Assert.AreEqual(text.Split("maxHeartbeats").Length - 1, questions.Count);
+        Assert.HasCount(text.Split("maxHeartbeats").Length - 1, questions);
         StringAssert.Contains(text, "theorem loop0_kept : Program.PartHolds SelvageGenerated.R1.contract [] SelvageGenerated.R1.loops SelvageGenerated.R1.Extracted.body 9 Program.Part.kept 0 := by sel_part\n");
         foreach (var question in questions)
         {
