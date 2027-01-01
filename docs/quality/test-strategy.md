@@ -124,13 +124,16 @@ Two builds of the same checkout at the same time lock each other's files. Use a 
 
 | Check | Required value | Evidence | If missed | Enforced by |
 |---|---|---|---|---|
-| Release build | 0 warnings, 0 errors, every rule of Selvage itself proven | log and evidence of `self-verification` | no merge | job `self-verification`, through `proofs` |
+| Release build | 0 warnings, 0 errors, every rule of Selvage itself proven. The warnings are those of the .NET 11 analyzers and of `src/.editorconfig` and `tests/.editorconfig`, where each rule that is off has its reason | log and evidence of `self-verification` | no merge | job `self-verification`, through `proofs` |
 | Unit tests | all pass, none skipped, every project ran | TRX in `coverage-unit` and `results-tests`, `check_tests.py` | no merge | jobs `tests` and `proofs` |
-| End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-10` | no merge | job `e2e`, through `proofs` |
+| End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-16` | no merge | job `e2e`, through `proofs` |
 | Acceptance | every method proven, every variant refuted | `acceptance-logs-*` | no merge | job `acceptance`, through `proofs` |
-| Coverage | at least 90 % lines and 90 % branches | Cobertura in the eleven artifacts `coverage-*` | no merge | job `proofs` |
+| Coverage | at least 90 % lines and 90 % branches | Cobertura in the seventeen artifacts `coverage-*` | no merge | job `proofs` |
+| Conformance cases | `ConformancePrograms.lean` is what `eng/conformance/programs.py` writes | the step *The conformance cases are what their script writes* | no merge | job `tests` |
 | SAST, SCA | no finding | code scanning | no merge | jobs `sast`, `sca` |
 | Release files | the packages that were tried are the ones released: installed and used on fresh machines, with the DLLs that were proven | logs of `windows` and `macos`, digests of `self-verification` and `packages` | no draft | `verify.yml` for the tag, called by `release.yml` |
+| The extension for VS Code | a mistake, its input, its repair, the settings and the trust, in a real VS Code with the real prover | logs of `journey` | no draft | job `journey` of `editors.yml`, called by `release.yml` |
+| Build container | the two commands of the README prove the Starter and Invoice | log of `container` | repaired before the release | nobody: `container.yml` runs every Monday, by hand, and when the container is changed |
 | Publication | approved by a person | environment `nuget` | no package | protection of the environment |
 
 The repository configures the jobs. That they block is a setting on GitHub: the ruleset of `main` has to
@@ -141,9 +144,10 @@ are read again for every release, because a file in the repository does not show
 
 | When | What |
 |---|---|
-| Pull request | everything, also the packages on fresh machines. The proof run takes minutes, so nothing is postponed to a nightly run |
+| Pull request | everything but the build container, also the packages on fresh machines. The proof run takes minutes, so nothing is postponed to a nightly run |
 | `main`, `dev/**` and daily | the same on every push to `main`, because the ruleset does not require an up-to-date branch and a merge can so produce a tree that no pull request has tested; `verify` also on every push to a branch `dev/**` and by hand; Semgrep and Trivy daily |
-| Release candidate | tag, `verify` for the tag, whose packages become the release files, dated review with GO or NO-GO |
+| Release candidate | tag, `verify` for the tag, whose packages become the release files; the workflow `container` started by hand for the commit of the tag; dated review with GO or NO-GO |
+| Every Monday | the workflow `container`, also by hand and when the container is changed. Its image has about 9 GB and little to do with most changes, so a pull request does not wait for it |
 | After publication | see below |
 
 **After publication** (release owner):
@@ -151,10 +155,10 @@ are read again for every release, because a file in the repository does not show
 1. On a machine without Selvage, run the quickstart against nuget.org: the template is proven and the defect
    from `try.ps1` is refuted.
 2. Compare the SHA-256 of the files from GitHub with `SHA256SUMS` from the release run.
-3. For seven days, check new issues and the daily scans each working day.
+3. For seven days, check new issues, private reports ([SECURITY.md](../../SECURITY.md)) and the daily scans each working day.
 4. Stop criteria: any false *proven*, any foreign file deleted, or an installation that fails.
    Then unlist the version on nuget.org (it cannot be deleted), publish an advisory that names the affected
-   versions, and publish a corrected version. Users return by entering the previous version in
+   versions (made from the private report, if there is one), and publish a corrected version. Users return by entering the previous version in
    `global.json` and proving again; evidence of the faulty version is void.
 
 ## Performance

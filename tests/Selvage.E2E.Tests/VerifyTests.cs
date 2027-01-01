@@ -1151,6 +1151,79 @@ public sealed class VerifyTests
     }
 
     /// <summary>
+    /// <c>Kind</c> has no rule, but it stands in a class with <c>Spec.Always</c>, so the DLL is read for writes in it. Its <c>switch</c> gets a number of targets that the method has no room for.
+    /// The run ended there without a result for any rule.
+    /// </summary>
+    [TestMethod]
+    public async Task DamagedMethodInAClassWithARuleLeavesOnlyTheRulesOfThisClassOpen() // issue 479
+    {
+        var fixture = Fixture.Create("DamagedClass", """
+            using System;
+            using Selvage;
+
+            public sealed class Meter
+            {
+                private long _count;
+
+                private void Holds() { Spec.Always(_count >= 0L); }
+
+                [Verify]
+                public Meter(long count)
+                {
+                    Spec.Throws<ArgumentOutOfRangeException>(count < 0);
+                    if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+                    _count = count;
+                }
+
+                [Verify]
+                public long Read()
+                {
+                    Spec.Ensures((long r) => r >= 0);
+
+                    return _count;
+                }
+
+                public int Kind(int n)
+                {
+                    switch (n) { case 0: return 5; case 1: return 77; case 2: return 9; default: return 1; }
+                }
+            }
+
+            public static class Other
+            {
+                [Verify]
+                public static int Same(int n)
+                {
+                    Spec.Ensures((int r) => r == n);
+
+                    return n;
+                }
+            }
+            """);
+        var compiledOut = fixture.NewOut("compiled");
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        byte[] il = [0x03, 0x45, 0x03, 0x00, 0x00, 0x00]; // ldarg.1; switch with three targets
+        var at = image.AsSpan().IndexOf(il);
+        Assert.IsGreaterThan(0, at, "The compiler wrote the expected code.");
+        image[at + 2] = 100;
+        var changedOut = fixture.NewOut("changed");
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "DamagedClass=" + fixture.WithImage(image));
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.AreEqual(2, run.Out.Split('\n').Count(l => l.Contains("error SEL3004: ", StringComparison.Ordinal)
+            && l.Contains("Spec.Always of the class cannot be relied on: 'Kind' of Meter has code that this check does not read.", StringComparison.Ordinal)), run.ToString());
+        var results = E2E.ReadResult(changedOut).Results;
+        Assert.HasCount(3, results, run.ToString());
+        foreach (var rule in results)
+        {
+            Assert.AreEqual(rule.Title == "Same" ? ResultStatus.Proven : ResultStatus.Unknown, rule.Status, rule.Title + " " + run);
+        }
+    }
+
+    /// <summary>
     /// In the DLL one token of each method is replaced by that of another method, so that it takes a <c>Nullable</c> or a struct for one of another type. Lean does not tell them apart: every rule was
     /// proven, and for 123456789 each of the methods returns something else on .NET. The search does not come to that input.
     /// </summary>
@@ -2113,7 +2186,7 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { ("Outstanding", ResultStatus.Proven), ("Square", ResultStatus.Unknown) }, results.Select(r => (r.Title, r.Status)).ToArray());
         foreach (var rule in results.Select(r => r.Rule))
         {
-            var files = Directory.EnumerateFileSystemEntries(Path.Combine(E2E.ProfileDirectory(outDir), rule)).Select(f => Path.GetFileName(f)!).ToList();
+            var files = Directory.EnumerateFileSystemEntries(Path.Combine(E2E.ProfileDirectory(outDir), rule)).Select(f => Path.GetFileName(f)).ToList();
             CollectionAssert.IsSubsetOf(files, JobFile.All.ToList());
             CollectionAssert.IsSubsetOf(new[] { "evidence.json", "subject.json", "hull.lean", "lean.raw.json", "probe-input.txt" }, files);
         }
@@ -2729,7 +2802,7 @@ public sealed class VerifyTests
             Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
             var evidence = ReadEvidence(outDir, result.Rule);
             Assert.AreEqual(result.Title == "end" ? "Names.end.obligation" : evidence.HullTheorem, evidence.ProofTheorem);
-            Assert.AreEqual(evidence.ProofTheorem![..evidence.ProofTheorem.LastIndexOf('.')], evidence.ProofModule);
+            Assert.AreEqual(evidence.ProofTheorem[..evidence.ProofTheorem.LastIndexOf('.')], evidence.ProofModule);
         }
 
         Assert.HasCount(5, results.Select(r => ReadEvidence(outDir, r.Rule).ProofModule).Distinct().ToList());
