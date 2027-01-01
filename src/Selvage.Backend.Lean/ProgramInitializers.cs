@@ -92,7 +92,7 @@ public static partial class ProgramExtractor
             // A longer one has nothing but nop in it, which no compiler writes; the body of the method would need another header.
             if (made is { Constant: { } from } && end - from < 60)
             {
-                Constant(token, field, name, pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes()!.AsSpan()[from..end]);
+                Constant(token, field, name, pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes().AsSpan()[from..end]);
                 return null;
             }
 

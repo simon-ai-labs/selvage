@@ -111,7 +111,7 @@ public sealed class ObjectProberTests
 
     private static readonly byte[] Image = TestAssemblies.Compile("ProbeObjects", Source);
     private static readonly Assembly Loaded = Assembly.Load(Image);
-    private static readonly IrField Total = new("N.Box", "<Total>k__BackingField"), Count = new("N.Box", "Count"), Next = new("N.Box", "Next"), Area = new("N.Shape", "Area");
+    private static readonly IrField Total = new("N.Box", "<Total>k__BackingField"), Count = new("N.Box", "Count"), Next = new("N.Box", "Next");
 
     private static IrPlace At(int root, bool old, params IrField[] fields) => new(root, fields, old);
 

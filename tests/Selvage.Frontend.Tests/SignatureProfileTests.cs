@@ -92,14 +92,14 @@ public sealed class SignatureProfileTests
     {
         StringAssert.Contains(Reason(source), part);
         Assert.Contains(d => d.Id == "SEL1009" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains(part, StringComparison.Ordinal),
-            ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", "Spec.Ensures((int r) => r == 1); ")), default, floatingPoint: true).Diagnostics);
+            ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", "Spec.Ensures((int r) => r == 1); ")), floatingPoint: true).Diagnostics);
     }
 
     private static IEnumerable<Diagnostic> Bind(string source)
     {
         var (_, method) = Marked(source);
         var clause = method.ReturnsVoid ? "Spec.Ensures(() => true); " : $"Spec.Ensures(({method.ReturnType.ToDisplayString()} r) => true); ";
-        return ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", clause)), default, floatingPoint: true).Diagnostics;
+        return ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", clause)), floatingPoint: true).Diagnostics;
     }
 
     private static string? Reason(string source)

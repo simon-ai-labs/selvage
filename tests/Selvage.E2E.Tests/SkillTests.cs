@@ -65,7 +65,10 @@ public sealed partial class SkillTests
     {
         await VerifyRejected([.. SkillTable.Cases.Where(c => !c.Works && c.Rejected && !c.Alone)]);
         await VerifyEntries(false);
-        foreach (var alone in SkillTable.Cases.Where(c => c.Alone)) await (alone.Rejected ? VerifyRejected([alone]) : VerifyEntries(false, alone));
+        foreach (var alone in SkillTable.Cases.Where(c => c.Alone))
+        {
+            await (alone.Rejected ? VerifyRejected([alone]) : VerifyEntries(false, alone));
+        }
     }
 
     private static async Task VerifyRejected(List<SkillCase> rejected)
