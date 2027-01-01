@@ -1,3 +1,6 @@
+// The older form of a rule, which is never proven. Its members repeat themselves for each number of parameters, so not each one has a description.
+#pragma warning disable CS1591
+
 namespace Selvage.Contracts
 {
     /// <summary>
