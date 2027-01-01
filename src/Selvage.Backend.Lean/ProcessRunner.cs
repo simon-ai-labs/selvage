@@ -56,6 +56,7 @@ public static class ProcessRunner
         IReadOnlyDictionary<string, string?>? environment = null,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var commandLine = fileName + " " + string.Join(" ", arguments.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
 
         // A bare tool name is looked up on the search path only. Process.Start would otherwise look in
@@ -67,7 +68,7 @@ public static class ProcessRunner
             return new ProcessResult(-1, "", $"'{fileName}' was not found on the search path.", false, TimeSpan.Zero, commandLine) { Started = false };
         }
 
-        var start = StartInfo(executable, arguments, workingDirectory, environment);
+        var start = StartInfo(executable, arguments, workingDirectory, environment, outlives: false);
         var watch = Stopwatch.StartNew();
         await using var file = outputFile is null ? null : File.Create(outputFile);
         using var process = new Process { StartInfo = start };
@@ -144,7 +145,7 @@ public static class ProcessRunner
     }
 
     /// <summary>Starts a process that is given its input while it runs. Whoever asks for it ends it. What it writes to the error output is read and dropped.</summary>
-    /// <param name="outlives">It goes on when this process ends. On Windows it would otherwise hold the output of its caller open, and whoever reads that to its end would wait until it ends, too.</param>
+    /// <param name="outlives">It goes on when this process ends, as the live service does.</param>
     /// <returns>Null if it cannot be started.</returns>
     public static Process? StartOpen(string fileName, IReadOnlyList<string> arguments, string workingDirectory, IReadOnlyDictionary<string, string?>? environment = null, bool outlives = false)
     {
@@ -154,12 +155,7 @@ public static class ProcessRunner
             return null;
         }
 
-        var process = new Process { StartInfo = StartInfo(executable, arguments, workingDirectory, environment) };
-        if (outlives)
-        {
-            process.StartInfo.InheritedHandles = [];
-        }
-
+        var process = new Process { StartInfo = StartInfo(executable, arguments, workingDirectory, environment, outlives) };
         try
         {
             process.Start();
@@ -175,7 +171,9 @@ public static class ProcessRunner
         return process;
     }
 
-    private static ProcessStartInfo StartInfo(string executable, IReadOnlyList<string> arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment)
+    /// <summary>How every tool is started. The system ends it when this process ends, however that happens.</summary>
+    /// <param name="outlives">It goes on then.</param>
+    public static ProcessStartInfo StartInfo(string executable, IReadOnlyList<string> arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment, bool outlives)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -186,7 +184,15 @@ public static class ProcessRunner
             CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
+            // Otherwise a child that stays would on Windows hold the output of the caller of Selvage open, and whoever reads that to its end would wait for the child, too.
+            InheritedHandles = [],
         };
+        // macOS has no such thing; there only the token ends the children. On Linux it does not reach what the child itself has started.
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+        {
+            start.KillOnParentExit = !outlives;
+        }
+
         if (workingDirectory is not null)
         {
             start.WorkingDirectory = workingDirectory;

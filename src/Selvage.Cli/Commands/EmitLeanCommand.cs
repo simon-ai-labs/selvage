@@ -3,7 +3,7 @@ namespace Selvage.Cli.Commands;
 /// <summary>Prints the Lean text of the contract of one rule.</summary>
 public static class EmitLeanCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var project = Path.GetFullPath(a.RequiredPath(OptionNames.Contracts));
         var configuration = a.Single(OptionNames.Configuration) ?? Defaults.Configuration;
@@ -11,7 +11,7 @@ public static class EmitLeanCommand
         var id = a.Required(OptionNames.Rule);
         a.RejectUnused();
 
-        var contracts = await ContractProject.BindAsync(project, configuration, framework).ConfigureAwait(false);
+        var contracts = await ContractProject.BindAsync(project, configuration, framework, ct).ConfigureAwait(false);
         if (contracts.Errors.Count > 0 || !contracts.Rules.TryGetValue(id, out var rule))
         {
             foreach (var error in contracts.Errors)

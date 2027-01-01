@@ -100,10 +100,10 @@ public sealed class ProofLibraryTests
         };
         var exit = await (command switch
         {
-            "verify" => VerifyPipeline.RunAsync(options),
-            "check" => Decision.DecideAsync(options),
-            "accept" => VerifyPipeline.AcceptAsync(options),
-            _ => VerifyPipeline.ApproveAsync(options),
+            "verify" => VerifyPipeline.RunAsync(options, CancellationToken.None),
+            "check" => Decision.DecideAsync(options, CancellationToken.None),
+            "accept" => VerifyPipeline.AcceptAsync(options, CancellationToken.None),
+            _ => VerifyPipeline.ApproveAsync(options, CancellationToken.None),
         });
         return (exit, output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }

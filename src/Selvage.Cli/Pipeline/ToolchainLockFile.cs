@@ -30,7 +30,7 @@ public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string 
         return a.SinglePath(OptionNames.Lock) ?? (File.Exists(bundled) ? bundled : a.Required(OptionNames.Lock));
     }
 
-    public static async Task<ToolchainLockFile> ReadAsync(string path, CancellationToken ct = default)
+    public static async Task<ToolchainLockFile> ReadAsync(string path, CancellationToken ct)
     {
         try
         {

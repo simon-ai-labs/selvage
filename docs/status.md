@@ -1051,3 +1051,8 @@ Further points from package 2.1:
 
 - `Selvage.Sdk` from nuget.org on Windows, and of `1.0.0` from nuget.org anything but `Selvage.Build` on Linux (one class library, proven): no such run is recorded. Before the publication the packages were used from the release files.
 - The time limits of the download (no connection, no data) are not tested, as section 7 of `AGENTS.md` demands.
+- What a real signal does to `selvage` is not tested, because a test would have to hang a process. It was tried by hand on Linux x64 (SDK 11.0.100, 2027-01-01, [issue 485](https://github.com/simon-ai-labs/selvage/issues/485)):
+  `selvage doctor --lake <script>` and `selvage verify` with `SELVAGE_LAKE=<script>`, where the script starts `sleep 300` and waits, then `kill -TERM`, `kill -INT` or `kill -KILL` to the `selvage` process alone. After `TERM` and `INT` the script and its `sleep` are
+  gone, the exit code is 4 with `SEL4035`, and there is no receipt. After `KILL` the script is gone, but its `sleep` goes on: Linux ends only what `selvage` itself has started, so a compilation of the Lean library (`lake build`) or a build of the project can go on.
+  Not tried on Windows, where by the documentation of .NET everything ends, and whether a compiler server that such a build has started ends with `selvage` there. Not tried on macOS, which has no such thing: after `KILL` the tools go on.
+- `SIGTERM` or `SIGKILL` to MSBuild itself leaves `selvage` running until its work or its time limits end. Only `SIGINT`, as from Ctrl+C, makes MSBuild end what runs below it.

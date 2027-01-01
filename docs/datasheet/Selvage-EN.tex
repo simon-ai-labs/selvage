@@ -558,6 +558,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
   \code{SEL4032} & No verdict about unsaved text; only from \code{selvage live} or an editor, never from a build.\\
   \code{SEL4034} & A proven rule is not approved, and \code{SelvageRequireApproval=true} or \code{--require-approval} demands that.\\
+  \code{SEL4035} & The command was stopped (Ctrl+C, \code{kill}) before it was done. Its tools were ended first, and nothing was decided.\\
   \code{SEL4033} & In a run with the second kernel: the definitions behind the proven statement are not those of this version of Selvage, or could not be compared.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\

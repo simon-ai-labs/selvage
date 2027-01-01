@@ -10,7 +10,7 @@ public static class Decision
     /// and passes everything to the pure <see cref="ReleaseEvaluator"/>. It proves nothing and never makes a receipt: it keeps the one of the
     /// run whose evidence it confirms, and every other end takes it away.
     /// </summary>
-    public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct = default)
+    public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct)
     {
         if (VerifyPipeline.RejectProfile(o))
         {

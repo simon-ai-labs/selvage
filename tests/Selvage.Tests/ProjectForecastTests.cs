@@ -22,7 +22,7 @@ public sealed class ProjectForecastTests
     {
         var compilation = Project(source);
         Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), string.Join("\n", compilation.GetDiagnostics()));
-        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop");
+        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop", CancellationToken.None);
         Assert.IsNull(problem);
         return methods;
     }
@@ -196,14 +196,14 @@ public sealed class ProjectForecastTests
     public void TheOptimisedCodeIsReadWhateverTheProjectSays()
     {
         const string source = "public static class T { public static int M(int a) { var b = a; if (b < 0) { b = 0; } return b; } }";
-        var (methods, _) = ProjectForecast.Of(Project(source, optimization: OptimizationLevel.Debug), null, "/work/Shop");
+        var (methods, _) = ProjectForecast.Of(Project(source, optimization: OptimizationLevel.Debug), null, "/work/Shop", CancellationToken.None);
         Assert.AreEqual(CandidateVerdict.Readable, methods.Single().Verdict);
     }
 
     [TestMethod]
     public void AProjectThatDoesNotCompileIsAProblemAndNoEmptyList()
     {
-        var (methods, problem) = ProjectForecast.Of(Project("public static class T { public static int M(int a) => nothing; }"), null, "/work/Shop");
+        var (methods, problem) = ProjectForecast.Of(Project("public static class T { public static int M(int a) => nothing; }"), null, "/work/Shop", CancellationToken.None);
         Assert.IsEmpty(methods);
         StringAssert.Contains(problem, "CS0103");
     }

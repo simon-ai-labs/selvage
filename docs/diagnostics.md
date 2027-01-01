@@ -983,6 +983,14 @@ The proof is accepted, but nobody approved this contract, and the build (`Selvag
 
 **What to do.** Read the rule. If it says what is meant, record it with `selvage approve`.
 
+### SEL4035
+
+The command was stopped before it was done.
+
+Somebody ended Selvage while it worked, for example with Ctrl+C or `kill` (SIGINT or SIGTERM). Every tool that it had started was ended first. Nothing was decided: there is no receipt, and nothing counts as proven. A second signal ends Selvage at once and without this line. It says nothing about the code or the rules.
+
+**What to do.** Run the command or the build again.
+
 ## Information about a proven method
 
 They have no influence on status, exit code or release, and that nothing is said means nothing. `--no-hints` or

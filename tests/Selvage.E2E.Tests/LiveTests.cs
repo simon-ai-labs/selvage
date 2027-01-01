@@ -376,7 +376,7 @@ public sealed class LiveTests
         {
             E2E.CopyTree(Path.Combine(E2E.ProofRoot, ".lake"), Path.Combine(to, ".lake"), _ => true);
             return Task.FromResult(new ProcessResult(0, "", "", false, TimeSpan.Zero, "copy"));
-        }, TextWriter.Null).ProvideAsync(library, brought));
+        }, TextWriter.Null).ProvideAsync(library, brought, CancellationToken.None));
 
         Assert.DoesNotContain("compiling the Lean library", await BuildAsync(fixture, true));
         var verifier = Service();
