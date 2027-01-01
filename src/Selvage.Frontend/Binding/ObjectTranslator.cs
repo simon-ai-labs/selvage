@@ -128,7 +128,7 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>
-        protected override IrExpr? Translate(IOperation op)
+        protected override IrExpr? TranslateOne(IOperation op)
         {
             if (_floatingPoint)
             {
@@ -197,7 +197,7 @@ namespace Selvage.Frontend.Binding
                     return OfPlace(op);
 
                 default:
-                    return base.Translate(op);
+                    return base.TranslateOne(op);
             }
         }
 
@@ -240,7 +240,7 @@ namespace Selvage.Frontend.Binding
                 return OfEntries(call);
             }
 
-            return IsQuestion(call.TargetMethod) ? Ask(call, call.Instance!, call.Arguments[0].Value, IrType.Bool) : base.Translate(call);
+            return IsQuestion(call.TargetMethod) ? Ask(call, call.Instance!, call.Arguments[0].Value, IrType.Bool) : base.TranslateOne(call);
         }
 
         private IrExpr? OfProperty(IPropertyReferenceOperation property)
@@ -271,7 +271,7 @@ namespace Selvage.Frontend.Binding
                     : property.Property.Name == "Value" ? Existing(property.Instance!, known.IsNull, known.Value) : Not(known.IsNull);
             }
 
-            return ContractBinder.IsBigInteger(property.Property.ContainingType) || property.ConstantValue.HasValue ? base.Translate(property) : OfPlace(property);
+            return ContractBinder.IsBigInteger(property.Property.ContainingType) || property.ConstantValue.HasValue ? base.TranslateOne(property) : OfPlace(property);
         }
 
         private IrExpr? OfBinary(IBinaryOperation binary)
@@ -298,7 +298,7 @@ namespace Selvage.Frontend.Binding
 
             if (binary.OperatorMethod != null)
             {
-                return IsRecordWithNull(binary) ? Compare(left, right, isUnequal) : base.Translate(binary);
+                return IsRecordWithNull(binary) ? Compare(left, right, isUnequal) : base.TranslateOne(binary);
             }
 
             if (binary.IsLifted && ContractBinder.MapType(binary.Type) != null && !IsNull(left) && !IsNull(right))
@@ -306,7 +306,7 @@ namespace Selvage.Frontend.Binding
                 return Lifted(binary);
             }
 
-            return isComparison && (IsReference(left) || IsReference(right)) ? Compare(left, right, isUnequal) : base.Translate(binary);
+            return isComparison && (IsReference(left) || IsReference(right)) ? Compare(left, right, isUnequal) : base.TranslateOne(binary);
         }
 
         /// <summary>The value a parameter, the result, a field, a property or an entry of an array has.</summary>
@@ -468,7 +468,9 @@ namespace Selvage.Frontend.Binding
             return null;
         }
 
-        private OptionalExpr? Optional(IOperation op)
+        private OptionalExpr? Optional(IOperation op) => ReadOptional(op) is { } read && Fits(op, read.IsNull, read.Value) ? read : null;
+
+        private OptionalExpr? ReadOptional(IOperation op)
         {
             var value = ContractBinder.OptionalValue(op.Type)!;
             switch (op)
@@ -548,7 +550,9 @@ namespace Selvage.Frontend.Binding
             => Text(left) is { } one && Text(right) is { } other
                 ? IrExpr.Cond(IrType.Bool, one.IsNull, other.IsNull, IrExpr.Cond(IrType.Bool, other.IsNull, IrExpr.Bool(false), SameText(one, other))) : null;
 
-        private TextExpr? Text(IOperation op)
+        private TextExpr? Text(IOperation op) => ReadText(op) is { } read && Fits(op, read.IsNull, read.Number, read.Length) ? read : null;
+
+        private TextExpr? ReadText(IOperation op)
         {
             op = ContractBinder.Unwrap(op);
             if (op.ConstantValue is { HasValue: true, Value: var constant })
@@ -590,13 +594,16 @@ namespace Selvage.Frontend.Binding
             /// <param name="isJoin">Whether the text comes out of a join and so is never null.</param>
             public JoinedExpr(IrJoined text, bool isJoin = false)
             {
-                this.text = text; this.isJoin = isJoin;
+                this.text = text; this.isJoin = isJoin; Forms = 1;
             }
 
             public JoinedExpr(IrExpr condition, JoinedExpr first, JoinedExpr second)
             {
-                this.condition = condition; this.first = first; this.second = second;
+                this.condition = condition; this.first = first; this.second = second; Forms = first.Forms + second.Forms;
             }
+
+            /// <summary>How many texts it can be, one for each way through the choices.</summary>
+            public long Forms { get; }
 
             public JoinedExpr With(JoinedExpr right) => condition != null ? new JoinedExpr(condition, first!.With(right), second!.With(right))
                 : right.condition != null ? new JoinedExpr(right.condition, With(right.first!), With(right.second!))
@@ -655,7 +662,7 @@ namespace Selvage.Frontend.Binding
                     return Written(call);
 
                 case IInvocationOperation call when IsConcat(call):
-                    return Row(call.Arguments.OrderBy(a => a.Parameter!.Ordinal).Select(a => Join(a.Value)).ToList());
+                    return Row(op, call.Arguments.OrderBy(a => a.Parameter!.Ordinal).Select(a => Join(a.Value)).ToList());
 
                 case IOperation _ when Pieces(op) is { } pieces:
                     if (!IsBuiltByRuntime(op.SemanticModel!.Compilation))
@@ -664,7 +671,7 @@ namespace Selvage.Frontend.Binding
                         return null;
                     }
 
-                    return Row(pieces.Select(Piece).ToList());
+                    return Row(op, pieces.Select(Piece).ToList());
 
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } _:
                 case IInterpolatedStringOperation _:
@@ -694,7 +701,7 @@ namespace Selvage.Frontend.Binding
                         row.Add(new JoinedExpr(IrJoined.Of(constants)));
                     }
 
-                    return row.Count == 0 ? new JoinedExpr(IrJoined.Of("")) : Row(row);
+                    return row.Count == 0 ? new JoinedExpr(IrJoined.Of("")) : Row(op, row);
 
                 case IConditionalOperation { WhenFalse: { } no } choice:
                     return Translate(choice.Condition) is { } condition && Join(choice.WhenTrue) is { } first && Join(no) is { } second ? new JoinedExpr(condition, first, second) : null;
@@ -758,7 +765,33 @@ namespace Selvage.Frontend.Binding
             return null;
         }
 
-        private static JoinedExpr? Row(IReadOnlyList<JoinedExpr?> parts) => parts.Contains(null) ? null : parts.Count == 1 ? parts[0]!.Alone() : parts.Aggregate((all, next) => all!.With(next!));
+        /// <summary>The parts joined. A part with several forms multiplies those of the others, so their number is asked before each step.</summary>
+        private JoinedExpr? Row(IOperation op, IReadOnlyList<JoinedExpr?> parts)
+        {
+            if (parts.Contains(null))
+            {
+                return null;
+            }
+
+            if (parts.Count == 1)
+            {
+                return parts[0]!.Alone();
+            }
+
+            var all = parts[0]!;
+            foreach (var next in parts.Skip(1))
+            {
+                if (all.Forms * next!.Forms > MaxTerms)
+                {
+                    RefuseSize(op);
+                    return null;
+                }
+
+                all = all.With(next);
+            }
+
+            return all;
+        }
 
         /// <summary>The operands of nested <c>+</c>, interpolation and <c>string.Concat</c> in the order in which they are joined.</summary>
         private static void Flatten(IOperation op, List<IOperation> parts)

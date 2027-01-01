@@ -26,8 +26,15 @@ primitive result type. Comparisons and conditional expressions express the resul
 A reversed interval selects an undefined expression (division by zero in the existing
 contract representation). As with any exception in an evaluated clause, that violates
 the rule. A branch skipped by a conditional never evaluates the expression. To bound
-duplication of subexpressions, an individual expanded Math call may have at most 4096
-expression nodes. Larger expansions produce SEL1001.
+duplication of subexpressions, an expression may have at most 4096 terms when it is written
+out. Larger ones produce SEL1001 at the smallest part that is too large.
+
+Since 1.6.0 this limit holds for every construct ([issue 484](https://github.com/simon-ai-labs/selvage/issues/484)). Before, only a Math call
+had it, but joined texts, `GetValueOrDefault` and conditionals over texts and nullable values
+repeat their operands, too: the joined texts of three enums with 15 names each had 81,923 terms
+and took 1.6 GB. The binder asks once behind each operation it translates, and for joined texts before
+their forms are multiplied. The path of an open rule uses the same translator; it ends in front of a
+condition that is too large. The size is not part of the contract representation.
 
 ## Trust and checks
 

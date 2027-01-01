@@ -121,12 +121,12 @@ namespace Selvage.Frontend.Binding
                 .Select(s => (InvocationExpressionSyntax)((ExpressionStatementSyntax)s).Expression) ?? Enumerable.Empty<InvocationExpressionSyntax>();
         }
 
-        protected override IrExpr? Translate(IOperation op)
+        protected override IrExpr? TranslateOne(IOperation op)
         {
             var root = op is ILocalReferenceOperation { ConstantValue: { HasValue: false } } local ? IrLoop.Local + Index(local.Local) : Changed(op) is { } parameter ? IrLoop.Current + Argument(parameter) : -1;
             if (root < 0)
             {
-                return base.Translate(op);
+                return base.TranslateOne(op);
             }
 
             if (ContractBinder.MapType(op.Type) is { } type)
