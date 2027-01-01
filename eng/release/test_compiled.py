@@ -3,6 +3,7 @@
 """Tests of compiled.sh and of what pack.sh does with it: python3 eng/release/test_compiled.py. A program that only writes files stands in for lake and dotnet."""
 import hashlib
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -121,6 +122,19 @@ class PackTests(Stand):
         self.program("bin/dotnet", 'echo "$1 $2" >> "$SEEN/dotnet"\n')
         self.call("bash", "eng/release/pack.sh")
         self.assertIn("alone", self.seen())
+
+    # issue 563
+    def test_package_without_the_descriptions_of_the_contracts_is_refused(self):
+        (self.root / "pack/Selvage.Build/build").mkdir(parents=True)
+        (self.root / "pack/Selvage.Build/build/Selvage.Build.targets").write_text("")
+        version = re.search("<Version>(.*)</Version>", (self.root / "Directory.Build.props").read_text())[1]
+        # dotnet pack <project> -c Release -o <directory>
+        write = f"""[ "$1" != pack ] || python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").writestr("contracts/Selvage.Contracts.dll", "")' "$6/$(basename "$2" | sed s/Selvage.Cli/Selvage/).{version}.nupkg"\n"""
+        code, _, output = self.pack('mkdir -p artifacts; echo list > "$1"\n', write)
+        self.assertNotEqual(0, code)
+        for package in ("Selvage.Build", "Selvage.Sdk"):
+            self.assertIn(f"the package {package} does not contain contracts/Selvage.Contracts.xml", output)
+            self.assertNotIn(f"the package {package} does not contain contracts/Selvage.Contracts.dll", output)
 
     def test_tag_that_does_not_name_the_version_is_refused(self):
         code, calls, output = self.pack("exit 0\n", "", "v0.0.1")
