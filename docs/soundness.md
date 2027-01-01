@@ -39,6 +39,9 @@ Lean compiles the library and before anything is proven or decided:
   and no instance for literals or coercions such as `OfNat`. The library needs these for its tactics. A Lean file outside it and outside these two directories blocks every result anyway, whatever it holds.
 
 In addition, the comparison checks the axioms reported by Lean (SEL4008).
+In the pinned Lean 4.37.1 this list can be too short: `#print axioms` can miss axioms of imported declarations ([Lean issue 15226](https://github.com/leanprover/lean4/issues/15226), repaired for 4.38).
+No case is known in the library of Selvage; for 760 of its 19,004 constants the list was compared with a walk over everything they use, and none was too short ([issue 559](https://github.com/simon-ai-labs/selvage/issues/559)). Beside this check stand the forbidden words in Lean files (SEL4011), the comparison of the library
+with that of the tool (SEL4029) and, at a release, the second kernel, which collects the axioms itself from everything the proof rests on (SEL4028).
 
 **Answers are no evidence.** `selvage status`, `candidates`, `method`, `bind`, `result`, `explain` and `guide`, and the server `selvage mcp` that passes them on, prove nothing and have no part in the
 decision about a release. `candidates` is a forecast, and `result` repeats what the last build found, with a status only if that build is still about the current files. No decision reads what they write. The

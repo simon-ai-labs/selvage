@@ -42,6 +42,22 @@ public sealed class ReferencedMemberTests
         return context.LoadFromStream(new MemoryStream(image)).GetType("Shop")!.GetMethod("Pos")!.Invoke(null, [123456789]);
     }
 
+    /// <summary>
+    /// Writes another version of a library in the place of the one that a build put there. Only its DLL is needed, so the compiler is called here and no project is built; it gets what a build for
+    /// net11.0 gives it: the reference assemblies of .NET, Release, and the version that the SDK writes.
+    /// </summary>
+    // issue 564
+    private static void WriteLibrary(string path, string source, params string[] libraries)
+    {
+        var packs = Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", "..", "packs", "Microsoft.NETCore.App.Ref");
+        var references = Directory.GetDirectories(packs, $"{Environment.Version.Major}.*").Max(StringComparer.Ordinal)!;
+        var emit = CSharpCompilation.Create(Path.GetFileNameWithoutExtension(path),
+            [CSharpSyntaxTree.ParseText(source), CSharpSyntaxTree.ParseText("[assembly: System.Reflection.AssemblyVersion(\"1.0.0.0\")]")],
+            Directory.GetFiles(Path.Combine(references, "ref", $"net{Environment.Version.Major}.0"), "*.dll").Concat(libraries).Select(f => MetadataReference.CreateFromFile(f)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable)).Emit(path);
+        Assert.IsTrue(emit.Success, string.Join("\n", emit.Diagnostics));
+    }
+
     private static void IsRefused(Fixture fixture, CliResult run, string reason)
     {
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
@@ -85,10 +101,7 @@ public sealed class ReferencedMemberTests
         var neighbour = Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Domain.dll");
         Assert.AreEqual(true, Call(image, File.ReadAllBytes(neighbour)));
 
-        var later = Fixture.Create("Domain", text.Replace("Of(int n)", "Of(long n)", StringComparison.Ordinal));
-        var built = await BuildTests.BuildAsync(later, "-c", "Release");
-        Assert.AreEqual(0, built.ExitCode, built.StandardOutput);
-        File.Copy(later.AssemblyPath, neighbour, overwrite: true);
+        WriteLibrary(neighbour, text.Replace("Of(int n)", "Of(long n)", StringComparison.Ordinal));
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image, File.ReadAllBytes(neighbour)));
         Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false with the later version.");
 
@@ -119,10 +132,7 @@ public sealed class ReferencedMemberTests
         var neighbour = Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Domain.dll");
         Assert.AreEqual(true, Call(image, File.ReadAllBytes(neighbour)));
 
-        var later = Fixture.Create("Domain", "namespace Domain; " + after);
-        var built = await BuildTests.BuildAsync(later, "-c", "Release");
-        Assert.AreEqual(0, built.ExitCode, built.StandardOutput);
-        File.Copy(later.AssemblyPath, neighbour, overwrite: true);
+        WriteLibrary(neighbour, "namespace Domain; " + after);
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image, File.ReadAllBytes(neighbour)));
         Assert.IsInstanceOfType(thrown.InnerException, exception, "The rule is false with the later version.");
 
@@ -179,14 +189,12 @@ public sealed class ReferencedMemberTests
         var compiled = await fixture.RunAsync("verify", fixture.NewOut());
         Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, compiled.ToString());
 
-        var (laterDomain, laterMiddle) = (Fixture.Create("Domain", first + " : Middle.ITwo { }"), Fixture.Create("Middle", second + " : Domain.IOne { }"));
-        AddReference(laterDomain, middle);
-        AddReference(laterMiddle, domain);
         var directory = Path.GetDirectoryName(fixture.AssemblyPath)!;
-        foreach (var (later, name) in new[] { (laterDomain, "Domain.dll"), (laterMiddle, "Middle.dll") })
+        var later = E2E.NewDirectory("later");
+        WriteLibrary(Path.Combine(later, "Domain.dll"), first + " : Middle.ITwo { }", Path.Combine(directory, "Middle.dll"));
+        WriteLibrary(Path.Combine(later, "Middle.dll"), second + " : Domain.IOne { }", Path.Combine(directory, "Domain.dll"));
+        foreach (var name in new[] { "Domain.dll", "Middle.dll" })
         {
-            var built = await BuildTests.BuildAsync(later, "-c", "Release");
-            Assert.AreEqual(0, built.ExitCode, built.StandardOutput);
             if (name == "Middle.dll")
             {
                 Assert.AreEqual(true, Called());
@@ -194,7 +202,7 @@ public sealed class ReferencedMemberTests
                 Assert.AreEqual(ExitCodes.Fulfilled, alone.ExitCode, "Neighbouring case, one later version: " + alone);
             }
 
-            File.Copy(later.AssemblyPath, Path.Combine(directory, name), overwrite: true);
+            File.Copy(Path.Combine(later, name), Path.Combine(directory, name), overwrite: true);
         }
 
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Called());
@@ -370,23 +378,15 @@ public sealed class ReferencedMemberTests
         var middle = between is null ? null : File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Middle.dll"));
         Assert.AreEqual(true, Call(image, File.ReadAllBytes(library), middle));
 
-        await ReplaceAsync(neighbour);
+        WriteLibrary(library, "namespace Domain; " + neighbour);
         Assert.AreEqual(true, Call(image, File.ReadAllBytes(library), middle));
         var loaded = await fixture.RunAsync("verify", fixture.NewOut("neighbour"), "--assembly", "Shop=" + fixture.AssemblyPath);
         Assert.AreEqual(ExitCodes.Fulfilled, loaded.ExitCode, "Neighbouring case: " + loaded);
 
-        await ReplaceAsync(after);
+        WriteLibrary(library, "namespace Domain; " + after);
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image, File.ReadAllBytes(library), middle));
         Assert.AreEqual(after.Contains("ModuleInitializer", StringComparison.Ordinal) ? typeof(TypeInitializationException) : typeof(TypeLoadException), thrown.InnerException!.GetType(), "The rule is false with the later version.");
         Assert.AreEqual(ExitCodes.TechnicalError, (await fixture.RunAsync("check", outDir)).ExitCode, "The proof from before.");
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("later"), "--format", "msbuild", "--assembly", "Shop=" + fixture.AssemblyPath), "Shop::Slow needs " + reason);
-
-        async Task ReplaceAsync(string source)
-        {
-            var later = Fixture.Create("Domain", "namespace Domain; " + source);
-            var built = await BuildTests.BuildAsync(later, "-c", "Release");
-            Assert.AreEqual(0, built.ExitCode, built.StandardOutput);
-            File.Copy(later.AssemblyPath, library, overwrite: true);
-        }
     }
 }

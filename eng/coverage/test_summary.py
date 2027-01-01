@@ -78,9 +78,29 @@ class SettingsTests(unittest.TestCase):
         [collector] = ET.parse(HERE / "coverage.runsettings").getroot().iter("DataCollector")  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse - a file of this repository
         self.assertEqual("Code Coverage", collector.get("friendlyName"))
         self.assertEqual("cobertura", collector.findtext("Configuration/Format"))
-        values = {element.tag: element.text for element in collector.find("Configuration/CodeCoverage")}
+        values = {element.tag: element.text for element in collector.find("Configuration/CodeCoverage") if element.tag.startswith("Enable")}
         self.assertEqual({"EnableStaticManagedInstrumentation": "False", "EnableDynamicManagedInstrumentation": "True",
                           "EnableStaticNativeInstrumentation": "False", "EnableDynamicNativeInstrumentation": "False"}, values)
+
+    # issue 564
+    def test_only_dlls_of_the_product_are_measured(self):
+        root = ET.parse(HERE / "coverage.runsettings").getroot()  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse - a file of this repository
+        include, exclude = ([path.text for path in root.iterfind(f".//ModulePaths/{kind}/ModulePath")] for kind in ("Include", "Exclude"))
+
+        def measured(name):
+            path = f"/work/artifacts/bin/Some/release/{name}.dll"
+            return any(re.fullmatch(p, path, re.I) for p in include) and not any(re.fullmatch(p, path, re.I) for p in exclude)
+
+        repository = HERE.parents[1]
+        projects = [project for root in summary.ROOTS for project in (repository / root).rglob("*.csproj")]
+        self.assertTrue(projects)
+        for project in projects:
+            own = re.search(r"<AssemblyName>(.+?)</AssemblyName>", project.read_text(encoding="utf-8"))
+            with self.subTest(project=project.name):
+                self.assertTrue(measured(own.group(1) if own else project.stem))
+        for name in ("Microsoft.CodeAnalysis.CSharp", "MSBuild", "NuGet.Commands", "Selvage.Tests", "Selvage.E2E.Tests"):
+            with self.subTest(name=name):
+                self.assertFalse(measured(name))
 
     def test_every_test_process_gets_the_settings(self):
         script = re.sub(r"\\\n\s*", "", (HERE / "run.sh").read_text(encoding="utf-8"))

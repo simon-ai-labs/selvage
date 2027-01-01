@@ -15,8 +15,15 @@ namespace Selvage.Frontend.Binding
         private static readonly string? Version =
             typeof(SelDiagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
+        /// <summary>It stands before the descriptors, because each of them enters itself here.</summary>
+        private static readonly List<DiagnosticDescriptor> Made = new List<DiagnosticDescriptor>();
+
         private static DiagnosticDescriptor D(string id, string title, string message)
-            => new DiagnosticDescriptor(id, title, message, Category, DiagnosticSeverity.Error, true, helpLinkUri: HelpLink(id));
+        {
+            var made = new DiagnosticDescriptor(id, title, message, Category, DiagnosticSeverity.Error, true, helpLinkUri: HelpLink(id));
+            Made.Add(made);
+            return made;
+        }
 
         /// <summary>Where the page of the diagnostics explains this code, as it was when this version was released.</summary>
         public static string HelpLink(string code) => HelpLink(code, Version);
@@ -84,6 +91,9 @@ namespace Selvage.Frontend.Binding
 
         public static readonly DiagnosticDescriptor ClassRule = D("SEL1018", "Rule of a class that cannot be used",
             "The rule of the class {0}: {1}");
+
+        /// <summary>Every diagnostic of the binder. It stands after the descriptors, because fields are set in the order of the text.</summary>
+        public static readonly ImmutableArray<DiagnosticDescriptor> All = Made.ToImmutableArray();
 
         private static string Names => string.Join(", ", Ir.IrExceptions.Known.Select(n => n.Substring("System.".Length)));
     }
