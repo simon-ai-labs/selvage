@@ -6,7 +6,7 @@ what is missing.
 ## In development for 1.8.0
 
 **`foreach` with an invariant ([issue 572](https://github.com/simon-ai-labs/selvage/issues/572), [ADR-80](adr/ADR-80-foreach.md)):** Over an array, a `List<T>` and an `IReadOnlyList<T>`. **For lists this changes the trusted model** (`Decode.lean`, `Paths.lean`, four names in `Model.lean`) and the extractor, and A20 and A44 say more. The axioms and the lock are unchanged.
-Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests, and of the end-to-end tests those of the loops, of the model against .NET, of exceptions, of new arrays and of the skill. **Not run:** the other end-to-end tests, the acceptance, the coverage and the proofs about Selvage itself.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests, and of the end-to-end tests those of the loops, of the model against .NET, of exceptions, of new arrays and of the skill. Two failed, for what is not finished yet: the copy of the proof library in `samples/Starter` is not renewed, and the skill still says that an entry at a variable index is not proven, which issue 580 has changed. **Not run:** the other end-to-end tests, the acceptance, the coverage and the proofs about Selvage itself.
 
 ## In development for 1.5.0
 
