@@ -164,6 +164,8 @@ decides how many verifications fit on one machine. `python3 eng/perf/bench.py` b
 proofs were kept, to `artifacts/perf/<commit>.json` and as a table. `--compare <old.json>` marks every counter that differs. It is started by hand and is not a gate: it never fails because of a time, and times of two machines are not comparable.
 What the counters say about an unchanged DLL, a changed body and a comment is checked by `KeptProofStartsNoProver` in every run of the end-to-end tests.
 
+What each issue of 1.7.0 costs in time and size of the proof library stands in [library-size.md](../library-size.md), one row for each, written by `python3 eng/perf/library.py`. It is no gate either.
+
 Measured on 2027-01-01 at `c2737a3` on a virtual machine with 4 cores and 15 GB (not the machine type of the CI), Linux x64, .NET SDK 11.0.100, Lean 4.37.1, library compiled before, the smallest of three builds. The projects have the ten methods of
 `samples/Examples` repeatedly and one more rule; `branches-7` is one method with seven independent `if`:
 
