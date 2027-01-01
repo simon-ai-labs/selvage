@@ -111,6 +111,7 @@ public sealed partial class CilExtractorTests
         var (extraction, reason) = CilExtractor.Extract(broken, Token("T", "Sub"));
 
         Assert.IsNull(extraction);
+        AssertNoBody(reason!, broken, Token("T", "Sub"));
         StringAssert.StartsWith(reason, "The file is not a readable .NET assembly: ");
     }
 
@@ -159,19 +160,39 @@ public sealed partial class CilExtractorTests
 
     [TestMethod]
     public void MethodWithoutBodyIsRejected()
-        => Assert.AreEqual("The method has no body.", CilExtractor.Extract(Image, Token("A", "M")).Reason);
+        => AssertNoBody("The method has no body.", Image, Token("A", "M"));
+
+    /// <summary>The short question and the whole extraction give the same reason.</summary>
+    private static void AssertNoBody(string reason, byte[] image, int token)
+    {
+        using var read = new AssemblyImage(image);
+        Assert.AreEqual(reason, CilExtractor.Extract(read, token).Reason);
+        Assert.AreEqual(reason, CilExtractor.WhyNoBody(read, token));
+    }
+
+    /// <summary>Damage elsewhere in the DLL is no matter of the body. Who asks only for that has to look at the answer of the extraction as well.</summary>
+    // issue 497
+    [TestMethod]
+    public void TheQuestionForTheBodyDoesNotGoThroughTheWholeDll()
+    {
+        using var image = new AssemblyImage(TestAssemblies.WithRow(Image, TableIndex.MemberRef, 1, 2, _ => 0xFFF0));
+
+        Assert.IsNull(CilExtractor.WhyNoBody(image, Token("T", "Sub")));
+        StringAssert.StartsWith(CilExtractor.Extract(image, Token("T", "Sub")).Reason, "The file is not a readable .NET assembly: ");
+        Assert.ThrowsExactly<ArgumentNullException>(() => CilExtractor.WhyNoBody(null!, 0x06000001));
+    }
 
     [TestMethod]
     [DataRow(0x02000001, "0x02000001 is not the token of a method definition.")]
     [DataRow(0x06000000, "0x06000000 is not the token of a method definition.")]
     [DataRow(0x06FFFFFF, "The assembly has no method definition 0x06FFFFFF.")]
     public void TokenThatNamesNoMethodIsRejected(int token, string reason)
-        => Assert.AreEqual(reason, CilExtractor.Extract(Image, token).Reason);
+        => AssertNoBody(reason, Image, token);
 
     [TestMethod]
     public void FileWithoutMetadataIsRejected()
     {
-        Assert.AreEqual("The file contains no .NET metadata.", CilExtractor.Extract(TestAssemblies.NativeImage(), 0x06000001).Reason);
+        AssertNoBody("The file contains no .NET metadata.", TestAssemblies.NativeImage(), 0x06000001);
         StringAssert.StartsWith(CilExtractor.Extract([1, 2, 3], 0x06000001).Reason, "The file is not a readable .NET assembly: ");
         Assert.ThrowsExactly<ArgumentNullException>(() => CilExtractor.Extract(null!, 0x06000001));
     }
@@ -186,9 +207,9 @@ public sealed partial class CilExtractorTests
         Assert.IsNull(CilExtractor.Extract(image, Token("T", "Sub")).Reason, "63 bytes are still inside the section.");
         image[offset] = 0x03; // fat header that claims a size of zero words
         image[offset + 1] = 0x00;
-        Assert.AreEqual("The method body does not fit into its section.", CilExtractor.Extract(image, Token("T", "Sub")).Reason);
+        AssertNoBody("The method body does not fit into its section.", image, Token("T", "Sub"));
         image[offset] = 0x01; // neither tiny nor fat
-        Assert.AreEqual("The method body does not fit into its section.", CilExtractor.Extract(image, Token("T", "Sub")).Reason);
+        AssertNoBody("The method body does not fit into its section.", image, Token("T", "Sub"));
     }
 
     private static int BodyOffset(byte[] image, int token)
@@ -211,12 +232,13 @@ public sealed partial class CilExtractorTests
 
     [TestMethod]
     [DataRow(new byte[0], "The method body is empty.")]
-    [DataRow(new byte[] { 0x01, 0x2A }, "The method header is neither tiny nor fat.")]
+    [DataRow(new byte[] { 0x01, 0x2A }, "The method header is neither tiny nor a fat one of three words.")]
     [DataRow(new byte[] { 0x0A, 0x2A }, "The tiny header names 2 bytes of code, the body has 1.")]
-    [DataRow(new byte[] { 0x13, 0x30, 0x02, 0x00 }, "The fat method header is incomplete.")]
-    [DataRow(new byte[] { 0x13, 0x40, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A }, "The fat method header does not have the size of three words.")]
-    [DataRow(new byte[] { 0x1B, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A }, "The method has further sections (exception handlers); they are outside the profile.")]
-    [DataRow(new byte[] { 0x17, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A }, "The method has further sections (exception handlers); they are outside the profile.")]
+    [DataRow(new byte[] { 0x13, 0x30, 0x02, 0x00 }, "The method header is neither tiny nor a fat one of three words.")]
+    [DataRow(new byte[] { 0x13, 0x40, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A }, "The method header is neither tiny nor a fat one of three words.")]
+    [DataRow(new byte[] { 0x1B, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A }, "The table of exception handlers is cut off.")]
+    [DataRow(new byte[] { 0x1B, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A, 0, 0, 0, 0x01, 0x04, 0, 0 }, "The method has further sections (exception handlers); they are outside the profile.", DisplayName = "a table without an entry")]
+    [DataRow(new byte[] { 0x17, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A }, "The method header has a flag that ECMA-335 does not know.")]
     [DataRow(new byte[] { 0x13, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11, 0x2A }, "The method has local variables; they are outside the profile.")]
     [DataRow(new byte[] { 0x13, 0x30, 0x02, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A }, "The fat header names 2 bytes of code, the body has 1.")]
     [DataRow(new byte[] { 0x06, 0x06 }, "The opcode 0x06 at IL offset 0 is outside the profile.")]

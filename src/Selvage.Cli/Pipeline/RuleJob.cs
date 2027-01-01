@@ -154,13 +154,14 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         return Extract();
     }
 
-    /// <summary>Extraction of the method body from exactly these bytes, read as data (ADR-04).</summary>
+    private JobEvidence Unreadable(string reason) => Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {reason}");
+
+    /// <summary>Whether the method has a body in exactly these bytes, and the types the contract speaks about. The plan reads it (ADR-04).</summary>
     private JobEvidence? Extract()
     {
-        var (extraction, unreadable) = CilExtractor.Extract(_image, Token);
-        if (extraction is null)
+        if (CilExtractor.WhyNoBody(_image, Token) is { } missing)
         {
-            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {unreadable}");
+            return Unreadable(missing);
         }
 
         // The contract was read from the source; the types it speaks about must be those of the DLL.
@@ -190,6 +191,11 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         _inputs.Sources.TryGetValue(rule.Id, out _source);
         if (rule.Statement.Kind != "contract")
         {
+            if (CilExtractor.Extract(_image, Token).Reason is { } damage)
+            {
+                return Unreadable(damage);
+            }
+
             if (ProgramExtractor.Extract(_image, Token, [], texts: IrText.Number, beside: _beside).Unsupported is { } beyond)
             {
                 return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + beyond);
@@ -200,6 +206,11 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         // A method outside the model or the automation gets no proof file, but the search may still refute it.
         _plan = ProofPlan.For(_bound!, _source, _image, Token, _facts.Enums, _beside, rule.Examples, m => LoopPlaces.Find(_image, _assemblyPath, m, _source!.Loops, Called));
+        if (_plan.Unreadable is { } unreadable)
+        {
+            return Unreadable(unreadable);
+        }
+
         if (_plan.ClassProblem is { } foreign)
         {
             return Fail(ResultStatus.Unknown, Codes.ClassRuleOpen, "Spec.Always of the class cannot be relied on: " + foreign);

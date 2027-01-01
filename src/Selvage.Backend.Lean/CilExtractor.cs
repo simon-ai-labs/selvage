@@ -21,40 +21,16 @@ public static class CilExtractor
     public static (CilExtraction? Extraction, string? Reason) Extract(AssemblyImage image, int methodToken, string? beside = null)
     {
         ArgumentNullException.ThrowIfNull(image);
-        if (!MethodFormat.IsMethodToken(methodToken))
-        {
-            return (null, $"0x{methodToken:X8} is not the token of a method definition.");
-        }
-
         try
         {
-            var pe = image.Pe;
-            if (!pe.HasMetadata)
-            {
-                return (null, "The file contains no .NET metadata.");
-            }
-
-            var md = image.Metadata;
-            var row = methodToken & 0xFFFFFF;
-            if (row > md.MethodDefinitions.Count)
-            {
-                return (null, $"The assembly has no method definition 0x{methodToken:X8}.");
-            }
-
-            var method = md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(row));
-            if (method.RelativeVirtualAddress == 0)
-            {
-                return (null, "The method has no body.");
-            }
-
-            var block = pe.GetSectionData(method.RelativeVirtualAddress);
-            var body = RawBody(block.GetReader());
+            var (body, missing) = Find(image, methodToken, out var method);
             if (body is null)
             {
-                return (null, "The method body does not fit into its section.");
+                return (null, missing);
             }
 
             // An abstract method has no body.
+            var md = image.Metadata;
             var unknown = MetadataFlags.UnknownOfMethod((int)method.Attributes) | (int)(method.Attributes & MethodAttributes.Abstract);
             var reason = RunsOnlyItsIl(md, method) ? image.Disorder ?? Unknown("method", unknown) ?? Unknown("type", UnknownOfPlace(md.GetTypeDefinition(method.GetDeclaringType())))
                     ?? (ProgramExtractor.UnknownRow(md, method) is { } other ? $"{other.Name} has metadata flags the model does not know (0x{other.Flags.ToString("X", CultureInfo.InvariantCulture)})." : null) ?? CodeBefore(md, method) ?? NotLoaded(image, method, beside)
@@ -64,8 +40,54 @@ public static class CilExtractor
         }
         catch (BadImageFormatException e)
         {
-            return (null, "The file is not a readable .NET assembly: " + e.Message);
+            return (null, Unreadable(e));
         }
+    }
+
+    /// <summary>
+    /// Why nothing can be read for the method, null if its body is there. It looks at the method alone: damage that only <see cref="Extract"/> or <see cref="ProgramExtractor"/> comes across does not show here.
+    /// </summary>
+    public static string? WhyNoBody(AssemblyImage image, int methodToken)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        try
+        {
+            return Find(image, methodToken, out _).Reason;
+        }
+        catch (BadImageFormatException e)
+        {
+            return Unreadable(e);
+        }
+    }
+
+    private static string Unreadable(BadImageFormatException e) => "The file is not a readable .NET assembly: " + e.Message;
+
+    private static (byte[]? Body, string? Reason) Find(AssemblyImage image, int methodToken, out MethodDefinition method)
+    {
+        method = default;
+        if (!MethodFormat.IsMethodToken(methodToken))
+        {
+            return (null, $"0x{methodToken:X8} is not the token of a method definition.");
+        }
+
+        if (!image.Pe.HasMetadata)
+        {
+            return (null, "The file contains no .NET metadata.");
+        }
+
+        var row = methodToken & 0xFFFFFF;
+        if (row > image.Metadata.MethodDefinitions.Count)
+        {
+            return (null, $"The assembly has no method definition 0x{methodToken:X8}.");
+        }
+
+        method = image.Metadata.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(row));
+        if (method.RelativeVirtualAddress == 0)
+        {
+            return (null, "The method has no body.");
+        }
+
+        return RawBody(image.Pe.GetSectionData(method.RelativeVirtualAddress).GetReader()) is { } body ? (body, null) : (null, "The method body does not fit into its section.");
     }
 
     /// <summary>

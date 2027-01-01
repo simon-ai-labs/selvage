@@ -1,3 +1,7 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+
 namespace Selvage.E2E.Tests;
 
 /// <summary>
@@ -386,6 +390,35 @@ public sealed class CatalogModeTests
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         AssertRule(outDir, "L01", ResultStatus.Error, Codes.TargetNotFound);
         StringAssert.Contains(Result(outDir, "L01").Reason, Twice);
+    }
+
+    /// <summary>A name that lies outside the heap is found only by the checks of the whole DLL. That is an error, and not SEL1101, which a project can turn into a warning.</summary>
+    // issue 497
+    [TestMethod]
+    public async Task DamageThatOnlyTheChecksOfTheWholeDllFindIsAnError()
+    {
+        var legacy = await Shared.LegacyAsync();
+        var bytes = File.ReadAllBytes(legacy.Fixture.AssemblyPath);
+        using (var pe = new PEReader(new MemoryStream(bytes.ToArray())))
+        {
+            var md = pe.GetMetadataReader();
+            Assert.IsGreaterThan(0, md.MemberReferences.Count);
+            // ECMA-335 II.22.25: the class, which takes two bytes here, then the name.
+            BitConverter.GetBytes((ushort)0xFFF0).CopyTo(bytes, pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MemberRef) + 2);
+        }
+
+        var damaged = Path.Combine(E2E.NewDirectory("damaged"), "Legacy.dll");
+        File.WriteAllBytes(damaged, bytes);
+        var outDir = legacy.Fixture.NewOut("damaged");
+
+        var run = await Cli.RunAsync(Args("verify", Write(Catalog(Contract("L01", Twice, legacy.Digest), Named("N04", Twice))), outDir, "--contracts", legacy.Fixture.ProjectPath, "--framework", "net11.0", "--assembly", "Legacy=" + damaged));
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        foreach (var id in new[] { "L01", "N04" })
+        {
+            AssertRule(outDir, id, ResultStatus.Error, Codes.TargetNotFound);
+            StringAssert.StartsWith(Result(outDir, id).Reason, $"The body of '{Twice}' cannot be read: ");
+        }
     }
 
     [TestMethod]
