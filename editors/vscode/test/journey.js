@@ -1,13 +1,15 @@
 // The way of a developer from nothing to a proven rule, with the release files and nothing from this repository:
 //   node test/journey.js <directory with the packages> <Selvage.VSCode.<version>.vsix>
-// An empty class library, `selvage start`, and then VS Code with the extension that `selvage start` has installed; journey-suite.js types there.
+// An empty class library, `selvage start`, and then VS Code with the extension that `selvage start` has installed; journey-suite.js types there. At last a window is opened and closed again.
 // Two things differ from a person: the extension comes from a file and not from the release, and the workspace is trusted by a setting and not by a click.
 "use strict";
-const { execFileSync } = require("child_process");
+const assert = require("assert");
+const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTests } = require("@vscode/test-electron");
+const { attach } = require("./window.js");
 
 const windows = process.platform === "win32";
 
@@ -58,6 +60,17 @@ async function main() {
   } finally {
     run("dotnet", "selvage", "live", "stop");
   }
+
+  // issue 544: the developer comes back and closes the window. The service stays for the other editors, also on Windows. A test run as above ends VS Code in another way.
+  const code = spawn(executable, [repository, repository + path.sep + "Shop" + path.sep + "Amounts.cs", "--remote-debugging-port=0", "--disable-gpu", "--skip-welcome", ...own], { env, stdio: "ignore" });
+  const closed = new Promise(over => code.once("exit", over));
+  const { until, closeWindow } = await attach(data, () => code.exitCode !== null);
+  await until(`[...document.querySelectorAll(".statusbar-item")].some(e => e.textContent.includes("Selvage: 1 proven for this text"))`);
+  closeWindow();
+  await closed;
+  const stopped = execFileSync("dotnet", ["selvage", "live", "stop"], { cwd: repository, env, encoding: "utf8" });
+  assert.match(stopped, /was stopped/, "The service ended together with the window.");
+  console.log("The window was closed, and the service was still there.");
 
   fs.rmSync(work, { recursive: true, force: true, maxRetries: 10 });
 }
