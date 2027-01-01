@@ -37,7 +37,8 @@ The stack of Lean was not used up by any of these rules. With a function that ca
 4. **A contract has at most 500 levels.** All code that reads a condition calls itself for each level, also in the analyzer, which runs in the process of the compiler. .NET cannot catch a used-up stack.
    A condition with more than 500 operations inside each other, or clauses that are more than that together, are `SEL1001` at the condition or at the method, like the integer `Math` calls with more than 4096 terms
    ([ADR-44](ADR-44-integer-math-and-null-guard.md)). `a + b + c` counts as two inside each other. The limit is fixed, because a check of the stack that is left would decide differently on two machines. Linux gave
-   the thread 8 MB and about 4,700 levels; a thread with 1.5 MB, the default of .NET elsewhere, has less than a fifth of that. Lean gives up between 200 and 250 clauses, so no rule is lost that could be proven.
+   the thread 8 MB, which were enough for about 4,700 levels. With threads of 1.5 MB (`DOTNET_Thread_DefaultStackSize`) a clause with 498 operands was still read and given to Lean. Lean gives up between 200 and
+   250 clauses, so no rule is known that is lost and could be proven. A rule behind the limit is refused and not open: there is no contract that could be searched for a counterexample.
 
 `EnsureSufficientExecutionStack` in each of these methods was rejected for the same reason, and because the next one could forget it.
 
