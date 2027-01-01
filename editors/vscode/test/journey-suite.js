@@ -28,7 +28,7 @@ exports.run = async () => {
   const project = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, "Shop");
   const step = text => console.log("STEP " + text);
 
-  const extension = vscode.extensions.getExtension("simon-ai-labs.selvage");
+  const extension = vscode.extensions.getExtension("simon-ai-labs.selvage-live-verification");
   assert.ok(extension, "`selvage start` has not installed the extension.");
   assert.strictEqual(extension.packageJSON.version, process.env.SELVAGE_TEST_VERSION.split("-")[0]);
   step("the extension is installed");

@@ -21,4 +21,25 @@ public sealed class EditorExtensionTests
         Assert.AreNotEqual("", version);
         Assert.AreEqual(version, Regex.Match(Text(file), pattern, RegexOptions.Multiline).Groups[1].Value);
     }
+
+    /// <summary>The Marketplace takes a name only once, whoever publishes it, and "selvage" belongs to another product: the release of 1.5.0 was refused there.</summary>
+    [TestMethod]
+    public void TheExtensionForVsCodeHasANameOfItsOwnEverywhere()
+    {
+        string Text(string name) => File.ReadAllText(Path.Combine(DiagnosticInventoryTests.Root, name));
+        string Field(string name) => Regex.Match(Text("editors/vscode/package.json"), $"^  \"{name}\": \"([^\"]+)\"", RegexOptions.Multiline).Groups[1].Value;
+
+        var name = Field("name");
+        Assert.AreNotEqual("", name);
+        Assert.AreNotEqual("selvage", name);
+        foreach (Match named in Regex.Matches(Text("editors/vscode/package-lock.json").Split("\"node_modules/")[0], "^ +\"name\": \"([^\"]+)\"", RegexOptions.Multiline))
+        {
+            Assert.AreEqual(name, named.Groups[1].Value);
+        }
+
+        foreach (var test in new[] { "suite.js", "thread.js", "journey-suite.js" })
+        {
+            Assert.AreEqual($"{Field("publisher")}.{name}", Regex.Match(Text($"editors/vscode/test/{test}"), "getExtension\\(\"([^\"]+)\"\\)").Groups[1].Value, test);
+        }
+    }
 }
