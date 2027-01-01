@@ -59,7 +59,7 @@ carries the number of the issue. No check in the CI enforces this order. The pul
 |---|---|---|---|---|
 | `Selvage.Tests`, `Selvage.Frontend.Tests` | every PR, job `tests`, local | 7 min for the job | sources in the test, own temporary directory, no prover; in the CI the processes have no network (`eng/ci/offline.py`) and no Lean | PR blocked |
 | `Selvage.Filing.Tests`, `Payments.Tests` | every PR, job `tests`, local | in the row above | corpus in the repository; sample code, not product | PR blocked |
-| `Selvage.E2E.Tests` | every PR, job `e2e` in ten parts side by side, each with four processes | 8 min | own projects under the temporary directory, the library compiled once and copied for tests that change it, removed at the end | PR blocked |
+| `Selvage.E2E.Tests` | every PR, job `e2e` in sixteen parts side by side, each with four processes | 8 min | own projects under the temporary directory, the library compiled once and copied for tests that change it, removed at the end | PR blocked |
 | Acceptance scripts (`eng/acceptance/run.sh`) | every PR, job `acceptance` in the parts `models`, `samples` and `programs` | 7 min | the unchanged samples and their broken variants; logs kept as artifacts `acceptance-logs-*`; the SDK package is taken anew from `artifacts/packages` in every run | PR blocked |
 | `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance`, part `models` | in the row above | recorded cases, bound to the library | PR blocked |
 | The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every PR, job `self-verification`, and every other Release build of the command-line tool that does not say `SelvageSelfVerification=false` | 8 min | the published `Selvage.Build`, pinned by digest; the job `proofs` compares the proven DLLs with those in the packages | PR blocked |
@@ -74,12 +74,12 @@ In `Selvage.E2E.Tests`, `SkillTests.EveryEntryOfTheTableHasACase` matches both c
 checks source diagnostics for rejected clauses and requires an open or unsupported result for every other negative example.
 The examples printed in the skill also run in `EveryRuleTheSkillShowsIsProven`.
 
-**Jobs.** `tests`, `self-verification`, the three parts of `acceptance`, the ten parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; the two halves of `windows` and the job `macos` use the packages of `packages`.
+**Jobs.** `tests`, `self-verification`, the three parts of `acceptance`, the sixteen parts of `e2e` and `packages` start at the same time, so a failed unit test stops none of the others; the two halves of `windows` and the job `macos` use the packages of `packages`.
 `proofs` runs last, also when a job before it failed, passes only if all of them succeeded, compares the DLLs in the packages with those that `self-verification` has proven, and checks the coverage of all reports together. A new commit of a pull request cancels
 the run of the one before; a run for `main`, `dev/**` or a tag is never cancelled.
 
 **Tests side by side.** The tests of one process run one after the other, because they call the tool, which changes the console and the environment of its process. So `eng/coverage/run.sh` starts several processes on one machine, three for the unit tests and four for each part of the end-to-end tests.
-`eng/ci/plan.py` distributes the tests of a project over parts and processes, by the weights in `eng/ci/*-weights.tsv`; the cases of one method stay together. A test without a weight gets the median, so a new test runs somewhere and cannot be left out. `proofs` compares the names of all tests that were found
+`eng/ci/plan.py` distributes the tests of a project over parts and processes, by the weights in `eng/ci/*-weights.tsv`; the cases of one method stay together. The machines of GitHub are not equally fast: on 1 January 2027 the slowest of ten took almost twice as long as the fastest for tests of the same weight, so the parts never end together. A test without a weight gets the median, so a new test runs somewhere and cannot be left out. `proofs` compares the names of all tests that were found
 with those that ran in any part, and fails if one is missing, ran twice or was skipped (`check_tests.py --complete`). The weights change only which machine has more to do. `eng/ci/weights.py` writes them anew from the results of a run.
 
 **Budgets.** `eng/ci/budgets.json` has a target for the whole run and for each job. At the end of a run `eng/ci/times.py` writes a table with the wall time of each job, its budget and the slowest tests into the summary of the run, and marks what is over its target. It is a service and no gate: no time turns a run red.

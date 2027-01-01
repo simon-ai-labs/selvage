@@ -13,7 +13,7 @@
 # the thresholds apply to unit and end-to-end tests together, and only then can be seen that every test ran once.
 # Run from the repository root. Exit code 0 only if all tests pass and, where they are checked, the thresholds are met.
 set -u
-e2e_parts=10
+e2e_parts=16
 e2e_processes=4
 unit_processes=3
 usage() { echo "Usage: eng/coverage/run.sh [--unit-only | --part unit [--offline] | --part e2e-<1 to $e2e_parts> | --evaluate]" >&2; exit 2; }

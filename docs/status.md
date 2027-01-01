@@ -5,8 +5,8 @@ what is missing.
 
 ## In development for 1.5.0
 
-**The checks of a pull request in parts ([issue 442](https://github.com/simon-ai-labs/selvage/issues/442)):** `verify` proves the rules of Selvage itself once per run instead of in seven jobs, runs the end-to-end tests in ten parts with four processes each, the acceptance in three, the test on Windows in two, and the unit tests once and
-without a network ([test strategy](quality/test-strategy.md#test-levels), [ADR-16](adr/ADR-16-self-verification.md)). A release takes the packages that this run has tried ([issue 458](https://github.com/simon-ai-labs/selvage/issues/458)). The target is a run under ten minutes; **no run in the CI has shown it yet**, nor the jobs on Windows and the Mac in this form.
+**The checks of a pull request in parts ([issue 442](https://github.com/simon-ai-labs/selvage/issues/442)):** `verify` proves the rules of Selvage itself once per run instead of in seven jobs, runs the end-to-end tests in sixteen parts with four processes each, the acceptance in three, the test on Windows in two, and the unit tests once and
+without a network ([test strategy](quality/test-strategy.md#test-levels), [ADR-16](adr/ADR-16-self-verification.md)). A release takes the packages that this run has tried ([issue 458](https://github.com/simon-ai-labs/selvage/issues/458)). The target is a run under ten minutes; **no run has shown it yet**. In the [first run on GitHub](https://github.com/simon-ai-labs/selvage/actions/runs/53115886176), with ten parts, the slowest part took 15 minutes and the one before it 13, and the packages were tried on Windows and on a Mac 12 minutes after the start.
 
 **One call of the second kernel for all rules ([issue 460](https://github.com/simon-ai-labs/selvage/issues/460)):** `accept` and `--second-kernel` check all proofs together after the last of them. A shared answer that is not clean for every rule counts for none, and each proof is checked alone. The answers lie in `kernel/`, the evidence names their digests and is
 `selvage.evidence/10` ([ADR-11](adr/ADR-11-second-kernel.md#addition-of-31-december-2026-one-call-for-all-rules-of-a-run)). Not measured on Windows.

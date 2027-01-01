@@ -1,4 +1,4 @@
-# Side by side: the tests without the verifier, the proofs of the rules of Selvage itself, the acceptance runs in the verifier image, ten parts of
+# Side by side: the tests without the verifier, the proofs of the rules of Selvage itself, the acceptance runs in the verifier image, sixteen parts of
 # the end-to-end tests with the same toolchain on the runner, and the packages of this commit, which are then used on Windows and on a Mac as a
 # user does. The job proofs passes only if every one of them did.
 name: verify
@@ -139,7 +139,7 @@ jobs:
       # Every part runs to its end, so that one run names all failures.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/verifier
