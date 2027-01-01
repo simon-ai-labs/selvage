@@ -3,6 +3,8 @@ namespace Selvage.Cli.Pipeline;
 /// <summary>Loads what every phase of a run rests on: the catalog, the contracts, the toolchain lock and the approved rules.</summary>
 public static class InputLoader
 {
+    private static readonly string[] This = ["this"];
+
     /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
     /// <param name="library">Whether the proof directory is looked at now. A run looks at it only when it has to prove something, or to say how a changed contract relates to the approved one.</param>
     /// <param name="needsProofs">False for <c>approve</c>, which proves no rule and works without the proof directory. The approved rules are not compared either: it records them.</param>
@@ -201,7 +203,7 @@ public static class InputLoader
             }
         }
 
-        var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        var names = (current.Target.IsInstance ? This : []).Concat(source?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
             Path.Combine(EvidenceStore.ProfileDirectory(o), JobFile.ComparisonDirectory), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }

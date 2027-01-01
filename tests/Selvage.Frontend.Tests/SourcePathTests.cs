@@ -134,6 +134,7 @@ public sealed class SourcePathTests
                 return 5L;
             }
 
+            public static long Halves(int? q) { if (q > 0.5m) return 1L; return 2L; }
             public static long Calls(long a)
             {
                 if (Math.Abs(a) > 3L) return 1L;
@@ -329,6 +330,7 @@ public sealed class SourcePathTests
     [TestMethod]
     [DataRow("Values", "Loop", "a > 0L is true|a > 0L is false -> a")]
     [DataRow("Values", "Calls", "")]
+    [DataRow("Values", "Halves", "", DisplayName = "issue 469: an int? beside a decimal")]
     [DataRow("Values", "Unknown", "a > 0L is true|a > 0L is false; a > -5L is true|a > 0L is false; a > -5L is false; a > -10L is true|a > 0L is false; a > -5L is false; a > -10L is false; a > -20L is true|a > 0L is false; a > -5L is false; a > -10L is false; a > -20L is false -> 5L")]
     [DataRow("Values", "UnknownLabel", "a > 0L is true|a > 0L is false; a > -5L is true|a > 0L is false; a > -5L is false")]
     [DataRow("Box", "Written", "_count == 1L is true -> 1|_count == 1L is false")]

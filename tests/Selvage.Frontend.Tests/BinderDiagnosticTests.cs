@@ -437,7 +437,7 @@ public sealed class BinderDiagnosticTests
         var diagnostic = Rejected("(a, b, r) => r == " + array).Single();
         Assert.AreEqual("SEL1001", diagnostic.Id);
         TestSources.AssertAt(diagnostic, array);
-        StringAssert.Contains(diagnostic.GetMessage(), "'" + array.Substring(0, 57) + "...'");
+        StringAssert.Contains(diagnostic.GetMessage(), $"'{array[..57]}...'");
 
         var literal = Rejected("(a, b, total) => total == 1.5");
         Assert.HasCount(2, literal, TestSources.Show(literal));

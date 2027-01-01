@@ -589,15 +589,15 @@ public sealed class ProofLibraryTests
             File.WriteAllText(path, text.ReplaceLineEndings("\r\n"));
             Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, None, "test", false), text);
             File.AppendAllText(path, "srcDir = \"other\"\n");
-            StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, None, "test", false)!, path);
+            StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, None, "test", false), path);
         }
 
         File.Delete(path);
-        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false)!, path);
+        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false), path);
         File.WriteAllText(path, ProofWorkspace.Lakefile("Rules"));
         var alternative = Path.Combine(Proofs, "lakefile.lean");
         File.WriteAllText(alternative, "-- alternative");
-        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false)!, alternative);
+        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false), alternative);
     }
 
     /// <summary>The lakefile as 1.1.0 wrote it, or 1.0.1, which named the package after the assembly.</summary>

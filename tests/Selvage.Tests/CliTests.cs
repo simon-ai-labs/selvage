@@ -521,7 +521,7 @@ public sealed class ProberDetailTests
         var (crashed, reason) = await Execute("Crashes", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(crashed);
         StringAssert.StartsWith(reason, "The probe process failed: ");
-        Assert.IsFalse(reason!.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
+        Assert.IsFalse(reason.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
     }
 
     [TestMethod]
@@ -1011,7 +1011,7 @@ public sealed class CommandLineTests
         var run = ProcessState.Run("inspect", InvoiceDll, "--method", Outstanding);
         Assert.AreEqual(0, run.Exit, run.Error);
         var subject = EvidenceJson.Read<SubjectIdentity>(run.Out);
-        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject!;
+        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject;
         Assert.AreEqual(EvidenceJson.Write(expected), run.Out);
         Assert.AreEqual(Outstanding, subject.Signature);
         Assert.AreEqual(Hashing.Sha256File(InvoiceDll), subject.AssemblySha256);
@@ -1033,6 +1033,23 @@ public sealed class CommandLineTests
         var bodyless = ProcessState.Run("inspect", shapes, "--method", signature);
         Assert.AreEqual(ExitCodes.TechnicalError, bodyless.Exit);
         StringAssert.StartsWith(bodyless.Error, $"SEL1101: '{signature}' is not a method with a body");
+    }
+
+    /// <summary>.NET ends with an <see cref="OverflowException"/> here, and the tool ended with it.</summary>
+    [TestMethod] // issue 480
+    public void InspectRejectsADllWithADamagedHeader()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "Cut.dll");
+        var image = TestAssemblies.Compile("Cut", "public static class T { public static int M(int a) => a; }");
+        File.WriteAllBytes(file, image);
+        Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
+
+        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        var run = ProcessState.Run("inspect", file);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");
+        Assert.AreEqual("", run.Out);
     }
 
     [TestMethod]
