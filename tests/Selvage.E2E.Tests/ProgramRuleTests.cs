@@ -595,6 +595,17 @@ public sealed class ProgramRuleTests
 
                 // Without a proof that is found: the largest entry is known only from a loop that says so.
                 [Verify] public static int Largest(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => xs.All(x => x <= r)); var m = xs[0]; for (var i = 1; i < xs.Length; i++) { if (xs[i] > m) m = xs[i]; } return m; }
+
+                // What the method asks stands in the rule, and what follows from it beside it. Without the first, nothing connects the two.
+                [Verify] public static int Chosen(int[] xs, int k) { Spec.Requires(xs != null && k >= 0); Spec.Ensures((int r) => r == (xs.All(x => x < k) ? k : -1) && (r == -1 || xs.All(x => x < r))); return xs.All(x => x < k) ? k : -1; }
+                [Verify] public static bool Weaker(int[] xs, int k) { Spec.Requires(xs != null && k < 100); Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1)); return xs.All(x => x <= k); }
+
+                // Beside another comparison, and with an object that may be missing.
+                [Verify] public static bool WithSame(int[] xs, int[] ys, int k) { Spec.Requires(xs != null && ys != null); Spec.Ensures((bool r) => r == (Spec.SameValues(xs, ys) && xs.All(x => x < k))); return Enumerable.SequenceEqual(xs, ys, EqualityComparer<int>.Create((a, b) => a == b)) && xs.All(x => x < k); }
+                [Verify] public static bool Missing(int[] xs, Limits limits) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (limits != null && xs.Any(x => x > limits.Max))); return limits != null && xs.Any(x => x > limits.Max); }
+
+                // The proof follows no exceptions and no invariant beside a comparison.
+                [Verify] public static bool Throwing(int[] xs, int k) { Spec.Requires(xs != null); Spec.Throws<ArgumentException>(k < 0); Spec.Ensures((bool r) => r == xs.All(x => x < k)); if (k < 0) throw new ArgumentException(); return xs.All(x => x < k); }
             }
             """);
         var outDir = fixture.NewOut();
@@ -603,7 +614,7 @@ public sealed class ProgramRuleTests
             => Assert.AreEqual("", string.Join("\n", titles.Select(t => Result(outDir, t)).Where(r => r.Status != status).Select(r => $"{r.Title}: {r.Status}, {r.Reason}")));
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
-        Is(ResultStatus.Proven, "Enough", "Inside", "Mixed", "Follows", "Below", "Lines", "Bound", "Loop", "Both");
+        Is(ResultStatus.Proven, "Enough", "Inside", "Mixed", "Follows", "Below", "Lines", "Bound", "Loop", "Both", "Chosen", "WithSame", "Missing");
         Is(ResultStatus.Refuted, "EnoughWrong", "InsideWrong", "FollowsWrong", "BelowWrong", "BoundWrong", "LinesWrong", "LoopWrong");
         var source = await File.ReadAllLinesAsync(fixture.SourcePath);
         foreach (var name in new[] { "EnoughWrong", "InsideWrong", "FollowsWrong", "BelowWrong", "BoundWrong", "LinesWrong", "LoopWrong" })
@@ -615,7 +626,7 @@ public sealed class ProgramRuleTests
 
         Assert.Contains("this.Least = ", string.Join(", ", Result(outDir, "EnoughWrong").Counterexample!.Args));
         Assert.Contains("xs[0] = 4", string.Join(", ", Result(outDir, "FollowsWrong").Counterexample!.Args));
-        Is(ResultStatus.Unknown, "Largest");
+        Is(ResultStatus.Unknown, "Largest", "Weaker", "Throwing");
     }
 
     /// <summary>Questions to a set, a list and a dictionary for a key, in the code and in the rule (ADR-62).</summary>
