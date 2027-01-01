@@ -54,11 +54,13 @@ public sealed class McpTests
         CollectionAssert.AreEquivalent(ToolCatalog.All.Select(t => t.Name).ToList(), System.Text.RegularExpressions.Regex.Matches(skill, "`(selvage_[a-z]+)`").Select(m => m.Groups[1].Value).Distinct().ToList());
     }
 
+    private static readonly JsonSerializerOptions Indented = new(ModelContextProtocol.McpJsonUtilities.DefaultOptions) { WriteIndented = true, NewLine = "\n" };
+
     /// <summary>A changed name, input, schema or hint changes what every assistant sees. It is changed on purpose, and then the recorded list with it.</summary>
     [TestMethod]
     public void TheToolsAreTheRecordedOnes()
     {
-        var now = JsonSerializer.Serialize(ToolCatalog.All.Select(ToolCatalog.Describe), new JsonSerializerOptions(ModelContextProtocol.McpJsonUtilities.DefaultOptions) { WriteIndented = true, NewLine = "\n" }) + "\n";
+        var now = JsonSerializer.Serialize(ToolCatalog.All.Select(ToolCatalog.Describe), Indented) + "\n";
         var recorded = File.ReadAllText(Path.Combine(Repo.Root, "tests", "Selvage.Tests", "mcp-tools.json")).ReplaceLineEndings("\n");
         Assert.AreEqual(recorded, now, "The tools now:\n" + now);
         var commands = ToolCatalog.All.Select(t => t.Command).ToList();
@@ -171,7 +173,7 @@ public sealed class McpTests
         var (result, _) = await Call(GuideAnswer.ToolName, "{}", Ended(2, text));
         Assert.IsFalse(result.IsError, "Refuted is an answer.");
         Assert.AreEqual(text, ((TextContentBlock)result.Content.Single()).Text);
-        Assert.IsTrue(JsonElement.DeepEquals(JsonDocument.Parse(text).RootElement, result.StructuredContent!.Value));
+        Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(text), result.StructuredContent!.Value));
     }
 
     /// <summary>Each case is something that must not look like an answer.</summary>
@@ -279,7 +281,7 @@ public sealed class McpTests
     [DataRow(false, DisplayName = "neighbour: an input that can no longer be read has ended")]
     public async Task AnInputThatFailsEndsTheServer(bool unexpected)
     {
-        using var input = new FailingStream(unexpected ? new ObjectDisposedException("input") : new IOException("input"));
+        var input = new FailingStream(unexpected ? new ObjectDisposedException("input") : new IOException("input"));
         var serving = McpCommand.ServeAsync(input, Stream.Null, new ProjectRoot(root), null, (_, _) => throw new InvalidOperationException());
         if (unexpected)
         {
