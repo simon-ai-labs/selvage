@@ -104,6 +104,15 @@ namespace Selvage.Frontend.Binding
             return TranslateWhole(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
         }
 
+        /// <summary>Keeps which parameters are not null. Where one is, the precondition does not hold, whatever else it says.</summary>
+        protected void Given(IOperation precondition)
+        {
+            if (!IsTooDeep(precondition, o => o.ChildOperations))
+            {
+                _given.UnionWith(Parts(precondition).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), [], true)));
+            }
+        }
+
         /// <summary>The condition of a Spec call, or <c>null</c> after a diagnostic.</summary>
         public IrExpr? TranslateClause(IOperation? operation)
         {
@@ -125,10 +134,9 @@ namespace Selvage.Frontend.Binding
             }
 
             var isRequired = clause.TargetMethod.Name == "Requires";
-            if (isRequired && !IsTooDeep(argument, o => o.ChildOperations))
+            if (isRequired)
             {
-                // Where the parameter is null, the precondition does not hold, whatever else it says.
-                _given.UnionWith(Parts(argument).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), [], true)));
+                Given(argument);
             }
 
             var condition = TranslateWhole(argument);
@@ -457,7 +465,7 @@ namespace Selvage.Frontend.Binding
         private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Kind == IrObservationKind.Asked || _observations[e.Index].Places.Any(CanFail) : Throws(e) || e.Children.Any(CanFail);
 
         /// <summary>Where the arguments of the call begin: in a condition for entries behind the two entries.</summary>
-        private int FirstRoot => _entry is null ? 0 : IrObservation.CallRoot;
+        protected int FirstRoot => _entry is null ? 0 : IrObservation.CallRoot;
 
         /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
         private bool CanFail(IrPlace place)

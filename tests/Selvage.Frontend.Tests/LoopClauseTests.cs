@@ -9,6 +9,8 @@ public sealed class LoopClauseTests
     private static BindingResult Bind(string body, string head = Head)
         => ContractBinder.Bind(TestSources.Compile($$"""
             using System;
+            using System.Collections.Generic;
+            using System.Linq;
             using Selvage;
             namespace Shop;
             public sealed class Row { public int Width; public Row Next; }
@@ -119,6 +121,55 @@ public sealed class LoopClauseTests
         Assert.AreEqual(code, diagnostic.Id);
         // A variable is declared before the clause names it.
         TestSources.AssertAt(diagnostic.Location, at, at == "built" ? 1 : 0);
+    }
+
+    /// <summary>In a condition the two entries come first, and then everything else a clause of a loop can name.</summary>
+    [TestMethod] // issue 580
+    [DataRow("int[]", DisplayName = "array")]
+    [DataRow("List<int>", DisplayName = "list")]
+    public void AConditionForEntriesAtALoopNamesVariablesAndWhatWasPassed(string type)
+    {
+        var bound = Bound("""
+            var all = a; var i = 0; var best = 0;
+            while (i < 3) { Spec.Invariant(() => all.Take(i).All(x => x <= best && x < k && x < Spec.Old(k)) && !a.Any(x => x > 9)); Spec.Decreases(() => 3 - i); k--; i++; }
+            """, "public static int M(" + type + " a, int k)");
+        var loop = bound.Declared.Single().Loops.Single();
+        CollectionAssert.AreEquivalent(new[] { "i", "all", "best" }, loop.Locals.ToArray());
+        int Root(string name) => IrLoop.Local + loop.Locals.ToList().IndexOf(name);
+        var (some, every) = (loop.Observations.First(o => o.Kind == IrObservationKind.Items), loop.Observations.Last(o => o.Kind == IrObservationKind.Items));
+        Assert.AreEqual(Root("all"), some.Place.Root);
+        Assert.AreEqual(Root("i"), some.UpTo!.Root);
+        CollectionAssert.AreEqual(new[] { 0, Root("best") + IrObservation.CallRoot, IrLoop.Current + 1 + IrObservation.CallRoot, 1 + IrObservation.CallRoot }, some.Entries.Select(e => e.Place.Root).ToArray());
+        Assert.AreEqual(0, every.Place.Root);
+        Assert.IsNull(every.UpTo);
+
+        var slots = loop.Locals.Select((_, n) => n + 3).ToList();
+        var contract = LeanEmitter.ProgramContract(bound.Rules.Single().Rule, _ => "1", _ => "1", [(loop, 9, slots)]);
+        int Slot(string name) => 4 + slots[loop.Locals.ToList().IndexOf(name)];
+        StringAssert.Contains(contract, $"[⟨⟨.arg {Slot("all")}, [], false⟩, ⟨.arg {Slot("all")}, [], false⟩,\n    [.value ⟨.arg 0, [], ");
+        StringAssert.Contains(contract, $".value ⟨.arg {Slot("best") + 2}, [], true⟩ Selvage.Ty.int32,\n      .value ⟨.arg 5, [], true⟩ Selvage.Ty.int32,\n      .value ⟨.arg 3, [], true⟩ Selvage.Ty.int32],");
+        StringAssert.Contains(contract, $"false, some (.value ⟨.arg {Slot("i")}, [], true⟩ Selvage.Ty.int32), false⟩");
+    }
+
+    /// <summary>A precondition says that an object is there. A parameter that the method assigns can be another object at the loop.</summary>
+    [TestMethod] // issue 580
+    public void AConditionAtALoopKnowsWhatThePreconditionAsksFor()
+    {
+        static BindingResult Of(string requires, string pass) => Bind("Spec.Requires(a != null" + requires + "); Spec.Ensures((int r) => r == 0); for (var i = 0; i < 3; i++) { Spec.Invariant(() => a.All(x => x > 0 && x < row.Width)); Spec.Decreases(() => 3 - i); " + pass + " }", "public static int M(int[] a, Row row)");
+        Assert.IsEmpty(Of(" && row != null", "").Diagnostics);
+        Assert.AreEqual("SEL1001", Of("", "").Diagnostics.Single().Id);
+        Assert.AreEqual("SEL1001", Of(" && row != null", "row = row.Next;").Diagnostics.Single().Id);
+    }
+
+    [TestMethod] // issue 580
+    [DataRow("a.Take(i + 1).All(x => x > 0)", "i + 1")]
+    [DataRow("a.All(x => x.Width > 0)", "x.Width > 0", "Row[]")]
+    [DataRow("a.All(x => b.All(y => y > 0))", "b.All(y => y > 0)")]
+    public void AConditionForEntriesAtALoopIsRefusedWhereItStands(string clause, string at, string type = "int[]")
+    {
+        var diagnostic = Bind("Spec.Ensures((int r) => r == 0); for (var i = 0; i < 3; i++) { Spec.Invariant(() => " + clause + "); Spec.Decreases(() => 3 - i); }", "public static int M(" + type + " a, int[] b)").Diagnostics.Single();
+        Assert.AreEqual("SEL1001", diagnostic.Id);
+        TestSources.AssertAt(diagnostic.Location, at);
     }
 
     /// <summary>Without the diagnostic the rule would be gone, and the other rules of the project would be proven as if it had never been there.</summary>

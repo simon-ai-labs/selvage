@@ -77,7 +77,7 @@ namespace Selvage.Frontend.Ir
                     var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
                         : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
                     var path = "observe/" + i;
-                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && IsWritten(observation, place) ? root.Scalar == IrType.Int32 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && (IsWritten(observation, place) || ReferenceEquals(place, observation.UpTo)) ? root.Scalar == IrType.Int32 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
                         path, "the place does not fit the signature.", errors);
                     Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
                     Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
@@ -104,7 +104,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>The comparison of two entries is a rule of its own about the entries, the arguments and the result of the call.</summary>
         private static void Entries(IrRule rule, IrObservation observation, string path, bool before, List<string> errors)
         {
-            var arrays = observation.Places.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
+            var arrays = new[] { observation.Place, observation.Other! }.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
             if (arrays[0] is null || arrays[1] is null || rule.Target.Arguments[observation.Place.Root].IsList != rule.Target.Arguments[observation.Other!.Root].IsList)
             {
                 errors.Add(path + ": only two parameters that are arrays or lists are compared entry by entry.");

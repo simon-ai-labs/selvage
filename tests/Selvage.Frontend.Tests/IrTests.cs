@@ -307,6 +307,14 @@ public sealed class IrTypeCheckerTests
         Assert.IsEmpty(Errors(null, Items(), Items(old: false)));
         CollectionAssert.Contains(Errors(IrExpr.Param(0, IrType.Bool), Items(old: false)).ToList(), "observe/0: the precondition reads fields as they are before the call.");
         CollectionAssert.Contains(Errors(null, Items(read: [Items()])).ToList(), "observe/0: entries are not compared as arrays.");
+        // issue 580: the number of entries that count is an int of the call.
+        IrObservation Cut(IrPlace upTo) => IrObservation.Items(At(0), At(0), [entries[0]], Ir.True, upTo: upTo);
+        Assert.IsEmpty(Errors(IrExpr.Param(0, IrType.Bool), Cut(At(2))));
+        Assert.HasCount(1, Errors(null, Cut(At(1))), "An array is no number.");
+        Assert.HasCount(1, Errors(null, Cut(At(IrPlace.ResultRoot, false))), "A Bool is no number.");
+        Assert.HasCount(1, Errors(null, Cut(At(7))));
+        Assert.AreNotEqual(Cut(At(2)), Cut(At(1)));
+        Assert.AreNotEqual(Cut(At(2)), IrObservation.Items(At(0), At(0), [entries[0]], Ir.True));
         Assert.IsTrue(Errors(null, Items(same: IrExpr.Param(0, IrType.Int32))).Any(e => e.EndsWith("postcondition must be Bool.", StringComparison.Ordinal)));
         Assert.IsTrue(Errors(null, Items(same: Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(9, IrType.Int32)))).Any(e => e.Contains("parameter index 9", StringComparison.Ordinal)));
     }

@@ -66,7 +66,7 @@ public static class ContractComparison
             "isnull" => IrObservation.IsNull(places[0]),
             "asked" => IrObservation.Asked(places[0], o["key"] is not { } key ? IrKey.At(places[1], o["text"].Required().GetValue<bool>())
                 : Expr(key) is { Text: { } text } ? IrKey.Of(text) : IrKey.Of(long.Parse(Expr(key).Value!, CultureInfo.InvariantCulture)), Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
-            "items" => IrObservation.Items(places[0], places[1], o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList(), Expr(o["equal"].Required()), o["anyOrder"]?.GetValue<bool>() ?? false),
+            "items" => IrObservation.Items(places[0], places[1], o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList(), Expr(o["equal"].Required()), o["anyOrder"]?.GetValue<bool>() ?? false, places.ElementAtOrDefault(2)),
             _ => IrObservation.Same(places[0], places[1]),
         };
     }

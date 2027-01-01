@@ -290,7 +290,10 @@ namespace Selvage.Frontend.Emit
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
             var slots = (IReadOnlyList<int>)[];
             int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : IrTyping.Position(root, rule.Target.Arguments.Count);
-            string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Root(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
+            // In a condition for entries the two entries come first (IrObservation.CallRoot).
+            var entries = 0;
+            int Shifted(int root) => root < entries ? root : entries + Root(root - entries);
+            string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Shifted(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             // Null has the length of the empty text, and nothing asks for its number.
             string Joined(IrJoined t) => t.Left != null ? "(.join " + Joined(t.Left) + " " + Joined(t.Right!) + ")"
@@ -311,22 +314,29 @@ namespace Selvage.Frontend.Emit
             }
 
             // In Lean the comparisons of arrays and lists follow the other observations.
+            static (List<IrObservation> Single, List<IrObservation> Arrays, List<int> Position) Ordered(IReadOnlyList<IrObservation> read)
+            {
+                var order = read.OrderBy(o => o.Kind == IrObservationKind.Items).ToList();
+                return (order.Where(o => o.Kind != IrObservationKind.Items).ToList(), order.Where(o => o.Kind == IrObservationKind.Items).ToList(), read.Select(o => order.IndexOf(o)).ToList());
+            }
+
             var observed = rule.Observed;
-            var order = observed.OrderBy(o => o.Kind == IrObservationKind.Items).ToList();
-            var position = observed.Select(o => order.IndexOf(o)).ToList();
-            var arrays = order.Where(o => o.Kind == IrObservationKind.Items).ToList();
+            var (single, arrays, position) = Ordered(observed);
             string Items(IrObservation o)
             {
-                var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n");
+                var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [");
+                entries = IrObservation.CallRoot;
+                text.Append(string.Join(",\n      ", o.Entries.Select(Observation))).Append("],\n");
+                entries = 0;
                 Expr(text, o.Equal!, 2);
-                return text.Append(o.AnyOrder ? ",\n    true, none, false⟩" : ",\n    false, none, false⟩").ToString();
+                return text.Append(o.AnyOrder ? ",\n    true, " : ",\n    false, ").Append(o.UpTo is { } upTo ? "some (" + Observation(IrObservation.Value(upTo, IrType.Int32)) + ")" : "none").Append(", false⟩").ToString();
             }
 
             var sb = new StringBuilder();
             sb.Append("def contract : Selvage.Program.Contract where\n");
             sb.Append("  params := [").Append(string.Join(", ", rule.Target.Arguments.Select(Kind))).Append("]\n");
             sb.Append("  returns := ").Append(rule.Target.Result.IsVoid ? "none" : "some (" + Kind(rule.Target.Result) + ")").Append('\n');
-            sb.Append("  observe := [").Append(string.Join(",\n    ", order.Take(order.Count - arrays.Count).Select(Observation))).Append("]\n");
+            sb.Append("  observe := [").Append(string.Join(",\n    ", single.Select(Observation))).Append("]\n");
             if (arrays.Count > 0)
             {
                 sb.Append("  items := [").Append(string.Join(",\n    ", arrays.Select(Items))).Append("]\n");
@@ -366,12 +376,13 @@ namespace Selvage.Frontend.Emit
                 for (var i = 0; i < loops.Count; i++)
                 {
                     slots = loops[i].Slots;
+                    var (values, conditions, places) = Ordered(loops[i].Loop.Observations);
                     sb.Append(i == 0 ? "\n" : ",\n").Append("  ⟨").Append(loops[i].Head.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", [")
-                        .Append(string.Join(",\n    ", loops[i].Loop.Observations.Select(Observation))).Append("],\n");
-                    Expr(sb, loops[i].Loop.Invariant, 2);
+                        .Append(string.Join(",\n    ", values.Select(Observation))).Append("],\n");
+                    Expr(sb, loops[i].Loop.Invariant, 2, places);
                     sb.Append(",\n");
-                    Expr(sb, loops[i].Loop.Measure, 2);
-                    sb.Append('⟩');
+                    Expr(sb, loops[i].Loop.Measure, 2, places);
+                    sb.Append(",\n    [").Append(string.Join(",\n    ", conditions.Select(Items))).Append("]⟩");
                 }
 
                 sb.Append("]\n");

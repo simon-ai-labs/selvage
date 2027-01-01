@@ -280,9 +280,9 @@ namespace Selvage.Frontend.Ir
     /// </summary>
     public sealed class IrObservation : IEquatable<IrObservation>
     {
-        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null)
+        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null, IrPlace? upTo = null)
         {
-            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? []; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
+            UpTo = upTo; Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? []; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
         }
 
         /// <summary>The position of the first argument of the call in <see cref="Entries"/>.</summary>
@@ -305,13 +305,16 @@ namespace Selvage.Frontend.Ir
         /// <summary>For <see cref="IrObservationKind.Items"/>: the position does not matter, only how often an entry occurs.</summary>
         public bool AnyOrder { get; }
 
+        /// <summary>For <see cref="IrObservationKind.Items"/>: where the number stands before which the entries count, or null if all do. It is an <c>int</c>; none counts if it is negative.</summary>
+        public IrPlace? UpTo { get; }
+
         /// <summary>For <see cref="IrObservationKind.Joined"/>: the text. <see cref="Places"/> are those in it; <see cref="Place"/> says nothing then.</summary>
         public IrJoined? Text { get; }
 
         /// <summary>For <see cref="IrObservationKind.Asked"/>: the key. <see cref="Place"/> is then the set, the list or the dictionary.</summary>
         public IrKey? Key { get; }
 
-        public IEnumerable<IrPlace> Places => Text != null ? Text.Places : new[] { Place, Other, Key?.Place }.OfType<IrPlace>();
+        public IEnumerable<IrPlace> Places => Text != null ? Text.Places : new[] { Place, Other, Key?.Place, UpTo }.OfType<IrPlace>();
 
         [Verify]
         public static IrObservation Value(IrPlace place, IrType type)
@@ -337,8 +340,8 @@ namespace Selvage.Frontend.Ir
             return new IrObservation(IrObservationKind.Same, IrType.Bool, left, right);
         }
 
-        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
-            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
+        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false, IrPlace? upTo = null)
+            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder, upTo: upTo);
 
         private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, [], false);
 
@@ -358,7 +361,7 @@ namespace Selvage.Frontend.Ir
         // The same two arrays can be compared in different ways: All and Any bring a condition of their own (ADR-63).
         private bool ComparesAs(IrObservation other) => Equal is null || other.Equal is null ? Equal == other.Equal : Equal.IsSame(other.Equal) && Entries.SequenceEqual(other.Entries);
 
-        public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key);
+        public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key) && Equals(UpTo, other.UpTo);
         public override bool Equals(object? obj) => Equals(obj as IrObservation);
         public override int GetHashCode() => (Text?.GetHashCode() ?? Place.GetHashCode()) * 31 + (int)Kind;
     }

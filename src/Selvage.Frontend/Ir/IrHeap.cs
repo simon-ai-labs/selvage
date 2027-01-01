@@ -143,6 +143,18 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
+            var (these, those) = (left.Items, right.Items);
+            if (observation.UpTo is { } upTo)
+            {
+                if (!TryFind(upTo, out var found) || found is not IrValue bound)
+                {
+                    return IrValue.Overflow;
+                }
+
+                var count = (int)bound.Number;
+                (these, those) = (these.Take(count).ToList(), those.Take(count).ToList());
+            }
+
             // The entry is a reference, and its fields are read as they were or as they are.
             var moved = observation.Entries.Any(e => e.Places.Any(p => p.Root is 0 or 1 && p.Fields.Count > 0 && p.Old != observation.Place.Old));
             object? At(IReadOnlyList<object?> heap, object? entry) => moved && entry is IrObject { Id: var id } ? Reachable(heap).FirstOrDefault(o => o.Id == id) ?? entry : entry;
@@ -153,9 +165,9 @@ namespace Selvage.Frontend.Ir
                 return IrEvaluator.Evaluate(observation.Equal!, observation.Entries.Select(entries.Read).ToList(), null).IsTrue;
             }
 
-            return IrValue.Of(left.Items.Count == right.Items.Count && (observation.AnyOrder
-                ? left.Items.All(x => left.Items.Count(y => Same(y, x)) == right.Items.Count(y => Same(y, x)))
-                : left.Items.Zip(right.Items, Same).All(same => same)));
+            return IrValue.Of(these.Count == those.Count && (observation.AnyOrder
+                ? these.All(x => these.Count(y => Same(y, x)) == those.Count(y => Same(y, x)))
+                : these.Zip(those, Same).All(same => same)));
         }
 
         private static IEnumerable<IrObject> Reachable(IReadOnlyList<object?> heap)

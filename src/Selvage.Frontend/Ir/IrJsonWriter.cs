@@ -125,6 +125,7 @@ namespace Selvage.Frontend.Ir
             return sb.ToString();
         }
 
+        /// <summary>A comparison of entries. A third place in <c>p</c> is the number of entries that count (<see cref="IrObservation.UpTo"/>).</summary>
         private static string Entries(IrObservation o)
         {
             if (o.Equal is null)
