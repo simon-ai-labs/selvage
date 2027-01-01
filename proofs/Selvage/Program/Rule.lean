@@ -38,16 +38,16 @@ structure Place where
 /-- A text in a rule: that at a place, one the rule names, or two joined ones (ADR-31). -/
 inductive Joined where
   | place (place : Place)
-  | literal (number : BitVec 64) (length : BitVec 32)
+  | literal (number : Int) (length : BitVec 32)
   | join (left right : Joined)
-  /-- The decimal text of the `int` at a place (ADR-64). -/
+  /-- The decimal text of the `int` or the `long` at a place (ADR-64, ADR-71). -/
   | decimal (place : Place)
   deriving DecidableEq, Repr
 
 /-- The key a rule asks a set, a list or a dictionary for (ADR-62). -/
 inductive Key where
   | place (place : Place)
-  | literal (number : BitVec 64)
+  | literal (number : Int)
   deriving DecidableEq, Repr
 
 inductive Observation where
@@ -123,17 +123,18 @@ def missing : Ty → Val
   | _ => .bool false
 
 /-- The number and the length, with the functions the code joins with. Null counts as the empty text. -/
-def Joined.read (i : Image) (v : View) : Joined → Option (BitVec 64 × BitVec 32)
+def Joined.read (i : Image) (v : View) : Joined → Option (Int × BitVec 32)
   | .place p => (p.at i v).bind (i.textOf (if p.old then v.before else v.after))
   | .literal n l => some (n, l &&& 0x7FFFFFFF)
   | .join a b => match a.read i v, b.read i v with
     | some x, some y => some (v.texts.joined x y)
     | _, _ => none
   | .decimal p => match p.at i v with
-    | some (.num (.i32 n)) => some (Program.decimal n)
+    | some (.num (.i32 n)) => some (Program.decimal (n.signExtend 64))
+    | some (.num (.i64 n)) => some (Program.decimal n)
     | _ => none
 
-def Key.read (i : Image) (v : View) : Key → Option (BitVec 64)
+def Key.read (i : Image) (v : View) : Key → Option Int
   | .place p => (p.at i v).bind (i.keyOf (if p.old then v.before else v.after))
   | .literal n => some n
 
@@ -152,8 +153,8 @@ def Observation.read (i : Image) (v : View) : Observation → Val
     | some (.ref a), some (.ref b) => .bool (decide (a = b))
     | _, _ => missing .bool
   | .joined t length => match t.read i v with
-    | some x => if length then .int32 x.2 else .int64 x.1
-    | none => missing (if length then .int32 else .int64)
+    | some x => if length then .int32 x.2 else .big x.1
+    | none => missing (if length then .int32 else .big)
   | .asked p key ty => match p.at i v, key.read i v with
     | some (.ref (some a)), some k => if ty = .bool then .bool (v.texts.ask 0 a k != 0) else if v.texts.ask 0 a k = 0 then missing ty else keptVal ty (v.texts.ask 1 a k)
     | _, _ => missing ty
