@@ -36,6 +36,11 @@ and took 1.6 GB. The binder asks once behind each operation it translates, and f
 their forms are multiplied. The path of an open rule uses the same translator; it ends in front of a
 condition that is too large. The size is not part of the contract representation.
 
+The limit refuses a few clauses that were proven before. Tried with Lean 4.37.1 and the tool before this change:
+`GetValueOrDefault` seven and eight levels deep, and a `checked` sum of 31, 40 and 60 `int?` values.
+The other way round, a clause below the limit can still be too large for the proof: two joined
+enums are proven with 8 names each and end with SEL3002 with 9.
+
 ## Trust and checks
 
 We inspected the IL and attributes of the installed System.Private.CoreLib 11.0.0.
