@@ -1,3 +1,5 @@
+using static Selvage.Backend.Lean.DescribedCode;
+
 namespace Selvage.Backend.Lean;
 
 /// <summary>
@@ -16,9 +18,6 @@ public static class ProgramStrings
 
     private const int LengthField = SyntheticTokens.Strings + 4;
     private const int Characters = SyntheticTokens.Strings + 0x10000;
-
-    /// <summary>The constructor of <c>IndexOutOfRangeException</c> that reading a character calls.</summary>
-    public const int NoCharacter = SyntheticTokens.Exceptions + 2;
 
     /// <summary>The highest index at which a character is described.</summary>
     public const int MaxIndex = 255;
@@ -144,7 +143,7 @@ public static class ProgramStrings
         foreach (var index in indices)
         {
             // the length, ldc index, bgt.s over (newobj, throw)
-            List<byte> read = [.. LengthOf(0x02), 0x20, .. Bytes(index), 0x30, 0x06, 0x73, .. Bytes(NoCharacter), 0x7A];
+            List<byte> read = [.. LengthOf(0x02), 0x20, .. Bytes(index), 0x30, 0x06, 0x73, .. Bytes(DescribedExceptions.NoCharacter.Token), 0x7A];
             foreach (var (number, text) in literals.Where(l => index > 0 && l.Value.Length > index).OrderBy(l => l.Key))
             {
                 // the same number, brfalse.s over (the character, ret)
@@ -275,12 +274,11 @@ public static class ProgramStrings
     /// <summary>The operand of a <c>ldnull</c> that a comparison directly follows.</summary>
     public const int Compared = 3;
 
-    private static byte[] Bytes(int token) => BitConverter.GetBytes(token);
-
     private static ProgramMethod Described(int token, bool isStatic, ProgramKind[] parameters, ProgramKind? returns, string name, byte[] il)
     {
-        byte[] body = il.Length < 64 ? [(byte)(il.Length << 2 | 2), .. il] : [0x13, 0x30, 8, 0, .. Bytes(il.Length), 0, 0, 0, 0, .. il];
-        return new(token, Class, isStatic, false, isStatic ? parameters : [ProgramKind.Of(Class), .. parameters], returns, 0, [], body, Resolve(ProgramDecoder.Decode(body, false).Code!), $"{Name}::{name}");
+        var full = $"{Name}::{name}";
+        var (body, code) = Of(full, il);
+        return new(token, Class, isStatic, false, isStatic ? parameters : [ProgramKind.Of(Class), .. parameters], returns, 0, [], body, Resolve(code), full);
     }
 }
 

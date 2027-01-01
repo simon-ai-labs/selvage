@@ -2064,10 +2064,10 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual("System.String::character 2", character.Name);
         Assert.AreEqual(2, character.Index);
         StringAssert.Contains(ProgramText.Section(Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";"), "M"), $"({ProgramText.Token(character.Token)}, .character 2)");
-        Assert.IsTrue(image.Externals.Any(e => e.Token == ProgramStrings.NoCharacter && e.Exception == "indexOutOfRange"));
+        Assert.IsTrue(image.Externals.Any(e => e.Token == DescribedExceptions.NoCharacter.Token && e.Exception == "indexOutOfRange"));
         var read = image.Methods.Single(m => m.Name == ProgramStrings.CharacterName);
         Assert.IsTrue(read.Code.Instructions.Any(i => i is { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 'g' }), "The character of a literal is known.");
-        Assert.IsFalse(Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals.Any(e => e.Token == ProgramStrings.NoCharacter));
+        Assert.IsFalse(Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals.Any(e => e.Token == DescribedExceptions.NoCharacter.Token));
     }
 
     [TestMethod]

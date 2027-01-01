@@ -44,21 +44,22 @@ public sealed class ProgramArraysTests
         Assert.AreEqual(SyntheticTokens.Zeros, Range(ProgramStruct.Zero(0x02000001)));
         Assert.AreEqual(SyntheticTokens.Zeros, Range(ProgramStruct.Zero(0x02FFFFFF)));
         Assert.AreEqual(SyntheticTokens.Questions, Range(ProgramQuestions.Kept.Token));
-        Assert.AreEqual(SyntheticTokens.Exceptions, Range(ProgramQuestions.Missing.Token));
+        Assert.AreEqual(SyntheticTokens.Exceptions, Range(DescribedExceptions.MissingKey.Token));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Class));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Field));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Made.Token));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Measure.Token));
         Assert.AreEqual(SyntheticTokens.Strings, Range(ProgramStrings.Character(ProgramStrings.MaxIndex).Token));
-        Assert.AreEqual(SyntheticTokens.Exceptions, Range(ProgramOptional.NoValue));
-        Assert.AreEqual(SyntheticTokens.Exceptions, Range(ProgramStrings.NoCharacter));
+        Assert.AreEqual(SyntheticTokens.Exceptions, Range(DescribedExceptions.NoValue.Token));
+        Assert.AreEqual(SyntheticTokens.Exceptions, Range(DescribedExceptions.NoCharacter.Token));
         Assert.AreEqual(SyntheticTokens.OptionalClasses, Range(ProgramOptional.Class(ProgramShape.UInt64)));
         Assert.AreEqual(SyntheticTokens.OptionalFields, Range(ProgramOptional.Field(ProgramOptional.Class(ProgramShape.UInt64)).Token));
         Assert.AreEqual(SyntheticTokens.Steps, Range(ProgramArrays.Length));
         Assert.AreEqual(SyntheticTokens.Steps, Range(ProgramArrays.Entry(ProgramArrays.MaxIndex)));
         var fixedOnes = Enumerable.Range(0, ProgramArrays.MaxIndex + 1).Select(ProgramArrays.Entry).Append(ProgramArrays.Length)
             .Concat(Enumerable.Range(1, ProgramStrings.MaxIndex).Select(i => ProgramStrings.Character(i).Token))
-            .Concat([ProgramStrings.Class, ProgramStrings.Field, ProgramStrings.Made.Token, ProgramStrings.Measure.Token, ProgramOptional.NoValue, ProgramStrings.NoCharacter])
+            .Concat([ProgramStrings.Class, ProgramStrings.Field, ProgramStrings.Made.Token, ProgramStrings.Measure.Token])
+            .Concat(DescribedExceptions.All.Select(e => e.Token))
             .Concat(Enum.GetValues<ProgramShape>().Where(ProgramOptional.HasValue).Select(ProgramOptional.Class).SelectMany(c => new[] { c, ProgramOptional.Field(c).Token })).ToList();
         CollectionAssert.AllItemsAreUnique(fixedOnes);
         Assert.IsTrue(fixedOnes.All(t => starts.Contains(Range(t))));

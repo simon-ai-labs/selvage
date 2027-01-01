@@ -1,3 +1,5 @@
+using static Selvage.Backend.Lean.DescribedCode;
+
 namespace Selvage.Backend.Lean;
 
 /// <summary>
@@ -23,8 +25,9 @@ public static class ProgramWritten
         ArgumentNullException.ThrowIfNull(names);
         // ldarg.0, ldc.i4, bne.un.s over (ldstr, ret); at the end ldarg.0, call, ret
         byte[] il = [.. names.SelectMany(n => (byte[])[0x02, 0x20, .. Bytes(n.Value), 0x33, 0x06, 0x72, .. Bytes(n.Name), 0x2A]), 0x02, 0x28, .. Bytes(Number.Token), 0x2A];
-        byte[] body = il.Length < 64 ? [(byte)(il.Length << 2 | 2), .. il] : [0x13, 0x30, 8, 0, .. Bytes(il.Length), 0, 0, 0, 0, .. il];
-        return new(type, 0, true, false, [kind], ProgramKind.Of(ProgramStrings.Class), 0, [], body, ProgramStrings.Resolve(ProgramDecoder.Decode(body, false).Code!), $"{name}::ToString") { PathsOfACall = names.Count + 1 };
+        var full = $"{name}::ToString";
+        var (body, code) = Of(full, il);
+        return new(type, 0, true, false, [kind], ProgramKind.Of(ProgramStrings.Class), 0, [], body, ProgramStrings.Resolve(code), full) { PathsOfACall = names.Count + 1 };
     }
 
     /// <summary>
@@ -70,6 +73,4 @@ public static class ProgramWritten
         return after.Instructions.Where((i, at) => i.Op == ProgramOp.Constrained || (i.Op is ProgramOp.Call or ProgramOp.Callvirt && externals.TryGetValue((int)i.Operand, out var external)
             && (external.Kind is ExternalKind.Invariant or ExternalKind.NameOf || (external.Kind == ExternalKind.IntText && (at == 0 || kept.Contains(after.Instructions[at - 1].Offset)))))).FirstOrDefault();
     }
-
-    private static byte[] Bytes(int token) => BitConverter.GetBytes(token);
 }
