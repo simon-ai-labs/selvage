@@ -25,7 +25,7 @@ public static class InspectCommand
             var resolution = AssemblyInspector.Resolve(facts, signature, instance: null);
             if (resolution.Subject is null)
             {
-                Console.Error.WriteLine($"{resolution.Code}: {ForeignText.OneLine(resolution.Message)}");
+                Console.Error.WriteLine($"{resolution.Code}: {ForeignText.OneLine(resolution.Message ?? "")}");
                 return ExitCodes.TechnicalError;
             }
 

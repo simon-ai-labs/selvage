@@ -1197,7 +1197,7 @@ public sealed class ReportFormatTests
         {
             Title = "Of<Foo>(a|b)\u001b[2J",
             Reason = "Cause <b>*x*</b>\r\n# y ``z`` \\|",
-            Subject = EvaluatorTests.Bundle().Evidence.Subject with { Signature = signature },
+            Subject = EvaluatorTests.Bundle().Evidence!.Subject! with { Signature = signature },
             Counterexample = new Counterexample { Args = ["\"a`b``c\"", "\"x\ny\""], Actual = "\"hello world\"", Expected = "", Source = "boundary-search" },
         };
         var other = Result("I02", ResultStatus.Refuted, Codes.Refuted) with { Counterexample = new Counterexample { Args = ["1"], Actual = "10, afterwards this._total = 1", Expected = " a ", Source = "s" } };
