@@ -46,6 +46,16 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.7.0 (in development)}
+
+Not published yet. This version is about lists and the calls that go through them.
+
+\subsection{For contributors}
+
+\change{566}{How LINQ calls on a list will be proven is decided}
+{\code{Count}, \code{First}, \code{Where} and \code{Select} will be read as ordinary loops, so the order of the calls, their effects and their exceptions are those of .NET, and nobody writes an invariant for them. ADR-70 has the decision, and a trial proves a rule about \code{Count} and one about \code{Where} for lists of every length. No method is proven that was not proven before.}
+
+% =============================================================================
 \section{Version 1.6.0 (in development)}
 
 Not published yet. This version makes the code of Selvage and its tests clearer and sturdier. Each fact stands at one place, and where a
@@ -55,6 +65,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{471}{The editor shows what is wrong with a Spec.Always}
 {A \code{Spec.Always} that Selvage cannot use got its message \code{SEL1018} only from the build. The editor now shows it at the same place while you write, and no message about a contract can be missing there any more.}
+
+\change{563}{The editor shows what the calls of a rule mean}
+{The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
 
 \subsection{Documentation}
 
@@ -71,6 +84,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{555}{When code becomes a lambda, a local function, a method or a class}
 {\code{AGENTS.md} has ten short rules about the form of code, each with its origin and most with an example. The question came up in nearly every change, and each was answered anew. Nothing is rewritten only to follow them.}
+
+\change{519}{A new .NET SDK no longer stops the checks}
+{The workflows took the newest .NET SDK, so the next feature band would have blocked every merge and release with \code{SEL4009}. The packages are now built with exactly SDK 11.0.101, and tried with the newest patch of 11.0.1xx. Which SDKs a user may have is unchanged.}
 
 % =============================================================================
 \section{Version 1.5.0 (in development)}

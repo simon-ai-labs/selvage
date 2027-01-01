@@ -26,6 +26,13 @@ public sealed class CodeFixPackageTests
         var pack = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["pack", "pack/" + package, "-c", "Release", "-o", feed, "-nologo", "-v:m"], E2E.RepoRoot, TimeSpan.FromMinutes(20),
             new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" }));
         Assert.AreEqual(0, pack.ExitCode, pack.StandardOutput + pack.StandardError);
+        // issue 563: an editor shows the descriptions of the contracts only if they lie beside the DLL under its name.
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(feed, "*.nupkg").Single()))
+        {
+            CollectionAssert.AreEquivalent(new[] { "contracts/Selvage.Contracts.dll", "contracts/Selvage.Contracts.xml" },
+                archive.Entries.Select(e => e.FullName).Where(n => n.StartsWith("contracts/", StringComparison.Ordinal)).ToList());
+        }
+
         var version = Path.GetFileNameWithoutExtension(Directory.GetFiles(feed, "*.nupkg").Single())[(package.Length + 1)..];
         File.WriteAllText(Path.Combine(root, "nuget.config"), $"""<configuration><packageSources><clear /><add key="local" value="{feed}" /></packageSources></configuration>""");
         File.WriteAllText(Path.Combine(directory, "Fixed.csproj"), project.Replace("VERSION", version, StringComparison.Ordinal));
