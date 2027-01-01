@@ -14,7 +14,7 @@
 \docsubtitle{What came with each version, and why}
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
-\docversion{1.3.0-dev}
+\docversion{1.5.0}
 \docdate{1\,Jan\,2027}
 \docclassification{Public}
 
@@ -40,16 +40,17 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.3.0-dev}{Date}{1 January 2027}
+  {\covermeta{State}{Toolchain 1.5.0}{Date}{1 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
 
 % =============================================================================
-\section{Version 1.5.0 (in development)}
+\section{Version 1.5.0 (release candidate)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
-first build on a new one, and for the checks of a pull request. A rule can also speak about more parameters. No rule means anything else than before.
+first build on a new one, and for the checks of a pull request. A rule can also speak about more parameters. It contains the versions
+1.3.0, 1.2.0 and 1.1.3 below, which were never published on their own.
 
 \subsection{What can be proven}
 
@@ -135,9 +136,9 @@ first build on a new one, and for the checks of a pull request. A rule can also 
 {The run for an older commit of a pull request is cancelled. Runs for \code{main}, development branches and tags always go to their end.}
 
 % =============================================================================
-\section{Version 1.3.0 (in development)}
+\section{Version 1.3.0 (part of 1.5.0)}
 
-Not published yet. This version proves more C\#: collections, more about strings, numbers as text, exceptions of the project and
+Not published on its own. This version proves more C\#: collections, more about strings, numbers as text, exceptions of the project and
 rules for every object of a class. Messages say what to do next. The tool also says where a rule can stand in code that is already
 there, and an AI assistant can ask it. It contains everything from version 1.2.0 below, and what was developed as 1.4.0.
 
@@ -249,9 +250,9 @@ there, and an AI assistant can ask it. It contains everything from version 1.2.0
 {\code{pack.sh} failed if the cache held the runtime pack of ASP.NET Core. It now looks only at the packs that it uses.}
 
 % =============================================================================
-\section{Version 1.2.0 (in development)}
+\section{Version 1.2.0 (part of 1.5.0)}
 
-Not published yet. This version makes builds faster: what did not change is not proven again, and a build without any
+Not published on its own. This version makes builds faster: what did not change is not proven again, and a build without any
 change does not start the verifier. A release also compares what a proven statement means.
 
 \subsection{Safety of the verification}
@@ -382,9 +383,9 @@ change does not start the verifier. A release also compares what a proven statem
 {Acceptance and end-to-end tests start at once, and the end-to-end tests run in parts side by side. No test was left out.}
 
 % =============================================================================
-\section{Version 1.1.3 (release candidate)}
+\section{Version 1.1.3 (part of 1.5.0)}
 
-Not published yet. This version verifies methods while they are being edited, before the file is
+Not published on its own. This version verifies methods while they are being edited, before the file is
 saved. What the editor shows is no evidence: only a build confirms a proof.
 
 \subsection{Verification while you type}

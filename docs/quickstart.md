@@ -4,7 +4,7 @@
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) is not admitted by the toolchain lock: the build stops with `SEL4009` before it fetches Lean. Where such an SDK is installed as well, a `global.json` at the root of the repository selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
-**From 1.1.3 on, one command does all of this** and asks before it changes anything. Start it in the directory of the project or of the repository:
+**From 1.5.0 on, one command does all of this** and asks before it changes anything. Start it in the directory of the project or of the repository:
 
 ```powershell
 dotnet tool exec selvage start

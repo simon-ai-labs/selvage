@@ -1,5 +1,7 @@
 # Selvage 1.1.3 — Release notes
 
+**This version was never published.** Everything in it is part of [1.5.0](release-notes-1.5.0.md); the files named below exist only with the number `1.5.0`.
+
 ## Check your project before upgrading
 
 - **Coming from `1.1.1`, read the [notes of 1.1.2](release-notes-1.1.2.md) first.** Its check of preconditions at calls can turn a green build red although neither the code nor the DLL changed.
