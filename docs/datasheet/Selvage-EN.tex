@@ -214,7 +214,7 @@ docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/
 \end{codeblockt}
 
 Building the image compiles and proves the starter project; if that fails, no image is
-produced. The container runs as you (\code{-{}-user}), because it writes the result and the report into your
+produced. The container runs as you (\code{--user}), because it writes the result and the report into your
 project. Each week a workflow of the repository runs these two commands.
 
 \subsection{Checking the setup}
