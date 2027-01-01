@@ -183,8 +183,14 @@ internal static class EvidenceSamples
         + "theorem SelvageGenerated.I01.satisfiable :\n  Selvage.Program.Contract.Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
         + "def SelvageGenerated.I01.proofSha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
 
-    internal static EvidenceBundle WithKernel(string answer, int exit = 0, string id = "I01")
-        => Bundle(id, change: e => e with { SecondKernel = new() { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = exit, AnswerSha256 = Hashing.Sha256Hex(answer) } }) with { KernelAnswer = answer };
+    internal static EvidenceBundle WithKernel(string answer, int exit = 0, string id = "I01") => Answered(Bundle(id), answer, exit);
+
+    /// <summary>The same evidence with an answer of the second kernel. With <see cref="KernelAnswer"/> it is one that counts.</summary>
+    internal static EvidenceBundle Answered(EvidenceBundle bundle, string answer, int exit = 0) => bundle with
+    {
+        Evidence = bundle.Evidence with { SecondKernel = new() { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = exit, AnswerSha256 = Hashing.Sha256Hex(answer) } },
+        KernelAnswer = answer,
+    };
 
     /// <summary>The decision about the profile of the samples. Without other expectations it is the one about the rule I01.</summary>
     internal static ResultDocument Evaluate(IReadOnlyList<EvidenceBundle> bundles, ReleaseExpectations? expectations = null, Catalog? catalog = null, Func<string, VerifierFacts?>? decode = null)
