@@ -312,7 +312,7 @@ public static int Same(int a)
 
 A `Spec` call stands where it cannot be read as a clause.
 
-A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses. `Spec.Invariant` and `Spec.Decreases` belong at the start of the body of a `for`, `while` or `do` loop of the method itself and are reported anywhere else.
+A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses. `Spec.Invariant` and `Spec.Decreases` belong at the start of the body of a `for`, `foreach`, `while` or `do` loop of the method itself and are reported anywhere else. In a `foreach` they are read, but no rule about one is proven yet ([ADR-80](adr/ADR-80-foreach.md)).
 
 ```csharp fails
 [Verify]

@@ -74,7 +74,9 @@ public sealed class LoopClauseTests
     [TestMethod]
     [DataRow("Spec.Invariant(() => n > 0); while (n > 0) { Spec.Decreases(() => n); n--; }", "SEL1012", "Spec.Invariant(() => n > 0)", DisplayName = "in front of the loop")]
     [DataRow("while (n > 0) { n--; Spec.Decreases(() => n); }", "SEL1012", "Spec.Decreases(() => n)", DisplayName = "after another statement")]
-    [DataRow("foreach (var c in \"ab\") { Spec.Decreases(() => n); }", "SEL1012", "Spec.Decreases(() => n)", DisplayName = "in foreach")]
+    [DataRow("foreach (var c in \"ab\") { Spec.Decreases(() => n); }", "SEL1005", "\"ab\"", DisplayName = "in foreach over a string")] // issue 572
+    [DataRow("while (n > 0) { Spec.Invariant((int passed) => passed >= 0); Spec.Decreases(() => n); n--; }", "SEL1005", "Spec.Invariant((int passed) => passed >= 0)", DisplayName = "the position of a loop without one")] // issue 572
+    [DataRow("for (var i = 0; i < n; i++) { Spec.Decreases((int passed) => n - passed); }", "SEL1005", "Spec.Decreases((int passed) => n - passed)", DisplayName = "the measure from a position a loop does not have")] // issue 572
     [DataRow("Action f = () => { while (n > 0) { Spec.Decreases(() => n); n--; } };", "SEL1012", "Spec.Decreases(() => n)", DisplayName = "in a lambda")]
     [DataRow("while (n > 0) { Spec.Invariant(() => n > 0); n--; }", "SEL1005", "while", DisplayName = "without Decreases")]
     [DataRow("while (n > 0) { Spec.Decreases(() => n); Spec.Decreases(() => n); n--; }", "SEL1005", "while", DisplayName = "twice Decreases")]
@@ -118,4 +120,75 @@ public sealed class LoopClauseTests
         StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.body := by\n  sel_outcomes 20 loops\n");
         Assert.DoesNotContain("def loops", LeanEmitter.ProgramContract(rule, _ => "1", _ => "1"));
     }
+
+    private const string Sequences = "public static int M(int[] xs, System.Collections.Generic.List<int> list, System.Collections.Generic.IReadOnlyList<int> view, int n)";
+
+    // issue 572
+    [TestMethod]
+    [DataRow("xs", DisplayName = "array")]
+    [DataRow("list", DisplayName = "List")]
+    [DataRow("view", DisplayName = "IReadOnlyList")]
+    public void ForeachNamesItsPositionAndIsBoundedWithoutAClause(string source)
+    {
+        var loop = Bound("var sum = 0L; foreach (var x in " + source + ") { Spec.Invariant((int passed) => sum <= 9L * passed); sum += x; }", Sequences).Declared.Single().Loops.Single();
+        CollectionAssert.AreEqual(new[] { IrLoop.Entries, IrLoop.Position, "sum" }, loop.Locals.ToArray(), "No variable of C# has one of the first two names.");
+        CollectionAssert.AreEqual(new[] { IrLoop.Local + 1 + " Int32", IrLoop.Local + ".Length Int32", IrLoop.Local + 2 + " Int64" }, Reads(loop));
+        Assert.AreEqual("0 <= [0] && [0] <= [1] && [2] <= 9 * [0]", Say(loop.Invariant));
+        Assert.AreEqual("[1] - [0]", Say(loop.Measure));
+        TestSources.AssertAt(loop.Place!, "foreach");
+        TestSources.AssertAt(loop.InvariantPlaces.Single(), "sum <= 9L * passed");
+        Assert.IsNull(loop.MeasurePlace, "No clause says it.");
+    }
+
+    // issue 572
+    [TestMethod]
+    public void DecreasesInForeachReplacesTheNumberOfEntriesLeft()
+    {
+        var loop = Bound("foreach (var x in xs) { Spec.Decreases(passed => 2L * xs.Length - passed); }", Sequences).Declared.Single().Loops.Single();
+        Assert.AreEqual("0 <= [0] && [0] <= [1]", Say(loop.Invariant));
+        Assert.AreEqual("2 * [2] - [0]", Say(loop.Measure));
+        CollectionAssert.AreEqual(new[] { IrLoop.Local + 1 + " Int32", IrLoop.Local + ".Length Int32", "0.Length Int32" }, Reads(loop));
+        TestSources.AssertAt(loop.MeasurePlace!, "2L * xs.Length - passed");
+        Assert.IsEmpty(loop.InvariantPlaces);
+    }
+
+    // issue 572
+    [TestMethod]
+    public void ForeachNextToALoopWithClausesNeedsNone()
+    {
+        var loops = Bound("foreach (var x in list) { n = x; } while (n > 0) { Spec.Decreases(() => n); n--; }", Sequences).Declared.Single().Loops;
+        Assert.HasCount(2, loops);
+        CollectionAssert.AreEqual(new[] { IrLoop.Entries, IrLoop.Position }, loops[0].Locals.ToArray());
+        Assert.IsEmpty(loops[1].Locals);
+        Assert.IsEmpty(Bound("foreach (var x in list) { n = x; }", Sequences).Declared.Single().Loops, "Without any clause the method is treated as before.");
+    }
+
+    // issue 572
+    [TestMethod]
+    [DataRow("foreach (var x in xs) { Spec.Invariant((int passed) => x >= passed); }", "SEL1001", "x", 1, DisplayName = "the entry, which is none before the first pass")]
+    [DataRow("foreach (var x in xs) { Spec.Decreases(() => n); Spec.Decreases(() => n); }", "SEL1005", "foreach", 0, DisplayName = "twice Decreases")]
+    [DataRow("foreach (var x in new System.Collections.Generic.HashSet<int>()) { Spec.Invariant(() => n > 0); }", "SEL1005", "new System.Collections.Generic.HashSet<int>()", 0, DisplayName = "a set")]
+    [DataRow("foreach (var x in new int[2, 2]) { Spec.Invariant(() => n > 0); }", "SEL1005", "new int[2, 2]", 0, DisplayName = "an array with two dimensions")]
+    [DataRow("foreach (var x in xs) { foreach (var y in xs) { Spec.Invariant(() => n > 0); } }", "SEL1005", "foreach", 1, DisplayName = "inside another one")]
+    [DataRow("foreach (var x in xs) { n = x; Spec.Invariant(() => n > 0); }", "SEL1012", "Spec.Invariant(() => n > 0)", 0, DisplayName = "after another statement")]
+    [DataRow("System.Func<int, bool> positive = passed => passed >= 0; foreach (var x in xs) { Spec.Invariant(positive); }", "SEL1005", "Spec.Invariant(positive)", 0, DisplayName = "no lambda")]
+    public void ClauseOfForeachThatHasNoMeaningIsReportedAtItsPlace(string body, string code, string at, int occurrence)
+    {
+        var diagnostic = Bind("Spec.Ensures((int r) => r == 0); " + body, Sequences).Diagnostics.Single();
+        Assert.AreEqual(code, diagnostic.Id);
+        var source = diagnostic.Location.SourceTree!.ToString();
+        var start = source.IndexOf(body, StringComparison.Ordinal);
+        var places = Regex.Matches(body, $@"(?<!\w){Regex.Escape(at)}(?!\w)").Select(m => start + m.Index).ToList();
+        Assert.AreEqual(places[occurrence], diagnostic.Location.SourceSpan.Start, diagnostic.ToString());
+        Assert.AreEqual(at.Length, diagnostic.Location.SourceSpan.Length, diagnostic.ToString());
+    }
+
+    /// <summary>The expression as C# would write it, with the numbers of the observations.</summary>
+    private static string Say(IrExpr e) => e.Kind switch
+    {
+        IrKind.Const => e.Value!,
+        IrKind.Param => "[" + e.Index + "]",
+        IrKind.Widen => Say(e.Children[0]),
+        _ => Say(e.Children[0]) + e.Op switch { IrOp.And => " && ", IrOp.Le => " <= ", IrOp.Sub => " - ", IrOp.Mul => " * ", _ => " ? " } + Say(e.Children[1]),
+    };
 }
