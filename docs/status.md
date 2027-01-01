@@ -3,6 +3,12 @@
 As of 2026-12-31, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.7.0
+
+**The text of a `long` ([issue 574](https://github.com/simon-ai-labs/selvage/issues/574), [ADR-71](adr/ADR-71-text-of-a-long.md)):** `n.ToString(CultureInfo.InvariantCulture)` of a `long` can stand in a method and in a clause, with its exact text. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`): a text is known by a
+number without a size instead of one with 64 bits, and `Numbers.lean` proves that two decimal texts, or one of them and a literal, have the same number only if they are the same text. The axioms and the lock are unchanged, and assumption A47 also names `long`. Every kept proof is made again once; approved rules stay approved. `uint`, `ulong`, formats and other cultures stay outside.
+@@RUN@@
+
 ## In development for 1.5.0
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
@@ -245,7 +251,7 @@ Checking the proof file alone took Lean 2.3 instead of 3.6 seconds for two pairs
 **Code of another project stays outside (issue 121, [ADR-65](adr/ADR-65-code-of-other-projects.md)).** A method that calls a method or reads a getter of another project of the solution remains `SEL1101`. The ADR gives the reasons and what would reopen the question. Nothing changed in the code.
 
 **Numbers and enums as text (issue 115, [ADR-64](adr/ADR-64-numbers-and-enums-as-text.md)).** `n.ToString(CultureInfo.InvariantCulture)` of an `int` and `ToString()` of an enum of the assembly can stand in a method and in a clause. The text is exact: `7` is `"7"`, a value of an enum without a name is its number, and two numbers have the same text only if they
-are the same. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`) and adds assumption A47. The axioms and the lock are unchanged. `long`, formats, other cultures, holes of `$"..."` that are no strings and enums with `[Flags]` stay outside.
+are the same. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`) and adds assumption A47. The axioms and the lock are unchanged. Formats, other cultures, holes of `$"..."` that are no strings and enums with `[Flags]` stay outside; `long` came with [ADR-71](adr/ADR-71-text-of-a-long.md).
 
 **`Any` and `All` with a condition (issue 118, [ADR-63](adr/ADR-63-any-and-all.md)).** Over an array or a list both were `SEL1101` in the method and `SEL1002` in a clause and are proven now. A rule has one such condition, about the entry alone, and in a clause it has to have a value for every entry. The extractor describes both methods as a
 `SequenceEqual` of the sequence with itself (assumption A46). The trusted files of the model, the axioms and the lock are unchanged; the proof search keeps facts about the whole call for every entry, which `Correct.lean` proves to be right. Strings as entries, values from outside in a clause, `Any()`, `Count`, `First` and `FirstOrDefault` stay outside.

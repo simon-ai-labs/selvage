@@ -46,6 +46,17 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.7.0 (in development)}
+
+Not published yet.
+
+\subsection{What can be proven}
+
+\change{574}{The text of a long}
+{\code{id.ToString(CultureInfo.InvariantCulture)} of a \code{long} is proven with its exact text, in the method and in the rule, as for an \code{int} before. Two texts share a number in the proof only if they are the same text, which Lean now proves for
+every \code{long}. Approved rules stay approved; proofs are made anew once.}
+
+% =============================================================================
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
