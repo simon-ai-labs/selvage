@@ -61,7 +61,7 @@ public sealed class EnumFactTests
 
     private static async Task<string> ProbeAsync(string method, string[] types, params string[][] inputs)
     {
-        var (outcomes, error) = await Prober.ExecuteAsync(_dll, "N.T", method, types, inputs, _directory, TimeSpan.FromMinutes(1), CancellationToken.None);
+        var (outcomes, error, _) = await Prober.ExecuteAsync(_dll, "N.T", method, types, inputs, _directory, TimeSpan.FromMinutes(1), CancellationToken.None);
         return error ?? string.Join(" ", outcomes!.Select(o => o.Text));
     }
 
@@ -147,7 +147,7 @@ public sealed class EnumFactTests
     {
         var dll = WithDomain(TestAssemblies.Compile("Domain", Domain));
 
-        var (outcomes, error) = await Prober.ExecuteAsync(dll, "N.T", "Next", ["D.Outcome", "D.Order/Kind"], [["0", "1"], ["7", "1"]], Path.GetDirectoryName(dll)!, TimeSpan.FromMinutes(1), CancellationToken.None);
+        var (outcomes, error, _) = await Prober.ExecuteAsync(dll, "N.T", "Next", ["D.Outcome", "D.Order/Kind"], [["0", "1"], ["7", "1"]], Path.GetDirectoryName(dll)!, TimeSpan.FromMinutes(1), CancellationToken.None);
 
         Assert.IsNull(error);
         Assert.AreEqual("5 7", string.Join(" ", outcomes!.Select(o => o.Text)));

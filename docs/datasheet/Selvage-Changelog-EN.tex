@@ -81,6 +81,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{476}{The last result is that of the project you ask for, also after a build that changed nothing}
 {\code{selvage result} kept calling a result outdated after a checkout, and could say that everything is proven about another project in the same directory or about a file saved while the verifier ran. The next build now settles the first, the others get no verdict, and \code{selvage status} follows \code{SelvageOutput} and \code{SelvageRequired} as the build does.}
 
+\change{468}{A violation stays known if a later input ends the process}
+{If a method overflowed the stack or ended the process at one input, the search forgot what it had found before, and the message was only that a tool failed. The inputs before that one now run again: a violation is \code{SEL2001} with its input, and otherwise \code{SEL4010} names the input at which the process ended.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}
