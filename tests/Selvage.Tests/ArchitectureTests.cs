@@ -32,7 +32,7 @@ public sealed class ArchitectureTests
     {
         var converters = typeof(ResultStatus).Assembly.GetTypes().Where(t => t.IsEnum)
             .Select(t => (t.Name, Converter: t.GetCustomAttribute<System.Text.Json.Serialization.JsonConverterAttribute>()?.ConverterType?.GetGenericTypeDefinition())).ToList();
-        Assert.Contains((nameof(ResultStatus), typeof(EnumNameConverter<>)), converters, "The search finds the converters.");
+        Assert.Contains((nameof(ResultStatus), (Type?)typeof(EnumNameConverter<>)), converters, "The search finds the converters.");
         Assert.IsEmpty(converters.Where(c => c.Converter is not null && c.Converter != typeof(EnumNameConverter<>)));
     }
 
