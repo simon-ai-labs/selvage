@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{1\,Jan\,2027, revision 79}
+\docdate{1\,Jan\,2027, revision 80}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -214,7 +214,8 @@ docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/
 \end{codeblockt}
 
 Building the image compiles and proves the starter project; if that fails, no image is
-produced. It was last built and run before Lean was fetched by the build.
+produced. The container runs as you (\code{--user}), because it writes the result and the report into your
+project. Each week a workflow of the repository runs these two commands.
 
 \subsection{Checking the setup}
 
