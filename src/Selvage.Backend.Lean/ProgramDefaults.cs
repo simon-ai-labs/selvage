@@ -22,9 +22,9 @@ public static partial class ProgramExtractor
             // A static method with two type parameters; the value for a missing key is the third parameter.
             var signature = md.GetBlobReader(member.Signature);
             var (header, generic, count) = (signature.ReadByte(), signature.ReadByte(), signature.ReadByte());
-            if (header != 0x10 || generic != 2 || count is not (2 or 3) || !Bytes(ref signature, 0x1e, 1)
-                || !GenericClass(ref signature, ProgramQuestions.ReadOnlyDictionary, 2, 0x1e, 0, 0x1e, 1) || !Bytes(ref signature, 0x1e, 0)
-                || (count == 3 && !Bytes(ref signature, 0x1e, 1)) || signature.RemainingBytes != 0)
+            if (header != 0x10 || generic != 2 || count is not (2 or 3) || !ProgramKinds.Bytes(ref signature, 0x1e, 1)
+                || !kinds.GenericClass(ref signature, ProgramQuestions.ReadOnlyDictionary, 2, 0x1e, 0, 0x1e, 1) || !ProgramKinds.Bytes(ref signature, 0x1e, 0)
+                || (count == 3 && !ProgramKinds.Bytes(ref signature, 0x1e, 1)) || signature.RemainingBytes != 0)
             {
                 return false;
             }

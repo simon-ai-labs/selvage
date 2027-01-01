@@ -40,7 +40,7 @@ public static partial class ProgramExtractor
             var bytes = md.GetBlobBytes(member.Signature);
             byte[] il;
             ProgramKind? result;
-            if (type == "System.ArgumentNullException" && name == "ThrowIfNull" && Whole(md.GetBlobReader(member.Signature), 0, 2, 1, 0x1C, 0x0E))
+            if (type == "System.ArgumentNullException" && name == "ThrowIfNull" && ProgramKinds.Whole(md.GetBlobReader(member.Signature), 0, 2, 1, 0x1C, 0x0E))
             {
                 // ldarg.0, brtrue.s over newobj and throw, ret. Both arguments have already been evaluated.
                 il = [0x02, 0x2D, 6, .. Raise(DescribedExceptions.NullArgument), 0x2A];

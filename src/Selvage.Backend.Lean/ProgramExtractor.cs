@@ -182,6 +182,9 @@ public static partial class ProgramExtractor
         return false;
     }
 
+    /// <summary>Far below what the compiler of the runtime takes: about 8 000 parameters and 65 000 variables, of which every new object needs one.</summary>
+    internal const int MostParameters = 100;
+
     private sealed partial class Reader
     {
         private readonly AssemblyImage image;
@@ -195,6 +198,7 @@ public static partial class ProgramExtractor
         private readonly TypeLoading loading;
         private readonly ProgramTables tables;
         private readonly VirtualCalls calls;
+        private readonly StaticFields staticFields;
 
         public Reader(ProgramSource source, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, bool floatingPoint)
         {
@@ -205,6 +209,7 @@ public static partial class ProgramExtractor
             loading = new(source, kinds);
             tables = new(image, kinds, loading, texts);
             calls = new(image, kinds, tables, Method, pending.Enqueue);
+            staticFields = new(source, kinds, access, loading, tables, pending.Enqueue);
         }
 
         /// <summary>The texts the contract names.</summary>
@@ -219,7 +224,6 @@ public static partial class ProgramExtractor
         private readonly Dictionary<int, SortedSet<int>> reads = [];
         private readonly Dictionary<int, (ProgramSearch Search, SortedSet<string> Texts)> searches = [];
         private readonly Queue<int> pending = [];
-        private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
 
         private ProgramTypes Types => kinds.Types;
 
@@ -321,7 +325,7 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. tables.Methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. tables.Externals.Values.OrderBy(e => e.Token)],
                 [.. tables.Fields.Values.OrderBy(f => f.Token)], [.. tables.Classes.Values.OrderBy(c => c.Token)],
-                [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)]) { Texts = tables.Literals, Keyed = tables.Fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = tables.Entries, Types = Related(), Puts = puts }, tokens);
+                [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)]) { Texts = tables.Literals, Keyed = tables.Fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = tables.Entries, Types = Related(), Puts = staticFields.Puts }, tokens);
         }
 
         /// <summary>The exact types of the sets and dictionaries that are asked, as a signature writes them.</summary>
@@ -495,7 +499,7 @@ public static partial class ProgramExtractor
                         tables.Literal((int)i.Operand, name);
                         break;
                     case ProgramOp.Ldsfld or ProgramOp.Stsfld:
-                        Static((int)i.Operand, name);
+                        staticFields.Read((int)i.Operand, name);
                         break;
                     case ProgramOp.Newarr:
                         NewArray(i, code.Instructions.FirstOrDefault(p => p.Next == i.Offset), definition.GetDeclaringType(), name);
@@ -685,7 +689,7 @@ public static partial class ProgramExtractor
             }
 
             // Without parameters, and it returns an array of its type parameter.
-            if (!kinds.IsCollections(c.Member.Parent) || !HasOneTypeParameter(c, "System.Array", out var signature) || !md.StringComparer.Equals(c.Member.Name, "Empty") || !Whole(signature, 0, 0x1D, 0x1E, 0))
+            if (!kinds.IsCollections(c.Member.Parent) || !HasOneTypeParameter(c, "System.Array", out var signature) || !md.StringComparer.Equals(c.Member.Name, "Empty") || !ProgramKinds.Whole(signature, 0, 0x1D, 0x1E, 0))
             {
                 return false;
             }
@@ -859,19 +863,19 @@ public static partial class ProgramExtractor
                 if (kinds.IsDelegate(owner))
                 {
                     loading.Reach(owner);
-                    Refused.IfUnknown(UnknownOfDelegate(owner), kinds.NameOf(owner));
+                    Refused.IfUnknown(kinds.UnknownOfDelegate(owner), kinds.NameOf(owner));
                     Refused.IfUnknown(MetadataFlags.UnknownOfMethod((int)definition.Attributes), Name(token));
                     if (md.GetTypeDefinition(owner).GetGenericParameters().Count > 0)
                     {
                         throw new Refused($"{from} uses {Name(token)}; a generic delegate type of the assembly is outside the profile.");
                     }
 
-                    if (md.StringComparer.Equals(definition.Name, ".ctor") && !MakesOne(md.GetBlobReader(definition.Signature)))
+                    if (md.StringComparer.Equals(definition.Name, ".ctor") && !ProgramKinds.IsConstructorOfDelegate(md.GetBlobReader(definition.Signature)))
                     {
                         throw new Refused($"{from} uses {Name(token)}, a constructor of a delegate that does not take an object and the address of a method; that is outside the profile.");
                     }
 
-                    Delegate(token, md.GetString(definition.Name), definition.DecodeSignature(kinds, []), Invoked(owner));
+                    Delegate(token, md.GetString(definition.Name), definition.DecodeSignature(kinds, []), kinds.Invoked(owner));
                     return;
                 }
 
@@ -979,12 +983,12 @@ public static partial class ProgramExtractor
 
         private bool OfDelegate(CallSite c)
         {
-            if (!IsActionOrFunc(c.Type) || !kinds.IsCore(c.Member.Parent) || c.Name is not (".ctor" or "Invoke"))
+            if (!ProgramKinds.IsActionOrFunc(c.Type) || !kinds.IsCore(c.Member.Parent) || c.Name is not (".ctor" or "Invoke"))
             {
                 return false;
             }
 
-            Delegate(c.Token, c.Name, c.Signature, Invoked(c.Member.Parent));
+            Delegate(c.Token, c.Name, c.Signature, kinds.Invoked(c.Member.Parent));
             return true;
         }
 
@@ -1151,9 +1155,6 @@ public static partial class ProgramExtractor
             }
         }
 
-        /// <summary>Whether it is the signature of the constructor of a delegate: <c>void .ctor(object, native int)</c>.</summary>
-        private static bool MakesOne(BlobReader signature) => Whole(signature, 0x20, 2, 0x01, 0x1C, 0x18);
-
         /// <summary>
         /// A method of .NET whose meaning the model states itself (ADR-14): what it does was read in the sources of the runtime, and the tests compare both.
         /// Name, type, number of parameters and the assembly have to be right; everything else stays unknown.
@@ -1176,18 +1177,18 @@ public static partial class ProgramExtractor
             // ECMA-335 II.23.2.2. Match the open signature before substituting the arguments.
             return Takes(c, (type, c.Name) switch
             {
-                ("System.Collections.Generic.List`1", "get_Count") when list.Shape == ProgramShape.List && Whole(signature, 0x20, 0, 0x08)
+                ("System.Collections.Generic.List`1", "get_Count") when list.Shape == ProgramShape.List && ProgramKinds.Whole(signature, 0x20, 0, 0x08)
                     => new(0, ExternalKind.ListCount, [list], ProgramKind.Int32, "System.Collections.Generic.List::get_Count"),
-                ("System.Collections.Generic.List`1", "get_Item") when list.Shape == ProgramShape.List && Whole(signature, 0x20, 1, 0x13, 0, 0x08)
+                ("System.Collections.Generic.List`1", "get_Item") when list.Shape == ProgramShape.List && ProgramKinds.Whole(signature, 0x20, 1, 0x13, 0, 0x08)
                     => new(0, ExternalKind.ListItem, [list, ProgramKind.Int32], entry, "System.Collections.Generic.List::get_Item"),
-                (ProgramTypes.ReadOnlyCollection, "get_Count") when list.Shape == ProgramShape.List && Whole(signature, 0x20, 0, 0x08)
+                (ProgramTypes.ReadOnlyCollection, "get_Count") when list.Shape == ProgramShape.List && ProgramKinds.Whole(signature, 0x20, 0, 0x08)
                     => new(0, ExternalKind.ListCount, [list], ProgramKind.Int32, "System.Collections.Generic.IReadOnlyCollection::get_Count"),
-                (ProgramTypes.ReadOnlyIndexed, "get_Item") when list.Shape == ProgramShape.List && Whole(signature, 0x20, 1, 0x13, 0, 0x08)
+                (ProgramTypes.ReadOnlyIndexed, "get_Item") when list.Shape == ProgramShape.List && ProgramKinds.Whole(signature, 0x20, 1, 0x13, 0, 0x08)
                     => new(0, ExternalKind.ReadOnlyItem, [list, ProgramKind.Int32], entry, "System.Collections.Generic.IReadOnlyList::get_Item"),
-                ("System.Collections.Generic.EqualityComparer`1", "Create") when !kinds.IsNullableOrStruct(entry) && Bytes(ref signature, 0, 2)
-                    && GenericClass(ref signature, type, 1, 0x13, 0)
-                    && GenericClass(ref signature, "System.Func`3", 3, 0x13, 0, 0x13, 0, 0x02)
-                    && GenericClass(ref signature, "System.Func`2", 2, 0x13, 0, 0x08) && signature.RemainingBytes == 0
+                ("System.Collections.Generic.EqualityComparer`1", "Create") when !kinds.IsNullableOrStruct(entry) && ProgramKinds.Bytes(ref signature, 0, 2)
+                    && kinds.GenericClass(ref signature, type, 1, 0x13, 0)
+                    && kinds.GenericClass(ref signature, "System.Func`3", 3, 0x13, 0, 0x13, 0, 0x02)
+                    && kinds.GenericClass(ref signature, "System.Func`2", 2, 0x13, 0, 0x08) && signature.RemainingBytes == 0
                     => new(0, ExternalKind.ComparerNew, [ProgramKind.Object with { Delegate = kinds.Function([entry, entry], ProgramKind.Bool), Type = Types.Of(ProgramTypes.Function + "3", entry.Type, entry.Type, Types.Of("System.Boolean", false)) }, ProgramKind.Object],
                         ProgramKind.Object with { Type = Types.Of(ProgramTypes.DefaultComparer, entry.Type) }, "System.Collections.Generic.EqualityComparer::Create"),
                 _ => null,
@@ -1247,7 +1248,7 @@ public static partial class ProgramExtractor
 
             var member = md.GetMemberReference((MemberReferenceHandle)handle);
             var blob = md.GetBlobReader(member.Signature);
-            return md.StringComparer.Equals(member.Name, name) && kinds.IsCore(member.Parent) && kinds.Parent(member.Parent).Name == type && Bytes(ref blob, signature);
+            return md.StringComparer.Equals(member.Name, name) && kinds.IsCore(member.Parent) && kinds.Parent(member.Parent).Name == type && ProgramKinds.Bytes(ref blob, signature);
         }
 
         /// <summary>
@@ -1344,9 +1345,9 @@ public static partial class ProgramExtractor
             }
 
             var signature = md.GetBlobReader(member.Signature);
-            var asks = name == (dictionary ? "ContainsKey" : "Contains") && Whole(signature, 0x20, 1, 0x02, 0x13, 0);
-            var reads = !asks && dictionary && name == "get_Item" && Whole(signature, 0x20, 1, 0x13, 1, 0x13, 0);
-            var tries = !asks && !reads && dictionary && name == "TryGetValue" && Whole(signature, 0x20, 2, 0x02, 0x13, 0, 0x10, 0x13, 1);
+            var asks = name == (dictionary ? "ContainsKey" : "Contains") && ProgramKinds.Whole(signature, 0x20, 1, 0x02, 0x13, 0);
+            var reads = !asks && dictionary && name == "get_Item" && ProgramKinds.Whole(signature, 0x20, 1, 0x13, 1, 0x13, 0);
+            var tries = !asks && !reads && dictionary && name == "TryGetValue" && ProgramKinds.Whole(signature, 0x20, 2, 0x02, 0x13, 0, 0x10, 0x13, 1);
             if (!(asks || reads || tries))
             {
                 return false;
@@ -1399,9 +1400,9 @@ public static partial class ProgramExtractor
         {
             var signature = md.GetBlobReader(c.Member.Signature);
             return c.Type == "System.Threading.Monitor" && c.Call.Op == ProgramOp.Call && kinds.IsThreading(c.Member.Parent) && Takes(c,
-                c.Name == "Enter" && Whole(signature, 0, 2, 0x01, 0x1C, 0x10, 0x02)
+                c.Name == "Enter" && ProgramKinds.Whole(signature, 0, 2, 0x01, 0x1C, 0x10, 0x02)
                     ? new(0, ExternalKind.MonitorEnter, [ProgramKind.Object, ProgramKind.Other], null, "System.Threading.Monitor::Enter")
-                : c.Name == "Exit" && Whole(signature, 0, 1, 0x01, 0x1C)
+                : c.Name == "Exit" && ProgramKinds.Whole(signature, 0, 1, 0x01, 0x1C)
                     ? new(0, ExternalKind.MonitorExit, [ProgramKind.Object], null, "System.Threading.Monitor::Exit")
                 : null);
         }
@@ -1459,32 +1460,12 @@ public static partial class ProgramExtractor
                 : types[0] is { } returns ? ProgramBigInteger.Member(name, header == 0x20, returns, parameters) : null;
         }
 
-        private static bool Bytes(ref BlobReader blob, params ReadOnlySpan<byte> expected)
-        {
-            foreach (var b in expected)
-            {
-                if (blob.RemainingBytes == 0 || blob.ReadByte() != b)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        /// <summary>Whether the signature, or what is left of it, is this and nothing more.</summary>
-        private static bool Whole(BlobReader signature, params ReadOnlySpan<byte> expected) => Bytes(ref signature, expected) && signature.RemainingBytes == 0;
-
-        private bool GenericClass(ref BlobReader signature, string name, params ReadOnlySpan<byte> arguments)
-            => Bytes(ref signature, 0x15, 0x12) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type
-                && kinds.IsCollections(type) && kinds.Parent(type).Name == name && Bytes(ref signature, arguments);
-
         /// <summary>Whether it is a static method of this type with one type parameter (ECMA-335 II.23.2.2). The assembly is not looked at.</summary>
         /// <param name="signature">What stands behind that, from the number of parameters on.</param>
         private bool HasOneTypeParameter(GenericCall c, string type, out BlobReader signature)
         {
             signature = md.GetBlobReader(c.Member.Signature);
-            return kinds.Parent(c.Member.Parent).Name == type && Bytes(ref signature, 0x10, 1);
+            return kinds.Parent(c.Member.Parent).Name == type && ProgramKinds.Bytes(ref signature, 0x10, 1);
         }
 
         /// <summary>The type of the entries for a method of <c>Enumerable</c> with one type parameter; null for any other method and for entries the model does not describe.</summary>
@@ -1508,17 +1489,17 @@ public static partial class ProgramExtractor
             var (token, member) = (c.Token, c.Member);
             // Enum entries also map to Int32 in the program. Only the actual System.Int32 instantiation is in the iterator profile.
             var arguments = md.GetBlobReader(c.Specification.Signature);
-            var ints = Whole(arguments, 0x0a, 1, 0x08);
+            var ints = ProgramKinds.Whole(arguments, 0x0a, 1, 0x08);
             var count = signature.ReadCompressedInteger();
             if (md.StringComparer.Equals(member.Name, "Reverse") && count == 1 && ints
-                && GenericClass(ref signature, enumerable, 1, 0x1e, 0) && Whole(signature, 0x1d, 0x1e, 0))
+                && kinds.GenericClass(ref signature, enumerable, 1, 0x1e, 0) && ProgramKinds.Whole(signature, 0x1d, 0x1e, 0))
             {
                 tables.Set(new ProgramExternal(token, ExternalKind.ReverseInts, [ProgramKind.ArrayOf(entry)], ProgramKind.Object, "System.Linq.Enumerable::Reverse<int>"));
                 return true;
             }
 
-            if (!md.StringComparer.Equals(member.Name, "SequenceEqual") || !Bytes(ref signature, 0x02)
-                || !GenericClass(ref signature, enumerable, 1, 0x1e, 0) || !GenericClass(ref signature, enumerable, 1, 0x1e, 0))
+            if (!md.StringComparer.Equals(member.Name, "SequenceEqual") || !ProgramKinds.Bytes(ref signature, 0x02)
+                || !kinds.GenericClass(ref signature, enumerable, 1, 0x1e, 0) || !kinds.GenericClass(ref signature, enumerable, 1, 0x1e, 0))
             {
                 return false;
             }
@@ -1528,7 +1509,7 @@ public static partial class ProgramExtractor
             {
                 2 when ints && signature.RemainingBytes == 0
                     => new(token, ExternalKind.IteratorEqual, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual<int>"),
-                3 when GenericClass(ref signature, "System.Collections.Generic.IEqualityComparer`1", 1, 0x1e, 0) && signature.RemainingBytes == 0
+                3 when kinds.GenericClass(ref signature, "System.Collections.Generic.IEqualityComparer`1", 1, 0x1e, 0) && signature.RemainingBytes == 0
                     => new(token, ExternalKind.SequenceEqual, [sequence, sequence, ProgramKind.Object with { Type = Types.Of(ProgramTypes.Comparer, entry.Type) }], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual"),
                 _ => null,
             };
@@ -1552,22 +1533,6 @@ public static partial class ProgramExtractor
             }
         }
 
-        private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
-
-        /// <summary>A delegate type of the assembly, or an <c>Action</c> or a <c>Func</c>, with the parameters and the result of its <c>Invoke</c>; a mere object if the metadata does not say them.</summary>
-        private (ProgramKind Type, ImmutableArray<ProgramKind> Parameters, ProgramKind? Returns) Invoked(EntityHandle type)
-        {
-            if (type.Kind == HandleKind.TypeDefinition)
-            {
-                var invoked = md.GetTypeDefinition((TypeDefinitionHandle)type).GetMethods().Select(md.GetMethodDefinition).Where(m => md.StringComparer.Equals(m.Name, "Invoke")).Select(m => m.DecodeSignature(kinds, [])).ToList();
-                return invoked is [var invoke] ? (kinds.DelegateTypeOf(type), invoke.ParameterTypes, ProgramKinds.Returned(invoke)) : (ProgramKind.Object, [], null);
-            }
-
-            var (name, arguments) = kinds.Parent(type);
-            var isAction = name.StartsWith("System.Action", StringComparison.Ordinal);
-            return isAction || arguments.Length > 0 ? (kinds.DelegateTypeOf(type), isAction ? arguments : arguments[..^1], isAction ? null : arguments[^1]) : (ProgramKind.Object, [], null);
-        }
-
         /// <param name="type">The delegate type with the parameters and the result of its <c>Invoke</c>; a mere object if the metadata does not say them.</param>
         private void Delegate(int token, string name, MethodSignature<ProgramKind> signature, (ProgramKind Type, ImmutableArray<ProgramKind> Parameters, ProgramKind? Returns) type)
             => tables.Set(name switch
@@ -1583,177 +1548,5 @@ public static partial class ProgramExtractor
             });
 
         /* Classes */
-
-        /* Fields */
-
-        /* Static fields */
-
-        /// <summary>Whether the field is one of the constants of decimal (ADR-48).</summary>
-        private bool Constant(int token, MemberReferenceHandle handle)
-        {
-            var field = md.GetMemberReference(handle);
-            var signature = md.GetBlobReader(field.Signature);
-            if (!kinds.IsDecimal(field.Parent) || ProgramDecimal.Field(token, md.GetString(field.Name)) is not { } constant || !Bytes(ref signature, 0x06, 0x11) || !kinds.IsDecimal(signature.ReadTypeHandle()) || signature.RemainingBytes > 0)
-            {
-                return false;
-            }
-
-            tables.Set(constant);
-            return true;
-        }
-
-        /// <summary>
-        /// A constant or an object of a <c>static readonly</c> field (ADR-22, ADR-30), and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
-        /// the object a delegate without captured variables is called on. The content is not believed because of the name; every
-        /// store to the field in the whole assembly is checked. The type is private to another one, so that no other assembly can store to it.
-        /// </summary>
-        private void Static(int token, string from)
-        {
-            if (tables.Externals.ContainsKey(token) || (image.Entity(token) is { Kind: HandleKind.MemberReference } reference && Constant(token, (MemberReferenceHandle)reference)))
-            {
-                return;
-            }
-
-            // First: under another token can stand a method of the program or a call of Array.Empty.
-            if (image.Entity(token) is not { Kind: HandleKind.FieldDefinition } handle)
-            {
-                throw new Refused($"{from} uses a static field of a generic type or of another assembly; that is outside the profile.");
-            }
-
-            if (tables.Statics.ContainsKey(token) || tables.Methods.ContainsKey(token))
-            {
-                return;
-            }
-
-            var field = md.GetFieldDefinition((FieldDefinitionHandle)handle);
-            var owner = field.GetDeclaringType();
-            var type = md.GetTypeDefinition(owner);
-            var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
-            loading.Reach(owner);
-            // The runtime does not run such a method.
-            if (MetadataFlags.IsInstanceField((int)field.Attributes))
-            {
-                throw new Refused($"{from} uses {name}, a field of an object, as a static field; that is not valid code.");
-            }
-
-            Refused.IfUnknown(CilExtractor.UnknownOfPlace(type), kinds.NameOf(owner));
-            Refused.IfUnknown(UnknownOfStatic(field), name);
-            if (Describe(token, field, type, name) is not { } reason)
-            {
-                return;
-            }
-
-            var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one with a constant or a new object: {reason}.");
-            // What spoils a readonly field spoils one that C# writes as well: its name can stand in an attribute, and the code of another lambda can keep the class from loading.
-            if (IsReachedOtherwise(field) || IsOfOneThread(field) || loading.Loads(owner) is not null || MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
-                || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false))
-            {
-                throw refused;
-            }
-
-            // An access runs the static constructor of the type. It must do nothing but create the one object.
-            var instance = 0;
-            if (image.Initializer(type) is { } initializer)
-            {
-                instance = Instance(initializer, owner) ?? throw refused;
-            }
-
-            var stores = Stores(token) ?? throw refused;
-            if (token == instance)
-            {
-                if (stores.Count != 1)
-                {
-                    throw refused;
-                }
-
-                tables.Set(new ProgramStatic(token, 0, false, MetadataTokens.GetToken(owner), name) { Type = kinds.TypeOf(owner).Type });
-                tables.Class(MetadataTokens.GetToken(owner));
-                return;
-            }
-
-            // Before every store the same delegate is made: the object or null, ldftn, newobj and mostly dup.
-            var contents = stores.Select(s => Cached(s.Code, s.At, instance, owner)).Distinct().ToList();
-            if (contents is not [{ } content])
-            {
-                throw new Refused($"{from} makes a delegate of another type than Action, Func or one of the assembly, or one to a method of another assembly or of another class than its object; that is outside the profile.");
-            }
-
-            tables.Set(new ProgramStatic(token, content.Method, content.Bound, 0, name) { Delegate = content.Type, Type = content.Exact });
-            pending.Enqueue(content.Method);
-        }
-
-        /// <summary>The method and the type of the delegate the store at this position caches; <c>null</c> if it can store anything else.</summary>
-        private (int Method, bool Bound, int Type, int Exact)? Cached(List<IlInstruction> code, int at, int instance, TypeDefinitionHandle owner)
-        {
-            // A delegate the method makes but never uses is stored without a copy.
-            var create = at > 0 && code[at - 1].Op == ILOpCode.Dup ? at - 2 : at - 1;
-            if (create < 2 || code[create].Op != ILOpCode.Newobj || DelegateMade(code[create].Operand) is not { } type
-                || code[create - 1].Op != ILOpCode.Ldftn || image.Entity(code[create - 1].Operand).Kind != HandleKind.MethodDefinition)
-            {
-                return null;
-            }
-
-            var (first, last) = (code[create - 2], code[at]);
-            var bound = first.Op == ILOpCode.Ldsfld && first.Operand == instance;
-            if (bound && md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(code[create - 1].Operand)).GetDeclaringType() != owner)
-            {
-                return null;
-            }
-
-            return (bound || first.Op == ILOpCode.Ldnull) && !code.Exists(i => i.Targets.Any(t => t > first.Offset && t <= last.Offset)) ? (code[create - 1].Operand, bound, type.Delegate, type.Type) : null;
-        }
-
-        /// <summary>The delegate type whose member the token names, a mere object for a generic one of the assembly; <c>null</c> if it is no delegate.</summary>
-        private ProgramKind? DelegateMade(int token)
-        {
-            var handle = image.Entity(token);
-            return handle.Kind switch
-            {
-                HandleKind.MethodDefinition when md.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType() is var type && kinds.IsDelegate(type) => kinds.DelegateTypeOf(type),
-                HandleKind.MemberReference when md.GetMemberReference((MemberReferenceHandle)handle).Parent is var parent && kinds.IsCore(parent) && IsActionOrFunc(kinds.Parent(parent).Name) => kinds.DelegateTypeOf(parent),
-                _ => null,
-            };
-        }
-
-        /// <summary>The flags of a delegate type the model does not know. <c>Abstract</c> is one: the runtime makes no delegate of such a type.</summary>
-        private int UnknownOfDelegate(TypeDefinitionHandle type)
-        {
-            var attributes = md.GetTypeDefinition(type).Attributes;
-            return MetadataFlags.UnknownOfType((int)attributes) | (int)(attributes & TypeAttributes.Abstract);
-        }
-
-        /// <summary>The static field of the type in which its static constructor puts a new object of the type, if that is all it does.</summary>
-        private int? Instance(MethodDefinitionHandle initializer, TypeDefinitionHandle owner)
-        {
-            // The runtime runs both only if they are marked as constructors.
-            if (Straight(initializer)?.Code is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
-                || image.Entity(create.Operand) is not { Kind: HandleKind.MethodDefinition } constructor
-                || md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() != owner
-                || Straight((MethodDefinitionHandle)constructor)?.Code is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
-                || image.Entity(call.Operand) is not { Kind: HandleKind.MemberReference } parent
-                || !IsObjectConstructor((MemberReferenceHandle)parent) || (md.GetTypeDefinition(owner).Attributes & TypeAttributes.Abstract) != 0)
-            {
-                return null;
-            }
-
-            return IsOwn(store.Operand, owner) ? store.Operand : null;
-        }
-
-        /// <summary>The instructions of a body without <c>nop</c>.</summary>
-        private List<IlInstruction> Body(MethodDefinitionHandle handle)
-            => IlReader.Read(pe.GetMethodBody(md.GetMethodDefinition(handle).RelativeVirtualAddress).GetILReader()).Where(i => i.Op != ILOpCode.Nop).ToList();
-
-        /// <summary>
-        /// Every store to a static field in the assembly; <c>null</c> if anything else than <c>ldsfld</c> or <c>stsfld</c> names the field by its own token. The instructions for the
-        /// fields of objects reach a static one too and ignore the object. A method that is not marked as IL does not run, whatever stands in it.
-        /// </summary>
-        private List<(List<IlInstruction> Code, int At)>? Stores(int field)
-        {
-            uses ??= md.MethodDefinitions.Where(h => md.GetMethodDefinition(h) is { RelativeVirtualAddress: not 0 } m && (m.ImplAttributes & MethodImplAttributes.CodeTypeMask) == MethodImplAttributes.IL)
-                .Select(Body).SelectMany(code => code.Select((_, at) => (Code: code, At: at)))
-                .Where(u => u.Code[u.At] is { Literal: null, Op: not ILOpCode.Ldsfld } i && i.Operand >> 24 == (int)HandleKind.FieldDefinition).ToLookup(u => u.Code[u.At].Operand);
-            var found = uses[field].ToList();
-            return found.Exists(u => u.Code[u.At].Op != ILOpCode.Stsfld) ? null : found;
-        }
     }
 }

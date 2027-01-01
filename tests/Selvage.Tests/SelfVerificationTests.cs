@@ -37,7 +37,7 @@ public sealed class SelfVerificationTests
         ["IrCall.Returned/3"] = "takes lists of any objects",
         ["SourceTrace.Outside/1"] = "chooses between two exception classes, and a clause cannot ask for the class of an object",
         ["PipelineOptions.Format/1"] = "throws an exception class of the assembly, which Spec.Throws cannot name (SEL1016)",
-        ["Reader.IsActionOrFunc/1"] = SearchesStrings,
+        ["ProgramKinds.IsActionOrFunc/1"] = SearchesStrings,
         ["VirtualCalls.IsOutside/1"] = SearchesStrings,
         ["ObjectProber.IsOptional/1"] = SearchesStrings,
         ["ObjectProber.IsText/1"] = SearchesStrings,
@@ -114,6 +114,7 @@ public sealed class SelfVerificationTests
         ["ProgramTables.get_Literals/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTables.get_HasTexts/0"] = "says whether a field is null, so a rule would repeat the body", // issue 497
         ["Reader.get_Tables/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["StaticFields.get_Puts/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["TypeLoading.get_Reached/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
         ["ProgramTypes.Members/1"] = ReadsAList,

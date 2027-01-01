@@ -19,8 +19,8 @@ public static partial class ProgramExtractor
             }
 
             var isAny = md.StringComparer.Equals(c.Member.Name, "Any");
-            if (!(isAny || md.StringComparer.Equals(c.Member.Name, "All")) || !Bytes(ref signature, 2, 0x02) || !GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0)
-                || !GenericClass(ref signature, "System.Func`2", 2, 0x1e, 0, 0x02) || signature.RemainingBytes != 0)
+            if (!(isAny || md.StringComparer.Equals(c.Member.Name, "All")) || !ProgramKinds.Bytes(ref signature, 2, 0x02) || !kinds.GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0)
+                || !kinds.GenericClass(ref signature, "System.Func`2", 2, 0x1e, 0, 0x02) || signature.RemainingBytes != 0)
             {
                 return false;
             }

@@ -307,6 +307,55 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// <summary>The result of a method, null if it has none.</summary>
     public static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == Void ? null : signature.ReturnType;
 
+    /// <summary>Takes these bytes from a signature. Returns false where the first other one stands.</summary>
+    internal static bool Bytes(ref BlobReader blob, params ReadOnlySpan<byte> expected)
+    {
+        foreach (var b in expected)
+        {
+            if (blob.RemainingBytes == 0 || blob.ReadByte() != b)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether the signature, or what is left of it, is this and nothing more.</summary>
+    internal static bool Whole(BlobReader signature, params ReadOnlySpan<byte> expected) => Bytes(ref signature, expected) && signature.RemainingBytes == 0;
+
+    /// <summary>Takes a class of the collections of .NET with its type arguments from a signature.</summary>
+    internal bool GenericClass(ref BlobReader signature, string name, params ReadOnlySpan<byte> arguments)
+        => Bytes(ref signature, 0x15, 0x12) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type
+            && IsCollections(type) && Parent(type).Name == name && Bytes(ref signature, arguments);
+
+    /// <summary>Whether it is the signature of the constructor of a delegate: <c>void .ctor(object, native int)</c>.</summary>
+    internal static bool IsConstructorOfDelegate(BlobReader signature) => Whole(signature, 0x20, 2, 0x01, 0x1C, 0x18);
+
+    /// <summary>Whether the name is that of an <c>Action</c> or a <c>Func</c>.</summary>
+    internal static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
+
+    /// <summary>A delegate type of the assembly, or an <c>Action</c> or a <c>Func</c>, with the parameters and the result of its <c>Invoke</c>; a mere object if the metadata does not say them.</summary>
+    internal (ProgramKind Type, ImmutableArray<ProgramKind> Parameters, ProgramKind? Returns) Invoked(EntityHandle type)
+    {
+        if (type.Kind == HandleKind.TypeDefinition)
+        {
+            var invoked = md.GetTypeDefinition((TypeDefinitionHandle)type).GetMethods().Select(md.GetMethodDefinition).Where(m => md.StringComparer.Equals(m.Name, "Invoke")).Select(m => m.DecodeSignature(this, [])).ToList();
+            return invoked is [var invoke] ? (DelegateTypeOf(type), invoke.ParameterTypes, Returned(invoke)) : (ProgramKind.Object, [], null);
+        }
+
+        var (name, arguments) = Parent(type);
+        var isAction = name.StartsWith("System.Action", StringComparison.Ordinal);
+        return isAction || arguments.Length > 0 ? (DelegateTypeOf(type), isAction ? arguments : arguments[..^1], isAction ? null : arguments[^1]) : (ProgramKind.Object, [], null);
+    }
+
+    /// <summary>The flags of a delegate type the model does not know. <c>Abstract</c> is one: the runtime makes no delegate of such a type.</summary>
+    internal int UnknownOfDelegate(TypeDefinitionHandle type)
+    {
+        var attributes = md.GetTypeDefinition(type).Attributes;
+        return MetadataFlags.UnknownOfType((int)attributes) | (int)(attributes & TypeAttributes.Abstract);
+    }
+
     /// <summary>The type an instruction names, for a message.</summary>
     public string Describe(EntityHandle type) => type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : type.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type) : "arrays or generic types";
 
