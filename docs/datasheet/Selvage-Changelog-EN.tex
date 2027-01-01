@@ -46,6 +46,16 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.7.0 (in development)}
+
+Not published yet. This version is about collections.
+
+\subsection{For contributors}
+
+\change{496}{Each described member of .NET stands in one table}
+{What the model knows about a member such as \code{Math.Clamp} or \code{Enumerable.Any} is now a method of its own, and two tables name these methods in the order in which they are asked. Bodies written for such members share one header, which also fits long ones, and their exceptions one list of numbers. The proof files are the same as before.}
+
+% =============================================================================
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
