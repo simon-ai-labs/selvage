@@ -53,24 +53,24 @@ A start names the texts that occur. Its functions of texts join and read exactly
 `Joined.real_read`; so no precondition can be met only because the functions are arbitrary. -/
 
 /-- The code units of the text with this number. -/
-def unitsOf (known : List (Nat × List Nat)) (n : Nat) : Option (List Nat) := (known.find? (·.1 == n)).map (·.2)
+def unitsOf (known : List (Nat × List Nat)) (n : Int) : Option (List Nat) := (known.find? fun e => (e.1 : Int) == n).map (·.2)
 
 def Texts.of (known : List (Nat × List Nat)) (asks : List (Nat × Nat × Int × Int) := []) : Texts where
-  join a b := match unitsOf known a.toNat, unitsOf known b.toNat with
+  join a b := match unitsOf known a, unitsOf known b with
     | some u, some v => match known.find? (·.2 == u ++ v) with
-      | some (n, _) => .ofNat 48 n
+      | some (n, _) => .ofNat 80 n
       | none => Texts.base.join a b
     | _, _ => Texts.base.join a b
-  char a index := match unitsOf known a.toNat with
+  char a index := match unitsOf known a with
     | some u => .ofNat 16 ((if index < 0x1000 then u[index]? else u.reverse[index - 0x1000]?).getD 0)
     | none => Texts.base.char a index
-  ask q a k := match asks.find? fun e => e.1 == q && e.2.1 == a && e.2.2.1 == k.toInt with
+  ask q a k := match asks.find? fun e => e.1 == q && e.2.1 == a && e.2.2.1 == k with
     | some e => .ofInt 64 e.2.2.2
     | none => 0
 
 /-- The code units of a text with this number and this length, if the start names it. The number of an empty text says nothing. -/
-def named (known : List (Nat × List Nat)) (x : BitVec 64 × BitVec 32) : Option (List Nat) :=
-  if x.2 = 0 then some [] else match unitsOf known x.1.toNat with
+def named (known : List (Nat × List Nat)) (x : Int × BitVec 32) : Option (List Nat) :=
+  if x.2 = 0 then some [] else match unitsOf known x.1 with
     | some u => if u.length = x.2.toNat then some u else none
     | none => none
 
@@ -108,12 +108,12 @@ def namesReal (known : List (Nat × List Nat)) (i : Image) (heap : List Obj) (v 
     that the answer of a list the start does not mention is not taken for a no. -/
 def asksReal (asks : List (Nat × Nat × Int × Int)) (i : Image) (heap : List Obj) (v : View) (observe : List Observation) : Bool :=
   asks.all (fun e => match heap[e.2.1]? with
-    | some (.items _ _ items) => e.1 != 0 || (e.2.2.2 != 0) == items.any fun x => i.keyOf heap x == some (.ofInt 64 e.2.2.1)
+    | some (.items _ _ items) => e.1 != 0 || (e.2.2.2 != 0) == items.any fun x => i.keyOf heap x == some e.2.2.1
     | _ => true) &&
   observe.all fun
     | .asked p key _ => match p.at i v, key.read i v with
       | some (.ref (some a)), some k => match heap[a]? with
-        | some (.items _ _ _) => asks.any fun e => e.1 == 0 && e.2.1 == a && e.2.2.1 == k.toInt
+        | some (.items _ _ _) => asks.any fun e => e.1 == 0 && e.2.1 == a && e.2.2.1 == k
         | _ => true
       | _, _ => true
     | _ => true
@@ -251,7 +251,7 @@ theorem assoc_mem {α : Type} : ∀ {l : List (Nat × α)} {k v}, assoc l k = so
 
 /-! ### The texts of a start are joined as .NET joins them -/
 
-theorem ordered_first : ∀ {known : List (Nat × List Nat)}, ordered known = true → ∀ e ∈ known, e.1 < 2 ^ 64 ∧ e.1 / 2 ^ 48 = e.2.headD 0 ∧ e.2.length < 2 ^ 31
+theorem ordered_first : ∀ {known : List (Nat × List Nat)}, ordered known = true → ∀ e ∈ known, e.1 < 2 ^ 96 ∧ e.1 / 2 ^ 80 = e.2.headD 0 ∧ e.2.length < 2 ^ 31
   | [], _, _, h => by cases h
   | (n, u) :: rest, h, e, he => by
     simp only [ordered, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
@@ -259,12 +259,12 @@ theorem ordered_first : ∀ {known : List (Nat × List Nat)}, ordered known = tr
     · exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩
     · exact ordered_first h.2 e he
 
-theorem unitsOf_mem {known : List (Nat × List Nat)} {n : Nat} {u : List Nat} (h : unitsOf known n = some u) : (n, u) ∈ known := by
+theorem unitsOf_mem {known : List (Nat × List Nat)} {n : Int} {u : List Nat} (h : unitsOf known n = some u) : ∃ m : Nat, n = m ∧ (m, u) ∈ known := by
   unfold unitsOf at h
   obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
   have := List.find?_some he
   simp only [beq_iff_eq] at this
-  subst this; exact List.mem_of_find?_eq_some he
+  exact ⟨e.1, this.symm, List.mem_of_find?_eq_some he⟩
 
 theorem ordered_above : ∀ {known : List (Nat × List Nat)} {m : Nat} {u : List Nat}, ordered ((m, u) :: known) = true → ∀ e ∈ known, m < e.1
   | [], _, _, _, _, h => by cases h
@@ -282,13 +282,13 @@ theorem unitsOf_of_mem : ∀ {known : List (Nat × List Nat)}, ordered known = t
     rcases List.mem_cons.mp h with e | h'
     · cases e; simp [unitsOf]
     · have := ordered_above ho _ h'
-      have hn : (m == n) = false := by simp only [beq_eq_false_iff_ne]; simp only at this; omega
+      have hn : ((m : Int) == (n : Int)) = false := by simp only [beq_eq_false_iff_ne]; simp only at this; omega
       have hr : ordered rest = true := by simp only [ordered, Bool.and_eq_true] at ho; exact ho.2
       have := unitsOf_of_mem hr h'
       simpa only [unitsOf, List.find?_cons, hn] using this
 
-theorem named_sound {known : List (Nat × List Nat)} {x : BitVec 64 × BitVec 32} {u : List Nat} (h : named known x = some u) :
-    x.2.toNat = u.length ∧ (u ≠ [] → unitsOf known x.1.toNat = some u) := by
+theorem named_sound {known : List (Nat × List Nat)} {x : Int × BitVec 32} {u : List Nat} (h : named known x = some u) :
+    x.2.toNat = u.length ∧ (u ≠ [] → unitsOf known x.1 = some u) := by
   unfold named at h
   split at h
   · rename_i h0; cases h; exact ⟨by rw [h0]; rfl, fun h => (h rfl).elim⟩
@@ -300,7 +300,7 @@ theorem named_sound {known : List (Nat × List Nat)} {x : BitVec 64 × BitVec 32
 
 /-- What a rule reads of a text it joins is the length of the real text, and unless that is empty its number. -/
 theorem Joined.real_read {known : List (Nat × List Nat)} (ho : ordered known = true) {i : Image} {v : View} {asks : List (Nat × Nat × Int × Int)} (ht : v.texts = .of known asks) : ∀ {t : Joined} {u : List Nat},
-    t.real known i v = some u → ∃ x, t.read i v = some x ∧ x.2.toNat = u.length ∧ (u ≠ [] → unitsOf known x.1.toNat = some u) := by
+    t.real known i v = some u → ∃ x, t.read i v = some x ∧ x.2.toNat = u.length ∧ (u ≠ [] → unitsOf known x.1 = some u) := by
   intro t
   induction t with
   | place p =>
@@ -348,23 +348,24 @@ theorem Joined.real_read {known : List (Nat × List Nat)} (ho : ordered known = 
     subst hw
     have hm := List.mem_of_find?_eq_some hf
     obtain ⟨b1, b2, b3⟩ := ordered_first ho _ hm
-    obtain ⟨c1, c2, c3⟩ := ordered_first ho _ (unitsOf_mem (hxu e1))
+    obtain ⟨m, hxm, hm1⟩ := unitsOf_mem (hxu e1)
+    obtain ⟨c1, c2, c3⟩ := ordered_first ho _ hm1
     simp only [List.length_append] at b1 b2 b3 c1 c2 c3
     refine ⟨?_, fun _ => ?_⟩
     · simp only [joinedLength, BitVec.toNat_ofNat, hxl, hyl, List.length_append]; omega
-    · have hj : v.texts.join x.1 y.1 = .ofNat 48 n := by rw [ht]; simp only [Texts.of, hxu e1, hyu e2, hf]
-      have : (x.1.extractLsb' 48 16 ++ v.texts.join x.1 y.1).toNat = n := by
+    · have hj : v.texts.join x.1 y.1 = .ofNat 80 n := by rw [ht]; simp only [Texts.of, hxu e1, hyu e2, hf]
+      have : x.1 / firstPlace * firstPlace + (v.texts.join x.1 y.1).toNat = n := by
         have h2 := (v.texts.join x.1 y.1).isLt
         have hh : (u1 ++ u2).headD 0 = u1.headD 0 := by cases u1 <;> simp_all
-        rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt h2, BitVec.extractLsb'_toNat, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, hj, BitVec.toNat_ofNat]
+        rw [hj, BitVec.toNat_ofNat] at h2 ⊢
         rw [hh] at b2
-        omega
-      rw [this]; exact unitsOf_of_mem ho hm
+        rw [hxm, firstPlace]; omega
+      simp only [this]; exact unitsOf_of_mem ho hm
 
 /-- So a start that `check` accepts gives every joined text its rule reads the length and the number of the real one. -/
 theorem Start.real {c : Contract} {body : Image} (s : Start) (h : s.check c body = true) {t : Joined} {length : Bool} (hm : .joined t length ∈ c.observe) :
     let v : View := ⟨s.args, (s.world body).heap, (s.world body).heap, none, (s.world body).texts⟩
-    t.read body v = none ∨ ∃ u x, t.real s.texts body v = some u ∧ t.read body v = some x ∧ x.2.toNat = u.length ∧ (u ≠ [] → unitsOf s.texts x.1.toNat = some u) := by
+    t.read body v = none ∨ ∃ u x, t.real s.texts body v = some u ∧ t.read body v = some x ∧ x.2.toNat = u.length ∧ (u ≠ [] → unitsOf s.texts x.1 = some u) := by
   simp only [check, Bool.and_eq_true] at h
   have hr := h.1.1.2
   simp only [namesReal, Bool.and_eq_true] at hr

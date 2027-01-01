@@ -901,6 +901,12 @@ namespace Selvage.Frontend.Emit
                 throw new Stop();
             }
 
+            // The numbers of two texts (ADR-71).
+            if (left is BigInteger one && right is BigInteger other)
+            {
+                return kind == BinaryOperatorKind.Equals ? one == other : kind == BinaryOperatorKind.NotEquals ? one != other : throw new Stop();
+            }
+
             if (!(left is long x) || !(right is long y))
             {
                 throw new Stop();

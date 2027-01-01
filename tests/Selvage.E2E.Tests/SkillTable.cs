@@ -102,8 +102,9 @@ internal static class SkillTable
             "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length > 1); return s.StartsWith(\"ab\", StringComparison.Ordinal); }",
             "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length > 0); return s.EndsWith(\"b\", StringComparison.Ordinal); }",
             "bool M(string s) { Spec.Requires(s != null); Spec.Ensures((bool r) => !r || s.Length > 0); return s.StartsWith('a') || s.EndsWith('b'); }");
-        Works("an `int` as text with `n.ToString(CultureInfo.InvariantCulture)` and an enum of the project with `state.ToString()`, in the method and in clauses (`r == \"R-\" + n.ToString(CultureInfo.InvariantCulture)`)",
+        Works("an `int` or a `long` as text with `n.ToString(CultureInfo.InvariantCulture)` and an enum of the project with `state.ToString()`, in the method and in clauses (`r == \"R-\" + n.ToString(CultureInfo.InvariantCulture)`)",
             "string M(int n) { Spec.Ensures((string r) => r == \"R-\" + n.ToString(CultureInfo.InvariantCulture)); return \"R-\" + n.ToString(CultureInfo.InvariantCulture); }",
+            "string M(long n) { Spec.Ensures((string r) => r == \"R-\" + n.ToString(CultureInfo.InvariantCulture)); return \"R-\" + n.ToString(CultureInfo.InvariantCulture); }",
             "string M(E state) { Spec.Ensures((string r) => r == state.ToString()); return state.ToString(); } public enum E { A, B }");
 
         static string LengthOf(string expression) => $"int M(string s) {{ Spec.Requires(s != null && s.Length > 0); Spec.Ensures((int r) => r >= 0); return ({expression}).Length; }}";
@@ -116,8 +117,8 @@ internal static class SkillTable
         Open("`StartsWith(\"x\")` without `StringComparison.Ordinal`", TextTest("s.StartsWith(\"x\")"));
         Open("`IndexOf`", TextTest("s.IndexOf('a') >= 0"));
         Open("`Contains`", TextTest("s.Contains(\"a\")"));
-        Open("`ToString()` of a number without a culture, with a format or of `long`",
-            LengthOf("s.Length.ToString()"), LengthOf("s.Length.ToString(\"X\", CultureInfo.InvariantCulture)"), LengthOf("((long)s.Length).ToString(CultureInfo.InvariantCulture)"));
+        Open("`ToString()` of a number without a culture, with a format or of `uint` or `ulong`",
+            LengthOf("s.Length.ToString()"), LengthOf("s.Length.ToString(\"X\", CultureInfo.InvariantCulture)"), LengthOf("((ulong)s.Length).ToString(CultureInfo.InvariantCulture)"), LengthOf("((uint)s.Length).ToString(CultureInfo.InvariantCulture)"));
         Open("`ToString()` of an enum with `[Flags]` or two names for one value",
             "int M(E e) { Spec.Ensures((int r) => r >= 0); return e.ToString().Length; } [Flags] public enum E { A = 1, B = 2 }",
             "int M(E e) { Spec.Ensures((int r) => r >= 0); return e.ToString().Length; } public enum E { A = 1, B = 1 }");

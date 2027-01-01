@@ -25,7 +25,7 @@ public static class Shares
     [Verify]
     public static (int Count, string? Problem) Checked((int Count, string? Problem) read, int limit)
     {
-        Spec.Ensures(((int Count, string? Problem) r) => r == (read.Problem == null && read.Count > limit ? (limit, "too many") : (read.Count, read.Problem)));
+        Spec.Ensures(((int Count, string? Problem) r) => read.Problem == null && read.Count > limit ? r == (limit, "too many") : r == read);
 
         var result = read;
         if (read.Problem == null && read.Count > limit)

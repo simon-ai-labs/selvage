@@ -28,6 +28,7 @@ public sealed class SelfVerificationTests
     private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
     private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
+    private const string WritesALong = $"makes a text of a long; version {Published}, which checks this build, does not describe that (ADR-71, issue 574)";
     private const string SearchesStrings = $"uses StartsWith or EndsWith; version {Published}, which checks this build, does not describe them (ADR-60, issue 116)";
 
     private const string UsesATuple = $"takes or returns a tuple; version {Published}, which checks this build, does not describe that (ADR-78, issue 579)";
@@ -70,6 +71,10 @@ public sealed class SelfVerificationTests
         ["ObjectProber.NewArray/1"] = WritesANumber,
         ["NameProvider.GetGenericMethodParameter/2"] = WritesANumber,
         ["NameProvider.GetGenericTypeParameter/2"] = WritesANumber,
+        ["CilPaths.Reason/2"] = WritesALong,
+        ["ExtractedText.Constant/2"] = WritesALong,
+        ["ExtractedText.Instruction/1"] = WritesALong,
+        ["ThreadReads.IsSettled/1"] = "adds two kinds to what a method with a rule says, so a rule would repeat the body",
         ["ProgramTypes.IsClass/1"] = AsksASet,
         ["ProgramRegions.Own/1"] = UsesATuple,
         ["ProgramRegions.Nested/2"] = UsesATuple,
