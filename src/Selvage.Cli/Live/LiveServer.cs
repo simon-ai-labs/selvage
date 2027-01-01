@@ -301,9 +301,9 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
         switch (request.Type)
         {
             case LiveRequest.Submit:
-                if (request.Project is not { } project || !IsPath(project, ".csproj") || (request.Buffers ?? new Dictionary<string, string>()).Any(b => !IsPath(b.Key, null) || b.Value is null))
+                if (request.Project is not { } project || !IsPath(project, ".csproj") || (request.Buffers ?? new Dictionary<string, string>()).Keys.Any(b => !IsPath(b, null)))
                 {
-                    return "A request names its project and its documents by full paths without '..', and gives the text of each document.";
+                    return "A request names its project and its documents by full paths without '..'.";
                 }
 
                 var job = LiveJob.For(project, request.Buffers ?? new Dictionary<string, string>(), request.Trusted == true);
