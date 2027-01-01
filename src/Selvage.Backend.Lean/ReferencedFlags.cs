@@ -84,6 +84,15 @@ internal sealed partial class ReferencedAssemblies
     private static bool HasOneNameTwice(MetadataReader library)
         => library.TypeDefinitions.Select(library.GetTypeDefinition).DistinctBy(t => (t.GetDeclaringType(), library.GetString(t.Namespace), library.GetString(t.Name))).Count() != library.TypeDefinitions.Count;
 
+    /// <summary>
+    /// Whether the assembly itself or one of its types, methods or fields has a name that is no valid UTF-8. All such bytes read as one and the same character, so that two names would look the same here that are two for the runtime.
+    /// </summary>
+    private static bool HasAnUnreadableName(MetadataReader library)
+        => library.TypeDefinitions.Select(library.GetTypeDefinition).SelectMany(t => new[] { t.Namespace, t.Name })
+            .Concat(library.ExportedTypes.Select(library.GetExportedType).SelectMany(t => new[] { t.Namespace, t.Name }))
+            .Concat(library.MethodDefinitions.Select(m => library.GetMethodDefinition(m).Name)).Concat(library.FieldDefinitions.Select(f => library.GetFieldDefinition(f).Name))
+            .Concat(library.IsAssembly ? [library.GetAssemblyDefinition().Name, library.GetAssemblyDefinition().Culture] : []).Any(n => library.GetString(n).Contains('\uFFFD', StringComparison.Ordinal));
+
     private bool IsDelegate(Shape type) => Parents(type).Base is { } parent && IsCore(parent, "MulticastDelegate");
 
     private static NotLoaded Contradiction(Shape type, string what) => new($"{type}, {what} in {type.Module.Where}, as no compiler writes it");
@@ -187,7 +196,7 @@ internal sealed partial class ReferencedAssemblies
                 return $"whose type parameter {type.Md.GetString(parameter.Name)} has a number or flags (0x{(int)parameter.Attributes:X}) that do not go with its place";
             }
 
-            var self = new Shape($"!{type.Module.Name}#{MetadataTokens.GetRowNumber(parameters[i])}", []) { Variable = (type.Module, parameters[i]) };
+            var self = new Shape($"!{type.Module.Number}#{MetadataTokens.GetRowNumber(parameters[i])}", []) { Variable = (type.Module, parameters[i]) };
             if (Bounds(self).Exists(b => b.Variable is { } at && Asked(at.Module, at.Handle, Around(at.Module, at.Handle)).Any(c => Plain(c).Key == self.Key)))
             {
                 return $"whose type parameter {type.Md.GetString(parameter.Name)} has itself as a constraint";

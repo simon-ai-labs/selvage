@@ -63,7 +63,7 @@ public static class AssemblyInspector
         var directory = beside ?? System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!;
         foreach (var handle in md.AssemblyReferences)
         {
-            var file = md.GetString(md.GetAssemblyReference(handle).Name) + ".dll";
+            var file = FileOf(md.GetString(md.GetAssemblyReference(handle).Name));
             var candidate = System.IO.Path.Combine(directory, file);
             if (File.Exists(candidate))
             {
@@ -135,6 +135,9 @@ public static class AssemblyInspector
         return methods;
     }
 
+    /// <summary>The file with a referenced assembly in the directory of the DLL. The name can hold any text, and one with a directory in it would lead to a file somewhere else.</summary>
+    private static string FileOf(string name) => name.IndexOfAny(['/', '\\', ':']) < 0 ? name + ".dll" : throw new BadImageFormatException($"The reference '{name}' is no name of an assembly.");
+
     /// <summary>
     /// The enums the assembly refers to and a DLL in <paramref name="directory"/> declares. A name that stands for types of two
     /// assemblies, or also for one of the assembly itself, is left out: in a signature they look the same.
@@ -153,7 +156,7 @@ public static class AssemblyInspector
                 continue;
             }
 
-            var file = name + ".dll";
+            var file = FileOf(name);
             if (!declared.TryGetValue(file, out var found))
             {
                 var path = System.IO.Path.Combine(directory, file);
