@@ -93,6 +93,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{518}{The build reports lost tasks, unused code and wrong layout}
 {The rules of .NET 11 and a fixed layout are on for the source and the tests of Selvage, and each rule that is off has its reason beside it. They found a \code{selvage mcp} that waited forever when its input failed with an unexpected error: it now ends with that error.}
 
+\change{520}{The container and the tests of VS Code are tried by themselves}
+{The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
+
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
 
