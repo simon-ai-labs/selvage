@@ -75,7 +75,7 @@ public static partial class ProgramExtractor
                 return "not exactly one instruction of the assembly stores to it, or something can take its address";
             }
 
-            if (Initializer(type) is not { } initializer)
+            if (image.Initializer(type) is not { } initializer)
             {
                 return "its type has no initializer";
             }
@@ -100,10 +100,10 @@ public static partial class ProgramExtractor
 
             if (made is { Class: { } created })
             {
-                statics[token] = new ProgramStatic(token, 0, false, created, name) { Type = field.DecodeSignature(kinds, []).Type };
+                tables.Set(new ProgramStatic(token, 0, false, created, name) { Type = field.DecodeSignature(kinds, []).Type });
                 if (created != 0)
                 {
-                    Class(created);
+                    tables.Class(created);
                 }
 
                 return null;
@@ -152,11 +152,11 @@ public static partial class ProgramExtractor
             var (body, read) = DescribedCode.Of(name, [.. il, 0x2A]);
             if (read.Instructions[0] is { Op: ProgramOp.Ldstr } text)
             {
-                Literal((int)text.Operand, name);
+                tables.Literal((int)text.Operand, name);
             }
 
-            methods[token] = new ProgramMethod(token, MetadataTokens.GetToken(field.GetDeclaringType()), true, false, [], field.DecodeSignature(kinds, []), 0, [], body,
-                texts is null ? read : ProgramStrings.Resolve(read), name);
+            tables.Set(new ProgramMethod(token, MetadataTokens.GetToken(field.GetDeclaringType()), true, false, [], field.DecodeSignature(kinds, []), 0, [], body,
+                !tables.HasTexts ? read : ProgramStrings.Resolve(read), name));
         }
 
         /// <summary>The body of a method that runs in a straight line: no jumps, no protected regions, no local variables, and nothing the runtime adds.</summary>
@@ -229,7 +229,7 @@ public static partial class ProgramExtractor
                     value = value.Constant < code[Math.Max(at - 2, 0)].Offset ? value with { Constant = null } : value;
                     (found, end) = i.Operand == field ? (value, i.Offset) : (found, end);
                 }
-                else if (i.Op == ILOpCode.Newobj && Entity(i.Operand) is { Kind: HandleKind.MethodDefinition } constructor)
+                else if (i.Op == ILOpCode.Newobj && image.Entity(i.Operand) is { Kind: HandleKind.MethodDefinition } constructor)
                 {
                     RequireAccess(new ProgramInstruction(i.Offset, ProgramOp.Newobj, default, i.Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
                     var made = (MethodDefinitionHandle)constructor;
@@ -268,7 +268,7 @@ public static partial class ProgramExtractor
                 case { Literal: not null }:
                     stack.Push(new Made(i.Op == ILOpCode.Ldc_i8 ? Held.Int64 : Held.Int32, i.Offset, IsBool: i.Literal is 0 or 1));
                     return true;
-                case { Op: ILOpCode.Ldnull or ILOpCode.Ldstr } when i.Op == ILOpCode.Ldnull || IsText(i.Operand):
+                case { Op: ILOpCode.Ldnull or ILOpCode.Ldstr } when i.Op == ILOpCode.Ldnull || image.IsText(i.Operand):
                     stack.Push(new Made(Held.Reference, i.Offset, Type: kinds.GetPrimitiveType(PrimitiveTypeCode.String), IsNull: i.Op == ILOpCode.Ldnull));
                     return true;
                 case { Op: ILOpCode.Conv_i8 or ILOpCode.Conv_u8 } when stack.TryPeek(out var top) && top is { Held: Held.Int32, Constant: not null }:
@@ -285,7 +285,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private bool Framework(IlInstruction i, Stack<Made> stack, TypeDefinitionHandle owner)
         {
-            if (i.Op is not (ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt) || Entity(i.Operand) is not { Kind: HandleKind.MemberReference } handle || referenced.Lacks((MemberReferenceHandle)handle, i.Op == ILOpCode.Newobj ? ProgramOp.Newobj : ProgramOp.Call) is not null)
+            if (i.Op is not (ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt) || image.Entity(i.Operand) is not { Kind: HandleKind.MemberReference } handle || referenced.Lacks((MemberReferenceHandle)handle, i.Op == ILOpCode.Newobj ? ProgramOp.Newobj : ProgramOp.Call) is not null)
             {
                 return false;
             }
@@ -346,8 +346,8 @@ public static partial class ProgramExtractor
         /// </summary>
         private bool IsLambda(List<IlInstruction> code, int at, TypeDefinitionHandle owner)
         {
-            if (at + 2 >= code.Count || code[at + 1].Op != ILOpCode.Ldftn || code[at + 2].Op != ILOpCode.Newobj || Entity(code[at + 2].Operand).IsNil || !MakesDelegate(code[at + 2].Operand, owner)
-                || Entity(code[at].Operand) is not { Kind: HandleKind.FieldDefinition } field || Entity(code[at + 1].Operand) is not { Kind: HandleKind.MethodDefinition } method)
+            if (at + 2 >= code.Count || code[at + 1].Op != ILOpCode.Ldftn || code[at + 2].Op != ILOpCode.Newobj || image.Entity(code[at + 2].Operand).IsNil || !MakesDelegate(code[at + 2].Operand, owner)
+                || image.Entity(code[at].Operand) is not { Kind: HandleKind.FieldDefinition } field || image.Entity(code[at + 1].Operand) is not { Kind: HandleKind.MethodDefinition } method)
             {
                 return false;
             }
@@ -361,7 +361,7 @@ public static partial class ProgramExtractor
             RequireAccess(new ProgramInstruction(code[at + 2].Offset, ProgramOp.Newobj, default, code[at + 2].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             return CilExtractor.RunsOnlyItsIl(md, body) && MetadataFlags.UnknownOfMethod((int)body.Attributes) == 0 && body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && loading.Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && loading.Loads(closure) is null
                 && type.GetDeclaringType() == owner && md.GetMethodDefinition((MethodDefinitionHandle)method).GetDeclaringType() == closure
-                && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer
+                && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && image.Initializer(type) is { } initializer
                 && Instance(initializer, closure) == code[at].Operand && Stores(code[at].Operand) is [_];
         }
 
@@ -419,12 +419,12 @@ public static partial class ProgramExtractor
             {
                 type = md.GetTypeDefinition(at);
                 var name = kinds.NameOf(at);
-                if (!IsClass(at) || kinds.IsDelegate(at) || type.GetGenericParameters().Count > 0)
+                if (!kinds.IsClass(at) || kinds.IsDelegate(at) || type.GetGenericParameters().Count > 0)
                 {
                     return $"and {name} is not an ordinary class without type parameters";
                 }
 
-                if (MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is not null)
+                if (MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && image.Initializer(type) is not null)
                 {
                     return $"and {name} has a static constructor, which runs first";
                 }
@@ -488,7 +488,7 @@ public static partial class ProgramExtractor
                     ILOpCode.Ldarg_s or ILOpCode.Ldarg => i.Operand,
                     _ => -1,
                 };
-                var token = i.Op is ILOpCode.Stfld or ILOpCode.Call ? Entity(i.Operand) : default;
+                var token = i.Op is ILOpCode.Stfld or ILOpCode.Call ? image.Entity(i.Operand) : default;
                 if (argument == 0)
                 {
                     stack.Push(new Made(Held.This));
@@ -616,13 +616,13 @@ public static partial class ProgramExtractor
         private ProgramKind FieldKind(int token) => md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(token)).DecodeSignature(kinds, []);
 
         private bool IsOwn(int token, TypeDefinitionHandle owner)
-            => Entity(token) is { Kind: HandleKind.FieldDefinition } field && md.GetFieldDefinition((FieldDefinitionHandle)field) is var definition
+            => image.Entity(token) is { Kind: HandleKind.FieldDefinition } field && md.GetFieldDefinition((FieldDefinitionHandle)field) is var definition
                 && definition.GetDeclaringType() == owner && !MetadataFlags.IsInstanceField((int)definition.Attributes) && UnknownOfStatic(definition) == 0;
 
         /// <summary>What an instruction that is not known to be harmless does, in words.</summary>
         private string Uses(IlInstruction i)
         {
-            var named = i.Op is ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt or ILOpCode.Ldsfld ? Entity(i.Operand) : default;
+            var named = i.Op is ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt or ILOpCode.Ldsfld ? image.Entity(i.Operand) : default;
             var what = named.Kind switch
             {
                 HandleKind.MethodDefinition => Name(i.Operand),

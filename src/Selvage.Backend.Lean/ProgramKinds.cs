@@ -280,6 +280,30 @@ public sealed class ProgramKinds : ISignatureTypeProvider<ProgramKind, Immutable
     /// <summary>Whether the name is that of an enum of another assembly that the program got with the integer behind it.</summary>
     public bool IsForeignEnum(string name) => foreign.ContainsKey(name);
 
+    /// <summary>The exceptions the model tells apart, with their names there.</summary>
+    internal static readonly Dictionary<string, string> Exceptions = new(StringComparer.Ordinal)
+    {
+        ["System.OverflowException"] = "overflow",
+        ["System.NullReferenceException"] = "nullReference",
+        ["System.DivideByZeroException"] = "divideByZero",
+        ["System.ArgumentException"] = "argument",
+        ["System.ArgumentNullException"] = "argumentNull",
+        ["System.ArgumentOutOfRangeException"] = "argumentOutOfRange",
+        ["System.InvalidOperationException"] = "invalidOperation",
+        ["System.NotSupportedException"] = "notSupported",
+        ["System.NotImplementedException"] = "notImplemented",
+        ["System.ArithmeticException"] = "arithmetic",
+        ["System.FormatException"] = "format",
+        ["System.IndexOutOfRangeException"] = "indexOutOfRange",
+    };
+
+    /// <summary>Whether the reference names <c>System.Exception</c> or one of the exceptions the model tells apart, those of .NET itself.</summary>
+    public bool IsException(EntityHandle type)
+        => type.Kind == HandleKind.TypeReference && IsCollections(type) && Parent(type).Name is var name && (name == "System.Exception" || Exceptions.ContainsKey(name));
+
+    /// <summary>Whether the type of the assembly is a class, and no struct and no interface.</summary>
+    public bool IsClass(TypeDefinitionHandle type) => !IsValueType(type) && (md.GetTypeDefinition(type).Attributes & TypeAttributes.Interface) == 0;
+
     /// <summary>The type an instruction names, for a message.</summary>
     public string Describe(EntityHandle type) => type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : type.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type) : "arrays or generic types";
 

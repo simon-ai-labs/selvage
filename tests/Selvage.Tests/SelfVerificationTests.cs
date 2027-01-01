@@ -92,7 +92,7 @@ public sealed class SelfVerificationTests
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
-        ["Reader.AskForTexts/0"] = "sets a property and says whether a field is null, so a rule would repeat the body",
+        ["ProgramTables.AskForTexts/0"] = "sets a property and says whether a field is null, so a rule would repeat the body",
         ["Reader.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramKinds.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramKinds.get_Void/0"] = "returns a constant and has no parameter",
@@ -105,6 +105,15 @@ public sealed class SelfVerificationTests
         ["ArgumentProvider.GetModifiedType/3"] = "takes a struct with a struct of .NET in it",
         ["Reader.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramKinds.get_Types/0"] = "returns a field, so a rule would repeat the body",
+        ["ProgramTables.get_Methods/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Externals/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Fields/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Classes/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Statics/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Entries/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Literals/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_HasTexts/0"] = "says whether a field is null, so a rule would repeat the body", // issue 497
+        ["Reader.get_Tables/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["TypeLoading.get_Reached/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
         ["ProgramTypes.Members/1"] = ReadsAList,

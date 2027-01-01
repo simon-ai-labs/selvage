@@ -30,10 +30,10 @@ public static partial class ProgramExtractor
             }
 
             const string name = "System.Collections.Generic.CollectionExtensions::GetValueOrDefault";
-            if (key == kinds.GetPrimitiveType(PrimitiveTypeCode.String) && !AskForTexts())
+            if (key == kinds.GetPrimitiveType(PrimitiveTypeCode.String) && !tables.AskForTexts())
             {
                 // Before the code is read again a string is an object like any other.
-                externals[token] = new ProgramExternal(token, ExternalKind.Opaque, [ProgramKind.Object, key, .. count == 3 ? [value] : Array.Empty<ProgramKind>()], value, name);
+                tables.Set(new ProgramExternal(token, ExternalKind.Opaque, [ProgramKind.Object, key, .. count == 3 ? [value] : Array.Empty<ProgramKind>()], value, name));
                 return true;
             }
 
@@ -44,14 +44,14 @@ public static partial class ProgramExtractor
 
             if (key.Shape == ProgramShape.Reference)
             {
-                Class(ProgramStrings.Class);
+                tables.Class(ProgramStrings.Class);
             }
 
             var self = ProgramKind.Object with { Type = Types.Of(ProgramQuestions.ReadOnlyDictionary, key.Type, value.Type) };
-            methods[token] = ProgramQuestions.OrDefault(token, self, key, value, count == 3, name);
+            tables.Set(ProgramQuestions.OrDefault(token, self, key, value, count == 3, name));
             foreach (var used in new[] { ProgramQuestions.Has, ProgramQuestions.Kept, DescribedExceptions.NoKey })
             {
-                externals[used.Token] = used;
+                tables.Set(used);
             }
 
             return true;

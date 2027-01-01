@@ -325,7 +325,7 @@ public static partial class ProgramExtractor
                 // A class that is not in the line can stand above it, if a reference leads there. Any other one the runtime does not take here.
                 var definition = md.GetMethodDefinition((MethodDefinitionHandle)method);
                 var above = Signature(definition, Above(definition.GetDeclaringType()).Levels[0].Arguments);
-                return IsClass(definition.GetDeclaringType()) ? (NameOutside(above), Shape(above)) : null;
+                return kinds.IsClass(definition.GetDeclaringType()) ? (NameOutside(above), Shape(above)) : null;
             }
 
             var reference = md.GetMemberReference((MemberReferenceHandle)method);
@@ -336,7 +336,7 @@ public static partial class ProgramExtractor
             }
 
             if (md.GetTypeDefinition(at.Type).GetInterfaceImplementations().Any(i => md.GetInterfaceImplementation(i).Interface == reference.Parent)
-                || (parent.Kind == HandleKind.TypeDefinition && !IsClass((TypeDefinitionHandle)parent)))
+                || (parent.Kind == HandleKind.TypeDefinition && !kinds.IsClass((TypeDefinitionHandle)parent)))
             {
                 return null;
             }
