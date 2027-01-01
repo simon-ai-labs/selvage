@@ -46,6 +46,16 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.7.0 (in development)}
+
+Not published yet. This version is about lists and the calls that go through them.
+
+\subsection{For contributors}
+
+\change{566}{How LINQ calls on a list will be proven is decided}
+{\code{Count}, \code{First}, \code{Where} and \code{Select} will be read as ordinary loops, so the order of the calls, their effects and their exceptions are those of .NET, and nobody writes an invariant for them. ADR-70 has the decision, and a trial proves a rule about \code{Count} and one about \code{Where} for lists of every length. No method is proven that was not proven before.}
+
+% =============================================================================
 \section{Version 1.6.0 (in development)}
 
 Not published yet. This version makes the code of Selvage and its tests clearer and sturdier. Each fact stands at one place, and where a
