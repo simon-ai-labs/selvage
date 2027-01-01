@@ -82,6 +82,7 @@ finish() { # waits for every process by its number, because a plain wait hides a
     cat "$out/${names[$i]}/console.log"
   done
   numbers=()
+  names=()
   [ ${#failed[@]} -eq 0 ] || stop "tests failed in ${failed[*]}; the coverage is not evaluated."
   [ "$(digests)" = "$before" ] || stop "a DLL of Selvage changed while the tests ran, so the coverage cannot be trusted."
 }

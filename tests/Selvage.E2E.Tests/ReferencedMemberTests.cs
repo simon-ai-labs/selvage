@@ -2,6 +2,8 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Selvage.E2E.Tests;
 
@@ -230,8 +232,32 @@ public sealed class ReferencedMemberTests
             return;
         }
 
-        var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(File.ReadAllBytes(fixture.AssemblyPath), File.ReadAllBytes(domain.AssemblyPath)));
-        Assert.IsInstanceOfType(thrown.InnerException, exception, "The rule is false.");
+        // issue 448
+        var alone = await CallAloneAsync(fixture, domain);
+        Assert.AreNotEqual(0, alone.ExitCode, "The rule is false: " + alone.StandardOutput);
+        StringAssert.Contains(alone.StandardError, "Unhandled exception. " + exception.FullName);
+        var fine = await CallAloneAsync(near, other);
+        Assert.AreEqual("True", fine.StandardOutput.Trim(), fine.StandardError);
+    }
+
+    /// <summary>
+    /// The same call as <see cref="Call"/>, in a process of its own without a profiler. The one that measures the coverage keeps the runtime from taking a short method into the one that calls it,
+    /// so in this process a call that no input comes to would not be compiled.
+    /// </summary>
+    private static async Task<ProcessResult> CallAloneAsync(Fixture fixture, Fixture library)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(fixture.Directory, "alone")).FullName;
+        var shop = Path.Combine(directory, "Shop.dll");
+        File.Copy(fixture.AssemblyPath, shop);
+        File.Copy(library.AssemblyPath, Path.Combine(directory, "Domain.dll"));
+        var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        var references = new[] { typeof(object).Assembly.Location, Path.Combine(runtime, "System.Runtime.dll"), Path.Combine(runtime, "System.Console.dll"), shop };
+        var program = Path.Combine(directory, "Caller.dll");
+        var emit = CSharpCompilation.Create("Caller", [CSharpSyntaxTree.ParseText("System.Console.Write(Shop.Pos(123456789));")], references.Select(f => MetadataReference.CreateFromFile(f)),
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication)).Emit(program);
+        Assert.IsTrue(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+        File.WriteAllText(Path.ChangeExtension(program, ".runtimeconfig.json"), """{ "runtimeOptions": { "tfm": "net11.0", "framework": { "name": "Microsoft.NETCore.App", "version": "11.0.0" } } }""");
+        return await ProcessRunner.RunAsync("dotnet", [program], directory, TimeSpan.FromMinutes(5), new Dictionary<string, string?> { ["CORECLR_ENABLE_PROFILING"] = "0" });
     }
 
     private const string Import = "[System.Runtime.InteropServices.DllImport(\"selvage-has-no-such-library\")] ";
