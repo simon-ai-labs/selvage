@@ -745,7 +745,7 @@ Contract differs from the bound hash, or from the contract approved in `selvage.
 
 The method of the rule is not in the DLL.
 
-Target method not found, also by `selvage method`.
+Target method not found, also by `selvage method`. The same code says that a DLL cannot be read, for example because it was cut off or changed while it was copied.
 
 **What to do.** Build again. If the method was renamed or has another signature, renew the catalog with `selvage catalog`.
 
