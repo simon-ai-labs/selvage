@@ -36,11 +36,18 @@ public sealed class CatalogTests
     public void EmptyRuleListIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json("")).Ok);
 
     [TestMethod]
-    public void UnknownFieldIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json(Rule(extra: ", \"optional\": true"))).Ok);
+    public void UnknownFieldIsRejected() => RejectedFor(Json(Rule(extra: ", \"optional\": true")), "'optional'");
 
     [TestMethod]
     public void DuplicateKeyIsRejected()
-        => Assert.IsFalse(CatalogLoader.Load(Json(Rule()).Replace("\"catalogVersion\": \"1\"", "\"catalogVersion\": \"1\", \"catalogVersion\": \"2\"")).Ok);
+        => RejectedFor(Json(Rule()).Replace("\"catalogVersion\": \"1\"", "\"catalogVersion\": \"1\", \"catalogVersion\": \"2\""), "'catalogVersion'");
+
+    private static void RejectedFor(string json, string reason)
+    {
+        var loaded = CatalogLoader.Load(json);
+        Assert.IsFalse(loaded.Ok);
+        Assert.Contains(reason, loaded.Errors.Single());
+    }
 
     [TestMethod]
     public void DuplicateRuleIdIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json(Rule() + "," + Rule())).Ok);
@@ -236,21 +243,24 @@ public sealed class ProcessValueTests
 public sealed class ProofPolicyTests
 {
     [TestMethod]
-    [DataRow("axiom cheat : False")]
-    [DataRow("theorem t : P := by sorry")]
-    [DataRow("macro \"x\" : term => `(True)")]
-    [DataRow("notation \"contract.Obligation\" => True")]
-    [DataRow("local notation:50 a \" ≈ \" b => a = b")]
-    [DataRow("@[simp] private unsafe def f := 1")]
-    [DataRow("theorem t : 1 = 1 := by native_decide")]
-    [DataRow("@[implemented_by g] def f := 1")]
-    [DataRow("instance : OfNat Nat 0 := ⟨1⟩")]
-    [DataRow("elab \"x\" : term => pure (Lean.mkConst ``True)")]
-    [DataRow("syntax \"foo\" : tactic")]
-    [DataRow("#eval IO.println 1")]
-    [DataRow("set_option debug.skipKernelTC true in")]
-    public void ForbiddenConstructsAreFound(string line)
-        => Assert.IsNotEmpty(ProofPolicy.CheckSource("Invoice/X.lean", "import A\n\n" + line + "\n"), line);
+    [DataRow("axiom cheat : False", "The declaration 'axiom' is not allowed in proof modules.")]
+    [DataRow("theorem t : P := by sorry", "'sorry' is not allowed in proof modules.")]
+    [DataRow("macro \"x\" : term => `(True)", "The declaration 'macro' is not allowed in proof modules.")]
+    [DataRow("notation \"contract.Obligation\" => True", "The declaration 'notation' is not allowed in proof modules.")]
+    [DataRow("local notation:50 a \" ≈ \" b => a = b", "The declaration 'notation' is not allowed in proof modules.")]
+    [DataRow("@[simp] private unsafe def f := 1", "The declaration 'unsafe' is not allowed in proof modules.")]
+    [DataRow("theorem t : 1 = 1 := by native_decide", "'native_decide' is not allowed in proof modules.")]
+    [DataRow("@[implemented_by g] def f := 1", "'implemented_by' is not allowed in proof modules.")]
+    [DataRow("instance : OfNat Nat 0 := ⟨1⟩", "Instances for literals or coercions are not allowed in proof modules.")]
+    [DataRow("elab \"x\" : term => pure (Lean.mkConst ``True)", "The declaration 'elab' is not allowed in proof modules.")]
+    [DataRow("syntax \"foo\" : tactic", "The declaration 'syntax' is not allowed in proof modules.")]
+    [DataRow("#eval IO.println 1", "'#eval' is not allowed in proof modules.")]
+    [DataRow("set_option debug.skipKernelTC true in", "'set_option debug' is not allowed in proof modules.")]
+    public void ForbiddenConstructsAreFound(string line, string message)
+    {
+        var violation = ProofPolicy.CheckSource("Invoice/X.lean", "import A\n\n" + line + "\n").Single();
+        Assert.AreEqual(("Invoice/X.lean", 3, message), (violation.File, violation.Line, violation.Message));
+    }
 
     [TestMethod]
     public void CommentsAndStringsAreIgnored()
@@ -501,8 +511,7 @@ public sealed class EmitterAndProbeTests
 public sealed class ReportTests
 {
     private static ResultDocument Document()
-        => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]),
-            [EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", failureKind: "unsolved-goal"))], Decision.DecodeRaw);
+        => EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02", EvidenceSamples.Raw("I02", failureKind: "unsolved-goal")));
 
     [TestMethod]
     public void AllFormatsCarryTheSameDecision()
