@@ -73,4 +73,34 @@ public static class Checkout
         return heaviest + 1;
 #endif
     }
+
+    // 75 · Count with a condition: how many of the goods need a second person.
+    [Verify]
+    public static int ForTwo(int[] grams, int most)
+    {
+        Spec.Requires(grams != null);
+        Spec.Ensures((int heavy) => heavy == grams.Count(g => g > most));
+
+#if REFUTED
+        // Broken variant: what one may carry just so counts as well.
+        return grams.Count(g => g >= most);
+#else
+        return grams.Count(g => g > most);
+#endif
+    }
+
+    // 76 · FirstOrDefault: the line that is a gift, or null exactly if there is none.
+    [Verify]
+    public static CartLine? GiftIn(List<CartLine> lines)
+    {
+        Spec.Requires(lines != null);
+        Spec.Ensures((CartLine? gift) => gift == null ? !lines.Any(l => l != null && l.Cents == 0) : gift.Cents == 0);
+
+#if REFUTED
+        // Broken variant: a line with a negative price is no gift.
+        return lines.FirstOrDefault(l => l is not null && l.Cents <= 0);
+#else
+        return lines.FirstOrDefault(l => l is not null && l.Cents == 0);
+#endif
+    }
 }

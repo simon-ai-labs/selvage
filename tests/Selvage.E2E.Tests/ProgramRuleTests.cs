@@ -604,7 +604,87 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Refuted, "PositiveWrong", "DebtWrong", "FullWrong", "NoList");
         // No clause has the condition of the code, and a string literal in the condition is a new object for the model.
         Is(ResultStatus.Unknown, "Outer", "Big");
-        Is(ResultStatus.Unsupported, "Empty", "First");
+        // Nobody says that Any and FirstOrDefault did something wrong (ADR-74).
+        Is(ResultStatus.Proven, "Empty", "First");
+    }
+
+    /// <summary>Any and Count of an array or a list, and searches through one: Count, First and FirstOrDefault with a condition (ADR-74). Every wrong rule stands beside the right one.</summary>
+    [TestMethod]
+    public async Task SearchesAreProvenAndRefuted() // issue 568
+    {
+        var fixture = Fixture.Create("Sought", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using Selvage;
+
+            namespace Sought;
+
+            public sealed class Line { public int Units; }
+            public static class T
+            {
+                // Without a condition: the length.
+                [Verify] public static bool Some(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any()); return xs.Any(); }
+                [Verify] public static int Size(List<string> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count()); return xs.Count(); }
+                [Verify] public static bool Filled(IReadOnlyList<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Count > 0); return xs.Any(); }
+                [Verify] public static bool SomeWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any()); return xs.Count() > 1; }
+
+                // The number: what the rule says, its bounds, and a condition that names a parameter.
+                [Verify] public static int Positive(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x > 0); }
+                [Verify] public static int Turned(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => !(x <= 0)); }
+                [Verify] public static int Part(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0 && r <= xs.Count && (r == xs.Count) == xs.All(x => x > 0)); return xs.Count(x => x > 0); }
+                [Verify] public static int AtLeast(IReadOnlyList<int> xs, int least) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x >= least) && (r > 0) == xs.Any(x => x >= least)); return xs.Count(x => x >= least); }
+                [Verify] public static int Rest(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Length - xs.Count(x => x <= 0); }
+                [Verify] public static int Full(List<Line> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x != null && x.Units > 0)); return xs.Count(x => x != null && x.Units >= 1); }
+                [Verify] public static int PositiveWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x >= 0); }
+                [Verify] public static int PartWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r < xs.Count || xs.Count == 0); return xs.Count(x => x > 0); }
+                [Verify] public static int AtLeastWrong(int[] xs, int least) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x >= least)); return xs.Count(x => x > least); }
+
+                // The first entry that meets a condition. Without one it is an exception or the default value.
+                [Verify] public static int First(int[] xs) { Spec.Requires(xs != null && xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0 && xs.Any(x => x == r)); return xs.First(x => x > 0); }
+                [Verify] public static Line FirstLine(List<Line> xs) { Spec.Requires(xs != null && xs.Any(x => x != null && x.Units > 5)); Spec.Ensures((Line r) => r != null && r.Units > 5); return xs.First(x => x != null && x.Units > 5); }
+                [Verify] public static int OrZero(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => xs.Any(x => x > 0) ? r > 0 : r == 0); return xs.FirstOrDefault(x => x > 0); }
+                [Verify] public static Line? OrNull(Line[] xs, int least) { Spec.Requires(xs != null); Spec.Ensures((Line? r) => r == null || r.Units >= least); return xs.FirstOrDefault(x => x != null && x.Units >= least); }
+                [Verify] public static int Known(int[] xs) { Spec.Requires(xs != null && xs.All(x => x < 10)); Spec.Ensures((int r) => r < 10); return xs.FirstOrDefault(x => x > 3); }
+                [Verify] public static int NoMatch(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }
+                [Verify] public static int FirstWrong(int[] xs) { Spec.Requires(xs != null && xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 1); return xs.First(x => x > 0); }
+                [Verify] public static int OrZeroWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r > 0); return xs.FirstOrDefault(x => x > 0); }
+                [Verify] public static int NoList(int[] xs) { Spec.Ensures((int r) => r >= 0); return xs.Count(x => x > 0); }
+                [Verify] public static int NoCondition(int[] xs, bool b) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0); Func<int, bool> f = b ? x => x > 0 : null!; return xs.Count(f); }
+
+                // An array of the method itself is followed entry by entry.
+                [Verify] public static int Made(int a) { Spec.Ensures((int r) => r == (a > 0 ? 2 : 1)); return new[] { a, 5, -1 }.Count(x => x > 0); }
+
+                // Right, and no proof is found: a second First, and an exception the rule names.
+                [Verify] public static int Twice(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == 0); return xs.FirstOrDefault(x => x > 0) - xs.FirstOrDefault(x => x >= 1); }
+                [Verify] public static int Declared(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }
+
+                // Outside the profile.
+                [Verify] public static int Only(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => true); return xs.First(); }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles)
+            => Assert.AreEqual("", string.Join("\n", titles.Select(t => Result(outDir, t)).Where(r => r.Status != status).Select(r => $"{r.Title}: {r.Status}, {r.Reason}")));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Some", "Size", "Filled", "Positive", "Turned", "Part", "AtLeast", "Rest", "Full", "First", "FirstLine", "OrZero", "OrNull", "Known", "Made");
+        string[] wrong = ["SomeWrong", "PositiveWrong", "PartWrong", "AtLeastWrong", "FirstWrong", "OrZeroWrong", "NoMatch", "NoList", "NoCondition"];
+        Is(ResultStatus.Refuted, wrong);
+        var source = await File.ReadAllLinesAsync(fixture.SourcePath);
+        foreach (var name in wrong)
+        {
+            var found = Result(outDir, name).Counterexample!;
+            Assert.AreEqual(Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1, found.Violated!.Line, name);
+            Assert.Contains("xs", string.Join(", ", found.Args), name);
+        }
+
+        Assert.Contains("InvalidOperationException", Result(outDir, "NoMatch").Counterexample!.Actual);
+        Assert.Contains("ArgumentNullException", Result(outDir, "NoList").Counterexample!.Actual);
+        Assert.Contains("ArgumentNullException", Result(outDir, "NoCondition").Counterexample!.Actual);
+        Is(ResultStatus.Unknown, "Twice", "Declared");
+        Is(ResultStatus.Unsupported, "Only");
     }
 
     /// <summary>Several conditions in one rule, and conditions that name the call (ADR-73). Every wrong rule stands beside the right one.</summary>
