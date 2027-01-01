@@ -74,10 +74,13 @@ first build on a new one, and for the checks of a pull request. No rule means an
 \change{564}{A project is restored and read in one step}
 {\code{verify}, \code{check}, \code{accept}, \code{bind} and \code{approve} started .NET twice for each project, once for its packages and once for its sources. One start does both now, in about 1.5 seconds instead of 2 to 2.7. The text for the second kernel also goes straight to its file, which saves a release processor time and memory. Both were found in the end-to-end tests, which also run with the compiler and the settings of the released tool now and need less processor time for the same checks.}
 
-\subsection{Correction}
+\subsection{Corrections}
 
 \change{544}{The service for edits stays when VS Code is closed on Windows}
 {Windows often ended the service together with the window, so another editor lost it in the middle of its work. The extension now waits until its server has ended by itself. If VS Code crashes, the service can still end with it; the next edit starts it again.}
+
+\change{582}{The editor service is found at any moment}
+{Right after a client had left, \code{selvage live status} and \code{live stop} could say that the service does not run although it did, or a request was cut off. The service now opens the next connection before it ends the last one.}
 
 \subsection{For contributors}
 
