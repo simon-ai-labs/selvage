@@ -57,6 +57,11 @@
 
 Not published yet. This version is about lists and the calls that go through them.
 
+\subsection{More that can be proven}
+
+\change{579}{Methods that take or return a tuple}
+{A tuple of two to seven parts, such as \code{(int Count, string? Problem)}, can be a parameter, a result, a local variable and an entry of a list, and a clause names its parts as you wrote them or as \code{Item1}. So a rule now notices when two parts of the same type are exchanged. Before, every method with a tuple was \code{SEL1009}. A loop over a list of tuples stays open.}
+
 \subsection{Clearer results}
 
 \change{575}{A rule that is too large always says so}

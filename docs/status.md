@@ -5,6 +5,10 @@ what is missing.
 
 ## In development for 1.7.0
 
+**Tuples ([issue 579](https://github.com/simon-ai-labs/selvage/issues/579), [ADR-78](adr/ADR-78-tuples.md)):** A tuple of two to seven parts can be a parameter, a result, a local variable and an entry of a `List<T>` or `IReadOnlyList<T>`. It is a struct of ADR-23 for Lean, so the proof library did not change.
+Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. Open stays a loop over a list of tuples; outside are
+`float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
+
 **Rules that are too large, and the size of the library ([issue 575](https://github.com/simon-ai-labs/selvage/issues/575), [ADR-72](adr/ADR-72-rules-that-are-too-large.md)):** A rule whose proof passes the memory of Lean is open (`SEL3002`) also where Lean ended over it; before it was `SEL4010`. A contract with more than 500 levels is `SEL1001`; before, the process
 ended without a diagnostic. Lean ended from outside (code 137) is `SEL4010` instead of `SEL3002`. The proof library, the axioms and the generated proofs are unchanged. What each issue of this version costs stands in [library-size.md](library-size.md); the issue stays open until the last row.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build, the unit tests, the end-to-end tests `OracleTests`, `ToolTests` and `SkillTests`, and `eng/acceptance/run.sh`. A rule with 300 multiplications in a row was `SEL4010` before and is `SEL3002` now. **Not run:** the other end-to-end tests and the coverage.
@@ -982,7 +986,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 83 of 83 methods proven |
+| `samples/Programs` | 86 of 86 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

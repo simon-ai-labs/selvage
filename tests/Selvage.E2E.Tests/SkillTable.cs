@@ -64,7 +64,15 @@ internal static class SkillTable
             Rejected($"`{type}`", Parameter(type));
         }
 
-        Rejected("tuples and other structs of .NET", Parameter("(int, int)"), Parameter("TimeSpan"));
+        // issue 579
+        Works("tuples of two to seven of these (a clause names a part by its name or `Item1`, and compares two tuples with `==`; write the type in the lambda exactly as the method does: `Spec.Ensures(((int Count, string? Problem) r) => r.Count >= 0)`)",
+            "(int Count, string? Problem) M(int a) { Spec.Ensures(((int Count, string? Problem) r) => r.Count >= 0); return a < 0 ? (0, \"negative\") : (a, null); }",
+            "(int A, int B) M((int A, int B) t) { Spec.Ensures(((int A, int B) r) => r == (t.B, t.Item1)); return (t.B, t.A); }",
+            "(int, int, int, int, int, int, bool) M(int a) { Spec.Ensures(((int, int, int, int, int, int, bool) r) => r.Item7); return (a, a, a, a, a, a, true); }");
+        Rejected("other structs of .NET such as `TimeSpan`", Parameter("TimeSpan"));
+        Rejected("tuples with a `float` or `double` or with eight and more parts", Parameter("(int, double)"), Parameter("(float, int)"), Parameter("(int, int, int, int, int, int, int, int)"));
+        Rejected("`(int, int)?`", Parameter("(int, int)?"));
+        Rejected("arrays of tuples", Parameter("(int, int)[]"));
         Rejected("generic structs", Parameter("Box<int>") + " public struct Box<T> { public T X; }");
         Rejected("interfaces", Parameter("IDisposable"));
         Rejected("`Func`", Parameter("Func<int>"));
@@ -141,12 +149,14 @@ internal static class SkillTable
             "int M(C a) { Spec.Requires(a != null && a.X != null); Spec.Ensures((int r) => r == a.X.Length); return a.X.Length; } public int[] X;");
         Works("`r.Length` and `r[0]` with constant indices, in the method and in clauses",
             "int M(int[] r) { Spec.Requires(r != null && r.Length > 0); Spec.Ensures((int x) => x == r[0]); return r.Length >= 1 ? r[0] : 0; }");
-        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings or sealed classes, as parameter or field, in the method and in clauses",
+        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings, sealed classes or tuples, as parameter or field, in the method and in clauses",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((int r) => r == a[0]); return a.Count > 0 ? a[0] : 0; }",
             "long M(IReadOnlyList<long> a) { Spec.Requires(a != null && a.Count > 1); Spec.Ensures((long r) => r == a[1]); return a[1]; }",
             "string M(IReadOnlyList<string> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((string r) => r == a[0]); return a[0]; }",
             "E M(List<E> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((E r) => r == a[0]); return a[0]; } public enum E { A, B }",
             "readonly List<Leaf> x = []; [Verify] public int M() { Spec.Requires(x != null && x.Count > 0 && x[0] != null); Spec.Ensures((int r) => r == x[0].N); return x[0].N; } public sealed class Leaf { public int N; }",
+            "int M(List<(int N, string? S)> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((int r) => r == a[0].N); return a[0].N; }",
+            "readonly List<(int N, bool B)> x = []; [Verify] public int M() { Spec.Requires(x != null && x.Count > 0); Spec.Ensures((int r) => r == x[0].N); return x[0].N; }",
             "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; }");
         Works("`Spec.Throws` for a null array or list and for an index outside when an entry is read (`IndexOutOfRangeException` for an array, `ArgumentOutOfRangeException` for a `List<T>`)",
             "int M(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; return x[1]; }",
@@ -285,6 +295,12 @@ internal static class SkillTable
         Works("loops over numbers with `Spec.Invariant` and `Spec.Decreases`",
             "int M(int n) { Spec.Requires(n>=0); Spec.Ensures((int r) => r==n); int i=0; while(i<n) { Spec.Invariant(() => i>=0 && i<=n); Spec.Decreases(() => n-i); i++; } return i; }");
 
+        // issue 579
+        Open("`t.Item1 = 1` (assign a new tuple)", "int M((int A, int B) t) { Spec.Ensures((int r) => r == 1); t.Item1 = 1; return t.A; }");
+        Open("`Equals` and `ToString` of a tuple (write `==`)", "bool M((int, int) a, (int, int) b) { Spec.Ensures((bool r) => r == (a == b)); return a.Equals(b); }",
+            "bool M((int, int) a) { Spec.Ensures((bool r) => r); return a.ToString() != null; }");
+        Open("a property of a struct in a tuple (`t.Price.Cents`; take it out first: `var price = t.Price;`)", "long M((Money Price, int N) t) { Spec.Ensures((long r) => r == t.Price.Cents); return t.Price.Cents; } public readonly record struct Money(long Cents);");
+        Open("a loop over a list of tuples", "bool M(List<(int N, bool B)> a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.All(x => x.N > 0)); for (int i = 0; i < a.Count; i++) if (a[i].N <= 0) return false; return true; }");
         Open("`try`, `using` or `lock` directly inside a `finally` (call a method that has it)",
             "int M(int a) { Spec.Ensures((int r) => r == a); try { return a; } finally { try { Touch(a); } catch(Exception) {} } } static void Touch(int a) { }",
             "int M(int a) { Spec.Ensures((int r) => r == a); try { return a; } finally { using var d = new D(); } } public sealed class D: IDisposable { public void Dispose() {} }",
