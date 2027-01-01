@@ -3,18 +3,20 @@ using static Selvage.Backend.Lean.DescribedCode;
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// The text of an <c>int</c> with the invariant culture and that of an enum of the assembly (ADR-64). The model makes the decimal text of a number itself; an enum is a method in IL here that compares the value with
+/// The text of an <c>int</c> or a <c>long</c> with the invariant culture and that of an enum of the assembly (ADR-64, ADR-71). The model makes the decimal text of a number itself; an enum is a method in IL here that compares the value with
 /// each constant and otherwise writes the number, as <c>Enum.ToString</c> does for an enum without <c>[Flags]</c> (sources of the runtime: Number.Formatting.cs and Enum.cs).
 /// </summary>
 public static class ProgramWritten
 {
     /// <summary>What writes the number of a value without a name.</summary>
-    public static ProgramExternal Number { get; } = Decimal(SyntheticTokens.Strings + 5);
+    public static ProgramExternal Number { get; } = Decimal(SyntheticTokens.Strings + 5, false);
 
     /// <summary>The first token of a name. The assembly has no literal of its own there, or the program is refused.</summary>
     public const int FirstName = SyntheticTokens.Literals + 0x800000;
 
-    public static ProgramExternal Decimal(int token) => new(token, ExternalKind.IntText, [ProgramKind.Int32], ProgramKind.Of(ProgramStrings.Class), "System.Int32::ToString");
+    /// <param name="wide">Whether it is the text of a <c>long</c>.</param>
+    public static ProgramExternal Decimal(int token, bool wide)
+        => new(token, ExternalKind.IntText, [wide ? ProgramKind.Int64 : ProgramKind.Int32], ProgramKind.Of(ProgramStrings.Class), wide ? "System.Int64::ToString" : "System.Int32::ToString");
 
     /// <summary>What <c>ToString</c> of the enum does. The method has the token of the type.</summary>
     /// <param name="names">The value of each constant and the token of the literal with its name.</param>

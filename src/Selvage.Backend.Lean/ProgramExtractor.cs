@@ -65,7 +65,7 @@ public static partial class ProgramExtractor
     /// <param name="beside">The directory of the DLL, in which the libraries it refers to are. Without it none of them is there.</param>
     /// <param name="floatingPoint">Include Single and Double for concrete model execution. Symbolic verification leaves this off.</param>
     /// <param name="written">The texts the contract names. A search at the start or the end of a string is known for them as for those of the code (ADR-60).</param>
-    public static ProgramExtraction Extract(AssemblyImage image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false, IReadOnlyCollection<string>? written = null)
+    public static ProgramExtraction Extract(AssemblyImage image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, BigInteger>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false, IReadOnlyCollection<string>? written = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -84,7 +84,7 @@ public static partial class ProgramExtractor
 
     /// <summary>The same for an assembly that is asked about more than one method.</summary>
     /// <param name="source">The assembly.</param>
-    public static ProgramExtraction Extract(ProgramSource source, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, bool floatingPoint = false, IReadOnlyCollection<string>? written = null)
+    public static ProgramExtraction Extract(ProgramSource source, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, BigInteger>? texts = null, bool throws = false, bool floatingPoint = false, IReadOnlyCollection<string>? written = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(named);
@@ -99,7 +99,7 @@ public static partial class ProgramExtractor
             }
 
             var fields = named.Distinct().ToList();
-            (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
+            (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, BigInteger>? numbers)
             {
                 var reader = new Reader(source, foreign ?? new Dictionary<string, ProgramKind>(), numbers, floatingPoint) { Written = written ?? [] };
                 current = reader;
@@ -192,7 +192,7 @@ public static partial class ProgramExtractor
     private sealed partial class Reader
     {
         private readonly AssemblyImage image;
-        private readonly Func<string, long>? texts;
+        private readonly Func<string, BigInteger>? texts;
         private readonly ReferencedAssemblies referenced;
         private readonly bool floatingPoint;
         private readonly PEReader pe;
@@ -204,7 +204,7 @@ public static partial class ProgramExtractor
         private readonly VirtualCalls calls;
         private readonly StaticFields staticFields;
 
-        public Reader(ProgramSource source, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, bool floatingPoint)
+        public Reader(ProgramSource source, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, BigInteger>? texts, bool floatingPoint)
         {
             (image, referenced, this.texts, this.floatingPoint) = (source.Image, source.Referenced, texts, floatingPoint);
             (pe, md) = (image.Pe, image.Metadata);
@@ -301,26 +301,35 @@ public static partial class ProgramExtractor
                 throw new Refused(unloaded);
             }
 
-            foreach (var (token, indices) in reads)
-            {
-                tables.Set(ProgramStrings.Read(token, indices, tables.Literals));
-                tables.Set(DescribedExceptions.NoCharacter);
-                foreach (var character in indices.Where(at => at > 0).Select(ProgramStrings.Character))
-                {
-                    tables.Set(character);
-                }
-            }
-
             // Two texts with one number are refused where those of the contract are compared with those of the code.
-            var known = new Dictionary<long, string>(tables.Literals);
+            var known = new Dictionary<BigInteger, string>(tables.Literals);
             foreach (var text in searches.Count > 0 ? Written : [])
             {
                 known.TryAdd(texts!(text), text);
             }
 
+            // In the order of the numbers, so that the tokens depend on nothing but the texts.
+            var constants = known.Keys.Order().Select((number, at) => ProgramStrings.Constant(at, number)).ToList();
+            var tokenOf = known.Keys.Order().Zip(constants, (number, constant) => (number, constant.Token)).ToDictionary(c => c.number, c => c.Token);
+            Dictionary<int, string> Constants(IReadOnlyDictionary<BigInteger, string> of) => of.ToDictionary(t => tokenOf[t.Key], t => t.Value);
+            foreach (var (token, text) in tables.Spelled)
+            {
+                tables.Set(ProgramStrings.Literal(token, tokenOf[tables.Number(text)], text));
+            }
+
+            foreach (var (token, indices) in reads)
+            {
+                tables.Set(ProgramStrings.Read(token, indices, Constants(tables.Literals)));
+                tables.Set(DescribedExceptions.NoCharacter);
+                foreach (var character in indices.Select(ProgramStrings.Character))
+                {
+                    tables.Set(character);
+                }
+            }
+
             foreach (var (token, (search, sought)) in searches)
             {
-                tables.Set(ProgramStrings.Sought(token, search, sought, known));
+                tables.Set(ProgramStrings.Sought(token, search, sought, Constants(known)));
                 foreach (var character in ProgramStrings.SoughtCharacters(search, sought))
                 {
                     tables.Set(character);
@@ -328,6 +337,12 @@ public static partial class ProgramExtractor
             }
 
             RequireForeignSequences();
+            var called = tables.Methods.Values.SelectMany(m => m.Code.Instructions).Where(i => i.Op == ProgramOp.Call).Select(i => (int)i.Operand).ToHashSet();
+            foreach (var number in constants.Append(ProgramStrings.Same).Where(n => called.Contains(n.Token)))
+            {
+                tables.Set(number);
+            }
+
             return (new ProgramImage(entry, [.. tables.Methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. tables.Externals.Values.OrderBy(e => e.Token)],
                 [.. tables.Fields.Values.OrderBy(f => f.Token)], [.. tables.Classes.Values.OrderBy(c => c.Token)],
                 [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)])
@@ -619,7 +634,7 @@ public static partial class ProgramExtractor
         {
             var written = ProgramWritten.Resolve(code, tables.Externals);
             return ProgramWritten.Left(code, written, tables.Externals) is not { } text ? written
-                : throw new Refused($"{method.Name} asks for the text of a value (IL offset {text.Offset}) in a way that is outside the profile. Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field.");
+                : throw new Refused($"{method.Name} asks for the text of a value (IL offset {text.Offset}) in a way that is outside the profile. Described are ToString(CultureInfo.InvariantCulture) of an int or a long and ToString() of an enum of the assembly, on a variable or a field.");
         }
 
         private ProgramCode Addresses(ProgramMethod method, ProgramCode code)
@@ -1195,7 +1210,7 @@ public static partial class ProgramExtractor
                 tables.Class(ProgramStrings.Class);
                 reads.TryAdd(token, []);
                 reads[token].Add((int)index.Operand);
-                tables.Set(ProgramStrings.Read(token, [], tables.Literals));
+                tables.Set(ProgramStrings.Read(token, [], new Dictionary<int, string>()));
                 return true;
             }
 
@@ -1209,7 +1224,7 @@ public static partial class ProgramExtractor
                         $"{c.From} uses {c.FullName} with something else than a constant text of up to {ProgramStrings.MaxSought.ToString(CultureInfo.InvariantCulture)} characters and StringComparison.Ordinal (IL offset {i.Offset}); that is outside the profile."));
                 }
 
-                tables.Set(ProgramStrings.Sought(token, search, [], tables.Literals));
+                tables.Set(ProgramStrings.Sought(token, search, [], new Dictionary<int, string>()));
                 return true;
             }
 
@@ -1298,14 +1313,14 @@ public static partial class ProgramExtractor
             });
         }
 
-        /* Numbers and enums as texts (ADR-64) */
+        /* Numbers and enums as texts (ADR-64, ADR-71) */
 
         private readonly Dictionary<string, int> names = new(StringComparer.Ordinal);
 
         /// <summary>The numbers of .NET whose text depends on the culture, on a format or on more than the model says.</summary>
         private static readonly FrozenSet<string> Numbers = new[] { "SByte", "Byte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Single", "Double", "Decimal" }.Select(n => "System." + n).ToFrozenSet(StringComparer.Ordinal);
 
-        /// <summary>A call that makes a text of an int or an enum, and the culture directly before one. A member that is used in this way has no other meaning in the program.</summary>
+        /// <summary>A call that makes a text of an int, a long or an enum, and the culture directly before one. A member that is used in this way has no other meaning in the program.</summary>
         private bool AsText(CallSite c)
         {
             var (i, token, from) = (c.Call, c.Token, c.From);
@@ -1316,7 +1331,7 @@ public static partial class ProgramExtractor
                 : (ExternalKind?)null;
             if (kind is null && c.Name == "ToString" && kinds.IsCore(c.Member.Parent) && Numbers.Contains(c.Type))
             {
-                throw new Refused($"{from} makes a text of a number with {c.FullName} (IL offset {i.Offset}). Described is only ToString(CultureInfo.InvariantCulture) of an int; another number, a format and the culture of the thread are outside the profile.");
+                throw new Refused($"{from} makes a text of a number with {c.FullName} (IL offset {i.Offset}). Described is only ToString(CultureInfo.InvariantCulture) of an int or a long; another number, a format and the culture of the thread are outside the profile.");
             }
 
             if (tables.Externals.TryGetValue(token, out var known) && known.Kind != kind && (kind is not null || known.Kind is ExternalKind.NameOf or ExternalKind.Invariant))
@@ -1329,7 +1344,7 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            tables.Set(kind == ExternalKind.IntText ? ProgramWritten.Decimal(token)
+            tables.Set(kind == ExternalKind.IntText ? ProgramWritten.Decimal(token, WritesLong(token))
                 : new ProgramExternal(token, kind.Value, [], ProgramKind.Object, kind == ExternalKind.NameOf ? "System.Object::ToString" : "System.Globalization.CultureInfo::get_InvariantCulture"));
             if (tables.AskForTexts())
             {
@@ -1339,7 +1354,9 @@ public static partial class ProgramExtractor
             return true;
         }
 
-        private bool WritesInt(int token) => IsMember(token, "System.Int32", "ToString", 0x20, 1, 0x0E, 0x12);
+        private bool WritesInt(int token) => IsMember(token, "System.Int32", "ToString", 0x20, 1, 0x0E, 0x12) || WritesLong(token);
+
+        private bool WritesLong(int token) => IsMember(token, "System.Int64", "ToString", 0x20, 1, 0x0E, 0x12);
 
         /// <summary>Whether the token names the member of the core library whose signature starts like this. <see cref="RequireDeclared"/> looks at all of it.</summary>
         private bool IsMember(int token, string type, string name, params ReadOnlySpan<byte> signature)
@@ -1423,13 +1440,12 @@ public static partial class ProgramExtractor
             }
 
             tables.Class(ProgramStrings.Class);
-            tables.Set(ProgramStrings.Made);
             tables.Set(ProgramWritten.Number);
             foreach (var (_, text) in constants)
             {
                 if (names.TryAdd(text, ProgramWritten.FirstName + names.Count))
                 {
-                    tables.Set(ProgramStrings.Literal(names[text], tables.Number(text), text));
+                    tables.Spell(names[text], text);
                 }
             }
 

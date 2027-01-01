@@ -595,6 +595,9 @@ theorem joined_sound {t : Joined} : ∀ {w : SWorld} {W : World} {k : Option (Te
     split at h
     · exact ⟨none, w1, h1, h2, h, by simp only [Joined.read, h5, Option.map_none]⟩
     · rename_i a
+      have ha' : In32 (E.int a) := h3 _ rfl
+      exact ⟨some (writtenTerm a), w1, h1, h2, h, _, by simp only [Joined.read, h5, Option.map_some, SVal.den, signExtend_ofInt ha'], writtenTerm_sound a⟩
+    · rename_i a
       exact ⟨some (writtenTerm a), w1, h1, h2, h, _, by simp only [Joined.read, h5, Option.map_some, SVal.den], writtenTerm_sound a⟩
     · exact h.elim
   | join a b iha ihb =>
@@ -682,20 +685,18 @@ include hE in
 theorem keyValue_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Option Term → SWorld → VC} (hr : Rep E w W) (hv : v.Ok E w.news.length)
     (h : (keyValueVC E.image E.params v old w k).holds E) :
     ∃ r w', w.Same w' ∧ Rep E w' W ∧ (k r w').holds E ∧ match r with
-      | some t => ∃ b, E.image.keyOf (if old then E.world.heap else W.heap) (v.den E) = some b ∧ BitVec.ofInt 64 (E.int t) = b
+      | some t => ∃ b, E.image.keyOf (if old then E.world.heap else W.heap) (v.den E) = some b ∧ E.int t = b
       | none => E.image.keyOf (if old then E.world.heap else W.heap) (v.den E) = none := by
   unfold keyValueVC at h
   split at h
   · rename_i t
     refine ⟨some t, w, .refl w, hr, h, _, rfl, ?_⟩
-    have : ((BitVec.ofInt 32 (E.int t)).signExtend 64).toInt = E.int t := by
-      rw [BitVec.toInt_signExtend_of_le (by decide)]; exact toInt_ofInt32 hv
-    rw [← BitVec.ofInt_toInt (x := (BitVec.ofInt 32 (E.int t)).signExtend 64), this]
-  · rename_i t; exact ⟨some t, w, .refl w, hr, h, _, rfl, rfl⟩
+    exact (toInt_ofInt32 hv).symm
+  · rename_i t; exact ⟨some t, w, .refl w, hr, h, _, rfl, (toInt_ofInt64 hv).symm⟩
   · exact ⟨none, w, .refl w, hr, h, rfl⟩
   · rename_i n
     obtain ⟨t, w', x, h1, h2, h, h3, h4⟩ := textVC_sound hE hr hv h
-    refine ⟨some t.1, w', h1, h2, h, x.1, ?_, by rw [h4.1, BitVec.ofInt_toInt]⟩
+    refine ⟨some t.1, w', h1, h2, h, x.1, ?_, h4.1⟩
     simp only [SVal.den] at h3 ⊢
     simp only [Image.keyOf, h3, Option.map_some]
   · rename_i l
@@ -707,7 +708,7 @@ theorem keyValue_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Opt
       exact ⟨none, w1, h1, hr1, h, by simp only [SVal.den, hb.mp hb', Image.keyOf]⟩
     · rename_i hb'
       obtain ⟨t, w', x, h1', h2, h, h3, h4⟩ := textVC_sound hE hr1 (by rw [h1.news]; exact hv) h
-      refine ⟨some t.1, w', h1.trans h1', h2, h, x.1, ?_, by rw [h4.1, BitVec.ofInt_toInt]⟩
+      refine ⟨some t.1, w', h1.trans h1', h2, h, x.1, ?_, h4.1⟩
       cases hl : E.loc l with
       | none => exact (hb' (hb.mpr hl)).elim
       | some a => simp only [SVal.den, hl] at h3 ⊢; simp only [Image.keyOf, h3, Option.map_some]
@@ -717,7 +718,7 @@ include hi hE in
 theorem key_sound {key : Key} {w : SWorld} {W : World} {k : Option Term → SWorld → VC} (hr : Rep E w W) (ha : AllOk E w.news.length args) (hres : OptOk E w.news.length result)
     (h : (keyVC E.params p args result key w k).holds E) :
     ∃ r w', w.Same w' ∧ Rep E w' W ∧ (k r w').holds E ∧ match r with
-      | some t => ∃ b, key.read E.image (viewOf E args W result) = some b ∧ BitVec.ofInt 64 (E.int t) = b
+      | some t => ∃ b, key.read E.image (viewOf E args W result) = some b ∧ E.int t = b
       | none => key.read E.image (viewOf E args W result) = none := by
   cases key with
   | place q =>
@@ -731,7 +732,7 @@ theorem key_sound {key : Key} {w : SWorld} {W : World} {k : Option Term → SWor
       cases r with
       | none => simp only [Key.read, h5, Option.map_some, Option.bind_some]; exact h6
       | some t => simp only [Key.read, h5, Option.map_some, Option.bind_some]; exact h6
-  | literal n => exact ⟨some (.lit n.toInt), w, .refl w, hr, h, n, rfl, by simp only [Env.int, BitVec.ofInt_toInt]⟩
+  | literal n => exact ⟨some (.lit n), w, .refl w, hr, h, n, rfl, by simp only [Env.int]⟩
 
 include hi hE in
 theorem asked_sound {q : Place} {key : Key} {ty : Ty} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC} (hr : Rep E w W)

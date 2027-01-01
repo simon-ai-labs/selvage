@@ -8,7 +8,7 @@ namespace Selvage.Backend.Lean;
 /// <param name="kinds">Its types.</param>
 /// <param name="loading">Takes the types that the runtime loads with a row.</param>
 /// <param name="texts">The number that stands for a string (ADR-21); null if strings are not described.</param>
-internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, TypeLoading loading, Func<string, long>? texts)
+internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, TypeLoading loading, Func<string, BigInteger>? texts)
 {
     private readonly MetadataReader md = image.Metadata;
     private readonly Dictionary<int, ProgramMethod> methods = [];
@@ -17,7 +17,8 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
     private readonly Dictionary<int, ProgramClass> classes = [];
     private readonly Dictionary<int, ProgramStatic> statics = [];
     private readonly Dictionary<int, ProgramKind> entries = [];
-    private readonly Dictionary<long, string> literals = [];
+    private readonly Dictionary<BigInteger, string> literals = [];
+    private readonly Dictionary<int, string> spelled = [];
 
     public IReadOnlyDictionary<int, ProgramMethod> Methods => methods;
 
@@ -34,7 +35,10 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
     public IReadOnlyDictionary<int, ProgramKind> Entries => entries;
 
     /// <summary>The texts of the program by their number.</summary>
-    public IReadOnlyDictionary<long, string> Literals => literals;
+    public IReadOnlyDictionary<BigInteger, string> Literals => literals;
+
+    /// <summary>The literals of the code and the names of enums, by the token of the method that stands for one.</summary>
+    public IReadOnlyDictionary<int, string> Spelled => spelled;
 
     /// <summary>Whether strings are described.</summary>
     public bool HasTexts => texts is not null;
@@ -66,7 +70,7 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
     }
 
     /// <summary>The number of a text. Two texts with the same one would count as equal.</summary>
-    public long Number(string text)
+    public BigInteger Number(string text)
     {
         var number = texts!(text);
         return literals.TryAdd(number, text) || literals[number] == text ? number : throw new Refused("Two strings of the program have the same number in the model; it cannot tell them apart.");
@@ -83,10 +87,17 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
         if (texts is not null)
         {
             Class(ProgramStrings.Class);
-            var text = md.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF));
-            methods[token] = ProgramStrings.Literal(token, Number(text), text);
-            methods[ProgramStrings.Made.Token] = ProgramStrings.Made;
+            Spell(token, md.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF)));
         }
+    }
+
+    /// <summary>Which constant the method of a literal calls is only known at the end.</summary>
+    public void Spell(int token, string text)
+    {
+        Number(text);
+        spelled[token] = text;
+        methods[token] = ProgramStrings.Literal(token, 0, text);
+        methods[ProgramStrings.Made.Token] = ProgramStrings.Made;
     }
 
     /* Classes */
