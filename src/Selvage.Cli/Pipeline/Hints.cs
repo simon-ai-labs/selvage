@@ -198,7 +198,14 @@ public static class Hints
         return string.Join('\n', lines.SelectMany(f => f.Where(Imports)).Distinct(StringComparer.Ordinal).Concat(lines.SelectMany(f => f.Where(l => !Imports(l)))));
     }
 
-    private static string Space(string rule) => Frontend.Emit.LeanEmitter.GeneratedNamespace + "." + rule;
+    [Verify]
+    private static string Space(string rule)
+    {
+        Spec.Ensures((string r) => r == "SelvageGenerated." + rule);
+
+        return Frontend.Emit.LeanEmitter.GeneratedNamespace + "." + rule;
+    }
+
     public static string Theorem(string rule, int offset) => string.Create(CultureInfo.InvariantCulture, $"{Space(rule)}.unreached{offset}");
 
     /// <summary>As Lean prints it where the namespace <c>Selvage</c> is open.</summary>

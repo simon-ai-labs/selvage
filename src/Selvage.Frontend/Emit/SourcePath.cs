@@ -121,9 +121,15 @@ namespace Selvage.Frontend.Emit
         public SourceTrace.Place? End { get; }
 
         /// <summary>The rule for the inputs that take this path, with another postcondition.</summary>
+        [Verify]
         public IrRule Restrict(IrRule rule, IrExpr ensures)
-            => new IrRule(rule.Id, rule.Target, rule.Requires is null ? condition : condition is null ? rule.Requires : And(rule.Requires, condition), ensures,
+        {
+            Spec.Requires(rule != null && values != null);
+            Spec.Ensures((IrRule r) => r != null && r.Id == rule.Id && ReferenceEquals(r.Target, rule.Target) && ReferenceEquals(r.Ensures, ensures));
+
+            return new IrRule(rule.Id, rule.Target, rule.Requires is null ? condition : condition is null ? rule.Requires : And(rule.Requires, condition), ensures,
                 rule.Observations is null ? null : values.Observations, rule.Throws, rule.Storage);
+        }
 
         /// <summary>The path continued for each way the next decision can go. Empty at the end, and where the condition cannot be expressed.</summary>
         public IReadOnlyList<SourcePath> Branches()
@@ -219,8 +225,28 @@ namespace Selvage.Frontend.Emit
         private IrExpr? Compare(IrOp op, IrExpr value, IOperation constant)
             => values.Read(constant) is { } other && other.Type == value.Type ? IrExpr.Binary(op, IrType.Bool, false, value, other) : null;
 
-        private static IrExpr Not(IrExpr a) => IrExpr.Unary(IrOp.Not, IrType.Bool, false, a);
-        private static IrExpr And(IrExpr a, IrExpr b) => IrExpr.Binary(IrOp.And, IrType.Bool, false, a, b);
-        private static IrExpr Or(IrExpr a, IrExpr b) => IrExpr.Binary(IrOp.Or, IrType.Bool, false, a, b);
+        [Verify]
+        private static IrExpr Not(IrExpr a)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Unary && r.Type == IrType.Bool && r.Op == IrOp.Not && !r.Checked);
+
+            return IrExpr.Unary(IrOp.Not, IrType.Bool, false, a);
+        }
+
+        [Verify]
+        private static IrExpr And(IrExpr a, IrExpr b)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Binary && r.Type == IrType.Bool && r.Op == IrOp.And && !r.Checked);
+
+            return IrExpr.Binary(IrOp.And, IrType.Bool, false, a, b);
+        }
+
+        [Verify]
+        private static IrExpr Or(IrExpr a, IrExpr b)
+        {
+            Spec.Ensures((IrExpr r) => r != null && r.Kind == IrKind.Binary && r.Type == IrType.Bool && r.Op == IrOp.Or && !r.Checked);
+
+            return IrExpr.Binary(IrOp.Or, IrType.Bool, false, a, b);
+        }
     }
 }

@@ -274,7 +274,13 @@ namespace Selvage.Frontend.Binding
         internal static bool IsSpec(IMethodSymbol method)
             => method.ContainingType?.Name == "Spec" && method.ContainingNamespace?.ToDisplayString() == "Selvage" && method.ContainingAssembly?.Name == Contracts;
 
-        private static bool IsClauseName(string name) => name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || LoopTranslator.IsLoopClause(name);
+        [Verify]
+        private static bool IsClauseName(string name)
+        {
+            Spec.Ensures((bool r) => r == (name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || name == "Invariant" || name == "Decreases"));
+
+            return name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || LoopTranslator.IsLoopClause(name);
+        }
 
         /// <summary>
         /// The statements of the contract block: the Spec calls at the start of the body. Constants and

@@ -12,5 +12,8 @@ __pycache__/
 proofs/SelvageGenerated/
 .acceptance/
 
+# The digests of the kept proofs of Selvage itself stay on the machine (docs/adr/ADR-16-self-verification.md)
+src/*/selvage.proofs.json
+
 # LaTeX build folder of the data sheet
 docs/datasheet/.build/

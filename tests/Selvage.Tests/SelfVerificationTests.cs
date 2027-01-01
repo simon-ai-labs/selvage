@@ -16,28 +16,23 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class SelfVerificationTests
 {
-    private const string OfAStruct = "an instance member of a struct cannot carry a rule";
-    private const string GetterOfAStruct = "a static getter; version 1.1.0, which checks this build, still refuses it (issue 111)";
-    private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
-    private const string MakesAnArray = "makes an array (ADR-29), which the published verifier does not prove yet";
+    /// <summary>The release that proves the rules of this checkout.</summary>
+    private const string Published = "1.1.2";
 
-    private const string MakesAnOwnException = "makes an exception of the assembly, which the published verifier refuses (issue 234)";
-    private const string IntegerMath = "uses Math.Max, which the published 1.1.0 does not describe (ADR-44)";
-    private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
-    private const string ReadsAList = "reads a list in a field or behind an interface; version 1.1.0, which checks this build, does not describe that (ADR-61, issue 117)";
-    private const string AsksASet = "asks a set or a dictionary for a key; version 1.1.0, which checks this build, does not describe that (ADR-62, issue 117)";
-    private const string AsksEveryEntry = "asks a condition for every entry of a list; version 1.1.0, which checks this build, does not describe that (ADR-63, issue 118)";
-    private const string WritesANumber = "makes a text of a number or an enum; version 1.1.0, which checks this build, does not describe that (ADR-64, issue 115)";
-    private const string SearchesStrings = "uses StartsWith or EndsWith; version 1.1.0, which checks this build, does not describe them (ADR-60, issue 116)";
+    private const string OfAStruct = "an instance member of a struct cannot carry a rule";
+    private const string ReadsAList = $"reads a list in a field or behind an interface; version {Published}, which checks this build, does not describe that (ADR-61, issue 117)";
+    private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
+    private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
+    private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
+    private const string SearchesStrings = $"uses StartsWith or EndsWith; version {Published}, which checks this build, does not describe them (ADR-60, issue 116)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
-        ["SourceTrace.Outside/1"] = MakesAnOwnException,
-        ["PipelineOptions.Format/1"] = MakesAnOwnException,
-        ["AttributeContracts.IsClauseName/1"] = "has too many paths for the published package that verifies this project; the next one joins them (ADR-38)",
+        ["SourceTrace.Outside/1"] = "chooses between two exception classes, and a clause cannot ask for the class of an object",
+        ["PipelineOptions.Format/1"] = "throws an exception class of the assembly, which Spec.Throws cannot name (SEL1016)",
         ["Reader.IsActionOrFunc/1"] = SearchesStrings,
         ["Reader.IsOutside/1"] = SearchesStrings,
         ["ObjectProber.IsOptional/1"] = SearchesStrings,
@@ -70,34 +65,16 @@ public sealed class SelfVerificationTests
         ["ProgramTypes.IsClass/1"] = AsksASet,
         ["ProofIndex.Names/1"] = AsksASet,
         ["ThreadReads.IsFree/2"] = AsksEveryEntry,
-        ["IrObservation.Asked/3"] = MakesAnArray,
+        ["IrField.Equals/1"] = "the one for an IrField has a rule; the other takes any object, and a rule can only name classes of its own assembly (SEL1009)",
         ["IrArray.IsStep/1"] = "a rule would repeat the body",
         ["RunContext.get_Runner/0"] = "a rule would repeat the body",
         ["SharedProbes.get_Started/0"] = "a rule would repeat the body",
         ["Child.get_Process/0"] = "a rule would repeat the body",
-        ["IrExpr.Unary/4"] = MakesAnArray,
-        ["IrExpr.Binary/5"] = MakesAnArray,
-        ["IrExpr.Cond/4"] = MakesAnArray,
-        ["IrExpr.Widen/1"] = MakesAnArray,
-        ["IrExpr.WidenUn/1"] = MakesAnArray,
-        ["IrExpr.WidenBig/1"] = MakesAnArray,
-        ["IrExpr.WidenDec/1"] = MakesAnArray,
-        ["IrObservation.Value/2"] = MakesAnArray,
-        ["IrObservation.IsNull/1"] = MakesAnArray,
-        ["IrObservation.Same/2"] = MakesAnArray,
-        ["IrObservation.Items/5"] = MakesAnArray,
-        ["SourcePath.Restrict/2"] = MakesAnArray,
-        ["SourcePath.Not/1"] = MakesAnArray,
-        ["SourcePath.And/2"] = MakesAnArray,
-        ["SourcePath.Or/2"] = MakesAnArray,
-        ["ObjectTranslator.Not/1"] = MakesAnArray,
-        ["ObjectTranslator.Either/3"] = MakesAnArray,
+        ["IrObservation.Items/5"] = ReadsAList,
         ["MethodBriefing.Summary/1"] = "chooses a sentence, so a rule would repeat the body",
         ["MethodBriefing.Next/1"] = "chooses a sentence, so a rule would repeat the body",
         ["ResultAnswer.NextFor/1"] = "chooses a sentence, so a rule would repeat the body",
         ["StatusAnswer.NextOf/2"] = "chooses a sentence, so a rule would repeat the body",
-        ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
-        ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
         ["IrValue.Of/1"] = OfAStruct,
         ["IrValue.Of/2"] = OfAStruct,
         ["IrValue.Equals/1"] = OfAStruct,
@@ -121,50 +98,18 @@ public sealed class SelfVerificationTests
         ["Reader.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["KindProvider.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
-        ["ProgramTypes.Members/1"] = MakesAnArray,
-        ["ProgramTypes.TokenOf/1"] = IntegerMath,
+        ["ProgramTypes.Members/1"] = ReadsAList,
+        ["ProgramTypes.TokenOf/1"] = ReadsAList,
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
         ["ProjectFinder.Forget/0"] = "sets a field to null, so a rule would repeat the body",
         ["LiveScheduler.Ended/2"] = "copies four values into a new object, so a rule would repeat the body",
-        ["ProgramKind.Of/1"] = StaticOfAStruct,
-        ["ProgramKind.ArrayOf/1"] = StaticOfAStruct,
-        ["ProgramKind.ListOf/1"] = StaticOfAStruct,
-        ["ProgramKind.get_Bool/0"] = GetterOfAStruct,
-        ["ProgramKind.get_Int32/0"] = GetterOfAStruct,
-        ["ProgramKind.get_Int64/0"] = GetterOfAStruct,
         ["ProgramKind.Equals/1"] = OfAStruct,
         ["ProgramKind.get_IsInteger/0"] = OfAStruct,
         ["ProgramKind.get_IsWide/0"] = OfAStruct,
-        ["ProgramKind.get_Other/0"] = GetterOfAStruct,
-        ["ProgramKind.get_Object/0"] = GetterOfAStruct,
         ["ProgramKind.get_Element/0"] = OfAStruct,
         ["Signed.IsSame/1"] = OfAStruct,
-        ["IrSlot.Array/1"] = JoinsStrings,
-        ["IrField.ToString/0"] = JoinsStrings,
-        ["LeanEmitter.HullTheorem/1"] = JoinsStrings,
-        ["LeanEmitter.CarriedTheorem/1"] = JoinsStrings,
-        ["LeanEmitter.PortableText/3"] = JoinsStrings,
         ["ProofPlan.get_Asked/0"] = "returns the first of two fields that is there, so a rule would repeat the body",
-        ["KindProvider.Qualified/2"] = JoinsStrings,
-        ["Hints.Space/1"] = JoinsStrings,
-        ["LoopQuestions.Space/1"] = JoinsStrings,
-        ["ToolchainLockFile.get_Message/0"] = JoinsStrings,
-        ["NameProvider.GetSZArrayType/1"] = JoinsStrings,
-        ["NameProvider.GetByReferenceType/1"] = JoinsStrings,
-        ["NameProvider.GetPointerType/1"] = JoinsStrings,
-        ["TypeTexts.GetSZArrayType/1"] = JoinsStrings,
-        ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
-        ["TypeTexts.GetPointerType/1"] = JoinsStrings,
-        ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
-        ["LeanRunner.Asking/2"] = JoinsStrings,
-        ["ProofWorkspace.OwnLibrary/2"] = JoinsStrings,
-        ["ProofWorkspace.Lakefile/3"] = JoinsStrings,
-        ["SignatureTexts.GetSZArrayType/1"] = JoinsStrings,
-        ["SignatureTexts.GetByReferenceType/1"] = JoinsStrings,
-        ["SignatureTexts.GetPointerType/1"] = JoinsStrings,
-        ["SignatureTexts.GetPinnedType/1"] = JoinsStrings,
-        ["SignatureTexts.GetModifiedType/3"] = JoinsStrings,
         ["ContractComparison.Required/1"] = "takes and returns an object of .NET, and a rule can only name classes of its own assembly (SEL1009)",
     };
 
@@ -305,29 +250,32 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is IntegerMath or JoinsStrings or SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber or MakesAnArray or GetterOfAStruct or StaticOfAStruct or MakesAnOwnException).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber).Select(m => m.Key).ToList();
 
-        Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
-            "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));
+        Assert.IsTrue(waiting.Count == 0 || packages.Contains($"Include=\"Selvage.Build\" Version=\"{Published}\"", StringComparison.Ordinal),
+            $"Selvage.Build is no longer {Published}. Give these a rule or another reason: " + string.Join(", ", waiting));
     }
 
     /// <summary>What MSBuild makes of one of the five projects, with <c>SelvageSelfVerification</c> as given or not given at all.</summary>
-    private static async Task<(int Exit, string Output)> MsBuildAsync(string? value, params string[] arguments)
+    private static async Task<(int Exit, string Output)> MsBuildAsync(string configuration, string? value, params string[] arguments)
     {
-        var run = await ProcessRunner.RunAsync("dotnet", ["msbuild", Path.Combine(Repo.Root, "src", "Selvage.Evidence", "Selvage.Evidence.csproj"), "-nologo", "-p:Configuration=Release", .. arguments],
+        var run = await ProcessRunner.RunAsync("dotnet", ["msbuild", Path.Combine(Repo.Root, "src", "Selvage.Evidence", "Selvage.Evidence.csproj"), "-nologo", "-p:Configuration=" + configuration, .. arguments],
             Repo.Root, TimeSpan.FromMinutes(5), new Dictionary<string, string?> { ["SelvageSelfVerification"] = value });
         return (run.ExitCode, run.StandardOutput + run.StandardError);
     }
 
+    /// <summary>The published version verifies every build (ADR-41). The unit tests run in Debug and without the prover (AGENTS.md, section 7), so a Debug build leaves it out. A Release build must not.</summary>
     // issue 444
     [TestMethod]
-    [DataRow(null, true)]
-    [DataRow("true", true)]
-    [DataRow("false", false)]
-    public async Task OnlyTheSwitchLeavesThePublishedPackageOutOfTheBuild(string? value, bool proves)
+    [DataRow("Release", null, true)]
+    [DataRow("Release", "true", true)]
+    [DataRow("Release", "false", false)]
+    [DataRow("Debug", null, false)]
+    [DataRow("Debug", "true", true)]
+    public async Task OnlyTheSwitchAndADebugBuildLeaveThePublishedPackageOut(string configuration, string? value, bool proves)
     {
         // One project: all five import the same file, as the next test but one says.
-        var (exit, output) = await MsBuildAsync(value, "-getItem:PackageReference", "-getItem:Reference");
+        var (exit, output) = await MsBuildAsync(configuration, value, "-getItem:PackageReference", "-getItem:Reference");
         Assert.AreEqual(0, exit, output);
         using var evaluated = JsonDocument.Parse(output);
         var items = evaluated.RootElement.GetProperty("Items");
@@ -352,7 +300,7 @@ public sealed class SelfVerificationTests
     [DataRow("false", true)]
     public async Task OtherValueOfTheSwitchIsRefusedByName(string value, bool known)
     {
-        var (exit, output) = await MsBuildAsync(value, "-t:_SelvageSelfVerificationValue");
+        var (exit, output) = await MsBuildAsync("Release", value, "-t:_SelvageSelfVerificationValue");
         Assert.AreEqual(known, exit == 0, output);
         Assert.AreEqual(!known, output.Contains($"SelvageSelfVerification is '{value}'. It can only be 'true' or 'false'.", StringComparison.Ordinal), output);
     }

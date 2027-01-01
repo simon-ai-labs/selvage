@@ -23,9 +23,9 @@
       },
       "Selvage.Build": {
         "type": "Direct",
-        "requested": "[1.1.0, )",
-        "resolved": "1.1.0",
-        "contentHash": "R4HWbhKRq/G+gPzDuknFF2sQcZoa44xO8MKSRx9P4GaTgY6TQ5lUq/hoy9VXueECLB3Fz39AFnqxi2k1h7qzkw=="
+        "requested": "[1.1.2, )",
+        "resolved": "1.1.2",
+        "contentHash": "jSvIUZGRxU85Zh9K1OIrNF9FrGxm8w/7uF9bx6n8lvm1aSERjNA0ZsAJ5Cl0arYksyRVXu/Rhn+bS5/7K6XFmA=="
       },
       "Microsoft.CodeAnalysis.Common": {
         "type": "Transitive",

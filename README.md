@@ -423,10 +423,10 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Selvage on itself
 
-Selvage uses the published `Selvage.Build` `1.1.0` on its own code: a Release build of the command-line tool proves 154 rules about its decisions, such as
-the exit codes, the condition for a release and the typing rules of contracts. Most methods are outside what Selvage can prove, among them
-everything that joins strings (which `1.1.0` does not describe), uses LINQ or calls Roslyn. What is covered and what is not is in
-[ADR-16](docs/adr/ADR-16-self-verification.md).
+Selvage uses the published `Selvage.Build` `1.1.2` on its own code: a Release build of the command-line tool proves 207 rules about its decisions, such as
+the exit codes, the condition for a release and the typing rules of contracts. In CI the package of the commit itself proves the same rules a second time and has to refute
+an error that is put in. Most methods are outside what Selvage can prove, among them everything that uses LINQ or calls Roslyn, and with it the parts that read the DLL and
+write the proofs. What is covered and what is not is in [ADR-16](docs/adr/ADR-16-self-verification.md).
 
 ## Repository layout
 

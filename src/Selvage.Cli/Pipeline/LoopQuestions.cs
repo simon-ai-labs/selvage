@@ -71,7 +71,13 @@ public static class LoopQuestions
         return new SourcePlace(at.File, at.Line, at.Column, at.Text);
     }
 
-    private static string Space(string rule) => LeanEmitter.GeneratedNamespace + "." + rule;
+    [Verify]
+    private static string Space(string rule)
+    {
+        Spec.Ensures((string r) => r == "SelvageGenerated." + rule);
+
+        return LeanEmitter.GeneratedNamespace + "." + rule;
+    }
 
     private static string Name(Question question) => string.Create(CultureInfo.InvariantCulture, $"loop{question.Loop}_{Lower(question.Part)}");
 

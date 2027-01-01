@@ -40,9 +40,38 @@ public enum ProgramShape
 /// <summary>The type of a parameter, local variable, field or result.</summary>
 public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, ProgramShape Entries = default)
 {
-    public static ProgramKind Bool => new(ProgramShape.Bool);
-    public static ProgramKind Int32 => new(ProgramShape.Int32);
-    public static ProgramKind Int64 => new(ProgramShape.Int64);
+    public static ProgramKind Bool
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Bool && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
+
+            return new(ProgramShape.Bool);
+        }
+    }
+
+    public static ProgramKind Int32
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Int32 && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
+
+            return new(ProgramShape.Int32);
+        }
+    }
+
+    public static ProgramKind Int64
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Int64 && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
+
+            return new(ProgramShape.Int64);
+        }
+    }
 
     /// <summary>The integer kind with this type name in a signature, or null.</summary>
     public static ProgramKind? Integer(string? clrName)
@@ -52,7 +81,17 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
 
     /// <summary>Whether this is a 64-bit integer.</summary>
     public bool IsWide => MethodFormat.IsWide(Shape);
-    public static ProgramKind Other => new(ProgramShape.Other);
+
+    public static ProgramKind Other
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
+
+            return new(ProgramShape.Other);
+        }
+    }
 
     /// <summary>
     /// The type of the entries of an array with this one: the runtime treats <c>uint[]</c> as <c>int[]</c> and <c>ulong[]</c> as <c>long[]</c> (ECMA-335 I.8.7.1), and the
@@ -74,16 +113,43 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     public override int GetHashCode() => HashCode.Combine(Shape, Class, Entries);
 
     /// <summary>A reference to an object of any class.</summary>
-    public static ProgramKind Object => new(ProgramShape.Reference);
+    public static ProgramKind Object
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Reference && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
+
+            return new(ProgramShape.Reference);
+        }
+    }
 
     /// <summary>A reference to an object of this class of the assembly.</summary>
-    public static ProgramKind Of(int token) => new(ProgramShape.Reference, token);
+    [Verify]
+    public static ProgramKind Of(int token)
+    {
+        Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Reference && r.Class == token && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0);
+
+        return new(ProgramShape.Reference, token);
+    }
 
     /// <summary>An array of <paramref name="element"/>, which is no array itself.</summary>
-    public static ProgramKind ArrayOf(ProgramKind element) => new(ProgramShape.Array, element.Class, element.Shape);
+    [Verify]
+    public static ProgramKind ArrayOf(ProgramKind element)
+    {
+        Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Array && r.Class == element.Class && r.Entries == element.Shape && r.Delegate == 0 && r.Type == 0);
+
+        return new(ProgramShape.Array, element.Class, element.Shape);
+    }
 
     /// <summary>A list of <paramref name="element"/>, which is neither an array nor a list itself.</summary>
-    public static ProgramKind ListOf(ProgramKind element) => new(ProgramShape.List, element.Class, element.Shape);
+    [Verify]
+    public static ProgramKind ListOf(ProgramKind element)
+    {
+        Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.List && r.Class == element.Class && r.Entries == element.Shape && r.Delegate == 0 && r.Type == 0);
+
+        return new(ProgramShape.List, element.Class, element.Shape);
+    }
 
     /// <summary>The type of the entries of an array or a list.</summary>
     public ProgramKind Element => new(Entries, Class);

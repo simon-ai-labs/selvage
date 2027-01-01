@@ -791,6 +791,478 @@
       ]
     },
     {
+      "id": "GETBYREF8534BAC4",
+      "signature": "System.String Selvage.Cli.Identity.AssemblyInspector/NameProvider::GetByReferenceType(System.String)",
+      "title": "GetByReferenceType",
+      "contractSha256": "48888b83b88bfede4d2cb82262feed8ba9c35e2be4fa84f426d5abef0efcf866",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Identity.AssemblyInspector/NameProvider",
+          "method": "GetByReferenceType",
+          "instance": true,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Identity.AssemblyInspector/NameProvider::GetByReferenceType(System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              0,
+              "&"
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              0,
+              "&"
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == elementType + \"&\")"
+      ]
+    },
+    {
+      "id": "GETMESSAD7FF0A2B",
+      "signature": "System.String Selvage.Cli.Pipeline.ToolchainLockFile::get_Message()",
+      "title": "get_Message",
+      "contractSha256": "583bcd0f7f4243dc68242050933b86d548d9e9d0c6b0e93354489e9876b9e24b",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Pipeline.ToolchainLockFile",
+          "method": "get_Message",
+          "instance": true,
+          "parameters": [],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Pipeline.ToolchainLockFile::get_Message()"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 0,
+                "fields": [
+                  "Selvage.Cli.Pipeline.ToolchainLockFile::<Path>k__BackingField"
+                ],
+                "old": false
+              },
+              {
+                "root": 0,
+                "fields": [
+                  "Selvage.Cli.Pipeline.ToolchainLockFile::<Failure>k__BackingField"
+                ],
+                "old": false
+              }
+            ],
+            "joined": [
+              [
+                [
+                  "The toolchain lock '",
+                  0
+                ],
+                "' is not readable: "
+              ],
+              1
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 0,
+                "fields": [
+                  "Selvage.Cli.Pipeline.ToolchainLockFile::<Path>k__BackingField"
+                ],
+                "old": false
+              },
+              {
+                "root": 0,
+                "fields": [
+                  "Selvage.Cli.Pipeline.ToolchainLockFile::<Failure>k__BackingField"
+                ],
+                "old": false
+              }
+            ],
+            "joined": [
+              [
+                [
+                  "The toolchain lock '",
+                  0
+                ],
+                "' is not readable: "
+              ],
+              1
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == \"The toolchain lock '\" + Path + \"' is not readable: \" + Failure)"
+      ]
+    },
+    {
       "id": "GETMODIF3327D979",
       "signature": "System.String Selvage.Cli.Identity.AssemblyInspector/NameProvider::GetModifiedType(System.String,System.String,System.Boolean)",
       "title": "GetModifiedType",
@@ -1272,6 +1744,450 @@
       },
       "clauses": [
         "Spec.Ensures((string r) => r == elementType)"
+      ]
+    },
+    {
+      "id": "GETPOINT01DCD0CD",
+      "signature": "System.String Selvage.Cli.Identity.AssemblyInspector/NameProvider::GetPointerType(System.String)",
+      "title": "GetPointerType",
+      "contractSha256": "ea6da79e9db809ce0df2f148cf10967e4b36797f5a0023f095024338dd819880",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Identity.AssemblyInspector/NameProvider",
+          "method": "GetPointerType",
+          "instance": true,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Identity.AssemblyInspector/NameProvider::GetPointerType(System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              0,
+              "*"
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              0,
+              "*"
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == elementType + \"*\")"
+      ]
+    },
+    {
+      "id": "GETSZARR33EE32CD",
+      "signature": "System.String Selvage.Cli.Identity.AssemblyInspector/NameProvider::GetSZArrayType(System.String)",
+      "title": "GetSZArrayType",
+      "contractSha256": "2253aed3f279cdcac2202f28f81a6b7495473d1ac9f77bdc25866c9c585e9b45",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Identity.AssemblyInspector/NameProvider",
+          "method": "GetSZArrayType",
+          "instance": true,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Identity.AssemblyInspector/NameProvider::GetSZArrayType(System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              0,
+              "[]"
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              0,
+              "[]"
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == elementType + \"[]\")"
       ]
     },
     {
@@ -2464,6 +3380,274 @@
       ]
     },
     {
+      "id": "LAKEFILEDD7AEECC",
+      "signature": "System.String Selvage.Cli.Pipeline.ProofWorkspace::Lakefile(System.String,System.String,System.String)",
+      "title": "Lakefile",
+      "contractSha256": "0a60fe67b84aebfbd1d17ee671ab38517f086397d93d9b67ce40fd2c1ba3af84",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Pipeline.ProofWorkspace",
+          "method": "Lakefile",
+          "instance": false,
+          "parameters": [
+            "Ref",
+            "Ref",
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Pipeline.ProofWorkspace::Lakefile(System.String,System.String,System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 2,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              [
+                [
+                  [
+                    [
+                      "# Lean package of the evidence",
+                      0
+                    ],
+                    ". Created by 'selvage init'.\n"
+                  ],
+                  1
+                ],
+                "\nversion = \"0.1.0\"\ndefaultTargets = [\"Selvage\"]\n\n# Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.\n[[lean_lib]]\nname = \"Selvage\"\n\n"
+              ],
+              2
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 2,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              [
+                [
+                  [
+                    [
+                      "# Lean package of the evidence",
+                      0
+                    ],
+                    ". Created by 'selvage init'.\n"
+                  ],
+                  1
+                ],
+                "\nversion = \"0.1.0\"\ndefaultTargets = [\"Selvage\"]\n\n# Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.\n[[lean_lib]]\nname = \"Selvage\"\n\n"
+              ],
+              2
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == \"# Lean package of the evidence\" + purpose + \". Created by 'selvage init'.\\n\" + named + \"\\nversion = \\\"0.1.0\\\"\\ndefaultTargets = [\\\"Selvage\\\"]\\n\\n# Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.\\n[[lean_lib]]\\nname = \\\"Selvage\\\"\\n\\n\" + own)"
+      ]
+    },
+    {
       "id": "LEANWORKEC876E57",
       "signature": "System.Int32 Selvage.Cli.Toolchain::LeanWorkers(System.Int32,System.Int64)",
       "title": "LeanWorkers",
@@ -2718,6 +3902,745 @@
         "Spec.Ensures((int r) => r >= 1 && (r == 1 || r <= processors))",
         "Spec.Ensures((int r) => r == 1 || 4_294_967_296L + (r - 1L) * 2_147_483_648L <= memoryBytes)",
         "Spec.Ensures((int r) => r >= processors || 4_294_967_296L + r * 2_147_483_648L > memoryBytes)"
+      ]
+    },
+    {
+      "id": "OWNLIBRA310853AB",
+      "signature": "System.String Selvage.Cli.Pipeline.ProofWorkspace::OwnLibrary(System.String,System.String)",
+      "title": "OwnLibrary",
+      "contractSha256": "0af7daaa2bdd9c2e56ba74f472b4e5b092c4845e33b0cf33f3799b0d65a74157",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Pipeline.ProofWorkspace",
+          "method": "OwnLibrary",
+          "instance": false,
+          "parameters": [
+            "Ref",
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Pipeline.ProofWorkspace::OwnLibrary(System.String,System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              [
+                [
+                  [
+                    [
+                      [
+                        [
+                          [
+                            "# Proofs about the methods of ",
+                            0
+                          ],
+                          ": "
+                        ],
+                        1
+                      ],
+                      "/<Method>.lean, theorem "
+                    ],
+                    2
+                  ],
+                  ".<Method>.obligation.\n# They are built only by the verification.\n[[lean_lib]]\nname = \""
+                ],
+                3
+              ],
+              "\"\ndefaultFacets = []\n"
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              [
+                [
+                  [
+                    [
+                      [
+                        [
+                          [
+                            "# Proofs about the methods of ",
+                            0
+                          ],
+                          ": "
+                        ],
+                        1
+                      ],
+                      "/<Method>.lean, theorem "
+                    ],
+                    2
+                  ],
+                  ".<Method>.obligation.\n# They are built only by the verification.\n[[lean_lib]]\nname = \""
+                ],
+                3
+              ],
+              "\"\ndefaultFacets = []\n"
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == \"# Proofs about the methods of \" + name + \": \" + root + \"/<Method>.lean, theorem \" + root + \".<Method>.obligation.\\n# They are built only by the verification.\\n[[lean_lib]]\\nname = \\\"\" + root + \"\\\"\\ndefaultFacets = []\\n\")"
+      ]
+    },
+    {
+      "id": "SPACE3ABD75AD",
+      "signature": "System.String Selvage.Cli.Pipeline.LoopQuestions::Space(System.String)",
+      "title": "Space",
+      "contractSha256": "d9d89840461966ef373a3f0174877d3436c4d2efc58363f2d20ca34e52c44e0b",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Pipeline.LoopQuestions",
+          "method": "Space",
+          "instance": false,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Pipeline.LoopQuestions::Space(System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              "SelvageGenerated.",
+              0
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              "SelvageGenerated.",
+              0
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == \"SelvageGenerated.\" + rule)"
+      ]
+    },
+    {
+      "id": "SPACEF410592C",
+      "signature": "System.String Selvage.Cli.Pipeline.Hints::Space(System.String)",
+      "title": "Space",
+      "contractSha256": "e90513238b334738451e86b39e10b622acefd3cc120e442c8785a312dd437502",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Pipeline.Hints",
+          "method": "Space",
+          "instance": false,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Cli.Pipeline.Hints::Space(System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              "SelvageGenerated.",
+              0
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 0,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              "SelvageGenerated.",
+              0
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == \"SelvageGenerated.\" + rule)"
       ]
     },
     {

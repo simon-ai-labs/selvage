@@ -48,6 +48,7 @@ jobs:
       - run: python3 eng/ci/test_offline.py
       - run: python3 eng/coverage/test_summary.py
       - run: python3 eng/ci/test_proven.py
+      - run: python3 eng/ci/test_self_application.py
       - run: python3 eng/ci/test_times.py
       - run: python3 eng/ci/test_workflows.py
       - run: python3 eng/ci/test_editors.py
@@ -188,6 +189,22 @@ jobs:
           path: packed.sha256
           if-no-files-found: error
 
+  # Selvage of this commit proves the same rules as the job self-verification, with the package that the job packages has built, and has to refute an error that is put
+  # in. This can only stop a commit: the published version in the job self-verification decides, because a new defect could approve itself here (ADR-16).
+  self-application:
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages-to-try
+          path: packages-to-try
+      - uses: ./.github/actions/verifier
+      - name: The rules of Selvage, proven by the package of this commit
+        run: python3 eng/ci/self_application.py packages-to-try
+
   # In two halves, each on a machine of its own that has no Lean: the builds, and the tool with the tests and the edits.
   windows:
     needs: packages
@@ -245,7 +262,7 @@ jobs:
           bash samples/Refuted/Acceptance/run.sh Starter
 
   proofs:
-    needs: [tests, self-verification, acceptance, e2e, packages, windows, macos]
+    needs: [tests, self-verification, acceptance, e2e, packages, self-application, windows, macos]
     # GitHub counts a skipped job as passed for the ruleset. This one always runs and fails unless every job before it succeeded.
     if: always()
     runs-on: ubuntu-24.04
@@ -268,7 +285,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "tests, self-verification, acceptance, e2e, packages, windows, macos: $RESULTS"
+          echo "tests, self-verification, acceptance, e2e, packages, self-application, windows, macos: $RESULTS"
           [ -n "$RESULTS" ]
           for result in $RESULTS; do [ "$result" = success ]; done
       # The job packages does not prove the rules of Selvage itself. This is what makes their proof one about the packages.
