@@ -23,7 +23,7 @@ public static class HelpText
           selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>] [--format text|json]
                               Checks how the rules are written (SEL10xx) and lists them. It proves nothing.
           selvage status    --project <project.csproj> [--lock <file>] [--format text|json]
-                              Says whether Selvage can be used in this project, what is set up and what to do next. It builds nothing.
+                              Says whether Selvage can be used in this project, what is set up and what to do next. It builds nothing and starts no SDK of the repository.
           selvage result    --project <project.csproj> [--rule <method or ID>] [--status <name>] [--limit <n>] [--cursor <text>] [--out <directory>] [--format text|json]
                               The last result again, and whether it is still about the current files. It builds and proves nothing.
           selvage guide     [<topic>] [--format text|json]
