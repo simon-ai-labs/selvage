@@ -32,7 +32,7 @@ public static class ProgramFilters
             switch (Between(code, start, region.Handler))
             {
                 case [{ Op: ProgramOp.Isinst } type, { Op: ProgramOp.Core, Core: CilOp.Dup }, { Op: ProgramOp.Core, Core: CilOp.Brtrue } enter, { Op: ProgramOp.Core, Core: CilOp.Pop },
-                    { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 0 }, { Op: ProgramOp.Core, Core: CilOp.Br } leave, .., { Op: ProgramOp.Endfilter } end]
+                { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 0 }, { Op: ProgramOp.Core, Core: CilOp.Br } leave, .., { Op: ProgramOp.Endfilter } end]
                     when type.Operand != AnyType && enter.Operand == leave.Next && leave.Operand == end.Offset:
                     read.Add(region with { Catches = (int)type.Operand, Body = leave.Next });
                     break;

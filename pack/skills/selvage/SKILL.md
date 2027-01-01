@@ -66,6 +66,8 @@ below takes `--format json` for an answer in JSON. Only `dotnet build` proves so
 `dotnet selvage mcp --configure` offers the same seven as tools of an MCP server (`selvage_status`, `selvage_candidates`, `selvage_method`, `selvage_check` for `bind`, `selvage_result`,
 `selvage_explain`, `selvage_guide`). Ask the user first: the entry in `.mcp.json` starts a program.
 
+`candidates`, `method` and `bind` let MSBuild run targets of the project, as a build does. Use them only in a repository the user trusts.
+
 `candidates` gives every method one verdict. `readable`: Selvage can read the code, which does not mean that a certain rule can be shown to hold. `smallChange`: only the outer form
 prevents a rule, and the change is named. `outside`: something in the signature or the code prevents it, with its line. `hasRule` and `notUseful` need nothing.
 
@@ -98,7 +100,7 @@ For a clamp that returns its input when both comparisons fail, NaN passes throug
 `Spec.Requires(!double.IsNaN(x));` before `Spec.Ensures((double r) => r >= 0 && r <= 1);`. Otherwise handle NaN in the method.
 
 **Bounds and null guards.** With `Math.Clamp(value, min, max)`, reversed bounds throw `ArgumentException` in a method and violate an evaluated clause.
-An integer Math call expanding to more than 4096 expression nodes is refused. Split deeply nested expressions into smaller clauses.
+An integer Math call expanding to more than 4096 expression nodes is refused. Split deeply nested expressions into smaller clauses. A condition with more than 500 operations inside each other, or clauses that are more than that together, are refused too (`SEL1001`).
 Use `Spec.Throws<ArgumentNullException>(order == null)` for `ArgumentNullException.ThrowIfNull(order)`.
 
 **Where a loop can stand.** Except for comparing two arrays or lists: in the marked method itself, not in one it calls, and not in a `catch` or `finally`. That method has only numbers and `bool` as
@@ -310,6 +312,7 @@ The table names only what matters for you besides that.
 | `SEL2003` | An input violates a precondition at a call | Check the arguments and field values at the call. Guard it or fix the arguments. |
 | `SEL3003` | A call precondition remains open. **Not a success** | Check every path to the invocation, including unmarked helpers. If the caller has a loop, call the method before and hand its result to the loop as a parameter. |
 | `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Follow the next step at the end of the message; it depends on what is open. Read the clause and path in it. For a loop it names the first condition that is not shown: correct that one, build again. For `Spec.Throws`, a text from a call of .NET that is not covered, such as `name.Trim()`, and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
+| `SEL3002` | Open: the proof is too large for the prover. **Not a success** | Split the method or the rule: fewer branches, fewer clauses, shorter texts. A larger `SelvageTimeoutSeconds` does not help |
 | `SEL3004` | The rule starts from `Spec.Always`, and the method named in the message does not keep that | Correct that method first; it has a message of its own. Check the input before the first write to a field |
 | `SEL1018` | `Spec.Always` cannot be used as written | The message says what is in the way. Do not drop the rule; write the field in a method of the object itself |
 | `SEL1102` | The named target framework is unverified, even if the build, pack or publish succeeds | Only rely on the proof for `net11.0`. Check the framework you deliver, including with `--no-build`. |
@@ -326,6 +329,7 @@ The table names only what matters for you besides that.
 | `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded or unpacked | Not your code. Tell the user what the message names: network access, or the archive with `-p:SelvageLeanArchive=<file>`; or about 5 GB of free space, elsewhere with the environment variable `SELVAGE_HOME` |
 | `SEL4019`, "No method ... carries a [Verify] attribute" | The package is referenced, but the project has no rule | Write the rule. In a project that is to have none, such as a test project, tell the user that the reference to `Selvage.Build` does not belong there |
 | `SEL5001`, `SEL5002` | Information about a proven method: a branch no admitted input takes, checked arithmetic that never overflows | Remove the dead branch or widen `Spec.Requires` if that was not intended. Nothing has to be done. If a line says that hints were left out, that is no failure; `-p:SelvageHintSeconds=<seconds>` gives the search more than its 20 seconds |
+| `SEL4010` with code 137 | Somebody else ended Lean, most often the system because the memory of the machine was used up. It says nothing about the rule | Build again when other programs need less memory. Do not change the rule for it |
 | other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |
 
 While you work on one contract and the command-line tool is installed (`dotnet selvage --version`), `dotnet selvage prove <method>` checks that method alone. It is no release: finish with a build of the whole project.

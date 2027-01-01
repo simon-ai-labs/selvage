@@ -228,7 +228,8 @@ public sealed class LiveServiceTests
 
     [TestMethod]
     [DataRow("""{"liveVerification":false}""", true, LiveOutcome.Off)]
-    [DataRow("""{"liveVerification":false}""", false, LiveOutcome.Off)]
+    [DataRow("""{"liveVerification":false}""", false, LiveOutcome.Untrusted)]
+    [DataRow("no JSON", false, LiveOutcome.Untrusted)]
     [DataRow("""{"liveVerification":1}""", true, LiveOutcome.Unavailable)]
     [DataRow("""{"liveVerification":true}""", false, LiveOutcome.Untrusted)]
     [DataRow(null, false, LiveOutcome.Untrusted)]

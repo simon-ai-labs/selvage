@@ -39,6 +39,11 @@ jobs:
         with:
           lean: 'false'
       - run: python3 reference/check_workflow.py --check
+      # The file is committed, and the job acceptance has Lean check it. Here it must be the one that the script describes.
+      - name: The conformance cases are what their script writes
+        run: |
+          python3 eng/conformance/programs.py
+          git diff --exit-code -- proofs/Selvage/Cil/ConformancePrograms.lean
       - run: python3 eng/acceptance/test_check.py
       - run: python3 eng/acceptance/test_run.py
       - run: python3 eng/ci/test_check_tests.py
@@ -53,6 +58,7 @@ jobs:
       - run: python3 eng/ci/test_workflows.py
       - run: python3 eng/ci/test_editors.py
       - run: python3 eng/perf/test_bench.py
+      - run: python3 eng/perf/test_library.py
       - run: python3 eng/release/test_compiled.py
       - run: python3 eng/release/test_try.py
       - run: python3 eng/benchmark/test_report.py

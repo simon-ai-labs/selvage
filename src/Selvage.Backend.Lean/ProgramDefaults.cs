@@ -5,16 +5,15 @@ public static partial class ProgramExtractor
     private sealed partial class Reader
     {
         /// <summary><c>CollectionExtensions.GetValueOrDefault</c> of a dictionary (ADR-62): the two questions about a key, with a value for one that is missing.</summary>
-        private bool OrDefault(MethodSpecificationHandle handle, int token)
+        private bool OrDefault(GenericCall c)
         {
-            var specification = md.GetMethodSpecification(handle);
-            if (specification.Method.Kind != HandleKind.MemberReference || specification.DecodeSignature(kinds, []) is not [var key, var value]
+            var (token, member) = (c.Token, c.Member);
+            if (c.Specification.DecodeSignature(kinds, []) is not [var key, var value]
                 || !ProgramQuestions.IsValue(value) || kinds.Implements(ProgramQuestions.ReadOnlyDictionary))
             {
                 return false;
             }
 
-            var member = md.GetMemberReference((MemberReferenceHandle)specification.Method);
             if (!md.StringComparer.Equals(member.Name, "GetValueOrDefault") || !kinds.IsCollections(member.Parent) || kinds.Parent(member.Parent).Name != "System.Collections.Generic.CollectionExtensions")
             {
                 return false;
@@ -31,10 +30,9 @@ public static partial class ProgramExtractor
             }
 
             const string name = "System.Collections.Generic.CollectionExtensions::GetValueOrDefault";
-            if (texts is null && key == kinds.GetPrimitiveType(PrimitiveTypeCode.String))
+            if (key == kinds.GetPrimitiveType(PrimitiveTypeCode.String) && !AskForTexts())
             {
-                // The code is read again with the strings described. Before that a string is an object like any other.
-                AsksForTexts = true;
+                // Before the code is read again a string is an object like any other.
                 externals[token] = new ProgramExternal(token, ExternalKind.Opaque, [ProgramKind.Object, key, .. count == 3 ? [value] : Array.Empty<ProgramKind>()], value, name);
                 return true;
             }
@@ -51,7 +49,7 @@ public static partial class ProgramExtractor
 
             var self = ProgramKind.Object with { Type = Types.Of(ProgramQuestions.ReadOnlyDictionary, key.Type, value.Type) };
             methods[token] = ProgramQuestions.OrDefault(token, self, key, value, count == 3, name);
-            foreach (var used in new[] { ProgramQuestions.Has, ProgramQuestions.Kept, ProgramQuestions.NoKey })
+            foreach (var used in new[] { ProgramQuestions.Has, ProgramQuestions.Kept, DescribedExceptions.NoKey })
             {
                 externals[used.Token] = used;
             }

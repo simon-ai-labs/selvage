@@ -74,4 +74,76 @@ public sealed class ClassWritesTests // issue 354
         Assert.IsNull(ClassWrites.Problem(new AssemblyImage(image), ["_a"], new Dictionary<int, bool> { [token] = false }));
         StringAssert.Contains(ClassWrites.Problem(new AssemblyImage(image), ["_a", "_b"], new Dictionary<int, bool> { [token] = false }), "has not all fields");
     }
+
+    private const string Writer = Usual + "public void Set(int v) { _free = v; _a = v; }";
+
+    /// <summary>The image of <see cref="Writer"/>, the place of the method <c>Set</c> in it, and the tokens of the constructor, of <c>Set</c> and of <c>_a</c>.</summary>
+    private static (byte[] Image, int Body, int Constructor, int Set, int Field) Damageable()
+    {
+        var image = TestAssemblies.Compile("Kept", "using System; public sealed class C { private int _a; private int _free; " + Writer + " }");
+        using var read = new AssemblyImage(image);
+        var md = read.Metadata;
+        int Method(string name) => MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name));
+        var field = MetadataTokens.GetToken(md.FieldDefinitions.Single(f => md.GetString(md.GetFieldDefinition(f).Name) == "_a"));
+
+        // ldarg.0; ldarg.1; stfld _free; ldarg.0; ldarg.1; stfld _a; ret, behind a header of one byte
+        byte[] il = [0x02, 0x03, 0x7D, .. BitConverter.GetBytes(field + 1), 0x02, 0x03, 0x7D, .. BitConverter.GetBytes(field), 0x2A];
+        var body = image.AsSpan().IndexOf(il);
+        Assert.IsGreaterThan(0, body, "The compiler wrote the expected code.");
+        return (image, body, Method(".ctor"), Method("Set"), field);
+    }
+
+    private static string? Problem(byte[] image, int constructor)
+    {
+        using var read = new AssemblyImage(image);
+        return ClassWrites.Problem(read, ["_a"], new Dictionary<int, bool> { [constructor] = true });
+    }
+
+    /// <summary>Code that no compiler writes: the check ended with an exception of .NET, and with it the run of all rules.</summary>
+    [TestMethod] // issue 479
+    [DataRow(0, new byte[] { 0x02 }, Unproven, DisplayName = "the DLL of the compiler")]
+    [DataRow(2, new byte[] { 0x45, 0xFF, 0xFF, 0xFF, 0xFF }, Unread, DisplayName = "a switch with -1 targets")]
+    [DataRow(2, new byte[] { 0x45, 0x64, 0x00, 0x00, 0x00 }, Unread, DisplayName = "a switch with 100 targets")]
+    [DataRow(2, new byte[] { 0x45, 0xFF, 0xFF, 0xFF, 0x7F }, Unread, DisplayName = "a switch with 2147483647 targets")]
+    [DataRow(0, new byte[] { 0x26 }, Unread, DisplayName = "pop on an empty stack")]
+    [DataRow(0, new byte[] { 0x25 }, Unread, DisplayName = "dup on an empty stack")]
+    [DataRow(1, new byte[] { 0x58 }, Unread, DisplayName = "add with one value")]
+    [DataRow(7, new byte[] { 0x00 }, Unread, DisplayName = "stfld with one value")]
+    [DataRow(7, new byte[] { 0x00, 0x00, 0x7C }, Unread, DisplayName = "ldflda without an object")]
+    [DataRow(2, new byte[] { 0xD0, 0x01, 0x00, 0x00, 0x7A }, Unproven, DisplayName = "ldtoken with a token of no table names no field of the class")]
+    [DataRow(2, new byte[] { 0x28, 0x02, 0x00, 0x00, 0x02 }, Unread, DisplayName = "a call with the token of a type")]
+    [DataRow(2, new byte[] { 0x28, 0x01, 0x00, 0x00, 0x7A }, Unread, DisplayName = "a call with a token of no table")]
+    [DataRow(2, new byte[] { 0x28, 0xFF, 0x00, 0x00, 0x06 }, Unread, DisplayName = "a call of a row that does not exist")]
+    [DataRow(1, new byte[] { 0x00, 0x28, 0x02, 0x00, 0x00, 0x06 }, Unread, DisplayName = "a call with too few values")]
+    [DataRow(2, new byte[] { 0x24 }, Unread, DisplayName = "an opcode that does not exist")]
+    public void DamagedCodeIsRefusedAndEndsNothing(int at, byte[] il, string reason)
+    {
+        var (image, body, constructor, set, _) = Damageable();
+        Assert.AreEqual(0x06000002, set, "The call with too few values names Set.");
+        il.CopyTo(image, body + at);
+        Assert.AreEqual($"'Set' of C {reason}.", Problem(image, constructor));
+    }
+
+    private const string Unproven = "writes a field of the rule, and no rule is proven for it";
+    private const string Unread = "has code that this check does not read";
+
+    /// <summary>Whichever byte of the method is changed, also the header: the check has an answer.</summary>
+    [TestMethod] // issue 479
+    public void EveryByteOfAWriterCanBeChanged()
+    {
+        var (image, body, constructor, _, _) = Damageable();
+        var answers = new HashSet<string?>();
+        for (var at = body - 1; at < body + 15; at++)
+        {
+            for (var value = 0; value < 256; value++)
+            {
+                var changed = (byte[])image.Clone();
+                changed[at] = (byte)value;
+                answers.Add(Problem(changed, constructor));
+            }
+        }
+
+        // Without the store to _a there is nothing to keep.
+        CollectionAssert.IsSubsetOf(new[] { null, $"'Set' of C {Unread}.", $"'Set' of C {Unproven}." }, answers.ToList());
+    }
 }
