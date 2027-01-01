@@ -167,16 +167,14 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void AnswersThatAreMissingOrChangedAreRefused()
     {
-        const string same = "con-leche: theorem SelvageGenerated.I01.required justified by the solution\ncon-leche: theorem SelvageGenerated.I01.satisfiable justified by the solution\n";
-        var whole = WithKernel(KernelAnswer);
-        whole = whole with { Evidence = whole.Evidence with { Definitions = new() { Name = "con-leche", AnswerSha256 = Hashing.Sha256Hex(same) } }, DefinitionsAnswer = same };
+        var whole = Compared(WithKernel(KernelAnswer));
         Assert.IsTrue(Evaluate(whole).Released);
         foreach (var (bundle, code, says) in new[]
         {
             (whole with { KernelAnswer = null }, Codes.MissingResult, "The original answer of the second kernel is missing."),
             (whole with { KernelAnswer = KernelAnswer + "\n" }, Codes.EvidenceTampered, "The original answer of the second kernel was changed after the check."),
             (whole with { DefinitionsAnswer = null }, Codes.MissingResult, "The original answer of the comparison of the definitions is missing."),
-            (whole with { DefinitionsAnswer = same + "\n" }, Codes.EvidenceTampered, "The original answer of the comparison of the definitions was changed after the check."),
+            (whole with { DefinitionsAnswer = SameDefinitions + "\n" }, Codes.EvidenceTampered, "The original answer of the comparison of the definitions was changed after the check."),
         })
         {
             var result = Evaluate(bundle);
@@ -602,6 +600,81 @@ public sealed class EvaluatorTests
         }
     }
 
+    /// <summary>
+    /// Where a proof comes from decides which fields of the evidence have to be there and which must not. Each row changes one of them alone, in evidence that is
+    /// released without it. Several checks answer with the same code, so a row names the reason as well. Null: the field says nothing about this origin.
+    /// </summary>
+    // issue 517, with the rows of issue 528
+    [TestMethod]
+    public void EachOriginOfAProofHasItsOwnFields()
+    {
+        static Func<EvidenceBundle, EvidenceBundle> Field(Func<JobEvidence, JobEvidence> change) => b => b with { Evidence = change(b.Evidence) };
+        (string Code, string Reason) contradictory = (Codes.EvidenceTampered, "does not state completely how the proof was produced"), kept = (Codes.EvidenceTampered, "A kept proof cannot claim"),
+            carried = (Codes.EvidenceTampered, "A proof carried over to other tokens names the file that keeps it and claims neither to be fresh nor a second kernel."),
+            stored = (Codes.EvidenceTampered, "A proof of the local proof store does not count here."), directory = (Codes.EvidenceTampered, "The proof tree of the evidence does not match"),
+            noReport = (Codes.MissingResult, "The verifier's original report is missing."), changed = (Codes.EvidenceTampered, "The original report was changed after the check."), mixed = (Codes.EvidenceTampered, "Normalized fields and original report do not match."),
+            part = (Codes.StatementMismatch, "The regenerated proof about the program without tokens does not match selvage.proofs.json.");
+        (string Name, EvidenceBundle Valid, ReleaseExpectations Expected)[] origins =
+        [
+            ("fresh", Bundle(), Expectations()),
+            // Without an expected directory, or the one comparison of it would refuse the report before.
+            ("kept by the file", Kept(), KeptExpectations() with { ProofTreeSha256 = null }),
+            ("carried over to other tokens", CarriedOver(), CarriedExpectations()),
+            ("from the store", Stored(), Expectations()),
+        ];
+        (string Name, Func<EvidenceBundle, EvidenceBundle> Change, (string Code, string Reason)?[] Refusals)[] fields =
+        [
+            // One column for each origin, in the order above. The answers at the end count beside a fresh proof; any other one would be refused for its own text.
+            ("fresh", Field(e => e with { FreshProof = true }), [null, kept, carried, contradictory]),
+            ("not fresh", Field(e => e with { FreshProof = false }), [contradictory, null, null, null]),
+            ("fresh or not is missing", Field(e => e with { FreshProof = null }), [contradictory, kept, carried, contradictory]),
+            ("no place", Field(e => e with { ProvenIn = null }), [null, noReport, carried, contradictory]),
+            ("the file", Field(e => e with { ProvenIn = ProofIndex.FileName }), [kept, null, null, kept]),
+            ("the store", Field(e => e with { ProvenIn = JobEvidence.LocalStore }), [contradictory, noReport, carried, null]),
+            ("an unknown place", Field(e => e with { ProvenIn = "elsewhere" }), [contradictory, noReport, carried, contradictory]),
+            ("another DLL", Field(e => e with { ProvenFor = OtherSha }), [contradictory, kept, contradictory, null]),
+            ("no other DLL", Field(e => e with { ProvenFor = null }), [null, null, null, contradictory]),
+            ("a carrying file", Field(e => e with { CarriedSha256 = new string('d', 64) }), [carried, noReport, null, carried]),
+            ("no carrying file", Field(e => e with { CarriedSha256 = null }), [null, null, kept, null]),
+            ("a part without tokens", Field(e => e with { PortableSha256 = new string('c', 64) }), [null, null, null, null]),
+            ("no part without tokens", Field(e => e with { PortableSha256 = null }), [null, null, part, null]),
+            ("what a report says", Field(e => e with { Verifier = Bundle().Evidence.Verifier }), [null, kept, mixed, null]),
+            ("nothing of a report", Field(e => e with { Verifier = null }), [noReport, null, noReport, noReport]),
+            ("the name of a report", Field(e => e with { RawReport = JobFile.RawReport }), [null, kept, null, null]),
+            ("no name of a report", Field(e => e with { RawReport = null }), [null, null, null, null]),
+            ("the digest of a report", Field(e => e with { RawReportSha256 = Sha }), [changed, kept, changed, changed]),
+            ("no digest of a report", Field(e => e with { RawReportSha256 = null }), [noReport, null, noReport, noReport]),
+            ("a report", b => b with { RawReportText = Raw() }, [null, kept, changed, null]),
+            ("no report", b => b with { RawReportText = null }, [noReport, null, noReport, noReport]),
+            ("a proof directory", Field(e => e with { ProofTreeSha256 = Sha }), [directory, kept, directory, directory]),
+            ("no proof directory", Field(e => e with { ProofTreeSha256 = null }), [directory, null, directory, directory]),
+            ("a second kernel", b => Answered(b, KernelAnswer), [null, kept, carried, stored]),
+            ("the definitions", Compared, [null, kept, carried, null]),
+        ];
+        for (var i = 0; i < origins.Length; i++)
+        {
+            var (origin, valid, expectations) = origins[i];
+            // A proof of the store would count, so that only the evidence decides.
+            var expected = expectations with { LocalProofs = true, SelvageVersion = "0.1.0" };
+            Assert.IsTrue(Evaluate(valid, expected).Released, origin);
+            foreach (var (field, change, refusals) in fields)
+            {
+                var decided = Evaluate(change(valid), expected);
+                Assert.AreEqual(refusals[i] is null, decided.Released, $"{origin}, {field}: {decided.Results[0].Reason}");
+                if (refusals[i] is { } refusal)
+                {
+                    Rejected(decided, ResultStatus.Error, refusal.Code, refusal.Reason);
+                }
+            }
+
+            // Where the store does not count, its name is refused first, also beside the file that carries a proof over.
+            foreach (var file in new[] { null, new string('d', 64) })
+            {
+                Rejected(Evaluate(valid with { Evidence = valid.Evidence with { ProvenIn = JobEvidence.LocalStore, CarriedSha256 = file } }, expected with { LocalProofs = false }), ResultStatus.Error, stored.Code, stored.Reason);
+            }
+        }
+    }
+
     [TestMethod]
     public void OnlyTheCurrentIndexCanKeepAProof()
     {
@@ -611,13 +684,9 @@ public sealed class EvaluatorTests
         var current = KeptExpectations();
         Rejected(Evaluate(listed, current with { SelvageVersion = "next" }), ResultStatus.Error, Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
         Rejected(Evaluate(listed, Expectations() with { SelvageVersion = "0.1.0" }), ResultStatus.Error, Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
-        // The directory is compared first and has the same code. Without an expected one the text gets to the check about it (issue 527).
-        Rejected(Evaluate(listed with { RawReportText = Raw("I01") }, current with { ProofTreeSha256 = null }), ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
-        // issue 265: it used no proof directory, and none has to be there.
-        Rejected(Evaluate(listed with { Evidence = listed.Evidence with { ProofTreeSha256 = Sha } }, current), ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
+        // issue 265: it used no proof directory, and none has to be there. The table of issue 517 has what it may not claim.
         Assert.IsTrue(Evaluate(listed, current with { ProofTreeSha256 = Sha }).Released);
         Rejected(Evaluate(listed, current with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, "was not checked by the second kernel");
-        Rejected(Evaluate(listed with { Evidence = listed.Evidence with { Definitions = new() } }, current), ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
         var doc = Evaluate(listed, current);
         Assert.IsTrue(doc.Released);
         Assert.IsFalse(doc.Results[0].FreshProof);
@@ -628,34 +697,6 @@ public sealed class EvaluatorTests
         Assert.IsNull(EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc)).Results[0].Axioms);
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenIn);
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
-    }
-
-    /// <summary>
-    /// One claim each that only a run of Lean can make. No proof directory is expected, so each gets to the check about kept proofs. Later checks refuse some of
-    /// them with the same code, so only the reason shows which one refused.
-    /// </summary>
-    // issue 528
-    [TestMethod]
-    public void AKeptProofThatClaimsWhatOnlyARunOfLeanLeavesIsRefused()
-    {
-        static Func<EvidenceBundle, EvidenceBundle> Says(Func<JobEvidence, JobEvidence> change) => b => b with { Evidence = change(b.Evidence) };
-        var untied = KeptExpectations() with { ProofTreeSha256 = null };
-        Assert.IsTrue(Evaluate(Kept(), untied).Released);
-        foreach (var (claim, name) in new (Func<EvidenceBundle, EvidenceBundle>, string)[]
-        {
-            (Says(e => e with { FreshProof = true }), "a fresh proof"),
-            (Says(e => e with { ProvenFor = OtherSha }), "another DLL"),
-            (Says(e => e with { RawReport = JobFile.RawReport }), "the name of a report"),
-            (Says(e => e with { RawReportSha256 = Sha }), "the digest of a report"),
-            (Says(e => e with { Verifier = Bundle().Evidence.Verifier }), "what a report says"),
-            // The answer that counts beside a fresh proof. Any other one would be refused for its own text.
-            (b => Answered(b, KernelAnswer), "a second kernel"),
-        })
-        {
-            var refused = Evaluate(claim(Kept()), untied);
-            Assert.IsFalse(refused.Released, name);
-            Rejected(refused, ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
-        }
     }
 
     // issue 200
@@ -669,8 +710,7 @@ public sealed class EvaluatorTests
         Assert.AreEqual($"{space}.required : {space}.contract.Obligation {space}.Extracted.body", doc.Results[0].Statement);
 
         void Refused(string code, string says, EvidenceBundle evidence, ReleaseExpectations expectations) => Rejected(Evaluate(evidence, expectations), ResultStatus.Error, code, says);
-        const string tokens = "The regenerated proof about the program without tokens does not match selvage.proofs.json.", over = "The file that carries the kept proof over is not the one",
-            claims = "A proof carried over to other tokens names the file that keeps it and claims neither to be fresh nor a second kernel.";
+        const string tokens = "The regenerated proof about the program without tokens does not match selvage.proofs.json.", over = "The file that carries the kept proof over is not the one";
         Refused(Codes.StatementMismatch, tokens, CarriedOver(), CarriedExpectations(listed: false));
         Refused(Codes.StatementMismatch, tokens, CarriedOver(), CarriedExpectations(p => p with { Carried = null }));
         Refused(Codes.StatementMismatch, tokens, CarriedOver(), CarriedExpectations() with { SelvageVersion = "next" });
@@ -679,10 +719,6 @@ public sealed class EvaluatorTests
         Refused(Codes.StatementMismatch, $"The theorem checked is {theorem}, required is {space}.required.", CarriedOver(), CarriedExpectations(p => p with { Carried = p.Carried! with { Theorem = space + ".required" } }));
         Refused(Codes.StatementMismatch, "The statement checked is not the required one: ", CarriedOver(), CarriedExpectations(p => p with { Carried = p.Carried! with { Throws = true } }));
         Refused(Codes.StatementMismatch, "is about another proof file than the one", CarriedOver(), CarriedExpectations(p => p with { Carried = p.Carried! with { ProofSha256 = OtherSha } }));
-        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { FreshProof = true }), CarriedExpectations());
-        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { ProvenIn = "elsewhere" }), CarriedExpectations());
-        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { SecondKernel = new() }), CarriedExpectations());
-        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { Definitions = new() }), CarriedExpectations());
         Refused(Codes.AxiomNotAllowed, "Axioms not allowed: sorryAx", CarriedOver(axioms: "sorryAx"), CarriedExpectations());
         Refused(Codes.SecondKernel, "was not checked by the second kernel", CarriedOver(), CarriedExpectations() with { SecondKernel = true });
         Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(CarriedReport(CarriedStatement(space + ".Portable"))), "It says nothing about the DLL.");
@@ -693,26 +729,18 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void AProofOfTheLocalStoreCountsOnlyWhereItIsAllowed()
     {
-        static JobEvidence Stored(JobEvidence e) => e with { FreshProof = false, ProvenIn = JobEvidence.LocalStore, ProvenFor = OtherSha };
         var allowed = Expectations() with { LocalProofs = true, SelvageVersion = "0.1.0" };
-        var kept = Evaluate(Bundle(change: Stored), allowed);
+        var kept = Evaluate(Stored(), allowed);
         Assert.IsTrue(kept.Released, kept.Results[0].Reason);
         Assert.AreEqual((JobEvidence.LocalStore, OtherSha, false), (kept.Results[0].ProvenIn, kept.Results[0].ProvenFor, kept.Results[0].FreshProof));
 
-        Rejected(Evaluate(Bundle(change: Stored), allowed with { LocalProofs = false }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
-        Rejected(Evaluate(Bundle(change: Stored), allowed with { SelvageVersion = "next" }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
-        Rejected(Evaluate(Bundle(change: Stored), allowed with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, "was not checked by the second kernel");
-        // issue 528: an answer that counts beside a fresh proof. A second kernel always needs one.
-        Rejected(Evaluate(Answered(Bundle(change: Stored), KernelAnswer), allowed), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
-        foreach (var gap in new Func<JobEvidence, JobEvidence>[] { e => Stored(e) with { FreshProof = true }, e => Stored(e) with { FreshProof = null }, e => Stored(e) with { ProvenFor = null }, e => Stored(e) with { ProvenIn = "store" } })
-        {
-            Rejected(Evaluate(Bundle(change: gap), allowed), ResultStatus.Error, Codes.EvidenceTampered, "does not state completely how the proof was produced");
-        }
+        Rejected(Evaluate(Stored(), allowed with { LocalProofs = false }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
+        Rejected(Evaluate(Stored(), allowed with { SelvageVersion = "next" }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
+        Rejected(Evaluate(Stored(), allowed with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, "was not checked by the second kernel");
 
         // Everything that a fresh proof has to show.
-        Rejected(Evaluate(Bundle(change: Stored) with { RawReportText = null }, allowed), ResultStatus.Error, Codes.MissingResult, "The verifier's original report is missing.");
-        Rejected(Evaluate(Bundle(raw: Raw("I02"), change: Stored), allowed), ResultStatus.Error, Codes.StatementMismatch, "The theorem checked is SelvageGenerated.I02.required, required is SelvageGenerated.I01.required.");
-        Rejected(Evaluate(Bundle(change: e => Stored(e) with { HullSha256 = new string('f', 64) }), allowed), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
+        Rejected(Evaluate(Stored(raw: Raw("I02")), allowed), ResultStatus.Error, Codes.StatementMismatch, "The theorem checked is SelvageGenerated.I02.required, required is SelvageGenerated.I01.required.");
+        Rejected(Evaluate(Stored(e => e with { HullSha256 = new string('f', 64) }), allowed), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
     }
 
     /// <summary>The time in the result is that of the run that proved the rule, so a rejected rule has to name that run too (issue 192).</summary>
