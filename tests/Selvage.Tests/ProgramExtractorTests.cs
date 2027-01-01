@@ -286,6 +286,22 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(joined ? null : "the method has more than 512 paths", Extract($"{method} public static bool M(int n) => {questions};").Uncovered);
     }
 
+    /// <summary>What a condition does for an entry is shown in a goal of its own (ADR-73). Its paths add to those of the method and do not multiply them, as they did; of a method that asks often enough the paths are still too many.</summary>
+    // issue 567
+    [TestMethod]
+    [DataRow("xs.Any(x => x < 0) || ys.All(y => y == 1)", null, OptimizationLevel.Debug)]
+    [DataRow("xs.Any(x => x < 0) || ys.All(y => y == 1)", null, OptimizationLevel.Release)]
+    [DataRow("xs.Any(x => x < 0) && xs.Any(x => x > 1) && ys.Any(x => x < 2) && ys.All(y => y == 1)", "the method has more than 512 paths", OptimizationLevel.Release)]
+    public void PathsOfConditionsForEntriesAdd(string body, string? uncovered, OptimizationLevel optimization)
+    {
+        var image = TestAssemblies.Compile("Conditions", $"using System.Linq; public static class T {{ public static bool M(int[] xs, int[] ys) => {body}; }}", optimization: optimization);
+
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.AreEqual(uncovered, extraction.Uncovered);
+    }
+
     /// <summary>The same for a method that asks an object. It may read the fields; if it stores one, or an override could answer, its paths stay apart.</summary>
     [TestMethod]
     [DataRow("public bool Is(int k) => A > k && A < 50;", null, DisplayName = "one that reads a field")]

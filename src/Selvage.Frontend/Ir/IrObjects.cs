@@ -285,6 +285,9 @@ namespace Selvage.Frontend.Ir
             Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? []; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
         }
 
+        /// <summary>The position of the first argument of the call in <see cref="Entries"/>.</summary>
+        public const int CallRoot = 2;
+
         public IrObservationKind Kind { get; }
         public IrType Type { get; }
         public IrPlace Place { get; }
@@ -292,7 +295,8 @@ namespace Selvage.Frontend.Ir
         /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>.</summary>
         public IrPlace? Other { get; }
 
-        /// <summary>For <see cref="IrObservationKind.Items"/>: what <see cref="Equal"/> reads of two entries. There argument 0 is the entry of the first array, argument 1 that of the second.</summary>
+        /// <summary>For <see cref="IrObservationKind.Items"/>: what <see cref="Equal"/> reads of two entries. There argument 0 is the entry of the first array, argument 1 that of the second,
+        /// and the arguments of the call follow from <see cref="CallRoot"/> on (ADR-73).</summary>
         public IReadOnlyList<IrObservation> Entries { get; }
 
         /// <summary>For <see cref="IrObservationKind.Items"/>: when two entries are the same.</summary>
