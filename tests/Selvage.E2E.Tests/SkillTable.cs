@@ -163,8 +163,14 @@ internal static class SkillTable
             "int M(int a) { Spec.Ensures((int r) => r == 3); int[] x = { 1, 2, 3 }; return x[2]; }");
         Open("`x[i]++`", "int M(int a) { Spec.Ensures((int r) => r == a + 1); var x = new[] {a}; x[0]++; return x[0]; }");
         Open("storing into an array of the caller", "int M(int[] x) { Spec.Requires(x != null && x.Length > 0); Spec.Ensures((int r) => r == 1); x[0] = 1; return x[0]; }");
-        Open("an entry at a variable index except in such a comparison",
-            "int M(int[] x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Length); Spec.Ensures((int r) => r >= 0); return x[i] & 1; }");
+        // issue 580
+        Works("in the method an entry at any position (`xs[i]`, `list[i]`), if it follows from `Spec.Requires`, the code before it or `Spec.Invariant` that the position is inside",
+            "int M(int[] x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Length); Spec.Ensures((int r) => r >= 0); return x[i] & 1; }",
+            "int M(List<long> x, int i) { Spec.Requires(x != null); Spec.Ensures((int r) => r >= 0); if (i < 0 || i >= x.Count) return 0; return x[i] > 0 ? 1 : 0; }",
+            "int M(List<string> x, string s) { Spec.Requires(x != null); Spec.Ensures((int r) => r >= -1 && r < x.Count); for(int i=x.Count-1;i>=0;i--) { Spec.Invariant(() => i >= -1 && i < x.Count); Spec.Decreases(() => i + 1L); if(x[i]==s) return i; } return -1; }");
+        Open("storing at a variable index", "int M(int a, int i) { Spec.Requires(i >= 0 && i < 2); Spec.Ensures((int r) => r == a); var x = new int[2]; x[i] = a; return x[i]; }");
+        Rejected("a clause with an entry at a variable index", "int M(int[] x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Length); Spec.Ensures((int r) => r == x[i]); return x[i]; }");
+        Open("that `xs[i]` and `xs[j]` are the same because `i == j`", "bool M(int[] x, int i, int j) { Spec.Requires(x != null && i >= 0 && i < x.Length && i == j); Spec.Ensures((bool r) => r); return x[i] == x[j]; }");
         foreach (var op in new[] { "==", "!=", ">" })
         {
             Open("`xs.Length == 0`, `!= 0` or `> 0` in the method (write `xs.Length < 1` or `xs.Length >= 1`; in clauses all work)",
@@ -319,7 +325,9 @@ internal static class SkillTable
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); int n=0; foreach(int x in a) { Spec.Invariant((int passed) => n == passed); n++; } return n; }",
             "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); int n=0; foreach(int x in a) { Spec.Invariant((int passed) => n == passed); n++; } return n; }",
             "int M(IReadOnlyList<string> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); int n=0; foreach(var x in a) { Spec.Invariant((int passed) => n == passed); n++; } return n; }");
-        Works("loops over numbers with `Spec.Invariant` and `Spec.Decreases`",
+        Works("loops with `Spec.Invariant` and `Spec.Decreases`, also over the entries of an array or a list with an index, with references in local variables, and with changes to an object that the method made before the loop",
+            "int M(D[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); D b = null; for(int i=0;i<a.Length;i++) { Spec.Invariant(() => i >= 0 && i <= a.Length && (b == null || b.X >= 0)); Spec.Decreases(() => (long)a.Length - i); if(a[i] != null && a[i].X > 5) b = a[i]; } return b == null ? 0 : b.X; } public sealed class D { public int X; }",
+            "C M(int[] a) { Spec.Requires(a != null); Spec.Ensures((C r) => r != null && r.X >= 0 && r.X <= a.Length); var c = new C(); for(int i=0;i<a.Length;i++) { Spec.Invariant(() => i >= 0 && i <= a.Length && c.X >= 0 && c.X <= i); Spec.Decreases(() => (long)a.Length - i); if(a[i]>0) c.X++; } return c; } public int X;",
             "int M(int n) { Spec.Requires(n>=0); Spec.Ensures((int r) => r==n); int i=0; while(i<n) { Spec.Invariant(() => i>=0 && i<=n); Spec.Decreases(() => n-i); i++; } return i; }");
 
         Open("`try`, `using` or `lock` directly inside a `finally` (call a method that has it)",
@@ -337,8 +345,14 @@ internal static class SkillTable
         Open("`foreach` over a list the method made", "int M(int a) { Spec.Ensures((int r) => r == 1); var x = new List<int> { a }; var n = 0; foreach (var v in x) { Spec.Invariant((int passed) => n == passed && x.Count == 1); n++; } return n; }");
         Open("an enumerator used by hand", "int M(List<int> a) { Spec.Requires(a != null && a.Count == 1); Spec.Ensures((int r) => r == a[0]); var e = a.GetEnumerator(); e.MoveNext(); return e.Current; }");
         Open("`foreach` without `Spec.Invariant`", "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); int n=0; foreach(int x in a) n++; return n; }");
-        Open("loops that read an array (except comparing two arrays or lists)",
-            "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; for(int i=0;i<a.Length;i++) if(a[i]>0) n++; return n; }");
+        Open("loops that make an object in a pass",
+            "int M(int n) { Spec.Requires(n >= 0 && n <= 9); Spec.Ensures((int r) => r == n); int s=0; for(int i=0;i<n;i++) { Spec.Invariant(() => i >= 0 && i <= n && s == i); Spec.Decreases(() => (long)n - i); var c = new C(); c.X = 1; s += c.X; } return s; } public int X;");
+        Open("loops with a literal text in a pass (`x.Name == \"big\"`; take it into a local variable before the loop)",
+            "int M(string[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= -1 && r < a.Length); for(int i=0;i<a.Length;i++) { Spec.Invariant(() => i >= 0 && i <= a.Length); Spec.Decreases(() => (long)a.Length - i); if(a[i] == \"big\") return i; } return -1; }");
+        Open("loops that change an object of the caller",
+            "int M(C c, int n) { Spec.Requires(c != null && n >= 0 && n <= 9); Spec.Ensures((int r) => r == n); int i=0; for(;i<n;i++) { Spec.Invariant(() => i >= 0 && i <= n); Spec.Decreases(() => (long)n - i); c.X = i; } return i; } public int X;");
+        Open("a clause about every entry the loop has passed",
+            "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int b=0; for(int i=0;i<a.Length;i++) { Spec.Invariant(() => i >= 0 && i <= a.Length && a.All(x => x <= b)); Spec.Decreases(() => (long)a.Length - i); if(a[i]>b) b=a[i]; } return b; }");
         Open("recursion", "int M(int n) { Spec.Requires(n >= 0 && n < 1000); Spec.Ensures((int r) => r == n); return n == 0 ? 0 : 1 + M(n-1); }");
         Open("`e.Message` and everything else about a caught exception",
             "int M(int a) { Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception e) { return e.Message.Length; } }");

@@ -22,7 +22,7 @@ the indexer in `Model.lean` says which exception an index outside ends in, and i
 
 ## Limits
 
-- An index in a clause that is no constant, a list as a result, and changing a list of the caller stay outside. A list the method makes itself came with [ADR-81](ADR-81-lists-a-method-makes.md). `foreach` is described in [ADR-80](ADR-80-foreach.md).
+- In the method an entry can be read at any position since [issue 580](https://github.com/simon-ai-labs/selvage/issues/580) ([ADR-12](ADR-12-exceptions-and-loops.md), point 13). An index in a clause that is no constant, a list as a result, and changing a list of the caller stay outside. A list the method makes itself came with [ADR-81](ADR-81-lists-a-method-makes.md). `foreach` is described in [ADR-80](ADR-80-foreach.md).
 - An array that is handed on as `IReadOnlyList<T>` inside of the verified code goes on as an object, but nothing is known about its entries through the interface: the rule stays open (`SEL3001`).
 - **An array behind the interface counts as an object of its own.** If the caller passes the same array also as `int[]`, the model says that these are two objects. A44 excludes that. No rule is proven today that would need it: a store into an array of the caller stays open, and so does a comparison of the two references.
 - `IList<T>`, `ICollection<T>` and lists of `object`, open classes, structs or other numbers stay outside. `Contains` of a list, sets and dictionaries came with [ADR-62](ADR-62-questions-for-a-key.md).

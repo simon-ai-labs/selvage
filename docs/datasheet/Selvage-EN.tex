@@ -387,6 +387,9 @@ public static int Count(int n)
 
 Where a condition of \code{Spec.Throws} holds before the call, the method has to throw exactly this exception; where none holds
 it has to return. The clauses in the loop only help the proof and are no part of the contract: a wrong one leaves the rule open.
+A loop can read the entries of an array or a list with an index, keep references in local variables and change an object that the method itself made
+before the loop. That everything else in memory stays as it was is proven, not assumed. An object made in a pass, a change to an object of the caller,
+and a clause about every entry the loop has passed are not covered.
 Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
 
 \subsection{Not part of the shipped assembly}
@@ -448,7 +451,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
   \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also \code{foreach} over an array, \code{List<T>} or \code{IReadOnlyList<T>} (not published yet, \repodoc{adr/ADR-80-foreach.md}) & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also over the entries of an array or a list with an index, or with \code{foreach} (not published yet, \repodoc{adr/ADR-12-exceptions-and-loops.md}, \repodoc{adr/ADR-80-foreach.md}) & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -490,7 +493,7 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (85), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (87), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================

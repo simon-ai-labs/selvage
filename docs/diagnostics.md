@@ -647,6 +647,7 @@ Proof open: the automation does not cover the method and the search found no cou
 
 For a loop the message names the first condition that is not shown, in this order: the code before the loop ends without an exception; the invariant holds before the first pass and `Spec.Decreases` is not negative there; a pass and the code after it end without an exception;
 a pass keeps the invariant; `Spec.Decreases` is never negative; it is smaller after each pass. "Not shown" does not mean "false". If the loops are shown and a clause is not, it does not follow from what `Spec.Invariant` says where the loop ends.
+That a pass keeps the invariant is also named where a pass makes an object (a literal text is one), or writes to an object from before the call. No clause helps there: make the object, or take the text into a local variable, before the loop ([ADR-12](adr/ADR-12-exceptions-and-loops.md)).
 
 ```csharp fails
 [Verify]

@@ -13,6 +13,11 @@ an invariant then says how long the list is, and may name its first eight entrie
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 for the part without a loop: the Release build of `Selvage.slnx` without a warning, the unit tests, 59 end-to-end tests, the self-tests of the library and `eng/acceptance/run.sh` in all three parts. For the part with loops: the unit tests, the self-tests of the library, the end-to-end tests of lists, loops, new arrays and the
 model against the .NET runtime, with and without optimization, and `eng/acceptance/run.sh programs` with 85 methods of `samples/Programs` proven and 152 of 152 broken variants refuted in Release and in Debug.
 **Not run for the part with loops:** the other two parts of the acceptance, the other end-to-end tests, the coverage, Windows and macOS. The proof digests of the samples are made anew when the issues this one is merged with are in.
+**Loops that read arrays and lists ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580), [ADR-12](adr/ADR-12-exceptions-and-loops.md), points 10 to 13):** A loop with an invariant can read entries with an index, keep references in local variables, and write to an object or an array that the method made before it; that nothing else changed is proven.
+An entry at a position that is no constant is read outside of a loop too. **The proof library changes** (`Invariants.lean`, `Symbolic.lean` and what proves them), so every kept proof is made again once. The model, the decoder, the statements, the axioms and the lock are unchanged, and no rule means anything else.
+A rule whose method has a type outside the profile in its signature and a clause at a loop was left out without a word, and the other rules of the project were proven as if it were not there; it is `SEL1009` now.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: `eng/acceptance/run.sh` with 152 of 152 methods of the small samples proven, 152 of 152 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected; the unit tests; and all 555 end-to-end test methods, in two runs, because the first one
+ended at a limit of two hours. Between the two a comment in `Terms.lean` changed. **Not run:** the coverage, Windows and the Mac. **Missing for the issue:** a clause about every entry the loop has passed, which waits for [issue 567](https://github.com/simon-ai-labs/selvage/issues/567).
 
 ## In development for 1.5.0
 
@@ -973,7 +978,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 83 of 83 methods proven |
+| `samples/Programs` | 85 of 85 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
