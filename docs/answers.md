@@ -28,7 +28,8 @@ Lists have 20 entries unless `--limit` says otherwise (1 to 500). `matching` is 
 ## `selvage_status`
 
 `usable`, `problems`, `frameworks`, `sdk`, `package`, `packageVersion`, `toolVersion`, `leanInstalled`, `settings` (the properties of Selvage that are set), `approvedRules` and `lastResult` (`status`,
-`outdated`, `rules`, `configuration`). MSBuild only evaluates the project; nothing is built.
+`outdated`, `rules`, `configuration`). MSBuild only evaluates the project; nothing is built and no target runs. It happens in a directory of its own with the installed SDK: of a `global.json`, `version`, `rollForward` and `allowPrerelease` count, and an SDK the repository names itself
+(`sdk.paths`) is not started. Response files are ignored. MSBuild still reads every file the project imports and can download the SDK packages it names, so `selvage mcp` does not mark the tool as read-only.
 
 ## `selvage_guide`
 

@@ -52,7 +52,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !ContractBinder.IsComparedArray(operand.Type!, _method))
+            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !ContractBinder.IsComparedArray(operand.Type, _method))
             {
                 Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array or a list of int, long, an enum over them or a sealed class of the same assembly");
                 return null;
@@ -75,8 +75,8 @@ namespace Selvage.Frontend.Binding
             }
 
             // C# reads this for the first entry already, and throws if an object on the way is missing.
-            var there = new HashSet<IrPlace>(_method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)).Select(Argument).Concat(_target.IsInstance ? new[] { 0 } : new int[0])
-                .Select(n => new IrPlace(n, new IrField[0], true)).Concat(_given).Select(p => new IrPlace(p.Root + IrObservation.CallRoot, p.Fields, p.Old)));
+            var there = new HashSet<IrPlace>(_method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)).Select(Argument).Concat(Enumerable.Repeat(0, _target.IsInstance ? 1 : 0))
+                .Select(n => new IrPlace(n, [], true)).Concat(_given).Select(p => new IrPlace(p.Root + IrObservation.CallRoot, p.Fields, p.Old)));
             var needed = Always(met).Distinct().SelectMany(n => read[n].Places.Where(p => p.Root >= IrObservation.CallRoot && !Above(p).All(there.Contains)).Select(p => (Place: p, read[n].Kind, read[n].Type))).ToList();
             there.UnionWith(needed.SelectMany(n => Above(n.Place)));
 

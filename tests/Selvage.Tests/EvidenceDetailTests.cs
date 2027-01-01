@@ -727,9 +727,13 @@ public sealed class ReleaseDecisionTests
         var place = new SourcePlace("/src/Rules.cs", 14, 9, "(int r) => r >= 0");
         RuleResult Late(OpenParts? parts) => AssertRejected(Evaluate(EvaluatorTests.Bundle(change: e => e with
         {
-            Verifier = null, RawReport = null, RawReportSha256 = null, Open = parts,
+            Verifier = null,
+            RawReport = null,
+            RawReportSha256 = null,
+            Open = parts,
             Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s."),
-        }) with { RawReportText = null }), ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s.");
+        }) with
+        { RawReportText = null }), ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s.");
 
         var clause = Late(new OpenParts(false, [new OpenClause(place, null)]));
         Assert.AreEqual("The proof did not end within 50 s. Not decided in the time left: (int r) => r >= 0 in /src/Rules.cs(14,9).", clause.Reason);

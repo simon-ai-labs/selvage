@@ -50,8 +50,8 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>The texts a rule names.</summary>
         public static IEnumerable<string> In(IrRule rule)
-            => new[] { rule.Requires, rule.Ensures }.Concat(rule.Throws.Select(t => t.Condition)).Concat(rule.Observed.Select(o => o.Equal)).OfType<IrExpr>().SelectMany(In).Concat(rule.Observed.SelectMany(o => o.Text is { } joined ? joined.Texts : o.Key?.Constant?.Text is { } key ? new[] { key } : new string[0]));
+            => new[] { rule.Requires, rule.Ensures }.Concat(rule.Throws.Select(t => t.Condition)).Concat(rule.Observed.Select(o => o.Equal)).OfType<IrExpr>().SelectMany(In).Concat(rule.Observed.SelectMany(o => o.Text is { } joined ? joined.Texts : o.Key?.Constant?.Text is { } key ? new[] { key } : []));
 
-        public static IEnumerable<string> In(IrExpr e) => e.Children.SelectMany(In).Concat(e.Text is { } text ? new[] { text } : new string[0]);
+        public static IEnumerable<string> In(IrExpr e) => e.Children.SelectMany(In).Concat(e.Text is { } text ? new[] { text } : []);
     }
 }

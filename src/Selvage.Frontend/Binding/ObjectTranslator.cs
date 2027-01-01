@@ -41,7 +41,7 @@ namespace Selvage.Frontend.Binding
         {
             for (var i = 0; i < _target.Parameters.Count; i++)
             {
-                Observe(IrObservation.Value(new IrPlace(i, new IrField[0], true), _target.Parameters[i]));
+                Observe(IrObservation.Value(new IrPlace(i, [], true), _target.Parameters[i]));
             }
         }
 
@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? Structs()
         {
             return _method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly))
-                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), new IrField[0], true)))))
+                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), [], true)))))
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
 
@@ -128,7 +128,7 @@ namespace Selvage.Frontend.Binding
             if (isRequired && !IsTooDeep(argument, o => o.ChildOperations))
             {
                 // Where the parameter is null, the precondition does not hold, whatever else it says.
-                _given.UnionWith(Parts(argument).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), new IrField[0], true)));
+                _given.UnionWith(Parts(argument).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), [], true)));
             }
 
             var condition = TranslateWhole(argument);
@@ -334,7 +334,7 @@ namespace Selvage.Frontend.Binding
                 }
 
                 // In a condition for entries the result stands beside them, and is read like they are.
-                return _entry is null ? IrExpr.Result(returned) : Observe(IrObservation.Value(new IrPlace(IrPlace.ResultRoot, new IrField[0], false), returned));
+                return _entry is null ? IrExpr.Result(returned) : Observe(IrObservation.Value(new IrPlace(IrPlace.ResultRoot, [], false), returned));
             }
 
             // Spec.State speaks about the state, the first parameter, under a name of its own.
@@ -1076,7 +1076,7 @@ namespace Selvage.Frontend.Binding
                     return Old(call, () => PlaceOf(call.Arguments[0].Value));
 
                 case IParameterReferenceOperation { Parameter: var entry } when SymbolEqualityComparer.Default.Equals(entry, _entry):
-                    return new IrPlace(0, new IrField[0], _old);
+                    return new IrPlace(0, [], _old);
 
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                     return Root(op, 0);
@@ -1152,7 +1152,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(root == IrPlace.ResultRoot ? root : root + FirstRoot, new IrField[0], root != IrPlace.ResultRoot);
+            return new IrPlace(root == IrPlace.ResultRoot ? root : root + FirstRoot, [], root != IrPlace.ResultRoot);
         }
 
         private IrPlace? Entry(IOperation op, IOperation owner, IOperation at)

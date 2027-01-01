@@ -55,7 +55,7 @@ namespace Selvage.Frontend.Binding
                 {
                     var (observations, indices) = (_observations, _indices);
                     (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
-                    var equal = Expand(type, new IrPlace(0, new IrField[0], left.Old), new IrPlace(1, new IrField[0], right.Old));
+                    var equal = Expand(type, new IrPlace(0, [], left.Old), new IrPlace(1, [], right.Old));
                     var entries = _observations;
                     (_observations, _indices) = (observations, indices);
                     if (equal is null)
