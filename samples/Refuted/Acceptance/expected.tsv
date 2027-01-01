@@ -147,6 +147,9 @@ Programs	System.Byte Programs.Numbers::Distance(System.SByte,System.SByte)	prove
 Programs	System.Boolean Programs.Bill::MayPay(System.Decimal,System.Decimal,System.Decimal)	proven	-	-
 Programs	System.Decimal Programs.Bill::Reduced(System.Decimal,System.Int32)	proven	-	-
 Programs	System.Boolean Programs.Bill::Pay(System.Decimal)	proven	-	-
+Programs	System.Int64 Programs.Shares::Opening(System.Collections.Generic.IReadOnlyList`1<System.ValueTuple`2<System.Int32,System.Int64>>,System.Int64)	proven	-	-
+Programs	System.ValueTuple`2<System.Int32,System.String> Programs.Shares::Checked(System.ValueTuple`2<System.Int32,System.String>,System.Int32)	proven	-	-
+Programs	System.ValueTuple`2<System.Int64,System.Int64> Programs.Shares::Split(System.Int64,System.Int64)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -306,3 +309,6 @@ Refuted	System.Byte Programs.Numbers::Distance(System.SByte,System.SByte)	refute
 Refuted	System.Boolean Programs.Bill::MayPay(System.Decimal,System.Decimal,System.Decimal)	refuted	Bill.cs:23	total = 2m, paid = 0m, amount = 2m
 Refuted	System.Decimal Programs.Bill::Reduced(System.Decimal,System.Int32)	refuted	Bill.cs:39	price = 0m, euros = 1
 Refuted	System.Boolean Programs.Bill::Pay(System.Decimal)	refuted	Bill.cs:65	this = new, this._paid = 0m, amount = 10000m
+Refuted	System.Int64 Programs.Shares::Opening(System.Collections.Generic.IReadOnlyList`1<System.ValueTuple`2<System.Int32,System.Int64>>,System.Int64)	refuted	Shares.cs:53	balances = new[3], balances[0] = new, balances[0].Item1 = 1073741823, balances[0].Item2 = 0, balances[1] = new, balances[1].Item1 = 1073741823, balances[1].Item2 = 0, balances[2] = new, balances[2].Item1 = 1073741823, balances[2].Item2 = 0, otherwise = 0
+Refuted	System.ValueTuple`2<System.Int32,System.String> Programs.Shares::Checked(System.ValueTuple`2<System.Int32,System.String>,System.Int32)	refuted	Shares.cs:41	read = new, read.Item1 = 100, read.Item2 = null, limit = -2147483648
+Refuted	System.ValueTuple`2<System.Int64,System.Int64> Programs.Shares::Split(System.Int64,System.Int64)	refuted	Shares.cs:18	cents = 1, fee = 0
