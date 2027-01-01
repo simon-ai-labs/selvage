@@ -550,7 +550,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private bool Fits(Made value, ProgramKind to) => value.Held == HeldIn(to) && (value.IsBool || to != ProgramKind.Bool) && (value.Held != Held.Reference || value.IsNull || to == ProgramKind.Object || value.Type == to
             || (value.Type.Shape == ProgramShape.Reference && to.Shape == ProgramShape.Reference && value.Type.Class >> 24 == (int)HandleKind.TypeDefinition && to.Class >> 24 == (int)HandleKind.TypeDefinition
-                && Derives((TypeDefinitionHandle)MetadataTokens.EntityHandle(value.Type.Class), (TypeDefinitionHandle)MetadataTokens.EntityHandle(to.Class))));
+                && access.Derives((TypeDefinitionHandle)MetadataTokens.EntityHandle(value.Type.Class), (TypeDefinitionHandle)MetadataTokens.EntityHandle(to.Class))));
 
         /// <summary>What a variable of the kind holds; null for a struct and for a type this file does not know.</summary>
         private Held? HeldIn(ProgramKind kind) => kind switch

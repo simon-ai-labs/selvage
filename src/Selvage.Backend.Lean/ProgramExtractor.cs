@@ -182,12 +182,26 @@ public static partial class ProgramExtractor
         return false;
     }
 
-    private sealed partial class Reader(AssemblyImage image, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced, bool floatingPoint = false)
+    private sealed partial class Reader
     {
-        private readonly PEReader pe = image.Pe;
-        private readonly MetadataReader md = image.Metadata;
-        private readonly ProgramKinds kinds = new(image.Metadata, foreign, texts is not null, floatingPoint);
+        private readonly AssemblyImage image;
+        private readonly IReadOnlyDictionary<string, ProgramKind> foreign;
+        private readonly Func<string, long>? texts;
+        private readonly ReferencedAssemblies referenced;
+        private readonly bool floatingPoint;
+        private readonly PEReader pe;
+        private readonly MetadataReader md;
+        private readonly ProgramKinds kinds;
+        private readonly MemberAccess access;
         private readonly Dictionary<long, string> literals = [];
+
+        public Reader(AssemblyImage image, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced, bool floatingPoint = false)
+        {
+            (this.image, this.foreign, this.texts, this.referenced, this.floatingPoint) = (image, foreign, texts, referenced, floatingPoint);
+            (pe, md) = (image.Pe, image.Metadata);
+            kinds = new(md, foreign, texts is not null, floatingPoint);
+            access = new(md, kinds);
+        }
 
         /// <summary>The texts the contract names.</summary>
         public IReadOnlyCollection<string> Written { get; init; } = [];
@@ -613,9 +627,9 @@ public static partial class ProgramExtractor
             }
 
             var type = (TypeDefinitionHandle)handle;
-            if (!IsVisible(type, from))
+            if (access.ToType(type, from, name, offset) is { } reason)
             {
-                throw new Refused($"{name} has no access to {kinds.NameOf(type)} (IL offset {offset}); the runtime throws there.");
+                throw new Refused(reason);
             }
 
             Class(token);
@@ -696,9 +710,9 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} creates an array of {kinds.Describe(type)} (IL offset {i.Offset}); a new array holds integers, bool, enums, strings or objects of a class of the assembly.");
             }
 
-            if (type.Kind == HandleKind.TypeDefinition && !IsVisible((TypeDefinitionHandle)type, from))
+            if (type.Kind == HandleKind.TypeDefinition && access.ToType((TypeDefinitionHandle)type, from, name, i.Offset) is { } reason)
             {
-                throw new Refused($"{name} has no access to {kinds.NameOf((TypeDefinitionHandle)type)} (IL offset {i.Offset}); the runtime throws there.");
+                throw new Refused(reason);
             }
 
             entries[token] = entry with { Type = named.Type };
@@ -797,7 +811,7 @@ public static partial class ProgramExtractor
             var handle = token == ProgramFilters.AnyType ? default : MetadataTokens.EntityHandle(token);
             var known = token == ProgramFilters.AnyType || handle.Kind switch
             {
-                HandleKind.TypeDefinition => IsClass((TypeDefinitionHandle)handle) && md.GetTypeDefinition((TypeDefinitionHandle)handle).GetGenericParameters().Count == 0 && IsVisible((TypeDefinitionHandle)handle, from),
+                HandleKind.TypeDefinition => IsClass((TypeDefinitionHandle)handle) && md.GetTypeDefinition((TypeDefinitionHandle)handle).GetGenericParameters().Count == 0 && access.IsVisible((TypeDefinitionHandle)handle, from),
                 HandleKind.TypeReference => kinds.IsCore(handle) && kinds.Parent(handle).Name is var type
                     && (Exceptions.ContainsKey(type) || type is "System.Exception" or "System.SystemException" or "System.Object" || ProgramFilters.CoreExceptions.Contains(type)),
                 _ => false,
@@ -1316,9 +1330,9 @@ public static partial class ProgramExtractor
             var definition = md.GetTypeDefinition(type);
             var full = kinds.NameOf(type);
             Refused Outside(string why) => new($"{name} asks for the text of {full} (IL offset {i.Offset}), {why}; that is outside the profile.");
-            if (!IsVisible(type, from))
+            if (access.ToType(type, from, name, i.Offset) is { } reason)
             {
-                throw new Refused($"{name} has no access to {full} (IL offset {i.Offset}); the runtime throws there.");
+                throw new Refused(reason);
             }
 
             if (CilExtractor.HasAttribute(md, definition.GetCustomAttributes(), "System", "FlagsAttribute"))
@@ -1593,99 +1607,13 @@ public static partial class ProgramExtractor
 
         /* Access */
 
-        /// <summary>
-        /// The runtime throws when a method uses a member it has no access to (ECMA-335 I.8.5.3). The model knows no access, so
-        /// such code is refused here. A C# compiler does not write it.
-        /// </summary>
+        /// <summary>The runtime throws when a method uses a member it has no access to, so such code is refused.</summary>
         private void RequireAccess(ProgramInstruction i, TypeDefinitionHandle from, string name)
         {
-            if (!MetadataFlags.UsesMember(i.Op))
+            if (MetadataFlags.UsesMember(i.Op) && access.ToMember(Handle(i, name), from, name, i.Offset) is { } reason)
             {
-                return;
+                throw new Refused(reason);
             }
-
-            var handle = Handle(i, name);
-            foreach (var argument in Arguments(handle))
-            {
-                if (!IsVisible(argument, from))
-                {
-                    throw new Refused($"{name} has no access to {kinds.NameOf(argument)} (IL offset {i.Offset}); the runtime throws there.");
-                }
-            }
-
-            var (owner, attributes, member) = handle.Kind switch
-            {
-                HandleKind.MethodDefinition when md.GetMethodDefinition((MethodDefinitionHandle)handle) is var m => (m.GetDeclaringType(), (int)m.Attributes, m.Name),
-                HandleKind.FieldDefinition when md.GetFieldDefinition((FieldDefinitionHandle)handle) is var f => (f.GetDeclaringType(), (int)f.Attributes, f.Name),
-                _ => default,
-            };
-            if (!owner.IsNil && !(IsVisible(owner, from) && Reaches(MetadataFlags.OfMember(attributes), owner, from)))
-            {
-                throw new Refused($"{name} has no access to {kinds.NameOf(owner)}::{md.GetString(member)} (IL offset {i.Offset}); the runtime throws there.");
-            }
-        }
-
-        /// <summary>The types of the assembly among the type arguments of a generic method or of the generic type a member belongs to. The runtime asks for access to them as well.</summary>
-        private IReadOnlyCollection<TypeDefinitionHandle> Arguments(EntityHandle member)
-        {
-            var named = kinds.WithStrings();
-            if (member.Kind == HandleKind.MethodSpecification)
-            {
-                md.GetMethodSpecification((MethodSpecificationHandle)member).DecodeSignature(named, []);
-            }
-            else if (member.Kind == HandleKind.MemberReference && md.GetMemberReference((MemberReferenceHandle)member).Parent is { Kind: HandleKind.TypeSpecification } type)
-            {
-                md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(named, []);
-            }
-
-            return named.Defined;
-        }
-
-        /// <summary>Whether every type around <paramref name="type"/> lets <paramref name="from"/> see the one inside.</summary>
-        private bool IsVisible(TypeDefinitionHandle type, TypeDefinitionHandle from)
-        {
-            for (var at = type; md.GetTypeDefinition(at).GetDeclaringType() is { IsNil: false } outer; at = outer)
-            {
-                if (!Reaches(MetadataFlags.OfNestedType((int)md.GetTypeDefinition(at).Attributes), outer, from))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        /// <summary>Access within one assembly: a private member from its type and those nested in it, a protected one also from derived types.</summary>
-        private bool Reaches(AccessScope scope, TypeDefinitionHandle owner, TypeDefinitionHandle from)
-        {
-            if (MetadataFlags.Reaches(scope, same: false, derives: false))
-            {
-                return true;
-            }
-
-            for (var at = from; !at.IsNil; at = md.GetTypeDefinition(at).GetDeclaringType())
-            {
-                // The base classes are read only where they count.
-                if (MetadataFlags.Reaches(scope, at == owner, derives: false) || (MetadataFlags.Reaches(scope, same: false, derives: true) && Derives(at, owner)))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private bool Derives(TypeDefinitionHandle type, TypeDefinitionHandle from)
-        {
-            for (var at = md.GetTypeDefinition(type).BaseType; at.Kind == HandleKind.TypeDefinition && !at.IsNil; at = md.GetTypeDefinition((TypeDefinitionHandle)at).BaseType)
-            {
-                if ((TypeDefinitionHandle)at == from)
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
