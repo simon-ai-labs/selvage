@@ -10544,7 +10544,7 @@
       "id": "ISOFTHEDF2875233",
       "signature": "System.Boolean Selvage.Backend.Lean.PortableProgram::IsOfTheDll(System.Int32)",
       "title": "IsOfTheDll",
-      "contractSha256": "17978c272e187c77bb0a8128d32336081761ffe41d5fdc872577da3c99209da5",
+      "contractSha256": "c79e31f71c69d59f7297f2660cf54f124575261f09d859834a4a8f2c0be686e1",
       "contract": {
         "rule": "APPROVED",
         "target": {
@@ -10580,39 +10580,87 @@
                     {
                       "k": "binary",
                       "t": "Bool",
-                      "op": "and",
+                      "op": "or",
                       "a": [
                         {
                           "k": "binary",
                           "t": "Bool",
-                          "op": "gt",
+                          "op": "and",
                           "a": [
                             {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 0
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "gt",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 0
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "0"
+                                }
+                              ]
                             },
                             {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "0"
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "lt",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 0
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "1879048192"
+                                }
+                              ]
                             }
                           ]
                         },
                         {
                           "k": "binary",
                           "t": "Bool",
-                          "op": "lt",
+                          "op": "and",
                           "a": [
                             {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 0
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "gt",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 0
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "1879048192"
+                                }
+                              ]
                             },
                             {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "1879048192"
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "lt",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 0
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "1887436800"
+                                }
+                              ]
                             }
                           ]
                         }
@@ -10626,7 +10674,7 @@
                         {
                           "k": "binary",
                           "t": "Bool",
-                          "op": "gt",
+                          "op": "ge",
                           "a": [
                             {
                               "k": "param",
@@ -10636,14 +10684,14 @@
                             {
                               "k": "const",
                               "t": "Int32",
-                              "v": "1879048192"
+                              "v": "2046820352"
                             }
                           ]
                         },
                         {
                           "k": "binary",
                           "t": "Bool",
-                          "op": "lt",
+                          "op": "le",
                           "a": [
                             {
                               "k": "param",
@@ -10653,7 +10701,7 @@
                             {
                               "k": "const",
                               "t": "Int32",
-                              "v": "1887436800"
+                              "v": "2063597567"
                             }
                           ]
                         }
@@ -10679,14 +10727,14 @@
                         {
                           "k": "const",
                           "t": "Int32",
-                          "v": "2046820352"
+                          "v": "-1828716544"
                         }
                       ]
                     },
                     {
                       "k": "binary",
                       "t": "Bool",
-                      "op": "le",
+                      "op": "lt",
                       "a": [
                         {
                           "k": "param",
@@ -10696,7 +10744,7 @@
                         {
                           "k": "const",
                           "t": "Int32",
-                          "v": "2063597567"
+                          "v": "-1811939328"
                         }
                       ]
                     }
@@ -10708,7 +10756,7 @@
         }
       },
       "clauses": [
-        "Spec.Ensures((bool r) => r == ((token > 0 && token < 0x70000000) || (token > 0x70000000 && token < 0x70800000) || (token >= 0x7A000000 && token <= 0x7AFFFFFF)))"
+        "Spec.Ensures((bool r) => r == ((token > 0 && token < 0x70000000) || (token > 0x70000000 && token < 0x70800000) || (token >= 0x7A000000 && token <= 0x7AFFFFFF) || (token >= -0x6D000000 && token < -0x6C000000)))"
       ]
     },
     {
