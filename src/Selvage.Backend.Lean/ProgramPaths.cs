@@ -831,7 +831,9 @@ public static class ProgramPaths
                 continue;
             }
 
-            paths[offset] = Math.Min(MaxPaths + 1, after * called);
+            // What a comparer does for two entries is shown once, in a goal of its own, and the run goes on with the answer (ADR-73).
+            var apart = i.Op == ProgramOp.Call && image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind == ExternalKind.SequenceEqual);
+            paths[offset] = Math.Min(MaxPaths + 1, apart ? Math.Max(after, called) : after * called);
         }
 
         running.Remove(method);

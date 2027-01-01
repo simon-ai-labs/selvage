@@ -124,7 +124,16 @@ namespace Selvage.Frontend.Binding
                 argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
             }
 
-            return Translate(argument);
+            if (clause.TargetMethod.Name != "Requires")
+            {
+                return Translate(argument);
+            }
+
+            // Where the parameter is null, the precondition does not hold, whatever else it says.
+            _given.UnionWith(Parts(argument).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), new IrField[0], true)));
+            var required = Translate(argument);
+            _given.UnionWith(required is null ? new IrPlace[0] : Known(required, _observations, true));
+            return required;
         }
 
         /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>

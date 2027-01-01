@@ -8,6 +8,9 @@ namespace Selvage.Frontend.Binding
     {
         private IParameterSymbol? _entry;
 
+        /// <summary>The places that are not null in any call the rule is about, because a precondition asks for it (ADR-73).</summary>
+        private readonly HashSet<IrPlace> _given = new HashSet<IrPlace>();
+
         /// <summary>Whether what is being read lies in a condition for entries.</summary>
         protected bool IsCondition => _entry != null;
 
@@ -73,7 +76,7 @@ namespace Selvage.Frontend.Binding
 
             // C# reads this for the first entry already, and throws if an object on the way is missing.
             var there = new HashSet<IrPlace>(_method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)).Select(Argument).Concat(_target.IsInstance ? new[] { 0 } : new int[0])
-                .Select(n => new IrPlace(n + IrObservation.CallRoot, new IrField[0], true)));
+                .Select(n => new IrPlace(n, new IrField[0], true)).Concat(_given).Select(p => new IrPlace(p.Root + IrObservation.CallRoot, p.Fields, p.Old)));
             var needed = Always(met).Distinct().SelectMany(n => read[n].Places.Where(p => p.Root >= IrObservation.CallRoot && !Above(p).All(there.Contains)).Select(p => (Place: p, read[n].Kind, read[n].Type))).ToList();
             there.UnionWith(needed.SelectMany(n => Above(n.Place)));
 
@@ -98,6 +101,26 @@ namespace Selvage.Frontend.Binding
 
             var every = Observe(IrObservation.Items(place, place, read, isAny ? Not(met) : met));
             return IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, isAny ? Not(every) : every);
+        }
+
+        /// <summary>The operands of <c>&amp;&amp;</c>.</summary>
+        private static IEnumerable<IOperation> Parts(IOperation op)
+        {
+            op = ContractBinder.Unwrap(op);
+            return op is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd, OperatorMethod: null } both ? Parts(both.LeftOperand).Concat(Parts(both.RightOperand)) : new[] { op };
+        }
+
+        /// <summary>The parameter that is not null if this holds: <c>p != null</c> or <c>p is not null</c>.</summary>
+        private static IParameterSymbol? Present(IOperation op)
+        {
+            var asked = op is IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, OperatorMethod: null } unequal ? IsNull(unequal.RightOperand) ? unequal.LeftOperand : IsNull(unequal.LeftOperand) ? unequal.RightOperand : null
+                : op is IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation nothing } } test && IsNull(nothing.Value) ? test.Value : null;
+            while (asked != null && ContractBinder.Unwrap(asked) is IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } } widening)
+            {
+                asked = widening.Operand;
+            }
+
+            return asked != null && ContractBinder.Unwrap(asked) is IParameterReferenceOperation { Parameter: var parameter } ? parameter : null;
         }
 
         /// <summary>The references on the way to a place. What is passed does not change, so there is one of it.</summary>

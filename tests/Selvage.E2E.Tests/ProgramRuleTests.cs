@@ -546,9 +546,65 @@ public sealed class ProgramRuleTests
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Is(ResultStatus.Proven, "Positive", "Debt", "Full", "Named", "Turned", "Fee", "Given");
         Is(ResultStatus.Refuted, "PositiveWrong", "DebtWrong", "FullWrong", "NoList");
-        // A clause cannot say what depends on another value, and a string literal in the condition is a new object for the model.
+        // No clause has the condition of the code, and a string literal in the condition is a new object for the model.
         Is(ResultStatus.Unknown, "Outer", "Big");
         Is(ResultStatus.Unsupported, "Empty", "First");
+    }
+
+    /// <summary>Several conditions in one rule, and conditions that name the call (ADR-73). Every wrong rule stands beside the right one.</summary>
+    [TestMethod]
+    public async Task ConditionsThatNameTheCallAreProvenAndRefuted() // issue 567
+    {
+        var fixture = Fixture.Create("Within", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using Selvage;
+
+            namespace Within;
+
+            public sealed class Line { public int Units; }
+            public sealed class Limits { public int Max; }
+            public sealed class Shop
+            {
+                public int Least;
+                [Verify] public bool Enough(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x >= Least)); return xs.All(x => x >= Least); }
+                [Verify] public bool EnoughWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x >= Least)); return xs.All(x => x > Least); }
+            }
+            public static class T
+            {
+                // Two different conditions in one rule.
+                [Verify] public static bool Inside(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.All(x => x > 0) && xs.All(x => x < 100))); return xs.All(x => x > 0) && xs.All(x => x < 100); }
+                [Verify] public static bool Mixed(int[] xs, int[] ys) { Spec.Requires(xs != null && ys != null); Spec.Ensures((bool r) => r == (xs.Any(x => x < 0) || ys.All(y => y == 1))); return xs.Any(x => x < 0) || ys.All(y => y == 1); }
+                [Verify] public static bool Follows(int[] xs) { Spec.Requires(xs != null && xs.All(x => x > 5)); Spec.Ensures((bool r) => r && xs.All(x => x > 3)); return true; }
+                [Verify] public static bool InsideWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.All(x => x > 0) && xs.All(x => x < 100))); return xs.All(x => x > 0) && xs.All(x => x <= 100); }
+                [Verify] public static bool FollowsWrong(int[] xs) { Spec.Requires(xs != null && xs.All(x => x > 3)); Spec.Ensures((bool r) => r && xs.All(x => x > 4)); return true; }
+
+                // A condition that names a parameter, a field and the result.
+                [Verify] public static bool Below(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); return xs.All(x => x < k); }
+                [Verify] public static bool Lines(List<Line> xs, Limits limits) { Spec.Requires(xs != null && limits != null); Spec.Ensures((bool r) => r == xs.All(x => x != null && x.Units <= limits.Max)); return xs.All(x => x != null && x.Units <= limits.Max); }
+                [Verify] public static int Bound(int[] xs, int k) { Spec.Requires(xs != null && xs.All(x => x <= k) && k < 1000); Spec.Ensures((int r) => xs.All(x => x < r)); return k + 1; }
+                [Verify] public static bool BelowWrong(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); return xs.All(x => x <= k); }
+                [Verify] public static int BoundWrong(int[] xs, int k) { Spec.Requires(xs != null && xs.All(x => x <= k) && k < 1000); Spec.Ensures((int r) => xs.All(x => x < r)); return k; }
+                [Verify] public static bool LinesWrong(List<Line> xs, Limits limits) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == !xs.All(x => x != null && limits != null && x.Units <= limits.Max)); return !xs.All(x => x != null && x.Units <= limits.Max); }
+
+                // The same with loops.
+                [Verify] public static bool Loop(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); foreach (var x in xs) { if (x >= k) return false; } return true; }
+                [Verify] public static bool Both(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.All(x => x < k) && xs.All(x => x > 0))); for (var i = 0; i < xs.Length; i++) { if (xs[i] >= k || xs[i] <= 0) return false; } return true; }
+                [Verify] public static bool LoopWrong(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); foreach (var x in xs) { if (x > k) return false; } return true; }
+
+                // Without a proof that is found: the largest entry is known only from a loop that says so.
+                [Verify] public static int Largest(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => xs.All(x => x <= r)); var m = xs[0]; for (var i = 1; i < xs.Length; i++) { if (xs[i] > m) m = xs[i]; } return m; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Enough", "Inside", "Mixed", "Follows", "Below", "Lines", "Bound", "Loop", "Both");
+        Is(ResultStatus.Refuted, "EnoughWrong", "InsideWrong", "FollowsWrong", "BelowWrong", "BoundWrong", "LinesWrong", "LoopWrong");
+        Is(ResultStatus.Unknown, "Largest");
     }
 
     /// <summary>Questions to a set, a list and a dictionary for a key, in the code and in the rule (ADR-62).</summary>

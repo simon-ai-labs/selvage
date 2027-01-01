@@ -206,6 +206,22 @@ public class PredicateContractTests // issue 118
     [DataRow("a.All(x => x < a.Length)")]
     public void AConditionThatHasAValueForEveryCallIsAccepted(string clause) => BindWhole("Spec.Ensures((bool r) => " + clause + ");", "int[] a, Limits limits, Range range");
 
+    /// <summary>The rule says nothing about a call without the object, so it is there.</summary>
+    [TestMethod] // issue 567
+    [DataRow("Spec.Requires(limits != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(limits is not null && k > 0); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(a != null && (null != limits) && a.All(x => x > 0 && x < limits.Max)); Spec.Ensures((bool r) => r);")]
+    [DataRow("Spec.Requires(Own != null && Own.Next != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < Spec.Old(Own.Next.Max)));")]
+    public void WhatThePreconditionAsksForIsThere(string clauses) => BindWhole(clauses, "int[] a, Limits limits, int k");
+
+    [TestMethod] // issue 567
+    [DataRow("Spec.Requires(limits != null || k > 0); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(limits == null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(Own != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < Own.Max));", DisplayName = "the call can change the field")]
+    [DataRow("Spec.Ensures((bool r) => limits != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    public void WhatNoPreconditionAsksForMayBeMissing(string clauses)
+        => StringAssert.Contains(Whole(clauses, "int[] a, Limits limits, int k").Diagnostics.Single().GetMessage(), "ends in an exception for some entry");
+
     /// <summary>C# reaches what stands behind a condition only for some entries, and a rule cannot say for which.</summary>
     [TestMethod] // issue 567
     [DataRow("a.All(x => x > 0 && x < limits.Max)", "x > 0 && x < limits.Max", "ends in an exception for some entry", "SEL1001")]
@@ -279,7 +295,7 @@ public class PredicateContractTests // issue 118
     {
         var json = IrJsonWriter.WriteRule(BindWhole("Spec.Ensures((int r) => a.All(x => x < k + r));", "int[] a, int k", "int"));
 
-        StringAssert.Contains(json, """{"root": 3, "fields": [], "old": true}""");
+        StringAssert.Contains(json, """{"root": 4, "fields": [], "old": true}""");
         StringAssert.Contains(json, """{"root": "result", "fields": [], "old": false}""");
     }
 }
