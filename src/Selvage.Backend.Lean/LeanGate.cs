@@ -18,10 +18,9 @@ public sealed class LeanGate(int places, JobSlots? machine = null)
     {
         var watch = Stopwatch.StartNew();
         await _places.WaitAsync(ct).ConfigureAwait(false);
-        IDisposable? slot = null;
         try
         {
-            slot = machine is null ? null : await machine.EnterAsync(ct).ConfigureAwait(false);
+            var slot = machine is null ? null : await machine.EnterAsync(ct).ConfigureAwait(false);
             ProcessCount.Waited(watch.ElapsedMilliseconds);
             return new Place(_places, slot);
         }

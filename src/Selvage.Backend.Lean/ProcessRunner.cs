@@ -94,7 +94,9 @@ public static class ProcessRunner
         }
         else
         {
+#pragma warning disable CA2025 // The task is awaited below, after the process has ended, also if the run is cancelled.
             copied = CopyAsync(process.StandardOutput.BaseStream, file);
+#pragma warning restore CA2025
         }
 
         process.BeginErrorReadLine();
@@ -120,6 +122,8 @@ public static class ProcessRunner
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             if (!timedOut)
             {
+                // The output has ended with the process, and nothing may write to the file any more when the caller closes it. What went wrong here is the cancellation.
+                await copied.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 throw;
             }
         }
