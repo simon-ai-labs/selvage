@@ -1291,7 +1291,9 @@ public sealed class ProgramModelTests
         Assert.IsFalse(typeof(ushort[]).IsInstanceOfType(new char[1]));
         Assert.IsFalse(typeof(int[]).IsInstanceOfType(new long[1]));
         Assert.AreSame(Array.Empty<Version>(), Array.Empty<Version>());
-        Assert.AreNotSame(Array.Empty<int>(), []);
+        // The length in a variable: for [] the compiler takes Array.Empty, and CA1825 asks for it in place of a literal 0.
+        var none = 0;
+        Assert.AreNotSame(Array.Empty<int>(), new int[none]);
         Assert.AreNotSame((object)Array.Empty<int>(), Array.Empty<uint>());
     }
 
