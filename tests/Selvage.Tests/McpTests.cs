@@ -67,7 +67,7 @@ public sealed class McpTests
             CollectionAssert.DoesNotContain(commands, command);
         }
 
-        CollectionAssert.AreEquivalent(new[] { "selvage_status", "selvage_guide", "selvage_result", "selvage_explain" }, ToolCatalog.All.Where(t => ToolCatalog.Describe(t).Annotations!.ReadOnlyHint == true).Select(t => t.Name).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "selvage_guide", "selvage_result", "selvage_explain" }, ToolCatalog.All.Where(t => ToolCatalog.Describe(t).Annotations!.ReadOnlyHint == true).Select(t => t.Name).ToArray());
     }
 
     [TestMethod]

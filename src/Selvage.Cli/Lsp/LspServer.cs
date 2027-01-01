@@ -56,7 +56,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Document> _documents = new(LiveProject.Paths);
     private readonly SortedDictionary<string, View> _projects = new(LiveProject.Paths);
-    private ProjectFinder _finder = new([]);
+    private ProjectFinder _finder = new([], false);
     private bool _trusted = trusted;
     private bool _paused;
     private bool _refreshes;
@@ -144,8 +144,8 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     private JsonObject Initialize(JsonObject about)
     {
         var folders = (about["workspaceFolders"] as JsonArray)?.Select(f => (string?)f?["uri"]) ?? [(string?)about["rootUri"]];
-        _finder = new ProjectFinder([.. folders.Select(u => LspText.PathOf(u ?? "")).OfType<string>()]);
         _trusted |= about["initializationOptions"]?["trusted"] is JsonValue said && said.TryGetValue(out bool yes) && yes;
+        _finder = new ProjectFinder([.. folders.Select(u => LspText.PathOf(u ?? "")).OfType<string>()], _trusted);
         var workspace = about["capabilities"]?["workspace"];
         _refreshes = (bool?)workspace?["codeLens"]?["refreshSupport"] == true;
         _watches = (bool?)workspace?["didChangeWatchedFiles"]?["dynamicRegistration"] == true;
