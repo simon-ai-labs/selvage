@@ -308,7 +308,7 @@ Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Reg
 
 ## Selvage an sich selbst
 
-Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.2` fuer den eigenen Code: Ein Release-Build des Befehls beweist 207 Regeln ueber
+Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.2` fuer den eigenen Code: Ein Release-Build des Befehls beweist 212 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. In der CI beweist das Paket des Commits dieselben Regeln noch einmal
 und muss einen eingebauten Fehler widerlegen. Die meisten Methoden liegen ausserhalb dessen, was Selvage beweisen kann, darunter alles, was LINQ nutzt oder
 Roslyn aufruft, und damit die Teile, die die DLL lesen und die Beweise schreiben.
