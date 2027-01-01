@@ -53,6 +53,16 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.5.2 (in development)}
+
+Not published yet.
+
+\subsection{Safety of the verification}
+
+\change{614}{No rule is lost next to a clause at a loop}
+{A method with a parameter type that Selvage does not support, and with \code{Spec.Invariant} or \code{Spec.Decreases} at a loop, is refused with \code{SEL1009}. Before, its rule disappeared without a message and the build passed with the other rules; version 1.5.0 does this, so look for such methods if you use it.}
+
+% =============================================================================
 \section{Version 1.5.1 (release candidate)}
 
 Not published yet. The extension for VS Code is named \code{selvage-live-verification}, after what it does. The Marketplace had refused
