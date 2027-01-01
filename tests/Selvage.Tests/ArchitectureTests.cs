@@ -26,6 +26,16 @@ public sealed class ArchitectureTests
         Assert.IsEmpty(used.Except(allowed), string.Join(", ", used.Except(allowed)));
     }
 
+    /// <summary>Whoever starts a process without ProcessRunner lets the system look for the program, also in the current directory (GHSA-f3mp-rgpq-v33g).</summary>
+    [TestMethod]
+    public void OnlyTheProcessRunnerStartsProcesses()
+    {
+        var files = Directory.EnumerateFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => File.ReadAllText(f) is var text && (text.Contains("ProcessStartInfo", StringComparison.Ordinal) || text.Contains("Process.Start(", StringComparison.Ordinal))).Select(Path.GetFileName).ToArray();
+        CollectionAssert.AreEqual(new[] { "ProcessRunner.cs" }, files);
+    }
+
     /// <summary>The decision judges what lies on the disk. A run must not be able to hand it a result (issue 188).</summary>
     [TestMethod]
     public void TheDecisionKnowsNothingOfTheRunAndItsJobs()
