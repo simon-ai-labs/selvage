@@ -26,7 +26,7 @@ public static class ResultCommand
         }
 
         var directory = Path.GetDirectoryName(project)!;
-        var (last, problem) = LastResult.Find(directory, output);
+        var (last, problem) = LastResult.Find(project, output);
         return last is null
             ? AnswerWriter.Fail(json, ResultAnswer.ToolName, AnswerScope.Project, problem is null ? Codes.MissingResult : Codes.ReportInvalid, problem ?? "There is no result yet. Run dotnet build; it proves the rules and writes one.")
             : AnswerWriter.Write(json, ResultAnswer.Of(last, directory, rule, status, limit, cursor), Text);

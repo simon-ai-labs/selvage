@@ -168,7 +168,7 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
         try
         {
             var pe = new PEReader(file.OpenRead(), PEStreamOptions.PrefetchMetadata);
-            var md = pe.HasMetadata ? pe.GetMetadataReader() : null;
+            var md = pe.HasMetadata ? AssemblyImage.Ask(() => pe.GetMetadataReader()) : null;
             return new(md, where, md is null ? "is no .NET assembly" : problem?.Invoke(pe, md), pe, file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)

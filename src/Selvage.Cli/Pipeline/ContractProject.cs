@@ -519,7 +519,7 @@ public static class ContractProject
     public static BoundContracts FromCompilation(Compilation compilation, CancellationToken ct = default)
     {
         var errors = new List<string>();
-        var result = ContractBinder.Bind(compilation, ct, floatingPoint: true);
+        var result = ContractBinder.Bind(compilation, floatingPoint: true, ct);
         foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
         {
             errors.Add(diagnostic.ToString());
@@ -574,7 +574,7 @@ public static class ContractProject
                 Loops = declared.Loops,
                 AutoProof = auto,
                 ParameterNames = declared.Method.Parameters.Select(p => p.Name).ToList(),
-                Class = declared.Class is not { } standing ? null : new KeptClass(standing.Fields.Select(f => f.MetadataName).ToList(), standing.Keepers.Select(k => AttributeContracts.VerifyId(k))
+                Class = declared.Class is not { } standing ? null : new KeptClass(standing.Fields.Select(f => f.MetadataName).ToList(), standing.Keepers.Select(AttributeContracts.VerifyId)
                     .Select(id => rules.TryGetValue(id, out var kept) ? new Keeper(id, kept.Target.Signature, kept.Throws.Count > 0) : new Keeper(id, "", false)).ToList()),
                 Clauses = declared.IsContract ? [.. (declared.Class?.Clauses ?? []).Select(c => c.Syntax.NormalizeWhitespace(indentation: "", eol: " ").ToString()), .. Clauses(declared.Method, compilation)] : [],
                 Id = declared.Id,
