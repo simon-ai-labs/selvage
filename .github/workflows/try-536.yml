@@ -16,5 +16,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/verifier
+        with:
+          lean: 'false'
+      - name: The Lean of the lock for Windows
+        shell: pwsh
+        run: |
+          $lean = (Get-Content eng/toolchain.lock.json -Raw | Select-String '"url": "([^"]*-windows\.zip)",\s*"sha256": "([0-9a-f]{64})"').Matches[0].Groups
+          Invoke-WebRequest $lean[1].Value -OutFile "$env:RUNNER_TEMP\lean.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP\lean.zip" -Algorithm SHA256).Hash -ne $lean[2].Value) { throw 'Another archive than the lock names.' }
+          tar -xf "$env:RUNNER_TEMP\lean.zip" -C $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP\lean-4.37.1-windows\bin" >> $env:GITHUB_PATH
+      - run: lake --version
       - run: dotnet build tests/Selvage.E2E.Tests -c Release -nologo -v q
       - run: dotnet test tests/Selvage.E2E.Tests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~ProofsAreCheckedAgainstTheOneLibraryOfTheMachine|FullyQualifiedName~EvidenceAloneNeverKeepsAProof|FullyQualifiedName~ChangedFileWithAnOlderTimeCompiles|FullyQualifiedName~CrashOfLeanIsExplained|FullyQualifiedName~SecondBuildStartsNoProcess|FullyQualifiedName~HintTests"
