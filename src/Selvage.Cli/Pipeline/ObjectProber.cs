@@ -126,7 +126,14 @@ public static class ObjectProber
 
                 foreach (var (name, text) in cell.Fields)
                 {
-                    fields[name].SetValue(at, Value(fields[name].FieldType, text));
+                    var declared = fields[name].FieldType;
+                    // Of a plain object a rule can only ask whether it is there. The field says of what type it has to be. No other field refers to the one it replaces.
+                    if (declared != typeof(object) && text[0] == '#' && int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture) is var index && input.Objects[index].Type == Plain)
+                    {
+                        objects[index] = Filled(declared, [], null);
+                    }
+
+                    fields[name].SetValue(at, Value(declared, text));
                 }
             }
 
