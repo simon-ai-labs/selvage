@@ -142,7 +142,7 @@ internal sealed partial class ReferencedAssemblies
     /* Questions */
 
     /// <summary>Why the runtime cannot load a type of the DLL: the name of a type and what is wrong with it; null if nothing speaks against it.</summary>
-    public string? Unloaded(TypeDefinitionHandle type) => Ask(r => r.Unloaded(() => [r.Open(new(r.own, type, null))]));
+    public string? Unloaded(TypeDefinitionHandle type) => Ask(r => r.Unloaded(() => [Open(new(r.own, type, null))]));
 
     /// <summary>The same for all types that a method of the DLL names: in its signature and its variables, and with the instructions.</summary>
     /// <param name="locals">The token for the variables; 0 for none.</param>
@@ -316,7 +316,7 @@ internal sealed partial class ReferencedAssemblies
     private IEnumerable<Shape> Named(EntityHandle token)
     {
         var shapes = new Shapes(this, own);
-        IEnumerable<Shape> Signed(MethodSignature<Shape> signature) => signature.ParameterTypes.Append(signature.ReturnType);
+        static IEnumerable<Shape> Signed(MethodSignature<Shape> signature) => signature.ParameterTypes.Append(signature.ReturnType);
         switch (token.Kind)
         {
             case HandleKind.MethodDefinition:
@@ -351,7 +351,7 @@ internal sealed partial class ReferencedAssemblies
     private static Shape Of(Declared type, ImmutableArray<Shape> arguments) => new($"{type.Module.Name}#{MetadataTokens.GetRowNumber(type.Type)}", arguments) { Type = type };
 
     /// <summary>The type with its own type parameters as the arguments.</summary>
-    private Shape Open(Declared type) => Of(type, Variables(type.Module, type.Definition.GetGenericParameters()));
+    private static Shape Open(Declared type) => Of(type, Variables(type.Module, type.Definition.GetGenericParameters()));
 
     private static ImmutableArray<Shape> Variables(Module module, GenericParameterHandleCollection parameters)
         => [.. parameters.Select(p => new Shape($"!{module.Name}#{MetadataTokens.GetRowNumber(p)}", []) { Variable = (module, p) })];

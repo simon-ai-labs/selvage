@@ -191,8 +191,13 @@ public static class LiveCommand
         var verifier = new LiveVerifier(Toolchain.Home, endpoint.Work);
         var server = new LiveServer(endpoint, verifier.RunAsync, s => s with
         {
-            Projects = verifier.Projects, FreshProofs = verifier.FreshProofs, KeptProofs = verifier.KeptProofs, StoredProofs = verifier.StoredProofs, ParsedFiles = verifier.ParsedFiles,
-            LeanStarts = ProcessRunner.Starts("lean") + ProcessRunner.Starts(Tools.Lake), ProbeStarts = ProcessRunner.Starts(Tools.Dotnet),
+            Projects = verifier.Projects,
+            FreshProofs = verifier.FreshProofs,
+            KeptProofs = verifier.KeptProofs,
+            StoredProofs = verifier.StoredProofs,
+            ParsedFiles = verifier.ParsedFiles,
+            LeanStarts = ProcessRunner.Starts("lean") + ProcessRunner.Starts(Tools.Lake),
+            ProbeStarts = ProcessRunner.Starts(Tools.Dotnet),
         }, token => Task.Delay(Idle, token));
         await server.RunAsync(ct).ConfigureAwait(false);
         return ExitCodes.Fulfilled;
