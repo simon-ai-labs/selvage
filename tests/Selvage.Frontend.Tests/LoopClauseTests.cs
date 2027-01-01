@@ -11,7 +11,7 @@ public sealed class LoopClauseTests
             using System;
             using Selvage;
             namespace Shop;
-            public class Row { public int Width; public Row Next; }
+            public sealed class Row { public int Width; public Row Next; }
             public class Table
             {
                 private int _size;
@@ -92,11 +92,45 @@ public sealed class LoopClauseTests
         Assert.IsTrue(diagnostics.Any(d => d.Id == code && d.Location.SourceTree!.ToString().Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length) == at), TestSources.Show(diagnostics) + diagnostic);
     }
 
+    // issue 580
     [TestMethod]
-    public void ObjectThatTheLoopReplacesIsNoPlace()
+    public void AReferenceInAVariableAndAnObjectThatTheLoopReplacesArePlaces()
     {
-        var diagnostic = Bind("Spec.Ensures((int r) => r == 0); while (n > 0) { Spec.Invariant(() => row.Width > 0); Spec.Decreases(() => n); n--; row = row.Next; }", "public static int M(Row row, int n)").Diagnostics.Single();
-        Assert.AreEqual("SEL1001", diagnostic.Id);
+        var loop = Bound("""
+            var all = rows; Row last = null; var sizes = new int[2]; var i = 0;
+            while (i < all.Length) { Spec.Invariant(() => i <= all.Length && (last == null || last.Width > 0) && sizes[1] >= 0 && row.Width > Spec.Old(row.Width) && !ReferenceEquals(last, row)); Spec.Decreases(() => (long)all.Length - i); row = row.Next; last = all[i]; i++; }
+            """, "public static int M(Row row, Row[] rows)").Declared.Single().Loops.Single();
+        CollectionAssert.AreEqual(new[] { "i", "all", "last", "sizes" }, loop.Locals.ToArray());
+        CollectionAssert.AreEqual(new[]
+        {
+            IrLoop.Local + " Int32", IrLoop.Local + 1 + "." + IrArray.Length.Name + " Int32", IrLoop.Local + 2 + " Bool", IrLoop.Local + 2 + ".Width Int32",
+            IrLoop.Local + 3 + "." + IrArray.Entry(1).Name + " Int32", IrLoop.Current + ".Width Int32", "0.Width Int32", IrLoop.Local + 2 + " Bool",
+        }, Reads(loop));
+        Assert.IsFalse(loop.Observations[3].Place.Old, "The object as it is at the loop.");
+        Assert.IsTrue(loop.Observations[6].Place.Old);
+    }
+
+    // issue 580
+    [TestMethod]
+    [DataRow("var built = new System.Text.StringBuilder(); while (n > 0) { Spec.Invariant(() => built != null); Spec.Decreases(() => n); n--; }", "SEL1001", "built", DisplayName = "an object of a class the model does not know")]
+    [DataRow("var all = new int[3]; while (n > 0) { Spec.Invariant(() => all[n] > 0); Spec.Decreases(() => n); n--; }", "SEL1001", "all[n]", DisplayName = "an entry at an index that is no constant")]
+    [DataRow("var all = new int[3]; while (n > 0) { Spec.Invariant(() => Spec.SameValues(all, all)); Spec.Decreases(() => n); n--; }", "SEL1001", "Spec.SameValues(all, all)", DisplayName = "a comparison of arrays in variables")]
+    public void AVariableWithoutAMeaningIsReportedAtItsPlace(string body, string code, string at)
+    {
+        var diagnostic = Bind("Spec.Ensures((int r) => r == 0); " + body, "public static int M(int n)").Diagnostics.Single();
+        Assert.AreEqual(code, diagnostic.Id);
+        // A variable is declared before the clause names it.
+        TestSources.AssertAt(diagnostic.Location, at, at == "built" ? 1 : 0);
+    }
+
+    /// <summary>Without the diagnostic the rule would be gone, and the other rules of the project would be proven as if it had never been there.</summary>
+    [TestMethod]
+    public void ASignatureOutsideTheProfileIsReportedAlsoNextToClausesAtLoops() // issue 580
+    {
+        var diagnostics = Bind("Spec.Ensures((int r) => r == 0); while (n > 0) { Spec.Decreases(() => n); n--; }", "public static int M(DateTime day, int n)").Diagnostics;
+        Assert.AreEqual("SEL1009", diagnostics.Single().Id);
+        TestSources.AssertAt(diagnostics.Single().Location, "M");
+        Assert.IsEmpty(Bind("Spec.Ensures((int r) => r == 0); while (n > 0) { Spec.Decreases(() => n); n--; }", "public static int M(Row day, int n)").Diagnostics);
     }
 
     [TestMethod]

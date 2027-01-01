@@ -36,7 +36,7 @@ namespace Selvage.Frontend.Binding
 
         private IrExpr Passed => Observe(IrObservation.Value(new IrPlace(IrLoop.Local + 1, new IrField[0], true), IrType.Int32));
 
-        private IrExpr All => Observe(IrObservation.Value(new IrPlace(IrLoop.Local, new[] { IrArray.Length }, true), IrType.Int32));
+        private IrExpr All => Observe(IrObservation.Value(new IrPlace(IrLoop.Local, new[] { IrArray.Length }, false), IrType.Int32));
 
         private IrExpr Between() => IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Le, IrType.Bool, false, IrExpr.Int32(0), Passed), IrExpr.Binary(IrOp.Le, IrType.Bool, false, Passed, All));
 
@@ -49,5 +49,11 @@ namespace Selvage.Frontend.Binding
         private bool IsPosition(IOperation op) => op is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, _position);
 
         private bool IsEntry(IOperation op) => op is ILocalReferenceOperation { Local: var local } && _entry?.Contains(local, SymbolEqualityComparer.Default) == true;
+
+        private IrExpr? RefuseEntry(IOperation op)
+        {
+            Unsupported(op.Syntax, Describe(op) + ", the entry of a pass; where the invariant holds there can be none, as before the first pass");
+            return null;
+        }
     }
 }
