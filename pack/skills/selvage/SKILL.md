@@ -101,7 +101,7 @@ For a clamp that returns its input when both comparisons fail, NaN passes throug
 Use `Spec.Throws<ArgumentNullException>(order == null)` for `ArgumentNullException.ThrowIfNull(order)`.
 
 **Size of a clause.** An expression with more than 4096 terms when it is written out is refused (`SEL1001`). Short code can reach that, because `Math.Min`, `Max` and `Clamp`, `GetValueOrDefault`, conditionals over texts and nullable values,
-and joined texts use their operands more than once: two joined enums with 14 names each are too many, and so are eight conditionals joined into one text. Split such a clause into smaller ones, or join the texts of fewer enums.
+and joined texts use their operands more than once: two joined enums with 14 names each are too many, and so are eight conditionals joined into one text. Below that the proof can still need too much memory (`SEL3002`): two joined enums are proven with 8 names each and not with 9. Split such a clause into smaller ones, or join the texts of fewer enums.
 
 **Where a loop can stand.** Except for comparing two arrays or lists: in the marked method itself, not in one it calls, and not in a `catch` or `finally`. That method has only numbers and `bool` as
 local variables, so no `lock` and no `using`, and makes no object and writes no field before or in the loop. Otherwise the rule stays open. To store the result
@@ -350,4 +350,4 @@ Check the nearest `selvage.config` above or beside the project. With `warning`, 
 
 `dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
-Skill revision: 7
+Skill revision: 8
