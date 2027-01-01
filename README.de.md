@@ -333,6 +333,8 @@ Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verificati
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md). Was mit welcher Version kam und warum: [Change Log (PDF, englisch)](docs/datasheet/Selvage-Changelog-EN.pdf).
 
+Ein falscher Beweis oder eine Schwachstelle gefunden? Bitte vertraulich melden: [SECURITY.md](SECURITY.md) (englisch).
+
 ## Lizenz
 
 MIT, siehe [LICENSE](LICENSE): frei nutzbar, veraenderbar und weitergebbar, auch kommerziell. Lean ist ein eigenes Projekt mit eigener Lizenz (Apache 2.0).

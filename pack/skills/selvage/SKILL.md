@@ -367,4 +367,4 @@ Check the nearest `selvage.config` above or beside the project. With `warning`, 
 
 `dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
-Skill revision: 7
+Skill revision: 8

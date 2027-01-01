@@ -32,4 +32,70 @@ public sealed class HarnessTests
         Assert.DoesNotContain("Building the Lean library", run.All);
         Assert.AreEqual(compiled, File.GetLastWriteTimeUtc(Path.Combine(proofs, olean)));
     }
+
+    /// <summary>The tool that the tests start has the compiler of the packages, with native code. The one of an ordinary build holds IL only, and every start of the tool compiles it anew.</summary>
+    // issue 564
+    [TestMethod]
+    public void PreparedRunHasTheCompilerOfThePackages()
+    {
+        if (E2E.CompiledLibrary is null || !E2E.IsPrecompiledHere)
+        {
+            return; // A plain 'dotnet test' is not prepared, and the packages have native code for two systems only.
+        }
+
+        foreach (var name in new[] { "Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll" })
+        {
+            using var file = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(Path.Combine(AppContext.BaseDirectory, name)));
+            Assert.AreNotEqual(0, file.PEHeaders.CorHeader!.ManagedNativeHeaderDirectory.Size, name);
+        }
+    }
+
+    /// <summary>Most tests call the tool in their own process. It has the settings of the runtime that the tool has (docs/adr/ADR-15-build-time.md).</summary>
+    // issue 564
+    [TestMethod]
+    public void TestsRunWithTheRuntimeSettingsOfTheTool()
+    {
+        static string Settings(string name) => E2E.ReadJson(Path.Combine(AppContext.BaseDirectory, name + ".runtimeconfig.json"))["runtimeOptions"]!["configProperties"]!.ToJsonString();
+        Assert.AreEqual(Settings("selvage"), Settings("Selvage.E2E.Tests"));
+    }
+
+    /// <summary>One process restores the project and reads it. The target framework is for reading: a library for another one that the project refers to would be restored for the wrong one.</summary>
+    // issue 564
+    [TestMethod]
+    public async Task ProjectIsRestoredAndReadInOneProcess()
+    {
+        var library = Fixture.Create("Domain", "namespace Domain { public static class Limits { public const long Max = 0; } }");
+        File.WriteAllText(library.ProjectPath, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>netstandard2.0</TargetFramework></PropertyGroup></Project>""");
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        BuildTests.AddProperties(fixture, "", $"<ProjectReference Include=\"{library.ProjectPath}\" />");
+        var before = ProcessRunner.Starts("dotnet");
+
+        var bound = await BindAsync(fixture);
+
+        Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
+        Assert.AreEqual(1, ProcessRunner.Starts("dotnet") - before);
+        var restored = E2E.ReadJson(Path.Combine(library.Directory, "obj", "project.assets.json"))["targets"]!.AsObject();
+        CollectionAssert.AreEqual(new[] { "netstandard2.0" }, restored.Select(t => t.Key).ToArray());
+    }
+
+    /// <summary>What failed is named: the restore, or in the neighbouring case the build.</summary>
+    // issue 564
+    [TestMethod]
+    public async Task FailedRestoreIsNotTakenForAFailedBuild()
+    {
+        var unknown = Fixture.Create("Ledger", Sources.Ledger());
+        BuildTests.AddProperties(unknown, $"<RestoreSources>{E2E.NewDirectory("no-packages")}</RestoreSources>", "<PackageReference Include=\"Selvage.Of.Nobody\" Version=\"1.0.0\" />");
+        var broken = Fixture.Create("Uncompilable", Sources.Uncompilable);
+
+        var restore = (await BindAsync(unknown)).Errors.Single();
+        var build = (await BindAsync(broken)).Errors.Single();
+
+        StringAssert.Contains(restore, "The project cannot be restored: ");
+        StringAssert.Contains(restore, "NU1101");
+        StringAssert.Contains(build, "The contract project cannot be built: ");
+        StringAssert.Contains(build, "CS0103");
+    }
+
+    private static Task<BoundContracts> BindAsync(Fixture fixture)
+        => Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", "net11.0", null, ProjectAccess.Build));
 }

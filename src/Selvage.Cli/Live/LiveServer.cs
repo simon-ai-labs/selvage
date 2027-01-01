@@ -148,31 +148,42 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
 
     private async Task ListenAsync(LiveScheduler scheduler, CancellationToken ct)
     {
+        NamedPipeServerStream Open() => new(endpoint.Pipe, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+
         List<Task> talks = [];
+        var pipe = Open();
         while (!ct.IsCancellationRequested)
         {
-            var pipe = new NamedPipeServerStream(endpoint.Pipe, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            var heard = true;
             try
             {
                 await pipe.WaitForConnectionAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                await pipe.DisposeAsync().ConfigureAwait(false);
                 break;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Somebody else's process, or one that left at once. It has heard nothing.
-                await pipe.DisposeAsync().ConfigureAwait(false);
+                heard = false;
+            }
+
+            // The next place is open before this one can close. With the last one .NET deletes the socket, and whoever asks in that moment would be told that the service does not run.
+            var connected = pipe;
+            pipe = Open();
+            if (!heard)
+            {
+                await connected.DisposeAsync().ConfigureAwait(false);
                 continue;
             }
 
             talks.RemoveAll(t => t.IsCompletedSuccessfully);
-            talks.Add(TalkAsync(scheduler, new Client(pipe), ct));
+            talks.Add(TalkAsync(scheduler, new Client(connected), ct));
         }
 
+        await pipe.DisposeAsync().ConfigureAwait(false);
         await Task.WhenAll(talks).ConfigureAwait(false);
     }
 
