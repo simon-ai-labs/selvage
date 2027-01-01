@@ -92,6 +92,12 @@ class Halves(unittest.TestCase):
         self.assertIn("the tool", messages[2])
         self.assertNotIn("Release", messages[2])
 
+    def test_the_package_that_was_built_is_tried(self):
+        # --prerelease asks nuget.org too, and takes a newer release that is published there. The files do not hold that one.
+        _, calls, _ = self.run_part()
+        added = [call for call in calls if call.startswith('["add", "FromPackage"')]
+        self.assertEqual(['["add", "FromPackage", "package", "Selvage.Build", "--version", "9.9.9"]'], added)
+
     def test_unknown_part_is_refused(self):
         code, calls, _ = self.run_part("-Part", "Other")
         self.assertNotEqual(0, code)

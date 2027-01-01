@@ -96,6 +96,12 @@ namespace Selvage.Frontend.Binding
                     }
                 }
 
+                if (IsTooDeep(invariant))
+                {
+                    report(TooManyClauses(loop.GetFirstToken().GetLocation(), method.Name));
+                    complete = false;
+                }
+
                 if (complete)
                 {
                     read.Add(new IrLoop(translator.Observations, translator._locals.Select(l => l.Name).ToList(), invariant!, measure!)
