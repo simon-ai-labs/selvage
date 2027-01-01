@@ -98,6 +98,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{479}{Damaged code in a class no longer ends the run}
 {If the DLL had damaged code in a method of a class with \code{Spec.Always}, the whole run ended with an exception, and no rule got a result. Now only the rules of this class are open with \code{SEL3004}, and the message names the method.}
 
+\change{480}{A damaged DLL or PDB gets a message}
+{A DLL or PDB that was cut off or changed while it was copied could end the run with an exception. Now \code{selvage inspect} says \code{SEL4005}, and for a damaged PDB or library the message names the file that cannot be read.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
@@ -124,9 +127,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 {The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
 
 % =============================================================================
-\section{Version 1.5.0 (release candidate)}
+\section{Version 1.5.0 (1 January 2027)}
 
-Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
+This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
 first build on a new one, and for the checks of a pull request. A rule can also speak about more parameters. It contains the versions
 1.3.0, 1.2.0 and 1.1.3 below, which were never published on their own.
 
