@@ -13,6 +13,12 @@ public sealed record ProjectFacts
     /// <summary>The settings of Selvage that the project makes.</summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>The profile of the build, if the project has one.</summary>
+    public string? Profile { get; init; }
+
+    /// <summary>The project files in <c>SelvageProject</c>, whose rules are verified as well.</summary>
+    public IReadOnlyList<string> RuleProjects { get; init; } = [];
+
     /// <summary>The SDK that a build in the directory of the project uses; null if there is none.</summary>
     public string? Sdk { get; init; }
 
