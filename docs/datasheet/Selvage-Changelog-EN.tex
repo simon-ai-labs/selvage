@@ -55,12 +55,12 @@
 % =============================================================================
 \section{Version 1.8.0 (in development)}
 
-Not published yet. No rule means anything else than before; the proof library changed, so every kept proof is made again once.
+Not published yet. No rule means anything else than before. The trusted definition of a clause has one reading more, an entry at a position that a place says, and the proof library changed, so every kept proof is made again once.
 
 \subsection{What can be proven}
 
 \change{580}{Loops that read arrays and lists}
-{A loop with \code{Spec.Invariant} can read the entries of an array or a list with an index, keep references in local variables and change an object that the method made before the loop. Before, such a rule stayed open, so adding up or searching a list could not be proven. An entry at a position that is no constant is proven outside of a loop too. A rule with a type outside the profile in its signature and a clause at a loop, which was left out without a word, is now reported as \code{SEL1009}.}
+{A loop with \code{Spec.Invariant} can read the entries of an array or a list with an index, keep references in local variables and change an object that the method made before the loop. Its clauses can say what holds for the entries passed so far, \code{xs.Take(i).All(x => x != k)}, and a rule can name the entry at the returned position, \code{xs[r] == k}. Before, such a rule stayed open or was refused, so a search of a list could not be proven. An entry at a position that is no constant is proven outside of a loop too. A rule with a type outside the profile in its signature and a clause at a loop, which was left out without a word, is now reported as \code{SEL1009}.}
 
 % =============================================================================
 \section{Version 1.7.0 (in development)}

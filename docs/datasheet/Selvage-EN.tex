@@ -406,7 +406,7 @@ The accessor of a property can carry a rule as well: \code{[Verify]} stands befo
 
 A contract is an expression over the parameters, the return value and their instance fields. A property
 counts as its field if it only returns it. Added since \code{1.1.0}: the length of an array and its entries at a constant index from 0 to 255, for example
-\code{r.Length == 2 \&\& r[0] == a}. References are compared with \code{null} and with
+\code{r.Length == 2 \&\& r[0] == a}. In the version under development the index can also be a parameter, a field, the result or, at a loop, a variable (\code{r == -1 || xs[r] == k}, \repodoc{adr/ADR-79-entries-at-a-position.md}), and \code{xs.Take(n).All(x => ...)} speaks about the first \code{n} entries. References are compared with \code{null} and with
 \code{ReferenceEquals}. Strings are compared with \code{==}, \code{!=}, \code{string.Equals} and \code{string.IsNullOrEmpty}, measured with \code{Length} and joined;
 a \code{Nullable<T>} is asked for \code{HasValue}, \code{Value} and \code{GetValueOrDefault}. A contract may use
 addition, subtraction and multiplication, with \code{checked} or without, division, remainder, the bitwise
@@ -452,7 +452,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
   \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also over the entries of an array or a list & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also over the entries of an array or a list, with clauses about those passed so far & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}

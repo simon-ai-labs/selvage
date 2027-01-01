@@ -5,11 +5,13 @@ what is missing.
 
 ## In development for 1.8.0
 
-**Loops that read arrays and lists ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580), [ADR-12](adr/ADR-12-exceptions-and-loops.md), points 10 to 13):** A loop with an invariant can read entries with an index, keep references in local variables, and write to an object or an array that the method made before it; that nothing else changed is proven.
-An entry at a position that is no constant is read outside of a loop too. **The proof library changes** (`Invariants.lean`, `Symbolic.lean` and what proves them), so every kept proof is made again once. The model, the decoder, the statements, the axioms and the lock are unchanged, and no rule means anything else.
+**Loops that read arrays and lists ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580), [ADR-12](adr/ADR-12-exceptions-and-loops.md), points 10 to 16, [ADR-79](adr/ADR-79-entries-at-a-position.md)):** A loop with an invariant can read entries with an index, keep references in local variables, and write to an object or an array that the method made before it; that nothing else changed is proven.
+Its clauses can speak about the entries passed so far (`xs.Take(i).All(x => x != k)`), and a clause can name the entry at a position that a parameter, a field, a variable or the result says (`xs[r] == k`). So a search for the first entry and "all entries meet the condition" are proven, for arrays and lists.
+**This changes what is trusted:** `Rule.lean` has one observation more, the entry at a position; it only adds, and no clause of before means anything else. The model, the decoder, the statements, the axioms and the lock are unchanged. The proof library changes, so every kept proof is made again once.
 A rule whose method has a type outside the profile in its signature and a clause at a loop was left out without a word, and the other rules of the project were proven as if it were not there; it is `SEL1009` now.
-Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: `eng/acceptance/run.sh` with 152 of 152 methods of the small samples proven, 152 of 152 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected; the unit tests; and all 555 end-to-end test methods, in two runs, because the first one
-ended at a limit of two hours. Between the two a comment in `Terms.lean` changed. **Not run:** the coverage, Windows and the Mac. **Missing for the issue:** a clause about every entry the loop has passed, which waits for [issue 567](https://github.com/simon-ai-labs/selvage/issues/567).
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, before the clauses about entries were added (`ca686a2`): `eng/acceptance/run.sh` with 152 of 152 methods of the small samples proven, 152 of 152 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected; and all 555 end-to-end test methods.
+With them: the unit tests, and the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests` and `SkillTests`. Thirteen clauses with conditions and eleven with an entry at a position were compared with the .NET runtime in Debug and in Release. **Not run with them:** the acceptance, the other end-to-end tests, the coverage, Windows and the Mac.
+Still to renew: the digests of the samples, the library in `samples/Starter`, the digest of the skill and the two PDFs.
 
 ## In development for 1.7.0
 

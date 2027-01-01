@@ -169,7 +169,15 @@ internal static class SkillTable
             "int M(List<long> x, int i) { Spec.Requires(x != null); Spec.Ensures((int r) => r >= 0); if (i < 0 || i >= x.Count) return 0; return x[i] > 0 ? 1 : 0; }",
             "int M(List<string> x, string s) { Spec.Requires(x != null); Spec.Ensures((int r) => r >= -1 && r < x.Count); for(int i=x.Count-1;i>=0;i--) { Spec.Invariant(() => i >= -1 && i < x.Count); Spec.Decreases(() => i + 1L); if(x[i]==s) return i; } return -1; }");
         Open("storing at a variable index", "int M(int a, int i) { Spec.Requires(i >= 0 && i < 2); Spec.Ensures((int r) => r == a); var x = new int[2]; x[i] = a; return x[i]; }");
-        Rejected("a clause with an entry at a variable index", "int M(int[] x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Length); Spec.Ensures((int r) => r == x[i]); return x[i]; }");
+        Works("in a clause also an entry of `int`, `long`, `bool`, an enum or a class at an `int` that is a parameter, a field, the result or a variable at a loop (`r == -1 \\|\\| xs[r] == k`, `lines[r].Units`, `lines[r] == null`), false if the index is outside",
+            "int M(int[] x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Length && x[i] > 0); Spec.Ensures((int r) => r == x[i] && r > 0); return x[i]; }",
+            "bool M(bool[] x, C c) { Spec.Requires(x != null && c != null && c.N >= 0 && c.N < x.Length); Spec.Ensures((bool r) => r == x[c.N]); return x[c.N]; } public int N;",
+            "E M(List<E> x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Count); Spec.Ensures((E r) => r == x[i]); return x[i]; } public enum E { A, B }",
+            "long M(IReadOnlyList<long> x, int i) { Spec.Requires(x != null && i >= 0 && i < x.Count); Spec.Ensures((long r) => r == x[i]); return x[i]; }",
+            "int M(List<Line> lines, int i) { Spec.Requires(lines != null && i >= 0 && i < lines.Count); Spec.Ensures((int r) => lines[i] == null ? r == 0 : r == lines[i].Units); return lines[i] == null ? 0 : lines[i].Units; } public sealed class Line { public int Units; }",
+            "int M(int[] x) { Spec.Requires(x != null && x.Length > 0); Spec.Ensures((int r) => r >= 0 && r < x.Length && x[r] >= x[0]); int b=0; for(int i=1;i<x.Length;i++) { Spec.Invariant(() => i >= 0 && i <= x.Length && b >= 0 && b < x.Length && x[b] >= x[0]); Spec.Decreases(() => (long)x.Length - i); if(x[i]>x[b]) b=i; } return b; }");
+        Rejected("a clause with an entry at a calculated index (`xs[r + 1]`, `xs[xs[k]]`, `xs[^1]`)",
+            [.. new[] { "r + 1", "x[i]", "^1" }.Select(at => $"int M(int[] x, int i) {{ Spec.Requires(x != null); Spec.Ensures((int r) => x[{at}] == r); return i; }}")]);
         Open("that `xs[i]` and `xs[j]` are the same because `i == j`", "bool M(int[] x, int i, int j) { Spec.Requires(x != null && i >= 0 && i < x.Length && i == j); Spec.Ensures((bool r) => r); return x[i] == x[j]; }");
         foreach (var op in new[] { "==", "!=", ">" })
         {
@@ -211,6 +219,12 @@ internal static class SkillTable
             "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => a.All(x => r)); return true; }",
             "int M(int[] a, int k) { Spec.Requires(a != null && k < 9 && a.All(x => x <= k)); Spec.Ensures((int r) => a.All(x => x < r)); return k + 1; }");
         Works("A loop that looks at each entry and returns at the first that decides", "bool M(int[] a, int k) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.All(x => x < k)); foreach (var x in a) { if (x >= k) return false; } return true; }");
+        // issue 580
+        Works("In a clause `xs.Take(n).All(…)` and `xs.Take(n).Any(…)` speak about the first `n` entries, where `n` is an `int` that is a parameter, a field, the result or a variable at a loop",
+            "bool M(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => !r || xs.Take(k).All(x => x == 7)); return k <= 0 || (k == 1 && xs.Length >= 1 && xs[0] == 7); }",
+            "int M(List<int> xs, int k) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0 && !xs.Take(r).Any(x => x == k)); for(int i=0;i<xs.Count;i++) { Spec.Invariant(() => i >= 0 && i <= xs.Count && !xs.Take(i).Any(x => x == k)); Spec.Decreases(() => (long)xs.Count - i); if(xs[i]==k) return i; } return xs.Count; }");
+        Works("with `Spec.Invariant` a loop can find the first entry or the largest one, see below",
+            "int M(List<int> xs) { Spec.Requires(xs != null && xs.Count > 0); Spec.Ensures((int r) => xs.All(x => x <= r) && xs.Any(x => x == r)); int best=xs[0]; for(int i=1;i<xs.Count;i++) { Spec.Invariant(() => i >= 0 && i <= xs.Count && xs.Take(i).All(x => x <= best) && xs.Take(i).Any(x => x == best)); Spec.Decreases(() => (long)xs.Count - i); if(xs[i]>best) best=xs[i]; } return best; }");
         Works("What the method asks has to stand in the rule too; what follows from it can stand beside it: `r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))`",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))); return xs.All(x => x <= k); }");
         Open("a condition that the method asks and no clause says, only a weaker one (`!r || xs.All(x => x < k + 1)` alone)",
@@ -220,11 +234,17 @@ internal static class SkillTable
             "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == a.All(x => b.All(y => y < x))); return false; }",
             "bool M(int[] a, Limits limits) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Any(x => x > 9 && x > limits.Max)); return a.Any(x => x > 9 && x > limits.Max); }" + Limits);
         Open("a method that changes an object next to such a clause", "int seen; [Verify] public bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.All(x => x > 3) && seen == 1); seen = 1; return a.All(x => x > 3); }");
-        Open("the largest entry found by a loop (`xs.All(x => x <= r)`)",
+        Open("the largest entry found by a loop without `Spec.Invariant`",
             "int M(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => xs.All(x => x <= r)); var m = xs[0]; for (var i = 1; i < xs.Length; i++) { if (xs[i] > m) m = xs[i]; } return m; }");
-        Open("`Spec.Throws` or `Spec.Invariant` next to it",
-            "bool M(int[] a, int b) { Spec.Requires(a != null); Spec.Throws<ArgumentException>(b < 0); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); if (b < 0) throw new ArgumentException(); return a.Any(x => x > 3); }",
+        Open("`Spec.Throws` next to it without `Spec.Invariant`",
+            "bool M(int[] a, int b) { Spec.Requires(a != null); Spec.Throws<ArgumentException>(b < 0); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); if (b < 0) throw new ArgumentException(); return a.Any(x => x > 3); }");
+        // issue 580
+        Rejected("`Take(n + 1)` and `Take(3)` in a clause", [.. new[] { "n + 1", "3" }.Select(n => $"bool M(int[] a, int n) {{ Spec.Requires(a != null); Spec.Ensures((bool r) => !r || a.Take({n}).All(x => x > 3)); return false; }}")]);
+        Open("a method that calls `All` or `Any` itself next to `Take` in a clause or `Spec.Invariant`",
+            "bool M(int[] a, int k) { Spec.Requires(a != null); Spec.Ensures((bool r) => !r || a.Take(k).All(x => x > 3)); return a.All(x => x > 3); }",
             "bool M(int[] a, int b) { Spec.Requires(a != null && b < 9); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); int i = 0; while (i < b) { Spec.Invariant(() => i <= 9); Spec.Decreases(() => 9 - i); i++; } return a.Any(x => x > 3); }");
+        Open("`Spec.SameValues` next to `Spec.Invariant`",
+            "bool M(int[] a, int[] b, int n) { Spec.Requires(a != null && b != null && n < 9); Spec.Ensures((bool r) => r == Spec.SameValues(a, b)); int i = 0; while (i < n) { Spec.Invariant(() => i <= 9); Spec.Decreases(() => 9 - i); i++; } return Enumerable.SequenceEqual(a, b, EqualityComparer<int>.Create((x, y) => x == y)); }");
         Rejected("strings as entries", Of("string[]", "Any", "x => x == \"a\""));
         Open("a string literal in the condition of the method (`l.Name == \"big\"`)", Of("Line[]", "Any", "l => l != null && l.Name == \"big\"") + Lines);
         Open("`Any()` (write `xs.Count > 0`)", "bool M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Count > 0); return a.Any(); }".Replace("r == a.Count > 0", "r == (a.Count > 0)", StringComparison.Ordinal));
@@ -323,8 +343,6 @@ internal static class SkillTable
             "int M(string[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= -1 && r < a.Length); for(int i=0;i<a.Length;i++) { Spec.Invariant(() => i >= 0 && i <= a.Length); Spec.Decreases(() => (long)a.Length - i); if(a[i] == \"big\") return i; } return -1; }");
         Open("loops that change an object of the caller",
             "int M(C c, int n) { Spec.Requires(c != null && n >= 0 && n <= 9); Spec.Ensures((int r) => r == n); int i=0; for(;i<n;i++) { Spec.Invariant(() => i >= 0 && i <= n); Spec.Decreases(() => (long)n - i); c.X = i; } return i; } public int X;");
-        Open("a clause about every entry the loop has passed",
-            "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int b=0; for(int i=0;i<a.Length;i++) { Spec.Invariant(() => i >= 0 && i <= a.Length && a.All(x => x <= b)); Spec.Decreases(() => (long)a.Length - i); if(a[i]>b) b=a[i]; } return b; }");
         Open("recursion", "int M(int n) { Spec.Requires(n >= 0 && n < 1000); Spec.Ensures((int r) => r == n); return n == 0 ? 0 : 1 + M(n-1); }");
         Open("`e.Message` and everything else about a caught exception",
             "int M(int a) { Spec.Ensures((int r) => r >= 0); try { throw new ArgumentException(); } catch(Exception e) { return e.Message.Length; } }");
