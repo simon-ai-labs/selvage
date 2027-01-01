@@ -7,7 +7,14 @@ public static class StatusCommand
 {
     private const string GlobalJson = "global.json";
 
-    private static readonly string[] Settings = ["SelvageHints", "SelvageReuseProofs", "SelvageTimeoutSeconds", "SelvageProject", "SelvageRequired", "SelvageSecondKernel", "SelvageLeanArchive", "SelvageSkill", "SelvageOutput"];
+    private static readonly string[] Settings = ["SelvageHints", "SelvageReuseProofs", "SelvageTimeoutSeconds", Required, "SelvageSecondKernel", "SelvageLeanArchive", "SelvageSkill", "SelvageOutput"];
+
+    private const string Required = "SelvageRequired";
+
+    /// <summary>An item and no property. It is shown with the settings.</summary>
+    private const string RuleProjects = "SelvageProject";
+
+    private const string Profile = "SelvageProfile";
 
     public static async Task<int> RunAsync(Arguments a)
     {
@@ -46,8 +53,8 @@ public static class StatusCommand
         }
 
         var facts = known ?? new ProjectFacts();
-        var (last, unreadable) = LastResult.Find(directory, facts.Settings.GetValueOrDefault("SelvageOutput") is { } own ? Path.Combine(directory, own) : null);
-        var (approved, refused) = Approved(Path.Combine(directory, "selvage.required.json"));
+        var (last, unreadable) = LastResult.Find(project);
+        var (approved, refused) = Approved(project, facts);
         facts = facts with
         {
             Sdk = selected,
@@ -76,7 +83,7 @@ public static class StatusCommand
             }
 
             var asked = await ProcessRunner.RunAsync(Tools.Dotnet,
-                ["msbuild", project, "-nologo", "-noAutoResponse", "-nodeReuse:false", "-getProperty:" + string.Join(',', Settings.Concat(["TargetFramework", "TargetFrameworks", "UsingSelvageSdk"])), "-getItem:PackageReference,PackageVersion"],
+                ["msbuild", project, "-nologo", "-noAutoResponse", "-nodeReuse:false", "-getProperty:" + string.Join(',', Settings.Concat(["TargetFramework", "TargetFrameworks", "UsingSelvageSdk", Profile])), "-getItem:PackageReference,PackageVersion," + RuleProjects],
                 apart, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
             var (facts, problem) = asked is { Started: true, ExitCode: 0 } ? Read(asked.StandardOutput) : (null, asked.StandardOutput + asked.StandardError);
             return (sdk.StandardOutput.Trim(), facts, facts is null ? problem ?? "" : null);
@@ -150,11 +157,18 @@ public static class StatusCommand
             var isSdk = properties.GetValueOrDefault("UsingSelvageSdk") == "true";
             var referenced = Version("PackageReference");
             var version = isSdk ? "" : referenced is { Length: > 0 } ? referenced : Version("PackageVersion");
+            var ruleProjects = items.TryGetProperty(RuleProjects, out var others) ? others.EnumerateArray().ToList() : [];
+            if (ruleProjects.Count > 0)
+            {
+                properties[RuleProjects] = string.Join(';', ruleProjects.Select(p => p.GetProperty("Identity").GetString()));
+            }
+
             return (new ProjectFacts
             {
                 Frameworks = (properties.GetValueOrDefault("TargetFrameworks") ?? properties.GetValueOrDefault("TargetFramework") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
                 Package = isSdk ? "Selvage.Sdk" : referenced is null ? null : "Selvage.Build", PackageVersion = referenced is null && !isSdk || string.IsNullOrEmpty(version) ? null : version,
-                Settings = Settings.Where(properties.ContainsKey).ToDictionary(s => s, s => properties[s], StringComparer.Ordinal),
+                Profile = properties.GetValueOrDefault(Profile), RuleProjects = [.. ruleProjects.Select(p => p.GetProperty("FullPath").GetString()!)],
+                Settings = Settings.Append(RuleProjects).Where(properties.ContainsKey).ToDictionary(s => s, s => properties[s], StringComparer.Ordinal),
             }, null);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
@@ -163,16 +177,35 @@ public static class StatusCommand
         }
     }
 
-    private static (int? Rules, string? Problem) Approved(string file)
+    /// <summary>The rules in the files that a build compares. A file that the build refuses approves nothing here either.</summary>
+    private static (int? Rules, string? Problem) Approved(string project, ProjectFacts facts)
     {
-        try
+        var directory = Path.GetDirectoryName(project)!;
+        int? rules = null;
+        foreach (var file in ApprovedContracts.Files(facts.Settings.GetValueOrDefault(Required) is { } named ? Path.GetFullPath(Path.Combine(directory, named)) : null, [project, .. facts.RuleProjects]))
         {
-            return File.Exists(file) ? (EvidenceJson.Read<RequiredSet>(File.ReadAllText(file)).Rules.Count, null) : (null, null);
+            var name = ForecastPlace.Relative(directory, file);
+            try
+            {
+                var (set, problem) = ApprovedContracts.Read(File.ReadAllText(file), name, facts.Profile ?? Defaults.Profile);
+                if (set is null)
+                {
+                    return (null, problem);
+                }
+
+                rules = (rules ?? 0) + set.Rules.Count;
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return (null, $"The approved rules '{name}' were not found.");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return (null, $"The approved rules '{name}' cannot be read: {e.Message}");
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return (null, $"selvage.required.json cannot be read: {e.Message}");
-        }
+
+        return (rules, null);
     }
 
     private static string Text(StatusAnswer answer)
