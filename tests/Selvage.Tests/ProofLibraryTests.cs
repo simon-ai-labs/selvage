@@ -440,7 +440,6 @@ public sealed class ProofLibraryTests
 
         var (toolLock, library) = (File.ReadAllText(_lock), Path.Combine(Proofs, Expr));
         File.WriteAllText(_lock, toolLock.ReplaceLineEndings("\r\n"));
-        File.WriteAllText(library, Original.ReplaceLineEndings("\r\n"));
         Assert.IsTrue(Fit(), "Git may write other line endings.");
 
         File.WriteAllText(_lock, toolLock + " ");
@@ -448,6 +447,9 @@ public sealed class ProofLibraryTests
         File.WriteAllText(_lock, toolLock);
         File.WriteAllText(library, Original + "-- Two.\n");
         Assert.IsFalse(Fit());
+
+        File.WriteAllText(library, Original.ReplaceLineEndings("\r\n"));
+        Assert.IsFalse(Fit(), "The digest of the directory counts every byte of the library. The tools are only prepared once more.");
     }
 
     /// <summary>
