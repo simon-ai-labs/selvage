@@ -333,8 +333,14 @@ theorem exec_reads {p : Program} {callees : List (Nat × List Nat)} {f : Frame} 
       | none => exact ⟨rfl, trivial⟩
       | some e =>
         rw [he] at hi
-        cases e <;> simp only [External.isFree, Bool.false_eq_true, ite_false, reduceCtorEq] at hi <;>
-          (repeat' split) <;> first | exact ⟨rfl, rfl, by simp [Instr.nexts]⟩ | exact ⟨rfl, trivial⟩ | simp_all
+        cases e
+        case character index =>
+          cases index with
+          | zero => simp only [Texts.at]; (repeat' split) <;> first | exact ⟨rfl, rfl, by simp [Instr.nexts]⟩ | exact ⟨rfl, trivial⟩ | simp_all
+          | succ => cases hi
+        all_goals
+          simp only [External.isFree, Bool.false_eq_true, ite_false, reduceCtorEq] at hi <;>
+            (repeat' split) <;> first | exact ⟨rfl, rfl, by simp [Instr.nexts]⟩ | exact ⟨rfl, trivial⟩ | simp_all
   case callvirt t =>
     simp only [Instr.reads] at hi
     simp only [exec]

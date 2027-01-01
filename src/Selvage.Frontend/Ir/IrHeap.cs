@@ -22,7 +22,7 @@ namespace Selvage.Frontend.Ir
         public List<object?>? Items { get; set; }
 
         /// <summary>What a set or a dictionary has: every key with its value, which says nothing for a set.</summary>
-        public Dictionary<long, long>? Keys { get; set; }
+        public Dictionary<BigInteger, long>? Keys { get; set; }
     }
 
     /// <summary>What a rule about objects can see of one call.</summary>
@@ -55,7 +55,7 @@ namespace Selvage.Frontend.Ir
         {
             if (observation.Text != null)
             {
-                return TryJoin(observation.Text, out var text) ? observation.Type == IrType.Int32 ? IrValue.Of(IrType.Int32, text.Length) : IrValue.Of(IrType.Int64, IrText.Number(text)) : IrValue.Overflow;
+                return TryJoin(observation.Text, out var text) ? observation.Type == IrType.Int32 ? IrValue.Of(IrType.Int32, text.Length) : IrValue.Of(IrType.BigInteger, IrText.Number(text)) : IrValue.Overflow;
             }
 
             if (!TryFind(observation.Place, out var first))
@@ -83,21 +83,21 @@ namespace Selvage.Frontend.Ir
         }
 
         /// <summary>The object that <see cref="IrObservationKind.Asked"/> asks, and the number of the key; false if one of them does not exist.</summary>
-        public bool TryAsk(IrObservation observation, out IrObject asked, out long key)
+        public bool TryAsk(IrObservation observation, out IrObject asked, out BigInteger key)
         {
             object? found = null;
             var exists = TryFind(observation.Place, out var place) & (observation.Key!.Place is null || TryFind(observation.Key.Place, out found));
             asked = (place as IrObject)!;
-            var number = observation.Key.Constant is { } constant ? long.Parse(constant.Value!, System.Globalization.CultureInfo.InvariantCulture) : NumberOf(found);
+            var number = observation.Key.Constant is { } constant ? BigInteger.Parse(constant.Value!, System.Globalization.CultureInfo.InvariantCulture) : NumberOf(found);
             key = number ?? 0;
             return exists && asked != null && number != null;
         }
 
         /// <summary>The number the model has for a key: of a string that of its text, of a truth value 1 or 0. Null for what is no key.</summary>
-        private static long? NumberOf(object? value) => value is IrObject { Text: { } text } ? IrText.Number(text)
-            : value is IrValue number ? number.Type == IrType.Bool ? number.IsTrue ? 1 : 0 : (long?)number.Number : null;
+        private static BigInteger? NumberOf(object? value) => value is IrObject { Text: { } text } ? IrText.Number(text)
+            : value is IrValue number ? number.Type == IrType.Bool ? number.IsTrue ? 1 : 0 : number.Number : (BigInteger?)null;
 
-        private static bool TryAnswer(IrObject asked, long key, out bool has, out long value)
+        private static bool TryAnswer(IrObject asked, BigInteger key, out bool has, out long value)
         {
             value = 0;
             has = asked.Items != null ? asked.Items.Any(i => NumberOf(i) == key) : asked.Keys != null && asked.Keys.TryGetValue(key, out value);

@@ -28,11 +28,22 @@ public sealed class ContractComparisonTests
         var next = new IrPlace(0, [new IrField("N.Counter", "_next")], false);
         var objects = Counter(Compare(IrOp.Ge, N, 0), Total(false), IrObservation.IsNull(next), IrObservation.Same(next, new IrPlace(IrPlace.ResultRoot, [], false)));
         var link = new IrRule("R", new IrTarget("A", "N.T", "Link", false, [IrSlot.Class("N.Node")], IrSlot.Class("N.Node")), null, IrExpr.Bool(true), []);
-        foreach (var rule in new[] { scalar, objects, link, Arrays(IrExpr.Param(0, IrType.Bool)) })
+        // issue 574: the number of a text is an Int64 in the record, also the 0 of one that is null, and a BigInteger in the rule.
+        var nothing = IrExpr.Const(IrType.BigInteger, "0");
+        var chosen = IrExpr.Cond(IrType.BigInteger, IrExpr.Param(0, IrType.Bool), nothing, IrExpr.Param(1, IrType.BigInteger));
+        var text = new IrPlace(0, [], true);
+        var texts = new IrRule("R", new IrTarget("A", "N.T", "M", false, [IrSlot.Class("System.String")], IrSlot.Of(IrType.Bool)), null,
+            IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, chosen, IrExpr.Literal("-7")), IrExpr.Binary(IrOp.Ne, IrType.Bool, false, nothing, chosen)),
+            [IrObservation.IsNull(text), IrObservation.Value(text.Then(IrText.Field), IrType.BigInteger)]);
+        Assert.DoesNotContain("BigInteger", ApprovedContracts.Text(texts));
+        static string Shape(IrExpr e) => $"{e.Kind} {e.Type} {e.Value} {e.Text} ({string.Join(", ", e.Children.Select(Shape))})";
+        foreach (var rule in new[] { scalar, objects, link, texts, Arrays(IrExpr.Param(0, IrType.Bool)) })
         {
-            var text = ApprovedContracts.Text(rule);
-            var read = ContractComparison.Recorded(JsonElement.Parse(text), ApprovedContracts.Digest(rule));
-            Assert.AreEqual(text, ApprovedContracts.Text(read!));
+            var written = ApprovedContracts.Text(rule);
+            var read = ContractComparison.Recorded(JsonElement.Parse(written), ApprovedContracts.Digest(rule));
+            Assert.AreEqual(written, ApprovedContracts.Text(read!));
+            CollectionAssert.AreEqual(rule.Observed.ToArray(), read!.Observed.ToArray());
+            Assert.AreEqual(Shape(rule.Ensures), Shape(read.Ensures));
         }
     }
 
@@ -47,7 +58,7 @@ public sealed class ContractComparisonTests
     public void RecordDamagedInAnyPlaceSaysNothingOrTheSame()
     {
         var text = IrSlot.Class("System.String");
-        var joined = new IrRule("R", new IrTarget("A", "N.T", "M", false, [text], IrSlot.Of(IrType.Bool)), IrExpr.Bool(true), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, Long), IrExpr.Literal("x")),
+        var joined = new IrRule("R", new IrTarget("A", "N.T", "M", false, [text], IrSlot.Of(IrType.Bool)), IrExpr.Bool(true), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.BigInteger), IrExpr.Literal("x")),
             [IrObservation.Joined(IrJoined.Join(IrJoined.At(new IrPlace(0, [], true)), IrJoined.Of("\"x\"")), false), IrObservation.IsNull(new IrPlace(0, [new IrField("N.T", "_f")], false))],
             [new IrThrow("System.OverflowException", Compare(IrOp.Lt, N, 0))]);
         var refused = 0;
@@ -205,7 +216,7 @@ public sealed class ContractComparisonTests
         Assert.AreNotEqual(ApprovedContracts.Digest(Asks(key)), ApprovedContracts.Digest(other));
         Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(Asks(key), other));
         StringAssert.Contains(ContractComparison.Theorem(rule, rule), ".asked ⟨.arg 0, [], true⟩ (.place ⟨.arg 1, [], true⟩) Selvage.Ty.bool");
-        StringAssert.Contains(ContractComparison.Theorem(rule, rule), "(.literal 18446744073709551613) Selvage.Ty.bool");
+        StringAssert.Contains(ContractComparison.Theorem(rule, rule), "(.literal (-3)) Selvage.Ty.bool");
     }
 
     [TestMethod]
@@ -214,7 +225,7 @@ public sealed class ContractComparisonTests
         IrPlace Argument(int index) => new(index, [], true);
         var text = IrSlot.Class("System.String");
         IrRule Joins(IrJoined joined) => new("R", new IrTarget("A", "N.T", "M", false, [text, text], IrSlot.Of(IrType.Bool)), null,
-            IrExpr.Binary(IrOp.And, IrType.Bool, false, Compare(IrOp.Eq, IrExpr.Param(0, Long), IrText.Number("x")), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, Long), IrExpr.Literal("x"))),
+            IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.BigInteger), IrExpr.Const(IrType.BigInteger, IrText.Number("x").ToString(CultureInfo.InvariantCulture))), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.BigInteger), IrExpr.Literal("x"))),
             [IrObservation.Joined(joined, false), IrObservation.Joined(joined, true)]);
         var (a, b, literals) = (IrJoined.At(Argument(0)), IrJoined.At(Argument(1)), IrJoined.Join(IrJoined.Of(null), IrJoined.Of("\"x\"")));
         var left = Joins(IrJoined.Join(IrJoined.Join(a, literals), b));

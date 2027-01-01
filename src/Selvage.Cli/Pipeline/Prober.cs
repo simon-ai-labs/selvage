@@ -584,7 +584,7 @@ public static class Prober
                 return;
             }
 
-            if (e.Kind == IrKind.Const && e.Type != IrType.Bool)
+            if (e is { Kind: IrKind.Const, Text: null } && e.Type != IrType.Bool)
             {
                 add(e.Type, BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture));
             }

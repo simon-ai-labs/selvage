@@ -4371,7 +4371,7 @@
       "id": "EITHERE24918D7",
       "signature": "Selvage.Frontend.Binding.ObjectTranslator/TextExpr Selvage.Frontend.Binding.ObjectTranslator::Either(Selvage.Frontend.Ir.IrExpr,Selvage.Frontend.Binding.ObjectTranslator/TextExpr,Selvage.Frontend.Binding.ObjectTranslator/TextExpr)",
       "title": "Either",
-      "contractSha256": "9e1574e29577c749cda85b187e24c26c20ea4567119f194ec3aada183b6959ce",
+      "contractSha256": "a38e7f26ffc4297c565df6ebbc595069df9a1e212d2d0f6ccfdb269e0cf7c34d",
       "contract": {
         "rule": "APPROVED",
         "target": {
@@ -4689,7 +4689,7 @@
                         {
                           "k": "const",
                           "t": "Int32",
-                          "v": "2"
+                          "v": "5"
                         }
                       ]
                     }
@@ -4762,7 +4762,7 @@
       },
       "clauses": [
         "Spec.Ensures((TextExpr r) => r.IsNull != null && r.IsNull.Kind == IrKind.Cond && r.IsNull.Type == IrType.Bool)",
-        "Spec.Ensures((TextExpr r) => r.Number != null && r.Number.Kind == IrKind.Cond && r.Number.Type == IrType.Int64)",
+        "Spec.Ensures((TextExpr r) => r.Number != null && r.Number.Kind == IrKind.Cond && r.Number.Type == IrType.BigInteger)",
         "Spec.Ensures((TextExpr r) => r.Length != null && r.Length.Kind == IrKind.Cond && r.Length.Type == IrType.Int32)"
       ]
     },

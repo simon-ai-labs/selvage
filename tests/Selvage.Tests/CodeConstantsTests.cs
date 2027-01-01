@@ -14,11 +14,28 @@ public sealed class CodeConstantsTests
             public static int Cases(int a) { switch (a) { case 500: return 11; case 501: return 12; case 502: return 13; case 503: return 14; case 504: return 15; default: return 0; } }
             public static int FromZero(int a) { switch (a) { case 0: return 31; case 1: return 32; case 2: return 33; case 3: return 34; default: return 0; } }
             public static int Abstract(I i, int a) => i.Run(a);
+            public static bool Texts(string a) => a == "4294967338" || a == "-77" || a == "042" || a == "order";
         }
         """);
 
     private static long[] Of(string method)
         => CodeConstants.Of(Image, Assembly.Load(Image).GetType("T")!.GetMethod(method)!.MetadataToken).ToArray();
+
+    // issue 574
+    [TestMethod]
+    public void ATextThatIsANumberCountsAsThisNumberAndNoOtherTextDoes()
+    {
+        CollectionAssert.IsSubsetOf(new[] { 4_294_967_338L, -77L }, Of("Texts"));
+        CollectionAssert.DoesNotContain(Of("Texts"), 42L);
+    }
+
+    // issue 574
+    [TestMethod]
+    public void TextWhoseTokenNamesNoneSaysNothing()
+    {
+        var method = Assembly.Load(Image).GetType("T")!.GetMethod("Texts")!.MetadataToken;
+        CollectionAssert.DoesNotContain(CodeConstants.Of(TestAssemblies.WithToken(Image, method, ProgramOp.Ldstr, _ => 0x70FFFFFF), method).ToArray(), 4_294_967_338L);
+    }
 
     [TestMethod]
     public void IntegersOfBothWidthsAreFound()
