@@ -133,6 +133,7 @@ Programs	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.L
 Programs	System.Int32 Programs.Checkout::HeavyFee(System.Int32[],System.Int32)	proven	-	-
 Programs	System.String Programs.Orders::Reference(System.Int32)	proven	-	-
 Programs	System.String Programs.Orders::Label(Programs.OrderState)	proven	-	-
+Programs	System.String Programs.Orders::Key(System.Int64)	proven	-	-
 Programs	System.Void Programs.Wallet::.ctor(System.Int64)	proven	-	-
 Programs	System.Boolean Programs.Wallet::Pay(System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Wallet::Available(System.Int64)	proven	-	-
@@ -291,6 +292,7 @@ Refuted	System.Boolean Programs.Checkout::CanOrder(System.Collections.Generic.Li
 Refuted	System.Int32 Programs.Checkout::HeavyFee(System.Int32[],System.Int32)	refuted	Checkout.cs:41	grams = new[3], grams[0] = 30000, grams[1] = 30000, grams[2] = 30000, fee = 30000
 Refuted	System.String Programs.Orders::Reference(System.Int32)	refuted	Orders.cs:25	number = 1
 Refuted	System.String Programs.Orders::Label(Programs.OrderState)	refuted	Orders.cs:41	state = Open (0)
+Refuted	System.String Programs.Orders::Key(System.Int64)	refuted	Orders.cs:56	id = ?
 Refuted	System.Void Programs.Wallet::.ctor(System.Int64)	refuted	Wallets.cs:20	this = new, this._cents = 0, this._payments = 0, cents = -1
 Refuted	System.Boolean Programs.Wallet::Pay(System.Int64)	refuted	Wallets.cs:40	this = new, this._cents = 0, this._payments = 2147483647, price = 0
 Refuted	System.Int64 Programs.Wallet::Available(System.Int64)	refuted	Wallets.cs:68	this = new, this._cents = 0, this._payments = 0, limit = 0
