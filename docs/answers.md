@@ -70,8 +70,8 @@ value of each parameter), `actual`, `expected`, `violated` (the clause and its p
 - The status is the worst one of all rules. It is `Proven` only if the run that proved exactly this DLL left its receipt (`verified.txt`). The exit code of the build says less: with
   [`selvage.config`](quickstart.md#selvageconfig) a build can succeed although rules are open.
 - **`outdated: true` means that nothing is known about the current files,** and there is no `status`. It is set if the DLL is not the verified one, if a source file does not have the checksum in the PDB, if a file the
-  compiler read, a `.cs` below the project, the project file or the file with the approved rules (`selvage.required.json`, or the one in `SelvageRequired`) is younger than the build, and if any of this cannot be found
-  out. The build writes down what it compiled before the verifier starts, so a file saved while the verifier runs is younger. A file that only looks younger, for example after a checkout, is enough. The next build
+  compiler read, a `.cs` that the SDK compiles by itself, the project file or the file with the approved rules (`selvage.required.json`, or the one in `SelvageRequired`) is younger than the build, and if any of this cannot be found
+  out. The build writes down what it compiled before the verifier starts, so a file saved while the verifier runs is younger. The SDK takes each `.cs` below the project except those in its own `bin` and `obj` and in directories with a dot in front; files behind a link to another directory count as well. A project with a `BaseOutputPath` of its own also compiles what lies in `bin`, and that is not noticed. A file that only looks younger, for example after a checkout, is enough. The next build
   settles it, also one that finds nothing changed and starts no verifier.
 - The result is that of the last build of the named project. Its directory is the one the build used, also with `SelvageOutput`; `--out` names another one. Two projects in one directory have one place for it, and the last
   build wins: for the other one there is no result (`SEL4018`).
