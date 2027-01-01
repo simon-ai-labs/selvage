@@ -433,10 +433,10 @@ public sealed class ContractComparisonTests
     {
         List<string> messages =
         [
-            EvaluatorTests.Message("information", 307, "SelvageComparison.refines : Selvage.Program.Refines SelvageComparison.stronger SelvageComparison.weaker"),
-            EvaluatorTests.Message("information", 308, "'SelvageComparison.refines' does not depend on any axioms"),
-            held ? EvaluatorTests.Message("information", 309, "The kernel holds SelvageComparison.refines")
-                : EvaluatorTests.Message("error", 304, "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached"),
+            EvidenceSamples.Message("information", 307, "SelvageComparison.refines : Selvage.Program.Refines SelvageComparison.stronger SelvageComparison.weaker"),
+            EvidenceSamples.Message("information", 308, "'SelvageComparison.refines' does not depend on any axioms"),
+            held ? EvidenceSamples.Message("information", 309, "The kernel holds SelvageComparison.refines")
+                : EvidenceSamples.Message("error", 304, "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached"),
         ];
         using var tool = new FakeTool().Prints(string.Join('\n', messages) + "\n");
         var rule = Rule(5, Compare(IrOp.Gt, Result, 5));
