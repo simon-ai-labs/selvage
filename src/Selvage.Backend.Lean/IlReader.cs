@@ -1,7 +1,10 @@
 namespace Selvage.Backend.Lean;
 
-/// <summary>An instruction of any body: opcode, token or other 32-bit operand, the offsets it can jump to, and the integer it loads.</summary>
-internal readonly record struct IlInstruction(int Offset, ILOpCode Op, int Operand, IReadOnlyList<int> Targets, long? Literal = null);
+/// <summary>An instruction of any body: opcode, token or other 32-bit operand, the offsets it can jump to, the offset behind it, and the integer it loads.</summary>
+internal readonly record struct IlInstruction(int Offset, OpCode Code, int Operand, IReadOnlyList<int> Targets, int Next, long? Literal = null)
+{
+    public ILOpCode Op => (ILOpCode)(ushort)Code.Value;
+}
 
 /// <summary>
 /// Walks over the instructions of an arbitrary method, also outside the profile. It answers only which
@@ -64,7 +67,7 @@ internal static class IlReader
                     break;
             }
 
-            code.Add(new IlInstruction(offset, (ILOpCode)value, operand, targets, literal));
+            code.Add(new IlInstruction(offset, opcode, operand, targets, il.Offset, literal));
         }
 
         return code;
