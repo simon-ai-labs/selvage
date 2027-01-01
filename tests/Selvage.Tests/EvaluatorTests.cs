@@ -134,17 +134,66 @@ public sealed class EvaluatorTests
         ProofTreeSha256 = new string('b', 64),
     };
 
+    /// <summary>Evidence whose proof selvage.proofs.json keeps: no report of Lean, and nothing that only a run of Lean leaves behind.</summary>
+    internal static EvidenceBundle Kept(Func<JobEvidence, JobEvidence>? change = null) => Bundle(change: e =>
+    {
+        var kept = e with { FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null, ProofTreeSha256 = null };
+        return change is null ? kept : change(kept);
+    }) with
+    { RawReportText = null };
+
+    /// <summary>A build of the same version of Selvage, for which the file has the generated proof.</summary>
+    internal static ReleaseExpectations KeptExpectations()
+    {
+        var expected = Expectations();
+        return expected with { SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = expected.ExpectedProofs["I01"] with { Listed = true } } };
+    }
+
+    /// <summary>Evidence whose proof is kept for other tokens (issue 200). Its report is about the file that carries it over.</summary>
+    internal static EvidenceBundle CarriedOver(Func<JobEvidence, JobEvidence>? change = null, string axioms = "propext")
+        => Bundle(raw: CarriedReport(CarriedStatement("SelvageGenerated.I01"), axioms), change: e =>
+        {
+            var carried = e with { FreshProof = false, ProvenIn = ProofIndex.FileName, PortableSha256 = new string('c', 64), CarriedSha256 = new string('d', 64) };
+            return change is null ? carried : change(carried);
+        });
+
+    internal static ReleaseExpectations CarriedExpectations(Func<ExpectedProof, ExpectedProof>? change = null, bool listed = true)
+    {
+        const string space = "SelvageGenerated.I01";
+        var proof = new ExpectedProof(space + ".required", new string('a', 64), OtherSha) { PortableSha256 = new string('c', 64), Carried = new ExpectedProof(space + ".carried", new string('d', 64), Sha) { Carries = true, Listed = listed } };
+        return Expectations() with { SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = change is null ? proof : change(proof) } };
+    }
+
+    internal static string CarriedStatement(string to)
+    {
+        const string space = "SelvageGenerated.I01";
+        return $"{space}.carried : {space}.Portable.contract.Obligation {space}.Portable.Extracted.body →\n  {space}.contract.Obligation {to}.Extracted.body";
+    }
+
+    internal static string CarriedReport(string statement, string axioms = "propext")
+    {
+        const string space = "SelvageGenerated.I01", theorem = space + ".carried";
+        return Report(theorem, 0, Message("information", 40, statement), Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{Sha}\""),
+            Message("information", 42, $"'{theorem}' depends on axioms: [{axioms}]"), Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms"));
+    }
+
     private static ResultDocument Evaluate(EvidenceBundle bundle, ReleaseExpectations? expectations = null, Catalog? catalog = null)
         => ReleaseEvaluator.Evaluate(catalog ?? Catalog("I01"), "p", expectations ?? Expectations(), [bundle], Decision.DecodeRaw);
 
-    private static void AssertRejected(ResultDocument doc, ResultStatus status, string code, int exit)
+    /// <summary>One refusal for its own reason. Several checks answer with the same code, so the code alone does not tell which of them refused.</summary>
+    /// <param name="reason">The part of the message that only this check writes.</param>
+    internal static RuleResult Rejected(ResultDocument doc, ResultStatus status, string code, string reason)
     {
-        Assert.AreEqual(1, doc.Results.Count);
-        Assert.AreEqual(status, doc.Results[0].Status, doc.Results[0].Reason);
-        Assert.AreEqual(code, doc.Results[0].Code, doc.Results[0].Reason);
-        Assert.AreEqual(EvidenceLevel.None, doc.Results[0].Level);
-        Assert.AreEqual(exit, doc.ExitCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        var result = doc.Results.Single();
+        Assert.AreEqual((status, code), (result.Status, result.Code), result.Reason);
+        Assert.Contains(reason, result.Reason);
+        Assert.AreEqual(EvidenceLevel.None, result.Level);
+        Assert.AreEqual(ExitCodes.From([status]), doc.ExitCode);
         Assert.IsFalse(doc.Released);
+        Assert.IsNull(result.KernelChecked);
+        Assert.IsNull(result.GoalMatched);
+        return result;
     }
 
     [TestMethod]
@@ -163,11 +212,11 @@ public sealed class EvaluatorTests
     {
         // The bytes are the proven ones; what runs is the native code in them.
         var doc = Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Invoice" } });
-        AssertRejected(doc, ResultStatus.Error, Codes.NativeCode, ExitCodes.TechnicalError);
+        Rejected(doc, ResultStatus.Error, Codes.NativeCode, "The delivered DLL contains native code");
 
         // A published DLL has other bytes as well. The native code is the cause to name.
         var published = Evaluate(Bundle(), Expectations(delivered: new string('9', 64)) with { NativeCode = new HashSet<string> { "Invoice" } });
-        AssertRejected(published, ResultStatus.Error, Codes.NativeCode, ExitCodes.TechnicalError);
+        Rejected(published, ResultStatus.Error, Codes.NativeCode, "The delivered DLL contains native code");
 
         Assert.IsTrue(Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Other" } }).Released, "Another assembly does not concern the rule.");
     }
@@ -184,7 +233,7 @@ public sealed class EvaluatorTests
         Assert.IsTrue(Evaluate(With(Answer(same)), demanded).Released);
         Assert.IsTrue(Evaluate(With(Answer(same.Replace("\n", "\r\n"))), demanded).Released);
 
-        AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
+        Rejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.DefinitionsDiffer, "were not compared with those of this version of Selvage");
         foreach (var (refused, says) in new[]
         {
             (Answer("reads Lib.limit", 1), "are not those of this version of Selvage (con-leche): reads Lib.limit"),
@@ -196,9 +245,7 @@ public sealed class EvaluatorTests
         })
         {
             // It counts also where nobody asked for it.
-            var result = Evaluate(With(refused));
-            AssertRejected(result, ResultStatus.Error, Codes.DefinitionsDiffer, ExitCodes.TechnicalError);
-            StringAssert.Contains(result.Results[0].Reason, says);
+            Rejected(Evaluate(With(refused)), ResultStatus.Error, Codes.DefinitionsDiffer, says);
         }
 
         // Where the proof file also speaks of other threads (issue 352), that statement was compared as well.
@@ -225,9 +272,9 @@ public sealed class EvaluatorTests
         Assert.IsFalse(free.Results[0].NeedsA14);
         Assert.IsFalse(Evaluate(Bundle(), Expected(p => p with { WithoutMemory = true })).Results[0].NeedsA14);
 
-        AssertRejected(Evaluate(said), ResultStatus.Error, Codes.StatementMismatch, ExitCodes.TechnicalError);
-        AssertRejected(Evaluate(Bundle(), Expected(p => p with { Independent = true })), ResultStatus.Error, Codes.StatementMismatch, ExitCodes.TechnicalError);
-        AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = e.Verifier! with { Independent = true } })), ResultStatus.Error, Codes.EvidenceTampered, ExitCodes.TechnicalError);
+        Rejected(Evaluate(said), ResultStatus.Error, Codes.StatementMismatch, "does not agree with the required proof file on whether the rule holds");
+        Rejected(Evaluate(Bundle(), Expected(p => p with { Independent = true })), ResultStatus.Error, Codes.StatementMismatch, "does not agree with the required proof file on whether the rule holds");
+        Rejected(Evaluate(Bundle(change: e => e with { Verifier = e.Verifier! with { Independent = true } })), ResultStatus.Error, Codes.EvidenceTampered, "Normalized fields and original report do not match.");
         Assert.IsNull(Evaluate(Bundle(raw: Raw("I01", failureKind: "unsolved-goal"))).Results[0].NeedsA14, "An open rule has no verdict.");
 
         StringAssert.Contains(Reports.Markdown(free), "- Other threads: assumption A14 is not needed.");
@@ -247,15 +294,18 @@ public sealed class EvaluatorTests
         Assert.AreEqual("nanoda 0.4", accepted.Results[0].SecondKernel);
         Assert.IsTrue(Evaluate(WithKernel(KernelAnswer.Replace("Program.", "").Replace("Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body", "Satisfiable SelvageGenerated.I01.contract")), demanded).Released, "Rules about values use the other model.");
 
-        AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
-        foreach (var refused in new[]
+        Rejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.SecondKernel, "was not checked by the second kernel");
+        const string statement = "its answer does not name the required statement in this proof file", more = "it names something other than the allowed axioms: ";
+        foreach (var (refused, says) in new[]
         {
-            WithKernel("panicked", 101), WithKernel(KernelAnswer, 1), WithKernel(""), WithKernel(KernelAnswer.Replace("I01.contract", "I02.contract")), WithKernel(KernelAnswer.Replace("Contract.Obligation", "Trivial")), WithKernel(KernelAnswer.Replace("Contract.Satisfiable", "Trivial")),
-            WithKernel(KernelAnswer.Replace(Sha, new string('0', 64))), WithKernel(KernelAnswer + "axiom sorryAx.{u} (a : Sort u) : a\n\n"), WithKernel(KernelAnswer + "axiom propextra : False\n\n"),
+            (WithKernel("panicked", 101), "it ended with code 101: panicked"), (WithKernel(KernelAnswer, 1), "it ended with code 1: "), (WithKernel(""), statement),
+            (WithKernel(KernelAnswer.Replace("I01.contract", "I02.contract")), statement), (WithKernel(KernelAnswer.Replace("Contract.Obligation", "Trivial")), statement),
+            (WithKernel(KernelAnswer.Replace("Contract.Satisfiable", "Trivial")), statement), (WithKernel(KernelAnswer.Replace(Sha, new string('0', 64))), statement),
+            (WithKernel(KernelAnswer + "axiom sorryAx.{u} (a : Sort u) : a\n\n"), more + "axiom sorryAx"), (WithKernel(KernelAnswer + "axiom propextra : False\n\n"), more + "axiom propextra"),
         })
         {
             // It counts also where nobody asked for it.
-            AssertRejected(Evaluate(refused), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
+            Rejected(Evaluate(refused), ResultStatus.Error, Codes.SecondKernel, says);
         }
     }
 
@@ -321,7 +371,7 @@ public sealed class EvaluatorTests
         })
         {
             var result = Evaluate(bundle);
-            AssertRejected(result, ResultStatus.Error, code, ExitCodes.TechnicalError);
+            Rejected(result, ResultStatus.Error, code, says);
             Assert.AreEqual(says, result.Results[0].Reason);
         }
     }
@@ -334,7 +384,7 @@ public sealed class EvaluatorTests
         foreach (var none in new[] { new HashSet<string>(), new HashSet<string> { "another" } })
         {
             var demanded = Expectations() with { ApprovedSignatures = none };
-            AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.NotApproved, ExitCodes.TechnicalError);
+            Rejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.NotApproved, "this contract is not in the approved set");
             foreach (var change in new Func<JobEvidence, JobEvidence>[] { Refuted, Open })
             {
                 var (plain, still) = (Evaluate(Bundle(change: change)), Evaluate(Bundle(change: change), demanded));
@@ -356,10 +406,9 @@ public sealed class EvaluatorTests
         ResultDocument With(string? sdk) => Evaluate(Bundle(change: e => e with { Tool = e.Tool! with { SdkVersion = sdk } }));
 
         Assert.IsTrue(With("11.0.107").Released, "A patch of the pinned feature band is admitted by rollForward patch.");
-        AssertRejected(With(null), ResultStatus.Error, Codes.ToolchainMismatch, ExitCodes.TechnicalError);
-        StringAssert.Contains(With(null).Results[0].Reason, "(not recorded)");
-        AssertRejected(With("11.0.200"), ResultStatus.Error, Codes.ToolchainMismatch, ExitCodes.TechnicalError);
-        AssertRejected(With("10.0.405"), ResultStatus.Error, Codes.ToolchainMismatch, ExitCodes.TechnicalError);
+        Rejected(With(null), ResultStatus.Error, Codes.ToolchainMismatch, "with .NET SDK (not recorded); the toolchain lock pins 11.0.100 (rollForward patch).");
+        Rejected(With("11.0.200"), ResultStatus.Error, Codes.ToolchainMismatch, "with .NET SDK 11.0.200; the toolchain lock pins 11.0.100");
+        Rejected(With("10.0.405"), ResultStatus.Error, Codes.ToolchainMismatch, "with .NET SDK 10.0.405; the toolchain lock pins 11.0.100");
     }
 
     [TestMethod]
@@ -394,7 +443,7 @@ public sealed class EvaluatorTests
     {
         var doc = ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", Expectations(ids: ["I01", "I02"]), [Bundle()], Decision.DecodeRaw);
         Assert.AreEqual(ResultStatus.Proven, doc.Results[0].Status);
-        Assert.AreEqual(Codes.MissingResult, doc.Results[1].Code);
+        Assert.AreEqual((ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule."), (doc.Results[1].Status, doc.Results[1].Code, doc.Results[1].Reason));
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
     }
@@ -403,7 +452,7 @@ public sealed class EvaluatorTests
     public void DuplicateResultIsAmbiguous()
     {
         var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "p", Expectations(), [Bundle(), Bundle()], Decision.DecodeRaw);
-        AssertRejected(doc, ResultStatus.Error, Codes.MissingResult, 4);
+        Rejected(doc, ResultStatus.Error, Codes.MissingResult, "There are 2 results for this required rule");
     }
 
     [TestMethod]
@@ -413,57 +462,75 @@ public sealed class EvaluatorTests
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
         Assert.AreEqual(0, doc.Results.Count);
+        Assert.Contains("The required set for profile 'other' is empty. An empty check is not a release.", string.Join('\n', doc.Problems));
     }
 
     [TestMethod]
     public void OtherDeliveredBytesAreRejected()
-        => AssertRejected(Evaluate(Bundle(), Expectations(delivered: OtherSha)), ResultStatus.Error, Codes.SubjectMismatch, 4);
+        => Rejected(Evaluate(Bundle(), Expectations(delivered: OtherSha)), ResultStatus.Error, Codes.SubjectMismatch, "The identity of the delivered DLL differs");
 
     [TestMethod]
     public void VerifierCheckedAnotherProofFile()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(sha: OtherSha))), ResultStatus.Error, Codes.StatementMismatch, 4);
+        => Rejected(Evaluate(Bundle(raw: Raw(sha: OtherSha))), ResultStatus.Error, Codes.StatementMismatch, "is about another proof file than the one");
 
     [TestMethod]
     public void OtherMethodIsRejected()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Subject = e.Subject! with { Signature = "System.Int64 Invoice.Amounts::Gross(System.Int64,System.Int64)" } })),
-            ResultStatus.Error, Codes.SubjectMismatch, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { Subject = e.Subject! with { Signature = "System.Int64 Invoice.Amounts::Gross(System.Int64,System.Int64)" } })),
+            ResultStatus.Error, Codes.SubjectMismatch, "concerns a different method than the one fixed in the catalog");
 
     [TestMethod]
     public void WrongProfileIsRejected()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Subject = e.Subject! with { TargetFramework = "net10.0" } })), ResultStatus.Error, Codes.ProfileMismatch, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { Subject = e.Subject! with { TargetFramework = "net10.0" } })), ResultStatus.Error, Codes.ProfileMismatch, "The artifact is net10.0/Release, the profile requires net11.0/Release.");
 
     [TestMethod]
     public void DebugBuildIsRejected()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Subject = e.Subject! with { Configuration = "Debug" } })), ResultStatus.Error, Codes.ProfileMismatch, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { Subject = e.Subject! with { Configuration = "Debug" } })), ResultStatus.Error, Codes.ProfileMismatch, "The artifact is net11.0/Debug, the profile requires net11.0/Release.");
 
     [TestMethod]
     public void ChangedContractNeedsNewApproval()
-        => AssertRejected(Evaluate(Bundle(), Expectations(contract: new string('c', 64))), ResultStatus.Error, Codes.ContractMismatch, 4);
+        => Rejected(Evaluate(Bundle(), Expectations(contract: new string('c', 64))), ResultStatus.Error, Codes.ContractMismatch, "differs from the approved version in the catalog");
 
     [TestMethod]
     public void DeletedContractIsItsOwnError()
     {
         var expectations = Expectations() with { ContractDigests = new Dictionary<string, string>() };
-        AssertRejected(Evaluate(Bundle(), expectations), ResultStatus.Error, Codes.ContractMissing, 4);
+        Rejected(Evaluate(Bundle(), expectations), ResultStatus.Error, Codes.ContractMissing, "The contract project does not contain this rule.");
     }
 
     [TestMethod]
     public void EvidenceForOtherContractVersionIsStale()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { ContractSha256 = new string('d', 64) })), ResultStatus.Error, Codes.StatementMismatch, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { ContractSha256 = new string('d', 64) })), ResultStatus.Error, Codes.StatementMismatch, "was produced for a different version of the contract");
 
     [TestMethod]
     public void OtherProofLemmaIsRejected()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { ProofTheorem = "Adversarial.Statement.trueProof" })), ResultStatus.Error, Codes.StatementMismatch, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { ProofTheorem = "Adversarial.Statement.trueProof" })), ResultStatus.Error, Codes.StatementMismatch, "uses a different proof lemma");
+
+    // issue 527: the message names the theorem that differs, whatever the report of Lean is about.
+    [TestMethod]
+    public void OtherTheoremThanHullIsRejected() => NamesTheOtherTheorem(Bundle(change: AnotherTheorem), Expectations());
+
+    // issue 527: there is no report.
+    [TestMethod]
+    public void OtherTheoremBesideAKeptProofIsNamed() => NamesTheOtherTheorem(Kept(AnotherTheorem), KeptExpectations());
+
+    // issue 527: the report is about the theorem that carries the proof over, and not about the required one.
+    [TestMethod]
+    public void OtherTheoremBesideAProofCarriedOverIsNamed() => NamesTheOtherTheorem(CarriedOver(AnotherTheorem), CarriedExpectations());
 
     [TestMethod]
-    public void OtherTheoremThanHullIsRejected()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { HullTheorem = "Invoice.Outstanding.returns" })), ResultStatus.Error, Codes.StatementMismatch, 4);
+    public void EvidenceWithoutATheoremSaysSo()
+        => Rejected(Evaluate(Bundle(change: e => e with { HullTheorem = null })), ResultStatus.Error, Codes.StatementMismatch, "The evidence names the theorem (not recorded), required is SelvageGenerated.I01.required.");
+
+    private static JobEvidence AnotherTheorem(JobEvidence e) => e with { HullTheorem = "Invoice.Outstanding.returns" };
+
+    private static void NamesTheOtherTheorem(EvidenceBundle bundle, ReleaseExpectations expectations)
+        => Rejected(Evaluate(bundle, expectations), ResultStatus.Error, Codes.StatementMismatch, "The evidence names the theorem Invoice.Outstanding.returns, required is SelvageGenerated.I01.required.");
 
     [TestMethod]
     public void TamperedRawReportIsRejected()
     {
         var bundle = Bundle();
-        AssertRejected(Evaluate(bundle with { RawReportText = bundle.RawReportText + " " }), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Rejected(Evaluate(bundle with { RawReportText = bundle.RawReportText + " " }), ResultStatus.Error, Codes.EvidenceTampered, "The original report was changed after the check.");
     }
 
     [TestMethod]
@@ -471,41 +538,41 @@ public sealed class EvaluatorTests
     {
         var failed = Raw(failureKind: "unsolved-goal");
         var forged = Bundle(raw: failed, change: e => e with { Verifier = Decision.DecodeRaw(Raw()) });
-        AssertRejected(Evaluate(forged), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Rejected(Evaluate(forged), ResultStatus.Error, Codes.EvidenceTampered, "Normalized fields and original report do not match.");
     }
 
     [TestMethod]
     public void MissingRawReportIsRejected()
     {
         var bundle = Bundle();
-        AssertRejected(Evaluate(bundle with { RawReportText = null }), ResultStatus.Error, Codes.MissingResult, 4);
+        Rejected(Evaluate(bundle with { RawReportText = null }), ResultStatus.Error, Codes.MissingResult, "The verifier's original report is missing.");
     }
 
     [TestMethod]
     public void UnknownReportSchemaIsRejected()
     {
         const string raw = "{\"schema\": \"selvage.lean-run/2\"}";
-        AssertRejected(Evaluate(Bundle(raw: Raw(), change: e => e with { RawReportSha256 = Hashing.Sha256Hex(raw) }) with { RawReportText = raw }),
-            ResultStatus.Error, Codes.ReportInvalid, 4);
+        Rejected(Evaluate(Bundle(raw: Raw(), change: e => e with { RawReportSha256 = Hashing.Sha256Hex(raw) }) with { RawReportText = raw }),
+            ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: Report schema 'selvage.lean-run/2' is not supported");
     }
 
     [TestMethod]
     public void ForbiddenAxiomIsRejected()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(axioms: "propext, sorryAx"))), ResultStatus.Error, Codes.AxiomNotAllowed, 4);
+        => Rejected(Evaluate(Bundle(raw: Raw(axioms: "propext, sorryAx"))), ResultStatus.Error, Codes.AxiomNotAllowed, "Axioms not allowed: sorryAx");
 
     [TestMethod]
     public void OtherLeanToolchainIsRejected()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Tool = e.Tool! with { LeanToolchain = "leanprover/lean4:v4.36.0" } })), ResultStatus.Error, Codes.ToolchainMismatch, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { Tool = e.Tool! with { LeanToolchain = "leanprover/lean4:v4.36.0" } })), ResultStatus.Error, Codes.ToolchainMismatch, "a toolchain state other than the pinned one");
 
     [TestMethod]
     public void OtherProofTreeIsStale()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { ProofTreeSha256 = new string('e', 64) })), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { ProofTreeSha256 = new string('e', 64) })), ResultStatus.Error, Codes.EvidenceTampered, "The proof tree of the evidence does not match");
 
     [TestMethod]
     public void OpenProofIsUnknown()
     {
         var doc = Evaluate(Bundle(raw: Raw(failureKind: "unsolved-goal")));
-        AssertRejected(doc, ResultStatus.Unknown, Codes.ProofOpen, 3);
+        Rejected(doc, ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
         Assert.IsNull(doc.Results[0].SourceFile, "The generated proof file is no place in the source.");
         Assert.IsNull(doc.Results[0].SourceLine);
     }
@@ -516,22 +583,21 @@ public sealed class EvaluatorTests
         foreach (var kind in new[] { "resource-limit", "memory-limit" })
         {
             var doc = Evaluate(Bundle(raw: Raw(failureKind: kind)));
-            AssertRejected(doc, ResultStatus.Unknown, Codes.ProofResourceLimit, 3);
-            StringAssert.Contains(doc.Results[0].Reason, "A larger time budget does not help");
+            Rejected(doc, ResultStatus.Unknown, Codes.ProofResourceLimit, "A larger time budget does not help");
             Assert.AreEqual(kind == "memory-limit", doc.Results[0].Reason.Contains("memory", StringComparison.Ordinal));
         }
     }
 
     [TestMethod]
     public void UnsupportedExtractionIsUnsupported()
-        => AssertRejected(Evaluate(Bundle(change: e => e with
+        => Rejected(Evaluate(Bundle(change: e => e with
         {
             Verifier = null,
             RawReport = null,
             RawReportSha256 = null,
             Failure = new PipelineFailure(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables."),
         }) with
-        { RawReportText = null }), ResultStatus.Unsupported, Codes.UnsupportedExtraction, 3);
+        { RawReportText = null }), ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables.");
 
     [TestMethod]
     public void ProofOfAnotherStatementIsRejected()
@@ -541,13 +607,13 @@ public sealed class EvaluatorTests
             Message("information", 40, space + ".required : True"),
             Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{Sha}\""),
             Message("information", 42, $"'{space}.required' does not depend on any axioms"));
-        AssertRejected(Evaluate(Bundle(change: e => e with { RawReportSha256 = Hashing.Sha256Hex(raw) }) with { RawReportText = raw }),
-            ResultStatus.Error, Codes.ReportInvalid, 4);
+        Rejected(Evaluate(Bundle(change: e => e with { RawReportSha256 = Hashing.Sha256Hex(raw) }) with { RawReportText = raw }),
+            ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: The statement checked is not the required one.");
     }
 
     [TestMethod]
     public void ToolCrashIsAnError()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(failureKind: "tool-error"))), ResultStatus.Error, Codes.ToolFailure, 4);
+        => Rejected(Evaluate(Bundle(raw: Raw(failureKind: "tool-error"))), ResultStatus.Error, Codes.ToolFailure, "Verifier reports ");
 
     [TestMethod]
     public void CounterexampleRefutesEvenWithVerifiedReport()
@@ -556,7 +622,7 @@ public sealed class EvaluatorTests
         {
             Observations = new Observations { Counterexample = new Counterexample { Args = ["30", "100"], Expected = "0", Actual = "-70", Source = "catalog-example" } },
         }));
-        AssertRejected(doc, ResultStatus.Refuted, Codes.ExampleViolated, 2);
+        Rejected(doc, ResultStatus.Refuted, Codes.ExampleViolated, "Input (30, 100): expected value 0, the DLL returns -70.");
         Assert.IsNotNull(doc.Results[0].Counterexample);
     }
 
@@ -569,7 +635,7 @@ public sealed class EvaluatorTests
         var failure = new PipelineFailure(ResultStatus.Unknown, Codes.CallOpen, "Percent remains open.") { CallSite = site };
         var open = Bundle(raw: raw, change: e => e with { Failure = failure });
         var unresolved = Evaluate(open);
-        AssertRejected(unresolved, ResultStatus.Unknown, Codes.CallOpen, 3);
+        Rejected(unresolved, ResultStatus.Unknown, Codes.CallOpen, failure.Message);
         Assert.AreEqual(site, unresolved.Results.Single().CallSite);
         Assert.IsNull(unresolved.Results.Single().Counterexample);
 
@@ -579,13 +645,11 @@ public sealed class EvaluatorTests
             FailedPrecondition = "Percent (Spec.Requires(x <= 100))", Leaves = site,
         };
         var refuted = Evaluate(Bundle(raw: raw, change: e => e with { Observations = new Observations { Counterexample = violation } }));
-        AssertRejected(refuted, ResultStatus.Refuted, Codes.CallRefuted, 2);
+        Rejected(refuted, ResultStatus.Refuted, Codes.CallRefuted, "Input (101) violates the precondition of Percent");
         Assert.AreEqual(site, refuted.Results.Single().CallSite);
-        StringAssert.Contains(refuted.Results.Single().Reason, "101");
-        StringAssert.Contains(refuted.Results.Single().Reason, "Percent");
 
         var ordinary = Evaluate(Bundle(raw: raw));
-        AssertRejected(ordinary, ResultStatus.Unknown, Codes.ProofOpen, 3);
+        Rejected(ordinary, ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
         Assert.IsNull(ordinary.Results.Single().CallSite);
         var proven = Evaluate(Bundle());
         Assert.IsTrue(proven.Released);
@@ -595,38 +659,39 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void CounterexampleOutranksAnOpenProof()
     {
-        var open = WithoutReport(new PipelineFailure(ResultStatus.Unknown, Codes.ProofOpen, "open"));
+        const string left = "The prover left it open.";
+        var open = WithoutReport(new PipelineFailure(ResultStatus.Unknown, Codes.ProofOpen, left));
         var counterexample = new Counterexample { Args = ["1", "0"], Actual = "1", Source = "boundary-search" };
         EvidenceBundle With(Observations observations) => open with { Evidence = open.Evidence with { Observations = observations } };
 
-        AssertRejected(Evaluate(With(new Observations { CandidatesTried = 5, InDomain = 5, Counterexample = counterexample })), ResultStatus.Refuted, Codes.Refuted, 2);
-        AssertRejected(Evaluate(With(new Observations { CandidatesTried = 5, InDomain = 5 })), ResultStatus.Unknown, Codes.ProofOpen, 3);
-        AssertRejected(Evaluate(With(new Observations())), ResultStatus.Unknown, Codes.ProofOpen, 3);
+        Rejected(Evaluate(With(new Observations { CandidatesTried = 5, InDomain = 5, Counterexample = counterexample })), ResultStatus.Refuted, Codes.Refuted, "Input (1, 0): expected the postcondition, the DLL returns 1.");
+        Rejected(Evaluate(With(new Observations { CandidatesTried = 5, InDomain = 5 })), ResultStatus.Unknown, Codes.ProofOpen, left);
+        Rejected(Evaluate(With(new Observations())), ResultStatus.Unknown, Codes.ProofOpen, left);
     }
 
     [TestMethod]
     public void ObservationsAloneNeverProve()
     {
         var doc = Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null }) with { RawReportText = null });
-        AssertRejected(doc, ResultStatus.Error, Codes.MissingResult, 4);
+        Rejected(doc, ResultStatus.Error, Codes.MissingResult, "The verifier's original report is missing.");
     }
 
     [TestMethod]
     public void UnsatisfiablePreconditionFailsAcceptance()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Observations = new Observations { CandidatesTried = 100, InDomain = 0, ExamplesConfirmed = 0 } })),
-            ResultStatus.Error, Codes.EmptyDomain, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { Observations = new Observations { CandidatesTried = 100, InDomain = 0, ExamplesConfirmed = 0 } })),
+            ResultStatus.Error, Codes.EmptyDomain, "No admissible input was confirmed.");
 
     [TestMethod]
     public void PreconditionWithoutAProofThatItCanBeMetFailsAcceptance()
     {
         // An input was tried, but the proof file does not say that there is one.
-        AssertRejected(Evaluate(Bundle(raw: Raw(satisfiable: false))), ResultStatus.Error, Codes.EmptyDomain, 4);
-        AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = e.Verifier! with { Satisfiable = false } })), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Rejected(Evaluate(Bundle(raw: Raw(satisfiable: false))), ResultStatus.Error, Codes.EmptyDomain, "It is not proven that any input satisfies the precondition.");
+        Rejected(Evaluate(Bundle(change: e => e with { Verifier = e.Verifier! with { Satisfiable = false } })), ResultStatus.Error, Codes.EvidenceTampered, "Normalized fields and original report do not match.");
     }
 
     [TestMethod]
     public void HandwrittenProofFilesBlockTheRelease()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { ApplicationProofFiles = 1 })), ResultStatus.Error, Codes.ProofPolicy, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { ApplicationProofFiles = 1 })), ResultStatus.Error, Codes.ProofPolicy, "The proof directory contains 1 application-specific Lean files.");
 
     [TestMethod]
     public void ProvenResultCarriesTheFactsOfTheProof()
@@ -651,8 +716,8 @@ public sealed class EvaluatorTests
     [DataRow(ResultStatus.Unknown, "SEL3001", null, DisplayName = "no message")]
     public void ContradictoryOrIncompleteFailureIsNeverAVerdict(ResultStatus status, string code, string? message)
     {
-        AssertRejected(Evaluate(WithoutReport(new PipelineFailure(status, code, message!))), ResultStatus.Error, Codes.ReportInvalid, 4);
-        AssertRejected(Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(status, code, message!) })), ResultStatus.Error, Codes.ReportInvalid, 4);
+        Rejected(Evaluate(WithoutReport(new PipelineFailure(status, code, message!))), ResultStatus.Error, Codes.ReportInvalid, "The failure record of the evidence is incomplete or contradictory.");
+        Rejected(Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(status, code, message!) })), ResultStatus.Error, Codes.ReportInvalid, "The failure record of the evidence is incomplete or contradictory.");
     }
 
     // issue 214
@@ -695,9 +760,9 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void OpenFailureNextToASuccessfulReportIsAContradiction()
     {
-        var failure = new PipelineFailure(ResultStatus.Unknown, Codes.ProofOpen, "open");
-        AssertRejected(Evaluate(WithoutReport(failure)), ResultStatus.Unknown, Codes.ProofOpen, 3);
-        AssertRejected(Evaluate(Bundle(change: e => e with { Failure = failure })), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        var failure = new PipelineFailure(ResultStatus.Unknown, Codes.ProofOpen, "The prover left it open.");
+        Rejected(Evaluate(WithoutReport(failure)), ResultStatus.Unknown, Codes.ProofOpen, failure.Message);
+        Rejected(Evaluate(Bundle(change: e => e with { Failure = failure })), ResultStatus.Error, Codes.EvidenceTampered, "names a failure and a successful check at the same time");
     }
 
     [TestMethod]
@@ -716,7 +781,7 @@ public sealed class EvaluatorTests
         // Everything inside the evidence fits together; only the independently derived theorem does not.
         var swapped = Bundle(rule, Raw(other), e => e with { HullTheorem = $"SelvageGenerated.{other}.required" });
         var expectations = Expectations(ids: ["I01", "I02"]);
-        AssertRejected(Evaluate(swapped, expectations, Catalog(rule)), ResultStatus.Error, Codes.StatementMismatch, 4);
+        Rejected(Evaluate(swapped, expectations, Catalog(rule)), ResultStatus.Error, Codes.StatementMismatch, $"The theorem checked is SelvageGenerated.{other}.required, required is SelvageGenerated.{rule}.required.");
         Assert.IsTrue(Evaluate(Bundle(rule), expectations, Catalog(rule)).Released, "The own report of the rule passes.");
     }
 
@@ -724,9 +789,9 @@ public sealed class EvaluatorTests
     public void ProofFileThatIsNotTheExpectedOneIsRejected()
     {
         // For example the proof of an earlier contract about the same method bytes.
-        AssertRejected(Evaluate(Bundle(change: e => e with { HullSha256 = new string('f', 64) })), ResultStatus.Error, Codes.StatementMismatch, 4);
-        AssertRejected(Evaluate(Bundle(change: e => e with { HullSha256 = null })), ResultStatus.Error, Codes.StatementMismatch, 4);
-        AssertRejected(Evaluate(Bundle(), Expectations() with { ExpectedProofs = new Dictionary<string, ExpectedProof>() }), ResultStatus.Error, Codes.StatementMismatch, 4);
+        Rejected(Evaluate(Bundle(change: e => e with { HullSha256 = new string('f', 64) })), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
+        Rejected(Evaluate(Bundle(change: e => e with { HullSha256 = null })), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
+        Rejected(Evaluate(Bundle(), Expectations() with { ExpectedProofs = new Dictionary<string, ExpectedProof>() }), ResultStatus.Error, Codes.StatementMismatch, "Selvage generates no proof for this rule");
     }
 
     [TestMethod]
@@ -742,7 +807,7 @@ public sealed class EvaluatorTests
         ];
         foreach (var gap in gaps)
         {
-            AssertRejected(Evaluate(Bundle(change: gap)), ResultStatus.Error, Codes.EvidenceTampered, 4);
+            Rejected(Evaluate(Bundle(change: gap)), ResultStatus.Error, Codes.EvidenceTampered, "does not state completely how the proof was produced");
         }
     }
 
@@ -750,36 +815,23 @@ public sealed class EvaluatorTests
     public void OnlyTheCurrentIndexCanKeepAProof()
     {
         var old = Bundle(change: e => e with { FreshProof = false, ProvenIn = "r-1", ProvenFor = OtherSha });
-        AssertRejected(Evaluate(old), ResultStatus.Error, Codes.EvidenceTampered, 4);
-        var listed = Bundle(change: e => e with
-        {
-            FreshProof = false,
-            ProvenIn = ProofIndex.FileName,
-            Verifier = null,
-            RawReport = null,
-            RawReportSha256 = null,
-            ProofTreeSha256 = null,
-        }) with
-        { RawReportText = null };
-        var proof = Expectations().ExpectedProofs["I01"] with { Listed = true };
-        var current = Expectations() with
-        {
-            SelvageVersion = "0.1.0",
-            ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = proof },
-        };
-        AssertRejected(Evaluate(listed, current with { SelvageVersion = "next" }), ResultStatus.Error, Codes.StatementMismatch, 4);
-        AssertRejected(Evaluate(listed, Expectations() with { SelvageVersion = "0.1.0" }), ResultStatus.Error, Codes.StatementMismatch, 4);
-        AssertRejected(Evaluate(listed with { RawReportText = Raw("I01") }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Rejected(Evaluate(old), ResultStatus.Error, Codes.EvidenceTampered, "does not state completely how the proof was produced");
+        var listed = Kept();
+        var current = KeptExpectations();
+        Rejected(Evaluate(listed, current with { SelvageVersion = "next" }), ResultStatus.Error, Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
+        Rejected(Evaluate(listed, Expectations() with { SelvageVersion = "0.1.0" }), ResultStatus.Error, Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
+        // The directory is compared first and has the same code. Without an expected one the text gets to the check about it (issue 527).
+        Rejected(Evaluate(listed with { RawReportText = Raw("I01") }, current with { ProofTreeSha256 = null }), ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
         // issue 265: it used no proof directory, and none has to be there.
-        AssertRejected(Evaluate(listed with { Evidence = listed.Evidence with { ProofTreeSha256 = Sha } }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Rejected(Evaluate(listed with { Evidence = listed.Evidence with { ProofTreeSha256 = Sha } }, current), ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
         Assert.IsTrue(Evaluate(listed, current with { ProofTreeSha256 = Sha }).Released);
-        AssertRejected(Evaluate(listed, current with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, 4);
-        AssertRejected(Evaluate(listed with { Evidence = listed.Evidence with { Definitions = new() } }, current), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        Rejected(Evaluate(listed, current with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, "was not checked by the second kernel");
+        Rejected(Evaluate(listed with { Evidence = listed.Evidence with { Definitions = new() } }, current), ResultStatus.Error, Codes.EvidenceTampered, "A kept proof cannot claim");
         var doc = Evaluate(listed, current);
         Assert.IsTrue(doc.Released);
         Assert.IsFalse(doc.Results[0].FreshProof);
         Assert.AreEqual(ProofIndex.FileName, doc.Results[0].ProvenIn);
-        Assert.AreEqual(proof.Statement, doc.Results[0].Statement);
+        Assert.AreEqual(current.ExpectedProofs["I01"].Statement, doc.Results[0].Statement);
         Assert.IsNull(doc.Results[0].ProvenFor);
         Assert.IsNull(doc.Results[0].Axioms);
         Assert.IsNull(EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc)).Results[0].Axioms);
@@ -792,43 +844,30 @@ public sealed class EvaluatorTests
     public void ProofCarriedOverToOtherTokensNeedsTheListedProgramAndTheReportAboutItsOwnFile()
     {
         const string space = "SelvageGenerated.I01", theorem = space + ".carried";
-        var (whole, portable, file) = (new string('a', 64), new string('c', 64), new string('d', 64));
-        static string Statement(string to) => $"{theorem} : {space}.Portable.contract.Obligation {space}.Portable.Extracted.body →\n  {space}.contract.Obligation {to}.Extracted.body";
-        static string Carried(string statement, string axioms = "propext") => Report(theorem, 0, Message("information", 40, statement), Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{Sha}\""),
-            Message("information", 42, $"'{theorem}' depends on axioms: [{axioms}]"), Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms"));
-        EvidenceBundle Evidence(Func<JobEvidence, JobEvidence>? change = null, string axioms = "propext") => Bundle(raw: Carried(Statement(space), axioms), change: e =>
-        {
-            var carried = e with { HullTheorem = space + ".required", FreshProof = false, ProvenIn = ProofIndex.FileName, PortableSha256 = portable, CarriedSha256 = file };
-            return change is null ? carried : change(carried);
-        });
-        ReleaseExpectations Expected(Func<ExpectedProof, ExpectedProof>? change = null, bool listed = true)
-        {
-            var proof = new ExpectedProof(space + ".required", whole, OtherSha) { PortableSha256 = portable, Carried = new ExpectedProof(theorem, file, Sha) { Carries = true, Listed = listed } };
-            return Expectations() with { SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = change is null ? proof : change(proof) } };
-        }
-
-        var doc = Evaluate(Evidence(), Expected());
+        var doc = Evaluate(CarriedOver(), CarriedExpectations());
         Assert.IsTrue(doc.Released, doc.Results[0].Reason);
         Assert.AreEqual((false, ProofIndex.FileName, space + ".required", null), (doc.Results[0].FreshProof, doc.Results[0].ProvenIn, doc.Results[0].Theorem, doc.Results[0].Axioms));
         Assert.AreEqual($"{space}.required : {space}.contract.Obligation {space}.Extracted.body", doc.Results[0].Statement);
 
-        void Refused(string code, EvidenceBundle evidence, ReleaseExpectations expectations) => AssertRejected(Evaluate(evidence, expectations), ResultStatus.Error, code, 4);
-        Refused(Codes.StatementMismatch, Evidence(), Expected(listed: false));
-        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = null }));
-        Refused(Codes.StatementMismatch, Evidence(), Expected() with { SelvageVersion = "next" });
-        Refused(Codes.StatementMismatch, Evidence(e => e with { PortableSha256 = OtherSha }), Expected());
-        Refused(Codes.StatementMismatch, Evidence(e => e with { CarriedSha256 = OtherSha }), Expected());
-        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { Theorem = space + ".required" } }));
-        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { Throws = true } }));
-        Refused(Codes.StatementMismatch, Evidence(), Expected(p => p with { Carried = p.Carried! with { ProofSha256 = OtherSha } }));
-        Refused(Codes.EvidenceTampered, Evidence(e => e with { FreshProof = true }), Expected());
-        Refused(Codes.EvidenceTampered, Evidence(e => e with { ProvenIn = "elsewhere" }), Expected());
-        Refused(Codes.EvidenceTampered, Evidence(e => e with { SecondKernel = new() }), Expected());
-        Refused(Codes.EvidenceTampered, Evidence(e => e with { Definitions = new() }), Expected());
-        Refused(Codes.AxiomNotAllowed, Evidence(axioms: "sorryAx"), Expected());
-        Refused(Codes.SecondKernel, Evidence(), Expected() with { SecondKernel = true });
-        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Carried(Statement(space + ".Portable"))), "It says nothing about the DLL.");
-        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Carried($"{theorem} : {space}.contract.Obligation {space}.Extracted.body")));
+        void Refused(string code, string says, EvidenceBundle evidence, ReleaseExpectations expectations) => Rejected(Evaluate(evidence, expectations), ResultStatus.Error, code, says);
+        const string tokens = "The regenerated proof about the program without tokens does not match selvage.proofs.json.", over = "The file that carries the kept proof over is not the one",
+            claims = "A proof carried over to other tokens names the file that keeps it and claims neither to be fresh nor a second kernel.";
+        Refused(Codes.StatementMismatch, tokens, CarriedOver(), CarriedExpectations(listed: false));
+        Refused(Codes.StatementMismatch, tokens, CarriedOver(), CarriedExpectations(p => p with { Carried = null }));
+        Refused(Codes.StatementMismatch, tokens, CarriedOver(), CarriedExpectations() with { SelvageVersion = "next" });
+        Refused(Codes.StatementMismatch, tokens, CarriedOver(e => e with { PortableSha256 = OtherSha }), CarriedExpectations());
+        Refused(Codes.StatementMismatch, over, CarriedOver(e => e with { CarriedSha256 = OtherSha }), CarriedExpectations());
+        Refused(Codes.StatementMismatch, $"The theorem checked is {theorem}, required is {space}.required.", CarriedOver(), CarriedExpectations(p => p with { Carried = p.Carried! with { Theorem = space + ".required" } }));
+        Refused(Codes.StatementMismatch, "The statement checked is not the required one: ", CarriedOver(), CarriedExpectations(p => p with { Carried = p.Carried! with { Throws = true } }));
+        Refused(Codes.StatementMismatch, "is about another proof file than the one", CarriedOver(), CarriedExpectations(p => p with { Carried = p.Carried! with { ProofSha256 = OtherSha } }));
+        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { FreshProof = true }), CarriedExpectations());
+        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { ProvenIn = "elsewhere" }), CarriedExpectations());
+        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { SecondKernel = new() }), CarriedExpectations());
+        Refused(Codes.EvidenceTampered, claims, CarriedOver(e => e with { Definitions = new() }), CarriedExpectations());
+        Refused(Codes.AxiomNotAllowed, "Axioms not allowed: sorryAx", CarriedOver(axioms: "sorryAx"), CarriedExpectations());
+        Refused(Codes.SecondKernel, "was not checked by the second kernel", CarriedOver(), CarriedExpectations() with { SecondKernel = true });
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(CarriedReport(CarriedStatement(space + ".Portable"))), "It says nothing about the DLL.");
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(CarriedReport($"{theorem} : {space}.contract.Obligation {space}.Extracted.body")));
     }
 
     /// <summary>A proof of the local store (issue 378) counts for the optimised form of a build alone, and its report is judged like that of a fresh one.</summary>
@@ -841,18 +880,18 @@ public sealed class EvaluatorTests
         Assert.IsTrue(kept.Released, kept.Results[0].Reason);
         Assert.AreEqual((JobEvidence.LocalStore, OtherSha, false), (kept.Results[0].ProvenIn, kept.Results[0].ProvenFor, kept.Results[0].FreshProof));
 
-        AssertRejected(Evaluate(Bundle(change: Stored), allowed with { LocalProofs = false }), ResultStatus.Error, Codes.EvidenceTampered, 4);
-        AssertRejected(Evaluate(Bundle(change: Stored), allowed with { SelvageVersion = "next" }), ResultStatus.Error, Codes.EvidenceTampered, 4);
-        AssertRejected(Evaluate(Bundle(change: Stored), allowed with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, 4);
+        Rejected(Evaluate(Bundle(change: Stored), allowed with { LocalProofs = false }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
+        Rejected(Evaluate(Bundle(change: Stored), allowed with { SelvageVersion = "next" }), ResultStatus.Error, Codes.EvidenceTampered, "A proof of the local proof store does not count here.");
+        Rejected(Evaluate(Bundle(change: Stored), allowed with { SecondKernel = true }), ResultStatus.Error, Codes.SecondKernel, "was not checked by the second kernel");
         foreach (var gap in new Func<JobEvidence, JobEvidence>[] { e => Stored(e) with { FreshProof = true }, e => Stored(e) with { FreshProof = null }, e => Stored(e) with { ProvenFor = null }, e => Stored(e) with { ProvenIn = "store" } })
         {
-            AssertRejected(Evaluate(Bundle(change: gap), allowed), ResultStatus.Error, Codes.EvidenceTampered, 4);
+            Rejected(Evaluate(Bundle(change: gap), allowed), ResultStatus.Error, Codes.EvidenceTampered, "does not state completely how the proof was produced");
         }
 
         // Everything that a fresh proof has to show.
-        AssertRejected(Evaluate(Bundle(change: Stored) with { RawReportText = null }, allowed), ResultStatus.Error, Codes.MissingResult, 4);
-        AssertRejected(Evaluate(Bundle(raw: Raw("I02"), change: Stored), allowed), ResultStatus.Error, Codes.StatementMismatch, 4);
-        AssertRejected(Evaluate(Bundle(change: e => Stored(e) with { HullSha256 = new string('f', 64) }), allowed), ResultStatus.Error, Codes.StatementMismatch, 4);
+        Rejected(Evaluate(Bundle(change: Stored) with { RawReportText = null }, allowed), ResultStatus.Error, Codes.MissingResult, "The verifier's original report is missing.");
+        Rejected(Evaluate(Bundle(raw: Raw("I02"), change: Stored), allowed), ResultStatus.Error, Codes.StatementMismatch, "The theorem checked is SelvageGenerated.I02.required, required is SelvageGenerated.I01.required.");
+        Rejected(Evaluate(Bundle(change: e => Stored(e) with { HullSha256 = new string('f', 64) }), allowed), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
     }
 
     /// <summary>The time in the result is that of the run that proved the rule, so a rejected rule has to name that run too (issue 192).</summary>
@@ -881,9 +920,7 @@ public sealed class EvaluatorTests
         Assert.IsTrue(Evaluate(With("aa"), expectations).Released);
         foreach (var other in new[] { "bb", null })
         {
-            var doc = Evaluate(With(other), expectations);
-            AssertRejected(doc, ResultStatus.Error, Codes.SubjectMismatch, 4);
-            StringAssert.Contains(doc.Results[0].Reason, "an enum of Domain.dll");
+            Rejected(Evaluate(With(other), expectations), ResultStatus.Error, Codes.SubjectMismatch, "The rule speaks about an enum of Domain.dll");
         }
 
         Assert.IsTrue(Evaluate(With("bb")).Released, "A DLL the statement does not speak about may change.");
@@ -906,25 +943,25 @@ public sealed class EvaluatorTests
 
     [TestMethod]
     public void ExampleConflictIsAnError()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Observations = new Observations { ExampleConflict = "Business case contradicts the precondition." } })),
-            ResultStatus.Error, Codes.WitnessMissing, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { Observations = new Observations { ExampleConflict = "Business case contradicts the precondition." } })),
+            ResultStatus.Error, Codes.WitnessMissing, "Business case and contract contradict each other: Business case contradicts the precondition.");
 
     [TestMethod]
     public void PipelineTimeoutIsUnknown()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "time") }) with { RawReportText = null }),
-            ResultStatus.Unknown, Codes.Timeout, 3);
+        => Rejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "The proof did not end in time.") }) with { RawReportText = null }),
+            ResultStatus.Unknown, Codes.Timeout, "The proof did not end in time.");
 
     [TestMethod]
     public void DivergenceOfTheRuntimeIsAnError()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Error, Codes.RuntimeDiverges, "differs") }) with { RawReportText = null }),
-            ResultStatus.Error, Codes.RuntimeDiverges, 4);
+        => Rejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Error, Codes.RuntimeDiverges, "The runtime computes another result.") }) with { RawReportText = null }),
+            ResultStatus.Error, Codes.RuntimeDiverges, "The runtime computes another result.");
 
     [TestMethod]
     public void RequiredLevelAboveProvenLevelIsRejected()
     {
         var catalog = Catalog("I01");
         catalog.Rules[0] = catalog.Rules[0] with { Level = EvidenceLevel.CilRefinement };
-        AssertRejected(Evaluate(Bundle(), catalog: catalog), ResultStatus.Error, Codes.LevelInsufficient, 4);
+        Rejected(Evaluate(Bundle(), catalog: catalog), ResultStatus.Error, Codes.LevelInsufficient, "The proven level is Cil, the required level is CilRefinement.");
     }
 
     [TestMethod]
@@ -968,7 +1005,7 @@ public sealed class EvaluatorTests
     public void AClassWhoseFieldsOthersWriteIsOpenWithoutAStepOfTheAutomation()
     {
         var doc = Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.ClassRuleOpen, "written elsewhere"), Verifier = null, RawReport = null, RawReportSha256 = null, HullSha256 = null, HullTheorem = null }));
-        AssertRejected(doc, ResultStatus.Unknown, Codes.ClassRuleOpen, ExitCodes.Open);
+        Rejected(doc, ResultStatus.Unknown, Codes.ClassRuleOpen, "written elsewhere");
         Assert.IsNull(doc.Results[0].Cause);
     }
 }
