@@ -334,10 +334,10 @@ internal static class SkillTable
         Open("`==` of two record structs (compare the fields)", "bool M(S a,S b) { Spec.Ensures((bool r) => r == (a.X == b.X)); return a == b; } public record struct S(int X);");
 
         row = "Method";
-        Works("static or instance, or a constructor of a class, at most 5 parameters",
+        Works("static or instance, or a constructor of a class, at most 16 parameters",
             "int x; [Verify] public C(int a) { Spec.Ensures(() => x == a); x = a; }",
             "[Verify] private static int M(int a) { Spec.Ensures((int r) => r == a); return a; }",
-            "int M(int a,int b,int c,int d,int e) { Spec.Ensures((int r) => r == a+b+c+d+e); return a+b+c+d+e; }",
+            "int M(int a1,int a2,int a3,int a4,int a5,int a6,int a7,int a8,int a9,int a10,int a11,int a12,int a13,int a14,int a15,int a16) { Spec.Ensures((int r) => r == a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15+a16); return a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15+a16; }",
             "[Verify] public int M(int a) { Spec.Ensures((int r) => r == a); return a; }");
         Works("`get`, `set` and `init` of a property with a body (`[Verify]` before the accessor)",
             "public static int Value { [Verify] get { Spec.Ensures((int r) => r == 1); return 1; } }",

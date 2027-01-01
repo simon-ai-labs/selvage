@@ -49,7 +49,12 @@
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
-first build on a new one, and for the checks of a pull request. No rule means anything else than before.
+first build on a new one, and for the checks of a pull request. A rule can also speak about more parameters. No rule means anything else than before.
+
+\subsection{What can be proven}
+
+\change{548}{Up to 16 parameters}
+{A method with a rule can have up to 16 parameters, as many as \code{Func} of .NET, instead of five. Fewer methods need their values put into an object only to be proven.}
 
 \subsection{Faster builds and releases}
 

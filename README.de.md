@@ -168,7 +168,7 @@ bei einem Array seine Laenge und Eintraege an festen Stellen (`r.Length`, `r[0]`
 Alles andere wird abgelehnt: andere Konstrukte, etwa Schiebeoperationen, mit `SEL1001`, jeder andere Aufruf mit `SEL1002` und nicht genannte Umwandlungen mit `SEL1006`, etwa
 in einen kleineren Typ, von `byte` oder `ushort` nach `uint` oder `ulong` und von einem `char` eines Strings. Eine Klausel, die in C# eine Ausnahme wirft, etwa beim Teilen durch null, gilt als verletzt.
 
-Eine Methode mit `[Verify]` hat hoechstens fuenf Parameter (`this` zaehlt nicht mit). Eine statische Methode ueber Werte hat
+Eine Methode mit `[Verify]` hat hoechstens 16 Parameter (`this` zaehlt nicht mit; vor `1.5.0` fuenf). Eine statische Methode ueber Werte hat
 mindestens einen (ein statischer Getter hat keinen; Version `1.1.0` lehnt ihn noch ab). Sie darf `private` sein, ihre Klasse auch.
 
 **Fachliche Grenzwerte gehoeren als Literal in die Klausel.** Stehen Regel und Code auf derselben Konstanten, bleibt ein

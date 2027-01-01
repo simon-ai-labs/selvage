@@ -142,9 +142,9 @@ public sealed class VerifyLoweringTests
         var cases = new (string Source, string Name, string Token)[]
         {
             (Method("public static long None() { Spec.Ensures((long r) => r == 0L); return 0L; }"), "None", "no parameters"),
-            (Method("public static long Six(long a, long b, long c, long d, long e, long f) { Spec.Ensures((long r) => r == a); return a; }"), "Six", "five"),
+            (Method("public static long Seventeen(long a1, long a2, long a3, long a4, long a5, long a6, long a7, long a8, long a9, long a10, long a11, long a12, long a13, long a14, long a15, long a16, long a17) { Spec.Ensures((long r) => r == a1); return a1; }"), "Seventeen", "at most 16"),
             (Method("public static long Generic<T>(long a) { Spec.Ensures((long r) => r == a); return a; }"), "Generic", "generic"),
-            (Method("public long Sum(long a, long b, long c, long d, long e, long f) { Spec.Ensures((long r) => r == a); return a; }").Replace("static class", "struct"), "Sum", "is not a class"),
+            (Method("public long Sum(long a1, long a2, long a3, long a4, long a5, long a6, long a7, long a8, long a9, long a10, long a11, long a12, long a13, long a14, long a15, long a16, long a17) { Spec.Ensures((long r) => r == a1); return a1; }").Replace("static class", "struct"), "Sum", "is not a class"),
             ("""
              using Selvage;
              public struct Service

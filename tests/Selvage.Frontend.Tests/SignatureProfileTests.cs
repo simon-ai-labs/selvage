@@ -4,6 +4,10 @@ namespace Selvage.Frontend.Tests;
 [TestClass]
 public sealed class SignatureProfileTests
 {
+    // issue 548: as many parameters as a rule can have, and one more
+    private const string Sixteen = "int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16";
+    private const string Seventeen = Sixteen + ", int a17";
+
     /// <summary>
     /// The place of the attribute is <c>@</c>, that of the clauses <c>#</c>; the method is the one behind the attribute. First the refused one with a part
     /// of its reason, then its neighbour that is allowed.
@@ -18,7 +22,9 @@ public sealed class SignatureProfileTests
         ["ref struct", "public ref struct C { @public static int M(int a) { #return a; } }", "is a ref struct", "public struct C { @public static int M(int a) { #return a; } }"],
         ["instance member of a struct", "public struct C { @public int M(int a) { #return a; } }", "in a struct no lambda can read 'this'", "public class C { @public int M(int a) { #return a; } }"],
         ["instance member of an interface", "public interface C { @public int M(int a) { #return a; } }", "is not a class", "public interface C { @public static int M(int a) { #return a; } }"],
-        ["six parameters", "public class C { @public static int M(int a, int b, int c, int d, int e, int f) { #return a; } }", "it has 6 parameters; a rule supports at most five", "public class C { @public static int M(int a, int b, int c, int d, int e) { #return a; } }"],
+        // issue 548
+        ["seventeen parameters", "public class C { @public static int M(" + Seventeen + ") { #return a1; } }", "it has 17 parameters; a rule supports at most 16",
+            "public class C { @public static int M(" + Sixteen + ") { #return a1; } }"],
         ["static without parameters", "public class C { @public static int M() { #return 1; } }", "it is static and has no parameters", "public class C { public static int M { @get { #return 1; } } }"],
         ["async", "public class C { @public async void M(int a) { #await System.Threading.Tasks.Task.Yield(); } }", "extern and async are not allowed", "public class C { @public void M(int a) { #} }"],
         ["ref parameter", "public class C { @public static int M(ref int a) { #return a; } }", "ref, out and in parameters are not allowed", "public class C { @public static int M(int a) { #return a; } }"],
@@ -56,9 +62,9 @@ public sealed class SignatureProfileTests
     [TestMethod]
     [DataRow("public class C { @public static bool operator !(C c) { #return true; } }", "ordinary method")]
     [DataRow("public struct C { @public int M(int a) { #return a; } }", "static method")]
-    [DataRow("public class C { @public static int M(int a, int b, int c, int d, int e, int f) { #return a; } }", "at most five parameters")]
+    [DataRow("public class C { @public static int M(" + Seventeen + ") { #return a1; } }", "at most 16 parameters")]
     [DataRow("public class C { @private static int M(System.Guid a) { #return 1; } }", null)]
-    [DataRow("public class C { @public static int M(System.Guid a, int b, int c, int d, int e, int f) { #return b; } }", null)]
+    [DataRow("public class C { @public static int M(System.Guid a, " + Sixteen + ") { #return a1; } }", null)]
     [DataRow("public class C { @public static int M<T>(int a) { #return a; } }", null)]
     [DataRow("public ref struct C { @public int M(int a) { #return a; } }", null)]
     [DataRow("public class C { @public static int M() { #return 1; } }", null)]

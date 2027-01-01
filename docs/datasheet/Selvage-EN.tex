@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{1\,Jan\,2027, revision 77}
+\docdate{1\,Jan\,2027, revision 78}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -410,7 +410,7 @@ operators, comparisons, logical and, or and not, the conditional operator, liter
 that can change the number are not allowed; a clause that throws in C\#, for example by dividing by zero or reading a field of null, counts as violated. A limit that comes from the business belongs into the clause as a literal: a
 constant that rule and code share changes in both at once.
 
-A method has at most five parameters. A static method on values has at least one and
+A method has at most 16 parameters (five before \code{1.5.0}). A static method on values has at least one and
 can be \code{private}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
 \code{ref struct} cannot (\code{SEL1009}). Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
 another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, measured and joined, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), \code{decimal} with constants, comparisons, \code{+}, \code{-} and conversions from \code{int} and \code{long} (\repodoc{adr/ADR-48-decimal-values.md}; added since \code{1.1.1}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.

@@ -90,6 +90,45 @@ public sealed class OrdinaryRuleTests
     }
 
     /// <summary>What a partial property reads stands in its implementing half; <c>get;</c> of the declaring half says nothing about it.</summary>
+    /// <summary>As many parameters as a rule can have, and more truth values than the proof by cases takes. One that the code forgets is found, also the last (issue 548).</summary>
+    [TestMethod]
+    public async Task RuleOnSixteenParametersIsProvenAndAForgottenOneIsRefuted()
+    {
+        const string Correct = """
+            [Verify]
+            public static int Sum(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16)
+            {
+                Spec.Ensures((int r) => r == a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16);
+                return a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16;
+            }
+            public sealed class Meter
+            {
+                private int _start;
+                [Verify]
+                public int Read(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16)
+                {
+                    Spec.Ensures((int r) => r == _start + a16);
+                    return _start + a16;
+                }
+            }
+            [Verify]
+            public static bool Ready(bool a1, bool a2, bool a3, bool a4, bool a5, bool a6, bool a7, bool a8)
+            {
+                Spec.Ensures((bool r) => r == (a1 && a2 && a3 && a4 && a5 && a6 && a7 && a8));
+                return a1 && a2 && a3 && a4 && a5 && a6 && a7 && a8;
+            }
+            """;
+
+        var (proven, results) = await VerifyAsync(Correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Sum", "Read", "Ready" }, results.Keys.ToArray());
+
+        var (refuted, _) = await VerifyAsync(Correct.Replace(" + a16;", ";", StringComparison.Ordinal).Replace(" && a8;", ";", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Sum is refuted. Input (a1 = ");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Ready is refuted. Input (a1 = true, a2 = true, a3 = true, a4 = true, a5 = true, a6 = true, a7 = true, a8 = false)");
+    }
+
     [TestMethod]
     public async Task PartialPropertyIsReadWhereItsGetterStands()
     {

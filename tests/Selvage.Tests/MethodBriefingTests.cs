@@ -11,6 +11,9 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class MethodBriefingTests
 {
+    // issue 548: one parameter more than a rule can have
+    private const string Seventeen = "int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16, int a17";
+
     private const string Values = "public static class T { public static int M(int a, bool b) { if (b) { return a; } return 0; } }";
     private const string Arrow = "public static class T { public static int M(int a) => a < 0 ? 0 : a; }";
     private const string Object = "public sealed class T { private long _balance; public int Count { get; private set; } public bool M(long amount) { if (amount > _balance) { return false; } _balance -= amount; Count++; return true; } }";
@@ -125,7 +128,7 @@ public sealed class MethodBriefingTests
     [TestMethod]
     public void ASmallChangeIsNamedBesideTheFrame()
     {
-        var answer = Ask("public static class T { public static int M(int a, int b, int c, int d, int e, int f) { return a; } }");
+        var answer = Ask("public static class T { public static int M(" + Seventeen + ") { return a1; } }");
         Assert.AreEqual(CandidateVerdict.SmallChange, answer.Verdict);
         Assert.IsNotNull(answer.Change);
         Assert.IsNotNull(answer.Frame);
@@ -219,7 +222,7 @@ public sealed class MethodBriefingTests
     [DataRow(Values, "Spec.Ensures((int result) =>")]
     [DataRow(Arrow, "Rewrite the body")]
     [DataRow(Loop, "Spec.Invariant(")]
-    [DataRow("public static class T { public static int M(int a, int b, int c, int d, int e, int f) { return a; } }", "Change: take at most five parameters")]
+    [DataRow("public static class T { public static int M(" + Seventeen + ") { return a1; } }", "Change: take at most 16 parameters")]
     [DataRow("public static class T { public static int M(System.Guid a) => 1; }", "Code.cs(2,43): parameter type System.Guid")]
     public void TheTextSaysTheSame(string source, string part) => StringAssert.Contains(Selvage.Cli.Commands.MethodCommand.Text(Ask(source)), part);
 
