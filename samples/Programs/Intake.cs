@@ -14,7 +14,7 @@ public readonly struct Reading(int grams, bool calibrated)
 }
 
 /// <summary>More sequences than arrays and lists: what stands behind IEnumerable, an ImmutableArray, and entries that are structs or strings.</summary>
-public static class Batches
+public static class Intake
 {
     // 79 · IEnumerable as a parameter, with structs as entries.
     [Verify]

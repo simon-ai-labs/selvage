@@ -24,7 +24,7 @@ its correctness is proven in `Correct.lean`.
 
 ## Limits
 
-- The array or the list is a parameter in a clause. Entries are `int`, `long`, enums over them or a sealed class of the assembly, not strings.
+- The array or the list is a parameter in a clause. Entries are `int`, `long`, enums over them or a sealed class of the assembly. Since [ADR-77](ADR-77-more-sequences-and-entries.md) also other classes, structs and tuples, and strings in a clause, and the source can be an `IEnumerable<T>` or an `ImmutableArray<T>`.
 - ~~A rule has one comparison of arrays or lists, and a condition in a clause cannot name another parameter, a field of `this` or the result.~~ Both are possible since [ADR-73](ADR-73-conditions-over-entries.md).
 - In the condition of the **code** a string literal is a new object for the model, so `x.Name == "big"` stays open there.
 - `Spec.Throws` and `Spec.Invariant` do not go together with a comparison, as before.

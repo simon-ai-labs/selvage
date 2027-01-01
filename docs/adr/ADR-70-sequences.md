@@ -169,6 +169,8 @@ type check in the extractor (`ProgramTypes`) and not of Lean. Null is a possible
 
 ### 571: `IEnumerable<T>`, `ImmutableArray<T>` and more entries
 
+Decided and built in [ADR-77](ADR-77-more-sequences-and-entries.md). It corrects one point of this section: an `ImmutableArray<T>` is the reference to its array and not a struct with one field.
+
 **Mechanism.** A parameter of the type `IEnumerable<T>` is a list in the heap, as for `IReadOnlyList<T>`, and only the described methods of 568 and 569 take it. The assumption (a new one beside A44): the object yields finitely many entries of the type, the same ones in the same order at every pass, without an exception and without an effect that the method or the rule can see.
 
 `ImmutableArray<T>` is a struct of ADR-23 with one field, the array. `default` is the struct with null there. `Length`, `IsEmpty` and the indexer are an access to the array and end in `NullReferenceException` by themselves; `IsDefault` is a comparison with null. Its LINQ methods are those of `ImmutableArrayExtensions`, with their own exceptions, and are described separately.

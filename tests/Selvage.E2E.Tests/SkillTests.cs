@@ -88,7 +88,7 @@ public sealed partial class SkillTests
     private static Fixture Project(List<SkillCase> cases)
     {
         Assert.IsNotEmpty(cases);
-        const string imports = "using System; using System.Collections.Generic; using System.Globalization; using System.Linq; using System.Numerics; using Selvage;\n";
+        const string imports = "using System; using System.Collections.Generic; using System.Collections.Immutable; using System.Globalization; using System.Linq; using System.Numerics; using Selvage;\n";
         return Fixture.Create("SkillCases", imports + string.Join('\n', cases.Select((c, i) =>
             $"namespace Case{i} {{ public class C {{ {c.Member.ReplaceLineEndings(" ")} }} }}")));
     }
