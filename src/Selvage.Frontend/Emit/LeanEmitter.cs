@@ -298,7 +298,7 @@ namespace Selvage.Frontend.Emit
             // Null has the length of the empty text, and nothing asks for its number.
             string Joined(IrJoined t) => t.Left != null ? "(.join " + Joined(t.Left) + " " + Joined(t.Right!) + ")"
                 : t.Place != null ? (t.IsNumber ? "(.decimal " : "(.place ") + Place(t.Place) + ")"
-                : "(.literal " + (t.Text is null ? 0UL : unchecked((ulong)IrText.Number(t.Text))).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.Text ?? "").Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+                : "(.literal " + (t.Text is null ? BigInteger.Zero : IrText.Number(t.Text)).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.Text ?? "").Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
             string Observation(IrObservation o)
             {
                 switch (o.Kind)
@@ -308,7 +308,7 @@ namespace Selvage.Frontend.Emit
                     case IrObservationKind.Joined: return ".joined " + Joined(o.Text!) + (o.Type == IrType.Int32 ? " true" : " false");
                     case IrObservationKind.Asked:
                         return ".asked " + Place(o.Place) + (o.Key!.Place is { } key ? " (.place " + Place(key)
-                            : " (.literal " + unchecked((ulong)long.Parse(o.Key.Constant!.Value!, System.Globalization.CultureInfo.InvariantCulture)).ToString(System.Globalization.CultureInfo.InvariantCulture)) + ") " + Read(o.Type);
+                            : " (.literal (" + o.Key.Constant!.Value + ")") + ") " + Read(o.Type);
                     default: return ".same " + Place(o.Place) + " " + Place(o.Other!);
                 }
             }

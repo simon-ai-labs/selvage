@@ -1021,7 +1021,7 @@ public sealed class SourceTraceTests
             }
             """;
         static string? Leaves(string method, string? text) => Trace(source, "Texts", method)
-            .Leaves([text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)) } }], true)?.Text;
+            .Leaves([text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.BigInteger, IrText.Number(text)) } }], true)?.Text;
         foreach (var (method, text, expected) in new (string, string?, int)[]
         {
             ("Level", "high", 1), ("Level", "low", 2), ("Level", null, 3), ("Level", "High", 4),
@@ -1133,7 +1133,7 @@ public sealed class SourceTraceTests
     public void ValueThatIsNotModelledLeavesTheReturnOpen(string before, string condition)
     {
         var source = "public static class Sums { public static int M(string a) { " + before + " if (" + condition + ") { return 1; } return 2; } }";
-        Assert.IsNull(Trace(source, "Sums", "M").Leaves([new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number("x")) } }], true));
+        Assert.IsNull(Trace(source, "Sums", "M").Leaves([new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.BigInteger, IrText.Number("x")) } }], true));
     }
 
     /// <summary>A method that calls itself in the condition of <c>?:</c> is followed only so far as one that does it elsewhere.</summary>

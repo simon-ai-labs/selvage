@@ -335,7 +335,7 @@ public enum ExternalKind
     /// <summary><c>string.Concat</c> with an array of strings (ADR-31).</summary>
     JoinAll,
 
-    /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>, from 1 on. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
+    /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
     Character,
 
     /// <summary>A member of <c>BigInteger</c> the model computes itself (ADR-36); <see cref="ProgramExternal.Operation"/> says which one.</summary>
@@ -356,12 +356,15 @@ public enum ExternalKind
     /// <summary><c>TryGetValue</c> of a dictionary (ADR-62). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
     TryGet,
 
-    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-64).</summary>
+    /// <summary><c>int.ToString(IFormatProvider)</c> or that of <c>long</c>, and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-64, ADR-71).</summary>
     IntText,
     Invariant,
 
     /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-64).</summary>
     NameOf,
+
+    /// <summary>The number of a text as a constant, and the comparison of two of them (ADR-71), as <see cref="ProgramExternal.Operation"/> says. It is in no assembly; the described methods of <c>string</c> call it.</summary>
+    TextNumber,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -381,7 +384,7 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// <summary>The delegate type in the same way, as in <see cref="ProgramKind.Type"/>; for <see cref="ExternalKind.Opaque"/> the type that has the method, which a constructor makes.</summary>
     public int Type { get; init; }
 
-    /// <summary>For <see cref="ExternalKind.BigInteger"/> and <see cref="ExternalKind.Decimal"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
+    /// <summary>For <see cref="ExternalKind.BigInteger"/>, <see cref="ExternalKind.Decimal"/> and <see cref="ExternalKind.TextNumber"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
     public string? Operation { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
@@ -431,13 +434,13 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics)
 {
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
-    public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
+    public IReadOnlyDictionary<BigInteger, string> Texts { get; init; } = new Dictionary<BigInteger, string>();
 
     /// <summary>The fields with a set or a dictionary the program asks for a key, with its type as a signature writes it.</summary>
     public IReadOnlyDictionary<int, string> Keyed { get; init; } = new Dictionary<int, string>();
 
     /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
-    public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
+    public IReadOnlyDictionary<BigInteger, string> RuleTexts { get; init; } = new Dictionary<BigInteger, string>();
     /// <summary>
     /// What the program does before a throw and the model has no meaning for: calls of .NET that are known by their types alone, exceptions that are not thrown
     /// at once, and the use of a caught exception (ADR-12). It is about the whole program, so an open path need not come to any of it.

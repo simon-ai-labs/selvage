@@ -541,7 +541,7 @@ public static class ObjectProber
         {
             if (IsKeyed(cell.Type))
             {
-                at.Keys = cell.Fields.ToDictionary(f => long.Parse(f.Key, System.Globalization.CultureInfo.InvariantCulture), f => long.Parse(f.Value, System.Globalization.CultureInfo.InvariantCulture));
+                at.Keys = cell.Fields.ToDictionary(f => BigInteger.Parse(f.Key, System.Globalization.CultureInfo.InvariantCulture), f => long.Parse(f.Value, System.Globalization.CultureInfo.InvariantCulture));
                 continue;
             }
 
@@ -554,7 +554,7 @@ public static class ObjectProber
             foreach (var (name, text) in cell.Fields)
             {
                 var separator = name.IndexOf("::", StringComparison.Ordinal);
-                at.Fields[new IrField(name[..separator], name[(separator + 2)..])] = Value(text);
+                at.Fields[new IrField(name[..separator], name[(separator + 2)..])] = name == ProgramStrings.Content.Name ? IrValue.Of(IrType.BigInteger, BigInteger.Parse(text, System.Globalization.CultureInfo.InvariantCulture)) : Value(text);
             }
         }
 

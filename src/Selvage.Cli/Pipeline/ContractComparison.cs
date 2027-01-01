@@ -37,8 +37,9 @@ public static class ContractComparison
         var slots = kinds.Zip(Prober.TypeNames(signature), Slot).ToList();
         var assembled = new IrTarget(target["assembly"].Required().GetValue<string>(), target["type"].Required().GetValue<string>(), target["method"].Required().GetValue<string>(),
             target["instance"]?.GetValue<bool>() ?? false, slots, Slot(target["returns"].Required().GetValue<string>(), signature[..signature.IndexOf(' ', StringComparison.Ordinal)]));
-        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"].Required()), o["observe"]?.AsArray().Select(Required).Select(Observation).ToList(),
-            o["throws"]?.AsArray().Select(Required).Select(t => new IrThrow(t["exception"].Required().GetValue<string>(), Expr(t["when"].Required()))).ToList(),
+        var observed = o["observe"]?.AsArray().Select(Required).Select(Observation).ToList();
+        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires, observed) : null, Expr(o["ensures"].Required(), observed), observed,
+            o["throws"]?.AsArray().Select(Required).Select(t => new IrThrow(t["exception"].Required().GetValue<string>(), Expr(t["when"].Required(), observed))).ToList(),
             o["storage"]?.AsArray().Select(Required).Select(t => new IrStorage(t["owner"].Required().GetValue<string>(), t["fields"].Required().AsObject().ToDictionary(f => f.Key, f => f.Value.Required().GetValue<string>(), StringComparer.Ordinal))).ToList());
     }
 
@@ -62,34 +63,42 @@ public static class ContractComparison
         return o["o"].Required().GetValue<string>() switch
         {
             "joined" => IrObservation.Joined(Text(o["joined"]), o["t"].Required().GetValue<string>() == nameof(IrType.Int32)),
-            "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
+            "value" => IrObservation.Value(places[0], IrText.Field.Equals(places[0].Fields.LastOrDefault()) ? IrType.BigInteger : Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
             "isnull" => IrObservation.IsNull(places[0]),
             "asked" => IrObservation.Asked(places[0], o["key"] is not { } key ? IrKey.At(places[1], o["text"].Required().GetValue<bool>())
-                : Expr(key) is { Text: { } text } ? IrKey.Of(text) : IrKey.Of(long.Parse(Expr(key).Value!, CultureInfo.InvariantCulture)), Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
-            "items" => IrObservation.Items(places[0], places[1], o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList(), Expr(o["equal"].Required()), o["anyOrder"]?.GetValue<bool>() ?? false),
+                : Expr(key, null) is { Text: { } text } ? IrKey.Of(text) : IrKey.Of(long.Parse(Expr(key, null).Value!, CultureInfo.InvariantCulture)), Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
+            "items" when o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList() is var entries => IrObservation.Items(places[0], places[1], entries, Expr(o["equal"].Required(), entries), o["anyOrder"]?.GetValue<bool>() ?? false),
             _ => IrObservation.Same(places[0], places[1]),
         };
     }
 
-    private static IrExpr Expr(JsonNode e)
+    /// <param name="observed">What the arguments stand for. The record calls the number of a text an Int64 (<see cref="IrJsonWriter"/>).</param>
+    private static IrExpr Expr(JsonNode e, List<IrObservation>? observed)
     {
         var type = Enum.Parse<IrType>(e["t"].Required().GetValue<string>());
-        var children = e["a"]?.AsArray().Select(Required).Select(Expr).ToList() ?? [];
+        var children = e["a"]?.AsArray().Select(Required).Select(c => Expr(c, observed)).ToList() ?? [];
         IrOp Op() => Enum.Parse<IrOp>(e["op"].Required().GetValue<string>(), ignoreCase: true);
         var isChecked = e["checked"]?.GetValue<bool>() ?? false;
         return Enum.Parse<IrKind>(e["k"].Required().GetValue<string>(), ignoreCase: true) switch
         {
             IrKind.Const => e["text"] is { } text ? IrExpr.Literal(text.GetValue<string>()) : IrExpr.Const(type, e["v"].Required().GetValue<string>()),
-            IrKind.Param => IrExpr.Param(e["i"].Required().GetValue<int>(), type),
+            IrKind.Param when e["i"].Required().GetValue<int>() is var i => IrExpr.Param(i, observed is not null && observed[i].IsTextNumber ? IrType.BigInteger : type),
             IrKind.Result => IrExpr.Result(type),
             IrKind.Unary => IrExpr.Unary(Op(), type, isChecked, children[0]),
-            IrKind.Binary => IrExpr.Binary(Op(), type, isChecked, children[0], children[1]),
-            IrKind.Cond => IrExpr.Cond(type, children[0], children[1], children[2]),
+            IrKind.Binary when AsTexts(children[0], children[1]) is var (left, right) => IrExpr.Binary(Op(), type, isChecked, left, right),
+            IrKind.Cond when AsTexts(children[1], children[2]) is var (first, second) => IrExpr.Cond(first.Type, children[0], first, second),
             IrKind.WidenUn => IrExpr.WidenUn(children[0]),
             IrKind.WidenBig => IrExpr.WidenBig(children[0]),
             IrKind.WidenDec => IrExpr.WidenDec(children[0]),
             _ => IrExpr.Widen(children[0]),
         };
+    }
+
+    /// <summary>Both expressions, as the numbers of texts if one of them is: then the other is one too, or the 0 of a text that is null.</summary>
+    private static (IrExpr, IrExpr) AsTexts(IrExpr one, IrExpr other)
+    {
+        static IrExpr Text(IrExpr e) => Map(e, n => n is { Kind: IrKind.Const, Type: IrType.Int64 } ? IrExpr.Const(IrType.BigInteger, n.Value!) : n);
+        return one.Type == other.Type || (one.Type != IrType.BigInteger && other.Type != IrType.BigInteger) ? (one, other) : (Text(one), Text(other));
     }
 
     private static IrExpr Map(IrExpr e, Func<IrExpr, IrExpr> leaf)

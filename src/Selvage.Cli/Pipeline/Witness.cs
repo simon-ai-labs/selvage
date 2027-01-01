@@ -64,9 +64,9 @@ internal static class Witness
             : ObjectProber.Heap(input.Objects, input.Arguments, input.Texts));
         IEnumerable<string> texts = !program.HasTexts ? [] : input.Objects.Where(o => o.Type == ProgramStrings.Name).Select(o => input.Texts![o.Fields[ProgramStrings.Content.Name]]).Concat(program.Texts.Values).Concat(program.RuleTexts.Values)
             .Concat(bound.Observed.SelectMany(o => o.Text?.All ?? []).Where(t => t.Left is not null || t.IsNumber).Select(t => call.TryJoin(t, out var joined) ? joined : "").Where(t => t.Length > 0));
-        string Answer(int question, int at, long key, long value) => $"({question}, {at}, {key.ToString(CultureInfo.InvariantCulture)}, {value.ToString(CultureInfo.InvariantCulture)})";
+        string Answer(int question, int at, BigInteger key, long value) => $"({question}, {at}, {key.ToString(CultureInfo.InvariantCulture)}, {value.ToString(CultureInfo.InvariantCulture)})";
         // A list answers by its entries, and only a question of the rule needs that answer.
-        var asks = input.Objects.Where(o => ObjectProber.IsKeyed(o.Type)).SelectMany(o => o.Fields.SelectMany(f => new[] { Answer(0, At(o), Number(f.Key), 1), Answer(1, At(o), Number(f.Key), Number(f.Value)) }))
+        var asks = input.Objects.Where(o => ObjectProber.IsKeyed(o.Type)).SelectMany(o => o.Fields.SelectMany(f => new[] { Answer(0, At(o), Key(f.Key), 1), Answer(1, At(o), Key(f.Key), long.Parse(f.Value, CultureInfo.InvariantCulture)) }))
             .Concat(bound.Observed.Where(o => o.Kind == IrObservationKind.Asked && call.TryAsk(o, out var list, out _) && list.Items is not null).Select(o =>
             {
                 call.TryAsk(o, out var list, out var key);
@@ -75,7 +75,7 @@ internal static class Witness
         return $"⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}],\n    {ProgramText.Texts(texts.Select(t => KeyValuePair.Create(IrText.Number(t), t)))}, [{string.Join(", ", asks)}]⟩";
     }
 
-    private static long Number(string text) => long.Parse(text, CultureInfo.InvariantCulture);
+    private static BigInteger Key(string text) => BigInteger.Parse(text, CultureInfo.InvariantCulture);
 
     private static string Value(ProgramKind kind, string text) => kind.Shape switch
     {

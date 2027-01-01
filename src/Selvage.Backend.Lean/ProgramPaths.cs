@@ -578,9 +578,9 @@ public static class ProgramPaths
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
                         ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && !(told && external.Delegate == 0) && !(typed && external.Type == 0) && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
                             => Call([Made(external), .. external.Parameters], external.Returns, false, Place.Delegates, -1),
-                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.IntText when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.IntText or ExternalKind.TextNumber when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         // A list of strings is an array of them for the check, and nothing here reads its entries.
-                        ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) ? Next(2, Slot.I64) : null,
+                        ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) || Top(Slot.Ref, Slot.Big) || Top(Slot.Texts, Slot.Big) ? Next(2, Slot.I64) : null,
                         ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
@@ -912,7 +912,7 @@ public static class ProgramPaths
     private static bool Quiet(ProgramImage image, int token, int depth)
         => depth > 0 && image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false } method && method.Code.Regions.Count == 0 && method.Code.Instructions.All(i => i.Op switch
         {
-            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind is ExternalKind.Character or ExternalKind.Ask) => true,
+            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && (e.Kind is ExternalKind.Character or ExternalKind.Ask || e.Operation?.Split(' ')[0] is ".const" or ".compare")) => true,
             ProgramOp.Call or ProgramOp.Callvirt => Quiet(image, (int)i.Operand, depth - 1),
             ProgramOp.Core => i.Core is not (CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf),
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Stfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Castclass

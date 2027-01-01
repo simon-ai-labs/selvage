@@ -553,7 +553,7 @@ namespace Selvage.Frontend.Binding
             op = ContractBinder.Unwrap(op);
             if (op.ConstantValue is { HasValue: true, Value: var constant })
             {
-                return constant is string text ? new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length)) : new TextExpr(IrExpr.Bool(true), IrExpr.Int64(0), IrExpr.Int32(0));
+                return constant is string text ? new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length)) : new TextExpr(IrExpr.Bool(true), IrExpr.Const(IrType.BigInteger, "0"), IrExpr.Int32(0));
             }
 
             switch (op)
@@ -614,7 +614,7 @@ namespace Selvage.Frontend.Binding
         {
             if (text.IsLiteral)
             {
-                return text.Text is null && !isJoin ? new TextExpr(IrExpr.Bool(true), IrExpr.Int64(0), IrExpr.Int32(0)) : Named(text.Text ?? "");
+                return text.Text is null && !isJoin ? new TextExpr(IrExpr.Bool(true), IrExpr.Const(IrType.BigInteger, "0"), IrExpr.Int32(0)) : Named(text.Text ?? "");
             }
 
             if (text.Place is null || text.IsNumber)
@@ -630,7 +630,7 @@ namespace Selvage.Frontend.Binding
 
         private static TextExpr Named(string text) => new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length));
 
-        private TextExpr At(IrPlace place) => new TextExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.Int64)),
+        private TextExpr At(IrPlace place) => new TextExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.BigInteger)),
             IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, Observe(IrObservation.Value(place.Then(IrText.Length), IrType.Int32)), IrExpr.Int32(IrText.LengthMask)));
 
         /// <summary>
@@ -819,7 +819,7 @@ namespace Selvage.Frontend.Binding
 
         private static bool IsWritten(IInvocationOperation call) => call is { Instance: { Type: { } type } } && call.TargetMethod.Name == "ToString" && (type.TypeKind == TypeKind.Enum || ContractBinder.MapNumber(type) != null);
 
-        /// <summary><c>n.ToString(CultureInfo.InvariantCulture)</c> of an <c>int</c>, and <c>ToString()</c> of an enum: the name of its value, or the number of one without a name.</summary>
+        /// <summary><c>n.ToString(CultureInfo.InvariantCulture)</c> of an <c>int</c> or a <c>long</c>, and <c>ToString()</c> of an enum: the name of its value, or the number of one without a name.</summary>
         private JoinedExpr? Written(IInvocationOperation call)
         {
             var value = ContractBinder.Unwrap(call.Instance!);
@@ -835,10 +835,10 @@ namespace Selvage.Frontend.Binding
                     IrExpr.Binary(IrOp.Eq, IrType.Bool, false, number, IrExpr.Int32(System.Convert.ToInt32(name.ConstantValue, System.Globalization.CultureInfo.InvariantCulture))), new JoinedExpr(IrJoined.Of(name.Name)), others));
             }
 
-            if (value.Type!.SpecialType != SpecialType.System_Int32 || call.Arguments.Length != 1 || ContractBinder.Unwrap(call.Arguments[0].Value) is not IConversionOperation { OperatorMethod: null, Operand: IPropertyReferenceOperation { Property: { Name: "InvariantCulture", ContainingType: { Name: "CultureInfo" } culture } } }
+            if (value.Type!.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64) || call.Arguments.Length != 1 || ContractBinder.Unwrap(call.Arguments[0].Value) is not IConversionOperation { OperatorMethod: null, Operand: IPropertyReferenceOperation { Property: { Name: "InvariantCulture", ContainingType: { Name: "CultureInfo" } culture } } }
                 || SymbolEqualityComparer.Default.Equals(culture.ContainingAssembly, _method.ContainingAssembly))
             {
-                Unsupported(call.Syntax, "a number as text other than ToString(CultureInfo.InvariantCulture) of an int");
+                Unsupported(call.Syntax, "a number as text other than ToString(CultureInfo.InvariantCulture) of an int or a long");
                 return null;
             }
 
@@ -880,10 +880,10 @@ namespace Selvage.Frontend.Binding
         private static TextExpr Either(IrExpr condition, TextExpr first, TextExpr second)
         {
             Spec.Ensures((TextExpr r) => r.IsNull != null && r.IsNull.Kind == IrKind.Cond && r.IsNull.Type == IrType.Bool);
-            Spec.Ensures((TextExpr r) => r.Number != null && r.Number.Kind == IrKind.Cond && r.Number.Type == IrType.Int64);
+            Spec.Ensures((TextExpr r) => r.Number != null && r.Number.Kind == IrKind.Cond && r.Number.Type == IrType.BigInteger);
             Spec.Ensures((TextExpr r) => r.Length != null && r.Length.Kind == IrKind.Cond && r.Length.Type == IrType.Int32);
 
-            return new TextExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(IrType.Int64, condition, first.Number, second.Number), IrExpr.Cond(IrType.Int32, condition, first.Length, second.Length));
+            return new TextExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(IrType.BigInteger, condition, first.Number, second.Number), IrExpr.Cond(IrType.Int32, condition, first.Length, second.Length));
         }
 
         /// <summary>The value in the type of another <c>Nullable</c>, if that keeps every value.</summary>
