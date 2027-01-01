@@ -6,6 +6,7 @@
     <PackageId>Selvage.Contracts</PackageId>
     <Description>Typed contract surface for Selvage. Belongs in a separate contract project, not in the production service.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591: a name that says everything needs no comment. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 </Project>

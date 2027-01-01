@@ -1,0 +1,11 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <!-- A release and not latest, so a new SDK brings no new rules by itself. Which rules are added and which are switched off stands in .editorconfig.
+         The projects for netstandard2.0 get the analyzers only if they ask for them. -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>11.0-recommended</AnalysisLevel>
+    <AnalysisLevelSecurity>11.0-all</AnalysisLevelSecurity>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+</Project>
