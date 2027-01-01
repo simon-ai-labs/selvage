@@ -64,6 +64,15 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{479}{Damaged code in a class no longer ends the run}
 {If the DLL had damaged code in a method of a class with \code{Spec.Always}, the whole run ended with an exception, and no rule got a result. Now only the rules of this class are open with \code{SEL3004}, and the message names the method.}
 
+\change{480}{A damaged DLL or PDB gets a message}
+{A DLL or PDB that was cut off or changed while it was copied could end the run with an exception. Now \code{selvage inspect} says \code{SEL4005}, and for a damaged PDB or library the message names the file that cannot be read.}
+
+\change{481}{Limits for what a DLL can say about its types}
+{A DLL whose types or signatures have no end, or a library that puts types together from thousands of others, could use up the stack or the memory. Selvage now asks for that first: a damaged DLL ends with \code{SEL4005}, and a library that is damaged or needs too much is named in \code{SEL1101}.}
+
+\change{482}{Changed evidence gets a message in every case}
+{A \code{null} in a list, a missing value or a number in the place of a status could end \code{selvage check} and \code{selvage result} with an exception. Now they say \code{SEL4007}; a catalog written by hand needs the name of a level, such as \code{"Cil"}, and no longer takes its number.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
@@ -82,6 +91,12 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{519}{A new .NET SDK no longer stops the checks}
 {The workflows took the newest .NET SDK, so the next feature band would have blocked every merge and release with \code{SEL4009}. The packages are now built with exactly SDK 11.0.101, and tried with the newest patch of 11.0.1xx. Which SDKs a user may have is unchanged.}
+
+\change{518}{The build reports lost tasks, unused code and wrong layout}
+{The rules of .NET 11 and a fixed layout are on for the source and the tests of Selvage, and each rule that is off has its reason beside it. They found a \code{selvage mcp} that waited forever when its input failed with an unexpected error: it now ends with that error.}
+
+\change{520}{The container and the tests of VS Code are tried by themselves}
+{The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
 
 % =============================================================================
 \section{Version 1.5.0 (in development)}
