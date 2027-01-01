@@ -34,7 +34,9 @@ async function main() {
   fs.writeFileSync(bin + path.sep + (windows ? "code.cmd" : "code"), windows ? `@call "${cli}" ${own.map(a => `"${a}"`).join(" ")} %*\r\n` : `#!/bin/sh\nexec "${cli}" ${own.map(a => `"${a}"`).join(" ")} "$@"\n`, { mode: 0o755 });
 
   // Nothing of this machine helps: no cached package and no Selvage. Lean is kept if the caller names a SELVAGE_HOME.
-  const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, NUGET_PACKAGES: work + path.sep + "packages", DOTNET_CLI_HOME: work + path.sep + "cli", SELVAGE_HOME: process.env.SELVAGE_HOME ?? work + path.sep + "home", DOTNET_NOLOGO: "1", DOTNET_CLI_UI_LANGUAGE: "en" };
+  // And nothing of .NET stays: the first command would start an MSBuild server that outlives the test. Four minutes later that writes its telemetry into DOTNET_CLI_HOME,
+  // and a directory that is being deleted at that moment is there again.
+  const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, NUGET_PACKAGES: work + path.sep + "packages", DOTNET_CLI_HOME: work + path.sep + "cli", SELVAGE_HOME: process.env.SELVAGE_HOME ?? work + path.sep + "home", DOTNET_NOLOGO: "1", DOTNET_CLI_UI_LANGUAGE: "en", MSBUILDDISABLENODEREUSE: "1" };
   const run = (file, ...args) => execFileSync(file, args, { cwd: repository, env, stdio: "inherit" });
   fs.writeFileSync(repository + path.sep + "nuget.config", `<configuration><packageSources><clear /><add key="release-files" value="${packages}" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>`);
 

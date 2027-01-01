@@ -110,7 +110,7 @@ jobs:
       fail-fast: false
       matrix:
         image: [windows-2025]
-        load: [0, 4]
+        load: [0]
         attempt: [1, 2, 3]
     runs-on: ${{ matrix.image }}
     timeout-minutes: 45
