@@ -228,7 +228,7 @@ public sealed class SelfVerificationTests
 
     /// <summary>
     /// How many methods are secured, counted by their <c>[Verify]</c>. The source is read and not the DLL: the attribute is conditional, so the compiler writes it into none.
-    /// That a rule is proven shows only the Release build. The share of all methods stands in the output and is no limit, because most new methods are outside of what Selvage can prove.
+    /// That a rule is proven shows only the Release build.
     /// </summary>
     [TestMethod]
     public void TheDocumentationNamesHowManyMethodsCarryARule()
@@ -253,12 +253,24 @@ public sealed class SelfVerificationTests
         Names("README.md", $"proves {all} rules about its decisions");
         Names("README.de.md", $"beweist {all} Regeln ueber");
 
-        static string Share(string what, int secured, int of)
-            => string.Create(CultureInfo.InvariantCulture, $"{what}: {100.0 * secured / of:F1} % of the methods carry a rule ({secured} of {of})");
-
         static void Names(string file, string text)
             => Assert.Contains(text, File.ReadAllText(Path.Combine(Repo.Root, file)), $"{file} has to name the number of today: {text}");
     }
+
+    /// <summary>
+    /// The goal for Selvage itself. Every method and getter with code counts, also one that Selvage cannot prove today: leaving those out would raise the number and secure nothing.
+    /// </summary>
+    [TestMethod]
+    public void NinetyPercentOfTheMethodsCarryARule()
+    {
+        var written = Assemblies.SelectMany(Written).SelectMany(m => m).ToList();
+        var secured = written.Count(verified => verified);
+        // In whole methods, so that 89.96 % does not pass as 90.0 %.
+        Assert.IsGreaterThanOrEqualTo(90 * written.Count, 100 * secured, $"{Share("Selvage", secured, written.Count)}, and 90 % are {(90 * written.Count + 99) / 100}.");
+    }
+
+    private static string Share(string what, int secured, int of)
+        => string.Create(CultureInfo.InvariantCulture, $"{what}: {100.0 * secured / of:F1} % of the methods carry a rule ({secured} of {of})");
 
     /// <summary>What the first list has more often than the second; overloads with as many parameters count one by one.</summary>
     private static IEnumerable<string> Beyond(IEnumerable<string> these, IEnumerable<string> those)

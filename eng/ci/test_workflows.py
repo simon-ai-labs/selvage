@@ -98,6 +98,12 @@ class SelfVerificationTests(unittest.TestCase):
         self.assertIn("eng/ci/proven.py evidence artifacts/self-verification > proven.sha256", below["self-verification"])
         self.assertIn("eng/ci/proven.py compare", below["proofs"])
 
+    def test_the_run_shows_which_share_of_selvage_is_proven(self):
+        job = jobs(text("verify"))["self-verification"]
+        # After the proof, about the DLLs that it is about, in the log and on the page of the run. The shell stops at a failure before the pipe.
+        self.assertLess(job.index("dotnet build Selvage.slnx -c Release"), job.index("dotnet run eng/ci/methods.cs"))
+        self.assertRegex(job, r"shell: bash\n +run: \|\n +dotnet run eng/ci/methods\.cs -- \S+ > methods\.txt\n +python3 eng/ci/proven\.py share artifacts/self-verification methods\.txt \| tee -a \"\$GITHUB_STEP_SUMMARY\"\n")
+
 
 class ProofsTests(unittest.TestCase):
     # issue 444: the ruleset of main asks for the job proofs, so it has to wait for every other job and to look at each result

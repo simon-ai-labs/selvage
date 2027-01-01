@@ -65,7 +65,10 @@ To run it: `dotnet pack pack/Selvage.Build -c Release -o artifacts/packages`, th
 207 rules: 65 in the frontend, 12 in the evidence, 102 in the backend, 3 in the reports and 25 in the command-line tool.
 
 On 2027-01-01 that was 9.6 % of the 2,160 methods and getters with code in the five projects. `SelfVerificationTests.TheDocumentationNamesHowManyMethodsCarryARule` counts `[Verify]` in the source, prints the share of today for each project, and fails if the line above or a README names another
-number of rules. The share is no limit: most new methods are outside of what Selvage can prove.
+number of rules. The job `self-verification` shows the same share on the page of the run, counted in the DLLs and from the evidence of their proofs (`eng/ci/methods.cs`, `eng/ci/proven.py share`).
+
+**The goal is 90 %, and it is not reached.** `SelfVerificationTests.NinetyPercentOfTheMethodsCarryARule` fails below 1,944 of 2,160 methods. Every method with code counts, also one that Selvage cannot prove. More rules alone do not get there: on 2027-01-01
+`selvage candidates` of `1.3.0-dev` can read 283 of these methods (207 with a rule, 68 without, 8 after a small change), which is 13.1 %. The other methods need more of Selvage: types of .NET and Roslyn as parameters and results, `async`, generic methods such as those of LINQ.
 
 | Class | Decisions |
 |---|---|
