@@ -96,7 +96,7 @@ public sealed class CodeFixTests
         Assert.AreEqual(after.ReplaceLineEndings(lines), text);
         var result = ContractBinder.Bind(TestSources.Compile(text));
         Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
-        Assert.AreEqual(1, result.Rules.Length);
+        Assert.HasCount(1, result.Rules);
     }
 
     // issue 213

@@ -89,7 +89,7 @@ public sealed class ProofIndex
                 throw new JsonException("The Selvage version, Lean toolchain, proof library or lock changed.");
             }
 
-            if (file.Proofs is null || file.Portable is null || file.Proofs.Concat(file.Portable).Any(p => p.Value is not { Length: 64 } || !p.Value.All(char.IsAsciiHexDigitLower)))
+            if (file.Proofs.Concat(file.Portable).Any(p => p.Value.Length != 64 || !p.Value.All(char.IsAsciiHexDigitLower)))
             {
                 throw new JsonException("Invalid proof digest.");
             }

@@ -88,6 +88,23 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
     /// <returns>False if another one runs. Then this one has done nothing.</returns>
     public async Task<bool> RunAsync(CancellationToken ct)
     {
+        try
+        {
+            return await ServeAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Whoever still listens takes the end of the connection for the end of the service (live stop), so it comes after the jobs, the working directory and the lock.
+            // Who has asked for the end goes last: with the last connection .NET deletes the socket, and the service started next has to find its own.
+            foreach (var client in _clients.Keys.OrderBy(c => c.Farewell is not null))
+            {
+                await CloseAsync(client).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<bool> ServeAsync(CancellationToken ct)
+    {
         FileStream held;
         try
         {
@@ -180,18 +197,24 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
             }
 
             talks.RemoveAll(t => t.IsCompletedSuccessfully);
-            talks.Add(TalkAsync(scheduler, new Client(connected), ct));
+            var talk = TalkAsync(scheduler, new Client(connected), ct);
+            talks.Add(talk);
+            Watch(talk);
         }
 
         await pipe.DisposeAsync().ConfigureAwait(false);
         await Task.WhenAll(talks).ConfigureAwait(false);
     }
 
+    /// <summary>An exception that nobody foresaw ends the service (ADR-49), and not only when somebody waits for the work.</summary>
+    private void Watch(Task work) => _ = work.ContinueWith(t => _stop.TrySetException(t.Exception!.InnerExceptions), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+
     private async Task TalkAsync(LiveScheduler scheduler, Client client, CancellationToken stop)
     {
         _clients[client] = 0;
         using var both = CancellationTokenSource.CreateLinkedTokenSource(stop, client.Gone.Token);
         var sending = SendAsync(client, both.Token);
+        Watch(sending);
         try
         {
             var greeted = false;
@@ -226,17 +249,28 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
         {
             // The client has gone, or the service ends.
         }
-
-        // Work that only this client waited for ends with it.
-        scheduler.Cancel(client);
-        client.Outbox.Writer.TryComplete();
-        await sending.ConfigureAwait(false);
-        if (client.Farewell is not null)
+        finally
         {
-            // It has left without waiting for the answer.
-            _stop.TrySetResult();
-        }
+            // Work that only this client waited for ends with it.
+            scheduler.Cancel(client);
+            client.Outbox.Writer.TryComplete();
+            await sending.ConfigureAwait(false);
+            if (client.Farewell is not null)
+            {
+                // It has left without waiting for the answer.
+                _stop.TrySetResult();
+            }
 
+            // At the end of the service the connection stays open until everything else has ended (RunAsync).
+            if (!stop.IsCancellationRequested)
+            {
+                await CloseAsync(client).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task CloseAsync(Client client)
+    {
         _clients.TryRemove(client, out _);
         await client.Pipe.DisposeAsync().ConfigureAwait(false);
         client.Gone.Dispose();
@@ -267,7 +301,7 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
         switch (request.Type)
         {
             case LiveRequest.Submit:
-                if (request.Project is not { } project || !IsPath(project, ".csproj") || (request.Buffers ?? new Dictionary<string, string>()).Keys.FirstOrDefault(b => !IsPath(b, null)) is not null)
+                if (request.Project is not { } project || !IsPath(project, ".csproj") || (request.Buffers ?? new Dictionary<string, string>()).Keys.Any(b => !IsPath(b, null)))
                 {
                     return "A request names its project and its documents by full paths without '..'.";
                 }

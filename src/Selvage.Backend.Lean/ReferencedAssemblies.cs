@@ -190,6 +190,7 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
     /// </summary>
     private string? Unloadable(PEReader file, MetadataReader library)
         => IsOutOfOrder(file) ? "has metadata that is not in order"
+            : new MetadataLimits(library).Problem() is { } damaged ? $"is damaged: it has {damaged}"
             : HasAnUnreadableName(library) ? "has a name that is no valid text"
             : HasOneNameTwice(library) ? "has two types with one name"
             : library.IsAssembly && library.GetAssemblyDefinition().GetCustomAttributes().Any(a => CilExtractor.IsNamed(library, a, Services, "ReferenceAssemblyAttribute")) ? "is a reference assembly, which has no code"

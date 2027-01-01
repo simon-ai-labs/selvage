@@ -1052,7 +1052,7 @@ public sealed class BuildTests
 
             Assert.AreEqual(proven, build.ExitCode == 0, build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, proven ? "Selvage: all rules of Delivery are proven" : "error SEL2001");
-            Assert.IsFalse(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "Selvage.Contracts.*", SearchOption.AllDirectories).Any(), "Nothing of Selvage is delivered.");
+            Assert.IsEmpty(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "Selvage.Contracts.*", SearchOption.AllDirectories), "Nothing of Selvage is delivered.");
             if (proven && sdk == "Microsoft.NET.Sdk.Web")
             {
                 Assert.IsTrue(File.Exists(Path.Join(fixture.Directory, ProofIndex.FileName)));
@@ -1476,7 +1476,7 @@ public sealed class BuildTests
             Assert.AreNotEqual(0, delivery.ExitCode, command + delivery.StandardOutput);
             StringAssert.Contains(delivery.StandardOutput, "error SEL4024");
             StringAssert.Contains(delivery.StandardOutput, advice);
-            Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+            Assert.IsEmpty(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories), command);
         }
     }
 
@@ -1520,7 +1520,7 @@ public sealed class BuildTests
             var delivery = await DotnetAsync(command, fixture, "-c", "Production", "-o", output);
             Assert.AreNotEqual(0, delivery.ExitCode, delivery.StandardOutput);
             StringAssert.Contains(delivery.StandardOutput, "error SEL2001");
-            Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+            Assert.IsEmpty(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories), command);
         }
 
         await RefusedAsync(fixture, "Production", "Run 'dotnet build -c Production' and correct what it reports.", "--no-build");
@@ -1990,7 +1990,7 @@ public sealed class BuildTests
         var delivery = await DotnetAsync(command, fixture, ["-c", "Release", "-o", output, .. extra]);
         Assert.AreNotEqual(0, delivery.ExitCode, command + string.Join(' ', extra) + delivery.StandardOutput);
         StringAssert.Contains(delivery.StandardOutput, $"error SEL4024: Selvage: {dll} is not {(command == "pack" ? "packed" : "published")}: the last verification did not prove these bytes (receipt: ");
-        Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+        Assert.IsEmpty(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories), command);
         return delivery.StandardOutput;
     }
 
@@ -2594,7 +2594,7 @@ public sealed class BuildTests
             Assert.AreNotEqual(0, delivery.ExitCode, command + string.Join(' ', options) + delivery.StandardOutput);
             StringAssert.Contains(delivery.StandardOutput, "error SEL4024");
             StringAssert.Contains(delivery.StandardOutput, NotOptimised("Debug"));
-            Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+            Assert.IsEmpty(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories), command);
         }
 
         await Refused("publish", "-c", "Debug");
@@ -2637,12 +2637,12 @@ public sealed class BuildTests
         var first = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, first.ExitCode, first.StandardOutput);
         StringAssert.Contains(first.StandardOutput, "No approved rules are recorded (selvage.required.json)");
-        Assert.AreEqual(true, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof, "There was nothing to keep.");
+        Assert.IsTrue(E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof, "There was nothing to keep.");
 
         var kept = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, kept.ExitCode, kept.StandardOutput);
         StringAssert.Contains(kept.StandardOutput, "1 of 1 proofs were kept (selvage.proofs.json)");
-        Assert.AreEqual(false, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
+        Assert.IsFalse(E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
         StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), Hashing.Sha256File(fixture.AssemblyPath));
         Assert.AreEqual(File.ReadAllText(Receipt(fixture)).Split(' ')[0], E2E.ReadResult(OutDir(fixture)).Run, "The result names the run of this build.");
 
@@ -2660,7 +2660,7 @@ public sealed class BuildTests
 
         var again = await BuildAsync(fixture, "-c", "Release", "-p:SelvageReuseProofs=false");
         Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
-        Assert.AreEqual(true, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
+        Assert.IsTrue(E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
     }
 
     [TestMethod]

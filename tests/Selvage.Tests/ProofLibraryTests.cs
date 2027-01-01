@@ -6,7 +6,6 @@ namespace Selvage.Tests;
 /// an SDK that the toolchain lock does not admit.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ProofLibraryTests
 {
     private const string ProfileName = "net11-release";
@@ -159,7 +158,7 @@ public sealed class ProofLibraryTests
 
         if (command != "approve")
         {
-            Assert.IsFalse(decisions.Any(File.Exists), "No decision of an earlier run is left.");
+            Assert.DoesNotContain(File.Exists, decisions, "No decision of an earlier run is left.");
         }
     }
 

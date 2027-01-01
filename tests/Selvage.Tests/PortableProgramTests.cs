@@ -44,7 +44,7 @@ public sealed class PortableProgramTests
     {
         var (before, after) = (Extract(members), Extract(members, Front));
         Assert.AreNotEqual(ProgramText.Token(before.Entry), ProgramText.Token(after.Entry));
-        Assert.IsTrue(before.Methods.Zip(after.Methods).Any(m => !m.First.Body.SequenceEqual(m.Second.Body)), "The bytes name what moved.");
+        Assert.Contains(m => !m.First.Body.SequenceEqual(m.Second.Body), before.Methods.Zip(after.Methods), "The bytes name what moved.");
         var (first, second) = (PortableProgram.Of(before)!, PortableProgram.Of(after)!);
         var text = ProgramText.Section(first);
         Assert.AreEqual(text, ProgramText.Section(second));
@@ -100,7 +100,7 @@ public sealed class PortableProgramTests
         var sum = string.Concat(Enumerable.Repeat("a = checked(a * 31 + 1000000); ", 30));
         var image = Extract($"public static int M(int a) {{ try {{ {sum} return a; }} catch (OverflowException) {{ return 0; }} }}", Front);
         var method = PortableProgram.Of(image)!.Image.Methods.Single();
-        Assert.AreEqual(image.Methods.Single().Body.Length, method.Body.Length);
+        Assert.HasCount(image.Methods.Single().Body.Length, method.Body);
         Assert.AreEqual(0x01000001, BinaryPrimitives.ReadInt32LittleEndian(method.Body.AsSpan(method.Body.Length - 4)));
     }
 
