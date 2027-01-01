@@ -1,26 +1,35 @@
-# The toolchain of the verifier on the runner itself: the .NET SDK and the Lean that eng/toolchain.lock.json pins, and nothing next to them.
+# The toolchain of the verifier on the runner itself: the .NET SDK of eng/build-sdk.json and the Lean that eng/toolchain.lock.json pins, and nothing next to them.
 # The same as in the image of eng/docker/Dockerfile.verifier, without building it. The job acceptance uses the image, so a run still shows that it is complete.
 # This action names no version, no address and no digest; eng/ci/test_toolchain.py checks that.
 name: verifier
-description: Puts the .NET SDK and the Lean of the toolchain lock on the search path.
+description: Puts the .NET SDK that Selvage is built with and the Lean of the toolchain lock on the search path.
 inputs:
   lean:
     description: "'false' leaves Lean out, for the tests that run without the prover."
     default: 'true'
+  newest-patch:
+    description: "'true' takes the newest patch of the same feature band, as a user has it. Only for jobs that try the packages: they never build what is published."
+    default: 'false'
 
 runs:
   using: composite
   steps:
-    - id: lock
+    # sed and not Python, because this step also runs on Windows and macOS.
+    - id: sdk
       shell: bash
+      env:
+        NEWEST_PATCH: ${{ inputs.newest-patch }}
       run: |
-        python3 -c 'import json; print("sdk=" + json.load(open("eng/toolchain.lock.json", encoding="utf-8"))["verifierSdk"]["version"])' >> "$GITHUB_OUTPUT"
+        version=$(sed -n 's/^ *"version": "\([0-9][0-9.]*\)".*/\1/p' eng/build-sdk.json)
+        [ -n "$version" ] || { echo "eng/build-sdk.json names no version." >&2; exit 1; }
+        if [ "$NEWEST_PATCH" = true ]; then version="${version%??}xx"; fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
     # Into a directory of its own: dotnet takes the newest SDK next to it, and the runner has others.
     - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       env:
         DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
       with:
-        dotnet-version: ${{ steps.lock.outputs.sdk }}
+        dotnet-version: ${{ steps.sdk.outputs.version }}
     - if: inputs.lean == 'true'
       shell: bash
       env:

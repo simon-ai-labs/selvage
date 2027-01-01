@@ -43,9 +43,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: ./.github/actions/verifier
         with:
-          dotnet-version: 11.0.x
+          lean: 'false'
       - name: Build the extension for Visual Studio
         shell: bash
         run: bash eng/release/editors.sh visualstudio
@@ -85,9 +85,10 @@ jobs:
         with:
           name: editors-windows
           path: editors-windows
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: ./.github/actions/verifier
         with:
-          dotnet-version: 11.0.x
+          lean: 'false'
+          newest-patch: 'true'
       - name: A project with the package, built once, while the extension is installed
         timeout-minutes: 40
         shell: powershell
@@ -121,9 +122,10 @@ jobs:
         with:
           name: editors-linux
           path: editors-linux
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: ./.github/actions/verifier
         with:
-          dotnet-version: 11.0.x
+          lean: 'false'
+          newest-patch: 'true'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -133,5 +135,18 @@ jobs:
           npm --prefix editors/vscode ci
           node --test editors/vscode/test/deactivate.test.js
           screen=
-          [ "$RUNNER_OS" != Linux ] || screen="xvfb-run -a"
+          if [ "$RUNNER_OS" = Linux ]; then
+            screen="xvfb-run -a"
+            # Lean stays there for the next step.
+            export SELVAGE_HOME="$RUNNER_TEMP/selvage"
+            echo "SELVAGE_HOME=$SELVAGE_HOME" >> "$GITHUB_ENV"
+          fi
           $screen node editors/vscode/test/journey.js packages-to-try editors-linux/Selvage.VSCode.*.vsix
+      # Single steps in unsaved text, the setting of the project, and trust that is given and taken by clicks. On Linux alone, with the Lean that the step before has installed.
+      - name: The extension alone, with a project that is built once
+        if: runner.os == 'Linux'
+        run: |
+          pwsh -NoProfile -File editors/visualstudio/test/project.ps1 -Packages packages-to-try -Tool "$RUNNER_TEMP/tool" -Project "$RUNNER_TEMP/Delivery"
+          tool="$RUNNER_TEMP/tool/tools/net11.0/any/selvage.dll"
+          xvfb-run -a node editors/vscode/test/run.js "$tool" "$RUNNER_TEMP/Delivery"
+          xvfb-run -a node editors/vscode/test/trust.js "$tool" "$RUNNER_TEMP/Delivery" editors-linux/Selvage.VSCode.*.vsix

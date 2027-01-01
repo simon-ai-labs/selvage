@@ -177,7 +177,7 @@ public sealed class ProgramExtractorTests
         var last = program.Classes.Single(c => c.Name == "Last");
         Assert.HasCount(3, last.Bases, "Last, Sub and Cell.");
         Assert.AreEqual((last.Token, program.Classes.Single(c => c.Name == "Cell").Token), (last.Bases[0], last.Bases[2]));
-        Assert.AreEqual(last.Token, (int)program.Methods.Single().Code!.Instructions.Single(i => i.Op == ProgramOp.Isinst).Operand);
+        Assert.AreEqual(last.Token, (int)program.Methods.Single().Code.Instructions.Single(i => i.Op == ProgramOp.Isinst).Operand);
         Assert.IsFalse(Program("public static bool M(Cell c) => c == null;").Classes.Any(c => c.Name == "Last"), "Neighbouring case: nobody asks for it.");
     }
 
@@ -1334,7 +1334,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract($"public static int M(int i) => System.Math.Sign({literal}) + i;");
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported!, $"The opcode 0x{opcode} at IL offset 0 is outside the profile.");
+        StringAssert.Contains(extraction.Unsupported, $"The opcode 0x{opcode} at IL offset 0 is outside the profile.");
     }
 
     // issue 351

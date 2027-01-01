@@ -45,7 +45,7 @@ public sealed partial class DiagnosticExampleTests
         var compilation = TestSources.Compile($"using System;\nusing Selvage;\npublic static class Example\n{{\n{text}}}\n");
         var result = ContractBinder.Bind(compilation);
         CollectionAssert.AreEqual(kind == "fails" ? new[] { code } : [], result.Diagnostics.Select(d => d.Id).ToArray(), TestSources.Show(result.Diagnostics));
-        Assert.IsTrue(kind == "fails" || result.Rules.Count() == 1, "The corrected example has one rule.");
+        Assert.IsTrue(kind == "fails" || result.Rules.Length == 1, "The corrected example has one rule.");
         TestSources.AssertEditorAgrees(compilation, result); // issue 471
     }
 

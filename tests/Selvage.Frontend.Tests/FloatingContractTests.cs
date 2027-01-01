@@ -219,7 +219,7 @@ public sealed class FloatingContractTests
         var rejected = ContractBinder.Bind(compilation).Diagnostics.Single();
         Assert.AreEqual("SEL1009", rejected.Id);
         TestSources.AssertAt(rejected, "M");
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var rule = bound.Rules.Single().Rule;
         Assert.AreEqual(type, rule.Target.Returns);
@@ -253,7 +253,7 @@ public sealed class FloatingContractTests
                 }
             }
             """);
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Rules);
         var diagnostic = bound.Diagnostics.Single();
         Assert.AreEqual(code, diagnostic.Id);
@@ -275,7 +275,7 @@ public sealed class FloatingContractTests
                 }
             }
             """);
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var comparison = bound.Rules.Single().Rule.Ensures.Children[1];
         Assert.AreEqual(IrOp.Eq, comparison.Op);
@@ -305,7 +305,7 @@ public sealed class FloatingContractTests
         TestSources.AssertAt(rejected[1], "X", 2);
         TestSources.AssertAt(rejected[2], "X", 3);
         TestSources.AssertAt(rejected[3], "0f");
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var fields = bound.Rules.Single().Rule.Observed.Where(o => o.Type == IrType.Single).ToList();
         Assert.AreEqual(2, fields.Count);
