@@ -51,7 +51,7 @@ public sealed class EnumTests
     [TestMethod]
     [DataRow("public static bool M(char c) { Spec.Ensures((bool r) => r); return true; }", "parameter type char is outside the profile")]
     [DataRow("public static bool M(System.DayOfWeek d) { Spec.Ensures((bool r) => r); return true; }", "parameter type System.DayOfWeek is an enum of .NET itself; only enums of the same assembly and of the DLLs delivered with it are in the profile")]
-    [DataRow("public static bool M(System.Guid d) { Spec.Ensures((bool r) => r); return true; }", "parameter type System.Guid is outside the profile (bool, an integer type, decimal, BigInteger, enum, Nullable<T> of these, string, non-generic class or struct of the same assembly)")]
+    [DataRow("public static bool M(System.Guid d) { Spec.Ensures((bool r) => r); return true; }", "parameter type System.Guid is outside the profile (bool, an integer type, decimal, BigInteger, enum, Nullable<T> of these, string, non-generic class or struct of the same assembly, tuple of two to seven of these)")]
     public void OtherTypesAreRefusedWithTheirReason(string member, string reason)
     {
         var result = Bind("[Verify] " + member);

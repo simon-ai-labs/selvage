@@ -111,7 +111,7 @@ namespace Selvage.Frontend.Binding
         }
 
         private static string? Parameter(ITypeSymbol type, IMethodSymbol method, bool objects, bool floatingPoint)
-            => floatingPoint && ContractBinder.FloatingType(type) != null || objects && (ContractBinder.IsComparedArray(type, method) || ContractBinder.HasEntries(type, method) || (ContractBinder.IsEnumerable(type) && ContractBinder.IsText(ContractBinder.EntryType(type))) || ContractBinder.HasKeys(type, method))
+            => floatingPoint && ContractBinder.FloatingType(type) != null || objects && (ContractBinder.IsComparedArray(type, method) || ContractBinder.HasEntries(type, method) || ContractBinder.HasStructs(type, method) || (ContractBinder.IsEnumerable(type) && ContractBinder.IsText(ContractBinder.EntryType(type))) || ContractBinder.HasKeys(type, method))
                 ? null : ContractBinder.Outside("parameter type ", type, method, objects);
 
         private static string? Result(IMethodSymbol method, bool objects, bool floatingPoint)

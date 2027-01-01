@@ -434,7 +434,7 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
     /// asks only at the call itself whether the calling class derives from the other one, and the model has no next step there.
     /// </summary>
     /// <param name="op">The instruction with the reference; null for a row that ties a method of the DLL to the one named, which has to be one that can be overridden.</param>
-    /// <param name="isDescribed">Whether the model describes the constructor of this struct also for a new value on the stack: the builder of interpolated texts (ADR-40) and decimal (ADR-48).</param>
+    /// <param name="isDescribed">Whether the model describes the constructor of this struct also for a new value on the stack: the builder of interpolated texts (ADR-40), decimal (ADR-48) and a tuple (ADR-78).</param>
     public string? Lacks(MemberReferenceHandle handle, ProgramOp? op, bool isDescribed = false) => Ask(r => r.Member(handle, op, isDescribed));
 
     private string? Member(MemberReferenceHandle handle, ProgramOp? op, bool isDescribed)

@@ -11,7 +11,7 @@ public class PredicateContractTests // issue 118
         using System.Linq;
         public enum Tone { Low, High }
         public sealed class Line { public int Units; public string Name; public Line Next; public int[] Parts; public static bool Good(Line x) => true; }
-        public class Open { public int Units; }
+        public class Open { public int Units; } public struct Coin { public int Cents; }
         public sealed class T
         {
             public int Limit; public int[] Kept;
@@ -353,9 +353,40 @@ public class PredicateContractTests // issue 118
         TestSources.AssertAt(diagnostic, at);
     }
 
+    /// <summary>
+    /// For the model an entry that is a struct is a reference and could be null. .NET has no such null, so the rule assumes that there is none, and only where a clause has a condition for the entries (ADR-77).
+    /// </summary>
+    [TestMethod] // issue 571
+    [DataRow("List<Coin>", "a.All(x => x.Cents > 0)", 2)]
+    [DataRow("IReadOnlyCollection<Coin>", "a.Any(x => x.Cents > 0)", 2)]
+    [DataRow("IEnumerable<Coin>", "a.All(x => x.Cents > 0)", 2)]
+    [DataRow("ImmutableArray<Coin>", "a.All(x => x.Cents > 0)", 2)]
+    [DataRow("IEnumerable<(int N, Coin M)>", "a.All(x => x.N > x.M.Cents)", 2)]
+    [DataRow("IEnumerable<Coin>", "a.All(x => x.Cents > 0) || a.Any(x => x.Cents < 0)", 3, DisplayName = "assumed once for two conditions")]
+    [DataRow("IEnumerable<Coin>", "a == null", 0, DisplayName = "no condition")]
+    [DataRow("IEnumerable<Line>", "a.All(x => x != null && x.Units > 0)", 1, DisplayName = "objects can be null")]
+    public void AnEntryThatIsAStructIsNeverNull(string type, string clause, int comparisons)
+    {
+        var rule = Bind(clause, type + " a");
+
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        Assert.HasCount(comparisons, rule.Observed.Where(o => o.Kind == IrObservationKind.Items));
+        Assert.AreEqual(comparisons > 1, rule.Requires is not null);
+        if (rule.Requires is { } requires)
+        {
+            bool Given(IrObject? entries) => IrEvaluator.Evaluate(requires, IrCall.Entered([entries]).Read(rule), True).IsTrue;
+            Assert.IsTrue(Given(null), "Nothing is assumed of the list itself.");
+            Assert.IsTrue(Given(new(0, "") { Items = [] }));
+            Assert.IsFalse(Given(new(0, "") { Items = [null] }), "An entry that no .NET program can have.");
+        }
+    }
+
     /// <summary>An array of an open class can be one of a derived class. What a field holds behind <c>IEnumerable</c> can be a query.</summary>
     [TestMethod] // issue 571
     [DataRow("bool M(Open[] a)", "r", "M", "SEL1009", "parameter type Open[]")]
+    [DataRow("bool M(Coin[] a)", "r", "M", "SEL1009", "parameter type Coin[]")]
+    [DataRow("bool M((int, int)[] a)", "r", "M", "SEL1009", "parameter type (int, int)[]")]
+    [DataRow("bool M(IEnumerable<int?> a)", "r", "M", "SEL1009", "parameter type System.Collections.Generic.IEnumerable<int?>")]
     [DataRow("bool M(IEnumerable<double> a)", "r", "M", "SEL1009", "parameter type System.Collections.Generic.IEnumerable<double>")]
     [DataRow("bool M(IEnumerable<object> a)", "r", "M", "SEL1009", "parameter type System.Collections.Generic.IEnumerable<object>")]
     [DataRow("bool M(System.Collections.IEnumerable a)", "r", "M", "SEL1009", "parameter type System.Collections.IEnumerable")]

@@ -8,6 +8,10 @@ what is missing.
 **Conditions over entries that name the call ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567), [ADR-73](adr/ADR-73-conditions-over-entries.md)):** The condition of `All` and `Any` in a clause may read parameters, fields and the result, and a rule may have several of them, also beside `Spec.SameValues`. **This changes what is trusted:** in `Rule.lean` a
 condition sees the arguments and the result of the call, and `Items` has a bound and a number of entries that no clause uses yet. The axioms, the model, the assumptions and the lock are unchanged. Eleven clauses were compared with the .NET runtime in Debug and in Release, each for 360 calls. STATUSRUN
 
+**Tuples ([issue 579](https://github.com/simon-ai-labs/selvage/issues/579), [ADR-78](adr/ADR-78-tuples.md)):** A tuple of two to seven parts can be a parameter, a result, a local variable and an entry of a `List<T>` or `IReadOnlyList<T>`. It is a struct of ADR-23 for Lean, so the proof library did not change.
+Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. Open stays a loop over a list of tuples; outside are
+`float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
+
 **The text of a `long` ([issue 574](https://github.com/simon-ai-labs/selvage/issues/574), [ADR-71](adr/ADR-71-text-of-a-long.md)):** `n.ToString(CultureInfo.InvariantCulture)` of a `long` can stand in a method and in a clause, with its exact text. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`): a text is known by a
 number without a size instead of one with 64 bits, and `Numbers.lean` proves that two decimal texts, or one of them and a literal, have the same number only if they are the same text. The axioms and the lock are unchanged, and assumption A47 also names `long`. Every kept proof is made again once; approved rules stay approved. `uint`, `ulong`, formats and other cultures stay outside.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build, the proof library with both conformance targets, the unit tests, the end-to-end tests that compare the model with the .NET runtime and those about texts, keys and the skill, and in Release the samples `Starter`, `Native`, `Examples`, `Discounts`, `Objects`, `Enums`, `Payments`, `Programs`, `Reconciliation` and `Refuted`.
@@ -343,7 +347,7 @@ the package from nuget.org. Since `1.0.0` a clause is judged where it is written
 with the SDK 11.0.101: a rule `r == 0` was reported as proven, and the DLL returned -48205658. Earlier versions refuse every struct of the assembly; structs and classes without the attribute are
 not affected. Verify methods with such a struct again with a later version. **Published in `1.1.1`:** the extractor accepts only automatic and sequential layout and
 refuses everything else (`SEL1101`). The proof library, the axioms and the lock are unchanged. Run on
-Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
+Linux x64 with Lean 4.37.1: the Release build with 89 of 89 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
 **Every build verifies its rules, Debug included ([issue 197](https://github.com/simon-ai-labs/selvage/issues/197), 2026-12-26), published in `1.1.1`:** Up to `1.1.0` only a Release build proved anything. A Debug build with a refuted rule succeeded without a word, and with it a plain `dotnet build` and `dotnet test`.
@@ -715,7 +719,7 @@ The end-to-end tests, the acceptance scripts and the coverage were left to the C
 
 **More rules about Selvage itself (2026-12-24), published in `1.1.1`:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
 `Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
-lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 88 of 88 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of
+lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 89 of 89 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of
 1042 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
 **`Selvage.Build` `1.1.0` as the verifier of Selvage (issue 76, 2026-12-24):** the reference is raised from `1.0.1`, and the step that wrote the package definition for
@@ -761,7 +765,7 @@ left to the job `proofs` in the CI. Not run: Windows, macOS and the container im
 ([ADR-21](adr/ADR-21-strings-by-content.md)). **This changes the trusted part of the proof library:** a string literal and the comparisons of two strings have a
 meaning in the model (assumption A22). Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`, the unit tests (949 of 949 in `Selvage.Tests`, 550 of 550 in `Selvage.Frontend.Tests`), the comparison of the
 model with the .NET runtime for all programs, the Release build with its 60 rules about Selvage itself, and the acceptance runs of `samples/Programs` (22 of 22 proven) and
-`samples/Refuted` (88 of 88 refuted). The other end-to-end tests, the other acceptance parts and the coverage were left to the job `proofs` in the CI. Not covered: everything
+`samples/Refuted` (89 of 89 refuted). The other end-to-end tests, the other acceptance parts and the coverage were left to the job `proofs` in the CI. Not covered: everything
 that takes a string apart or puts one together, a `switch` over many strings, and strings in arrays and lists. 
 
 **Values that may be missing (issue 78, 2026-12-24), published in `1.1.0`:** `int?` and the other `Nullable<T>` of numbers, `bool` and enums are proven
@@ -990,7 +994,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 85 of 85 methods proven |
+| `samples/Programs` | 89 of 89 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

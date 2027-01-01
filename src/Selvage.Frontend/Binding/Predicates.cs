@@ -52,15 +52,17 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !ContractBinder.IsComparedArray(operand.Type, _method))
+            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasStructs(operand.Type, _method) || ContractBinder.IsText(ContractBinder.EntryType(operand.Type))))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them or a class of the same assembly, which is sealed for an array");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them, string or a class of the same assembly, which is sealed for an array, or one of these but an array of structs of the same assembly or tuples");
                 return null;
             }
 
             var (observations, indices) = (_observations, _indices);
             (_observations, _indices, _entry) = (new List<IrObservation>(), new Dictionary<IrObservation, int>(), symbol.Parameters[0]);
             var met = TranslateWhole(condition);
+            var values = Values(symbol.Parameters[0].Type, new IrPlace(0, [], _old)).ToList();
+            met = met is null ? null : AllOf(values.Select(Exists).Append(met));
             var read = _observations;
             (_observations, _indices, _entry) = (observations, indices, null);
             if (met is null)
@@ -97,6 +99,11 @@ namespace Selvage.Frontend.Binding
                     .Select(n => Observe(n.Kind == IrObservationKind.Value ? IrObservation.Value(n.Place, n.Type) : IrObservation.IsNull(n.Place))).Distinct()
                     .Select(o => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, o, o)).Aggregate((a, b) => IrExpr.Binary(IrOp.And, IrType.Bool, false, a, b));
                 exists = IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, IrExpr.Binary(IrOp.Or, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, length, IrExpr.Int32(0)), all));
+            }
+
+            if (values.Count > 0)
+            {
+                _asked[new IrPlace(place.Root, [], true)] = symbol.Parameters[0].Type;
             }
 
             var every = Observe(IrObservation.Items(place, place, read, isAny ? Not(met) : met));

@@ -265,7 +265,9 @@ public static partial class ProgramExtractor
                 tables.AskForTexts();
             }
 
-            var tokens = named.ToDictionary(n => n, tables.Field);
+            // Which token a part of a tuple has is known only after the code.
+            var ofTuples = named.Where(n => n.Class.StartsWith(ProgramTuple.Generic, StringComparison.Ordinal)).ToList();
+            var tokens = named.Except(ofTuples).ToDictionary(n => n, tables.Field);
             pending.Enqueue(entry);
             while (pending.Count > 0)
             {
@@ -287,6 +289,13 @@ public static partial class ProgramExtractor
                 }
 
                 calls.Dispatch();
+            }
+
+            DescribeTuples();
+            var tuples = tables.Classes.Keys.Where(kinds.Tuples.ContainsKey).Select(t => kinds.Tuples[t]).ToList();
+            foreach (var part in ofTuples)
+            {
+                tokens[part] = Field(part, tuples);
             }
 
             // It loads a type with all its fields and methods, also with those the program does not use.
@@ -345,7 +354,7 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. tables.Methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. tables.Externals.Values.OrderBy(e => e.Token)],
                 [.. tables.Fields.Values.OrderBy(f => f.Token)], [.. tables.Classes.Values.OrderBy(c => c.Token)],
-                [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)])
+                [.. calls.Overrides], [.. tables.Statics.Values.OrderBy(s => s.Token)], [.. cleared.Keys.Order()])
             { Texts = tables.Literals, Keyed = tables.Fields.Values.Where(f => kinds.Keyed.ContainsKey(f.Kind.Type)).ToDictionary(f => f.Token, f => kinds.Keyed[f.Kind.Type]), Caught = caught, CaughtTypes = CaughtTypes(), Entries = tables.Entries, Types = Related(), Puts = staticFields.Puts }, tokens);
         }
 
@@ -558,7 +567,11 @@ public static partial class ProgramExtractor
                         Reference(i, code.Instructions, name);
                         break;
                     case ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldflda:
-                        tables.Field((int)i.Operand, name);
+                        if (!PartOfTuple((int)i.Operand, i.Op, name))
+                        {
+                            tables.Field((int)i.Operand, name);
+                        }
+
                         break;
                     case ProgramOp.Ldstr:
                         tables.Literal((int)i.Operand, name);
@@ -644,8 +657,14 @@ public static partial class ProgramExtractor
             var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].Concat(tables.Externals.Values.Where(ProgramDecimal.Makes).Select(e => e.Token)).ToHashSet(), Structs(method),
                 numbers[".const"].Concat(numbers[".decConst"]).Where(e => e.Operation is ProgramBigInteger.Zero or ProgramDecimal.Zero).Select(e => e.Token).ToHashSet(),
                 described[false].Where(t => tables.Methods[t].Parameters.Count == 2).ToHashSet());
-            return left is null ? resolved
-                : throw new Refused($"{method.Name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
+            if (left is null)
+            {
+                return resolved.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && made.ContainsKey((int)i.Operand)) is not { } inPlace ? resolved
+                    : throw new Refused($"{method.Name} makes a tuple directly in a variable, with a jump (?:, ??, &&, || or switch) in one of its parts (IL offset {inPlace.Offset}); put the value of that part into a variable first.");
+            }
+
+            RequireNoMemberOfAPart(code, method.Name);
+            throw new Refused($"{method.Name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
         }
 
         /// <summary>The constants of decimal are members of the table. The one store to a constant field is in the static constructor, which is never read as a method.</summary>
@@ -665,8 +684,8 @@ public static partial class ProgramExtractor
                 .Where(m => (m.Definition.Attributes & MethodAttributes.Static) == 0 && kinds.IsStruct(MetadataTokens.GetToken(m.Definition.GetDeclaringType())))
                 .ToLookup(m => ProgramKinds.Returned(m.Definition.DecodeSignature(kinds, [])) is null, m => m.Token);
             var types = method.Parameters.Concat(method.Locals).Select(k => k.Class).Where(kinds.IsStruct)
-                .Concat(method.Code.Instructions.Where(i => i.Op == ProgramOp.Initobj).Select(i => (int)i.Operand).Where(kinds.IsStruct)).ToHashSet();
-            return new(types, called[false].ToHashSet(), called[true].ToHashSet(), method.Parameters, method.Locals);
+                .Concat(method.Code.Instructions.Where(i => i.Op == ProgramOp.Initobj).Select(i => (int)i.Operand).Where(t => kinds.IsStruct(t) || cleared.ContainsKey(t))).ToHashSet();
+            return new(types, called[false].ToHashSet(), called[true].Concat(made.Keys).ToHashSet(), method.Parameters, method.Locals);
         }
 
         /// <summary>The class an object is tested for or cast to. An object knows its classes of this assembly, no interfaces and no type arguments.</summary>
@@ -695,6 +714,11 @@ public static partial class ProgramExtractor
                 Tested(token, from, name, i.Offset);
                 tables.Set(ProgramStruct.ZeroMethod(token, tables.Classes[token].Name));
             }
+            else if (TupleOf(type) is { } tuple)
+            {
+                tables.Class(tuple.Token);
+                cleared[token] = tuple;
+            }
             else if (kinds.IsBigInteger(type))
             {
                 tables.Set(ProgramBigInteger.Empty(token));
@@ -720,7 +744,7 @@ public static partial class ProgramExtractor
                     ProgramOp.Ldarga => method.Parameters.ElementAtOrDefault(at),
                     ProgramOp.Ldloca => method.Locals.ElementAtOrDefault(at),
                     // Not from the table of fields: there one with a struct counts as unknown.
-                    ProgramOp.Ldflda => md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(at)).DecodeSignature(kinds, []),
+                    ProgramOp.Ldflda when MetadataTokens.EntityHandle(at).Kind == HandleKind.FieldDefinition => md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(at)).DecodeSignature(kinds, []),
                     _ => null,
                 };
                 if (held == ProgramBuilder.Kind)
@@ -924,6 +948,7 @@ public static partial class ProgramExtractor
         private static readonly ImmutableArray<Func<Reader, CallSite, bool>> Described =
         [
             (r, c) => r.AsText(c),
+            (r, c) => r.MakesTuple(c),
             (r, c) => r.RuntimeCall(c),
             (r, c) => r.InitOfObject(c),
             (r, c) => r.BaseOfException(c),
@@ -1155,10 +1180,15 @@ public static partial class ProgramExtractor
         /// <summary>A member of <c>ImmutableArray</c> (ADR-77).</summary>
         private bool OfImmutable(CallSite c)
         {
-            if (c.Type != ProgramTypes.Immutable || c.Call.Op != ProgramOp.Call || !kinds.IsImmutables(c.Member.Parent) || c.Arguments is not [var entry] || kinds.TypeOf(c.Member.Parent) is not { Shape: ProgramShape.Array } self
-                || ProgramImmutable.Member(c.Token, c.Name, self, entry, c.Signature) is not { } method)
+            if (c.Type != ProgramTypes.Immutable || !kinds.IsImmutables(c.Member.Parent))
             {
                 return false;
+            }
+
+            if (c.Call.Op != ProgramOp.Call || c.Arguments is not [var entry] || kinds.TypeOf(c.Member.Parent) is not { Shape: ProgramShape.Array } self
+                || ProgramImmutable.Member(c.Token, c.Name, self, entry, c.Signature, isValue: kinds.IsNullableOrStruct(entry)) is not { } method)
+            {
+                throw new Refused($"{c.From} uses {c.FullName} (IL offset {c.Call.Offset}), which is outside the profile. Of an ImmutableArray<T> described are Length, IsEmpty, IsDefault, IsDefaultOrEmpty, == and !=, All and Any, and the indexer unless the entries are strings, structs or tuples.");
             }
 
             if (kinds.IsString(entry))
@@ -1267,7 +1297,7 @@ public static partial class ProgramExtractor
         private void RequireDeclared(MemberReferenceHandle handle, ProgramInstruction i, string from)
         {
             var member = md.GetMemberReference(handle);
-            if (referenced.Lacks(handle, i.Op, kinds.IsBuilder(member.Parent) || (kinds.IsDecimal(member.Parent) && Computed(member, md.GetString(member.Name)) is { } made && ProgramDecimal.Makes(made))) is { } lacks)
+            if (referenced.Lacks(handle, i.Op, kinds.IsBuilder(member.Parent) || TupleOf(member.Parent) is not null || (kinds.IsDecimal(member.Parent) && Computed(member, md.GetString(member.Name)) is { } result && ProgramDecimal.Makes(result))) is { } lacks)
             {
                 throw new Refused($"{from} uses {kinds.Parent(member.Parent).Name}::{md.GetString(member.Name)}{lacks} (IL offset {i.Offset}); {(lacks.Contains(", but ", StringComparison.Ordinal) ? "that is outside the profile" : "the runtime throws there")}.");
             }
@@ -1592,7 +1622,7 @@ public static partial class ProgramExtractor
         private ProgramKind? OfEntries(GenericCall c, out BlobReader signature)
         {
             signature = default;
-            return c.Specification.DecodeSignature(kinds, []) is [{ Type: not 0 } entry] && !kinds.IsNullableOrStruct(entry)
+            return c.Specification.DecodeSignature(kinds, []) is [{ Type: not 0 } entry] && !ProgramOptional.IsClass(entry.Class)
                 && ((kinds.IsLinq(c.Member.Parent) && HasOneTypeParameter(c, "System.Linq.Enumerable", out signature))
                     || (kinds.IsImmutables(c.Member.Parent) && HasOneTypeParameter(c, "System.Linq.ImmutableArrayExtensions", out signature))) ? entry : null;
         }
@@ -1601,7 +1631,7 @@ public static partial class ProgramExtractor
         private bool Linq(GenericCall c)
         {
             const string enumerable = "System.Collections.Generic.IEnumerable`1";
-            if (OfEntries(c, out var signature) is not { } entry)
+            if (OfEntries(c, out var signature) is not { } entry || kinds.IsNullableOrStruct(entry))
             {
                 return false;
             }

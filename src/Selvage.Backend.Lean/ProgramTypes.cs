@@ -86,6 +86,18 @@ public sealed class ProgramTypes
     /// <summary>For a type of the assembly its token, otherwise 0.</summary>
     public int TokenOf(int type) => Math.Max(types[type - 1].Token, 0);
 
+    /// <summary>The name of a type as a signature writes it, without the assembly it comes from.</summary>
+    /// <param name="own">The name of a type of the assembly by its token.</param>
+    public string NameOf(int type, Func<int, string> own)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        var named = types[type - 1];
+        var arguments = named.Arguments.Select(a => NameOf(a, own)).ToList();
+        return named.Token > 0 ? own(named.Token)
+            : named.Name.StartsWith('[') ? arguments[0] + (named.Name == Array ? Array : $"[{new string(',', int.Parse(named.Name[1..^1], CultureInfo.InvariantCulture) - 1)}]")
+            : named.Name[(named.Name.IndexOf(' ', StringComparison.Ordinal) + 1)..] + (arguments.Count == 0 ? "" : $"<{string.Join(',', arguments)}>");
+    }
+
     /// <summary>The type parameter at this position of the generic type for which <see cref="Derives"/> is called.</summary>
     public int OfParameter(int at) => Of(-1 - at, true);
 

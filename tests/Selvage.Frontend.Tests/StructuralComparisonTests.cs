@@ -241,7 +241,7 @@ public sealed class StructuralComparisonTests
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + shown);
-        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, an ImmutableArray<T> of these or of any class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a class of the same assembly, and as a parameter an IEnumerable<T> of these");
+        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, an ImmutableArray<T> of these or of any class, struct or tuple of these, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a class or struct of the same assembly or a tuple, and as a parameter an IEnumerable<T> of these");
     }
 
     /// <summary>Two entries of a class that is not sealed can have fields of derived classes, which nothing here compares.</summary>

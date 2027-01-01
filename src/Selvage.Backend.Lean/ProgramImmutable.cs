@@ -19,7 +19,8 @@ public static class ProgramImmutable
     /// <param name="self">The type with its entries.</param>
     /// <param name="entry">The type of an entry as the program names it.</param>
     /// <param name="signature">The member with the type arguments in the place of the type parameters.</param>
-    public static ProgramMethod? Member(int token, string name, ProgramKind self, ProgramKind entry, MethodSignature<ProgramKind> signature)
+    /// <param name="isValue">Whether the entries are structs. What the array holds is a reference for the model, and <see cref="ProgramPaths"/> takes no reference from it for a struct.</param>
+    public static ProgramMethod? Member(int token, string name, ProgramKind self, ProgramKind entry, MethodSignature<ProgramKind> signature, bool isValue = false)
     {
         var (isInstance, parameters, returns) = (signature.Header.IsInstance, signature.ParameterTypes, signature.ReturnType);
         return (name, isInstance, parameters.Length) switch
@@ -33,7 +34,7 @@ public static class ProgramImmutable
             // ldarg.0, brtrue.s over (ldc.i4.1, ret), then as for IsEmpty
             ("get_IsDefaultOrEmpty", true, 0) when returns == ProgramKind.Bool => Described(ProgramKind.Bool, 0x02, 0x2D, 0x02, 0x17, 0x2A, 0x02, 0x8E, 0x69, 0x16, 0xFE, 0x01, 0x2A),
             // ldarg.0, ldarg.1, ldelem, ret. In the described method a string would be an object that can be compared (shapeOf in proofs/Selvage/Program/Paths.lean).
-            ("get_Item", true, 1) when parameters[0] == ProgramKind.Int32 && Load(entry) is { } load => Described(entry, 0x02, 0x03, load, 0x2A),
+            ("get_Item", true, 1) when parameters[0] == ProgramKind.Int32 && !isValue && Load(entry) is { } load => Described(entry, 0x02, 0x03, load, 0x2A),
             // ldarg.0, ldarg.1, ceq, ret, and with ldc.i4.0, ceq for the other one. They take the values and no addresses.
             ("op_Equality", false, 2) when returns == ProgramKind.Bool && parameters.All(p => p.Type == self.Type) => Described(ProgramKind.Bool, 0x02, 0x03, 0xFE, 0x01, 0x2A),
             ("op_Inequality", false, 2) when returns == ProgramKind.Bool && parameters.All(p => p.Type == self.Type) => Described(ProgramKind.Bool, 0x02, 0x03, 0xFE, 0x01, 0x16, 0xFE, 0x01, 0x2A),

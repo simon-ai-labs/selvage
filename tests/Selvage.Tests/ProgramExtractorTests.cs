@@ -1240,6 +1240,8 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(ImmutableArray<short> a) => a.Length;", DisplayName = "entries the model does not describe")]
     [DataRow("public static string M(ImmutableArray<string> a) => a[1];", DisplayName = "a string as an entry, which the model of a described member does not tell from an object")]
     [DataRow("public static int M(ImmutableArray<Cell> a) => a.As<Sub>().Length;", DisplayName = "As, which can give the one of default")]
+    [DataRow("public static int M(ImmutableArray<(int, int)> a) => a[1].Item1;", DisplayName = "a tuple as an entry")]
+    [DataRow("public struct Pair { public int A; } public static int M(ImmutableArray<Pair> a) => a[1].A;", DisplayName = "a struct as an entry")]
     public void OtherUsesOfAnImmutableArrayAreRefused(string members)
     {
         var image = Compile(members, "using System.Collections.Immutable; using System.Linq; " + Types);
@@ -1247,6 +1249,26 @@ public sealed class ProgramExtractorTests
 
         Assert.IsNull(extraction.Image);
         StringAssert.Contains(extraction.Unsupported, "outside the profile");
+    }
+
+    /// <summary>Structs and tuples as entries: what asks a condition for each takes them (ADR-77). An array of them is not described.</summary>
+    [TestMethod] // issue 571
+    [DataRow("public static bool M(List<Pair> a) => a.All(x => x.A > 0);", null)]
+    [DataRow("public static bool M(IReadOnlyCollection<Pair> a) => a.Any(x => x.IsNone);", null, DisplayName = "a property of the struct")]
+    [DataRow("public static bool M(IEnumerable<Pair> a) => a.All(x => x.A > 0);", null)]
+    [DataRow("public static bool M(IEnumerable<(int, Pair)> a) => a.All(x => x.Item1 > x.Item2.A);", null)]
+    [DataRow("public static bool M(ImmutableArray<(int, int)> a) => a.Any(x => x.Item1 > x.Item2);", null)]
+    [DataRow("public static int M(List<Pair> a) => a[1].A;", null, DisplayName = "the entry of a list")]
+    [DataRow("public static bool M(List<string> a) => a.All(x => x != null);", "an invalid path", DisplayName = "a string as an entry, which no delegate takes")]
+    [DataRow("public static int M(Pair[] a) => a[1].A;", "outside the profile", DisplayName = "an array of structs")]
+    [DataRow("public static bool M(IEnumerable<int?> a) => a.All(x => x > 0);", "a generic method outside the profile", DisplayName = "a Nullable as an entry")]
+    public void EntriesThatAreStructsAreDescribed(string members, string? reason)
+    {
+        var image = Compile(members + " public struct Pair { public int A; public readonly bool IsNone => A == 0; }", "using System.Collections.Generic; using System.Collections.Immutable; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: _ => 0);
+
+        Assert.AreEqual(reason is null, extraction.Image is not null && extraction.Uncovered is null, extraction.Unsupported ?? extraction.Uncovered);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered ?? "", reason ?? "");
     }
 
     /// <summary>A query calls its functions when it is read. Nothing in the model is one.</summary>
@@ -3806,7 +3828,7 @@ public sealed class ProgramExtractorTests
         var image = Compile(members, Lengths);
         Assert.IsNull(Reason(image));
         var extraction = ProgramExtractor.Extract(AsIn(image, op), Token(image, "T", "M"), []);
-        Assert.AreEqual($"The method T::M uses a Nullable or a struct as one of another type (IL offset {offset}); that is outside the profile.", extraction.Unsupported);
+        Assert.AreEqual($"The method T::M uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset {offset}); that is outside the profile.", extraction.Unsupported);
         Assert.IsNull(extraction.Image);
     }
 
