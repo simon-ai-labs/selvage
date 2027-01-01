@@ -43,4 +43,19 @@ public static class Orders
         return state == OrderState.Open ? "New" : state.ToString();
 #endif
     }
+
+    // 73 · A long as text: the key of an order that came from a database, written whole.
+    [Verify]
+    public static string Key(long id)
+    {
+        Spec.Ensures((string text) => text == "order/" + id.ToString(CultureInfo.InvariantCulture));
+
+#if REFUTED
+        // Broken variant: the number is cut to an int, so that two orders can get one key.
+        var cut = unchecked((int)id);
+        return "order/" + cut.ToString(CultureInfo.InvariantCulture);
+#else
+        return "order/" + id.ToString(CultureInfo.InvariantCulture);
+#endif
+    }
 }

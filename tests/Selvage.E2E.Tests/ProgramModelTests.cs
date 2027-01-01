@@ -1069,9 +1069,9 @@ public sealed class ProgramModelTests
             def joined (name : String) (i : Image) (inputs : List (List (Option Nat))) : IO Unit := match load i, i.text, i.textFields with
               | some p, some c, some (number, length) => do
                 if !p.valid then IO.println s!"{name}: invalid"
-                let heap := known.map fun (n, u) => Obj.inst (some c) [c] fun f => if f = length then .num (.i32 (.ofNat 32 u.length)) else if f = number then .num (.i64 (.ofNat 64 n)) else .code 0
+                let heap := known.map fun (n, u) => Obj.inst (some c) [c] fun f => if f = length then .num (.i32 (.ofNat 32 u.length)) else if f = number then .big n else .code 0
                 for args in inputs do
-                  let ends (texts : Texts) (shown : BitVec 64 × BitVec 32 → String) : String := match enter p i.entry (args.map .ref) with
+                  let ends (texts : Texts) (shown : Int × BitVec 32 → String) : String := match enter p i.entry (args.map .ref) with
                     | none => "no entry"
                     | some f => match run p 2000 f ⟨heap, fun _ => .ref none, texts⟩ with
                       | .returned (some (.num (.i32 b))) _ => toString b.toInt
@@ -1082,12 +1082,12 @@ public sealed class ProgramModelTests
                   IO.println s!"{name}: {ends (.of known) fun t => toString ((named known t).getD [0, 0, 0])}"
                   -- A character behind the first one, and whether two texts are the same, is what the functions say.
                   if !["Second", "Same", "Starts", "Ends", "EndsX", "EndsWhole"].contains name then
-                    IO.println s!"{name}: {ends .base fun t => s!"{t.2.toNat} {if t.2 = 0 then 0 else t.1.toNat / 2 ^ 48}"}"
+                    IO.println s!"{name}: {ends .base fun t => s!"{t.2.toNat} {if t.2 = 0 then 0 else t.1 / firstPlace}"}"
               | _, _, _ => IO.println s!"{name}: does not decode"
 
 
             """);
-        var order = made.Distinct(StringComparer.Ordinal).OrderBy(t => unchecked((ulong)IrText.Number(t))).ToList();
+        var order = made.Distinct(StringComparer.Ordinal).OrderBy(IrText.Number).ToList();
         var expected = new List<string>();
         foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
         {
@@ -1406,6 +1406,36 @@ public sealed class ProgramModelTests
         }
         """;
 
+    private const string WrittenLongMethods = """
+        using System; using System.Globalization;
+        public sealed class Item { public long V; public int N; }
+        public readonly struct Pair(long v) { public readonly long V = v; }
+        public static class T
+        {
+            static long Checked(long n) => n < 0 ? throw new ArgumentOutOfRangeException(nameof(n)) : n;
+            public static string Number(long n) => n.ToString(CultureInfo.InvariantCulture);
+            public static string Next(long n) => unchecked(n + 1).ToString(CultureInfo.InvariantCulture);
+            public static string Narrow(long n) => unchecked((int)n).ToString(CultureInfo.InvariantCulture);
+            public static string Widened(long n) { long w = unchecked((int)n); return w.ToString(CultureInfo.InvariantCulture); }
+            public static string Fields(long n) { var i = new Item { V = n, N = unchecked((int)n) }; return i.V.ToString(CultureInfo.InvariantCulture) + i.N.ToString(CultureInfo.InvariantCulture); }
+            public static string InStruct(long n) { var p = new Pair(n); return p.V.ToString(CultureInfo.InvariantCulture); }
+            public static string Around(long n) => "<" + n.ToString(CultureInfo.InvariantCulture) + ">";
+            public static string BesideNull(long n) => (string)null + n.ToString(CultureInfo.InvariantCulture) + "";
+            public static string AllOfThem(long n) => string.Concat(new[] { n.ToString(CultureInfo.InvariantCulture), null, "" });
+            public static string NoneOfThem(long n) => string.Concat(new string[0]) + n.ToString(CultureInfo.InvariantCulture);
+            public static string Throws(long n) { var c = Checked(n); return c.ToString(CultureInfo.InvariantCulture); }
+            public static int Length(long n) => n.ToString(CultureInfo.InvariantCulture).Length;
+            public static int First(long n) => n.ToString(CultureInfo.InvariantCulture)[0];
+            public static int Is(long n) => n.ToString(CultureInfo.InvariantCulture) == "-2147483649" ? 1 : 0;
+            public static int IsLeast(long n) => n.ToString(CultureInfo.InvariantCulture) == "-9223372036854775808" ? 1 : 0;
+            public static int IsMost(long n) => n.ToString(CultureInfo.InvariantCulture) == "9223372036854775807" ? 1 : 0;
+            public static int IsNull(long n) => n.ToString(CultureInfo.InvariantCulture) == null || n.ToString(CultureInfo.InvariantCulture) == "" ? 1 : 0;
+            public static int AsInt(long n) => n.ToString(CultureInfo.InvariantCulture) == unchecked((int)n).ToString(CultureInfo.InvariantCulture) ? 1 : 0;
+            public static int AsUnsigned(long n) => n.ToString(CultureInfo.InvariantCulture) == unchecked((long)(uint)n).ToString(CultureInfo.InvariantCulture) ? 1 : 0;
+            public static int NoNumber(long n) => n.ToString(CultureInfo.InvariantCulture) == "007" || n.ToString(CultureInfo.InvariantCulture) == "9223372036854775808" || n.ToString(CultureInfo.InvariantCulture) == "-0" ? 1 : 0;
+        }
+        """;
+
     /// <summary>
     /// The text of an int and that of an enum (ADR-64): every number of digits, zero, both signs, both ends of the range, and values with and without a name. The number the model makes has to be the one the
     /// text of the runtime has.
@@ -1415,8 +1445,48 @@ public sealed class ProgramModelTests
     [DataRow(OptimizationLevel.Debug)]
     public async Task NumbersAndNamesAreTheTextsOfTheRuntime(OptimizationLevel optimization) // issue 115
     {
-        var image = Compile(WrittenMethods, optimization);
-        int[] numbers = [0, 1, 5, 7, -1, -3, 9, 10, -120, 200, 255, int.MaxValue, int.MinValue, int.MinValue + 1, .. Enumerable.Range(1, 9).Select(e => (int)Math.Pow(10, e)).SelectMany(p => new[] { p, p - 1, -p, 1 - p })];
+        var expected = await TextsAgreeAsync<int>(WrittenMethods, optimization,
+            [0, 1, 5, 7, -1, -3, 9, 10, -120, 200, 255, int.MaxValue, int.MinValue, int.MinValue + 1, .. Enumerable.Range(1, 9).Select(e => (int)Math.Pow(10, e)).SelectMany(p => new[] { p, p - 1, -p, 1 - p })]);
+        Assert.Contains("Name: [77, 105, 100]", expected);
+        Assert.Contains("Name: [45, 49]", expected);
+        Assert.Contains("Number: [45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56]", expected);
+        Assert.Contains("Is: 1", expected);
+        Assert.DoesNotContain("NoNumber: 1", expected);
+    }
+
+    /// <summary>
+    /// The text of a long (ADR-71): every number of digits, zero, both signs, both ends of the range, and what lies around the ends of an int and of 32 bits, where the numbers of two texts would be the same if only
+    /// the lower half of the long stood in them.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task LongsAreTheTextsOfTheRuntime(OptimizationLevel optimization) // issue 574
+    {
+        var expected = await TextsAgreeAsync<long>(WrittenLongMethods, optimization,
+            [0, 7, -7, .. new[] { int.MaxValue, int.MinValue, uint.MaxValue, 1L << 32, -(1L << 32) }.SelectMany(n => new[] { n - 1, n, n + 1 }), long.MaxValue, long.MaxValue - 1, long.MinValue, long.MinValue + 1,
+                .. Enumerable.Range(0, 19).Select(e => Enumerable.Repeat(10L, e).Aggregate(1L, (a, b) => a * b)).SelectMany(p => new[] { p, p - 1, -p, 1 - p })]);
+        string Units(string text) => "[" + string.Join(", ", text.Select(c => (int)c)) + "]";
+        Assert.Contains("Number: " + Units("-9223372036854775808"), expected);
+        Assert.Contains("Number: " + Units("9223372036854775807"), expected);
+        Assert.Contains("Number: [48]", expected);
+        Assert.Contains("Length: 20", expected);
+        Assert.Contains("Throws: threw argumentOutOfRange", expected);
+        foreach (var (never, method) in new[] { "Is", "IsLeast", "IsMost", "AsInt", "AsUnsigned" }.Select(m => (m + ": 0", m + ": 1")))
+        {
+            Assert.Contains(never, expected);
+            Assert.Contains(method, expected);
+        }
+
+        Assert.DoesNotContain("NoNumber: 1", expected);
+        Assert.DoesNotContain("IsNull: 1", expected);
+    }
+
+    /// <summary>Runs every method of T on every number, in .NET and in the model, and compares the texts.</summary>
+    private static async Task<List<string>> TextsAgreeAsync<T>(string source, OptimizationLevel optimization, T[] numbers) where T : struct, IFormattable
+    {
+        var image = Compile(source, optimization);
+        numbers = [.. numbers.Distinct()];
         var (body, expected, texts) = (new StringBuilder(), new List<string>(), new List<string> { "", "0", "01", "<" });
         foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
         {
@@ -1426,10 +1496,20 @@ public sealed class ProgramModelTests
             body.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval written \"{method.Name}\" Extracted.body [{string.Join(", ", numbers)}]\nend {method.Name}\n");
             foreach (var n in numbers)
             {
-                var result = method.Invoke(null, [n]);
+                object? result;
+                try
+                {
+                    result = method.Invoke(null, [n]);
+                }
+                catch (TargetInvocationException e) when (e.InnerException is ArgumentOutOfRangeException)
+                {
+                    expected.Add($"{method.Name}: threw argumentOutOfRange");
+                    continue;
+                }
+
                 expected.Add($"{method.Name}: {(result is string text ? "[" + string.Join(", ", text.Select(c => (int)c)) + "]" : Convert.ToString(result, CultureInfo.InvariantCulture))}");
                 texts.AddRange(result is string made ? [made, .. method.Name == "Around" ? new[] { made[..^1] } : []] : []);
-                texts.Add(n.ToString(CultureInfo.InvariantCulture));
+                texts.Add(n.ToString(null, CultureInfo.InvariantCulture));
             }
         }
 
@@ -1442,7 +1522,7 @@ public sealed class ProgramModelTests
               | some p => do
                 if !p.valid then IO.println s!"{name}: invalid"
                 for n in inputs do
-                  IO.println s!"{name}: {match enter p i.entry [.num (.i32 (.ofInt 32 n))] with
+                  IO.println s!"{name}: {match enter p i.entry [{{(typeof(T) == typeof(long) ? ".num (.i64 (.ofInt 64 n))" : ".num (.i32 (.ofInt 32 n))")}}] with
                     | none => "no entry"
                     | some f => match run p 2000 f ⟨[], fun _ => .ref none, .of known⟩ with
                       | .returned (some (.num (.i32 b))) _ => toString b.toInt
@@ -1454,11 +1534,7 @@ public sealed class ProgramModelTests
 
             """).Append(body);
         await AgreeAsync(lean.ToString(), ["true", .. expected]);
-        Assert.Contains("Name: [77, 105, 100]", expected);
-        Assert.Contains("Name: [45, 49]", expected);
-        Assert.Contains("Number: [45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56]", expected);
-        Assert.Contains("Is: 1", expected);
-        Assert.DoesNotContain("NoNumber: 1", expected);
+        return expected;
     }
 
     private const string PredicateMethods = """
@@ -1694,7 +1770,7 @@ public sealed class ProgramModelTests
                     | none => .inst none [] fun _ => .ref none
                   let key : List Obj := match text, i.text.bind i.cls with
                     | some _, some c => match args.getLast? with
-                      | some (.ref (some n)) => [((i.textObj c (.ofNat 64 (n - 1), 1)).getD asked)]
+                      | some (.ref (some n)) => [((i.textObj c (((n - 1 : Nat) : Int), 1)).getD asked)]
                       | _ => []
                     | _, _ => []
                   let args := args.map fun | .ref (some 0) => .ref (some 0) | .ref (some _) => .ref (some 1) | v => v

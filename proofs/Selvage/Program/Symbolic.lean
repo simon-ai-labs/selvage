@@ -905,14 +905,23 @@ def joinTerm (a b : Term × Term) : Term × Term :=
 
 /-- `decimal` on terms: the number and the length. -/
 def writtenTerm : Term → Term × Term
-  | .lit n => (.lit (decimal (.ofInt 32 n)).1.toInt, .lit (decimal (.ofInt 32 n)).2.toInt)
-  | a => (.add (.add (.mul (.written false a) (.lit 281474976710656)) (.lit 244920510054400)) a.mkUns32, .written true a)
+  | .lit n => (.lit (decimal (.ofInt 64 n)).1, .lit (decimal (.ofInt 64 n)).2.toInt)
+  | a => (.add (.add (.mul (.written false a) (.lit 1208925819614629174706176)) (.lit 18446744073709551616)) a.mkUns64, .written true a)
+
+/-- The number whose text a call asks for, as `written`. -/
+def writtenOf (wide : Bool) : SVal → Option Term
+  | .i32 a => if wide then none else some a
+  | .i64 a => if wide then some a else none
+  | _ => none
+
+/-- `Texts.at` on terms. -/
+def characterTerm (number : Term) (index : Nat) : Term := if index = 0 then (number.mkDiv 1208925819614629174706176).mkMod 65536 else .char number index
 
 /-- What the first reading of a string from before the call says about its two fields. For null both terms are 0, see `Env.slot`; only that of the length counts then. -/
 def textKnown (w : SWorld) (l : Loc) (number length : Nat) (rest : VC) : VC :=
   if w.reads.contains (l, number) ∧ w.reads.contains (l, length) then rest else
     .assume (congruence w.reads l number (.field · number)) (.assume (congruence w.reads l length (.field · length))
-      (.assume (Term.fits64 (.field l number)) (.assume (Term.fits32 (.field l length)) (.assume (.or (.not (isNull l)) (.eq (.field l length) (.lit 0))) rest))))
+      (.assume (Term.fits32 (.field l length)) (.assume (.or (.not (isNull l)) (.eq (.field l length) (.lit 0))) rest)))
 
 /-- The world after `textKnown`; a string that was read before is not entered again, as every entry is one more question for each later object. -/
 def SWorld.withText (w : SWorld) (l : Loc) (number length : Nat) : SWorld :=
@@ -926,13 +935,13 @@ def textVC (v : SVal) (old : Bool) (w : SWorld) (k : Term × Term → SWorld →
     | some nf, some lf, some (.inst c fields) =>
       if old = false ∧ c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true then
         match (assoc fields number).getD (szero nf.kind), (assoc fields length).getD (szero lf.kind) with
-        | .i64 n, .i32 l => k (n, l.mkBand (.lit 2147483647)) w
+        | .big n, .i32 l => k (n, l.mkBand (.lit 2147483647)) w
         | _, _ => .fail
       else .fail
     | _, _, _ => .fail
   | .loc l, some (number, length) => match i.field number, i.field length, (locClass i params l).bind i.cls with
     | some nf, some lf, some c =>
-      if c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true ∧ nf.kind = .int64 ∧ lf.kind = .int32 ∧ w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true then
+      if c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true ∧ nf.kind = .big ∧ lf.kind = .int32 ∧ w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true then
         textKnown w l number length (k (.field l number, Term.mkBand (.field l length) (.lit 2147483647)) (w.withText l number length))
       else .fail
     | _, _, _ => .fail
@@ -1144,13 +1153,13 @@ def joinedVC (args : List SVal) (result : Option SVal) : Joined → SWorld → (
   | .place q, w, k => placeVC params p args result q w fun v w => match v with
     | none => k none w
     | some v => textVC p.image params v q.old w fun t w => k (some t) w
-  | .literal n l, w, k => k (some (.lit n.toInt, .lit (l &&& 0x7FFFFFFF).toInt)) w
+  | .literal n l, w, k => k (some (.lit n, .lit (l &&& 0x7FFFFFFF).toInt)) w
   | .join a b, w, k => joinedVC args result a w fun x w => joinedVC args result b w fun y w => k (match x, y with
     | some x, some y => some (joinTerm x y)
     | _, _ => none) w
   | .decimal q, w, k => placeVC params p args result q w fun v w => match v with
     | none => k none w
-    | some (.i32 a) => k (some (writtenTerm a)) w
+    | some (.i32 a) | some (.i64 a) => k (some (writtenTerm a)) w
     | _ => .fail
 
 /-- The number or the length of a string. A string from before the call that may be null makes no path: the value is there under the condition that it is not null (ADR-28). -/
@@ -1158,7 +1167,7 @@ def ofTextVC (v : SVal) (f : Nat) (old : Bool) (ty : Ty) (w : SWorld) (k : Ty ×
   match v, p.image.textFields with
   | .loc l, some (number, length) => match p.image.field number, p.image.field length, (locClass p.image params l).bind p.image.cls with
     | some nf, some lf, some c =>
-      if ((f = number ∧ ty = .int64) ∨ (f = length ∧ ty = .int32)) ∧ lookup w.path (isNull l) = none ∧ c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true ∧ nf.kind = .int64 ∧ lf.kind = .int32 ∧
+      if ((f = number ∧ ty = .big) ∨ (f = length ∧ ty = .int32)) ∧ lookup w.path (isNull l) = none ∧ c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true ∧ nf.kind = .big ∧ lf.kind = .int32 ∧
           w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true then
         textKnown w l number length (k (ty, some (.not (isNull l), .field l f)) (w.withText l number length))
       else plain
@@ -1176,7 +1185,7 @@ def keyVC (args : List SVal) (result : Option SVal) (key : Key) (w : SWorld) (k 
   | .place q => placeVC params p args result q w fun v w => match v with
     | none => k none w
     | some v => keyValueVC p.image params v q.old w k
-  | .literal n => k (some (.lit n.toInt)) w
+  | .literal n => k (some (.lit n)) w
 
 /-- What is read of the answer about this key: its condition and its value. -/
 def askedTerm (l : Loc) (key : Term) : Ty → Option (Term × Term)
@@ -1209,7 +1218,7 @@ def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × 
     | some v => match sameTerm v .null with
       | some t => k (.bool, some (.tt, t)) w
       | none => .fail
-  | .joined t length => joinedVC params p args result t w fun t w => k (if length then .int32 else .int64, t.map fun t => (.tt, if length then t.2 else t.1)) w
+  | .joined t length => joinedVC params p args result t w fun t w => k (if length then .int32 else .big, t.map fun t => (.tt, if length then t.2 else t.1)) w
   | .asked q key ty => askedVC params p args result w k q key ty
   | .same q r => placeVC params p args result q w fun v w => placeVC params p args result r w fun u w => match v, u with
     | some v, some u => match sameTerm v u with
@@ -1773,25 +1782,25 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
       | some .sequenceEqual, stack => sequenceVC params p stack w each fun s w => go next s w
       | some (.join n), stack => match spop n stack, p.image.textClass, p.image.textFields with
         | some (args, rest), some c, some (number, length) => textsVC p.image params (.lit 0, .lit 0) args w fun t w =>
-          go next (.new w.news.length :: rest) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
+          go next (.new w.news.length :: rest) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .big t.1)]] }
         | _, _, _ => .fail
       -- Only an array of this run: of another one the number of entries is not known.
       | some .joinAll, .new n :: s => match w.news[n]?, p.image.textClass, p.image.textFields with
         | some (.items elem entries), some c, some (number, length) => if elem = .ref (some c.token) then textsVC p.image params (.lit 0, .lit 0) entries w fun t w =>
-            go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
+            go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .big t.1)]] }
           else .fail
         | _, _, _ => .fail
-      | some (.character index), .i64 n :: s => go next (.i32 (.char n index) :: s) w
-      | some .decimal, .i32 a :: s => match p.image.textClass, p.image.textFields with
-        | some c, some (number, length) => go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 (writtenTerm a).2), (number, .i64 (writtenTerm a).1)]] }
-        | _, _ => .fail
-      | some (.ask q), .i64 k :: .loc l :: s => nonNull (.loc l) w fun w => go next (.i64 (.ask q (.addr l) k) :: s) w
+      | some (.character index), .big n :: s => go next (.i32 (characterTerm n index) :: s) w
+      | some (.decimal wide), v :: s => match writtenOf wide v, p.image.textClass, p.image.textFields with
+        | some a, some c, some (number, length) => go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 (writtenTerm a).2), (number, .big (writtenTerm a).1)]] }
+        | _, _, _ => .fail
+      | some (.ask q), .i64 k :: .loc l :: s | some (.ask q), .big k :: .loc l :: s => nonNull (.loc l) w fun w => go next (.i64 (.ask q (.addr l) k) :: s) w
       | some (.big op), stack => bigVC op stack fun v s => go next (v :: s) w
       | some (.builder op), stack => builderVC p.image params op f.locals stack w fun locals s text w => match text with
         | none => goOn { f with pc := next, stack := s, locals := locals } w
         | some t => match p.image.textClass, p.image.textFields with
           | some c, some (number, length) => goOn { f with pc := next, stack := .new w.news.length :: s, locals := locals }
-              { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
+              { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .big t.1)]] }
           | _, _ => .fail
       | _, _ => .fail
   | .callvirt t => match p.image.method t with
@@ -1849,7 +1858,7 @@ def quiet : Nat → Nat → Bool
   | 0, _ => false
   | depth + 1, t => (assoc p.codes t).any fun c => c.regions.isEmpty && c.instrs.all fun (_, i, _) => match i with
     | .call u => (match assoc p.image.externals u with
-      | some (.character _) | some (.ask _) => true
+      | some (.character _) | some (.ask _) | some (.big (.const _)) | some (.big (.compare _ _ _)) => true
       | _ => false) || quiet depth u
     | .callvirt u => (p.image.method u).any (!·.isVirtual) && quiet depth u
     | .core (.binop .addOvf) | .core (.binop .subOvf) | .core (.binop .mulOvf) | .num _ | .convOvfI4 | .convOvf _ _
