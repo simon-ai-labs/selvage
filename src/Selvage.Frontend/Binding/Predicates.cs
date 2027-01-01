@@ -37,15 +37,16 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !ContractBinder.IsComparedArray(operand.Type!, _method))
+            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !(ContractBinder.IsComparedArray(operand.Type!, _method) || ContractBinder.HasTuples(operand.Type, _method)))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array or a list of int, long, an enum over them or a sealed class of the same assembly");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array or a list of int, long, an enum over them or a sealed class of the same assembly, or a list of tuples");
                 return null;
             }
 
             var (observations, indices, result, state) = (_observations, _indices, _result, _state);
             (_observations, _indices, _result, _state, _entry) = (new List<IrObservation>(), new Dictionary<IrObservation, int>(), null, null, symbol.Parameters[0]);
             var met = Translate(condition);
+            met = met is null ? null : AllOf(Values(symbol.Parameters[0].Type, new IrPlace(0, new IrField[0], _old)).Select(Exists).Append(met));
             var read = _observations;
             (_observations, _indices, _result, _state, _entry) = (observations, indices, result, state, null);
             if (met is null)

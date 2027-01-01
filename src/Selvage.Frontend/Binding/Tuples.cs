@@ -1,0 +1,217 @@
+namespace Selvage.Frontend.Binding
+{
+    /// <summary>Tuples in a clause (ADR-78): their parts, and <c>==</c> and <c>!=</c> between two of them.</summary>
+    internal partial class ObjectTranslator
+    {
+        /// <summary>The structs in an argument of the type: itself and, in a tuple, its parts. None of these places is null, which the model does not know by itself.</summary>
+        private IEnumerable<IrPlace> Values(ITypeSymbol type, IrPlace place)
+            => !ContractBinder.IsStruct(type, _method.ContainingAssembly) ? Enumerable.Empty<IrPlace>()
+                : !ContractBinder.IsTuple(type) ? new[] { place }
+                : new[] { place }.Concat(((INamedTypeSymbol)type).TupleElements.SelectMany(p => Values(p.Type, place.Then(ContractBinder.FieldOf(p)))));
+
+        private IrExpr Exists(IrPlace place) => Not(Observe(IrObservation.IsNull(place)));
+
+        private static IrExpr AllOf(IEnumerable<IrExpr> conditions) => conditions.Aggregate((all, one) => IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
+
+        /// <summary>
+        /// That no entry of a list of tuples is null, which the model does not know by itself. A rule compares the entries of one list at most, so nothing is added to one that
+        /// does it already, and only the first such list counts. What is missing then leaves the rule open.
+        /// </summary>
+        public IrExpr? Entries()
+        {
+            if (_observations.Exists(o => o.Kind == IrObservationKind.Items) || _method.Parameters.FirstOrDefault(p => ContractBinder.HasTuples(p.Type, _method)) is not { } list)
+            {
+                return null;
+            }
+
+            var read = Values(ContractBinder.EntryType(list.Type)!, new IrPlace(0, new IrField[0], true)).Select(IrObservation.IsNull).ToList();
+            var place = new IrPlace(Argument(list), new IrField[0], true);
+            return Observe(IrObservation.Items(place, place, read, AllOf(read.Select((_, i) => Not(IrExpr.Param(i, IrType.Bool))))));
+        }
+
+        /// <summary>An operand of a comparison of tuples: the place of a whole one, or the parts of one that is written out.</summary>
+        private readonly struct TupleExpr
+        {
+            public TupleExpr(ITypeSymbol type, IrPlace place)
+            {
+                Type = type; Place = place; Written = null;
+            }
+
+            public TupleExpr(ITypeSymbol? type, IOperation written)
+            {
+                Type = type; Place = null; Written = written;
+            }
+
+            /// <summary>Null for a written null without a type.</summary>
+            public ITypeSymbol? Type { get; }
+            public IrPlace? Place { get; }
+            public IOperation? Written { get; }
+        }
+
+        /// <summary>
+        /// <c>a == b</c> for two tuples. C# compares the parts with the <c>==</c> of their types, from the first on, after it has evaluated both sides; the names of the parts do not count
+        /// (C# 7.3, tuple equality). No method of <c>ValueTuple</c> runs.
+        /// </summary>
+        private IrExpr? OfTuples(ITupleBinaryOperation comparison)
+        {
+            var evaluated = new List<IrExpr>();
+            if (Side(comparison.LeftOperand) is not { } left || Side(comparison.RightOperand) is not { } right || Equal(comparison, left, right, evaluated) is not { } equal)
+            {
+                return null;
+            }
+
+            // Every part is evaluated before the first two are compared.
+            equal = evaluated.AsEnumerable().Reverse().Aggregate(equal, (rest, part) => Evaluated(part, rest));
+            return comparison.OperatorKind == BinaryOperatorKind.NotEquals ? Not(equal) : equal;
+        }
+
+        /// <summary>One side of a comparison, or null after a diagnostic.</summary>
+        private TupleExpr? Side(IOperation op)
+        {
+            // Around a part that is compared the compiler writes the conversion to the type of the comparison; that one follows from the two types again.
+            while (op is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, IsImplicit: true, Type: { IsTupleType: true } })
+            {
+                op = op is IConversionOperation conversion ? conversion.Operand : ((IParenthesizedOperation)op).Operand;
+            }
+
+            if (op is ITupleOperation || op.Type is not { IsTupleType: true })
+            {
+                return new TupleExpr(op.Type, op);
+            }
+
+            // An argument itself is the one that was passed; its parts are read at the same time as when the clause names them one by one.
+            var isOld = _old || (op is IInvocationOperation call && IsOld(call));
+            return PlaceOf(op) is { } place ? new TupleExpr(op.Type, new IrPlace(place.Root, place.Fields, isOld)) : null;
+        }
+
+        private IrExpr? Equal(ITupleBinaryOperation whole, TupleExpr left, TupleExpr right, List<IrExpr> evaluated)
+        {
+            if (Parts(left) is { } first && Parts(right) is { } second)
+            {
+                var conditions = new List<IrExpr>();
+                foreach (var (one, other) in first.Zip(second, (a, b) => (a, b)))
+                {
+                    if (one is not { } a || other is not { } b || Equal(whole, a, b, evaluated) is not { } equal)
+                    {
+                        return null;
+                    }
+
+                    conditions.Add(equal);
+                }
+
+                return AllOf(conditions);
+            }
+
+            var (type, otherType) = (left.Type, right.Type);
+            if (ContractBinder.MapType(type) is not null && ContractBinder.MapType(otherType) is not null)
+            {
+                return Scalar(left, evaluated) is not { } a || Scalar(right, evaluated) is not { } b ? null : Same(whole, a, type!, b, otherType!);
+            }
+
+            var (isNull, otherIsNull) = (left.Written is { } l && IsNull(l), right.Written is { } r && IsNull(r));
+            if ((ContractBinder.IsText(type) || isNull) && (ContractBinder.IsText(otherType) || otherIsNull) && !(isNull && otherIsNull))
+            {
+                return TextOf(left, evaluated) is not { } a || TextOf(right, evaluated) is not { } b ? null
+                    : IrExpr.Cond(IrType.Bool, a.IsNull, b.IsNull, IrExpr.Cond(IrType.Bool, b.IsNull, IrExpr.Bool(false), SameText(a, b)));
+            }
+
+            if ((ContractBinder.OptionalValue(type) ?? ContractBinder.OptionalValue(otherType)) is { } content && (isNull || Content(type) is not null) && (otherIsNull || Content(otherType) is not null))
+            {
+                return OptionalOf(left, content, evaluated) is not { } a || OptionalOf(right, content, evaluated) is not { } b
+                    || Same(whole, a.Value, isNull ? content : Content(type)!, b.Value, otherIsNull ? content : Content(otherType)!) is not { } values ? null
+                    : IrExpr.Cond(IrType.Bool, a.IsNull, b.IsNull, IrExpr.Cond(IrType.Bool, b.IsNull, IrExpr.Bool(false), values));
+            }
+
+            if (isNull != otherIsNull && (isNull ? right : left) is { Type: { IsReferenceType: true } asked } reference && AsksReference(asked))
+            {
+                return (reference.Place ?? PlaceOf(reference.Written!)) is { } at ? Observe(IrObservation.IsNull(at)) : null;
+            }
+
+            Unsupported(whole.Syntax, $"== of two tuples with parts of the types {type?.ToDisplayString() ?? "null"} and {otherType?.ToDisplayString() ?? "null"}");
+            return null;
+        }
+
+        /// <summary>The type of a value, or of that in a <c>Nullable</c>.</summary>
+        private static ITypeSymbol? Content(ITypeSymbol? type) => ContractBinder.OptionalValue(type) ?? (ContractBinder.MapType(type) is not null ? type : null);
+
+        /// <summary>Whether <c>==</c> with null asks whether the object is there: no class above it has an operator of its own.</summary>
+        private static bool AsksReference(ITypeSymbol type)
+        {
+            for (ITypeSymbol? at = type; at != null; at = at.BaseType)
+            {
+                if (at.GetMembers("op_Equality").Length > 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>The parts of a side that is a tuple; null for another one. A part that no clause can name is null, after a diagnostic.</summary>
+        private List<TupleExpr?>? Parts(TupleExpr side)
+            => side.Written is ITupleOperation written ? written.Elements.Select(Side).ToList()
+                : side.Place is { } place && side.Type is INamedTypeSymbol { IsTupleType: true } tuple ? tuple.TupleElements.Select(p => (TupleExpr?)new TupleExpr(p.Type, place.Then(ContractBinder.FieldOf(p)))).ToList()
+                : null;
+
+        private IrExpr? Scalar(TupleExpr side, List<IrExpr> evaluated)
+            => side.Place is { } place ? Observe(IrObservation.Value(place, ContractBinder.MapType(side.Type)!.Value)) : Kept(Translate(side.Written!), evaluated);
+
+        private TextExpr? TextOf(TupleExpr side, List<IrExpr> evaluated)
+        {
+            var text = side.Place is { } place ? At(place) : Text(side.Written!);
+            _ = Kept(text?.IsNull, evaluated);
+            return text;
+        }
+
+        private OptionalExpr? OptionalOf(TupleExpr side, ITypeSymbol content, List<IrExpr> evaluated)
+        {
+            if (side.Written is { } nothing && IsNull(nothing))
+            {
+                return new OptionalExpr(IrExpr.Bool(true), Zero(content));
+            }
+
+            if (ContractBinder.OptionalValue(side.Type) is not { } held)
+            {
+                return Scalar(side, evaluated) is { } value ? new OptionalExpr(IrExpr.Bool(false), value) : null;
+            }
+
+            var optional = side.Place is { } place
+                ? new OptionalExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(ContractBinder.OptionalField(held)), ContractBinder.MapType(held)!.Value)))
+                : Optional(side.Written!);
+            _ = Kept(optional?.IsNull, evaluated);
+            return optional;
+        }
+
+        /// <summary>Remembers a part that is written out and can be an error: that is one for the whole comparison, whatever the parts before it are.</summary>
+        private IrExpr? Kept(IrExpr? part, List<IrExpr> evaluated)
+        {
+            if (part != null && CanFail(part))
+            {
+                evaluated.Add(part);
+            }
+
+            return part;
+        }
+
+        /// <summary>Whether two values are the same, in the wider one of their types. C# compares there, and it keeps every value.</summary>
+        private IrExpr? Same(ITupleBinaryOperation whole, IrExpr one, ITypeSymbol type, IrExpr other, ITypeSymbol otherType)
+        {
+            if (Converted(one, type, otherType) is { } widened && widened.Type == other.Type)
+            {
+                one = widened;
+            }
+            else if (Converted(other, otherType, type) is { } back && back.Type == one.Type)
+            {
+                other = back;
+            }
+            else
+            {
+                Unsupported(whole.Syntax, $"== of two tuples with parts of the types {type.ToDisplayString()} and {otherType.ToDisplayString()}");
+                return null;
+            }
+
+            return IrExpr.Binary(IrOp.Eq, IrType.Bool, false, one, other);
+        }
+    }
+}

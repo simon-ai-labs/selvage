@@ -623,7 +623,7 @@ namespace Selvage.Frontend.Emit
 
         private static Ir.IrField? FieldOf(IMemberReferenceOperation member)
             => (member is IPropertyReferenceOperation property ? Binding.ObjectTranslator.Stored(property.Property) : (member as IFieldReferenceOperation)?.Field) is { } field
-                ? new Ir.IrField(Binding.ContractBinder.MetadataName(field.ContainingType), field.MetadataName)
+                ? Binding.ContractBinder.FieldOf(field)
                 : null;
 
         private object Evaluate(IOperation operation, Dictionary<ISymbol, object> environment, int depth = 0)
