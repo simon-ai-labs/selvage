@@ -296,13 +296,46 @@ public sealed class LeanRunnerTests
 
     [TestMethod]
     [DataRow("unsolved-goal", 1, "unsolved-goal", DisplayName = "failed proof")]
-    [DataRow("tool-error", 137, "memory-limit", DisplayName = "ended by the system")]
     public async Task StandardErrorDoesNotTurnAnotherFailureIntoOneOfTheTool(string output, int exitCode, string expected)
     {
         using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw(failureKind: output))).Complains("also something here\n");
         var result = await tool.Runner(exitCode).CheckAsync(tool.Home, Package(tool), Theorem);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.AreEqual(expected, result.Value!.Report.FailureKind);
+    }
+
+    /// <summary>What Lean 4.37.1 writes when a tactic passes the limit of --memory; it ends with code 134 and without a message in its output.</summary>
+    internal const string PassedMemory = "libc++abi: terminating due to uncaught exception of type lean::memory_exception: excessive memory consumption detected at 'interpreter' (potential solution: increase memory consumption threshold)";
+
+    // issue 575
+    [TestMethod]
+    public async Task LimitOfMemoryThatLeanNamesIsAReportAboutTheRule()
+    {
+        using var tool = new FakeTool().Complains(PassedMemory + "\ninterpreter stacktrace:\n#1 f\n");
+        var result = await tool.Runner(exitCode: 134).CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
+        Assert.AreEqual("memory-limit", result.Value!.Report.FailureKind);
+        Assert.IsFalse(result.Value.Report.Verified);
+        // The evidence alone leads to the same decision.
+        Assert.AreEqual(PassedMemory, JsonNode.Parse(result.Value.Raw)!["limit"]!.GetValue<string>());
+        Assert.AreEqual("memory-limit", LeanRunner.Decode(result.Value.Raw).FailureKind);
+    }
+
+    // issue 575
+    [TestMethod]
+    [DataRow(137, "", "Lean exited with code 137: the system or somebody else ended it, which happens when the memory of the machine is used up.", DisplayName = "ended from outside")]
+    [DataRow(137, "also something here\n", "Lean exited with code 137: the system or somebody else ended it, which happens when the memory of the machine is used up. also something here", DisplayName = "ended from outside, with output")]
+    [DataRow(134, "\nStack overflow detected. Aborting.\n", "Lean exited with code 134: Stack overflow detected. Aborting.", DisplayName = "stack")]
+    [DataRow(134, "INTERNAL PANIC: out of memory\n", "Lean exited with code 134: INTERNAL PANIC: out of memory", DisplayName = "memory of the machine")]
+    [DataRow(1, "error: excessive memory consumption\n", "Lean exited with code 1: error: excessive memory consumption", DisplayName = "not the sentence of Lean")]
+    public async Task EndThatSaysNothingAboutTheRuleIsAFailureOfTheTool(int exitCode, string standardError, string expected)
+    {
+        using var tool = new FakeTool().Complains(standardError);
+        var result = await tool.Runner(exitCode).CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
+        Assert.AreEqual(expected, result.Diagnostic);
+        Assert.AreEqual("tool-error", result.Value!.Report.FailureKind);
+        Assert.IsNull(JsonNode.Parse(result.Value.Raw)!["limit"]);
     }
 
     private static async Task<ToolCall<LeanCheck>> EndsWithoutAMessageAsync(FakeTool tool, string standardError, string? module = null)
@@ -667,6 +700,7 @@ public sealed class LeanReportDecoderTests
     [DataRow("[anonymous]", "(kernel) deterministic timeout", "resource-limit")]
     [DataRow("[anonymous]", "`simp` failed: maximum number of steps exceeded", "resource-limit")]
     [DataRow("[anonymous]", "(kernel) excessive memory consumption detected at 'expression equality test'", "memory-limit")]
+    [DataRow("[anonymous]", "(kernel) deep recursion detected, use `set_option maxRecDepth <num>` to increase the limit", "resource-limit", DisplayName = "depth of the kernel")] // issue 575
     [DataRow("[anonymous]", "Type mismatch", "elaboration-error")]
     public void FirstErrorOfLeanDecidesTheKindOfFailure(string kind, string message, string expected)
     {
@@ -684,14 +718,31 @@ public sealed class LeanReportDecoderTests
     }
 
     [TestMethod]
-    [DataRow(137, "memory-limit", DisplayName = "ended by the system")]
-    [DataRow(136, "tool-error")]
-    [DataRow(1, "tool-error")]
-    public void EndWithoutAMessageIsAMemoryLimitOnlyIfTheSystemKilledLean(int exitCode, string expected)
+    [DataRow(137, DisplayName = "ended from outside")]
+    [DataRow(136)]
+    [DataRow(1)]
+    public void EndWithoutAMessageIsAFailureOfTheTool(int exitCode)
     {
+        // Also code 137 is none of the limits of Lean: whoever ended the process, it says nothing about the rule (issue 575).
         var report = LeanRunner.Decode(EvaluatorTests.Report(Theorem, exitCode));
         Assert.IsFalse(report.Verified);
-        Assert.AreEqual(expected, report.FailureKind);
+        Assert.AreEqual("tool-error", report.FailureKind);
+    }
+
+    // issue 575
+    [TestMethod]
+    public void LimitInAReportCountsOnlyForARunThatEndedWithAnError()
+    {
+        static string With(string raw, string limit)
+        {
+            var report = JsonNode.Parse(raw)!;
+            report["limit"] = limit;
+            return report.ToJsonString();
+        }
+
+        Assert.IsTrue(LeanRunner.Decode(With(Report(), LeanRunnerTests.PassedMemory)).Verified);
+        Assert.AreEqual("unsolved-goal", LeanRunner.Decode(With(EvaluatorTests.Raw(failureKind: "unsolved-goal"), LeanRunnerTests.PassedMemory)).FailureKind, "A message of Lean says more.");
+        Assert.AreEqual("tool-error", LeanRunner.Decode(With(EvaluatorTests.Raw(failureKind: "tool-error"), "something else")).FailureKind);
     }
 
     [TestMethod]
