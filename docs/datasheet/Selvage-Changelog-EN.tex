@@ -87,6 +87,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{474}{A weaker contract on float or double is called weaker}
 {After a change of an approved contract the message says whether the new one is weaker, with an input that shows it. For \code{float} and \code{double} it claimed instead that the approval does not record the contract. A record that cannot be read now has a sentence of its own as well.}
 
+\change{527}{Refused evidence names the theorem that differs}
+{If altered evidence named another theorem than the required one, \code{selvage check} refused it with a sentence that gave the same name twice. The sentence now has the name in the evidence and the required one. The unit tests check for every refusal which check refused it, and not only its code.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}

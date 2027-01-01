@@ -1,3 +1,5 @@
+using static Selvage.Tests.EvidenceSamples;
+
 namespace Selvage.Tests;
 
 /// <summary>
@@ -8,194 +10,6 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class EvaluatorTests
 {
-    private const string Sha = "b284200316caec88a74e0c0d0dc8f1f13018c11af75249c7de17170187db2aa9";
-    private const string OtherSha = "c5e3c93dfea4d18b11a984a3bac7c4acd27cee9299b731cf92abb325404de122";
-    private const string ContractSha = "813550dadeb5bd62851c9a147aae5aadf409a7fba41178b96dd727010ebeea22";
-    private const string Signature = "System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)";
-
-    internal static Catalog Catalog(params string[] ids) => new()
-    {
-        Schema = Selvage.Evidence.Catalog.SchemaId,
-        CatalogVersion = "1",
-        Profiles = new() { ["p"] = new CatalogProfile { TargetFramework = "net11.0", Configuration = "Release" } },
-        Rules = ids.Select(id => new CatalogRule
-        {
-            Id = id,
-            ContractVersion = 1,
-            Title = "Rule " + id,
-            Owner = "Business",
-            Target = new CatalogTarget { Assembly = "Invoice", Signature = Signature },
-            Profiles = ["p"],
-            Level = EvidenceLevel.Cil,
-            Statement = new CatalogStatement { Kind = "contract", ContractSha256 = ContractSha },
-            Proof = new CatalogProof { Module = "Invoice.Outstanding", Theorem = "Invoice.Outstanding.obligation", Kind = ProofKind.Manual },
-            Examples = [new CatalogExample { Args = ["100", "30"], Expect = "70" }],
-        }).ToList(),
-    };
-
-    internal static ToolchainLock Lock() => new()
-    {
-        Schema = ToolchainLock.SchemaId,
-        LeanToolchain = "leanprover/lean4:v4.35.0",
-        VerifierSdk = new LockedSdk { Version = "11.0.100", RollForward = "patch" },
-        Platform = new LockedPlatform { Os = "linux", Architecture = "x64" },
-        AllowedAxioms = ["propext", "Quot.sound", "Classical.choice"],
-        VerifyReportSchema = LeanRunner.ReportSchema,
-    };
-
-    /// <summary>
-    /// An original report as <see cref="LeanRunner.CheckAsync"/> writes it. <paramref name="failureKind"/>
-    /// names the failure the output of Lean stands for; without one the three report messages are present.
-    /// </summary>
-    internal static string Raw(string id = "I01", string sha = Sha, string axioms = "propext, Quot.sound", string? failureKind = null, bool satisfiable = true)
-    {
-        var space = "SelvageGenerated." + id;
-        return failureKind switch
-        {
-            null => Report(space + ".required", 0,
-                [Message("information", 40, $"{space}.required : {space}.contract.Obligation\n  {space}.Extracted.body"),
-                    Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{sha}\""),
-                    Message("information", 42, $"'{space}.required' depends on axioms: [{axioms}]"),
-                    .. satisfiable ? new[] { Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms") } : []]),
-            "unsolved-goal" => Report(space + ".required", 1, Message("error", 7, "unsolved goals")),
-            "resource-limit" => Report(space + ".required", 1, Message("error", 7, "(kernel) deterministic timeout")),
-            "memory-limit" => Report(space + ".required", 1, Message("error", 7, "(kernel) excessive memory consumption detected")),
-            "elaboration-error" => Report(space + ".required", 1, Message("error", 7, "Type mismatch")),
-            "tool-error" => Report(space + ".required", 1),
-            _ => throw new ArgumentOutOfRangeException(nameof(failureKind)),
-        };
-    }
-
-    /// <summary>One message of <c>lean --json</c>.</summary>
-    internal static string Message(string severity, int line, string data)
-        => new JsonObject
-        {
-            ["severity"] = severity, ["pos"] = new JsonObject { ["line"] = line, ["column"] = 0 }, ["kind"] = "[anonymous]",
-            ["fileName"] = "SelvageGenerated/Proof.lean", ["data"] = data,
-        }.ToJsonString();
-
-    /// <summary>The report around the output of Lean; the report commands start at line 40.</summary>
-    internal static string Report(string theorem, int exitCode, params string[] messages)
-        => new JsonObject
-        {
-            ["schema"] = LeanRunner.ReportSchema, ["theorem"] = theorem, ["file"] = "SelvageGenerated/Proof.lean",
-            ["checkLine"] = 40, ["exitCode"] = exitCode, ["output"] = string.Concat(messages.Select(m => m + "\n")),
-        }.ToJsonString();
-
-    internal static EvidenceBundle Bundle(string id = "I01", string? raw = null, Func<JobEvidence, JobEvidence>? change = null)
-    {
-        raw ??= Raw(id);
-        var evidence = new JobEvidence
-        {
-            Schema = JobEvidence.SchemaId,
-            Rule = id,
-            Profile = "p",
-            ContractVersion = 1,
-            CatalogVersion = "1",
-            Subject = new SubjectIdentity
-            {
-                AssemblyName = "Invoice",
-                AssemblySha256 = Sha,
-                Mvid = "35b9bf06-60b6-4bd5-afa0-097c9032789a",
-                Signature = Signature,
-                MethodToken = "0x06000001",
-                TargetFramework = "net11.0",
-                Configuration = "Release",
-            },
-            StatementKind = "contract",
-            ContractSha256 = ContractSha,
-            HullTheorem = $"SelvageGenerated.{id}.required",
-            HullSha256 = new string('a', 64),
-            ProofModule = "Invoice.Outstanding",
-            ProofTheorem = "Invoice.Outstanding.obligation",
-            ProofTreeSha256 = new string('b', 64),
-            Tool = new ToolIdentity { LeanToolchain = "leanprover/lean4:v4.35.0", SelvageVersion = "0.1.0", SdkVersion = "11.0.100" },
-            Verifier = Decision.DecodeRaw(raw),
-            RawReport = "lean.raw.json",
-            RawReportSha256 = Hashing.Sha256Hex(raw),
-            Observations = new Observations { CandidatesTried = 10, InDomain = 4, ExamplesConfirmed = 1 },
-            ProofSource = "SelvageGenerated",
-            Strategy = "program",
-            StrategySha256 = Hashing.Sha256Hex("program\n0.1.0"),
-            ApplicationProofFiles = 0,
-            FreshProof = true,
-            Run = "r0",
-        };
-        return new EvidenceBundle(change is null ? evidence : change(evidence), raw, "p/" + id);
-    }
-
-    internal static ReleaseExpectations Expectations(string delivered = Sha, string contract = ContractSha, params string[] ids) => new()
-    {
-        DeliveredAssemblies = new Dictionary<string, string> { ["Invoice"] = delivered },
-        NativeCode = new HashSet<string>(),
-        Lock = Lock(),
-        ContractDigests = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, _ => contract),
-        ExpectedProofs = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, i => new ExpectedProof($"SelvageGenerated.{i}.required", new string('a', 64), Sha)),
-        ProofTreeSha256 = new string('b', 64),
-    };
-
-    /// <summary>Evidence whose proof selvage.proofs.json keeps: no report of Lean, and nothing that only a run of Lean leaves behind.</summary>
-    internal static EvidenceBundle Kept(Func<JobEvidence, JobEvidence>? change = null) => Bundle(change: e =>
-    {
-        var kept = e with { FreshProof = false, ProvenIn = ProofIndex.FileName, Verifier = null, RawReport = null, RawReportSha256 = null, ProofTreeSha256 = null };
-        return change is null ? kept : change(kept);
-    }) with
-    { RawReportText = null };
-
-    /// <summary>A build of the same version of Selvage, for which the file has the generated proof.</summary>
-    internal static ReleaseExpectations KeptExpectations()
-    {
-        var expected = Expectations();
-        return expected with { SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = expected.ExpectedProofs["I01"] with { Listed = true } } };
-    }
-
-    /// <summary>Evidence whose proof is kept for other tokens (issue 200). Its report is about the file that carries it over.</summary>
-    internal static EvidenceBundle CarriedOver(Func<JobEvidence, JobEvidence>? change = null, string axioms = "propext")
-        => Bundle(raw: CarriedReport(CarriedStatement("SelvageGenerated.I01"), axioms), change: e =>
-        {
-            var carried = e with { FreshProof = false, ProvenIn = ProofIndex.FileName, PortableSha256 = new string('c', 64), CarriedSha256 = new string('d', 64) };
-            return change is null ? carried : change(carried);
-        });
-
-    internal static ReleaseExpectations CarriedExpectations(Func<ExpectedProof, ExpectedProof>? change = null, bool listed = true)
-    {
-        const string space = "SelvageGenerated.I01";
-        var proof = new ExpectedProof(space + ".required", new string('a', 64), OtherSha) { PortableSha256 = new string('c', 64), Carried = new ExpectedProof(space + ".carried", new string('d', 64), Sha) { Carries = true, Listed = listed } };
-        return Expectations() with { SelvageVersion = "0.1.0", ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = change is null ? proof : change(proof) } };
-    }
-
-    internal static string CarriedStatement(string to)
-    {
-        const string space = "SelvageGenerated.I01";
-        return $"{space}.carried : {space}.Portable.contract.Obligation {space}.Portable.Extracted.body →\n  {space}.contract.Obligation {to}.Extracted.body";
-    }
-
-    internal static string CarriedReport(string statement, string axioms = "propext")
-    {
-        const string space = "SelvageGenerated.I01", theorem = space + ".carried";
-        return Report(theorem, 0, Message("information", 40, statement), Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{Sha}\""),
-            Message("information", 42, $"'{theorem}' depends on axioms: [{axioms}]"), Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms"));
-    }
-
-    private static ResultDocument Evaluate(EvidenceBundle bundle, ReleaseExpectations? expectations = null, Catalog? catalog = null)
-        => ReleaseEvaluator.Evaluate(catalog ?? Catalog("I01"), "p", expectations ?? Expectations(), [bundle], Decision.DecodeRaw);
-
-    /// <summary>One refusal for its own reason. Several checks answer with the same code, so the code alone does not tell which of them refused.</summary>
-    /// <param name="reason">The part of the message that only this check writes.</param>
-    internal static RuleResult Rejected(ResultDocument doc, ResultStatus status, string code, string reason)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        var result = doc.Results.Single();
-        Assert.AreEqual((status, code), (result.Status, result.Code), result.Reason);
-        Assert.Contains(reason, result.Reason);
-        Assert.AreEqual(EvidenceLevel.None, result.Level);
-        Assert.AreEqual(ExitCodes.From([status]), doc.ExitCode);
-        Assert.IsFalse(doc.Released);
-        Assert.IsNull(result.KernelChecked);
-        Assert.IsNull(result.GoalMatched);
-        return result;
-    }
-
     [TestMethod]
     public void ValidEvidenceIsProven()
     {
@@ -281,10 +95,6 @@ public sealed class EvaluatorTests
         StringAssert.Contains(Reports.Markdown(Evaluate(Bundle())), "- Other threads: the rule holds only if none of them changes during the call what the method reads (assumption A14).");
     }
 
-    private const string KernelAnswer = "theorem SelvageGenerated.I01.required :\n  Selvage.Program.Contract.Obligation SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
-        + "theorem SelvageGenerated.I01.satisfiable :\n  Selvage.Program.Contract.Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
-        + "def SelvageGenerated.I01.proofSha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
-
     [TestMethod]
     public void SecondKernelHasToAcceptThisTheoremInThisProofFile()
     {
@@ -309,9 +119,6 @@ public sealed class EvaluatorTests
         }
     }
 
-    private static EvidenceBundle WithKernel(string answer, int exit = 0, string id = "I01")
-        => Bundle(id, change: e => e with { SecondKernel = new() { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = exit, AnswerSha256 = Hashing.Sha256Hex(answer) } }) with { KernelAnswer = answer };
-
     /// <summary>The proofs of a run are checked together. Each rule looks for its own part of the answer, and everything else in it has to be explained.</summary>
     // issue 460
     [TestMethod]
@@ -321,7 +128,7 @@ public sealed class EvaluatorTests
         var axioms = KernelAnswer[first.Length..];
         var second = first.Replace("I01", "I02", StringComparison.Ordinal);
         var demanded = Expectations(ids: ["I01", "I02"]) with { SecondKernel = true };
-        ResultDocument Both(string answer) => ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", demanded, [WithKernel(answer), WithKernel(answer, id: "I02")], Decision.DecodeRaw);
+        ResultDocument Both(string answer) => Evaluate([WithKernel(answer), WithKernel(answer, id: "I02")], demanded, Catalog("I01", "I02"));
         foreach (var answer in new[] { first + second + axioms, second + first + axioms, axioms + second + first })
         {
             var both = Both(answer);
@@ -441,7 +248,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void MissingResultIsAnError()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01", "I02"), "p", Expectations(ids: ["I01", "I02"]), [Bundle()], Decision.DecodeRaw);
+        var doc = OfTwoRules(Bundle());
         Assert.AreEqual(ResultStatus.Proven, doc.Results[0].Status);
         Assert.AreEqual((ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule."), (doc.Results[1].Status, doc.Results[1].Code, doc.Results[1].Reason));
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
@@ -451,7 +258,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void DuplicateResultIsAmbiguous()
     {
-        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "p", Expectations(), [Bundle(), Bundle()], Decision.DecodeRaw);
+        var doc = Evaluate([Bundle(), Bundle()]);
         Rejected(doc, ResultStatus.Error, Codes.MissingResult, "There are 2 results for this required rule");
     }
 
@@ -590,14 +397,7 @@ public sealed class EvaluatorTests
 
     [TestMethod]
     public void UnsupportedExtractionIsUnsupported()
-        => Rejected(Evaluate(Bundle(change: e => e with
-        {
-            Verifier = null,
-            RawReport = null,
-            RawReportSha256 = null,
-            Failure = new PipelineFailure(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables."),
-        }) with
-        { RawReportText = null }), ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables.");
+        => Rejected(Evaluate(WithoutReport(new PipelineFailure(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables."))), ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables.");
 
     [TestMethod]
     public void ProofOfAnotherStatementIsRejected()
@@ -672,7 +472,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void ObservationsAloneNeverProve()
     {
-        var doc = Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null }) with { RawReportText = null });
+        var doc = Evaluate(WithoutReport());
         Rejected(doc, ResultStatus.Error, Codes.MissingResult, "The verifier's original report is missing.");
     }
 
@@ -705,9 +505,6 @@ public sealed class EvaluatorTests
         Assert.IsTrue(rule.KernelChecked == true && rule.GoalMatched == true && rule.FreshProof == true);
     }
 
-    private static EvidenceBundle WithoutReport(PipelineFailure failure)
-        => Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = failure }) with { RawReportText = null };
-
     [TestMethod]
     [DataRow(ResultStatus.Proven, "SEL0000", "done", DisplayName = "success as a failure")]
     [DataRow(ResultStatus.Refuted, "SEL2001", "refuted", DisplayName = "refuted without a counterexample")]
@@ -726,16 +523,8 @@ public sealed class EvaluatorTests
     {
         static OpenCause? Cause(EvidenceBundle bundle) => Evaluate(bundle).Results.Single(r => r.Rule == "I01").Cause;
         static OpenCause? Parts(OpenParts? open) => Cause(Bundle(raw: Raw(failureKind: "unsolved-goal"), change: e => e with { Open = open }));
-        static OpenCause? Failed(ResultStatus status, bool generated, string kind = "contract") => Cause(Bundle(change: e => e with
-        {
-            Verifier = null,
-            RawReport = null,
-            RawReportSha256 = null,
-            HullSha256 = generated ? e.HullSha256 : null,
-            StatementKind = kind,
-            Failure = new PipelineFailure(status, status == ResultStatus.Unknown ? Codes.ProofOpen : Codes.ToolFailure, "why"),
-        }) with
-        { RawReportText = null });
+        static OpenCause? Failed(ResultStatus status, bool generated, string kind = "contract") => Cause(WithoutReport(
+            new PipelineFailure(status, status == ResultStatus.Unknown ? Codes.ProofOpen : Codes.ToolFailure, "why"), e => e with { HullSha256 = generated ? e.HullSha256 : null, StatementKind = kind }));
         var clause = new OpenClause(new SourcePlace("A.cs", 1, 2, "r > 0"), null);
 
         Assert.AreEqual(OpenCause.Loop, Parts(new OpenParts(true, [clause]) { Loops = true }));
@@ -948,12 +737,12 @@ public sealed class EvaluatorTests
 
     [TestMethod]
     public void PipelineTimeoutIsUnknown()
-        => Rejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "The proof did not end in time.") }) with { RawReportText = null }),
+        => Rejected(Evaluate(WithoutReport(new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "The proof did not end in time."))),
             ResultStatus.Unknown, Codes.Timeout, "The proof did not end in time.");
 
     [TestMethod]
     public void DivergenceOfTheRuntimeIsAnError()
-        => Rejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Error, Codes.RuntimeDiverges, "The runtime computes another result.") }) with { RawReportText = null }),
+        => Rejected(Evaluate(WithoutReport(new PipelineFailure(ResultStatus.Error, Codes.RuntimeDiverges, "The runtime computes another result."))),
             ResultStatus.Error, Codes.RuntimeDiverges, "The runtime computes another result.");
 
     [TestMethod]
@@ -988,7 +777,7 @@ public sealed class EvaluatorTests
         string[] ids = ["I01", "I02", "I03", "I04"];
         var bundles = ids.Where(i => "-" + i != broken).Select(i => Bundle(i, Raw(i, failureKind: i == broken ? "unsolved-goal" : null))).ToList();
         IReadOnlyList<string> keepers = ["I01", "I02"];
-        var doc = ReleaseEvaluator.Evaluate(Catalog(ids), "p", Expectations(ids: ids) with { RestsOn = new Dictionary<string, IReadOnlyList<string>> { ["I01"] = keepers, ["I02"] = keepers, ["I03"] = keepers } }, bundles, Decision.DecodeRaw);
+        var doc = Evaluate(bundles, Expectations(ids: ids) with { RestsOn = new Dictionary<string, IReadOnlyList<string>> { ["I01"] = keepers, ["I02"] = keepers, ["I03"] = keepers } }, Catalog(ids));
         Assert.AreEqual(expected, string.Join(' ', doc.Results.Select(r => r.Code == Codes.ProofOpen ? "Open" : r.Status.ToString())), string.Join('\n', doc.Results.Select(r => r.Reason)));
         Assert.AreEqual(broken == "", doc.Released);
         foreach (var result in doc.Results.Where(r => expected.StartsWith("Unknown", StringComparison.Ordinal) && r.Rule is "I01" or "I03" && r.Code != Codes.ProofOpen && r.Status != ResultStatus.Proven))

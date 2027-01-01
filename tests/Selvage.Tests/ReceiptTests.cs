@@ -196,7 +196,7 @@ public sealed class ReceiptTests
     [TestMethod]
     public void ReceiptNamesTheRunTheProfileAndEveryDllOnce()
     {
-        var result = Evaluate([EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02")]);
+        var result = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02"));
 
         Assert.IsTrue(result.Released);
         CollectionAssert.AreEqual(new[] { $"r0 p Invoice {result.Results[0].Subject!.AssemblySha256}" }, Decision.Receipt(result, "r0"));
@@ -227,9 +227,9 @@ public sealed class ReceiptTests
     [TestMethod]
     public void NoReceiptForAnotherRunForProofsOfTwoRunsOrForARefusal()
     {
-        var proven = Evaluate([EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02")]);
-        var mixed = Evaluate([EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", change: e => e with { Run = "r1" })]);
-        var refused = Evaluate([EvaluatorTests.Bundle("I01")]);
+        var proven = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02"));
+        var mixed = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02", change: e => e with { Run = "r1" }));
+        var refused = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"));
 
         Assert.IsTrue(proven.Released && mixed.Released);
         Assert.IsNull(Decision.Receipt(proven, "r1"));
@@ -238,7 +238,4 @@ public sealed class ReceiptTests
         Assert.IsFalse(refused.Released);
         Assert.IsNull(Decision.Receipt(refused, "r0"));
     }
-
-    private static ResultDocument Evaluate(IReadOnlyList<EvidenceBundle> bundles)
-        => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]), bundles, Decision.DecodeRaw);
 }

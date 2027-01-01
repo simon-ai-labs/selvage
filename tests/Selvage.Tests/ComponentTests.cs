@@ -498,8 +498,7 @@ public sealed class EmitterAndProbeTests
 public sealed class ReportTests
 {
     private static ResultDocument Document()
-        => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]),
-            [EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", failureKind: "unsolved-goal"))], Decision.DecodeRaw);
+        => EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02", EvidenceSamples.Raw("I02", failureKind: "unsolved-goal")));
 
     [TestMethod]
     public void AllFormatsCarryTheSameDecision()
