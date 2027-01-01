@@ -1,3 +1,5 @@
+using static Selvage.Backend.Lean.DescribedCode;
+
 namespace Selvage.Backend.Lean;
 
 /// <summary>
@@ -19,12 +21,6 @@ public static class ProgramQuestions
 
     /// <summary>What asks a dictionary for the value of a key.</summary>
     public static ProgramExternal Kept { get; } = Asking(1, "value");
-
-    /// <summary>The exception of a dictionary for a key that is null.</summary>
-    public static ProgramExternal NoKey { get; } = new(SyntheticTokens.Exceptions + 6, ExternalKind.Exception, [], null, "System.ArgumentNullException::.ctor") { Exception = "argumentNull" };
-
-    /// <summary>The exception of the indexer for a key that is missing. The model does not name it.</summary>
-    public static ProgramExternal Missing { get; } = new(SyntheticTokens.Exceptions + 7, ExternalKind.Exception, [], null, "System.Collections.Generic.KeyNotFoundException::.ctor") { Exception = "other" };
 
     [Verify]
     public static bool IsInterface(string type)
@@ -74,7 +70,7 @@ public static class ProgramQuestions
         => Described(token, self, key, value, name,
         [
             // ldarg.0, the key, call, ldc.i4.0, conv.i8, bne.un.s over (newobj, throw)
-            .. Null(key, true), 0x02, .. Number(key), 0x28, .. Bytes(Has.Token), 0x16, 0x6A, 0x33, 0x06, 0x73, .. Bytes(Missing.Token), 0x7A,
+            .. Null(key, true), 0x02, .. Number(key), 0x28, .. Bytes(Has.Token), 0x16, 0x6A, 0x33, 0x06, 0x73, .. Bytes(DescribedExceptions.MissingKey.Token), 0x7A,
             // ldarg.0, the key, call, conv.i4 for a value of 32 bits, ret
             0x02, .. Number(key), 0x28, .. Bytes(Kept.Token), .. value.IsWide ? Array.Empty<byte>() : [0x69], 0x2A,
         ]);
@@ -90,11 +86,12 @@ public static class ProgramQuestions
         return Described(token, self, key, value, name,
         [
             // ldarg.0, brtrue.s over (newobj, throw)
-            0x02, 0x2D, 0x06, 0x73, .. Bytes(NoKey.Token), 0x7A, .. Null(key, true),
+            0x02, 0x2D, 0x06, 0x73, .. Bytes(DescribedExceptions.NoKey.Token), 0x7A, .. Null(key, true),
             // ldarg.0, the key, call, ldc.i4.0, conv.i8, bne.un.s over the other value
             0x02, .. Number(key), 0x28, .. Bytes(Has.Token), 0x16, 0x6A, 0x33, (byte)other.Length, .. other,
             0x02, .. Number(key), 0x28, .. Bytes(Kept.Token), .. value.IsWide ? Array.Empty<byte>() : [0x69], 0x2A,
-        ]) with { IsStatic = true, Parameters = given ? [self, key, value] : [self, key] };
+        ]) with
+        { IsStatic = true, Parameters = given ? [self, key, value] : [self, key] };
     }
 
     /// <summary>
@@ -130,19 +127,17 @@ public static class ProgramQuestions
 
     // ldarg.1, brtrue.s over (newobj, throw) or (ldstr, throw)
     private static byte[] Null(ProgramKind key, bool dictionary)
-        => key.Shape != ProgramShape.Reference ? [] : [0x03, 0x2D, 0x06, .. dictionary ? [(byte)0x73, .. Bytes(NoKey.Token)] : (byte[])[0x72, .. Bytes(ProgramStrings.Unknown)], 0x7A];
+        => key.Shape != ProgramShape.Reference ? [] : [0x03, 0x2D, 0x06, .. dictionary ? [(byte)0x73, .. Bytes(DescribedExceptions.NoKey.Token)] : (byte[])[0x72, .. Bytes(ProgramStrings.Unknown)], 0x7A];
 
     private static byte[] Number(ProgramKind key) => key.Shape == ProgramShape.Reference ? [0x03, 0x7B, .. Bytes(ProgramStrings.Field)] : [0x03, 0x6A];
 
     private static ProgramExternal Asking(int question, string name)
         => new(SyntheticTokens.Questions + question, ExternalKind.Ask, [ProgramKind.Object, ProgramKind.Int64], ProgramKind.Int64, $"[key]::{name}") { Index = question };
 
-    private static byte[] Bytes(int token) => BitConverter.GetBytes(token);
-
     private static ProgramMethod Described(int token, ProgramKind self, ProgramKind key, ProgramKind returns, string name, byte[] il)
     {
-        byte[] body = [(byte)(il.Length << 2 | 2), .. il];
+        var (body, code) = Of(name, il);
         // Only a method of string looks into the object of a text.
-        return new(token, key.Shape == ProgramShape.Reference ? ProgramStrings.Class : 0, false, false, [self, key], returns, 0, [], body, ProgramStrings.Resolve(ProgramDecoder.Decode(body, false).Code!), name);
+        return new(token, key.Shape == ProgramShape.Reference ? ProgramStrings.Class : 0, false, false, [self, key], returns, 0, [], body, ProgramStrings.Resolve(code), name);
     }
 }

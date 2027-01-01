@@ -16,6 +16,9 @@ public sealed record ToolInput(string Name, string? Option, string Description)
 /// <param name="Builds">It runs the build of the project. Then it is not read-only, and only one such call runs at a time.</param>
 public sealed record ToolDefinition(string Name, string Command, string? ProjectOption, bool Builds, string Description, IReadOnlyList<ToolInput> Inputs)
 {
+    /// <summary>It runs no target and no SDK of the repository, but MSBuild reads what the project imports and can download the SDK packages it names. So it is not read-only for a client.</summary>
+    public bool Evaluates { get; init; }
+
     /// <summary>The command reads the toolchain lock.</summary>
     public bool TakesLock { get; init; }
 }
@@ -37,7 +40,7 @@ public static class ToolCatalog
 
     public static IReadOnlyList<ToolDefinition> All { get; } =
     [
-        new(StatusAnswer.ToolName, CommandNames.Status, OptionNames.Project, false, "Whether Selvage can be used in a project, what is set up, and one next step. Builds nothing.", []) { TakesLock = true },
+        new(StatusAnswer.ToolName, CommandNames.Status, OptionNames.Project, false, "Whether Selvage can be used in a project, what is set up, and one next step. Builds nothing and starts no SDK of the repository, but MSBuild reads the project and can download SDK packages it names.", []) { TakesLock = true, Evaluates = true },
         new(GuideAnswer.ToolName, CommandNames.Guide, null, false, "One topic of the instructions for Selvage. Without a topic the list of topics.", [new("topic", null, "The topic.") { Values = [.. Guide.Topics.Keys] }]),
         new(ExplainAnswer.ToolName, CommandNames.Explain, null, false, "What a diagnostic such as SEL3001 means in general, and what to do. Without a diagnostic the list of all.",
             [new("diagnostic", null, "The code of the diagnostic.") { Values = [.. Explanations.All.Select(e => e.Code)] }]),
@@ -82,7 +85,7 @@ public static class ToolCatalog
         return new Tool
         {
             Name = tool.Name, Description = tool.Description, InputSchema = JsonSerializer.SerializeToElement(schema), OutputSchema = JsonSerializer.SerializeToElement(OutputSchema(tool.Name)),
-            Annotations = new ToolAnnotations { ReadOnlyHint = !tool.Builds, DestructiveHint = false, OpenWorldHint = tool.Builds },
+            Annotations = new ToolAnnotations { ReadOnlyHint = !tool.Builds && !tool.Evaluates, DestructiveHint = false, OpenWorldHint = tool.Builds || tool.Evaluates },
         };
     }
 

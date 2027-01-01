@@ -88,7 +88,7 @@ public class ClassRuleTests // issue 354
     [DataRow(Holds + " public Func<int> Later() => () => _a;", DisplayName = "a lambda that reads")]
     public void AcceptedForms(string members)
     {
-        var result = ContractBinder.Bind(TestSources.Compile(Class(members)), default, floatingPoint: true);
+        var result = ContractBinder.Bind(TestSources.Compile(Class(members)), floatingPoint: true);
         Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
         Assert.IsTrue(result.Declared.Any(d => d.Method.MethodKind == MethodKind.Constructor));
     }

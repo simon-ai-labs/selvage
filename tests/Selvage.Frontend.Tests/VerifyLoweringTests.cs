@@ -207,7 +207,7 @@ public sealed class VerifyLoweringTests
     {
         var result = Bind(Method("public static System.Half Money(System.Half a) { Spec.Ensures((System.Half r) => r == a); return a; }"));
         Assert.IsEmpty(result.Rules);
-        Assert.IsTrue(result.Diagnostics.All(d => d.Location.IsInSource && d.Location.SourceTree!.FilePath == "Code.cs"), "Nothing points into generated text.");
+        Assert.IsTrue(result.Diagnostics.All(d => d.Location.IsInSource && d.Location.SourceTree.FilePath == "Code.cs"), "Nothing points into generated text.");
         var target = TestSources.Single(result.Diagnostics, "SEL1009");
         TestSources.AssertAt(target, "Money");
         StringAssert.Contains(target.GetMessage(), "System.Half");
@@ -291,7 +291,9 @@ public sealed class VerifyLoweringTests
 
     private static string Text(IrExpr e) => e.Kind switch
     {
-        IrKind.Const => e.Value!, IrKind.Param => "p" + e.Index, IrKind.Result => "r",
+        IrKind.Const => e.Value!,
+        IrKind.Param => "p" + e.Index,
+        IrKind.Result => "r",
         _ => (e.Kind == IrKind.Cond ? "Cond" : e.Op.ToString()) + "(" + string.Join(", ", e.Children.Select(Text)) + ")",
     };
 
@@ -592,7 +594,7 @@ public sealed class VerifyLoweringTests
         var result = ContractBinder.Bind(compilation);
 
         var rule = result.Rules.Single();
-        Assert.AreEqual("Id", rule.TargetSymbol!.Name);
+        Assert.AreEqual("Id", rule.TargetSymbol.Name);
         TestSources.AssertAt(rule.Location, "Id");
         Assert.AreEqual(rule.Rule.Id, result.Declared.Single().Id);
         foreach (var reported in new[] { result.Diagnostics, Analyze(compilation) })

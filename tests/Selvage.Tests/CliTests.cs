@@ -521,7 +521,7 @@ public sealed class ProberDetailTests
         var (crashed, reason) = await Execute("Crashes", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(crashed);
         StringAssert.StartsWith(reason, "The probe process failed: ");
-        Assert.IsFalse(reason!.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
+        Assert.IsFalse(reason.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
     }
 
     [TestMethod]
@@ -1011,7 +1011,7 @@ public sealed class CommandLineTests
         var run = ProcessState.Run("inspect", InvoiceDll, "--method", Outstanding);
         Assert.AreEqual(0, run.Exit, run.Error);
         var subject = EvidenceJson.Read<SubjectIdentity>(run.Out);
-        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject!;
+        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject;
         Assert.AreEqual(EvidenceJson.Write(expected), run.Out);
         Assert.AreEqual(Outstanding, subject.Signature);
         Assert.AreEqual(Hashing.Sha256File(InvoiceDll), subject.AssemblySha256);

@@ -167,8 +167,6 @@ public static class ProgramOptional
     /// <summary>The field that holds the value. A contract names it with the integer behind an enum.</summary>
     public const string ValueField = "value";
 
-    /// <summary>The constructor of <c>InvalidOperationException</c> that <c>Nullable.Value</c> calls.</summary>
-    public const int NoValue = SyntheticTokens.Exceptions + 1;
     private const int Classes = SyntheticTokens.OptionalClasses;
     private const int Fields = SyntheticTokens.OptionalFields;
 
@@ -227,8 +225,9 @@ public static class ProgramOptional
         byte[] zero = value.IsWide ? [0x16, 0x6A] : [0x16];
         ProgramMethod Described(IReadOnlyList<ProgramKind> more, ProgramKind? returns, params byte[] il)
         {
-            byte[] body = [(byte)(il.Length << 2 | 2), .. il];
-            return new(token, type, false, false, [ProgramKind.Of(type), .. more], returns, 0, [], body, ProgramDecoder.Decode(body, false).Code!, $"{Name(value.Shape)}::{name}");
+            var full = $"{Name(value.Shape)}::{name}";
+            var (body, code) = DescribedCode.Of(full, il);
+            return new(token, type, false, false, [ProgramKind.Of(type), .. more], returns, 0, [], body, code, full);
         }
 
         return (name, parameters) switch
@@ -239,7 +238,7 @@ public static class ProgramOptional
             ("GetValueOrDefault", 0) => Described([], value, [0x02, 0x2D, (byte)(zero.Length + 1), .. zero, 0x2A, 0x02, 0x7B, .. field, 0x2A]),
             ("GetValueOrDefault", 1) => Described([value], value, [0x02, 0x2D, 0x02, 0x03, 0x2A, 0x02, 0x7B, .. field, 0x2A]),
             // The same with newobj InvalidOperationException and throw in the first branch
-            ("get_Value", 0) => Described([], value, [0x02, 0x2D, 0x06, 0x73, .. BitConverter.GetBytes(NoValue), 0x7A, 0x02, 0x7B, .. field, 0x2A]),
+            ("get_Value", 0) => Described([], value, [0x02, 0x2D, 0x06, 0x73, .. BitConverter.GetBytes(DescribedExceptions.NoValue.Token), 0x7A, 0x02, 0x7B, .. field, 0x2A]),
             // ldarg.0, ldarg.1, stfld, ret
             (".ctor", 1) => Described([value], null, [0x02, 0x03, 0x7D, .. field, 0x2A]),
             _ => null,
@@ -267,9 +266,10 @@ public static class ProgramStruct
 
     public static ProgramMethod ZeroMethod(int type, string name)
     {
-        // Nothing but ret, behind a header of one byte.
-        byte[] body = [0x06, 0x2A];
-        return new(Zero(type), type, false, false, [ProgramKind.Of(type)], null, 0, [], body, ProgramDecoder.Decode(body, false).Code!, name + "::initobj");
+        var full = name + "::initobj";
+        // Nothing but ret.
+        var (body, code) = DescribedCode.Of(full, [0x2A]);
+        return new(Zero(type), type, false, false, [ProgramKind.Of(type)], null, 0, [], body, code, full);
     }
 }
 

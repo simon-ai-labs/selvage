@@ -177,7 +177,7 @@ public sealed class ProgramExtractorTests
         var last = program.Classes.Single(c => c.Name == "Last");
         Assert.HasCount(3, last.Bases, "Last, Sub and Cell.");
         Assert.AreEqual((last.Token, program.Classes.Single(c => c.Name == "Cell").Token), (last.Bases[0], last.Bases[2]));
-        Assert.AreEqual(last.Token, (int)program.Methods.Single().Code!.Instructions.Single(i => i.Op == ProgramOp.Isinst).Operand);
+        Assert.AreEqual(last.Token, (int)program.Methods.Single().Code.Instructions.Single(i => i.Op == ProgramOp.Isinst).Operand);
         Assert.IsFalse(Program("public static bool M(Cell c) => c == null;").Classes.Any(c => c.Name == "Last"), "Neighbouring case: nobody asks for it.");
     }
 
@@ -1334,7 +1334,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract($"public static int M(int i) => System.Math.Sign({literal}) + i;");
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported!, $"The opcode 0x{opcode} at IL offset 0 is outside the profile.");
+        StringAssert.Contains(extraction.Unsupported, $"The opcode 0x{opcode} at IL offset 0 is outside the profile.");
     }
 
     // issue 351
@@ -2052,10 +2052,10 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual("System.String::character 2", character.Name, "The first character comes out of the number.");
         Assert.AreEqual(2, character.Index);
         StringAssert.Contains(ProgramText.Section(Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";"), "M"), $"({ProgramText.Token(character.Token)}, .character 2)");
-        Assert.IsTrue(image.Externals.Any(e => e.Token == ProgramStrings.NoCharacter && e.Exception == "indexOutOfRange"));
+        Assert.IsTrue(image.Externals.Any(e => e.Token == DescribedExceptions.NoCharacter.Token && e.Exception == "indexOutOfRange"));
         var read = image.Methods.Single(m => m.Name == ProgramStrings.CharacterName);
         Assert.IsTrue(read.Code.Instructions.Any(i => i is { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 'g' }), "The character of a literal is known.");
-        Assert.IsFalse(Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals.Any(e => e.Token == ProgramStrings.NoCharacter));
+        Assert.IsFalse(Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals.Any(e => e.Token == DescribedExceptions.NoCharacter.Token));
     }
 
     [TestMethod]
