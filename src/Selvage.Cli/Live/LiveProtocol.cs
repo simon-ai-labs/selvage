@@ -3,72 +3,73 @@ using System.Text.Json.Serialization;
 
 namespace Selvage.Cli.Live;
 
-/// <summary>What a client asks of the service (ADR-49).</summary>
-public sealed record LiveRequest
+/// <summary>What a client asks of the service (ADR-49). Each kind has the fields it needs, and a reader that forgets a kind does not compile.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(Hello), "hello")]
+[JsonDerivedType(typeof(Submit), "submit")]
+[JsonDerivedType(typeof(Cancel), "cancel")]
+[JsonDerivedType(typeof(Status), "status")]
+[JsonDerivedType(typeof(Shutdown), "shutdown")]
+public closed record LiveRequest
 {
-    public const string Hello = "hello";
-    public const string Submit = "submit";
-    public const string Cancel = "cancel";
-    public const string Status = "status";
-    public const string Shutdown = "shutdown";
+    /// <summary>The first request of a connection.</summary>
+    /// <param name="Id">The name of the request in every answer to it. The client chooses it.</param>
+    /// <param name="Version">The version of the protocol (<see cref="LiveFrames.Version"/>).</param>
+    /// <param name="Selvage">The version of Selvage of the client.</param>
+    public sealed record Hello(string Id, int Version, string Selvage) : LiveRequest;
 
-    [JsonRequired] public string Type { get; init; } = "";
+    /// <param name="Id">The name of the request.</param>
+    /// <param name="Project">The full path of the project file.</param>
+    /// <param name="Buffers">The text of the open documents by full path.</param>
+    /// <param name="Trusted">The user has said that the code of this workspace may run. The verification executes the assembly.</param>
+    public sealed record Submit(string Id, string Project, IReadOnlyDictionary<string, string> Buffers, bool Trusted) : LiveRequest;
 
-    /// <summary>The name of the request in every answer to it. The client chooses it.</summary>
-    [JsonRequired] public string Id { get; init; } = "";
+    /// <summary>What this client still waits for in the project is not wanted any more. There is no answer of its own.</summary>
+    public sealed record Cancel(string Project) : LiveRequest;
 
-    /// <summary>With <see cref="Hello"/>: the version of the protocol.</summary>
-    public int? Version { get; init; }
+    public sealed record Status(string Id) : LiveRequest;
 
-    /// <summary>With <see cref="Hello"/>: the version of Selvage of the client.</summary>
-    public string? Selvage { get; init; }
-
-    /// <summary>With <see cref="Submit"/>: the full path of the project file.</summary>
-    public string? Project { get; init; }
-
-    /// <summary>With <see cref="Submit"/>: the text of the open documents by full path.</summary>
-    public IReadOnlyDictionary<string, string>? Buffers { get; init; }
-
-    /// <summary>With <see cref="Submit"/>: the user has said that the code of this workspace may run. The verification executes the assembly.</summary>
-    public bool? Trusted { get; init; }
+    public sealed record Shutdown(string Id) : LiveRequest;
 }
 
 /// <summary>What the service answers.</summary>
-public sealed record LiveEvent
+/// <param name="Id">The name of the request; empty if it could not be read.</param>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(Hello), "hello")]
+[JsonDerivedType(typeof(Progress), "progress")]
+[JsonDerivedType(typeof(Verdict), "verdict")]
+[JsonDerivedType(typeof(Done), "done")]
+[JsonDerivedType(typeof(Error), "error")]
+[JsonDerivedType(typeof(Status), "status")]
+[JsonDerivedType(typeof(Stopping), "stopping")]
+public closed record LiveEvent(string Id)
 {
-    public const string Hello = "hello";
-    public const string Progress = "progress";
-    public const string Verdict = "verdict";
-    public const string Done = "done";
-    public const string Error = "error";
+    public sealed record Hello(string Id, int Version, string Selvage) : LiveEvent(Id);
 
-    [JsonRequired] public string Type { get; init; } = "";
-    [JsonRequired] public string Id { get; init; } = "";
+    /// <param name="Id">The name of the request.</param>
+    /// <param name="Phase">What begins now.</param>
+    public sealed record Progress(string Id, string Phase) : LiveEvent(Id);
 
-    /// <summary>With <see cref="Hello"/>: the version of the protocol.</summary>
-    public int? Version { get; init; }
-    public string? Selvage { get; init; }
+    /// <param name="Id">The name of the request.</param>
+    /// <param name="Rules">Every rule of the snapshot.</param>
+    /// <param name="Phases">When each phase began, in milliseconds since the service accepted the request.</param>
+    public sealed record Verdict(string Id, IReadOnlyList<LiveRule> Rules, IReadOnlyList<LivePhase> Phases) : LiveEvent(Id);
 
-    /// <summary>With <see cref="Progress"/>: what begins now.</summary>
-    public string? Phase { get; init; }
+    /// <summary>How a snapshot ended. Each one ends exactly once.</summary>
+    /// <param name="Id">The name of the request.</param>
+    /// <param name="Outcome">How it ended.</param>
+    /// <param name="Code">The diagnostic that the text belongs to, if it is not about the verification itself.</param>
+    /// <param name="Text">Why, for the user.</param>
+    /// <param name="Prepared">How many proofs the next build finds.</param>
+    public sealed record Done(string Id, LiveOutcome Outcome, string? Code = null, string? Text = null, int? Prepared = null) : LiveEvent(Id);
 
-    /// <summary>With <see cref="Verdict"/>: every rule of the snapshot.</summary>
-    public IReadOnlyList<LiveRule>? Rules { get; init; }
+    /// <summary>A request that is none. A refused greeting names what this service speaks.</summary>
+    public sealed record Error(string Id, string Text, int? Version = null, string? Selvage = null) : LiveEvent(Id);
 
-    /// <summary>With <see cref="Verdict"/>: when each phase began, in milliseconds since the service accepted the request.</summary>
-    public IReadOnlyList<LivePhase>? Phases { get; init; }
+    public sealed record Status(string Id, LiveStatus Now) : LiveEvent(Id);
 
-    /// <summary>With <see cref="Done"/>: how the request ended. Each one ends exactly once.</summary>
-    public LiveOutcome? Outcome { get; init; }
-
-    /// <summary>With <see cref="Done"/> and <see cref="Error"/>: why, for the user.</summary>
-    public string? Text { get; init; }
-
-    /// <summary>With <see cref="Done"/>: how many proofs the next build finds.</summary>
-    public int? Prepared { get; init; }
-
-    /// <summary>The answer to a question for the status.</summary>
-    public LiveStatus? Status { get; init; }
+    /// <summary>The service ends. The end of the connection says that it has ended.</summary>
+    public sealed record Stopping(string Id) : LiveEvent(Id);
 }
 
 public sealed record LivePhase(string Name, long AtMs);
@@ -102,6 +103,9 @@ public enum LiveOutcome
     Busy,
 }
 
+/// <summary>What the service itself knows about its work. The rest of the status belongs to the verifier.</summary>
+public sealed record LiveLoad(int Clients, int Waiting, int Running, long Started, long Judged, long Cancelled, long Superseded);
+
 /// <summary>What the service has done since its start, for <c>selvage live status</c> and for the measurements.</summary>
 public sealed record LiveStatus
 {
@@ -130,12 +134,16 @@ public sealed class ProtocolException(string message) : Exception(message);
 public static class LiveFrames
 {
     /// <summary>Goes up when an older client or service would misunderstand a frame.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>The largest frame. The open documents of one project stay far below it.</summary>
     public const int MaxBytes = 64 * 1024 * 1024;
 
-    private static readonly JsonSerializerOptions Options = new(EvidenceJson.Options) { WriteIndented = false };
+    private static readonly JsonSerializerOptions Options = new(EvidenceJson.Options)
+    {
+        // A field without a value is written as well, so that one that is not there is always a mistake.
+        WriteIndented = false, RespectRequiredConstructorParameters = true, DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+    };
 
     /// <summary>Reads one frame, or null if the other side has closed the connection between two frames.</summary>
     public static async Task<T?> ReadAsync<T>(Stream stream, CancellationToken ct) where T : class
@@ -163,7 +171,7 @@ public static class LiveFrames
         {
             return JsonSerializer.Deserialize<T>(body, Options) ?? throw new ProtocolException("A frame is empty.");
         }
-        catch (JsonException e)
+        catch (Exception e) when (e is JsonException or NotSupportedException)
         {
             throw new ProtocolException("A frame is no message of this protocol: " + e.Message);
         }
@@ -171,7 +179,7 @@ public static class LiveFrames
 
     public static async Task WriteAsync<T>(Stream stream, T message, CancellationToken ct)
     {
-        var body = JsonSerializer.SerializeToUtf8Bytes(message, Options);
+        var body = JsonSerializer.SerializeToUtf8Bytes<T>(message, Options);
         var frame = new byte[body.Length + 4];
         BinaryPrimitives.WriteInt32LittleEndian(frame, body.Length);
         body.CopyTo(frame, 4);

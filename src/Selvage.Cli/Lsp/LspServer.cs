@@ -56,7 +56,13 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Document> _documents = new(LiveProject.Paths);
     private readonly SortedDictionary<string, View> _projects = new(LiveProject.Paths);
+
+    /// <summary>The open files whose text is not known, because a change could not be read. Nothing is asked for their projects until the editor opens or closes them.</summary>
+    private readonly HashSet<string> _unread = new(LiveProject.Paths);
     private ProjectFinder _finder = new([]);
+
+    /// <summary>What is known about the projects while one message is handled.</summary>
+    private ProjectFinder.Look _projectsNow = new ProjectFinder([]).Now();
     private bool _trusted = trusted;
     private bool _paused;
     private bool _refreshes;
@@ -74,6 +80,9 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
     private void Watch(Task work) => _ = work.ContinueWith(t => _fault.TrySetException(t.Exception!.InnerExceptions), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
+    /// <summary>How many files of built projects were read so far.</summary>
+    public long ProjectsRead => _finder.Reads;
+
     /// <summary>The editor has asked for the shutdown, so the end that follows is a regular one.</summary>
     public bool Stopped { get; private set; }
 
@@ -83,54 +92,52 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         lock (_lock)
         {
-            var id = message["id"]?.DeepClone();
+            _projectsNow = _finder.Now();
             if (message["method"] is not JsonValue named || !named.TryGetValue(out string? method))
             {
                 // The answer to a question of this server.
                 return true;
             }
 
-            try
+            if (method == "exit")
             {
-                if (method == "exit")
+                foreach (var view in _projects.Values)
                 {
-                    foreach (var view in _projects.Values)
-                    {
-                        view.Waiting?.Cancel();
-                    }
-
-                    return false;
+                    view.Waiting?.Cancel();
                 }
 
-                if (id is null)
-                {
-                    Told(method, message["params"] as JsonObject ?? []);
-                    return true;
-                }
-
-                var (known, result) = Asked(method, message["params"] as JsonObject ?? []);
-                send(known ? new JsonObject { ["id"] = id, ["result"] = result }
-                    : new JsonObject { ["id"] = id, ["error"] = new JsonObject { ["code"] = -32601, ["message"] = $"'{method}' is not supported." } });
+                return false;
             }
-            catch (Exception e) when (e is InvalidOperationException or FormatException)
+
+            if (message["id"]?.DeepClone() is { } id)
             {
-                // A value of another kind than the protocol says. A notification has no answer.
-                if (id is not null)
-                {
-                    send(new JsonObject { ["id"] = id, ["error"] = new JsonObject { ["code"] = -32602, ["message"] = e.Message } });
-                }
+                var answer = Asked(method, message["params"]);
+                answer["id"] = id;
+                send(answer);
+            }
+            else
+            {
+                Told(method, message["params"]);
             }
 
             return true;
         }
     }
 
-    private (bool Known, JsonNode? Result) Asked(string method, JsonObject about)
+    private static JsonObject Result(JsonNode? result) => new() { ["result"] = result };
+
+    private static JsonObject Refused(int code, string why) => new() { ["error"] = new JsonObject { ["code"] = code, ["message"] = why } };
+
+    private static JsonObject Answer<T>(JsonNode? parameters, Func<T, JsonNode?> answer) where T : class
+        => LspMessages.Read<T>(parameters) is var (about, problem) && about is not null ? Result(answer(about)) : Refused(-32602, problem!);
+
+    /// <summary>The answer to a request, without its name.</summary>
+    private JsonObject Asked(string method, JsonNode? parameters)
     {
         switch (method)
         {
             case "initialize":
-                return (true, Initialize(about));
+                return Answer<LspMessages.Initialize>(parameters, Initialize);
             case "shutdown":
                 Stopped = true;
                 foreach (var project in _projects.Keys.ToList())
@@ -138,24 +145,24 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
                     Drop(project);
                 }
 
-                return (true, null);
+                return Result(null);
             case "textDocument/codeLens":
-                return (true, Lenses(LspText.PathOf((string?)about["textDocument"]?["uri"] ?? "")));
+                return Answer<LspMessages.About>(parameters, about => Lenses(LspText.PathOf(about.TextDocument.Uri)));
             case "workspace/executeCommand":
-                return (true, Command((string?)about["command"]));
+                return Answer<LspMessages.Execute>(parameters, execute => Command(execute.Command));
             default:
-                return (false, null);
+                return Refused(-32601, $"'{method}' is not supported.");
         }
     }
 
-    private JsonObject Initialize(JsonObject about)
+    private JsonObject Initialize(LspMessages.Initialize about)
     {
-        var folders = (about["workspaceFolders"] as JsonArray)?.Select(f => (string?)f?["uri"]) ?? [(string?)about["rootUri"]];
-        _finder = new ProjectFinder([.. folders.Select(u => LspText.PathOf(u ?? "")).OfType<string>()]);
-        _trusted |= about["initializationOptions"]?["trusted"] is JsonValue said && said.TryGetValue(out bool yes) && yes;
-        var workspace = about["capabilities"]?["workspace"];
-        _refreshes = (bool?)workspace?["codeLens"]?["refreshSupport"] == true;
-        _watches = (bool?)workspace?["didChangeWatchedFiles"]?["dynamicRegistration"] == true;
+        var folders = about.WorkspaceFolders?.Select(f => f.Uri) ?? [about.RootUri ?? ""];
+        _finder = new ProjectFinder([.. folders.Select(LspText.PathOf).OfType<string>()]);
+        _projectsNow = _finder.Now();
+        _trusted |= about.InitializationOptions?.Trusted is { ValueKind: JsonValueKind.True };
+        _refreshes = about.Capabilities?.Workspace?.CodeLens?.RefreshSupport == true;
+        _watches = about.Capabilities?.Workspace?.DidChangeWatchedFiles?.DynamicRegistration == true;
         return new JsonObject
         {
             ["capabilities"] = new JsonObject
@@ -169,10 +176,8 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         };
     }
 
-    private void Told(string method, JsonObject about)
+    private void Told(string method, JsonNode? parameters)
     {
-        var document = about["textDocument"];
-        var path = LspText.PathOf((string?)document?["uri"] ?? "");
         switch (method)
         {
             case "initialized" when _watches:
@@ -188,22 +193,91 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
                     }),
                 });
                 break;
-            case "textDocument/didOpen" when path is not null:
-                _documents[path] = new Document((string?)document!["uri"] ?? "", (int?)document["version"], (string?)document["text"] ?? "");
-                Changed(path);
+            case "textDocument/didOpen":
+                Opened(LspMessages.Read<LspMessages.Open>(parameters).About?.TextDocument, parameters);
                 break;
-            case "textDocument/didChange" when path is not null && _documents.TryGetValue(path, out var open):
-                var text = (about["contentChanges"] as JsonArray ?? []).OfType<JsonObject>().Aggregate(open.Text, LspText.Apply);
-                _documents[path] = open with { Version = (int?)document!["version"], Text = text };
-                Changed(path);
+            case "textDocument/didChange":
+                Edited(LspMessages.Read<LspMessages.Change>(parameters).About, parameters);
                 break;
-            case "textDocument/didClose" when path is not null && _documents.Remove(path, out _):
-                // From now on the file on the disk counts, which can have another text.
-                Changed(path);
+            case "textDocument/didClose":
+                Closed(LspMessages.Read<LspMessages.About>(parameters).About?.TextDocument, parameters);
                 break;
             case "workspace/didChangeWatchedFiles":
-                Watched([.. (about["changes"] as JsonArray ?? []).Select(c => LspText.PathOf((string?)c?["uri"] ?? "")).OfType<string>()]);
+                if (LspMessages.Read<LspMessages.Watched>(parameters).About is { } watched)
+                {
+                    Watched([.. watched.Changes.Select(c => LspText.PathOf(c.Uri)).OfType<string>()]);
+                }
+                else
+                {
+                    // Something on the disk is another one now, and nobody knows what. No text of the editor is concerned.
+                    AskAgain();
+                }
+
                 break;
+        }
+    }
+
+    private void Opened(LspMessages.Opened? document, JsonNode? parameters)
+    {
+        if (document is null)
+        {
+            Unread(parameters);
+        }
+        else if (LspText.PathOf(document.Uri) is { } path)
+        {
+            _unread.Remove(path);
+            _documents[path] = new Document(document.Uri, document.Version, document.Text);
+            Changed(path);
+        }
+    }
+
+    private void Edited(LspMessages.Change? change, JsonNode? parameters)
+    {
+        if (change is null)
+        {
+            Unread(parameters);
+        }
+        else if (LspText.PathOf(change.TextDocument.Uri) is { } path && !_unread.Contains(path) && _documents.TryGetValue(path, out var open))
+        {
+            _documents[path] = open with { Version = change.TextDocument.Version, Text = change.ContentChanges.Aggregate(open.Text, LspText.Apply) };
+            Changed(path);
+        }
+    }
+
+    private void Closed(LspMessages.Named? document, JsonNode? parameters)
+    {
+        if (document is null)
+        {
+            Unread(parameters);
+        }
+        else if (LspText.PathOf(document.Uri) is { } path && _unread.Remove(path) | _documents.Remove(path))
+        {
+            // From now on the file on the disk counts, which can have another text.
+            Changed(path);
+        }
+    }
+
+    /// <summary>A change of a text that cannot be read: what was said about the file may be about another text than the one on the screen. Without its name this holds for every open file.</summary>
+    private void Unread(JsonNode? parameters)
+    {
+        List<string> files = LspMessages.UriIn(parameters) is not { } uri ? [.. _documents.Keys] : LspText.PathOf(uri) is { } path ? [path] : [];
+        _unread.UnionWith(files.Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)));
+        foreach (var project in files.SelectMany(_projectsNow.Of).Distinct(LiveProject.Paths).Where(_projects.ContainsKey).ToList())
+        {
+            Touch(project, Debounce);
+        }
+    }
+
+    /// <summary>The open documents that a project compiles.</summary>
+    private IEnumerable<KeyValuePair<string, Document>> DocumentsOf(string project) => _documents.Where(d => _projectsNow.Of(d.Key).Contains(project, LiveProject.Paths));
+
+    private void AskAgain()
+    {
+        _finder.Forget();
+        _projectsNow = _finder.Now();
+        foreach (var path in _documents.Keys)
+        {
+            Changed(path);
         }
     }
 
@@ -213,16 +287,11 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         var other = files.Where(f => !_documents.ContainsKey(f)).ToList();
         if (other.Exists(f => Path.GetFileName(f) == ConfigFile || !f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
         {
-            _finder.Forget();
-            foreach (var path in _documents.Keys)
-            {
-                Changed(path);
-            }
-
+            AskAgain();
             return;
         }
 
-        foreach (var project in other.SelectMany(_finder.Of).Distinct(LiveProject.Paths).Where(_projects.ContainsKey).ToList())
+        foreach (var project in other.SelectMany(_projectsNow.Of).Distinct(LiveProject.Paths).Where(_projects.ContainsKey).ToList())
         {
             Touch(project, Debounce);
         }
@@ -235,9 +304,9 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
             return;
         }
 
-        foreach (var project in _finder.Of(path))
+        foreach (var project in _projectsNow.Of(path))
         {
-            if (_documents.Keys.Any(d => _finder.Of(d).Contains(project, LiveProject.Paths)))
+            if (DocumentsOf(project).Any())
             {
                 Touch(project, Debounce);
             }
@@ -263,6 +332,12 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
             return;
         }
 
+        if (_unread.FirstOrDefault(f => _projectsNow.Of(f).Contains(project, LiveProject.Paths)) is { } unread)
+        {
+            End(project, view, LiveOutcome.Unavailable, Codes.LiveUnavailable, $"The editor sent a change of '{unread}' that cannot be read, so its text is not known. Close the file and open it again.");
+            return;
+        }
+
         Say(project, view, LiveState.Pending, null);
         var waiting = view.Waiting = new CancellationTokenSource();
         Watch(Scheduled = SubmitLaterAsync(project, view, waiting, after));
@@ -281,6 +356,8 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
         lock (_lock)
         {
+            _projectsNow = _finder.Now();
+
             // The next change can have come while this one waited for the lock.
             if (view.Waiting == waiting)
             {
@@ -294,59 +371,62 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         if (LiveVerifier.Admit(project, _trusted) is { } refused)
         {
-            End(project, view, refused.Outcome, refused.Text);
+            End(project, view, refused.Outcome, refused.Code, refused.Text);
             return;
         }
 
         view.Request = (++_requests).ToString(CultureInfo.InvariantCulture);
         Say(project, view, LiveState.Checking, null);
-        link.Send(new LiveRequest
-        {
-            Type = LiveRequest.Submit, Id = view.Request, Project = project, Trusted = _trusted,
-            Buffers = _documents.Where(d => _finder.Of(d.Key).Contains(project, LiveProject.Paths)).ToDictionary(d => d.Key, d => d.Value.Text),
-        });
+        link.Send(new LiveRequest.Submit(view.Request, project, DocumentsOf(project).ToDictionary(d => d.Key, d => d.Value.Text), _trusted));
     }
 
     /// <summary>What the service says. Everything about another request than the newest of its project is dropped.</summary>
     public void Heard(LiveEvent said)
     {
+        ArgumentNullException.ThrowIfNull(said);
         lock (_lock)
         {
+            _projectsNow = _finder.Now();
             if (_projects.FirstOrDefault(p => p.Value.Request is { } newest && newest == said.Id) is not { Value: { } view, Key: var project })
             {
                 return;
             }
 
-            if (said.Rules is { } rules)
+            Action show = said switch
             {
-                (view.Rules, view.Phases) = (rules, said.Phases ?? []);
-                foreach (var file in rules.SelectMany(r => r.Messages.Select(m => (Rule: r, Message: m))).GroupBy(m => m.Message.Place?.File ?? m.Rule.Declared.File, LiveProject.Paths))
-                {
-                    Show(view, file.Key, [.. file.Select(m => Diagnostic(file.Key, m.Message, m.Message.Place ?? m.Rule.Declared))]);
-                }
+                LiveEvent.Verdict verdict => () => Judged(project, view, verdict),
+                LiveEvent.Done done => () => Done(project, view, done),
+                LiveEvent.Error error => () => Done(project, view, new LiveEvent.Done(error.Id, LiveOutcome.Unavailable, null, error.Text)),
+                LiveEvent.Hello or LiveEvent.Progress or LiveEvent.Status or LiveEvent.Stopping => () => { },
+            };
+            show();
+        }
+    }
 
-                Settle(project, view);
-                Say(project, view, LiveState.Judged, null);
-                RefreshLenses();
-            }
-            else if (said.Type == LiveEvent.Error)
-            {
-                view.Request = null;
-                End(project, view, LiveOutcome.Unavailable, said.Text);
-            }
-            else if (said is { Type: LiveEvent.Done, Outcome: { } outcome })
-            {
-                view.Request = null;
-                if (outcome == LiveOutcome.Judged)
-                {
-                    view.Prepared = said.Prepared;
-                    Say(project, view, LiveState.Judged, null);
-                }
-                else
-                {
-                    End(project, view, outcome, said.Text);
-                }
-            }
+    private void Judged(string project, View view, LiveEvent.Verdict verdict)
+    {
+        (view.Rules, view.Phases) = (verdict.Rules, verdict.Phases);
+        foreach (var file in verdict.Rules.SelectMany(r => r.Messages.Select(m => (Rule: r, Message: m))).GroupBy(m => m.Message.Place?.File ?? m.Rule.Declared.File, LiveProject.Paths))
+        {
+            Show(view, file.Key, [.. file.Select(m => Diagnostic(file.Key, m.Message, m.Message.Place ?? m.Rule.Declared))]);
+        }
+
+        Settle(project, view);
+        Say(project, view, LiveState.Judged, null);
+        RefreshLenses();
+    }
+
+    private void Done(string project, View view, LiveEvent.Done done)
+    {
+        view.Request = null;
+        if (done.Outcome == LiveOutcome.Judged)
+        {
+            view.Prepared = done.Prepared;
+            Say(project, view, LiveState.Judged, null);
+        }
+        else
+        {
+            End(project, view, done.Outcome, done.Code, done.Text);
         }
     }
 
@@ -355,12 +435,13 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         lock (_lock)
         {
+            _projectsNow = _finder.Now();
             foreach (var (project, view) in _projects.Where(p => p.Value.Request is { } request && requests.Contains(request)).ToList())
             {
                 view.Request = null;
                 if (view.State == LiveState.Checking)
                 {
-                    End(project, view, LiveOutcome.Unavailable, $"{Codes.LiveUnavailable}: {why}");
+                    End(project, view, LiveOutcome.Unavailable, Codes.LiveUnavailable, why);
                 }
             }
         }
@@ -372,13 +453,13 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     /// </summary>
     private void Settle(string project, View view)
     {
-        foreach (var file in _documents.Keys.Where(d => !view.Shown.Contains(d) && _finder.Of(d).Contains(project, LiveProject.Paths)).ToList())
+        foreach (var file in DocumentsOf(project).Select(d => d.Key).Where(d => !view.Shown.Contains(d)).ToList())
         {
             Show(view, file, []);
         }
     }
 
-    private void End(string project, View view, LiveOutcome outcome, string? text)
+    private void End(string project, View view, LiveOutcome outcome, string? code, string? text)
     {
         Settle(project, view);
         Say(project, view, outcome switch
@@ -387,10 +468,10 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
             LiveOutcome.Off => LiveState.Off,
             LiveOutcome.Untrusted => LiveState.Untrusted,
             _ => LiveState.Unavailable,
-        }, text);
-        if (outcome is LiveOutcome.Unavailable && text?.StartsWith(Codes.BuildConfiguration, StringComparison.Ordinal) == true && BuildPolicy.Nearest(Path.GetDirectoryName(project)!) is { } config)
+        }, code is null ? text : $"{code}: {text}");
+        if (code == Codes.BuildConfiguration && BuildPolicy.Nearest(Path.GetDirectoryName(project)!) is { } config)
         {
-            Show(view, config, [Diagnostic(config, new RuleMessage(null, Codes.BuildConfiguration, text[(Codes.BuildConfiguration.Length + 2)..]), new SourcePlace(config, 1, 1, ""))]);
+            Show(view, config, [Diagnostic(config, new RuleMessage(null, Codes.BuildConfiguration, text!), new SourcePlace(config, 1, 1, ""))]);
         }
     }
 
@@ -410,7 +491,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         if (view.Request is not null)
         {
             view.Request = null;
-            link.Send(new LiveRequest { Type = LiveRequest.Cancel, Id = "", Project = project });
+            link.Send(new LiveRequest.Cancel(project));
         }
 
         foreach (var file in view.Shown.ToList())
@@ -432,7 +513,8 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         {
             case Recheck:
                 _finder.Forget();
-                foreach (var project in _documents.Keys.SelectMany(_finder.Of).Distinct(LiveProject.Paths).ToList())
+                _projectsNow = _finder.Now();
+                foreach (var project in _documents.Keys.SelectMany(_projectsNow.Of).Distinct(LiveProject.Paths).ToList())
                 {
                     Touch(project, TimeSpan.Zero);
                 }
@@ -529,7 +611,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         => send(new JsonObject { ["id"] = "selvage-" + (++_questions).ToString(CultureInfo.InvariantCulture), ["method"] = method, ["params"] = about });
 
     /// <summary>Serves one editor on two streams until it says goodbye or closes them.</summary>
-    public static async Task<int> RunAsync(Stream input, Stream output, bool trusted, Func<CancellationToken, Task<(LiveClient? Client, string? Problem)>> connect, CancellationToken ct)
+    public static async Task<int> RunAsync(Stream input, Stream output, TextWriter errors, bool trusted, Func<CancellationToken, Task<(LiveClient? Client, string? Problem)>> connect, CancellationToken ct)
     {
         using var connection = new LspConnection(input, output);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -549,12 +631,17 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         await linking.ConfigureAwait(false);
         outbox.Writer.TryComplete();
         await writing.ConfigureAwait(false);
-        return server.Stopped ? ExitCodes.Fulfilled : ExitCodes.TechnicalError;
+        return server.Stopped && connection.Problem is null ? ExitCodes.Fulfilled : ExitCodes.TechnicalError;
 
         async Task ReadAsync()
         {
             while (await connection.ReadAsync(ct).ConfigureAwait(false) is { } message && server.Handle(message))
             {
+            }
+
+            if (connection.Problem is { } problem)
+            {
+                await errors.WriteLineAsync($"Error: {Codes.LiveUnavailable}: The editor sent something that is no message of the Language Server Protocol. {problem}").ConfigureAwait(false);
             }
         }
 

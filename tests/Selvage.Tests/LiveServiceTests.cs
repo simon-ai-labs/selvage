@@ -16,14 +16,20 @@ public sealed class LiveServiceTests
     {
         private readonly CancellationTokenSource _stop = new();
 
-        public Service(string home, Func<LiveJob, Action<LiveEvent>, CancellationToken, Task<LiveEnd>>? verify = null, Func<CancellationToken, Task>? pause = null)
+        public Service(string home, Func<LiveJob, Action<Func<string, LiveEvent>>, CancellationToken, Task<LiveEnd>>? verify = null, Func<CancellationToken, Task>? pause = null)
         {
             var (endpoint, problem) = LiveEndpoint.In(home, "test");
             Assert.IsNull(problem);
             Endpoint = endpoint!;
-            Server = new LiveServer(Endpoint, verify ?? ((_, _, _) => Task.FromResult(new LiveEnd(LiveOutcome.Judged, null, 1))), s => s with { FreshProofs = 7 }, pause ?? (token => Task.Delay(Timeout.Infinite, token)));
+            Server = new LiveServer(Endpoint, verify ?? ((_, _, _) => Task.FromResult(new LiveEnd(LiveOutcome.Judged, null, 1))), Status, pause ?? (token => Task.Delay(Timeout.Infinite, token)));
             Running = Server.RunAsync(_stop.Token);
         }
+
+        private static LiveStatus Status(LiveLoad load) => new()
+        {
+            Process = Environment.ProcessId, Clients = load.Clients, Waiting = load.Waiting, Running = load.Running, Started = load.Started, Judged = load.Judged, Cancelled = load.Cancelled, Superseded = load.Superseded,
+            MemoryBytes = 0, Projects = [], StoredVerdicts = 0, FreshProofs = 7,
+        };
 
         public LiveEndpoint Endpoint { get; }
         public LiveServer Server { get; }
@@ -56,8 +62,8 @@ public sealed class LiveServiceTests
         return Path.Combine(directory, "A.csproj");
     }
 
-    private static LiveRequest Submit(string id, string project, string text = "x", bool trusted = true)
-        => new() { Type = LiveRequest.Submit, Id = id, Project = project, Trusted = trusted, Buffers = new Dictionary<string, string> { [Path.ChangeExtension(project, ".cs")] = text } };
+    private static LiveRequest.Submit Submit(string id, string project, string text = "x", bool trusted = true)
+        => new(id, project, new Dictionary<string, string> { [Path.ChangeExtension(project, ".cs")] = text }, trusted);
 
     private async Task<LiveEvent> AskAsync(LiveClient client, LiveRequest request)
     {
@@ -72,12 +78,12 @@ public sealed class LiveServiceTests
         await using var service = new Service(home.Path);
         await using var client = await service.ConnectAsync();
         var done = await AskAsync(client, Submit("1", Project(home)));
-        Assert.AreEqual((LiveEvent.Done, "1", LiveOutcome.Judged, 1), (done.Type, done.Id, done.Outcome!.Value, done.Prepared!.Value));
+        Assert.AreEqual(("1", LiveOutcome.Judged, 1), (done.Id, done.Outcome, done.Prepared!.Value));
 
-        var status = (await AskAsync(client, new LiveRequest { Type = LiveRequest.Status, Id = "s" })).Status!;
+        var status = Assert.IsInstanceOfType<LiveEvent.Status>(await AskAsync(client, new LiveRequest.Status("s"))).Now;
         Assert.AreEqual((Environment.ProcessId, 1, 1L, 1L, 7L), (status.Process, status.Clients, status.Started, status.Judged, status.FreshProofs));
 
-        Assert.AreEqual(LiveEvent.Done, (await AskAsync(client, new LiveRequest { Type = LiveRequest.Shutdown, Id = "e" })).Type);
+        Assert.IsInstanceOfType<LiveEvent.Stopping>(await AskAsync(client, new LiveRequest.Shutdown("e")));
         Assert.IsNull(await client.ReceiveAsync(Ct));
         Assert.IsTrue(await service.Running);
         Assert.IsFalse(Directory.Exists(service.Endpoint.Work));
@@ -113,19 +119,19 @@ public sealed class LiveServiceTests
         var text = new string('x', 16 * 1024 * 1024);
         await using var service = new Service(home.Path, (_, say, _) =>
         {
-            say(new LiveEvent { Type = LiveEvent.Verdict, Id = "1", Text = text });
+            say(id => new LiveEvent.Progress(id, text));
             return Task.FromResult(new LiveEnd(LiveOutcome.Judged, null, 1));
         });
         await using var client = await service.ConnectAsync();
         await client.SendAsync(Submit("1", Project(home)), Ct);
-        await client.SendAsync(new LiveRequest { Type = LiveRequest.Shutdown, Id = "e" }, Ct);
+        await client.SendAsync(new LiveRequest.Shutdown("e"), Ct);
         List<LiveEvent> heard = [];
         while (await client.ReceiveAsync(Ct) is { } said)
         {
             heard.Add(said);
         }
 
-        Assert.AreEqual((LiveEvent.Done, "e"), (heard[^1].Type, heard[^1].Id));
+        Assert.AreEqual(new LiveEvent.Stopping("e"), heard[^1]);
         Assert.IsTrue(await service.Running);
     }
 
@@ -137,7 +143,7 @@ public sealed class LiveServiceTests
         await using var service = new Service(home.Path);
         await using (var client = await service.ConnectAsync())
         {
-            await client.SendAsync(new LiveRequest { Type = LiveRequest.Shutdown, Id = "e" }, Ct);
+            await client.SendAsync(new LiveRequest.Shutdown("e"), Ct);
         }
 
         Assert.IsTrue(await service.Running);
@@ -190,8 +196,8 @@ public sealed class LiveServiceTests
         });
         await using var client = await service.ConnectAsync();
         await client.SendAsync(Submit("1", Project(home)), Ct);
-        await client.SendAsync(new LiveRequest { Type = LiveRequest.Status, Id = "s" }, Ct);
-        Assert.AreEqual(1, (await client.ReceiveAsync(Ct))!.Status!.Running);
+        await client.SendAsync(new LiveRequest.Status("s"), Ct);
+        Assert.AreEqual(1, Assert.IsInstanceOfType<LiveEvent.Status>(await client.ReceiveAsync(Ct)).Now.Running);
 
         (await pauses.Reader.ReadAsync(Ct)).SetResult();
         var second = await pauses.Reader.ReadAsync(Ct);
@@ -274,19 +280,94 @@ public sealed class LiveServiceTests
         var project = Project(home);
         LiveRequest[] wrong =
         [
-            new() { Type = LiveRequest.Submit, Id = "1" }, Submit("2", "app/A.csproj"), Submit("3", Path.ChangeExtension(project, ".sln")), Submit("4", Path.Combine(home.Path, "x") + "/../A.csproj"),
-            Submit("5", project) with { Buffers = new Dictionary<string, string> { ["A.cs"] = "" } }, new() { Type = "run", Id = "6" },
+            Submit("2", "app/A.csproj"), Submit("3", Path.ChangeExtension(project, ".sln")), Submit("4", Path.Combine(home.Path, "x") + "/../A.csproj"),
+            Submit("5", project) with { Buffers = new Dictionary<string, string> { ["A.cs"] = "" } }, new LiveRequest.Hello("6", LiveFrames.Version, VerifyPipeline.ToolVersion),
         ];
         foreach (var request in wrong)
         {
             var answer = await AskAsync(client, request);
-            Assert.AreEqual((LiveEvent.Error, request.Id), (answer.Type, answer.Id));
+            Assert.AreEqual(request is LiveRequest.Submit submit ? submit.Id : "6", Assert.IsInstanceOfType<LiveEvent.Error>(answer).Id);
         }
 
-        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(client, Submit("7", project) with { Buffers = null })).Outcome);
-        await client.SendAsync(new LiveRequest { Type = LiveRequest.Cancel, Id = "none" }, Ct);
-        await client.SendAsync(new LiveRequest { Type = LiveRequest.Cancel, Id = "", Project = project }, Ct);
+        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(client, Submit("7", project) with { Buffers = new Dictionary<string, string>() })).Outcome);
+        await client.SendAsync(new LiveRequest.Cancel("none"), Ct);
+        await client.SendAsync(new LiveRequest.Cancel(project), Ct);
         Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(client, Submit("8", project))).Outcome);
+    }
+
+    /// <summary>A request of another form is no request: the error names none, its connection ends, and the others go on.</summary>
+    // issue 511
+    [TestMethod]
+    [DataRow("""{"type":"submit","id":"1"}""")]
+    [DataRow("""{"type":"submit","id":"1","project":null,"buffers":{},"trusted":true}""")]
+    [DataRow("""{"type":"cancel","id":"1"}""")]
+    [DataRow("""{"type":"run","id":"1"}""")]
+    [DataRow("""{"id":"1","type":"status"}""")]
+    public async Task ARequestOfAnotherFormEndsItsConnection(string json)
+    {
+        using var home = new TempDirectory();
+        await using var service = new Service(home.Path);
+        await using var client = await service.ConnectAsync();
+        await using var pipe = new NamedPipeClientStream(".", service.Endpoint.Pipe, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await pipe.ConnectAsync(Ct);
+        await LiveFrames.WriteAsync<LiveRequest>(pipe, new LiveRequest.Hello("h", LiveFrames.Version, VerifyPipeline.ToolVersion), Ct);
+        Assert.AreEqual(new LiveEvent.Hello("h", LiveFrames.Version, VerifyPipeline.ToolVersion), await LiveFrames.ReadAsync<LiveEvent>(pipe, Ct));
+        await pipe.WriteAsync(Frame(json), Ct);
+        Assert.AreEqual("", Assert.IsInstanceOfType<LiveEvent.Error>(await LiveFrames.ReadAsync<LiveEvent>(pipe, Ct)).Id);
+        Assert.IsNull(await LiveFrames.ReadAsync<LiveEvent>(pipe, Ct));
+        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(client, Submit("1", Project(home)))).Outcome);
+    }
+
+    private static byte[] Frame(string json)
+    {
+        var body = Encoding.UTF8.GetBytes(json);
+        return [.. BitConverter.GetBytes(body.Length), .. body];
+    }
+
+    // issue 511
+    [TestMethod]
+    public async Task EveryKindIsWrittenAndReadBack()
+    {
+        LiveRequest[] requests = [new LiveRequest.Hello("1", 2, "3"), new LiveRequest.Submit("1", "/p/A.csproj", new Dictionary<string, string> { ["/p/A.cs"] = "ä" }, true), new LiveRequest.Cancel("/p/A.csproj"), new LiveRequest.Status("1"), new LiveRequest.Shutdown("1")];
+        var place = new SourcePlace("/p/A.cs", 1, 2, "x");
+        var status = new LiveStatus { Process = 1, Clients = 2, Waiting = 3, Running = 4, Started = 5, Judged = 6, Cancelled = 7, Superseded = 8, MemoryBytes = 9, Projects = ["/p/A.csproj"], StoredVerdicts = 10, FreshProofs = 11 };
+        LiveEvent[] events =
+        [
+            new LiveEvent.Hello("1", 2, "3"), new LiveEvent.Progress("1", "compile"), new LiveEvent.Verdict("1", [new LiveRule("M", place, ResultStatus.Refuted, false, [new RuleMessage(place, "c", "t"), new RuleMessage(null, "c", "t") { IsHint = true }])], [new LivePhase("compile", 3)]),
+            new LiveEvent.Done("1", LiveOutcome.Judged), new LiveEvent.Done("1", LiveOutcome.Unavailable, "c", "t", 4), new LiveEvent.Error("1", "t"), new LiveEvent.Error("1", "t", 2, "3"), new LiveEvent.Status("1", status), new LiveEvent.Stopping("1"),
+        ];
+        await ReadBackAsync(requests);
+        await ReadBackAsync(events);
+        CollectionAssert.AreEquivalent(typeof(LiveRequest).GetNestedTypes(), requests.Select(r => r.GetType()).Distinct().ToArray());
+        CollectionAssert.AreEquivalent(typeof(LiveEvent).GetNestedTypes(), events.Select(e => e.GetType()).Distinct().ToArray());
+
+        async Task ReadBackAsync<T>(T[] messages) where T : class
+        {
+            foreach (var message in messages)
+            {
+                using var stream = new MemoryStream();
+                await LiveFrames.WriteAsync(stream, message, Ct);
+                stream.Position = 0;
+                var read = await LiveFrames.ReadAsync<T>(stream, Ct);
+                Assert.AreEqual(message.GetType(), read!.GetType());
+                Assert.AreEqual(JsonSerializer.Serialize(message), JsonSerializer.Serialize(read));
+            }
+        }
+    }
+
+    // issue 511
+    [TestMethod]
+    [DataRow("""{"type":"submit","id":"1"}""")]
+    [DataRow("""{"type":"submit","id":"1","project":"/p/A.csproj","trusted":true}""")]
+    [DataRow("""{"type":"hello","id":"1","selvage":"1"}""")]
+    [DataRow("""{"type":"cancel","project":"/p/A.csproj","buffers":{}}""")]
+    [DataRow("""{"type":"run"}""")]
+    [DataRow("""{"id":"1","type":"status"}""")]
+    [DataRow("""{"id":"1"}""")]
+    public async Task AMissingFieldOrAnUnknownKindIsNoMessage(string json)
+    {
+        using var stream = new MemoryStream(Frame(json));
+        await Assert.ThrowsExactlyAsync<ProtocolException>(() => LiveFrames.ReadAsync<LiveRequest>(stream, Ct));
     }
 
     /// <summary>What another program could send: no greeting, another version, too much, or no message at all. Each ends its own connection.</summary>
@@ -307,16 +388,16 @@ public sealed class LiveServiceTests
             return answer;
         }
 
-        LiveRequest hello = new() { Type = LiveRequest.Hello, Id = "h", Version = LiveFrames.Version, Selvage = VerifyPipeline.ToolVersion };
-        foreach (var refused in new[] { hello with { Version = 2 }, hello with { Version = null }, hello with { Selvage = "0" }, Submit("1", Project(home)) })
+        var hello = new LiveRequest.Hello("h", LiveFrames.Version, VerifyPipeline.ToolVersion);
+        foreach (var refused in new LiveRequest[] { hello with { Version = LiveFrames.Version + 1 }, hello with { Version = 1 }, hello with { Selvage = "0" }, Submit("1", Project(home)) })
         {
-            var answer = await StrangerAsync(s => LiveFrames.WriteAsync(s, refused, Ct));
-            Assert.AreEqual((LiveEvent.Error, LiveFrames.Version, VerifyPipeline.ToolVersion), (answer!.Type, answer.Version!.Value, answer.Selvage));
+            var answer = Assert.IsInstanceOfType<LiveEvent.Error>(await StrangerAsync(s => LiveFrames.WriteAsync(s, refused, Ct)));
+            Assert.AreEqual((LiveFrames.Version, VerifyPipeline.ToolVersion), (answer.Version!.Value, answer.Selvage));
         }
 
         foreach (var bytes in new[] { BitConverter.GetBytes(LiveFrames.MaxBytes + 1), BitConverter.GetBytes(-1), BitConverter.GetBytes(0), [2, 0, 0, 0, (byte)'[', (byte)']'], [2, 0, 0, 0, (byte)'{', (byte)'}'], [4, 0, 0, 0, (byte)'n', (byte)'u', (byte)'l', (byte)'l'] })
         {
-            Assert.AreEqual(LiveEvent.Error, (await StrangerAsync(s => s.WriteAsync(bytes, Ct).AsTask()))!.Type);
+            Assert.IsInstanceOfType<LiveEvent.Error>(await StrangerAsync(s => s.WriteAsync(bytes, Ct).AsTask()));
         }
 
         Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(client, Submit("1", Project(home)))).Outcome);
@@ -326,9 +407,9 @@ public sealed class LiveServiceTests
     public async Task AFrameThatEndsTooEarlyIsNoMessage()
     {
         using var whole = new MemoryStream();
-        await LiveFrames.WriteAsync(whole, new LiveRequest { Type = "t", Id = "ä" }, Ct);
+        await LiveFrames.WriteAsync<LiveRequest>(whole, new LiveRequest.Status("ä"), Ct);
         whole.Position = 0;
-        Assert.AreEqual("ä", (await LiveFrames.ReadAsync<LiveRequest>(whole, Ct))!.Id);
+        Assert.AreEqual(new LiveRequest.Status("ä"), await LiveFrames.ReadAsync<LiveRequest>(whole, Ct));
         Assert.IsNull(await LiveFrames.ReadAsync<LiveRequest>(whole, Ct));
         foreach (var length in new[] { 2, 4, (int)whole.Length - 1 })
         {
@@ -365,7 +446,7 @@ public sealed class LiveServiceTests
         await using var service = new Service(home.Path);
         await using var client = await service.ConnectAsync();
         var answer = await AskAsync(client, Submit("1", Project(home), null!));
-        Assert.AreEqual((LiveEvent.Error, "1"), (answer.Type, answer.Id));
+        Assert.AreEqual("1", Assert.IsInstanceOfType<LiveEvent.Error>(answer).Id);
         Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(client, Submit("2", Project(home)))).Outcome);
     }
 
@@ -387,7 +468,7 @@ public sealed class LiveServiceTests
         await worker.SendAsync(Submit("1", Project(home)), Ct);
         await begun.Task;
         await using var client = await service.ConnectAsync();
-        Assert.AreEqual(LiveEvent.Done, (await AskAsync(client, new LiveRequest { Type = LiveRequest.Shutdown, Id = "e" })).Type);
+        Assert.IsInstanceOfType<LiveEvent.Stopping>(await AskAsync(client, new LiveRequest.Shutdown("e")));
         var ended = client.ReceiveAsync(Ct);
         await stopping.Task;
         Assert.IsFalse(ended.IsCompleted);
@@ -411,7 +492,7 @@ public sealed class LiveServiceTests
         Assert.IsNull(problem);
         await using (client!)
         {
-            await client!.SendAsync(new LiveRequest { Type = LiveRequest.Status, Id = "s" }, Ct);
+            await client!.SendAsync(new LiveRequest.Status("s"), Ct);
             Assert.AreEqual("unforeseen", (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => running)).Message);
             Assert.IsNull(await client.ReceiveAsync(Ct));
         }
@@ -440,7 +521,7 @@ public sealed class LiveServiceTests
         await asked.Task;
         for (var i = 2; i <= 10; i++)
         {
-            link.Send(new LiveRequest { Type = LiveRequest.Cancel, Id = "", Project = project });
+            link.Send(new LiveRequest.Cancel(project));
             link.Send(Submit(i.ToString(CultureInfo.InvariantCulture), project, "text " + i));
         }
 
@@ -451,7 +532,7 @@ public sealed class LiveServiceTests
         Assert.AreEqual("no service", why);
 
         // Nothing of it is tried again. The next change is.
-        link.Send(new LiveRequest { Type = LiveRequest.Cancel, Id = "", Project = project });
+        link.Send(new LiveRequest.Cancel(project));
         link.Send(Submit("11", project));
         CollectionAssert.AreEqual(new[] { "11" }, (await losses.Reader.ReadAsync(Ct)).Requests);
         Assert.AreEqual(2, attempts);
@@ -487,13 +568,13 @@ public sealed class LiveServiceTests
             running = link.RunAsync(stop.Token);
             link.Send(Submit("1", Path.Combine(home.Path, "B.csproj")));
             await first.WaitForConnectionAsync(Ct);
-            Assert.AreEqual(LiveRequest.Hello, (await LiveFrames.ReadAsync<LiveRequest>(first, Ct))!.Type);
-            await LiveFrames.WriteAsync(first, new LiveEvent { Type = LiveEvent.Hello, Id = "hello" }, Ct);
-            Assert.AreEqual("1", (await LiveFrames.ReadAsync<LiveRequest>(first, Ct))!.Id);
+            Assert.IsInstanceOfType<LiveRequest.Hello>(await LiveFrames.ReadAsync<LiveRequest>(first, Ct));
+            await LiveFrames.WriteAsync<LiveEvent>(first, new LiveEvent.Hello("hello", LiveFrames.Version, VerifyPipeline.ToolVersion), Ct);
+            Assert.AreEqual("1", Assert.IsInstanceOfType<LiveRequest.Submit>(await LiveFrames.ReadAsync<LiveRequest>(first, Ct)).Id);
         }
 
         var said = await heard.Reader.ReadAsync(Ct);
-        Assert.AreEqual(("2", LiveOutcome.Judged), (said.Id, said.Outcome!.Value));
+        Assert.AreEqual(("2", LiveOutcome.Judged), (said.Id, said.Outcome));
         CollectionAssert.AreEqual(new[] { "1" }, losses);
         await stop.CancelAsync();
         await running;

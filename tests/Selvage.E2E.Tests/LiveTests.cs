@@ -475,7 +475,7 @@ public sealed class LiveTests
         var endpoint = LiveEndpoint.In(home.Directory, VerifyPipeline.ToolVersion).Endpoint!;
         var service = Cli.InToolEnvironmentAsync(() => Selvage.Cli.Commands.LiveCommand.RunAsync(Arguments.Parse(["serve"]), stop.Token));
         var (input, output) = (new Pipe(), new Pipe());
-        var editing = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), trusted: true, token => LiveClient.ConnectAsync(endpoint, () => null, TimeSpan.FromMinutes(5), token), CancellationToken.None);
+        var editing = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), TextWriter.Null, trusted: true, token => LiveClient.ConnectAsync(endpoint, () => null, TimeSpan.FromMinutes(5), token), CancellationToken.None);
         using var editor = new LspConnection(output.Reader.AsStream(), input.Writer.AsStream());
         var uri = LspText.UriOf(fixture.SourcePath);
 

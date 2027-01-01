@@ -963,6 +963,8 @@ An edit could not be verified.
 
 The [verification of edits](quickstart.md#6-verify-while-you-type) gave no verdict. The message says why: the service could not be started or ended, the project was not built yet or was changed since, the text does not compile, or `--trust` is missing. Builds are not affected and never report it.
 
+If the editor sends a change of a file that cannot be read, Selvage does not know the text on the screen any more. It takes back what it said about the projects of that file and names the file. Nothing is verified for them until the file is closed or opened again. If the input of `selvage lsp` is no message at all, the process writes the reason to standard error and ends with exit code 4.
+
 **What to do.** Follow the reason that the message names, for example build the project once. `dotnet build` gives the verdict in any case.
 
 ### SEL4033
