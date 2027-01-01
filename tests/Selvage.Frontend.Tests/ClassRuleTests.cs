@@ -8,7 +8,13 @@ public class ClassRuleTests // issue 354
 
     private static string Class(string members, string head = "public sealed class T") => "using System;\nusing System.Collections.Generic;\nusing Selvage;\n" + head + "\n{\n    private int _a;\n    " + members + "\n}\n";
 
-    private static BindingResult Bind(string source, bool valid = true) => ContractBinder.Bind(TestSources.Compile(source, valid: valid));
+    private static BindingResult Bind(string source, bool valid = true)
+    {
+        var compilation = TestSources.Compile(source, valid: valid);
+        var result = ContractBinder.Bind(compilation);
+        TestSources.AssertEditorAgrees(compilation, result); // issue 471
+        return result;
+    }
 
     private static BindingResult Accepted(string members)
     {
@@ -82,7 +88,7 @@ public class ClassRuleTests // issue 354
     [DataRow(Holds + " public Func<int> Later() => () => _a;", DisplayName = "a lambda that reads")]
     public void AcceptedForms(string members)
     {
-        var result = ContractBinder.Bind(TestSources.Compile(Class(members)), default, floatingPoint: true);
+        var result = ContractBinder.Bind(TestSources.Compile(Class(members)), floatingPoint: true);
         Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
         Assert.IsTrue(result.Declared.Any(d => d.Method.MethodKind == MethodKind.Constructor));
     }

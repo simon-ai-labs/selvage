@@ -22,10 +22,13 @@ namespace Selvage
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
     public sealed class TransitionAttribute : Attribute
     {
+        /// <summary>The state in which the process starts.</summary>
         public int InitialState { get; set; }
 
+        /// <summary>How many states there are. They are numbered from 0.</summary>
         public int StateCount { get; set; }
 
+        /// <summary>How many actions there are. They are numbered from 0.</summary>
         public int ActionCount { get; set; }
     }
 

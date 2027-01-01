@@ -71,3 +71,21 @@ more than the 30 MB above. Nothing on the way decodes it any more, so both kerne
 
 **Limits.** If one proof is refused, the run takes as long as before, plus the shared call. A rule of a catalog whose id is `LEAN`, `INIT`, `STD`, `LAKE` or `SELVAGE` could be taken for a module of Lean or of the library where file names ignore case; the exporter then fails and the rule is `SEL4010`, never proven.
 The ids that Selvage makes itself end in a digest and cannot be one of these.
+
+## The next Lean
+
+Added on 1 January 2027, [issue 558](https://github.com/simon-ai-labs/selvage/issues/558). Lean 4.38 no longer contains `nanoda_bin` ([pull request 16903 of Lean](https://github.com/leanprover/lean4/pull/16903), in the
+[notes of 4.38.0-rc2](https://lean-lang.org/doc/reference/latest/releases/v4.38.0/), the newest version of 4.38 on this day). The notes call this temporary, until `nanoda` has caught up with the changed kernel, and name no date.
+The action `lean-action` of the same organization no longer supports `nanoda` from 4.38 on, and [its pull request 206](https://github.com/leanprover/lean-action/pull/206) says that it will not be bundled again. So its return is not certain.
+With such a Lean, `accept` and `--second-kernel` would end with `SEL4010`; this was read in the code and not run.
+
+**Selvage stays on Lean 4.37.1 until one of these ways is chosen**, by a decision recorded here:
+
+1. Wait until `nanoda` is in the archive again.
+2. Ship a pinned `nanoda` of our own, with its version and digest in `eng/toolchain.lock.json`. That changes point 5 of the decision above.
+3. Use only what is still in the archive, `con-leche` or `con-ron`. `con-ron` is a [port of `con-leche`](https://github.com/leanprover/con-ron), so the two are not independent of each other, and the reason of
+   [ADR-56](ADR-56-definitions-behind-the-statement.md#next-to-nanoda-and-once-for-each-rule) for two checkers by different authors is lost.
+
+The choice is between 1 and 2 and is made when 4.38 is final. Way 3 is the smallest change, because `con-leche` already checks the whole proof at every release, but it gives up one independent kernel.
+
+Lean 4.38 also makes theorems opaque to the kernel (14896), and `#print axioms` collects the axioms in a new way (15556). Both are looked at before the update, which changes the pinned toolchain and needs a full acceptance run.
