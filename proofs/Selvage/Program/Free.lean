@@ -14,8 +14,9 @@ def Instr.isFree : Instr → Bool
   | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef | .isinst _ | .castclass _ | .address _ | .noValue | .newarr _ | .ldelem _ | .stelem _ | .stelemRef | .target | .dropTarget | .unset _ | .place _ | .nothing | .tryGet _ _ => false
   | _ => true
 
-/-- What a method outside the assembly does without the heap. The described methods of .NET read or make objects. -/
+/-- What a method outside the assembly does without the heap. The described methods of .NET read or make objects. The first character of a text stands in its number. -/
 def External.isFree : External → Bool
+  | .character index => index == 0
   | .objectInit | .delegateNew | .delegateInvoke _ _ | .opaque _ _ | .big _ | .exception _ _ => true
   | _ => false
 
@@ -78,8 +79,15 @@ theorem exec_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.
       | none => exact ⟨rfl, trivial⟩
       | some e =>
         have := List.all_eq_true.mp hx _ (assoc_mem he)
-        cases e <;> simp only [External.isFree, Bool.false_eq_true] at this <;>
+        cases e
+        case character index =>
+          simp only [External.isFree, beq_iff_eq] at this
+          subst this
+          simp only [Texts.at]
           (repeat' split) <;> first | exact ⟨rfl, hf⟩ | exact ⟨rfl, trivial⟩ | simp_all
+        all_goals
+          simp only [External.isFree, Bool.false_eq_true] at this <;>
+            (repeat' split) <;> first | exact ⟨rfl, hf⟩ | exact ⟨rfl, trivial⟩ | simp_all
   all_goals
     simp only [exec]
     repeat' split

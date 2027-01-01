@@ -2,6 +2,7 @@ global using System.Buffers.Binary;
 global using System.Globalization;
 global using System.IO.Compression;
 global using System.Net;
+global using System.Numerics;
 global using System.Reflection;
 global using System.Reflection.Emit;
 global using System.Reflection.Metadata;
