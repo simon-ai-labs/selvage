@@ -7,9 +7,9 @@ internal static class Reference
 
     public static string Data(string name) => Path.Combine(AppContext.BaseDirectory, "Data", name);
 
-    public static JsonElement Corpus { get; } = JsonDocument.Parse(File.ReadAllText(Data("edges.json"))).RootElement;
+    public static JsonElement Corpus { get; } = JsonElement.Parse(File.ReadAllText(Data("edges.json")));
 
-    public static JsonElement Expected { get; } = JsonDocument.Parse(File.ReadAllText(Data("expected.json"))).RootElement;
+    public static JsonElement Expected { get; } = JsonElement.Parse(File.ReadAllText(Data("expected.json")));
 
     public static IEnumerable<(int State, int Action, int Output)> Edges()
         => Corpus.GetProperty("edges").EnumerateArray()
