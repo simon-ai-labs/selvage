@@ -26,6 +26,21 @@ public sealed class ArchitectureTests
         Assert.IsEmpty(used.Except(allowed), string.Join(", ", used.Except(allowed)));
     }
 
+    /// <summary>Only <see cref="AssemblyImage"/> opens a PDB, because .NET throws more for a damaged one than a caller expects.</summary>
+    [TestMethod] // issue 480
+    public void OnlyTheImageOpensAPdb()
+    {
+        static bool Opens(string assemblyPath)
+        {
+            using var pe = new PEReader(File.OpenRead(assemblyPath));
+            var metadata = pe.GetMetadataReader();
+            return metadata.MemberReferences.Any(m => metadata.GetString(metadata.GetMemberReference(m).Name) == nameof(PEReader.TryOpenAssociatedPortablePdb));
+        }
+
+        Assert.IsTrue(Opens(typeof(AssemblyImage).Assembly.Location), "The search finds the use.");
+        Assert.IsFalse(Opens(typeof(Decision).Assembly.Location));
+    }
+
     /// <summary>The decision judges what lies on the disk. A run must not be able to hand it a result (issue 188).</summary>
     [TestMethod]
     public void TheDecisionKnowsNothingOfTheRunAndItsJobs()

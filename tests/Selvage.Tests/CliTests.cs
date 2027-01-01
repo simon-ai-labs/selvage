@@ -1033,6 +1033,23 @@ public sealed class CommandLineTests
         StringAssert.StartsWith(bodyless.Error, $"SEL1101: '{signature}' is not a method with a body");
     }
 
+    /// <summary>.NET ends with an <see cref="OverflowException"/> here, and the tool ended with it.</summary>
+    [TestMethod] // issue 480
+    public void InspectRejectsADllWithADamagedHeader()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "Cut.dll");
+        var image = TestAssemblies.Compile("Cut", "public static class T { public static int M(int a) => a; }");
+        File.WriteAllBytes(file, image);
+        Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
+
+        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        var run = ProcessState.Run("inspect", file);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");
+        Assert.AreEqual("", run.Out);
+    }
+
     [TestMethod]
     public void InspectRejectsMissingAndForeignFiles()
     {
