@@ -273,6 +273,31 @@ public sealed class McpTests
         await serving;
     }
 
+    /// <summary>issue 518: what goes wrong with the input is not lost. Without the end of the pipe this test would not end either.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false, DisplayName = "neighbour: an input that can no longer be read has ended")]
+    public async Task AnInputThatFailsEndsTheServer(bool unexpected)
+    {
+        using var input = new FailingStream(unexpected ? new ObjectDisposedException("input") : new IOException("input"));
+        var serving = McpCommand.ServeAsync(input, Stream.Null, new ProjectRoot(root), null, (_, _) => throw new InvalidOperationException());
+        if (unexpected)
+        {
+            await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => serving);
+        }
+        else
+        {
+            await serving;
+        }
+    }
+
+    private sealed class FailingStream(Exception failure) : MemoryStream
+    {
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) => Task.FromException(failure);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromException<int>(failure);
+    }
+
     [TestMethod]
     public async Task AToolThatDoesNotExistIsRefused()
     {
