@@ -3,6 +3,14 @@
 As of 2026-12-28, the published version is [1.1.1](release-notes-1.1.1.md). The previous release was `1.1.0`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## Security fixes
+
+**A rule about a method that .NET cannot load could be proven ([GHSA-fwhr-q2vv-5v9r](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-fwhr-q2vv-5v9r)), also in the published `1.1.1` and `1.1.2`.** The extractor compared types by a text made of the name of their assembly and a number. A name such as `!Lib`, which no compiler gives but the metadata allow, could make the texts of two types
+equal. Each library has a number of its own now, names with other characters than letters, digits, `.`, `-` and `_` are no friends (`InternalsVisibleTo`), and a library with a name that is no valid UTF-8 is refused, because two such names read the same. The proof library, the axioms and the lock are unchanged.
+
+**Two ways to run or read something of a repository that nobody had trusted:** `selvage live start` and `live verify` could start a program `dotnet` of the current directory on Windows, and every tool could be found through an entry of the search path that is no full path ([GHSA-f3mp-rgpq-v33g](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-f3mp-rgpq-v33g));
+the language server read files of a workspace before it was trusted ([GHSA-9pwq-6w7x-29pg](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-9pwq-6w7x-29pg)). The extension for Visual Studio was not run with these changes.
+
 ## In development for 1.1.3
 
 **Verification of edits** ([epic 373](https://github.com/simon-ai-labs/selvage/issues/373)). `selvage lsp` and a local service verify unsaved text with the rules, the proofs and the decision of a build ([ADR-49](adr/ADR-49-verification-of-edits.md)). Proofs that Lean accepted are kept for the next Debug build of the same user ([ADR-50](adr/ADR-50-local-proof-store.md)). Lean reads the state of its imports from a file for what the editor shows; a persistent process was measured and not adopted ([ADR-51](adr/ADR-51-lean-for-edits.md)). Times and what misses its target: [live-performance.md](live-performance.md).

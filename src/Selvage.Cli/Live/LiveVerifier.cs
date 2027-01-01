@@ -40,13 +40,17 @@ public sealed class LiveVerifier(string home, string work)
         }
     }
 
-    /// <summary>What the settings of the project say now, or how the request ends.</summary>
+    /// <summary>What the settings of the project say now, or how the request ends. Without trust no file of it is read, also not its settings: a link or a pipe can stand there.</summary>
     public static LiveEnd? Admit(string project, bool trusted)
     {
+        if (!trusted)
+        {
+            return new LiveEnd(LiveOutcome.Untrusted, "The verification runs the code of the project. Trust this workspace first.");
+        }
+
         try
         {
-            return !BuildPolicy.Read(Path.GetDirectoryName(project)!).Live ? new LiveEnd(LiveOutcome.Off, $"'{BuildPolicy.LiveSetting}' is false in selvage.config.")
-                : trusted ? null : new LiveEnd(LiveOutcome.Untrusted, "The verification runs the code of the project. Trust this workspace first.");
+            return BuildPolicy.Read(Path.GetDirectoryName(project)!).Live ? null : new LiveEnd(LiveOutcome.Off, $"'{BuildPolicy.LiveSetting}' is false in selvage.config.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
