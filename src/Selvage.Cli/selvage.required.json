@@ -2633,6 +2633,800 @@
       ]
     },
     {
+      "id": "ISFREE24CED4F7",
+      "signature": "System.Boolean Selvage.Cli.Pipeline.RunDecisions::IsFree(Selvage.Backend.Lean.ProgramOp,Selvage.Backend.Lean.CilOp,System.Int64)",
+      "title": "IsFree",
+      "contractSha256": "a87562e1ba612fd04db39fe49a52d69cdd70a8c81bf08ce526d5f544de941d98",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "selvage",
+          "type": "Selvage.Cli.Pipeline.RunDecisions",
+          "method": "IsFree",
+          "parameters": [
+            "Int32",
+            "Int32",
+            "Int64"
+          ],
+          "returns": "Bool",
+          "signature": "System.Boolean Selvage.Cli.Pipeline.RunDecisions::IsFree(Selvage.Backend.Lean.ProgramOp,Selvage.Backend.Lean.CilOp,System.Int64)"
+        },
+        "requires": null,
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "and",
+          "a": [
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "and",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "or",
+                  "a": [
+                    {
+                      "k": "unary",
+                      "t": "Bool",
+                      "op": "not",
+                      "a": [
+                        {
+                          "k": "result",
+                          "t": "Bool"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "and",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "and",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "and",
+                              "a": [
+                                {
+                                  "k": "binary",
+                                  "t": "Bool",
+                                  "op": "and",
+                                  "a": [
+                                    {
+                                      "k": "binary",
+                                      "t": "Bool",
+                                      "op": "and",
+                                      "a": [
+                                        {
+                                          "k": "binary",
+                                          "t": "Bool",
+                                          "op": "and",
+                                          "a": [
+                                            {
+                                              "k": "binary",
+                                              "t": "Bool",
+                                              "op": "and",
+                                              "a": [
+                                                {
+                                                  "k": "binary",
+                                                  "t": "Bool",
+                                                  "op": "and",
+                                                  "a": [
+                                                    {
+                                                      "k": "binary",
+                                                      "t": "Bool",
+                                                      "op": "and",
+                                                      "a": [
+                                                        {
+                                                          "k": "binary",
+                                                          "t": "Bool",
+                                                          "op": "and",
+                                                          "a": [
+                                                            {
+                                                              "k": "binary",
+                                                              "t": "Bool",
+                                                              "op": "and",
+                                                              "a": [
+                                                                {
+                                                                  "k": "binary",
+                                                                  "t": "Bool",
+                                                                  "op": "and",
+                                                                  "a": [
+                                                                    {
+                                                                      "k": "binary",
+                                                                      "t": "Bool",
+                                                                      "op": "and",
+                                                                      "a": [
+                                                                        {
+                                                                          "k": "binary",
+                                                                          "t": "Bool",
+                                                                          "op": "and",
+                                                                          "a": [
+                                                                            {
+                                                                              "k": "binary",
+                                                                              "t": "Bool",
+                                                                              "op": "and",
+                                                                              "a": [
+                                                                                {
+                                                                                  "k": "binary",
+                                                                                  "t": "Bool",
+                                                                                  "op": "and",
+                                                                                  "a": [
+                                                                                    {
+                                                                                      "k": "binary",
+                                                                                      "t": "Bool",
+                                                                                      "op": "and",
+                                                                                      "a": [
+                                                                                        {
+                                                                                          "k": "binary",
+                                                                                          "t": "Bool",
+                                                                                          "op": "and",
+                                                                                          "a": [
+                                                                                            {
+                                                                                              "k": "binary",
+                                                                                              "t": "Bool",
+                                                                                              "op": "and",
+                                                                                              "a": [
+                                                                                                {
+                                                                                                  "k": "binary",
+                                                                                                  "t": "Bool",
+                                                                                                  "op": "and",
+                                                                                                  "a": [
+                                                                                                    {
+                                                                                                      "k": "binary",
+                                                                                                      "t": "Bool",
+                                                                                                      "op": "and",
+                                                                                                      "a": [
+                                                                                                        {
+                                                                                                          "k": "binary",
+                                                                                                          "t": "Bool",
+                                                                                                          "op": "and",
+                                                                                                          "a": [
+                                                                                                            {
+                                                                                                              "k": "binary",
+                                                                                                              "t": "Bool",
+                                                                                                              "op": "and",
+                                                                                                              "a": [
+                                                                                                                {
+                                                                                                                  "k": "binary",
+                                                                                                                  "t": "Bool",
+                                                                                                                  "op": "and",
+                                                                                                                  "a": [
+                                                                                                                    {
+                                                                                                                      "k": "binary",
+                                                                                                                      "t": "Bool",
+                                                                                                                      "op": "ne",
+                                                                                                                      "a": [
+                                                                                                                        {
+                                                                                                                          "k": "param",
+                                                                                                                          "t": "Int32",
+                                                                                                                          "i": 0
+                                                                                                                        },
+                                                                                                                        {
+                                                                                                                          "k": "const",
+                                                                                                                          "t": "Int32",
+                                                                                                                          "v": "21"
+                                                                                                                        }
+                                                                                                                      ]
+                                                                                                                    },
+                                                                                                                    {
+                                                                                                                      "k": "binary",
+                                                                                                                      "t": "Bool",
+                                                                                                                      "op": "ne",
+                                                                                                                      "a": [
+                                                                                                                        {
+                                                                                                                          "k": "param",
+                                                                                                                          "t": "Int32",
+                                                                                                                          "i": 0
+                                                                                                                        },
+                                                                                                                        {
+                                                                                                                          "k": "const",
+                                                                                                                          "t": "Int32",
+                                                                                                                          "v": "22"
+                                                                                                                        }
+                                                                                                                      ]
+                                                                                                                    }
+                                                                                                                  ]
+                                                                                                                },
+                                                                                                                {
+                                                                                                                  "k": "binary",
+                                                                                                                  "t": "Bool",
+                                                                                                                  "op": "ne",
+                                                                                                                  "a": [
+                                                                                                                    {
+                                                                                                                      "k": "param",
+                                                                                                                      "t": "Int32",
+                                                                                                                      "i": 0
+                                                                                                                    },
+                                                                                                                    {
+                                                                                                                      "k": "const",
+                                                                                                                      "t": "Int32",
+                                                                                                                      "v": "23"
+                                                                                                                    }
+                                                                                                                  ]
+                                                                                                                }
+                                                                                                              ]
+                                                                                                            },
+                                                                                                            {
+                                                                                                              "k": "binary",
+                                                                                                              "t": "Bool",
+                                                                                                              "op": "ne",
+                                                                                                              "a": [
+                                                                                                                {
+                                                                                                                  "k": "param",
+                                                                                                                  "t": "Int32",
+                                                                                                                  "i": 0
+                                                                                                                },
+                                                                                                                {
+                                                                                                                  "k": "const",
+                                                                                                                  "t": "Int32",
+                                                                                                                  "v": "24"
+                                                                                                                }
+                                                                                                              ]
+                                                                                                            }
+                                                                                                          ]
+                                                                                                        },
+                                                                                                        {
+                                                                                                          "k": "binary",
+                                                                                                          "t": "Bool",
+                                                                                                          "op": "ne",
+                                                                                                          "a": [
+                                                                                                            {
+                                                                                                              "k": "param",
+                                                                                                              "t": "Int32",
+                                                                                                              "i": 0
+                                                                                                            },
+                                                                                                            {
+                                                                                                              "k": "const",
+                                                                                                              "t": "Int32",
+                                                                                                              "v": "25"
+                                                                                                            }
+                                                                                                          ]
+                                                                                                        }
+                                                                                                      ]
+                                                                                                    },
+                                                                                                    {
+                                                                                                      "k": "binary",
+                                                                                                      "t": "Bool",
+                                                                                                      "op": "ne",
+                                                                                                      "a": [
+                                                                                                        {
+                                                                                                          "k": "param",
+                                                                                                          "t": "Int32",
+                                                                                                          "i": 0
+                                                                                                        },
+                                                                                                        {
+                                                                                                          "k": "const",
+                                                                                                          "t": "Int32",
+                                                                                                          "v": "27"
+                                                                                                        }
+                                                                                                      ]
+                                                                                                    }
+                                                                                                  ]
+                                                                                                },
+                                                                                                {
+                                                                                                  "k": "binary",
+                                                                                                  "t": "Bool",
+                                                                                                  "op": "ne",
+                                                                                                  "a": [
+                                                                                                    {
+                                                                                                      "k": "param",
+                                                                                                      "t": "Int32",
+                                                                                                      "i": 0
+                                                                                                    },
+                                                                                                    {
+                                                                                                      "k": "const",
+                                                                                                      "t": "Int32",
+                                                                                                      "v": "28"
+                                                                                                    }
+                                                                                                  ]
+                                                                                                }
+                                                                                              ]
+                                                                                            },
+                                                                                            {
+                                                                                              "k": "binary",
+                                                                                              "t": "Bool",
+                                                                                              "op": "ne",
+                                                                                              "a": [
+                                                                                                {
+                                                                                                  "k": "param",
+                                                                                                  "t": "Int32",
+                                                                                                  "i": 0
+                                                                                                },
+                                                                                                {
+                                                                                                  "k": "const",
+                                                                                                  "t": "Int32",
+                                                                                                  "v": "30"
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        },
+                                                                                        {
+                                                                                          "k": "binary",
+                                                                                          "t": "Bool",
+                                                                                          "op": "ne",
+                                                                                          "a": [
+                                                                                            {
+                                                                                              "k": "param",
+                                                                                              "t": "Int32",
+                                                                                              "i": 0
+                                                                                            },
+                                                                                            {
+                                                                                              "k": "const",
+                                                                                              "t": "Int32",
+                                                                                              "v": "31"
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    },
+                                                                                    {
+                                                                                      "k": "binary",
+                                                                                      "t": "Bool",
+                                                                                      "op": "ne",
+                                                                                      "a": [
+                                                                                        {
+                                                                                          "k": "param",
+                                                                                          "t": "Int32",
+                                                                                          "i": 0
+                                                                                        },
+                                                                                        {
+                                                                                          "k": "const",
+                                                                                          "t": "Int32",
+                                                                                          "v": "32"
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                },
+                                                                                {
+                                                                                  "k": "binary",
+                                                                                  "t": "Bool",
+                                                                                  "op": "ne",
+                                                                                  "a": [
+                                                                                    {
+                                                                                      "k": "param",
+                                                                                      "t": "Int32",
+                                                                                      "i": 0
+                                                                                    },
+                                                                                    {
+                                                                                      "k": "const",
+                                                                                      "t": "Int32",
+                                                                                      "v": "33"
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            },
+                                                                            {
+                                                                              "k": "binary",
+                                                                              "t": "Bool",
+                                                                              "op": "ne",
+                                                                              "a": [
+                                                                                {
+                                                                                  "k": "param",
+                                                                                  "t": "Int32",
+                                                                                  "i": 0
+                                                                                },
+                                                                                {
+                                                                                  "k": "const",
+                                                                                  "t": "Int32",
+                                                                                  "v": "34"
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        },
+                                                                        {
+                                                                          "k": "binary",
+                                                                          "t": "Bool",
+                                                                          "op": "ne",
+                                                                          "a": [
+                                                                            {
+                                                                              "k": "param",
+                                                                              "t": "Int32",
+                                                                              "i": 0
+                                                                            },
+                                                                            {
+                                                                              "k": "const",
+                                                                              "t": "Int32",
+                                                                              "v": "35"
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    },
+                                                                    {
+                                                                      "k": "binary",
+                                                                      "t": "Bool",
+                                                                      "op": "ne",
+                                                                      "a": [
+                                                                        {
+                                                                          "k": "param",
+                                                                          "t": "Int32",
+                                                                          "i": 0
+                                                                        },
+                                                                        {
+                                                                          "k": "const",
+                                                                          "t": "Int32",
+                                                                          "v": "47"
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                },
+                                                                {
+                                                                  "k": "binary",
+                                                                  "t": "Bool",
+                                                                  "op": "ne",
+                                                                  "a": [
+                                                                    {
+                                                                      "k": "param",
+                                                                      "t": "Int32",
+                                                                      "i": 0
+                                                                    },
+                                                                    {
+                                                                      "k": "const",
+                                                                      "t": "Int32",
+                                                                      "v": "48"
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            },
+                                                            {
+                                                              "k": "binary",
+                                                              "t": "Bool",
+                                                              "op": "ne",
+                                                              "a": [
+                                                                {
+                                                                  "k": "param",
+                                                                  "t": "Int32",
+                                                                  "i": 0
+                                                                },
+                                                                {
+                                                                  "k": "const",
+                                                                  "t": "Int32",
+                                                                  "v": "49"
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        },
+                                                        {
+                                                          "k": "binary",
+                                                          "t": "Bool",
+                                                          "op": "ne",
+                                                          "a": [
+                                                            {
+                                                              "k": "param",
+                                                              "t": "Int32",
+                                                              "i": 0
+                                                            },
+                                                            {
+                                                              "k": "const",
+                                                              "t": "Int32",
+                                                              "v": "50"
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "k": "binary",
+                                                      "t": "Bool",
+                                                      "op": "ne",
+                                                      "a": [
+                                                        {
+                                                          "k": "param",
+                                                          "t": "Int32",
+                                                          "i": 0
+                                                        },
+                                                        {
+                                                          "k": "const",
+                                                          "t": "Int32",
+                                                          "v": "55"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "k": "binary",
+                                                  "t": "Bool",
+                                                  "op": "ne",
+                                                  "a": [
+                                                    {
+                                                      "k": "param",
+                                                      "t": "Int32",
+                                                      "i": 0
+                                                    },
+                                                    {
+                                                      "k": "const",
+                                                      "t": "Int32",
+                                                      "v": "51"
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "k": "binary",
+                                              "t": "Bool",
+                                              "op": "ne",
+                                              "a": [
+                                                {
+                                                  "k": "param",
+                                                  "t": "Int32",
+                                                  "i": 0
+                                                },
+                                                {
+                                                  "k": "const",
+                                                  "t": "Int32",
+                                                  "v": "52"
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "k": "binary",
+                                          "t": "Bool",
+                                          "op": "ne",
+                                          "a": [
+                                            {
+                                              "k": "param",
+                                              "t": "Int32",
+                                              "i": 0
+                                            },
+                                            {
+                                              "k": "const",
+                                              "t": "Int32",
+                                              "v": "36"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "k": "binary",
+                                      "t": "Bool",
+                                      "op": "ne",
+                                      "a": [
+                                        {
+                                          "k": "param",
+                                          "t": "Int32",
+                                          "i": 0
+                                        },
+                                        {
+                                          "k": "const",
+                                          "t": "Int32",
+                                          "v": "37"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "k": "binary",
+                                  "t": "Bool",
+                                  "op": "ne",
+                                  "a": [
+                                    {
+                                      "k": "param",
+                                      "t": "Int32",
+                                      "i": 0
+                                    },
+                                    {
+                                      "k": "const",
+                                      "t": "Int32",
+                                      "v": "38"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "k": "binary",
+                              "t": "Bool",
+                              "op": "ne",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 0
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "39"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "ne",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 0
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "56"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "or",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "or",
+                      "a": [
+                        {
+                          "k": "unary",
+                          "t": "Bool",
+                          "op": "not",
+                          "a": [
+                            {
+                              "k": "result",
+                              "t": "Bool"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "ne",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 0
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "4"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Int64",
+                          "i": 2
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int64",
+                          "v": "0"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "or",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "or",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "or",
+                      "a": [
+                        {
+                          "k": "unary",
+                          "t": "Bool",
+                          "op": "not",
+                          "a": [
+                            {
+                              "k": "result",
+                              "t": "Bool"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "ne",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 0
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "ne",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 1
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int32",
+                          "v": "5"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "ne",
+                  "a": [
+                    {
+                      "k": "param",
+                      "t": "Int64",
+                      "i": 2
+                    },
+                    {
+                      "k": "const",
+                      "t": "Int64",
+                      "v": "2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((bool r) => !r || (op != ProgramOp.Ldfld && op != ProgramOp.Stfld && op != ProgramOp.Ldsfld && op != ProgramOp.Stsfld && op != ProgramOp.Newobj && op != ProgramOp.Callvirt && op != ProgramOp.Ldftn && op != ProgramOp.Ldlen && op != ProgramOp.LdelemI4 && op != ProgramOp.LdelemI8 && op != ProgramOp.LdelemRef && op != ProgramOp.Isinst && op != ProgramOp.Castclass && op != ProgramOp.Newarr && op != ProgramOp.Ldelem && op != ProgramOp.Stelem && op != ProgramOp.StelemRef && op != ProgramOp.TryGet && op != ProgramOp.Unset && op != ProgramOp.Place && op != ProgramOp.Ldarga && op != ProgramOp.Ldloca && op != ProgramOp.Ldflda && op != ProgramOp.Initobj && op != ProgramOp.Constrained))",
+        "Spec.Ensures((bool r) => !r || op != ProgramOp.Ldnull || operand == 0L)",
+        "Spec.Ensures((bool r) => !r || op != ProgramOp.Core || core != CilOp.Pop || operand != ProgramAddresses.Target)"
+      ]
+    },
+    {
       "id": "ISFREEBEAEB3CF",
       "signature": "System.Boolean Selvage.Cli.Pipeline.RunDecisions::IsFree(Selvage.Backend.Lean.ExternalKind)",
       "title": "IsFree",
@@ -2753,256 +3547,6 @@
       },
       "clauses": [
         "Spec.Ensures((bool r) => r == (kind == ExternalKind.ObjectInit || kind == ExternalKind.DelegateNew || kind == ExternalKind.DelegateInvoke || kind == ExternalKind.Opaque))"
-      ]
-    },
-    {
-      "id": "ISFREEFD0B9594",
-      "signature": "System.Boolean Selvage.Cli.Pipeline.RunDecisions::IsFree(Selvage.Backend.Lean.ProgramOp)",
-      "title": "IsFree",
-      "contractSha256": "9ee9540eef3d3277c365344ec7444a3f8770727465d3335af89be3f29614eba8",
-      "contract": {
-        "rule": "APPROVED",
-        "target": {
-          "assembly": "selvage",
-          "type": "Selvage.Cli.Pipeline.RunDecisions",
-          "method": "IsFree",
-          "parameters": [
-            "Int32"
-          ],
-          "returns": "Bool",
-          "signature": "System.Boolean Selvage.Cli.Pipeline.RunDecisions::IsFree(Selvage.Backend.Lean.ProgramOp)"
-        },
-        "requires": null,
-        "ensures": {
-          "k": "binary",
-          "t": "Bool",
-          "op": "eq",
-          "a": [
-            {
-              "k": "result",
-              "t": "Bool"
-            },
-            {
-              "k": "unary",
-              "t": "Bool",
-              "op": "not",
-              "a": [
-                {
-                  "k": "binary",
-                  "t": "Bool",
-                  "op": "or",
-                  "a": [
-                    {
-                      "k": "binary",
-                      "t": "Bool",
-                      "op": "or",
-                      "a": [
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "or",
-                          "a": [
-                            {
-                              "k": "binary",
-                              "t": "Bool",
-                              "op": "or",
-                              "a": [
-                                {
-                                  "k": "binary",
-                                  "t": "Bool",
-                                  "op": "or",
-                                  "a": [
-                                    {
-                                      "k": "binary",
-                                      "t": "Bool",
-                                      "op": "or",
-                                      "a": [
-                                        {
-                                          "k": "binary",
-                                          "t": "Bool",
-                                          "op": "or",
-                                          "a": [
-                                            {
-                                              "k": "binary",
-                                              "t": "Bool",
-                                              "op": "or",
-                                              "a": [
-                                                {
-                                                  "k": "binary",
-                                                  "t": "Bool",
-                                                  "op": "eq",
-                                                  "a": [
-                                                    {
-                                                      "k": "param",
-                                                      "t": "Int32",
-                                                      "i": 0
-                                                    },
-                                                    {
-                                                      "k": "const",
-                                                      "t": "Int32",
-                                                      "v": "21"
-                                                    }
-                                                  ]
-                                                },
-                                                {
-                                                  "k": "binary",
-                                                  "t": "Bool",
-                                                  "op": "eq",
-                                                  "a": [
-                                                    {
-                                                      "k": "param",
-                                                      "t": "Int32",
-                                                      "i": 0
-                                                    },
-                                                    {
-                                                      "k": "const",
-                                                      "t": "Int32",
-                                                      "v": "22"
-                                                    }
-                                                  ]
-                                                }
-                                              ]
-                                            },
-                                            {
-                                              "k": "binary",
-                                              "t": "Bool",
-                                              "op": "eq",
-                                              "a": [
-                                                {
-                                                  "k": "param",
-                                                  "t": "Int32",
-                                                  "i": 0
-                                                },
-                                                {
-                                                  "k": "const",
-                                                  "t": "Int32",
-                                                  "v": "23"
-                                                }
-                                              ]
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "k": "binary",
-                                          "t": "Bool",
-                                          "op": "eq",
-                                          "a": [
-                                            {
-                                              "k": "param",
-                                              "t": "Int32",
-                                              "i": 0
-                                            },
-                                            {
-                                              "k": "const",
-                                              "t": "Int32",
-                                              "v": "24"
-                                            }
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "k": "binary",
-                                      "t": "Bool",
-                                      "op": "eq",
-                                      "a": [
-                                        {
-                                          "k": "param",
-                                          "t": "Int32",
-                                          "i": 0
-                                        },
-                                        {
-                                          "k": "const",
-                                          "t": "Int32",
-                                          "v": "25"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "k": "binary",
-                                  "t": "Bool",
-                                  "op": "eq",
-                                  "a": [
-                                    {
-                                      "k": "param",
-                                      "t": "Int32",
-                                      "i": 0
-                                    },
-                                    {
-                                      "k": "const",
-                                      "t": "Int32",
-                                      "v": "27"
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "k": "binary",
-                              "t": "Bool",
-                              "op": "eq",
-                              "a": [
-                                {
-                                  "k": "param",
-                                  "t": "Int32",
-                                  "i": 0
-                                },
-                                {
-                                  "k": "const",
-                                  "t": "Int32",
-                                  "v": "28"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "eq",
-                          "a": [
-                            {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 0
-                            },
-                            {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "34"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "k": "binary",
-                      "t": "Bool",
-                      "op": "eq",
-                      "a": [
-                        {
-                          "k": "param",
-                          "t": "Int32",
-                          "i": 0
-                        },
-                        {
-                          "k": "const",
-                          "t": "Int32",
-                          "v": "35"
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "clauses": [
-        "Spec.Ensures((bool r) => r == !(op == ProgramOp.Ldfld || op == ProgramOp.Stfld || op == ProgramOp.Ldsfld || op == ProgramOp.Stsfld || op == ProgramOp.Newobj || op == ProgramOp.Callvirt || op == ProgramOp.Ldftn || op == ProgramOp.Isinst || op == ProgramOp.Castclass))"
       ]
     },
     {
