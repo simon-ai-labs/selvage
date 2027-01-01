@@ -81,6 +81,9 @@ def method (m : Method) : Method :=
 def external : External → External
   | .delegateInvoke ps k => .delegateInvoke (ps.map r.kind) (k.map r.kind)
   | .listItem k e => .listItem (r.kind k) e
+  | .listNew k s => .listNew (r.kind k) s
+  | .listAdd k => .listAdd (r.kind k)
+  | .listSet k => .listSet (r.kind k)
   | .tryGet k => .tryGet (r.kind k)
   | .opaque ps k => .opaque (ps.map r.kind) (k.map r.kind)
   | e => e
@@ -284,6 +287,21 @@ theorem storeEntry (h : List Obj) (a : Nat) (n : BitVec 32) (fits fits' : Kind �
   cases h[a]? <;> try rfl
   rename_i o; cases o <;> try rfl
   exact r.contains _ _
+
+@[simp] theorem addEntry (o : Obj) (v : Value) : addEntry (r.obj o) (r.value v) = r.obj (Program.addEntry o v) := by
+  cases o <;> simp [obj, Program.addEntry]
+
+@[simp] theorem listEntries (h : List Obj) (a : Nat) (k : Kind) : listEntries (h.map r.obj) a (r.kind k) = (Program.listEntries h a k).map (·.map r.value) := by
+  unfold Program.listEntries
+  simp only [heap_get]
+  cases h[a]? <;> try rfl
+  rename_i o; cases o <;> try rfl
+  rename_i l q vs; cases l <;> try rfl
+  simp only [Option.map_some, obj, r.kind_inj]
+  split <;> rfl
+
+@[simp] theorem listTakes (h : List Obj) (k : Kind) (v : Value) : listTakes (h.map r.obj) (r.kind k) (r.value v) = Program.listTakes h k v := by
+  cases v <;> first | exact r.takes _ _ _ | exact r.accepts _ _
 
 @[simp] theorem element (h : List Obj) (l : Bool) (k : Kind) (a : Nat) (n : BitVec 32) :
     element (h.map r.obj) l (r.kind k) a n = (Program.element h l k a n).map (·.map r.value) := by
@@ -883,6 +901,17 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
           split
           · simp only [step, frame, world, List.length_map, List.map_append, List.map_cons, List.map_nil, obj]; rfl
           · rfl
+      case listNew q sized =>
+        cases sized with
+        | false => simp only [external, step, frame, world, List.length_map, List.map_append, List.map_cons, List.map_nil, obj]; rfl
+        | true =>
+          rcases st with _ | ⟨v, s⟩ <;> try rfl
+          cases v <;> try rfl
+          rename_i v; cases v <;> try rfl
+          simp only [external, List.map_cons, value]
+          split <;> try rfl
+          split <;> try rfl
+          simp only [step, frame, world, List.length_map, List.map_append, List.map_cons, List.map_nil, obj]; rfl
       case builder o =>
         cases o <;> try rfl
         rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
@@ -1139,6 +1168,37 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
           simp only [external, List.map_cons, value, world, element]
           generalize Program.element _ _ _ _ _ = e
           rcases e with _ | _ | v <;> rfl
+      case listAdd q =>
+        rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
+        cases u <;> try rfl
+        rename_i a; cases a <;> try rfl
+        rename_i a
+        have hr : r.value (.ref (some a)) = .ref (some a) := rfl
+        simp only [external, List.map_cons, hr, world, listEntries, listTakes]
+        cases Program.listEntries w.heap a q <;> try rfl
+        rename_i vs
+        simp only [Option.map_some, List.length_map]
+        split <;> try rfl
+        rw [r.heap_modify w.heap a (Program.addEntry · v) (Program.addEntry · (r.value v)) fun o => r.addEntry o v]; rfl
+      case listSet q =>
+        rcases st with _ | ⟨v, _ | ⟨n, _ | ⟨u, s⟩⟩⟩ <;> try rfl
+        · cases n <;> try rfl
+          rename_i n; cases n <;> rfl
+        cases n <;> try rfl
+        rename_i n; cases n <;> try rfl
+        rename_i n
+        cases u <;> try rfl
+        rename_i a; cases a <;> try rfl
+        rename_i a
+        have hr : r.value (.ref (some a)) = .ref (some a) := rfl
+        have hn : r.value (.num (.i32 n)) = .num (.i32 n) := rfl
+        simp only [external, List.map_cons, hr, hn, world, listEntries, listTakes]
+        cases Program.listEntries w.heap a q <;> try rfl
+        rename_i vs
+        simp only [Option.map_some, List.length_map]
+        split <;> try rfl
+        split <;> try rfl
+        rw [r.heap_modify w.heap a (Program.setEntry · n.toNat v) (Program.setEntry · n.toNat (r.value v)) fun o => r.setEntry o n.toNat v]; rfl
 
 theorem step_eq (p : Program) (f : Frame) (w : World) : Program.step (r.program p) (r.frame f) (r.world w) = r.step (Program.step p f w) := by
   unfold Program.step

@@ -291,8 +291,8 @@ theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.
     case h_2 => exact h.elim
     rename_i u hu
     split at hu
-    case isTrue => cases hu
-    rename_i hb; simp only [Bool.not_eq_true] at hb; subst hb
+    case isFalse => cases hu
+    rename_i hb; subst hb
     obtain ⟨O, hO, rfl⟩ := hr.news m _ hm
     exact found rfl hO (by rw [List.getElem?_map, hu]; rfl) (.refl w) hr ((hr.newsOk _ (List.mem_of_getElem? hm)).2 u (List.mem_of_getElem? hu)) h
   · rename_i l
@@ -1093,7 +1093,7 @@ theorem exec_sound (instr : Instr)
     have hsem : SVal.den E (.i32 (.lit n)) = .num (.i32 (BitVec.ofInt 32 n)) := by simp only [SVal.den, Env.int]
     simp only [exec, SFrame.den, hx, List.map_cons, hsem, h1, h2, h3, ite_false, ite_true]
     have := Outcome.next (instr := .newarr t) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
-      (hr.new (o := .items elem (List.replicate n.toNat (szero elem))) (O := .array elem (List.replicate n.toNat elem.zero))
+      (hr.new (o := .items false elem (List.replicate n.toNat (szero elem))) (O := .array elem (List.replicate n.toNat elem.zero))
         (by simp only [SObj.Rep, List.map_replicate, den_szero])
         ⟨by simp only [List.length_replicate]; exact h3, fun v hv => by rw [(List.mem_replicate.mp hv).2]; exact ok_szero _ _⟩)
       ⟨ha.mono (by simp), hl.mono (by simp), AllOk.cons (v := .new w.news.length) (by simp [SVal.Ok]) (hs.tail.mono (by simp))⟩ (by simp) h
@@ -1401,6 +1401,25 @@ theorem exec_sound (instr : Instr)
               ⟨ha.mono (by simp [hn]), hl.mono (by simp [hn]), AllOk.cons (v := .new w'.news.length) (by simp [SVal.Ok]) (hs.tail.tail.mono (by simp [hn]))⟩ (by simp [hn]) h
             simpa only [SFrame.den, List.map_cons, hd] using this
           · exact h.elim
+      · rename_i k hx
+        have hd : (SVal.new w.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr.size]
+        simp only [exec, SFrame.den, hm, hx]
+        have := Outcome.next (instr := .newobj t) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: _, next⟩ _ _
+          (hr.new (o := .items true k []) (O := .list k []) rfl ⟨by simp, fun v hv => by cases hv⟩)
+          ⟨ha.mono (by simp), hl.mono (by simp), AllOk.cons (v := .new w.news.length) (by simp [SVal.Ok]) (hs.mono (by simp))⟩ (by simp) h
+        simpa only [SFrame.den, List.map_cons, hd] using this
+      · rename_i k n s hx
+        obtain ⟨hn, h⟩ := h
+        have h := h hn
+        rw [prop_between] at hn
+        have hd : (SVal.new w.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr.size]
+        have h1 : (BitVec.ofInt 32 (E.int n)).toNat ≤ 0x7FFFFFC7 := by have := toNat_ofInt32 (E.int n); omega
+        have h2 : ¬ (BitVec.ofInt 32 (E.int n)).toInt < 0 := by rw [toInt_ofInt32 (by unfold In32; omega)]; omega
+        simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, h1, h2, ite_false, ite_true]
+        have := Outcome.next (instr := .newobj t) (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w.news.length :: s, next⟩ _ _
+          (hr.new (o := .items true k []) (O := .list k []) rfl ⟨by simp, fun v hv => by cases hv⟩)
+          ⟨ha.mono (by simp), hl.mono (by simp), AllOk.cons (v := .new w.news.length) (by simp [SVal.Ok]) (hs.tail.mono (by simp))⟩ (by simp) h
+        simpa only [SFrame.den, List.map_cons, hd] using this
       · rename_i a b s hx
         split at h
         case isFalse => exact h.elim
@@ -1677,11 +1696,52 @@ theorem exec_sound (instr : Instr)
               (h (by simp only [lengthTerm, Env.prop, hlen]; simp only [Env.int]; omega))
             simp only [SFrame.den, List.map_cons, SVal.den, hlen, BitVec.ofInt_natCast] at this; exact this
           · exact h.elim
+        · rename_i n' s
+          split at h
+          case h_2 => exact h.elim
+          rename_i el vs hn'
+          obtain ⟨O, hO, rfl⟩ := hr.news n' _ hn'
+          have hmax := (hr.newsOk _ (List.mem_of_getElem? hn')).1
+          have hok : (SVal.i32 (.lit vs.length)).Ok E w.news.length := by simp only [SVal.Ok, Env.int, In32]; omega
+          simp only [exec, SFrame.den, List.map_cons, hm, hx, SVal.den, hO, List.length_map]
+          have := go (s := .i32 (.lit vs.length) :: s) (AllOk.cons hok hs.tail) h
+          simp only [SFrame.den, List.map_cons, SVal.den, Env.int, BitVec.ofInt_natCast] at this; exact this
         · exact h.elim
       · rename_i k hx
         obtain ⟨b, a, v, s, w', hst, hel, hsame, hr', hok, h⟩ := elementVC_sound hi hE hr hs h
         simp only [exec, SFrame.den, hm, hx, hst, hel]
         exact same (s := v :: s) hsame hr' hok h
+      · rename_i k hx
+        split at h
+        case h_2 => exact h.elim
+        rename_i v target s
+        rw [hi] at h
+        obtain ⟨a, vs, vs', w', ht, hes, htakes, hch, hrep, hlen, h⟩ := changeListVC_sound hr hs.head added_ok h
+        unfold added at hch
+        split at hch
+        case isFalse => cases hch
+        rename_i hlt
+        cases hch
+        simp only [exec, SFrame.den, List.map_cons, hm, hx, ht, hes, htakes, List.length_map, hlt, and_self, ite_true]
+        exact .next ⟨m, code, args, locals, s, next⟩ w' _ (hrep _ (by simp only [addEntry, List.map_append, List.map_cons, List.map_nil]))
+          (by rw [hlen]; exact ⟨ha, hl, hs.tail.tail⟩) (by omega) h
+      · rename_i k hx
+        split at h
+        case h_2 => exact h.elim
+        rename_i v n target s
+        rw [hi] at h
+        have hn : In32 n := by have : In32 (E.int (.lit n)) := hs.tail.head; simpa only [Env.int] using this
+        obtain ⟨a, vs, vs', w', ht, hes, htakes, hch, hrep, hlen, h⟩ := changeListVC_sound hr hs.head replaced_ok h
+        unfold replaced at hch
+        split at hch
+        case isFalse => cases hch
+        rename_i hlt
+        cases hch
+        have hsem : SVal.den E (.i32 (.lit n)) = .num (.i32 (BitVec.ofInt 32 n)) := by simp only [SVal.den, Env.int]
+        have hidx : (BitVec.ofInt 32 n).toNat = n.toNat := by have := toNat_ofInt32 n; unfold In32 at hn; omega
+        simp only [exec, SFrame.den, List.map_cons, hm, hx, hsem, ht, hes, htakes, List.length_map, hidx, hlt.2, ite_true]
+        exact .next ⟨m, code, args, locals, s, next⟩ w' _ (hrep _ (by simp only [setEntry, List.map_set]))
+          (by rw [hlen]; exact ⟨ha, hl, hs.tail.tail.tail⟩) (by omega) h
       · exact h.elim
 
 /-! ## Runs -/

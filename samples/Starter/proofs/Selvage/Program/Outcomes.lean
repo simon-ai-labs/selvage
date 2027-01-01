@@ -51,7 +51,7 @@ def lengthOf (params : List Kind) (p : Program) (w : SWorld) (list : Bool) : SVa
     | some (b, e) => if b = list then some (.len l, e) else none
     | none => none
   | .new n => match w.news[n]? with
-    | some (.items e vs) => if list then none else some (.lit vs.length, e)
+    | some (.items b e vs) => if b = list then some (.lit vs.length, e) else none
     | _ => none
   | _ => none
 
@@ -59,6 +59,13 @@ def lengthOf (params : List Kind) (p : Program) (w : SWorld) (list : Bool) : SVa
 def entryRaises (params : List Kind) (p : Program) (w : SWorld) (list : Bool) (outside : Exn) (k : Kind) : List SVal → List Raise
   | .i32 t :: v :: _ => nullAt v ++ match lengthOf params p w list v with
     | some (n, e) => if k.size = e.size then [⟨(Term.mkLe (.lit 0) t).mkAnd (t.mkLt n), false, outside⟩] else []
+    | none => []
+  | _ => []
+
+/-- Replacing an entry of a list (ADR-81): null comes before the index. -/
+def listSetRaises (params : List Kind) (p : Program) (w : SWorld) (k : Kind) : List SVal → List Raise
+  | _ :: .i32 t :: v :: _ => nullAt v ++ match lengthOf params p w true v with
+    | some (n, e) => if e = k then [⟨(Term.mkLe (.lit 0) t).mkAnd (t.mkLt n), false, .argumentOutOfRange⟩] else []
     | none => []
   | _ => []
 
@@ -98,7 +105,14 @@ def raises (params : List Kind) (p : Program) (w : SWorld) (pending : Option Pen
         | v :: _ => nullAt v
         | _ => []
       | some (.listItem k outside) => entryRaises params p w true outside k stack
+      | some (.listAdd _) => match stack with
+        | _ :: v :: _ => nullAt v
+        | _ => []
+      | some (.listSet k) => listSetRaises params p w k stack
       | _ => []
+  | .newobj t => match p.image.method t, assoc p.image.externals t, stack with
+    | none, some (.listNew _ true), .i32 n :: _ => [⟨n.mkLt (.lit 0), true, .argumentOutOfRange⟩]
+    | _, _, _ => []
   | .ldelem t => entryRaises params p w false .indexOutOfRange (.num t) stack
   | .ldelemI4 => entryRaises params p w false .indexOutOfRange .int32 stack
   | .ldelemI8 => entryRaises params p w false .indexOutOfRange .int64 stack
@@ -230,37 +244,21 @@ theorem Raised.append {as bs : List Raise} {e : Exn} (h : Raised E (as ++ bs) e)
     | here h => exact .inl (.here h)
     | there hn h => exact (ih h).imp (.there hn) id
 
-theorem entry_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) {list : Bool} {outside : Exn} {k : Kind} {stack : List SVal}
-    (hs : AllOk E w.news.length stack) {e : Exn} (h : Raised E (entryRaises E.params p w list outside k stack) e) :
-    ∃ n v s, stack.map (SVal.den E) = .num (.i32 n) :: v :: s ∧ (v = .ref none ∧ e = .nullReference ∨
-      ∃ a, v = .ref (some a) ∧ element W.heap list k a n = some none ∧ e = outside) := by
-  unfold entryRaises at h
-  split at h
-  case h_2 => exact h.nil.elim
-  rename_i t v s
-  refine ⟨_, _, _, rfl, ?_⟩
+/-- An index outside of an array or a list whose length is known, or null in its place, which is the first question. -/
+theorem outside_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) {list : Bool} {outside : Exn} {el : Kind} {t n : Term} {v : SVal}
+    (ht : In32 (E.int t)) (hv : v.Ok E w.news.length) (hl : lengthOf E.params p w list v = some (n, el)) {e : Exn}
+    (h : Raised E (nullAt v ++ [⟨(Term.mkLe (.lit 0) t).mkAnd (t.mkLt n), false, outside⟩]) e) :
+    v.den E = .ref none ∧ e = .nullReference ∨
+      ∃ a vs, v.den E = .ref (some a) ∧ W.heap[a]? = some (.items list el vs) ∧ vs.length ≤ (BitVec.ofInt 32 (E.int t)).toNat ∧ e = outside := by
   have hfirst := h
   rcases h.append with h | h
   · exact .inl ⟨(null_raised h).2, (null_raised h).1⟩
-  have ht : In32 (E.int t) := hs.head
-  have hidx : ∀ m : Nat, m ≤ 0x7FFFFFC7 → ¬ (0 ≤ E.int t ∧ E.int t < m) → m ≤ (BitVec.ofInt 32 (E.int t)).toNat := by
-    intro m hm hn; have := toNat_ofInt32 (E.int t); unfold In32 at ht; omega
-  split at h
-  case h_2 => exact h.nil.elim
-  rename_i n el hl
-  split at h
-  case isFalse => exact h.nil.elim
-  rename_i hsize
   obtain ⟨he, h⟩ := h.one
   simp only [Bool.false_eq_true, false_iff, prop_mkAnd, prop_mkLe, prop_mkLt] at h
   have h0 : E.int (.lit 0) = 0 := by simp only [Env.int]
   rw [h0] at h
-  have out {a : Nat} {vs : List Value} (hv : v.den E = .ref (some a)) (hO : W.heap[a]? = some (.items list el vs)) (hlen : E.int n = vs.length)
-      (hmax : vs.length ≤ 0x7FFFFFC7) : ∃ a, v.den E = .ref (some a) ∧ element W.heap list k a (BitVec.ofInt 32 (E.int t)) = some none ∧ e = outside := by
-    refine ⟨a, hv, ?_, he⟩
-    rw [hlen] at h
-    have := hidx _ hmax h
-    simp only [element, hO, hsize, and_self, ite_true, List.getElem?_eq_none this]
+  have hidx (m : Nat) (hm : m ≤ 0x7FFFFFC7) (hn : E.int n = m) : m ≤ (BitVec.ofInt 32 (E.int t)).toNat := by
+    have := toNat_ofInt32 (E.int t); unfold In32 at ht; omega
   unfold lengthOf at hl
   split at hl
   · rename_i l
@@ -274,26 +272,61 @@ theorem entry_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.w
     simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
     cases ha : E.loc l with
     | none =>
-      -- Null was the first question.
       simp only [nullAt, List.cons_append, List.nil_append] at hfirst
       cases hfirst with
       | here _ => exact .inl ⟨by simp [SVal.den, ha], rfl⟩
       | there hq _ => exact absurd ((isNull_iff ..).mpr ha) (by simpa using hq)
     | some a =>
       rw [hi] at hli
-      obtain ⟨vs, hvs⟩ := hs.tail.head.2 _ _ hli a ha
-      exact .inr (out (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) (by simp only [Env.int, items_eq ha hvs]) (hE.arrays a _ _ _ hvs).1)
+      obtain ⟨vs, hvs⟩ := hv.2 _ _ hli a ha
+      exact .inr ⟨a, vs, by simp [SVal.den, ha], hr.arrays a _ _ _ hvs, hidx _ (hE.arrays a _ _ _ hvs).1 (by simp only [Env.int, items_eq ha hvs]), he⟩
   · rename_i m
     split at hl
     case h_2 => cases hl
-    rename_i el' vs hm
+    rename_i b el' vs hm
     split at hl
-    case isTrue => cases hl
-    rename_i hb; simp only [Bool.not_eq_true] at hb; subst hb
+    case isFalse => cases hl
+    rename_i hb; subst hb
     simp only [Option.some.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl⟩ := hl
     obtain ⟨O, hO, rfl⟩ := hr.news m _ hm
-    exact .inr (out rfl hO (by simp only [Env.int, List.length_map]) (by rw [List.length_map]; exact (hr.newsOk _ (List.mem_of_getElem? hm)).1))
+    exact .inr ⟨_, _, rfl, hO, by rw [List.length_map]; exact hidx _ (hr.newsOk _ (List.mem_of_getElem? hm)).1 (by simp only [Env.int]), he⟩
   · cases hl
+
+theorem entry_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) {list : Bool} {outside : Exn} {k : Kind} {stack : List SVal}
+    (hs : AllOk E w.news.length stack) {e : Exn} (h : Raised E (entryRaises E.params p w list outside k stack) e) :
+    ∃ n v s, stack.map (SVal.den E) = .num (.i32 n) :: v :: s ∧ (v = .ref none ∧ e = .nullReference ∨
+      ∃ a, v = .ref (some a) ∧ element W.heap list k a n = some none ∧ e = outside) := by
+  unfold entryRaises at h
+  split at h
+  case h_2 => exact h.nil.elim
+  refine ⟨_, _, _, rfl, ?_⟩
+  split at h
+  · rename_i hl
+    split at h
+    · rename_i hsize
+      rcases outside_raised hi hE hr hs.head hs.tail.head hl h with h | ⟨a, vs, h1, h2, h3, h4⟩
+      · exact .inl h
+      · exact .inr ⟨a, h1, by simp only [element, h2, hsize, and_self, ite_true, List.getElem?_eq_none h3], h4⟩
+    · rw [List.append_nil] at h; exact .inl ⟨(null_raised h).2, (null_raised h).1⟩
+  · rw [List.append_nil] at h; exact .inl ⟨(null_raised h).2, (null_raised h).1⟩
+
+theorem listSet_raised {w : SWorld} {W : World} (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) {k : Kind} {stack : List SVal}
+    (hs : AllOk E w.news.length stack) {e : Exn} (h : Raised E (listSetRaises E.params p w k stack) e) :
+    ∃ x n v s, stack.map (SVal.den E) = x :: .num (.i32 n) :: v :: s ∧ (v = .ref none ∧ e = .nullReference ∨
+      ∃ a vs, v = .ref (some a) ∧ listEntries W.heap a k = some vs ∧ ¬ n.toNat < vs.length ∧ e = .argumentOutOfRange) := by
+  unfold listSetRaises at h
+  split at h
+  case h_2 => exact h.nil.elim
+  refine ⟨_, _, _, _, rfl, ?_⟩
+  split at h
+  · rename_i hl
+    split at h
+    · rename_i he; subst he
+      rcases outside_raised hi hE hr hs.tail.head hs.tail.tail.head hl h with h | ⟨a, vs, h1, h2, h3, h4⟩
+      · exact .inl h
+      · exact .inr ⟨a, vs, h1, by simp only [listEntries, h2, ite_true], by omega, h4⟩
+    · rw [List.append_nil] at h; exact .inl ⟨(null_raised h).2, (null_raised h).1⟩
+  · rw [List.append_nil] at h; exact .inl ⟨(null_raised h).2, (null_raised h).1⟩
 
 theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {pc : Nat} {w : SWorld} {W : World} {next : Nat} {i : Instr} {e : Exn}
     (hi : p.image = E.image) (hE : E.world.Ok E.image) (hr : Rep E w W) (hs : AllOk E w.news.length stack) (h : Raised E (raises E.params p w code.pending stack i) e) :
@@ -377,7 +410,26 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
         rcases hq with ⟨rfl, rfl⟩ | ⟨a, rfl, hq, rfl⟩
         · simp only [exec, SFrame.den, hm, hx, hst]
         · simp only [exec, SFrame.den, hm, hx, hst, hq]
+      · rename_i hx
+        split at h
+        · obtain ⟨he, h⟩ := null_raised h
+          simp only [exec, SFrame.den, hm, hx, List.map_cons, h, he]
+        · exact h.nil.elim
+      · rename_i k hx
+        obtain ⟨x, n, v, s, hst, hq⟩ := listSet_raised hi hE hr hs h
+        rcases hq with ⟨rfl, rfl⟩ | ⟨a, vs, rfl, h1, h2, rfl⟩
+        · simp only [exec, SFrame.den, hm, hx, hst]
+        · simp only [exec, SFrame.den, hm, hx, hst, h1, h2, ite_false]
       · exact h.nil.elim
+  · split at h
+    · rename_i k n s hm hx
+      obtain ⟨he, h⟩ := h.one
+      have hneg : (BitVec.ofInt 32 (E.int n)).toInt < 0 := by
+        rw [toInt_ofInt32 hs.head]
+        have := h.mp rfl
+        rw [prop_mkLt] at this; simpa only [Env.int] using this
+      simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hneg, ite_true, he]
+    · exact h.nil.elim
   iterate 4
     · obtain ⟨n, v, s, hst, hq⟩ := entry_raised hi hE hr hs h
       rcases hq with ⟨rfl, rfl⟩ | ⟨a, rfl, hq, rfl⟩

@@ -92,8 +92,8 @@ inductive SObj where
   | inst (cls : Class) (fields : List (Nat × SVal))
   | delegate (target : SVal) (method : Nat)
   | comparer (target : SVal) (method : Nat)
-  /-- An array (ADR-29). -/
-  | items (elem : Kind) (entries : List SVal)
+  /-- An array (ADR-29), or with `list` a list (ADR-81). -/
+  | items (list : Bool) (elem : Kind) (entries : List SVal)
   deriving DecidableEq, Repr
 
 /-- `news`: objects made during the run. `writes`: stores to objects from before, the latest first.
@@ -114,7 +114,7 @@ def SWorld.pure (w : SWorld) : Bool := w.news.isEmpty && w.writes.isEmpty && w.s
 def SObj.steady : SObj → Bool
   | .inst _ fields => fields.all (·.2.steady)
   | .delegate t _ | .comparer t _ => t.steady
-  | .items _ vs => vs.all (·.steady)
+  | .items _ _ vs => vs.all (·.steady)
 
 /-- No object from before was changed, and nothing depends on the position. -/
 def SWorld.steady (w : SWorld) : Bool := w.writes.isEmpty && w.news.all (·.steady) && w.statics.all (·.2.steady)
@@ -981,7 +981,7 @@ def lengthTerm (l : Loc) : Term := .and (.le (.lit 0) (.len l)) (.le (.len l) (.
 def stepVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → SWorld → VC) : VC :=
   match v with
   | .new n => match w.news[n]? with
-    | some (.items _ vs) => if old then .fail else if f = lengthStep then k (some (.i32 (.lit vs.length))) w else k ((entryOf f).bind (vs[·]?)) w
+    | some (.items _ _ vs) => if old then .fail else if f = lengthStep then k (some (.i32 (.lit vs.length))) w else k ((entryOf f).bind (vs[·]?)) w
     | _ => loadVC i params v f old w k
   | .loc l => match locItems i params l with
     | some (_, elem) => branch (isNull l) w fun b w => if b then k none w else .assume (lengthTerm l)
@@ -1008,12 +1008,38 @@ def takesRef (w : SWorld) (v : SVal) : Kind → Bool
 def storeEntryVC (target : SVal) (index : Int) (fits : Kind → Bool) (v : SVal) (w : SWorld) (k : SWorld → VC) : VC :=
   match target with
   | .new n => match w.news[n]? with
-    | some (.items elem vs) => if 0 ≤ index ∧ index.toNat < vs.length ∧ fits elem = true then match acceptTerm elem v with
-        | some ok => need ok (k { w with news := w.news.set n (.items elem (vs.set index.toNat v)) })
+    | some (.items false elem vs) => if 0 ≤ index ∧ index.toNat < vs.length ∧ fits elem = true then match acceptTerm elem v with
+        | some ok => need ok (k { w with news := w.news.set n (.items false elem (vs.set index.toNat v)) })
         | none => .fail
       else .fail
     | _ => .fail
   | _ => .fail
+
+/-! ### Lists the run makes (ADR-81) -/
+
+/-- Whether a list of these entries takes the value, see `listTakes`. Of a number `acceptTerm` says it. -/
+def listTakesVal (w : SWorld) (v : SVal) : Kind → Bool
+  | .ref c => takesRef i params w v (.ref c)
+  | .items _ _ => false
+  | _ => true
+
+/-- Goes on with the other entries of a list of the run. Any other list fails: one from before the call can be one the caller sees. Every name of the list is the same `new`, so
+    each of them sees the change. -/
+def changeListVC (target : SVal) (elem : Kind) (v : SVal) (change : List SVal → Option (List SVal)) (w : SWorld) (k : SWorld → VC) : VC :=
+  match target with
+  | .new n => match w.news[n]? with
+    | some (.items true e vs) => if e = elem ∧ listTakesVal i params w v elem = true then match acceptTerm elem v, change vs with
+        | some ok, some vs' => need ok (k { w with news := w.news.set n (.items true elem vs') })
+        | _, _ => .fail
+      else .fail
+    | _ => .fail
+  | _ => .fail
+
+/-- `Add`, as long as the list is not full. -/
+def added (v : SVal) (vs : List SVal) : Option (List SVal) := if vs.length < 0x7FFFFFC7 then some (vs ++ [v]) else none
+
+/-- The indexer, writing, at a constant index that is one of the list. -/
+def replaced (index : Int) (v : SVal) (vs : List SVal) : Option (List SVal) := if 0 ≤ index ∧ index.toNat < vs.length then some (vs.set index.toNat v) else none
 
 /-! ## Instructions -/
 
@@ -1074,14 +1100,14 @@ def itemValue (l : Loc) : Kind → Option (SVal × Term)
   | .ref _ => some (.loc (.item l), .le (.lit (-1)) (.addr (.item l)))
   | _ => none
 
-/-- Reads the entry of an array or a list at a constant index. The run itself makes no list. -/
+/-- Reads the entry of an array or a list at a constant index. -/
 def entryVC (list : Bool) (k : Kind) (index : Int) (v : SVal) (w : SWorld) (goOn : SVal → SWorld → VC) : VC :=
   let goOn (elem : Kind) (v : SVal) (w : SWorld) : VC := match acceptTerm k v with
     | some ok => if k.size = elem.size then need ok (goOn v w) else .fail
     | none => .fail
   if 0 ≤ index ∧ index < 256 then match v with
     | .new n => match w.news[n]? with
-      | some (.items elem vs) => match (if list then none else vs[index.toNat]?) with
+      | some (.items l elem vs) => match (if l = list then vs[index.toNat]? else none) with
         | some v => goOn elem v w
         | none => .fail
       | _ => .fail
@@ -1443,13 +1469,13 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
       | some (false, _) => nonNull (.loc l) w fun w => .assume (lengthTerm l) (go next (.size (.len l) :: s) w)
       | _ => .fail
     | .new n :: s => match w.news[n]? with
-      | some (.items _ vs) => go next (.size (.lit vs.length) :: s) w
+      | some (.items false _ vs) => go next (.size (.lit vs.length) :: s) w
       | _ => .fail
     | _ => .fail
   | .newarr t => match assoc p.image.entries t, f.stack with
     -- A longer array would only make the terms long.
     | some elem, .i32 (.lit n) :: s => if 0 ≤ n ∧ n ≤ 256 then
-        go next (.new w.news.length :: s) { w with news := w.news ++ [.items elem (List.replicate n.toNat (szero elem))] } else .fail
+        go next (.new w.news.length :: s) { w with news := w.news ++ [.items false elem (List.replicate n.toNat (szero elem))] } else .fail
     | _, _ => .fail
   | .ldelem t => elementVC params p false (.num t) f.stack w fun v s w => go next (v :: s) w
   | .stelem t => match f.stack with
@@ -1584,6 +1610,9 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         match target with
         | .null => make none w
         | target => nonNull target w (make (some 0))
+      | some (.listNew k false), s => go next (.new w.news.length :: s) { w with news := w.news ++ [.items true k []] }
+      -- The capacity changes nothing else, so it may be any number that memory can be asked for.
+      | some (.listNew k true), .i32 n :: s => .need (n.between (0, 0x7FFFFFC7)) (go next (.new w.news.length :: s) { w with news := w.news ++ [.items true k []] })
       | some (.builder .start), .i32 holes :: .i32 length :: s => if asksFor length holes then go next (.built (.lit 0) (.lit 0) :: s) w else .fail
       | some (.big op), stack => if op.makes then bigVC op stack fun v s => go next (v :: s) w else .fail
       | _, _ => .fail
@@ -1605,7 +1634,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | _, _, _ => .fail
       -- Only an array of this run: of another one the number of entries is not known.
       | some .joinAll, .new n :: s => match w.news[n]?, p.image.textClass, p.image.textFields with
-        | some (.items elem entries), some c, some (number, length) => if elem = .ref (some c.token) then textsVC p.image params (.lit 0, .lit 0) entries w fun t w =>
+        | some (.items false elem entries), some c, some (number, length) => if elem = .ref (some c.token) then textsVC p.image params (.lit 0, .lit 0) entries w fun t w =>
             go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
           else .fail
         | _, _, _ => .fail
@@ -1644,8 +1673,17 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | .loc l :: s => match locItems p.image params l with
           | some (true, _) => nonNull (.loc l) w fun w => .assume (lengthTerm l) (go next (.i32 (.len l) :: s) w)
           | _ => .fail
+        | .new n :: s => match w.news[n]? with
+          | some (.items true _ vs) => go next (.i32 (.lit vs.length) :: s) w
+          | _ => .fail
         | _ => .fail
       | some (.listItem k _) => elementVC params p true k f.stack w fun v s w => go next (v :: s) w
+      | some (.listAdd k) => match f.stack with
+        | v :: target :: s => changeListVC p.image params target k v (added v) w fun w => go next s w
+        | _ => .fail
+      | some (.listSet k) => match f.stack with
+        | v :: .i32 (.lit n) :: target :: s => changeListVC p.image params target k v (replaced n v) w fun w => go next s w
+        | _ => .fail
       | _ => .fail
   | _ => .fail
 

@@ -362,6 +362,15 @@ public enum ExternalKind
 
     /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-64).</summary>
     NameOf,
+
+    /// <summary>The constructor of a <c>List</c> without a parameter or with a capacity (ADR-81).</summary>
+    ListNew,
+
+    /// <summary><c>List.Add</c>.</summary>
+    ListAdd,
+
+    /// <summary>Replacing an entry of a <c>List</c>.</summary>
+    ListSet,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)

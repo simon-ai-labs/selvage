@@ -125,6 +125,12 @@ public static partial class ProgramExtractor
             {
                 return Refuse("SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays.");
             }
+
+            if (ProgramLists.Changed(program) is { } changed)
+            {
+                return Refuse(changed);
+            }
+
             return analysis.Invalid is { } invalid
                 ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program, Place = At(invalid, (analysis.Method, 0)) }
                 : empty with
@@ -937,6 +943,11 @@ public static partial class ProgramExtractor
             {
                 disposes.Add(token);
                 methods.TryAdd(token, new ProgramMethod(token, 0, false, true, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }], null, 0, [], [], new ProgramCode(0, []), $"{type}::{name}"));
+                return;
+            }
+
+            if (OwnList(token, member, type, name, arguments, i.Op))
+            {
                 return;
             }
 

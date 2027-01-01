@@ -1285,6 +1285,53 @@ example (a b c n : Int) (_ : n = (if 0 < a then 2 else 0) + (if 0 < b then 2 els
 /-- error: too many cases -/
 #guard_msgs in example (a b c n : Int) (_ : n = (if 0 < a then 2 else 0) + (if 0 < b then 2 else 0) + (if 0 < c then 2 else 0)) : n % 2 = 0 := by sel_linear 3
 
+/-! ## Lists the program makes (ADR-81)
+
+The methods are written by hand, with `dup` in place of a variable for the list. -/
+
+namespace Listing
+
+/-- A method whose tokens 50 to 55 are `new List<T>()`, `new List<T>(int)`, `Add`, `Count` and the indexer, reading and writing. -/
+def listing (elem : Kind) (params : List Kind) (returns : Kind) (il : List Nat) : Image :=
+  let i := making params returns il
+  { i with externals := [(50, .listNew elem false), (51, .listNew elem true), (52, .listAdd elem), (53, .listCount), (54, .listItem elem .argumentOutOfRange), (55, .listSet elem)] }
+def made : List Nat := [0x73, 50, 0, 0, 0]
+def add (value : Nat) : List Nat := [0x25, value, 0x6F, 52, 0, 0, 0]
+def put (index value : Nat) : List Nat := [0x25, 0x16 + index, value, 0x6F, 55, 0, 0, 0]
+def item (index : Nat) : List Nat := [0x16 + index, 0x6F, 54, 0, 0, 0]
+def count : List Nat := [0x6F, 53, 0, 0, 0]
+
+/-- `var x = new List<int>(); x.Add(a); x.Add(b); return x[index];` -/
+def second (index : Nat) : Image := listing .int32 [.int32, .int32] .int32 (made ++ add 0x02 ++ add 0x03 ++ item index ++ [0x2A])
+def returnsParam (n : Nat) : Contract := ⟨[.int32, .int32], some .int32, both, [], .const (.bool true), bin .eq (.result .int32) (.param n .int32)⟩
+example : (returnsParam 1).Obligation (second 1) := by sel_outcomes 20 []
+example : True := by fail_if_success (refine refused ((returnsParam 1).Obligation (second 0)) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : start (second 2) [] [.num (.i32 3), .num (.i32 4)] = .inl "threw" := by decide +kernel
+/-- The entry that is replaced is the one at the index, and the other one stays. -/
+def replacedAt (index read : Nat) : Image := listing .int32 [.int32, .int32] .int32 (made ++ add 0x02 ++ add 0x02 ++ put index 0x03 ++ item read ++ [0x2A])
+example : (returnsParam 1).Obligation (replacedAt 1 1) := by sel_outcomes 20 []
+example : (returnsParam 0).Obligation (replacedAt 1 0) := by sel_outcomes 20 []
+example : True := by fail_if_success (refine refused ((returnsParam 1).Obligation (replacedAt 1 0)) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : start (replacedAt 2 0) [] [.num (.i32 3), .num (.i32 4)] = .inl "threw" := by decide +kernel
+/-- A list the caller hands over may be one that others see: what the method does with it runs, and nothing is proven about it. -/
+def ofCaller : Image := listing .int32 [ints] .int32 ([0x02, 0x17, 0x6F, 52, 0, 0, 0, 0x17, 0x2A])
+def one : Contract := ⟨[ints], some .int32, [.isNull ⟨.arg 0, [], true⟩], [], .unary .not false (isTrue 0), bin .eq (.result .int32) (i32 1)⟩
+example : start ofCaller lists [.ref (some 0)] = .inr 1 := by decide +kernel
+example : True := by fail_if_success (refine refused (one.Obligation ofCaller) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- A capacity: a negative one throws, and any other leaves a list without entries. -/
+def sized : Image := listing .int32 [.int32] .int32 ([0x02, 0x73, 51, 0, 0, 0] ++ count ++ [0x2A])
+example : [(-1 : Int), 0, 5].map (fun n => start sized [] [.num (.i32 (.ofInt 32 n))]) = [.inl "threw", .inr 0, .inr 0] := by decide +kernel
+/-- An entry of another type goes into no list, and a member for another type of entry finds none: the model gives no answer. -/
+example : start (listing .int64 [.int32] .int32 (made ++ add 0x02 ++ count ++ [0x2A])) [] [.num (.i32 1)] = .inl "stuck" := by decide +kernel
+example : start (listing .int64 [ints] .int32 ([0x02, 0x17, 0x6A, 0x6F, 52, 0, 0, 0, 0x17, 0x2A])) lists [.ref (some 0)] = .inl "stuck" := by decide +kernel
+/-- Null in the place of the list. -/
+example : start ofCaller [] [.ref none] = .inl "threw" := by decide +kernel
+
+end Listing
+
 /-- What a method knows that returns `x * x - 2 * x * y + y * y` for two numbers from -1000 to 1000, with what `sel_facts` adds about the three products. -/
 private def products (x y : Int) : Prop :=
   -1000 ≤ x ∧ x ≤ 1000 ∧ -1000 ≤ y ∧ y ≤ 1000 ∧ 2 * x * y = 2 * (x * y) ∧

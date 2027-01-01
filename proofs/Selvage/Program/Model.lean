@@ -313,6 +313,12 @@ inductive External where
   /-- The indexer of `List<T>`, reading, or that of `IReadOnlyList<T>`. An index outside ends in `outside`: `List<T>` throws `ArgumentOutOfRangeException`, and behind the interface
   it is `other`, because the classes C# makes for `[a, b]` throw another exception (ADR-61). -/
   | listItem (elem : Kind) (outside : Exn)
+  /-- The constructor of `List<T>` without a parameter, or with `sized` the one that takes a capacity (ADR-81). -/
+  | listNew (elem : Kind) (sized : Bool)
+  /-- `List<T>.Add`. -/
+  | listAdd (elem : Kind)
+  /-- The indexer of `List<T>`, writing. -/
+  | listSet (elem : Kind)
   /-- `EqualityComparer<T>.Create(equals, getHashCode)`. -/
   | comparerNew
   /-- `Enumerable.SequenceEqual(first, second, comparer)`, for arrays and lists and a comparer of `comparerNew`. -/
@@ -329,7 +335,7 @@ inductive External where
   /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
   | character (index : Nat)
   /-- What the object answers to the question about the key (`Texts.ask`, ADR-62). It is not in the assembly; what stands for `Contains`, `ContainsKey` and the indexer of a dictionary calls it. No instruction changes the
-  objects it is called with: that is up to the extractor. -/
+  objects it is called with: that is up to the extractor, which refuses a program that asks a `List<T>` and changes one of the same type (ADR-81). -/
   | ask (question : Nat)
   /-- `TryGetValue` of a dictionary with values of this kind (ADR-62). It has a meaning only as C# uses it for a local variable; see `markTries` in `Decode.lean`. -/
   | tryGet (kind : Kind)
@@ -486,7 +492,7 @@ def Image.isOf (i : Image) (type : Nat) (e : Exn) : Option Bool := match assoc i
 inductive Obj where
   | inst (exact : Option Nat) (types : List Nat) (fields : Nat → Value)
   | delegate (target : Option Nat) (method : Nat)
-  /-- An array, or a `List<T>`. `elem` is the type the array was made with. Only `stelem` changes entries, and only those of an array. -/
+  /-- An array, or a `List<T>`. `elem` is the type it was made with. `stelem` changes the entries of an array, `listSet` those of a list, and `listAdd` makes a list longer. -/
   | items (list : Bool) (elem : Kind) (items : List Value)
   /-- A finite reverse iterator over the int array at this address. It reads the entries when it runs, not when it is made (`Reverse.cs`). -/
   | reverseIterator (source : Nat)
@@ -817,6 +823,12 @@ def setEntry (o : Obj) (index : Nat) (v : Value) : Obj :=
   | .items l k vs => .items l k (vs.set index v)
   | o => o
 
+/-- Puts an entry behind the last one. -/
+def addEntry (o : Obj) (v : Value) : Obj :=
+  match o with
+  | .items l k vs => .items l k (vs ++ [v])
+  | o => o
+
 /-- What a store into an array finds at this index: `none` where the model says nothing, `some none` for an index out of range. -/
 def storeEntry (heap : List Obj) (address : Nat) (index : BitVec 32) (fits : Kind → Bool) (v : Value) : Option (Option (List Obj)) :=
   match heap[address]? with
@@ -835,6 +847,22 @@ def takes (heap : List Obj) (r : Option Nat) : Kind → Bool
       | _ => false
     | some _, none => false
   | _ => false
+
+/-! ### Lists the program makes (ADR-81)
+
+`System.Private.CoreLib/src/System/Collections/Generic/List.cs` of `dotnet/runtime` v11.0.0. A list is an object on the heap, so two names for it see the same entries. Its capacity
+and its version are not modelled: without `Capacity` and without an enumerator, which the extractor describes neither of, nothing can read them. -/
+
+/-- The entries of the list at this address, if it is a `List<T>` with entries of this type. -/
+def listEntries (heap : List Obj) (address : Nat) (k : Kind) : Option (List Value) :=
+  match heap[address]? with
+  | some (.items true elem items) => if elem = k then some items else none
+  | _ => none
+
+/-- Whether a list of these entries takes the value: a number of the type, null, or an object that is known to be of the class. The type of the parameter says so for valid code. -/
+def listTakes (heap : List Obj) (k : Kind) : Value → Bool
+  | .ref r => takes heap r k
+  | v => k.accepts v
 
 /-- The entry of an array or a list: `none` for a value the instruction does not read, `some none` for an index out of range.
     Both are shorter than 2^31, so a negative index lies beyond its end. -/
@@ -1210,6 +1238,12 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         if p.image.canBind target m then
           .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.delegate target m] }
         else stuck
+      | some (.listNew k false), s => .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.list k []] }
+      -- Above `Array.MaxLength` .NET throws an `OutOfMemoryException`, which the model does not follow.
+      | some (.listNew k true), .num (.i32 n) :: s =>
+        if n.toInt < 0 then .done (.threw .argumentOutOfRange w)
+        else if n.toNat ≤ 0x7FFFFFC7 then .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.list k []] }
+        else stuck
       -- In a `try` C# makes the builder of a text on the stack and stores it then (ADR-40).
       | some (.builder .start), .num (.i32 holes) :: .num (.i32 length) :: s => if BuilderOp.asks length holes then go next (.built (0, 0) :: s) else stuck
       -- The constructors of `decimal`.
@@ -1310,6 +1344,22 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           | _ => stuck
         | _ => stuck
       | some (.listItem k outside) => load true outside k
+      -- A list grows up to `Array.MaxLength`; behind that `Add` throws an `OutOfMemoryException`, which the model does not follow.
+      | some (.listAdd k) => match f.stack with
+        | _ :: .ref none :: _ => .done (.threw .nullReference w)
+        | v :: .ref (some a) :: s => match listEntries w.heap a k with
+          | some items => if items.length < 0x7FFFFFC7 ∧ listTakes w.heap k v = true then
+              .next { f with pc := next, stack := s } { w with heap := w.heap.modify a (addEntry · v) } else stuck
+          | none => stuck
+        | _ => stuck
+      | some (.listSet k) => match f.stack with
+        | _ :: .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference w)
+        | v :: .num (.i32 n) :: .ref (some a) :: s => match listEntries w.heap a k with
+          | some items => if n.toNat < items.length then
+              if listTakes w.heap k v then .next { f with pc := next, stack := s } { w with heap := w.heap.modify a (setEntry · n.toNat v) } else stuck
+            else .done (.threw .argumentOutOfRange w)
+          | none => stuck
+        | _ => stuck
       | _ => stuck
 
 def fetch : List (Nat × Instr × Nat) → Nat → Option (Instr × Nat)

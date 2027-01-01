@@ -256,6 +256,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some .delegateNew, .code :: .ref :: s => some [(next, .ref :: s)]
       | some (.opaque params none), s => afterCall fitsOutside shape params (some (.ref none)) next s
       | some (.exception _ params), s => afterCall fitsOutside shape (List.replicate params (.ref none)) (some (.ref none)) next s
+      | some (.listNew elem sized), s => afterCall fits shape (if sized then [.int32] else []) (some (.list elem)) next s
       | some (.builder .start), .i32 :: .i32 :: s => if i.text.isSome then some [(next, .built :: s)] else none
       | some (.big op), s => if op.makes then afterCall fits shape op.params (some .dec) next s else none
       | _, _ => none
@@ -308,6 +309,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some (.delegateInvoke params returns) => if noText (params ++ returns.toList) then afterCall fits shape (.ref none :: params) returns next stack else none
       | some .listCount => afterCall fitsOutside shape [.ref none] (some .int32) next stack
       | some (.listItem elem _) => afterCall fitsOutside shape [.ref none, .int32] (some elem) next stack
+      -- A string goes only into a list of strings, as it goes only into an array of them.
+      | some (.listAdd elem) => afterCall fits shape [.list elem, elem] none next stack
+      | some (.listSet elem) => afterCall fits shape [.list elem, .int32, elem] none next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
 

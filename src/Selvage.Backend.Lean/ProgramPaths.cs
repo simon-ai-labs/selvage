@@ -565,7 +565,7 @@ public static class ProgramPaths
                 return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Of(called.Owner), false, called.Token, 1)
                     : opaque ? Call(external!.Parameters, ProgramKind.Object with { Type = external.Type }, callee: Place.Outside)
                     : external is { Kind: ExternalKind.Builder } ? image.HasTexts && external.Operation == ProgramBuilder.Start && Top(Slot.I32, Slot.I32) ? Next(2, Slot.Built) : null
-                    : external is { Kind: ExternalKind.Decimal } ? Call(external.Parameters, external.Returns, false)
+                    : external is { Kind: ExternalKind.Decimal or ExternalKind.ListNew } ? Call(external.Parameters, external.Returns, false)
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) && (!told || Runs(external, (int)stack[^1])) && (!typed || Binds((int)stack[^1], stack[^2])) ? Next(2, Shape(Made(external))!.Value) : null;
             default:
                 // Dispose runs the method of the class as well.
@@ -582,6 +582,8 @@ public static class ProgramPaths
                         // A list of strings is an array of them for the check, and nothing here reads its entries.
                         ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) ? Next(2, Slot.I64) : null,
                         ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
+                        // A string goes only into a list of strings.
+                        ExternalKind.ListAdd or ExternalKind.ListSet when i.Op == ProgramOp.Callvirt => Call(external.Parameters, null, false),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
                         ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => pair == Slot.Reversed ? Next(2, Slot.I32) : null,

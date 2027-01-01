@@ -36,7 +36,7 @@ public static class ProgramText
         string Returned(ProgramKind? kind) => kind is { } k ? $"(some ({Kind(k)}))" : "none";
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
-        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.ComparerNew
+        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ListNew or ExternalKind.ListAdd or ExternalKind.ListSet or ExternalKind.ReadOnlyItem or ExternalKind.ComparerNew
             or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual or ExternalKind.Ask or ExternalKind.TryGet) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
@@ -74,6 +74,9 @@ public static class ProgramText
             ExternalKind.ListCount => ".listCount",
             ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)}) .argumentOutOfRange",
             ExternalKind.ReadOnlyItem => $".listItem ({Kind(e.Returns!.Value)}) .other",
+            ExternalKind.ListNew => $".listNew ({Kind(e.Returns!.Value.Element)}) {Flag(e.Parameters.Count > 0)}",
+            ExternalKind.ListAdd => $".listAdd ({Kind(e.Parameters[1])})",
+            ExternalKind.ListSet => $".listSet ({Kind(e.Parameters[2])})",
             ExternalKind.ComparerNew => ".comparerNew",
             ExternalKind.ReverseInts => ".reverseInts",
             ExternalKind.IteratorEqual => ".iteratorEqual",

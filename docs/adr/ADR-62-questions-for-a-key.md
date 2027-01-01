@@ -20,6 +20,7 @@ the new instruction, and in `Rule.lean` a clause can ask a collection for a key.
 
 8. **`GetValueOrDefault` of `CollectionExtensions`** (2027-01-01, [issue 565](https://github.com/simon-ai-labs/selvage/issues/565)), with and without a value for a missing key, is written down as IL around the two questions, as `ContainsKey` is. For a null dictionary it ends in `ArgumentNullException`, not in `NullReferenceException`,
    because the method is static and checks its parameter (source of the runtime: CollectionExtensions.cs). **What is trusted grows by these two descriptions in the extractor;** the proof library, the axioms and the lock do not change. Keys and values are those of points 3 and 4, and point 7 holds. In a clause it stays outside: `map.ContainsKey(k) ? r == map[k] : r == 0` says the same.
+9. **Since [ADR-81](ADR-81-lists-a-method-makes.md) a method can change a list.** One answer for the whole run is then wrong for `List<T>.Contains`, so a program that asks a `List<T>` and changes one with the same entries is refused (`SEL1101`).
 
 ## Considered
 

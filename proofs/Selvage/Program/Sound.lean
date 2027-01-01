@@ -23,12 +23,12 @@ def SObj.Rep (E : Env) (i : Image) : SObj → Obj → Prop
       ∀ f fd, i.field f = some fd → values f = ((assoc fields f).getD (szero fd.kind)).den E
   | .delegate t m, o => o = .delegate (t.den E).address m
   | .comparer t m, o => o = .comparer (t.den E).address m
-  | .items elem vs, o => o = .items false elem (vs.map (SVal.den E))
+  | .items b elem vs, o => o = .items b elem (vs.map (SVal.den E))
 
 def SObj.Ok (E : Env) (n : Nat) : SObj → Prop
   | .inst _ fields => ∀ e ∈ fields, e.2.Ok E n
   | .delegate t _ | .comparer t _ => t.Ok E n ∧ ∀ l, t = .loc l → E.loc l ≠ none
-  | .items _ vs => vs.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ vs, v.Ok E n
+  | .items _ _ vs => vs.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ vs, v.Ok E n
 
 structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
   size : W.heap.length = E.world.heap.length + w.news.length
@@ -863,6 +863,62 @@ theorem takesRef_sound {w : SWorld} {W : World} {v : SVal} {elem : Kind} {n : Na
         exact hasFieldsOf_sound hr.path hx ho hsub h
     · cases h
   · cases h
+
+/-! ### Lists the run makes (ADR-81) -/
+
+/-- What `listTakesVal` and `acceptTerm` say of a value together is what the list asks. -/
+theorem listTakes_sound {w : SWorld} {W : World} {v : SVal} {elem : Kind} {n : Nat} (hr : Rep E w W) (hv : v.Ok E n)
+    (h : listTakesVal E.image E.params w v elem = true) (ha : elem.accepts (v.den E) = true) : listTakes W.heap elem (v.den E) = true := by
+  cases elem with
+  | ref c =>
+    obtain ⟨r, e1, e2⟩ := takesRef_sound (elem := .ref c) hr hv h
+    rw [e1]; exact e2
+  | items l k => cases h
+  | _ => generalize v.den E = d at ha ⊢; cases d <;> first | exact ha | cases ha
+
+/-- A list after a change of its entries is what the change of the object leaves. `change` may only leave entries that are known, and no more of them than a list can have. -/
+theorem changeListVC_sound {target v : SVal} {elem : Kind} {change : List SVal → Option (List SVal)} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W)
+    (hv : v.Ok E w.news.length) (hc : ∀ vs vs', change vs = some vs' → vs.length ≤ 0x7FFFFFC7 → vs'.length ≤ 0x7FFFFFC7 ∧ ∀ u ∈ vs', u ∈ vs ∨ u = v)
+    (h : (changeListVC E.image E.params target elem v change w k).holds E) :
+    ∃ a vs vs' w', target.den E = .ref (some a) ∧ listEntries W.heap a elem = some (vs.map (SVal.den E)) ∧ listTakes W.heap elem (v.den E) = true ∧ change vs = some vs' ∧
+      (∀ g : Obj → Obj, g (.items true elem (vs.map (SVal.den E))) = .items true elem (vs'.map (SVal.den E)) → Rep E w' { W with heap := W.heap.modify a g }) ∧
+      w'.news.length = w.news.length ∧ (k w').holds E := by
+  unfold changeListVC at h
+  split at h
+  case h_2 => exact h.elim
+  rename_i n
+  split at h
+  case h_2 => exact h.elim
+  rename_i e vs hn
+  split at h
+  case isFalse => exact h.elim
+  rename_i hcond
+  obtain ⟨rfl, htakes⟩ := hcond
+  split at h
+  case h_2 => exact h.elim
+  rename_i ok vs' hok hch
+  obtain ⟨hp, h⟩ := need_sound h
+  obtain ⟨O, hO, rfl⟩ := hr.news n _ hn
+  have hnl : n < w.news.length := (List.getElem?_eq_some_iff.mp hn).1
+  have hoks := hr.newsOk _ (List.mem_of_getElem? hn)
+  obtain ⟨hlen, hmem⟩ := hc vs vs' hch hoks.1
+  refine ⟨_, vs, vs', _, rfl, by simp only [listEntries, hO, ite_true], listTakes_sound hr hv htakes (accept_sound hok hp), hch, fun g hg => ?_, by simp, h⟩
+  exact hr.replace (g := g) hnl hO hg ⟨hlen, fun u hu => (hmem u hu).elim (hoks.2 u) (fun e => e ▸ hv)⟩
+
+theorem added_ok {v : SVal} (vs vs' : List SVal) (h : added v vs = some vs') (_ : vs.length ≤ 0x7FFFFFC7) : vs'.length ≤ 0x7FFFFFC7 ∧ ∀ u ∈ vs', u ∈ vs ∨ u = v := by
+  unfold added at h
+  split at h
+  case isFalse => cases h
+  rename_i hlt
+  cases h
+  exact ⟨by simp only [List.length_append, List.length_cons, List.length_nil]; omega, fun u hu => by simpa using hu⟩
+
+theorem replaced_ok {i : Int} {v : SVal} (vs vs' : List SVal) (h : replaced i v vs = some vs') (hl : vs.length ≤ 0x7FFFFFC7) : vs'.length ≤ 0x7FFFFFC7 ∧ ∀ u ∈ vs', u ∈ vs ∨ u = v := by
+  unfold replaced at h
+  split at h
+  case isFalse => cases h
+  cases h
+  exact ⟨by simpa using hl, fun u hu => List.mem_or_eq_of_mem_set hu⟩
 
 /-- One more object. -/
 theorem Rep.new {w : SWorld} {W : World} (hr : Rep E w W) {o : SObj} {O : Obj} (ho : o.Rep E E.image O)

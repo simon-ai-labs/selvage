@@ -49,6 +49,7 @@ public sealed class SelfVerificationTests
         ["Arguments.Positional/1"] = ReadsAList,
         ["ProgramAddresses.IsCall/2"] = AsksASet,
         ["IrTarget.get_IsScalar/0"] = AsksEveryEntry,
+        ["IrTypeChecker.Require/4"] = "adds to a list of the caller, and nothing is proven about a method that does (ADR-81)", // issue 573
         ["IrTypeChecker.Floating/2"] = AsksEveryEntry,
         ["IrTypeChecker.Exact/2"] = AsksEveryEntry,
         ["IrArray.Entry/1"] = WritesANumber,

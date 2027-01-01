@@ -1263,6 +1263,95 @@ public sealed class ProgramModelTests
         }
     }
 
+    private const string OwnListMethods = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public enum Wide : long { A, B = 5000000000 }
+        public sealed class Cell { public int A; public List<int> Row; public IReadOnlyList<int> Seen; public List<Cell> Below; public List<string> Names; }
+        public static class T
+        {
+            static int Fault(int a) => throw new InvalidOperationException();
+            static List<int> Made(int a, int b) { var x = new List<int>(); x.Add(a); x.Add(b); return x; }
+            static void Push(List<int> x, int a) => x.Add(a);
+            static int Len(List<int> x) => x.Count;
+            static bool Alike(int a, int b) => a == b;
+            public static int FirstAndCount(int a, int b) { var x = new List<int>(); x.Add(a); x.Add(b); return unchecked(x[0] + x.Count); }
+            public static int Empty(int a) { var x = new List<int>(); return unchecked(x.Count + a); }
+            public static int EmptyItem(int i) { var x = new List<int>(); return x[i]; }
+            public static int Get(int i) { var x = new List<int> { 4, 5, 6 }; return x[i]; }
+            public static int Set(int i, int v) { var x = new List<int> { 4, 5, 6 }; x[i] = v; return unchecked(x[0] + 10 * x[1] + 100 * x[2]); }
+            public static int SetAtCount(int v) { var x = new List<int>(4) { 1, 2 }; x[2] = v; return x[2]; }
+            public static int SetFirstThenAdd(int v) { var x = new List<int> { 1 }; x[0] = v; x.Add(9); return unchecked(x[0] * 10 + x[1]); }
+            public static int Sized(int n, int v) { var x = new List<int>(n > 1000 ? 3 : n); x.Add(v); return unchecked(x.Count * 1000 + x[0]); }
+            public static int SizedReadsNothing(int n) { var x = new List<int>(n > 1000 ? 3 : n); return x[0]; }
+            public static int Grown(int a) { var x = new List<int>(); x.Add(a); x.Add(1); x.Add(2); x.Add(3); x.Add(4); x.Add(5); x.Add(6); x.Add(7); x.Add(8); x.Add(9); return unchecked(x[0] + x[4] * 10 + x[9] * 100 + x.Count * 1000); }
+            public static int GrownFromOne(int a) { var x = new List<int>(1); x.Add(a); x.Add(7); x.Add(8); return unchecked(x[0] + x[2] + x.Count); }
+            public static int Alias(int a, int b) { var x = new List<int>(); var y = x; x.Add(a); y.Add(b); x[1] = unchecked(x[1] + 1); return unchecked(y[1] + 10 * x.Count); }
+            public static int MaybeAlias(bool same, int a) { var x = new List<int> { 1 }; var y = same ? x : new List<int> { 2 }; y.Add(a); y[0] = 7; return unchecked(x[0] + 10 * x.Count + 100 * y.Count); }
+            public static bool Same(bool a) { var x = new List<int>(); return x == (a ? x : new List<int>()); }
+            public static int NullAdd(int a) { List<int> x = null; x.Add(a); return 1; }
+            public static int NullCount(int a) { List<int> x = null; return x.Count; }
+            public static int NullGet(int a) { List<int> x = null; return x[a]; }
+            public static int NullSet(int a) { List<int> x = null; x[a] = a; return 1; }
+            public static int ValueBeforeAdd(int a) { List<int> x = null; x.Add(Fault(a)); return 1; }
+            public static int ValueBeforeIndex(int a) { var x = new List<int>(); x[a] = Fault(a); return 1; }
+            public static int Caught(int a) { var x = new List<int>(); try { x.Add(a); x[a] = 3; x.Add(checked(a + 5)); } catch (ArgumentOutOfRangeException) { return unchecked(x[0] + x.Count); } return unchecked(x[0] * 10 + x[1]); }
+            public static int CaughtSize(int n) { var x = new List<int> { 1 }; try { x = new List<int>(n > 1000 ? 3 : n); } catch (ArgumentOutOfRangeException) { x.Add(2); } return x.Count; }
+            public static int InField(int a) { var c = new Cell { Row = new List<int>() }; var x = c.Row; c.Row.Add(a); x.Add(3); c.Seen = x; x[0] = unchecked(a + 1); return unchecked(c.Seen[0] + 10 * c.Seen.Count + c.Row[1]); }
+            public static int InArray(int a) { var x = new List<int>(); var all = new[] { new Cell { Row = x }, null }; x.Add(a); all[0].Row.Add(4); return unchecked(x.Count * 10 + all[0].Row[0]); }
+            public static int InList(int a) { var c = new Cell { Below = new List<Cell>() }; c.Below.Add(c); c.Below.Add(null); c.Below[0].A = a; c.Below.Add(new Cell { A = 2 }); return unchecked(c.A + 10 * c.Below[2].A + (c.Below[1] == null ? 100 : 0) + c.Below.Count * 1000); }
+            public static int Called(int a, int b) { var x = Made(a, b); var y = Made(b, a); Push(x, 7); x[0] = 5; return unchecked(x[0] + x[1] * 10 - y[0] + Len(x) * 100 + Len(y)); }
+            public static int Captured(int a) { var x = new List<int>(); Func<int, int> f = v => { x.Add(v); return x.Count; }; var n = f(a); x.Add(1); n += f(2); return unchecked(n * 10 + x[0]); }
+            public static long OfLong(long v) { var x = new List<long> { 1, v }; x[0] = unchecked(x[1] * 2); return unchecked(x[0] + x[1]); }
+            public static int OfTone(Tone v) { var x = new List<Tone> { Tone.High, v }; x[0] = x[1]; return unchecked((int)x[0] * 10 + (int)x[1]); }
+            public static long OfWide(long v) { var x = new List<Wide> { Wide.B }; x.Add(unchecked((Wide)v)); return unchecked((long)x[0] + (long)x[1]); }
+            public static int OfTexts(int a) { var x = new List<string> { "a", null }; x.Add(a > 2 ? "b" : null); x[0] = x[2]; return (x[0] == "b" ? 1 : 0) + (x[0] == null ? 2 : 0) + (x[1] == null ? 4 : 0) + x.Count * 10; }
+            public static int OfCells(int i) { var x = new List<Cell> { null, new Cell { A = 3 } }; x.Add(x[1]); x[2].A = 8; x[1] = null; return x[i] == null ? -7 : x[i].A; }
+            public static int NullEntry(int i) { var x = new List<Cell> { null }; return x[i].A; }
+            public static int Other(bool a) { var x = new List<int> { 1 }; var y = new List<long> { 2 }; y.Add(x[0]); x.Add(3); return unchecked(x.Count * 10 + y.Count * 100 + (int)y[1]); }
+            public static bool Sequence(int a, int b) { var x = new List<int> { a }; var y = Made(a, b); x.Add(3); return x.SequenceEqual(y, EqualityComparer<int>.Create(Alike)); }
+            public static bool Every(int a) { var x = new List<int> { a }; x.Add(3); return x.All(v => v > 0) && x.Any(v => v == 3); }
+            // The comparer stores into a list while .NET reads it, and the model says nothing.
+            public static bool StoringComparer(bool a) { var x = new List<int> { 1, 2 }; var y = new List<int> { 1, 2 }; return x.SequenceEqual(y, EqualityComparer<int>.Create((p, q) => { if (a) x[1] = 3; return p == q; })); }
+            public static bool AddingComparer(bool a) { var x = new List<int> { 1, 2 }; var y = new List<int> { 1, 2 }; return x.SequenceEqual(y, EqualityComparer<int>.Create((p, q) => { if (a) x.Add(3); return p == q; })); }
+        }
+        """;
+
+    /// <summary>
+    /// Lists a method makes itself (ADR-81): two names for one list, a list in a field, in an object in an array or a list, in a closure and behind an interface, null instead of a list and of
+    /// an entry, an index before the first and behind the last entry, a capacity that is negative, zero, used up and not, and the order in which .NET looks at value, null and index.
+    /// </summary>
+    [TestMethod] // issue 573
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task OwnListsBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var image = Compile(OwnListMethods, optimization);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: Selvage.Frontend.Ir.IrText.Number);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var inputs = Inputs(method).ToList();
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
+            // Where a comparer changes a list that is being compared the model says nothing, so nothing is proven there.
+            expected.AddRange(inputs.Select(i => method.Name is "StoringComparer" or "AddingComparer" && i[0] is true ? method.Name + ": stuck" : $"{method.Name}: {Run(method, i)}"));
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        foreach (var line in new[]
+        {
+            "EmptyItem: threw argumentOutOfRange", "Get: 6", "Get: threw argumentOutOfRange", "Set: threw argumentOutOfRange", "SetAtCount: threw argumentOutOfRange", "Sized: threw argumentOutOfRange", "Sized: 1000",
+            "SizedReadsNothing: threw argumentOutOfRange", "NullAdd: threw nullReference", "NullCount: threw nullReference", "NullGet: threw nullReference", "NullSet: threw nullReference", "ValueBeforeAdd: threw invalidOperation",
+            "ValueBeforeIndex: threw invalidOperation", "Same: 1", "Same: 0", "OfCells: -7", "OfCells: 8", "NullEntry: threw nullReference", "Sequence: 1", "Sequence: 0", "Every: 1", "Every: 0", "StoringComparer: 1", "StoringComparer: stuck",
+            "AddingComparer: 1", "AddingComparer: stuck",
+        })
+        {
+            Assert.Contains(line, expected, line);
+        }
+    }
+
     /// <summary>
     /// The facts about arrays the kinds of the model rest on (ECMA-335 I.8.7.1): an <c>int[]</c> can be a <c>uint[]</c> and one of an enum, a <c>byte[]</c> no <c>bool[]</c> and a
     /// <c>ushort[]</c> no <c>char[]</c>, an array of a class one of a class derived from it, and <c>Array.Empty</c> returns one object for each type.

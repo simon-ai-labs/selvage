@@ -1250,10 +1250,77 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
     }
 
+    /// <summary>A list the method makes itself (ADR-81): how it is made, filled, read and changed.</summary>
+    [TestMethod] // issue 573
+    [DataRow("public static int M(int a) { var x = new List<int>(); x.Add(a); return x[0]; }", "ListNew ListAdd ListItem", ".listNew (.int32) false|.listAdd (.int32)")]
+    [DataRow("public static int M(int a) { var x = new List<long>(a); x.Add(a); return x.Count; }", "ListNew ListAdd ListCount", ".listNew (.int64) true|.listAdd (.int64)")]
+    [DataRow("public static int M(int a) { var x = new List<int> { a }; x[0] = 3; return x[0]; }", "ListNew ListAdd ListSet ListItem", ".listSet (.int32)")]
+    [DataRow("public static int M(int a) { var x = new List<Tone>(); x.Add((Tone)a); return x.Count; }", "ListNew ListAdd ListCount", ".listNew (.int32) false", DisplayName = "an enum")]
+    [DataRow("public static int M(int a) { var x = new List<string> { \"a\", null }; return x.Count; }", "ListNew ListAdd ListCount", ".listNew (.ref (some ", DisplayName = "strings")]
+    [DataRow("public static int M(int a) { var x = new List<Loner>(); return x.Count; }", "ListNew ListCount", ".listNew (.ref (some ", DisplayName = "a class of the assembly that only the list names")]
+    [DataRow("public static int M(List<int> x) { x.Add(1); return x.Count; }", "ListAdd ListCount", ".listAdd (.int32)", DisplayName = "a list of the caller; Lean proves nothing about it")]
+    [DataRow("public static bool M(List<long> a) { var x = new List<int>(); x.Add(1); return a.Contains(1); }", "ListNew ListAdd Ask", ".listAdd (.int32)", DisplayName = "a question to a list of another type")]
+    [DataRow("public static bool M(List<int> a) { var x = new List<int>(3); return a.Contains(1); }", "ListNew Ask", ".listNew (.int32) true", DisplayName = "a question next to a list that is never changed")]
+    public void OwnListIsDescribed(string members, string kinds, string text)
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Unsupported ?? extraction.Uncovered, extraction.Unsupported ?? extraction.Uncovered);
+        CollectionAssert.AreEquivalent(kinds.Split(' '), extraction.Image!.Externals.Where(e => e.Kind != ExternalKind.Exception).Select(e => e.Kind.ToString()).ToList());
+        var written = ProgramText.Section(extraction, "M");
+        foreach (var part in text.Split('|'))
+        {
+            StringAssert.Contains(written, part);
+        }
+
+        StringAssert.Contains(written, "System.Private.CoreLib");
+        Assert.AreEqual(members.Contains("Loner", StringComparison.Ordinal) ? 1 : 0, extraction.Image.Classes.Count(c => c.Name == "Loner"));
+    }
+
+    [TestMethod] // issue 573
+    [DataRow("public static int M(int[] a) { var x = new List<int>(a); return x.Count; }", "List`1::.ctor, which is not part of the assembly", DisplayName = "a list of the entries of another one")]
+    [DataRow("public static int M(int a) { var x = new List<int>(a); return x.Capacity; }", "List`1::get_Capacity, which is not part of the assembly")]
+    [DataRow("public static int M(int a) { var x = new List<int>(); x.Capacity = a; return x.Count; }", "List`1::set_Capacity, which is not part of the assembly")]
+    [DataRow("public static int M(int a) { var x = new List<int>(); return x.EnsureCapacity(a); }", "List`1::EnsureCapacity, which is not part of the assembly")]
+    [DataRow("public static int M(int a) { var x = new List<int>(); x.Insert(0, a); return x[0]; }", "List`1::Insert, which is not part of the assembly")]
+    [DataRow("public static int M(int a) { var x = new List<int> { a }; x.RemoveAt(0); return x.Count; }", "List`1::RemoveAt, which is not part of the assembly")]
+    [DataRow("public static int M(int a) { var x = new List<int> { a }; x.Clear(); return x.Count; }", "List`1::Clear, which is not part of the assembly")]
+    [DataRow("public static int M(int[] a) { var x = new List<int>(); x.AddRange(a); return x.Count; }", "List`1::AddRange, which is not part of the assembly")]
+    [DataRow("public static int M(int a) { var x = new List<int> { a }; foreach (var v in x) a = v; return a; }", "", DisplayName = "an enumerator, which sees the version of the list")]
+    [DataRow("public static int M(int a) { List<int> x = [a, a]; return x.Count; }", "", DisplayName = "a collection expression")]
+    [DataRow("public static int M(int a) { var x = new List<int>(); var y = new[] { x }; return y[0].Count; }", "creates an array of arrays or generic types", DisplayName = "an array of lists")]
+    [DataRow("public static int M(int a) => new List<int>().Count;", "has an invalid path", DisplayName = "a call on the new list itself, which C# writes without a check for null")]
+    [DataRow("public static int M(int a) { IList<int> x = new List<int>(); x.Add(a); return 1; }", "ICollection`1::Add, which is not part of the assembly", DisplayName = "an interface that can change it")]
+    [DataRow("public static int M(int a) { var x = new List<object>(); x.Add(null); return x.Count; }", "List`1::.ctor, which is not part of the assembly", DisplayName = "entries that can be strings")]
+    [DataRow("public static int M(int a) { var x = new List<int?> { a }; return x.Count; }", "List`1::.ctor, which is not part of the assembly")]
+    [DataRow("public static int M(int a) { var x = new List<Cell>(); return x.Count; }", "List`1::.ctor, which is not part of the assembly", DisplayName = "entries that can be of a derived class")]
+    [DataRow("public static int M(int a) { var x = new List<Point>(); return x.Count; }", "", DisplayName = "a struct")]
+    public void OtherWaysToMakeAndChangeAListStayUnknown(string members, string reason)
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNotNull(extraction.Unsupported ?? extraction.Uncovered);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+    }
+
+    /// <summary>The answer of <c>Contains</c> is one for the whole run (ADR-62), so a program that asks a list may not change one of the same type.</summary>
+    [TestMethod] // issue 573
+    [DataRow("public static bool M(int a) { var x = new List<int>(); x.Add(a); return x.Contains(a); }")]
+    [DataRow("public static bool M(List<int> a) { var x = new List<int> { 1 }; return a.Contains(1); }", DisplayName = "another list of the type")]
+    [DataRow("public static bool M(List<int> a) { a[0] = 1; return a.Contains(1); }", DisplayName = "an entry that is replaced")]
+    [DataRow("static bool Has(List<string> a) => a.Contains(\"x\"); public static bool M(List<string> a) { a.Add(\"x\"); return Has(a); }", DisplayName = "in another method")]
+    public void ListThatIsChangedIsNotAsked(string members)
+    {
+        var image = Compile(members, "using System.Collections.Generic; " + Types);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(extraction.Image);
+        StringAssert.Contains(extraction.Unsupported, "asks a list with Contains and changes a list of the same type");
+    }
+
     [TestMethod]
-    [DataRow("{ var alias = a; alias.Add(null); return a.Count; }", "::Add, which is not part of the assembly")]
+    [DataRow("{ var alias = a; alias.Insert(0, null); return a.Count; }", "::Insert, which is not part of the assembly")]
     [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]
-    [DataRow("{ a[0] = null; return 0; }", "::set_Item, which is not part of the assembly")]
+    [DataRow("{ a.RemoveAt(0); return 0; }", "::RemoveAt, which is not part of the assembly")]
     [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "uses a generic method", DisplayName = "without a comparer Equals of the entries decides")]
     [DataRow("=> System.Linq.Enumerable.Count(a);", "uses a generic method")]
     [DataRow("=> a.Capacity;", "::get_Capacity, which is not part of the assembly")]
