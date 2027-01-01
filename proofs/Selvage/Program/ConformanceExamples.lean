@@ -359,6 +359,35 @@ example : [0, 2, 3, 6].map (readOf (lessThan ⟨.arg 3, [], true⟩ (count := tr
 example : [-1, 0, 2, 3].map (readOf (lessThan ⟨.arg 3, [], true⟩ (upTo := some (.value ⟨.arg 1, [], true⟩ .int32)) (count := true)) (some 0)) = [.int32 0, .int32 0, .int32 1, .int32 2] := by decide +kernel
 example : [none, some 1].map (fun l => readOf (lessThan ⟨.arg 3, [], true⟩ (count := true)) l 6) = [missing .int32, .int32 0] := by decide +kernel
 
+/-! ## What an entry at a computed position means (ADR-79, issue 580)
+
+The call has a list, a number and an object whose field 1 holds a number. Before the call the list is 10, 20, 30 and the field is 0;
+after it the list is 11, 21, 31 and the field is 2. Entries of the second list are the object and null. -/
+
+def chosen (list : Option Nat) (k : Int) (place position : Place) (fields : List Nat := []) (ty : Option Ty := some .int32) (result : Option Value := none) : Val :=
+  (Observation.entry place position fields ty).read (image 20) ⟨[.ref list, int32 k, .ref (some 1)],
+    [.list .int32 [int32 10, int32 20, int32 30], .data 0x02000001 [(1, int32 0)], .list (.ref 0x02000001) [.ref (some 1), .ref none]],
+    [.list .int32 [int32 11, int32 21, int32 31], .data 0x02000001 [(1, int32 2)], .list (.ref 0x02000001) [.ref (some 1), .ref none]], result, .base⟩
+
+-- The entry at the position, and nothing before the first and beyond the last one.
+example : [-2147483648, -1, 0, 1, 2, 3, 2147483647].map (chosen (some 0) · ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩) =
+    [missing .int32, missing .int32, .int32 10, .int32 20, .int32 30, missing .int32, missing .int32] := by decide +kernel
+-- Null has no entry, and an object that is no list has none.
+example : [none, some 1, some 9].map (chosen · 0 ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩) = [missing .int32, missing .int32, missing .int32] := by decide +kernel
+-- The position before the call is 0 and after it 2. Each of the two places chooses for itself.
+example : [(true, true), (true, false), (false, true), (false, false)].map (fun (l, p) => chosen (some 0) 9 ⟨.arg 0, [], l⟩ ⟨.arg 2, [1], p⟩) =
+    [.int32 10, .int32 30, .int32 11, .int32 31] := by decide +kernel
+-- The result is a position. Before the call there is none.
+example : [some (int32 1), none].map (fun r => chosen (some 0) 9 ⟨.arg 0, [], false⟩ ⟨.result, [], false⟩ [] (some .int32) r) = [.int32 21, missing .int32] := by decide +kernel
+-- Behind the entry its fields are read in the heap of the list. Null has none, but one can ask whether it is there.
+example : [true, false].map (fun l => chosen (some 2) 0 ⟨.arg 0, [], l⟩ ⟨.arg 1, [], true⟩ [1]) = [.int32 0, .int32 2] := by decide +kernel
+example : chosen (some 2) 1 ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩ [1] = missing .int32 := by decide +kernel
+example : [0, 1, 2, -1].map (chosen (some 2) · ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩ [] none) = [.bool false, .bool true, missing .bool, missing .bool] := by decide +kernel
+-- A position that is no `int` and a value of another type have no value.
+example : chosen (some 0) 0 ⟨.arg 0, [], true⟩ ⟨.arg 2, [], true⟩ = missing .int32 := by decide +kernel
+example : chosen (some 0) 0 ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩ [] (some .int64) = missing .int64 := by decide +kernel
+example : chosen (some 0) 0 ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩ [] none = missing .bool := by decide +kernel
+
 /-! A start named as data, for `requires a.N > 5` on a cell. -/
 
 private def above (observed : Place) : Contract where

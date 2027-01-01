@@ -1239,6 +1239,46 @@ def askedVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Op
         | none => .fail
     | some _ => .fail
 
+/-- The step to the entry at a position that is a constant here. -/
+def constantStep : Term → Option Nat
+  | .lit n => if 0 ≤ n ∧ n < 256 then some (entryStep n.toNat) else none
+  | _ => none
+
+/-- The entry at a computed position, `none` if there is none. One that is constant here, such as that of a variable before its loop, is read as `a[0]` is. -/
+def chosenVC (old : Bool) (v n : SVal) (w : SWorld) (k : Option SVal → SWorld → VC) : VC :=
+  match v, n with
+  | .null, .i32 _ => k none w
+  | .loc l, .i32 t => match locItems p.image params l, t.position, constantStep t with
+    | some _, _, some f => stepVC p.image params (.loc l) f old w k
+    | some (_, elem), some at_, none => match entryValue l at_ elem with
+      | some (v, known) => branch (isNull l) w fun b w => if b then k none w else .assume (lengthTerm l)
+          (branch (Term.mkLe (.lit 0) t) w fun b w => if b then branch (t.mkLt (.len l)) w fun b w =>
+              if b then .assume known (k (some v) { w with path := learn w.path known true }) else k none w
+            else k none w)
+      | none => .fail
+    | _, _, _ => .fail
+  | .new m, .i32 (.lit n) => match w.news[m]? with
+    | some (.items _ vs) => if old then .fail else k (if n < 0 then none else vs[n.toNat]?) w
+    | _ => .fail
+  | _, _ => .fail
+
+/-- Where the paths of a short condition were joined, a variable is a choice between two terms. A position is one of them, so the paths part again. -/
+def eitherVC (t : Term) (w : SWorld) (k : Term → SWorld → VC) : VC :=
+  match t with
+  | .ite p a b => if (Term.ite p a b).position.isSome then k (.ite p a b) w else branch p w fun h w => if h then eitherVC a w k else eitherVC b w k
+  | t => k t w
+
+/-- What an entry says: its value, or whether it is null. -/
+def toldVC (ty : Option Ty) (v : Option SVal) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
+  match v, ty with
+  | none, _ => k (ty.getD .bool, none) w
+  | some v, some ty => match valueTerm ty v with
+    | some t => k (ty, some (.tt, t)) w
+    | none => .fail
+  | some v, none => match sameTerm v .null with
+    | some t => k (.bool, some (.tt, t)) w
+    | none => .fail
+
 def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : Observation → VC
   | .value q ty => match q.fields.getLast? with
     | some f =>
@@ -1255,6 +1295,12 @@ def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × 
       | none => .fail
   | .joined t length => joinedVC params p args result t w fun t w => k (if length then .int32 else .int64, t.map fun t => (.tt, if length then t.2 else t.1)) w
   | .asked q key ty => askedVC params p args result w k q key ty
+  | .entry q at_ fields ty => placeVC params p args result q w fun v w => placeVC params p args result at_ w fun n w => match v, n with
+    | some v, some (.i32 t) => eitherVC t w fun t w => chosenVC params p q.old v (.i32 t) w fun v w => match v with
+      | some v => derefVC params p q.old v fields w fun v w => toldVC ty v w k
+      | none => toldVC ty none w k
+    | some _, some _ => .fail
+    | _, _ => toldVC ty none w k
   | .same q r => placeVC params p args result q w fun v w => placeVC params p args result r w fun u w => match v, u with
     | some v, some u => match sameTerm v u with
       | some t => k (.bool, some (.tt, t)) w
@@ -1392,13 +1438,13 @@ def Place.plain (i : Image) (q : Place) : Bool := (q.root != .result || q.fields
 def Observation.plain (i : Image) : Observation → Bool
   | .value q _ | .isNull q => q.plain i
   | .same q r => q.plain i && r.plain i
-  | .joined _ _ | .asked _ _ _ => false
+  | .joined _ _ | .asked _ _ _ | .entry .. => false
 
 /-- Where the places of an observation start. A joined text and a question count as the result, which nothing here follows. -/
 def Observation.roots : Observation → List Root
   | .value q _ | .isNull q => [q.root]
   | .same q r => [q.root, r.root]
-  | .joined _ _ | .asked _ _ _ => [.result]
+  | .joined _ _ | .asked _ _ _ | .entry .. => [.result]
 
 /-- The condition needs the result of the call, so it has a value only after the return. -/
 def Items.late (it : Items) : Bool := it.observe.any (·.roots.contains .result)

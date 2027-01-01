@@ -58,6 +58,10 @@ inductive Observation where
   | joined (text : Joined) (length : Bool)
   /-- With `bool` whether the object at `place` has the key, otherwise the value it has for the key. -/
   | asked (place : Place) (key : Key) (ty : Ty)
+  /-- The entry of the array or the list at `place`, at the position that the `int` at `position` says, and from there on along `fields`. With a type it is the
+      value, without one whether it is null. Each of the two places chooses for itself whether it is read before or after the call; the entry and the fields are
+      read in the heap of `place` (ADR-79). -/
+  | entry (place position : Place) (fields : List Nat) (ty : Option Ty)
   deriving DecidableEq, Repr
 
 /-- The comparison of two arrays or lists entry by entry. `observe` and `same` say when two entries are the same: there, argument 0
@@ -147,6 +151,16 @@ def keptVal : Ty → BitVec 64 → Val
   | .int64, b => .int64 b
   | ty, _ => missing ty
 
+/-- What stands at a position that is computed. There is nothing for null, for a negative position and for one beyond the end. -/
+def Place.entryAt (i : Image) (v : View) (p q : Place) (fields : List Nat) : Option Value :=
+  match p.at i v, q.at i v with
+  | some (.ref (some a)), some (.num (.i32 n)) =>
+    let heap := if p.old then v.before else v.after
+    match heap[a]? with
+    | some (.items _ _ xs) => if n.toInt < 0 then none else (xs[n.toInt.toNat]?).bind (deref i heap · fields)
+    | _ => none
+  | _, _ => none
+
 def Observation.read (i : Image) (v : View) : Observation → Val
   | .value p ty => ((p.at i v).bind (toVal ty)).getD (missing ty)
   | .isNull p => match p.at i v with
@@ -161,6 +175,10 @@ def Observation.read (i : Image) (v : View) : Observation → Val
   | .asked p key ty => match p.at i v, key.read i v with
     | some (.ref (some a)), some k => if ty = .bool then .bool (v.texts.ask 0 a k != 0) else if v.texts.ask 0 a k = 0 then missing ty else keptVal ty (v.texts.ask 1 a k)
     | _, _ => missing ty
+  | .entry p q fields (some ty) => ((p.entryAt i v q fields).bind (toVal ty)).getD (missing ty)
+  | .entry p q fields none => match p.entryAt i v q fields with
+    | some (.ref a) => .bool a.isNone
+    | _ => missing .bool
 
 /-- Two entries are the same if the expression has a value, and that value is `true`. The expression can also read the arguments and the
     result of the call; where there is no result yet, a place that starts there does not exist. -/

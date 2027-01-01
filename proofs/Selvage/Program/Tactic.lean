@@ -471,6 +471,7 @@ instance : FromData Observation := ⟨fun
   | .node ``Observation.same [p, q] => return .same (← get p) (← get q)
   | .node ``Observation.joined [t, l] => return .joined (← get t) (← get l)
   | .node ``Observation.asked [p, k, ty] => return .asked (← get p) (← get k) (← get ty)
+  | .node ``Observation.entry [p, q, fs, ty] => return .entry (← get p) (← get q) (← get fs) (← get ty)
   | _ => none⟩
 instance : FromData Items := ⟨fun
   | .node ``Items.mk [l, r, o, s, a, u, c] => return ⟨← get l, ← get r, ← get o, ← get s, ← get a, ← get u, ← get c⟩

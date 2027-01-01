@@ -47,7 +47,7 @@ def Observation.outer : Observation → Option Observation
   | .same q r => match q.outer, r.outer with
     | some q, some r => some (.same q r)
     | _, _ => none
-  | .joined _ _ | .asked _ _ _ => none
+  | .joined _ _ | .asked _ _ _ | .entry .. => none
 
 def ofEntry (i : Image) (params : List Kind) (x : SVal) : Observation → Option (Ty × Option (Term × Term))
   | .value q ty => if q.outer.isSome then none else match walk i params x q.fields with
@@ -180,7 +180,7 @@ theorem ofEntry_sound (hE : E.world.Ok E.image) {W : World} (hk : Keeps E W) {x 
     obtain ⟨a, b, hv, hb, hab⟩ := same_sound (hok 0) (n := 0) (u := .null) trivial ht
     simp only [SVal.den, Value.ref.injEq] at hb; subst hb
     rw [h1, hv]; exact ⟨_, rfl, by rw [← hab]; cases a <;> simp⟩
-  | same | joined | asked => simp only [ofEntry] at h; cases h
+  | same | joined | asked | entry => simp only [ofEntry] at h; cases h
 
 theorem outer_read {o o' : Observation} (h : o.outer = some o') (i : Image) (v : View) (x y : Value) :
     o.read i { v with args := x :: y :: v.args } = o'.read i v := by
@@ -198,7 +198,7 @@ theorem outer_read {o o' : Observation} (h : o.outer = some o') (i : Image) (v :
     split at h
     · rename_i q' r' hq hr; cases h; simp only [Observation.read, place hq, place hr]
     · cases h
-  | joined | asked => cases h
+  | joined | asked | entry => cases h
 
 theorem obs_at {e : Ty × Option (Term × Term)} {v : Val} (hs : steady e = true) (h : ObsRep E e v) (i : Nat) (junk : Nat → Value) : ObsRep (E.at i junk) e v := by
   obtain ⟨ty, o⟩ := e
