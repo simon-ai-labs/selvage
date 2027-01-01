@@ -21,7 +21,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DOTNET_NOLOGO=1 \
     ELAN_HOME=/opt/elan \
     SELVAGE_HOME=/opt/selvage/home \
-    HOME=/home/builder \
     PATH=/opt/selvage/bin:/opt/dotnet:/opt/elan/bin:$PATH
 
 RUN apt-get update \
@@ -63,6 +62,8 @@ RUN useradd --create-home --uid 10001 builder \
  && chown -R builder /opt/selvage/home /opt/selvage/starter \
  && chmod -R a+rX /opt/selvage
 USER builder
+# Docker knows no home for a user that the image does not have.
+ENV HOME=/home/builder
 
 # Run everything once: the library is compiled, and the starter project is compiled and proven in five stages. If this run fails, no image is produced.
 # A mounted project belongs to the user who mounts it, so the container runs as that one (--user). Each user can therefore write where .NET, NuGet and Selvage keep their files,
