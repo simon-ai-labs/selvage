@@ -23,7 +23,7 @@ exports.run = async () => {
   const saved = fs.readFileSync(file, "utf8");
   assert.ok(saved.includes(right));
   const uri = vscode.Uri.file(file);
-  const extension = vscode.extensions.getExtension("simon-ai-labs.selvage");
+  const extension = vscode.extensions.getExtension("simon-ai-labs.selvage-live-verification");
   const document = await vscode.workspace.openTextDocument(uri);
   const editor = await vscode.window.showTextDocument(document);
   await extension.activate();
