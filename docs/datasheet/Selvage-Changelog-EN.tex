@@ -59,6 +59,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
 
+\change{477}{A failure ends ``Checking'', and live stop waits for the end of the service}
+{After some failures, such as a file in \code{obj} that another program held, the editor went on showing ``Checking'' although nobody was at work. It now says what is wrong, asks again with the next change, and makes one attempt to reach the service instead of one for each key. \code{selvage live stop} reports the end only when a new service can start.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}

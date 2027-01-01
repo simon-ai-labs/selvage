@@ -465,6 +465,21 @@ public sealed class ApprovalAndInputsTests
         Assert.DoesNotContain("Lean is needed", output);
     }
 
+    /// <summary>A virus scanner or another program can hold the file. That is a message and no stack trace.</summary>
+    // issue 477
+    [TestMethod]
+    public void CompilerInputsThatCannotBeReadAreNamed()
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        var compilation = Handover.Write(Path.Combine(build.Root, "compilation.txt"), "");
+        using var held = new FileStream(compilation, FileMode.Open, FileAccess.Read, FileShare.None);
+        var (exit, output, error) = ProcessState.Run("build-verify", "debug", "--if-prepared", "--project", project, "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--compilation", compilation, "--proofs", Path.Combine(build.Root, "proofs"),
+            "--out", Path.Combine(build.Root, "out"), "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit, output + error);
+        StringAssert.Contains(output, $"error SEL4019: The compiler inputs '{compilation}' cannot be read: ");
+    }
+
     /// <summary>The key is looked for as the compiler does it. Without it the internal members a clause can name are not known, and "no key" would be another answer.</summary>
     [TestMethod]
     public async Task KeyOfASignedProjectHasToExist()

@@ -67,6 +67,13 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     /// <summary>What was scheduled and has not run yet. A test waits for it.</summary>
     public Task Scheduled { get; private set; } = Task.CompletedTask;
 
+    private readonly TaskCompletionSource _fault = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Faults with the exception of work that nobody waits for and that failed in a way nobody foresaw. The language server ends with it, instead of showing "Checking" for good.</summary>
+    public Task Fault => _fault.Task;
+
+    private void Watch(Task work) => _ = work.ContinueWith(t => _fault.TrySetException(t.Exception!.InnerExceptions), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+
     /// <summary>The editor has asked for the shutdown, so the end that follows is a regular one.</summary>
     public bool Stopped { get; private set; }
 
@@ -258,7 +265,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
         Say(project, view, LiveState.Pending, null);
         var waiting = view.Waiting = new CancellationTokenSource();
-        Scheduled = SubmitLaterAsync(project, view, waiting, after);
+        Watch(Scheduled = SubmitLaterAsync(project, view, waiting, after));
     }
 
     private async Task SubmitLaterAsync(string project, View view, CancellationTokenSource waiting, TimeSpan after)
@@ -343,12 +350,12 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         }
     }
 
-    /// <summary>The service has gone. What it had not said yet stays unknown.</summary>
-    public void Lost(string why)
+    /// <summary>These requests get no answer any more. What the service had not said yet stays unknown.</summary>
+    public void Lost(IReadOnlyCollection<string> requests, string why)
     {
         lock (_lock)
         {
-            foreach (var (project, view) in _projects.Where(p => p.Value.Request is not null).ToList())
+            foreach (var (project, view) in _projects.Where(p => p.Value.Request is { } request && requests.Contains(request)).ToList())
             {
                 view.Request = null;
                 if (view.State == LiveState.Checking)
@@ -526,21 +533,30 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         using var connection = new LspConnection(input, output);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        // Without a limit: no message may be dropped, because the editor shows what it heard last. An editor that does not read keeps them in memory until it ends.
         var outbox = Channel.CreateUnbounded<JsonObject>(new UnboundedChannelOptions { SingleReader = true });
         LspServer? server = null;
-        var link = new LiveLink(connect, said => server!.Heard(said), why => server!.Lost(why));
+        var link = new LiveLink(connect, said => server!.Heard(said), (requests, why) => server!.Lost(requests, why));
         server = new LspServer(link, message => outbox.Writer.TryWrite(message), Task.Delay, trusted);
         var linking = link.RunAsync(stop.Token);
         var writing = WriteAsync();
-        while (await connection.ReadAsync(ct).ConfigureAwait(false) is { } message && server.Handle(message))
-        {
-        }
-
+        server.Watch(linking);
+        server.Watch(writing);
+        var ended = await Task.WhenAny(ReadAsync(), server.Fault).ConfigureAwait(false);
         await stop.CancelAsync().ConfigureAwait(false);
+        await ended.ConfigureAwait(false);
         await linking.ConfigureAwait(false);
         outbox.Writer.TryComplete();
         await writing.ConfigureAwait(false);
         return server.Stopped ? ExitCodes.Fulfilled : ExitCodes.TechnicalError;
+
+        async Task ReadAsync()
+        {
+            while (await connection.ReadAsync(ct).ConfigureAwait(false) is { } message && server.Handle(message))
+            {
+            }
+        }
 
         async Task WriteAsync()
         {

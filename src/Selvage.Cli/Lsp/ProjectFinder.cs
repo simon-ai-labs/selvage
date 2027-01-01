@@ -72,7 +72,13 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots)
         var written = File.GetLastWriteTimeUtc(live.Compilation);
         if (!_sources.TryGetValue(project, out var known) || known.Written != written)
         {
-            _sources[project] = known = (written, CompilationInputs.Read(live.Compilation).Inputs?.Sources.ToHashSet(LiveProject.Paths) ?? []);
+            if (CompilationInputs.Read(live.Compilation).Inputs is not { } inputs)
+            {
+                // Another program can hold the file for a moment. The next question reads it again.
+                return known.Sources ?? new HashSet<string>();
+            }
+
+            _sources[project] = known = (written, inputs.Sources.ToHashSet(LiveProject.Paths));
         }
 
         return known.Sources;
