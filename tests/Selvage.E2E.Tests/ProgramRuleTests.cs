@@ -549,7 +549,7 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Refuted, "NumberWrong", "NarrowWrong", "IsWrong");
         Is(ResultStatus.Unsupported, "Local", "Format", "Current", "Unsigned", "Small", "Hole");
         Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason!);
-        Assert.Contains("n = 4294967338", Result(outDir, "IsWrong").Reason!);
+        Assert.Contains("Input (4294967338)", Result(outDir, "IsWrong").Reason!);
         Assert.Contains("n = ", Result(outDir, "NarrowWrong").Reason!);
         foreach (var other in new[] { "Local", "Format", "Unsigned", "Small" })
         {
