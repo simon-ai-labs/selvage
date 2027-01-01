@@ -42,7 +42,7 @@ public sealed class FloatingContractTests
     /// <summary>With the options of the product: without the one for floating point <c>0.5 &lt; q</c> is refused earlier.</summary>
     private static ImmutableArray<Diagnostic> Refusals(string method, out BindingResult result)
     {
-        result = ContractBinder.Bind(TestSources.Compile("using Selvage;\npublic static class C\n{\n    " + method + "\n}\n"), default, floatingPoint: true);
+        result = ContractBinder.Bind(TestSources.Compile("using Selvage;\npublic static class C\n{\n    " + method + "\n}\n"), floatingPoint: true);
         return [.. result.Diagnostics];
     }
 
