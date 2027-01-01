@@ -121,6 +121,8 @@ namespace Selvage.Frontend.Binding
                 .Select(s => (InvocationExpressionSyntax)((ExpressionStatementSyntax)s).Expression) ?? Enumerable.Empty<InvocationExpressionSyntax>();
         }
 
+        protected override bool KnowsEntries => false;
+
         protected override IrExpr? Translate(IOperation op)
         {
             var root = op is ILocalReferenceOperation { ConstantValue: { HasValue: false } } local ? IrLoop.Local + Index(local.Local) : Changed(op) is { } parameter ? IrLoop.Current + Argument(parameter) : -1;

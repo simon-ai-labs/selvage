@@ -131,7 +131,7 @@ namespace Selvage.Frontend.Ir
             return found && (value is null || value is IrObject { Text: { } });
         }
 
-        private static IrValue Compare(IrObservation observation, IrObject? left, IrObject? right)
+        private IrValue Compare(IrObservation observation, IrObject? left, IrObject? right)
         {
             if (left is null || right is null)
             {
@@ -143,15 +143,36 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
+            // The entry is a reference, and its fields are read as they were or as they are.
+            var moved = observation.Entries.Any(e => e.Places.Any(p => p.Root is 0 or 1 && p.Fields.Count > 0 && p.Old != observation.Place.Old));
+            object? At(IReadOnlyList<object?> heap, object? entry) => moved && entry is IrObject { Id: var id } ? Reachable(heap).FirstOrDefault(o => o.Id == id) ?? entry : entry;
+
             bool Same(object? x, object? y)
             {
-                var entries = Entered(new[] { x, y });
+                var entries = new IrCall(new[] { At(Before, x), At(Before, y) }.Concat(Before).ToList(), new[] { At(After, x), At(After, y) }.Concat(After).ToList(), returned, result);
                 return IrEvaluator.Evaluate(observation.Equal!, observation.Entries.Select(entries.Read).ToList(), null).IsTrue;
             }
 
             return IrValue.Of(left.Items.Count == right.Items.Count && (observation.AnyOrder
                 ? left.Items.All(x => left.Items.Count(y => Same(y, x)) == right.Items.Count(y => Same(y, x)))
                 : left.Items.Zip(right.Items, Same).All(same => same)));
+        }
+
+        private static IEnumerable<IrObject> Reachable(IReadOnlyList<object?> heap)
+        {
+            var seen = new HashSet<int>();
+            var open = new Stack<object?>(heap);
+            while (open.Count > 0)
+            {
+                if (open.Pop() is IrObject at && seen.Add(at.Id))
+                {
+                    yield return at;
+                    foreach (var next in at.Fields.Values.Concat(at.Items ?? new List<object?>()))
+                    {
+                        open.Push(next);
+                    }
+                }
+            }
         }
 
         private bool TryFind(IrPlace place, out object? value)

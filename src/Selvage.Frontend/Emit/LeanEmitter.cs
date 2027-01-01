@@ -322,7 +322,7 @@ namespace Selvage.Frontend.Emit
             {
                 var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n");
                 Expr(text, o.Equal!, 2);
-                return text.Append(o.AnyOrder ? ",\n    true⟩" : ",\n    false⟩").ToString();
+                return text.Append(o.AnyOrder ? ",\n    true, none, false⟩" : ",\n    false, none, false⟩").ToString();
             }
 
             var sb = new StringBuilder();

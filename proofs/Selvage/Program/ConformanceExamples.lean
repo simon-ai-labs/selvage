@@ -207,7 +207,7 @@ def numbersRule (same : Expr) : Contract where
   params := [.array .int32, .array .int32]
   returns := some .bool
   observe := []
-  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, false⟩]
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, false, none, false⟩]
   requires := .const (.bool true)
   ensures := .binary .eq false (.result .bool) (.param 0 .bool)
 
@@ -300,7 +300,7 @@ def listsRule (same : Expr) (anyOrder : Bool) (free : Bool := false) : Contract 
   params := [ints, ints]
   returns := some .bool
   observe := [.isNull ⟨.arg 0, [], true⟩, .isNull ⟨.arg 1, [], true⟩]
-  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, anyOrder⟩]
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, anyOrder, none, false⟩]
   requires := if free then .const (.bool true) else .binary .and false (.unary .not false (isTrue 0)) (.unary .not false (isTrue 1))
   ensures := .binary .eq false (.result .bool) (.param 2 .bool)
 
