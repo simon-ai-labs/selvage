@@ -209,4 +209,65 @@ public sealed class OwnListTests
         Assert.HasCount(4, results);
         Assert.AreEqual("", string.Join(", ", results.Values.Where(r => r.Status != ResultStatus.Unknown).Select(r => r.Title + " " + r.Status)), run.ToString());
     }
+
+    /// <summary>The usual way to fill a list: one more entry in each pass of a <c>foreach</c> over what the caller hands over.</summary>
+    [TestMethod] // issue 573
+    [DataRow("int[]", "Length", DisplayName = "array")]
+    [DataRow("List<int>", "Count", DisplayName = "List")]
+    [DataRow("IReadOnlyList<int>", "Count", DisplayName = "IReadOnlyList")]
+    public async Task ListsThatForeachFillsAreProvenAndWrongRulesAreNot(string type, string length)
+    {
+        static string Filling(string name, string ensures, string invariant, string pass, string result = "ys.Count") => $$"""
+            [Verify] public static int {{name}}(TYPE xs, int limit) { Spec.Requires(xs != null && xs.LENGTH >= 1 && xs.LENGTH <= 1000000); Spec.Ensures((int r) => {{ensures}}); var ys = new List<int>(); foreach (var x in xs) { Spec.Invariant((int passed) => {{invariant}}); {{pass}} } return {{result}}; }
+
+            """;
+        var (run, results, lines) = await VerifyAsync(string.Concat(
+            Filling("Copied", "r == xs.LENGTH", "ys.Count == passed", "ys.Add(x);"),
+            Filling("Selected", "r >= 0 && r <= xs.LENGTH", "ys.Count <= passed", "if (x > limit) ys.Add(x);"),
+            Filling("Started", "r == limit", "ys.Count == passed && (passed == 0 || ys[0] == limit)", "ys.Add(ys.Count == 0 ? limit : x);", "ys[0]"),
+            Filling("FirstOne", "r == xs[0]", "ys.Count == passed && (passed == 0 || ys[0] == xs[0])", "ys.Add(x);", "ys[0]"),
+            Filling("Wrong", "r == xs.LENGTH + 1", "ys.Count == passed", "ys.Add(x);"),
+            Filling("Early", "r == xs.LENGTH", "ys.Count == passed + 1", "ys.Add(x);"),
+            Filling("Unsaid", "r == xs.LENGTH", "passed >= 0", "ys.Add(x);")).Replace("TYPE", type, StringComparison.Ordinal).Replace("LENGTH", length, StringComparison.Ordinal));
+
+        foreach (var name in new[] { "Copied", "Selected", "Started" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        var line = Array.FindIndex(lines, l => l.Contains(" Wrong(", StringComparison.Ordinal)) + 1;
+        Assert.AreEqual(ResultStatus.Refuted, results["Wrong"].Status, run.ToString());
+        Assert.Contains(l => l.Contains("Method Wrong is refuted. Input (xs = new", StringComparison.Ordinal) && l.Contains($"({line},", StringComparison.Ordinal), run.All.ReplaceLineEndings("\n").Split('\n'), run.ToString());
+        Assert.AreEqual(ResultStatus.Unknown, results["Early"].Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Unknown, results["Unsaid"].Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Unknown, results["FirstOne"].Status, "True, but that the entry at position 0 of the loop is xs[0] is not known." + run);
+    }
+
+    /// <summary>A <c>foreach</c> that makes its own list longer ends in .NET in an exception. No method is proven to return where .NET throws, and a list the method made is not gone through yet.</summary>
+    [TestMethod] // issue 573
+    public async Task ForeachOverAListThatGetsLongerIsNotProvenToReturn()
+    {
+        var (run, results, _) = await VerifyAsync("""
+            [Verify] public static int Itself(int a) { Spec.Ensures((int r) => r == 2); var list = new List<int> { a }; foreach (var x in list) { Spec.Invariant((int passed) => list.Count == 1 + passed); list.Add(x); } return list.Count; }
+            [Verify] public static int OfCaller(List<int> xs) { Spec.Requires(xs != null && xs.Count == 1); Spec.Ensures((int r) => r == 2); foreach (var x in xs) { Spec.Invariant((int passed) => passed >= 0); xs.Add(x); } return xs.Count; }
+            [Verify] public static int OverItsOwn(int a) { Spec.Ensures((int r) => r == 2); var list = new List<int> { a, 1 }; var n = 0; foreach (var x in list) { Spec.Invariant((int passed) => n == passed && list.Count == 2); n++; } return n; }
+            """);
+
+        Assert.AreEqual(ResultStatus.Refuted, results["Itself"].Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Refuted, results["OfCaller"].Status, run.ToString());
+        Assert.HasCount(2, run.All.ReplaceLineEndings("\n").Split('\n').Where(l => l.Contains("the DLL throws System.InvalidOperationException", StringComparison.Ordinal)).ToList(), run.ToString());
+        Assert.AreEqual(ResultStatus.Unknown, results["OverItsOwn"].Status, run.ToString());
+    }
+
+    /// <summary>A lambda that captures the list moves it out of the variable of the method, so a clause at a loop cannot name it.</summary>
+    [TestMethod] // issue 573
+    public async Task AListThatALambdaCapturesIsNotNamedInAnInvariant()
+    {
+        var (run, results, _) = await VerifyAsync("""
+            [Verify] public static int Captured(int n) { Spec.Requires(n >= 0 && n <= 1000); Spec.Ensures((int r) => r == n); var list = new List<int>(); Action<int> push = v => list.Add(v); for (var i = 0; i < n; i++) { Spec.Invariant(() => i >= 0 && i <= n && list.Count == i); Spec.Decreases(() => n - i); push(i); } return list.Count; }
+            """);
+
+        Assert.AreEqual(ResultStatus.Unknown, results["Captured"].Status, run.ToString());
+        StringAssert.Contains(run.All, "the DLL does not keep the variable list that Spec.Invariant or Spec.Decreases names");
+    }
 }
