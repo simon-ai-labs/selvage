@@ -132,6 +132,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{520}{The container and the tests of VS Code are tried by themselves}
 {The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
 
+\change{538}{A failed test says which value was wrong}
+{The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
+
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
 

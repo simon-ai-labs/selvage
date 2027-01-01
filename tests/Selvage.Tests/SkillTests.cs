@@ -241,7 +241,7 @@ public sealed partial class SkillTests
         Assert.DoesNotContain(repository.Copy(".claude") + ". Commit", build);
         Assert.AreEqual(Text("2"), File.ReadAllText(repository.Copy(".agents")));
         StringAssert.Contains(build, Updated + repository.Copy(".agents"));
-        Assert.IsFalse(repository.Files().Any(f => f.EndsWith(".tmp", StringComparison.Ordinal)), "No temporary file is left behind.");
+        Assert.DoesNotContain(f => f.EndsWith(".tmp", StringComparison.Ordinal), repository.Files(), "No temporary file is left behind.");
         if (held is not null)
         {
             Assert.AreEqual(Text("3"), File.ReadAllText(repository.Copy(".claude")), "What cannot be read may be newer, so it stays.");

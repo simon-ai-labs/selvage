@@ -9,7 +9,7 @@ public sealed class LiveServiceTests
 {
     public TestContext TestContext { get; set; } = null!;
 
-    private CancellationToken Ct => TestContext.CancellationTokenSource.Token;
+    private CancellationToken Ct => TestContext.CancellationToken;
 
     private sealed class Service : IAsyncDisposable
     {

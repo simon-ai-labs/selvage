@@ -32,7 +32,7 @@ public sealed class ArchitectureTests
     {
         var converters = typeof(ResultStatus).Assembly.GetTypes().Where(t => t.IsEnum)
             .Select(t => (t.Name, Converter: t.GetCustomAttribute<System.Text.Json.Serialization.JsonConverterAttribute>()?.ConverterType?.GetGenericTypeDefinition())).ToList();
-        Assert.Contains((nameof(ResultStatus), typeof(EnumNameConverter<>)), converters, "The search finds the converters.");
+        Assert.Contains((nameof(ResultStatus), (Type?)typeof(EnumNameConverter<>)), converters, "The search finds the converters.");
         Assert.IsEmpty(converters.Where(c => c.Converter is not null && c.Converter != typeof(EnumNameConverter<>)));
     }
 
@@ -128,7 +128,10 @@ public sealed class ArchitectureTests
             CollectionAssert.AreEqual(new[] { "11.0-recommended" }, properties["AnalysisLevel"].ToArray(), directory);
             CollectionAssert.AreEqual(new[] { "true" }, properties["EnforceCodeStyleInBuild"].ToArray(), directory);
             CollectionAssert.AreEqual(new[] { "true" }, properties["EnableNETAnalyzers"].ToArray(), directory);
-            StringAssert.StartsWith(File.ReadAllText(Path.Combine(Repo.Root, directory, ".editorconfig")), "root = true", directory);
+            var layout = File.ReadAllLines(Path.Combine(Repo.Root, directory, ".editorconfig"));
+            Assert.AreEqual("root = true", layout[0], directory);
+            // As .gitattributes has it. Without this line IDE0055 asks for the line ends of the system, and nothing compiles on Windows.
+            Assert.Contains("end_of_line = lf", layout, directory);
         }
 
         Assert.IsFalse(File.Exists(Path.Combine(Repo.Root, ".editorconfig")));

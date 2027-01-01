@@ -970,7 +970,7 @@ public sealed class ObjectContractTests
     public void SinglePartIsNoJoinButNullBecomesEmpty(string text)
     {
         var rule = StringRule("(" + text + ") == b");
-        Assert.IsFalse(rule.Observed.Any(o => o.Kind == IrObservationKind.Joined));
+        Assert.DoesNotContain(o => o.Kind == IrObservationKind.Joined, rule.Observed);
         CollectionAssert.AreEqual(new[] { "" }, IrText.In(rule).Distinct().ToArray());
     }
 
