@@ -297,6 +297,31 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>
+    /// The metadata root (ECMA-335 II.24.2.1) with a negative number of streams, in a DLL or in a portable PDB. The library does not expect it: it ends with an <see cref="OverflowException"/>.
+    /// </summary>
+    public static byte[] WithDamagedMetadata(byte[] file)
+    {
+        var root = file.AsSpan().IndexOf("BSJB"u8);
+        ArgumentOutOfRangeException.ThrowIfNegative(root);
+        // Signature, version, a reserved number, the length of the text of the version, this text, the flags, and the number of the streams.
+        var streams = root + 16 + BitConverter.ToInt32(file, root + 12) + 2;
+        var changed = (byte[])file.Clone();
+        BitConverter.GetBytes((short)-1).CopyTo(changed, streams);
+        return changed;
+    }
+
+    /// <summary>The image whose first entry in the debug directory, the one that names the PDB, has a type of its own. The library then ends with an <see cref="ArgumentException"/>.</summary>
+    public static byte[] WithDamagedPdbEntry(byte[] image)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        ArgumentOutOfRangeException.ThrowIfNotEqual(pe.ReadDebugDirectory()[0].Type, DebugDirectoryEntryType.CodeView);
+        pe.PEHeaders.TryGetDirectoryOffset(pe.PEHeaders.PEHeader!.DebugTableDirectory, out var entry);
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes(99).CopyTo(changed, entry + 12);
+        return changed;
+    }
+
     /// <summary>A valid PE file without .NET metadata.</summary>
     public static byte[] NativeImage()
     {
