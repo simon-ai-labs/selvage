@@ -59,6 +59,13 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
     /// <param name="file">Where it is; null for the DLL itself and where there is none.</param>
     private sealed class Module(MetadataReader? md, string where, string? problem = null, PEReader? pe = null, FileInfo? file = null)
     {
+        private static int numbers;
+
+        /// <summary>
+        /// Tells it from every other assembly in a key. Its name cannot: it can hold any character, also those a key is put together with, so that two types would have one key.
+        /// </summary>
+        public int Number { get; } = Interlocked.Increment(ref numbers);
+
         public PEReader? Pe { get; } = pe;
 
         public FileInfo? File { get; } = file;
@@ -183,6 +190,7 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
     /// </summary>
     private string? Unloadable(PEReader file, MetadataReader library)
         => IsOutOfOrder(file) ? "has metadata that is not in order"
+            : HasAnUnreadableName(library) ? "has a name that is no valid text"
             : HasOneNameTwice(library) ? "has two types with one name"
             : library.IsAssembly && library.GetAssemblyDefinition().GetCustomAttributes().Any(a => CilExtractor.IsNamed(library, a, Services, "ReferenceAssemblyAttribute")) ? "is a reference assembly, which has no code"
             // A ReadyToRun file has its own flag in the place of that for pure IL.
@@ -399,14 +407,17 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
         }
     }
 
-    /// <summary>Whether the assembly lets another one use its internals: <c>InternalsVisibleTo</c> with the name of that one and, if there is one, its key.</summary>
+    /// <summary>
+    /// Whether the assembly lets another one use its internals: <c>InternalsVisibleTo</c> with the name of that one and, if there is one, its key. The runtime reads quotes, backslashes and the like in such a name in a way of
+    /// its own, so one with other characters than those of an ordinary name counts as no friend.
+    /// </summary>
     private static bool IsFriend(Module module, Module from)
     {
         foreach (var attribute in module.Md.GetAssemblyDefinition().GetCustomAttributes().Where(a => CilExtractor.IsNamed(module.Md, a, Services, "InternalsVisibleToAttribute")))
         {
             var value = module.Md.GetBlobReader(module.Md.GetCustomAttribute(attribute).Value);
             var friend = value.Length > 2 && value.ReadUInt16() == 1 ? value.ReadSerializedString()?.Split(',', StringSplitOptions.TrimEntries) ?? [] : [];
-            if (friend.Length > 0 && string.Equals(friend[0], from.Name, StringComparison.OrdinalIgnoreCase)
+            if (friend.Length > 0 && friend[0].All(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_') && string.Equals(friend[0], from.Name, StringComparison.OrdinalIgnoreCase)
                 && friend.Skip(1).All(p => p.Equals("PublicKey=" + Convert.ToHexString(from.Md.GetBlobBytes(from.Md.GetAssemblyDefinition().PublicKey)), StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
@@ -631,6 +642,6 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
             return $"{unmodifiedType} {(isRequired ? "modreq" : "modopt")}({modifier})";
         }
 
-        private static string Placed(Module module, TypeDefinitionHandle type, byte rawTypeKind) => $"{rawTypeKind} {module.Name}#{MetadataTokens.GetRowNumber(type)}";
+        private static string Placed(Module module, TypeDefinitionHandle type, byte rawTypeKind) => $"{rawTypeKind} {module.Number}#{MetadataTokens.GetRowNumber(type)}";
     }
 }
