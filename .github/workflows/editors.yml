@@ -131,6 +131,7 @@ jobs:
         shell: bash
         run: |
           npm --prefix editors/vscode ci
+          node --test editors/vscode/test/deactivate.test.js
           screen=
           [ "$RUNNER_OS" != Linux ] || screen="xvfb-run -a"
           $screen node editors/vscode/test/journey.js packages-to-try editors-linux/Selvage.VSCode.*.vsix

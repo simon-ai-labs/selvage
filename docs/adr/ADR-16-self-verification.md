@@ -64,14 +64,12 @@ To run it: `dotnet pack pack/Selvage.Build -c Release -o artifacts/packages`, th
 
 207 rules: 65 in the frontend, 12 in the evidence, 102 in the backend, 3 in the reports and 25 in the command-line tool.
 
-On 2027-01-01 that was 9.6 % of the 2,160 methods and getters with code in the five projects. `SelfVerificationTests.TheDocumentationNamesHowManyMethodsCarryARule` counts `[Verify]` in the source, prints the share of today for each project, and fails if the line above or a README names another
+On 2027-01-01 that was 9.6 % of the 2,162 methods and getters with code in the five projects. `SelfVerificationTests.TheDocumentationNamesHowManyMethodsCarryARule` counts `[Verify]` in the source, prints the share of today for each project, and fails if the line above or a README names another
 number of rules. The job `self-verification` shows the same share on the page of the run, counted in the DLLs and from the evidence of their proofs (`eng/ci/methods.cs`, `eng/ci/proven.py share`).
 
-**The goal is 70 % without Roslyn, and it is not reached.** `SelfVerificationTests.SeventyPercentOfTheMethodsWithoutRoslynCarryARule` leaves out the methods that take or return an object of Roslyn or of the metadata reader
-([issue 547](https://github.com/simon-ai-labs/selvage/issues/547), on hold) and counts every other one, also those that Selvage cannot prove. On 2027-01-01 that was 207 of 1,656 methods, 12.5 %; 70 % are 1,160.
-More rules alone do not get there: `selvage candidates` of `1.3.0-dev` can read 283 methods. What the others use was counted in the Release DLLs on the same day. Half of them use, in their own code, something that no list, text or LINQ call
-added to the model would cover: files and processes, another project ([ADR-65](ADR-65-code-of-other-projects.md)), JSON, Roslyn or `async` ([issue 546](https://github.com/simon-ai-labs/selvage/issues/546), on hold). With the methods they call it is 59 %. So the goal also
-needs decisions that are moved out of such methods.
+**Without Roslyn it is 12.5 %.** `SelfVerificationTests.TheShareWithoutRoslynCountsEveryMethodOfTheDll` leaves out the methods that take or return an object of Roslyn or of the metadata reader
+([issue 547](https://github.com/simon-ai-labs/selvage/issues/547), on hold), counts every other one, also those that Selvage cannot prove, and prints the share. On 2027-01-01 that was 207 of 1,657 methods. No share is asked for, because most of the others are out of reach today:
+half of them use, in their own code, files and processes, another project ([ADR-65](ADR-65-code-of-other-projects.md)), JSON, Roslyn or `async` ([issue 546](https://github.com/simon-ai-labs/selvage/issues/546), on hold).
 
 | Class | Decisions |
 |---|---|

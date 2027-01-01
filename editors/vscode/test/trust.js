@@ -7,6 +7,7 @@ const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { attach } = require("./window.js");
 
 const right = "return total > paid ? checked(total - paid) : 0L;";
 const broken = "return checked(total - paid);";
@@ -15,49 +16,6 @@ const broken = "return checked(total - paid);";
 function serve([note, file, ...args]) {
   fs.appendFileSync(note, "started\n");
   spawn(file, args, { stdio: "inherit" }).on("exit", code => process.exit(code ?? 1));
-}
-
-/** Asks the window of VS Code over its own debugging protocol. */
-async function attach(data, ended) {
-  const file = data + path.sep + "DevToolsActivePort";
-  const pause = () => new Promise(go => setTimeout(go, 200));
-  for (;;) {
-    if (ended()) {
-      throw new Error("VS Code has ended.");
-    }
-
-    const port = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n")[0] : null;
-    const pages = port ? await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json(), () => []) : [];
-    const page = pages.find(p => p.type === "page" && p.url.includes("workbench"));
-    if (page) {
-      const socket = new WebSocket(page.webSocketDebuggerUrl);
-      await new Promise((go, no) => { socket.onopen = go; socket.onerror = no; });
-      const waiting = new Map();
-      socket.onmessage = m => { const said = JSON.parse(m.data); waiting.get(said.id)?.(said); waiting.delete(said.id); };
-      let last = 0;
-      const ask = expression => new Promise((go, no) => {
-        waiting.set(++last, said => said.result?.exceptionDetails || said.error ? no(new Error(JSON.stringify(said))) : go(said.result.result.value));
-        socket.send(JSON.stringify({ id: last, method: "Runtime.evaluate", params: { expression, returnByValue: true } }));
-      });
-      const until = async expression => {
-        for (;;) {
-          const value = await ask(expression);
-          if (value) {
-            return value;
-          }
-
-          if (ended()) {
-            throw new Error("VS Code has ended.");
-          }
-
-          await pause();
-        }
-      };
-      return { ask, until, close: () => socket.close() };
-    }
-
-    await pause();
-  }
 }
 
 async function main() {

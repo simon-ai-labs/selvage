@@ -16,6 +16,7 @@ From 1.1.3 on, each release on GitHub has the three as files, which are not sign
 - `initializationOptions.trusted` has to be `true` after the user has said that the workspace is trusted, or the command line has `--trust`. Without that nothing is verified.
 - The notification `selvage/status` has `project`, `state`, `text`, `rules`, `proven` and `prepared`.
 - `workspace/executeCommand` takes `selvage.recheck`, `selvage.pause`, `selvage.resume` and `selvage.status`.
+- After `exit`, wait until the process of the server has ended. On Windows, `dotnet selvage lsp` otherwise takes the service with it that other editors use, if it is ended before that.
 
 ## VS Code
 
@@ -34,7 +35,9 @@ In a workspace in restricted mode the extension does not start.
 
 `node test/run.js <selvage.dll> <directory>` runs the test in a real VS Code, on a machine without a screen below `xvfb-run -a`. The directory holds a project that was built once, with the method `Outstanding` of the quickstart in `Code.cs`.
 
-`node test/journey.js <directory with the packages> <extension.vsix>` goes the whole way of a developer: an empty class library, `selvage start`, a method with its rule, a build, a mistake that is marked before it is saved, the repair and the build that confirms it. It needs only the release files. Unlike a person it takes the extension from a file and trusts the workspace by a setting.
+`node test/journey.js <directory with the packages> <extension.vsix>` goes the whole way of a developer: an empty class library, `selvage start`, a method with its rule, a build, a mistake that is marked before it is saved, the repair and the build that confirms it. Then it opens a window, closes it, and the service has to be there still. It needs only the release files. Unlike a person it takes the extension from a file and trusts the workspace by a setting.
+
+`node --test test/deactivate.test.js` needs neither VS Code nor the tool: it shows that the extension waits for the end of the server.
 
 `node test/trust.js <selvage.dll> <directory> <extension.vsix>` gives and takes the trust with clicks in the window: without it nothing is started, with it a mistake is shown, and without it again nothing is.
 
