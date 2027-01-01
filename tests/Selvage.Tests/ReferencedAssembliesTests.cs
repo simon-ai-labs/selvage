@@ -250,6 +250,8 @@ public sealed partial class ReferencedAssembliesTests
         Assert.AreEqual("T::M uses Its.L::F, but Lib.dll is the assembly Other (IL offset 4); that is outside the profile.", Reason(image, directory.Path));
         File.WriteAllText(file, "no assembly");
         StringAssert.StartsWith(Reason(image, directory.Path), "T::M uses Its.L::F, but lib.dll cannot be read: ");
+        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(Lib())); // issue 480
+        StringAssert.StartsWith(Reason(image, directory.Path), "T::M uses Its.L::F, but lib.dll cannot be read: The file is damaged. ");
         File.WriteAllBytes(file, Native(Lib()));
         Assert.AreEqual("T::M uses Its.L::F, but lib.dll is no .NET assembly (IL offset 4); that is outside the profile.", Reason(image, directory.Path));
     }
