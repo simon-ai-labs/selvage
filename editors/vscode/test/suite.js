@@ -82,7 +82,8 @@ exports.run = async () => {
     assert.deepStrictEqual([found(), await lens()], [[], []]);
     fs.writeFileSync(config, '{"liveVerification":"no"}');
     assert.match((await state("Unavailable")).text, /^SEL4031/);
-    assert.strictEqual(vscode.languages.getDiagnostics(vscode.Uri.file(config)).filter(d => d.code === "SEL4031").length, 1);
+    // The server says the state first and the message at the file after it.
+    await until(vscode.languages.onDidChangeDiagnostics, () => vscode.languages.getDiagnostics(vscode.Uri.file(config)).filter(d => d.code === "SEL4031").length === 1);
     fs.writeFileSync(config, '{"liveVerification":true}');
     await until(vscode.languages.onDidChangeDiagnostics, () => found().length > 0);
   } finally {
