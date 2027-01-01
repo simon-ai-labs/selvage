@@ -52,7 +52,7 @@ public sealed class BigIntegerTests
         Assert.IsNull(extraction.Unsupported);
         var external = extraction.Image!.Externals.Single();
         Assert.AreEqual((ExternalKind.BigInteger, operation), (external.Kind, external.Operation));
-        Assert.IsFalse(extraction.Image.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
+        Assert.DoesNotContain(i => ProgramAddresses.IsAddress(i.Op), extraction.Image.Methods.SelectMany(m => m.Code.Instructions), "No address is left.");
         var text = ProgramText.Section(extraction, "M");
         StringAssert.Contains(text, $".big ({operation})");
         StringAssert.Contains(text, "-- System.Runtime.Numerics, ");

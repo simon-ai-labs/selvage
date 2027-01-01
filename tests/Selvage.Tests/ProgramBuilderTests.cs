@@ -49,8 +49,8 @@ public sealed class ProgramBuilderTests
         Assert.IsTrue(image.Externals.All(e => !e.OnlyBeforeThrow));
         var method = image.Methods.Single(m => m.Token == image.Entry);
         Assert.AreEqual(ProgramBuilder.Kind, method.Locals[0]);
-        Assert.IsTrue(method.Code.Instructions.Any(i => i is { Op: ProgramOp.Place, Operand: 0 }));
-        Assert.IsFalse(method.Code.Instructions.Any(i => i.Op == ProgramOp.Ldloca));
+        Assert.Contains(i => i is { Op: ProgramOp.Place, Operand: 0 }, method.Code.Instructions);
+        Assert.DoesNotContain(i => i.Op == ProgramOp.Ldloca, method.Code.Instructions);
         var text = ProgramText.Section(extraction, "M");
         foreach (var part in new[] { ".builder .start)", ".builder .literal)", ".builder .part)", ".builder .finish)", "[.builder" })
         {
@@ -217,11 +217,13 @@ public sealed class ProgramBuilderTests
 
         var extraction = Extract(image);
         Assert.IsNull(extraction.Image, "It is not taken for the type of .NET.");
-        Assert.Throws<Exception>(() =>
+        Assert.Throws<Exception>(Run, "Neither does the runtime.");
+
+        void Run()
         {
             var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
             method.Invoke(null, [.. method.GetParameters().Select(p => p.ParameterType == typeof(string) ? "a" : p.ParameterType == typeof(int) ? 1 : new object())]);
-        }, "Neither does the runtime.");
+        }
     }
 
     [TestMethod]
@@ -240,7 +242,7 @@ public sealed class ProgramBuilderTests
         {
             Assert.IsNotNull(member, name);
             var described = ProgramBuilder.Member(1, name, signature)!;
-            Assert.AreEqual(member.GetParameters().Length + 1, described.Parameters.Count, name);
+            Assert.HasCount(member.GetParameters().Length + 1, described.Parameters, name);
             Assert.AreEqual(ProgramBuilder.Kind, described.Parameters[0]);
             Assert.AreEqual(member is MethodInfo { ReturnType: var type } && type == typeof(string), described.Returns is not null, name);
             Assert.IsNull(ProgramBuilder.Member(1, name, [.. signature, 0x0E]), name);

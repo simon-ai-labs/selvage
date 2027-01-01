@@ -169,7 +169,7 @@ public sealed class HintsTests
         var optional = IrSlot.Class("System.Nullable`1<System.Int32>");
         var (given, tried) = Asked("Optional", false, optional, -1, optional, IrSlot.Of(IrType.Bool));
         Assert.IsEmpty(given);
-        Assert.IsTrue(tried.Any(t => t.Input.Objects.Count == 0), "Not even where null leaves no object: the prover reads no null.");
+        Assert.Contains(t => t.Input.Objects.Count == 0, tried, "Not even where null leaves no object: the prover reads no null.");
         Assert.IsEmpty(Asked("OfAnObject", true, optional, 1, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool)).Given, "The object itself is the first argument.");
         Assert.IsEmpty(Asked("Same", false, IrSlot.Class("Asked"), -1, IrSlot.Class("Asked")).Given);
     }
@@ -181,15 +181,15 @@ public sealed class HintsTests
         var optional = IrSlot.Class("System.Nullable`1<System.Int32>");
         var (given, tried) = Started("Optional", false, optional, -1, optional, IrSlot.Of(IrType.Bool));
         Assert.IsTrue(given.All(s => s.StartsWith("⟨[.ref ", StringComparison.Ordinal) && s.EndsWith('⟩')), given[0]);
-        Assert.IsTrue(given.Any(s => s.StartsWith("⟨[.ref none, .num (.i32 1)],", StringComparison.Ordinal)), "null and true");
-        Assert.IsTrue(given.Any(s => s.StartsWith("⟨[.ref (some 0), .num (.i32 0)],", StringComparison.Ordinal)), "a value and false");
+        Assert.Contains(s => s.StartsWith("⟨[.ref none, .num (.i32 1)],", StringComparison.Ordinal), given, "null and true");
+        Assert.Contains(s => s.StartsWith("⟨[.ref (some 0), .num (.i32 0)],", StringComparison.Ordinal), given, "a value and false");
         Assert.HasCount(Math.Min(tried.Count, 64), given);
 
         // The object is the first argument, with its field; the array lies behind it and holds its entries.
         given = Started("OfAField", true, IrSlot.Of(IrType.Int32), -1, IrSlot.Array(IrSlot.Of(IrType.Int32))).Given;
-        Assert.IsTrue(given.Any(s => s.StartsWith("⟨[.ref (some 0), .ref (some 1)],\n    [(0x", StringComparison.Ordinal) && s.Contains("[(false, .int32, [.num (.i32 (", StringComparison.Ordinal)), string.Join("\n", given));
-        Assert.IsTrue(given.Any(s => s.Contains(", .num (.i32 (1)))])]", StringComparison.Ordinal)), "Size = 1");
-        Assert.IsTrue(Started("Same", false, IrSlot.Class("Asked"), -1, IrSlot.Class("Asked")).Given.Any(s => s.StartsWith("⟨[.ref none],", StringComparison.Ordinal)));
+        Assert.Contains(s => s.StartsWith("⟨[.ref (some 0), .ref (some 1)],\n    [(0x", StringComparison.Ordinal) && s.Contains("[(false, .int32, [.num (.i32 (", StringComparison.Ordinal), given, string.Join("\n", given));
+        Assert.Contains(s => s.Contains(", .num (.i32 (1)))])]", StringComparison.Ordinal), given, "Size = 1");
+        Assert.Contains(s => s.StartsWith("⟨[.ref none],", StringComparison.Ordinal), Started("Same", false, IrSlot.Class("Asked"), -1, IrSlot.Class("Asked")).Given);
     }
 
     // issue 166
@@ -222,7 +222,7 @@ public sealed class HintsTests
         // The only one with another truth value is among them, wherever it stands.
         given = Hints.Starts(rule, program, Enumerable.Range(0, count).Select(i => Number(i, i != count - 2)).ToList());
         Assert.HasCount(64, given);
-        Assert.AreEqual(1, given.Count(s => s.Contains(".num (.i32 0)]", StringComparison.Ordinal)));
+        Assert.ContainsSingle(s => s.Contains(".num (.i32 0)]", StringComparison.Ordinal), given);
     }
 
     // issue 166

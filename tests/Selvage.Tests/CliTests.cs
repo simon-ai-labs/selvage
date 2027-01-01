@@ -215,7 +215,7 @@ public sealed class AssemblyInspectorShapeTests
         var facts = InspectCompiled("public static class C { public static int M() => 1; }");
         Assert.AreEqual("unknown", facts.TargetFramework);
         Assert.AreEqual("Release", facts.Configuration);
-        Assert.AreEqual(0, facts.References.Count);
+        Assert.IsEmpty(facts.References);
     }
 
     [TestMethod]
@@ -604,7 +604,7 @@ public sealed class ProberDetailTests
         Assert.Contains(name == "Single" ? "1.0000001" : "1.0000000000000002", lines);
         Assert.Contains(name == "Single" ? "0.99999994" : "0.9999999999999999", lines);
         var mixed = Rule([type, IrType.Int64], type, null, post);
-        Assert.IsFalse(Prober.Candidates(mixed, []).Any(c => c[1] == one), "Floating bits must not become integer candidates.");
+        Assert.DoesNotContain(c => c[1] == one, Prober.Candidates(mixed, []), "Floating bits must not become integer candidates.");
         foreach (var line in lines)
         {
             Assert.IsNull(Prober.UnreadableExample(rule.Target, [new CatalogExample { Args = [line], Expect = line }]));
@@ -635,8 +635,8 @@ public sealed class ProberDetailTests
         var numbers = candidates.Select(c => c[1]).Distinct().Select(long.Parse).ToList();
         Assert.AreEqual(int.MinValue, numbers.Min());
         Assert.AreEqual(int.MaxValue, numbers.Max());
-        Assert.IsFalse(numbers.Contains(5_000_000_000), "Constants outside the type are not candidates.");
-        Assert.AreEqual(2 * numbers.Count, candidates.Count);
+        Assert.DoesNotContain(5_000_000_000, numbers, "Constants outside the type are not candidates.");
+        Assert.HasCount(2 * numbers.Count, candidates);
     }
 
     [TestMethod]
@@ -681,7 +681,7 @@ public sealed class ProberDetailTests
             IrExpr.Binary(IrOp.Lt, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(5000)), IrExpr.Bool(true));
         var values = Prober.Candidates(rule, []).Select(c => c[0]).ToList();
         CollectionAssert.IsSubsetOf(new[] { "4999", "5000", "5001" }, values);
-        Assert.IsFalse(values.Contains("true"), "Boolean constants are not number candidates.");
+        Assert.DoesNotContain("true", values, "Boolean constants are not number candidates.");
     }
 
     [TestMethod]
@@ -692,8 +692,8 @@ public sealed class ProberDetailTests
 
         var candidates = Prober.Candidates(rule, []);
 
-        Assert.AreEqual(4096, candidates.Count);
-        Assert.AreEqual(4096, candidates.Select(c => string.Join(' ', c)).Distinct().Count());
+        Assert.HasCount(4096, candidates);
+        Assert.HasCount(4096, candidates.Select(c => string.Join(' ', c)).Distinct());
         for (var parameter = 0; parameter < types.Length; parameter++)
         {
             CollectionAssert.IsSubsetOf(new[] { "-2147483648", "-1", "0", "1", "100", "2147483647" }, candidates.Select(c => c[parameter]).Distinct().ToArray(), $"parameter {parameter}");
@@ -726,10 +726,10 @@ public sealed class ProberDetailTests
         var rule = Rule([IrType.Int64, IrType.Int64], IrType.Int64, null, IrExpr.Bool(true));
         var examples = new[] { new CatalogExample { Args = ["41", "1"], Expect = "42" }, new CatalogExample { Args = ["41", "1"], Expect = "42" } };
         var candidates = Prober.Candidates(rule, examples, limit: 10);
-        Assert.AreEqual(10, candidates.Count);
+        Assert.HasCount(10, candidates);
         CollectionAssert.AreEqual(new[] { "41", "1" }, candidates[0].ToArray());
-        Assert.AreEqual(1, candidates.Count(c => c[0] == "41" && c[1] == "1"));
-        Assert.AreEqual(1, Prober.Candidates(Rule([], IrType.Int32, null, IrExpr.Bool(true)), []).Count, "Without parameters there is exactly the empty input.");
+        Assert.ContainsSingle(c => c[0] == "41" && c[1] == "1", candidates);
+        Assert.HasCount(1, Prober.Candidates(Rule([], IrType.Int32, null, IrExpr.Bool(true)), []), "Without parameters there is exactly the empty input.");
     }
 
     [TestMethod]
@@ -1334,7 +1334,7 @@ public sealed class CommandLineTests
         Assert.AreEqual("b", arguments.Positional(1));
         Assert.IsNull(arguments.Positional(2));
         CollectionAssert.AreEqual(new[] { "I01", "I02" }, arguments.Many("rule").ToArray());
-        Assert.AreEqual(0, arguments.Many("profile").Count);
+        Assert.IsEmpty(arguments.Many("profile"));
         Assert.IsNull(arguments.Single("profile"));
         Assert.IsFalse(arguments.Flag("verbose"));
         var pairs = arguments.Pairs("assembly");
@@ -1411,7 +1411,7 @@ public sealed class DoctorTests
         StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
         StringAssert.StartsWith(lines[1], "  MISSING  Lean was not found: ");
         Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[^1]);
-        Assert.AreEqual(3, lines.Length, "Without a lock there is nothing to compare.");
+        Assert.HasCount(3, lines, "Without a lock there is nothing to compare.");
     }
 
     [TestMethod]
@@ -1429,7 +1429,7 @@ public sealed class DoctorTests
             var lines = Lines(state.Out);
             StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
             Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} found", lines[1]);
-            Assert.AreEqual(3, lines.Length);
+            Assert.HasCount(3, lines);
         }
         finally
         {
@@ -1475,7 +1475,7 @@ public sealed class DoctorTests
         Assert.AreEqual($"  ok       Toolchain lock read: {Lock.LeanToolchain}, .NET SDK {Lock.VerifierSdk.Version}", lines[0]);
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
         StringAssert.Contains(lines[2], $".NET SDK {Lock.VerifierSdk.Version} for the verifier, rollForward {Lock.VerifierSdk.RollForward} (selected here: ");
-        Assert.AreEqual(4, lines.Length);
+        Assert.HasCount(4, lines);
         StringAssert.StartsWith(lines[2], "  ok       ");
         Assert.AreEqual(0, exit);
         Assert.AreEqual("Environment complete.", lines[3]);
@@ -1531,8 +1531,8 @@ public sealed class DoctorTests
             using var held = new FileStream(Path.Combine(proofs, "Selvage", "Program.lean"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var (unreadable, said) = Doctor(tool, throughEnvironment: false, "--proofs", proofs);
             Assert.AreEqual(ExitCodes.TechnicalError, unreadable);
-            Assert.IsTrue(said.Any(l => l.StartsWith($"  MISSING  A file in the proof directory '{proofs}' cannot be read: ", StringComparison.Ordinal) && l.Contains("Program.lean", StringComparison.Ordinal)), string.Join('\n', said));
-            Assert.IsFalse(said.Any(l => l.Contains("Source rules", StringComparison.Ordinal)), "Nothing is said about what was not read.");
+            Assert.Contains(l => l.StartsWith($"  MISSING  A file in the proof directory '{proofs}' cannot be read: ", StringComparison.Ordinal) && l.Contains("Program.lean", StringComparison.Ordinal), said, string.Join('\n', said));
+            Assert.DoesNotContain(l => l.Contains("Source rules", StringComparison.Ordinal), said, "Nothing is said about what was not read.");
         }
         finally
         {
@@ -1572,7 +1572,7 @@ public sealed class DoctorTests
         var (exit, lines) = Doctor(tool, throughEnvironment: false, "--proofs", Path.Combine(directory.Path, name));
 
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        Assert.AreEqual(5, lines.Length, string.Join('\n', lines));
+        Assert.HasCount(5, lines, string.Join('\n', lines));
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
         Assert.AreEqual("  MISSING  proof directory present (otherwise: 'selvage init')", lines[3]);
         Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[4]);
@@ -1708,7 +1708,7 @@ public sealed class ToolchainPrepareTests
         {
             Environment.SetEnvironmentVariable("PATH", null);
             Toolchain.Prepare();
-            Assert.IsFalse(SearchPath().Any(p => p.StartsWith(home, StringComparison.Ordinal)));
+            Assert.DoesNotContain(p => p.StartsWith(home, StringComparison.Ordinal), SearchPath());
             Assert.IsNull(Environment.GetEnvironmentVariable("DOTNET_ROOT"));
         });
 
@@ -1822,9 +1822,9 @@ public sealed class ProofPolicyDetailTests
         Assert.AreEqual("s", ProofPolicy.StripCommentsAndStrings("s \"axiom x\\").Trim());
         Assert.AreEqual("s", ProofPolicy.StripCommentsAndStrings("s \"axiom").Trim());
         Assert.AreEqual("s", ProofPolicy.StripCommentsAndStrings("s /- axiom").Trim());
-        Assert.AreEqual(0, ProofPolicy.CheckSource("App/X.lean", "def s := \"axiom a : False").Count);
-        Assert.AreEqual(0, ProofPolicy.CheckSource("App/X.lean", "def s := \"x\\").Count);
-        Assert.AreEqual(1, ProofPolicy.CheckSource("App/X.lean", "def s := \"x\"\naxiom a : False").Count);
+        Assert.IsEmpty(ProofPolicy.CheckSource("App/X.lean", "def s := \"axiom a : False"));
+        Assert.IsEmpty(ProofPolicy.CheckSource("App/X.lean", "def s := \"x\\"));
+        Assert.HasCount(1, ProofPolicy.CheckSource("App/X.lean", "def s := \"x\"\naxiom a : False"));
     }
 
     [TestMethod]
@@ -1998,7 +1998,7 @@ public sealed class DoctorPinTests
     {
         var (exit, lines) = Doctor(Pinned with { Schema = "selvage.toolchain-lock/0" });
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        Assert.IsTrue(lines.Any(l => l.StartsWith("  MISSING  ", StringComparison.Ordinal) && l.Contains("selvage.toolchain-lock/0", StringComparison.Ordinal)), string.Join(" | ", lines));
+        Assert.Contains(l => l.StartsWith("  MISSING  ", StringComparison.Ordinal) && l.Contains("selvage.toolchain-lock/0", StringComparison.Ordinal), lines, string.Join(" | ", lines));
     }
 }
 
@@ -2067,9 +2067,9 @@ public sealed class ContractCommandTests
         Assert.AreEqual(0, run.Exit, run.Error);
         Assert.AreEqual("", run.Error);
         var lines = run.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.AreEqual(1, lines.Length, run.Out);
+        Assert.HasCount(1, lines, run.Out);
         var parts = lines[0].Split("  ");
-        Assert.AreEqual(3, parts.Length, lines[0]);
+        Assert.HasCount(3, parts, lines[0]);
         StringAssert.Matches(parts[0], new System.Text.RegularExpressions.Regex("^[A-Z][A-Z0-9]{0,15}$"));
         StringAssert.Matches(parts[1], new System.Text.RegularExpressions.Regex("^[0-9a-f]{64}$"));
         Assert.AreEqual(Signature, parts[2]);

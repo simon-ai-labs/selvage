@@ -51,7 +51,7 @@ public sealed class JobFileTests
         var literals = nodes.OfType<LiteralExpressionSyntax>().Select(l => l.Token.ValueText).ToList();
         foreach (var name in JobFile.All)
         {
-            Assert.AreEqual(1, literals.Count(l => l == name), name);
+            Assert.ContainsSingle(l => l == name, literals, name);
         }
 
         // A file in the directory of a rule or of a comparison that has a name of its own would be missing in the list.

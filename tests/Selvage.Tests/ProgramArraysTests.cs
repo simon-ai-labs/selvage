@@ -62,7 +62,7 @@ public sealed class ProgramArraysTests
             .Concat(Enum.GetValues<ProgramShape>().Where(ProgramOptional.HasValue).Select(ProgramOptional.Class).SelectMany(c => new[] { c, ProgramOptional.Field(c).Token })).ToList();
         CollectionAssert.AllItemsAreUnique(fixedOnes);
         Assert.IsTrue(fixedOnes.All(t => starts.Contains(Range(t))));
-        Assert.IsFalse(fixedOnes.Any(t => Range(t) is SyntheticTokens.Zeros or SyntheticTokens.Literals), "Every row of a type and every place of the heap of strings can stand there.");
+        Assert.DoesNotContain(t => Range(t) is SyntheticTokens.Zeros or SyntheticTokens.Literals, fixedOnes, "Every row of a type and every place of the heap of strings can stand there.");
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => ProgramArrays.Entry(ProgramArrays.MaxIndex + 1));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => ProgramArrays.Entry(-1));
     }

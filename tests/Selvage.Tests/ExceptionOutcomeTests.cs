@@ -31,7 +31,7 @@ public sealed class ExceptionOutcomeTests
 
     [TestMethod]
     public void BoundsOfTheConditionsAreTried()
-        => Assert.IsTrue(Prober.Candidates(Rule(below: 4711), []).Any(c => c[0] == "4711"), "The input at which the outcome changes belongs to the search.");
+        => Assert.Contains(c => c[0] == "4711", Prober.Candidates(Rule(below: 4711), []), "The input at which the outcome changes belongs to the search.");
 
     private static ProgramImage Program(string body, string first = "")
     {

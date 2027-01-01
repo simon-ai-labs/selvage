@@ -54,7 +54,7 @@ public sealed class DecimalTests
         Assert.IsNull(extraction.Unsupported);
         var external = extraction.Image!.Externals.Single();
         Assert.AreEqual((ExternalKind.Decimal, operation), (external.Kind, external.Operation));
-        Assert.IsFalse(extraction.Image.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
+        Assert.DoesNotContain(i => ProgramAddresses.IsAddress(i.Op), extraction.Image.Methods.SelectMany(m => m.Code.Instructions), "No address is left.");
         var text = ProgramText.Section(extraction, "M");
         StringAssert.Contains(text, $".big ({operation})");
         StringAssert.Contains(text, "-- System.Private.CoreLib, ");
@@ -68,7 +68,7 @@ public sealed class DecimalTests
         var extraction = Extract(Compile("public static bool M(decimal a) { decimal limit = 19.99m; for (var i = 0; i < 3; i++) { limit = limit + a; } return limit < a; }"));
         Assert.IsNull(extraction.Unsupported);
         CollectionAssert.AreEquivalent(new[] { ".decParts", ".decAdd", ".decCompare .lt" }, extraction.Image!.Externals.Select(e => e.Operation).ToArray());
-        Assert.IsTrue(extraction.Image.Methods.Single().Code.Instructions.Any(i => i.Op == ProgramOp.Newobj));
+        Assert.Contains(i => i.Op == ProgramOp.Newobj, extraction.Image.Methods.Single().Code.Instructions);
         StringAssert.Contains(ProgramText.Section(extraction, "M"), ".dec");
     }
 

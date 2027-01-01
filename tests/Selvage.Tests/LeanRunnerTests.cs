@@ -493,7 +493,7 @@ public sealed class LeanReportDecoderTests
 
     [TestMethod]
     public void ProofWithoutAxiomsNamesNone()
-        => Assert.AreEqual(0, LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms.Count);
+        => Assert.IsEmpty(LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms);
 
     /// <summary>Such a line would throw only when somebody reads it, as something else than an unreadable report.</summary>
     [TestMethod]

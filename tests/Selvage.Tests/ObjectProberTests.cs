@@ -155,7 +155,7 @@ public sealed class ObjectProberTests
 
         Assert.HasCount(50, candidates);
         Assert.IsTrue(candidates.All(c => c.Input.Objects[0].Fields["N.Box::Count"] == "4711"));
-        Assert.IsTrue(candidates.Any(c => c.Input.Arguments[1] == long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Contains(c => c.Input.Arguments[1] == long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture), candidates);
         Assert.IsEmpty(ObjectProber.Candidates(new IrRule("R", rule.Target, IrExpr.Const(IrType.Bool, "false"), True, rule.Observed), image, ["this", "amount"]));
     }
 
@@ -205,7 +205,7 @@ public sealed class ObjectProberTests
             "For the abstract class stands one the code did not ask for.");
 
         var (other, plain) = Rule("Asks", "Get", null, True);
-        Assert.IsFalse(ObjectProber.Candidates(other, plain, ["shape"]).Any(c => c.Input.Objects.Exists(o => o.Type == "N.Square")), "Neighbouring case: the code does not ask.");
+        Assert.DoesNotContain(c => c.Input.Objects.Exists(o => o.Type == "N.Square"), ObjectProber.Candidates(other, plain, ["shape"]), "Neighbouring case: the code does not ask.");
     }
 
     [TestMethod]
@@ -228,7 +228,7 @@ public sealed class ObjectProberTests
 
         CollectionAssert.Contains(found.Args.ToList(), "this = new");
         CollectionAssert.Contains(found.Args.ToList(), "this.Total = 0", "The property, not the field behind it.");
-        Assert.IsTrue(found.Args.Any(a => a.StartsWith("amount = ", StringComparison.Ordinal) && a != "amount = 0"));
+        Assert.Contains(a => a.StartsWith("amount = ", StringComparison.Ordinal) && a != "amount = 0", found.Args);
         Assert.MatchesRegex(@"^(-?\d+), afterwards this\.Total = \1$", found.Actual);
 
         // The right rule finds only the exception at Count == 7.
@@ -285,8 +285,8 @@ public sealed class ObjectProberTests
 
         var found = Judge("Lines", "Short", Lines("Short"), "a", "b").Counterexample!;
         Assert.AreEqual("true", found.Actual);
-        Assert.IsTrue(found.Args.Any(a => a.StartsWith("a = new[", StringComparison.Ordinal)), string.Join(", ", found.Args));
-        Assert.IsTrue(found.Args.Any(a => a.StartsWith("b[0]", StringComparison.Ordinal)), string.Join(", ", found.Args));
+        Assert.Contains(a => a.StartsWith("a = new[", StringComparison.Ordinal), found.Args, string.Join(", ", found.Args));
+        Assert.Contains(a => a.StartsWith("b[0]", StringComparison.Ordinal), found.Args, string.Join(", ", found.Args));
     }
 
     [TestMethod]

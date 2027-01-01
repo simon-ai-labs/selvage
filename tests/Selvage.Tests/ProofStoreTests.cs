@@ -32,7 +32,7 @@ public sealed class ProofStoreTests
         Assert.AreEqual(("r1", new string('c', 64), 12L, 3), (entry!.Run, entry.AssemblySha256, entry.DurationMs, entry.Observations!.CandidatesTried));
         Assert.AreEqual(EvaluatorTests.Raw(), entry.RawReport);
         Assert.AreEqual(ProofStore.CurrentRuntime, entry.Runtime);
-        Assert.IsFalse(Directory.GetFiles(ProofStore.DirectoryIn(home.Path)).Any(f => f.EndsWith(".tmp", StringComparison.Ordinal)));
+        Assert.DoesNotContain(f => f.EndsWith(".tmp", StringComparison.Ordinal), Directory.GetFiles(ProofStore.DirectoryIn(home.Path)));
         if (!OperatingSystem.IsWindows())
         {
             Assert.AreEqual(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.Combine(home.Path, "proof-store-key")));
@@ -204,7 +204,7 @@ public sealed class ProofStoreTests
         Directory.CreateDirectory(file);
         Assert.AreEqual(StoreOutcome.Unavailable, store.Find(Expected).Outcome);
         Assert.IsNotNull(Put(store));
-        Assert.AreEqual(0, Directory.GetFiles(ProofStore.DirectoryIn(home.Path), "*.json").Length);
+        Assert.IsEmpty(Directory.GetFiles(ProofStore.DirectoryIn(home.Path), "*.json"));
     }
 
     [TestMethod]
