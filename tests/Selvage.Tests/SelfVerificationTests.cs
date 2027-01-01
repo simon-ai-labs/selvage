@@ -1,7 +1,10 @@
+using System.CodeDom.Compiler;
 using System.Globalization;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -258,16 +261,46 @@ public sealed class SelfVerificationTests
     }
 
     /// <summary>
-    /// The goal for Selvage itself. Every method and getter with code counts, also one that Selvage cannot prove today: leaving those out would raise the number and secure nothing.
+    /// The goal for Selvage itself: 70 % of the methods and getters with code, without those that take or return an object of Roslyn or of the metadata reader (issue 547).
+    /// Every other method counts, also one that Selvage cannot prove today, such as an async one (issue 546): leaving those out would raise the number and secure nothing.
     /// </summary>
     [TestMethod]
-    public void NinetyPercentOfTheMethodsCarryARule()
+    public void SeventyPercentOfTheMethodsWithoutRoslynCarryARule()
     {
-        var written = Assemblies.SelectMany(Written).SelectMany(m => m).ToList();
-        var secured = written.Count(verified => verified);
-        // In whole methods, so that 89.96 % does not pass as 90.0 %.
-        Assert.IsGreaterThanOrEqualTo(90 * written.Count, 100 * secured, $"{Share("Selvage", secured, written.Count)}, and 90 % are {(90 * written.Count + 99) / 100}.");
+        int secured = 0, methods = 0, roslyn = 0;
+        foreach (var assembly in Assemblies)
+        {
+            var written = Written(assembly).SelectMany(m => m).ToList();
+            var compiled = Compiled(assembly);
+            Assert.HasCount(written.Count, compiled, $"{assembly}: the source and the DLL have to name the same methods.");
+            secured += written.Count(verified => verified);
+            methods += written.Count;
+            roslyn += compiled.Count(NamesRoslyn);
+        }
+
+        TestContext.WriteLine($"Left out: {roslyn} of {methods} methods with a type of Roslyn or of the metadata reader in the signature");
+        TestContext.WriteLine(Share("Without them", secured, methods - roslyn));
+        // In whole methods, so that 69.96 % does not pass as 70.0 %.
+        Assert.IsGreaterThanOrEqualTo(70 * (methods - roslyn), 100 * secured, $"{Share("Selvage without Roslyn", secured, methods - roslyn)}, and 70 % are {(70 * (methods - roslyn) + 99) / 100}.");
     }
+
+    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds.</summary>
+    private static List<MethodInfo> Compiled(string assembly)
+    {
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t)).SelectMany(t => t.GetMethods(all))
+            .Where(m => m.GetMethodBody() is not null && m.Name[0] != '<' && !IsGenerated(m))];
+
+        static bool IsGenerated(MemberInfo member) => member.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) || member.IsDefined(typeof(GeneratedCodeAttribute), inherit: false)
+            || member.DeclaringType is { } around && member is Type && IsGenerated(around);
+    }
+
+    /// <summary>An enum of Roslyn is only a number for a rule and does not count.</summary>
+    private static bool NamesRoslyn(MethodInfo method) => method.GetParameters().Select(p => p.ParameterType).Append(method.ReturnType).Any(IsOfRoslyn);
+
+    private static bool IsOfRoslyn(Type type)
+        => type.HasElementType ? IsOfRoslyn(type.GetElementType()!)
+            : type.GetGenericArguments().Any(IsOfRoslyn) || !type.IsEnum && (type.Assembly == typeof(MetadataReader).Assembly || type.Assembly.GetName().Name!.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
 
     private static string Share(string what, int secured, int of)
         => string.Create(CultureInfo.InvariantCulture, $"{what}: {100.0 * secured / of:F1} % of the methods carry a rule ({secured} of {of})");

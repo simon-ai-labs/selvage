@@ -92,7 +92,7 @@ def compare(proven_file, packed_file):
 
 
 def share(sources, directory, methods_file):
-    """A method counts as proven only by its token in the very DLL that the proof is about. The share is only shown here; the unit test NinetyPercentOfTheMethodsCarryARule asks for 90 %."""
+    """A method counts as proven only by its token in the very DLL that the proof is about. The share is only shown here; the unit test SeventyPercentOfTheMethodsWithoutRoslynCarryARule holds the goal."""
     methods, names = {}, {}
     for line in pathlib.Path(methods_file).read_text(encoding="utf-8").splitlines():
         digest, token, name = line.split("  ", 2)
