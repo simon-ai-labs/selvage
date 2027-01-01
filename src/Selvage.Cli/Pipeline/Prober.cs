@@ -131,14 +131,14 @@ public static class Prober
 
             if (args.Length == 3)
             {
-                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadAllLines(args[2]), results, Lacks) ? 0 : 4;
+                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadLines(args[2]), results, Lacks) ? 0 : 4;
             }
 
             var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
             var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly, PathOf)).ToArray();
             var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
                 ?? throw new MissingMethodException(args[1], args[2]);
-            foreach (var line in File.ReadAllLines(args[4]))
+            foreach (var line in File.ReadLines(args[4]))
             {
                 var parts = line.Length == 0 ? [] : line.Split(' ');
                 var values = new object[types.Length];
