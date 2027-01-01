@@ -2066,7 +2066,7 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { ("Outstanding", ResultStatus.Proven), ("Square", ResultStatus.Unknown) }, results.Select(r => (r.Title, r.Status)).ToArray());
         foreach (var rule in results.Select(r => r.Rule))
         {
-            var files = Directory.EnumerateFileSystemEntries(Path.Combine(E2E.ProfileDirectory(outDir), rule)).Select(f => Path.GetFileName(f)!).ToList();
+            var files = Directory.EnumerateFileSystemEntries(Path.Combine(E2E.ProfileDirectory(outDir), rule)).Select(f => Path.GetFileName(f)).ToList();
             CollectionAssert.IsSubsetOf(files, JobFile.All.ToList());
             CollectionAssert.IsSubsetOf(new[] { "evidence.json", "subject.json", "hull.lean", "lean.raw.json", "probe-input.txt" }, files);
         }
@@ -2682,7 +2682,7 @@ public sealed class VerifyTests
             Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
             var evidence = ReadEvidence(outDir, result.Rule);
             Assert.AreEqual(result.Title == "end" ? "Names.end.obligation" : evidence.HullTheorem, evidence.ProofTheorem);
-            Assert.AreEqual(evidence.ProofTheorem![..evidence.ProofTheorem.LastIndexOf('.')], evidence.ProofModule);
+            Assert.AreEqual(evidence.ProofTheorem[..evidence.ProofTheorem.LastIndexOf('.')], evidence.ProofModule);
         }
 
         Assert.HasCount(5, results.Select(r => ReadEvidence(outDir, r.Rule).ProofModule).Distinct().ToList());

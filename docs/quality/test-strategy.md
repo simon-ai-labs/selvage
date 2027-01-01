@@ -124,7 +124,7 @@ Two builds of the same checkout at the same time lock each other's files. Use a 
 
 | Check | Required value | Evidence | If missed | Enforced by |
 |---|---|---|---|---|
-| Release build | 0 warnings, 0 errors, every rule of Selvage itself proven | log and evidence of `self-verification` | no merge | job `self-verification`, through `proofs` |
+| Release build | 0 warnings, 0 errors, every rule of Selvage itself proven. The warnings are those of the .NET 11 analyzers and of `src/.editorconfig` and `tests/.editorconfig`, where each rule that is off has its reason | log and evidence of `self-verification` | no merge | job `self-verification`, through `proofs` |
 | Unit tests | all pass, none skipped, every project ran | TRX in `coverage-unit` and `results-tests`, `check_tests.py` | no merge | jobs `tests` and `proofs` |
 | End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-10` | no merge | job `e2e`, through `proofs` |
 | Acceptance | every method proven, every variant refuted | `acceptance-logs-*` | no merge | job `acceptance`, through `proofs` |

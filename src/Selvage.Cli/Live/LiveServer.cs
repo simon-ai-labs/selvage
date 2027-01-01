@@ -202,8 +202,11 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
                 {
                     greeted = request.Type == LiveRequest.Hello && request.Version == LiveFrames.Version && request.Selvage == VerifyPipeline.ToolVersion;
                     client.Tell(greeted ? new LiveEvent { Type = LiveEvent.Hello, Id = request.Id, Version = LiveFrames.Version, Selvage = VerifyPipeline.ToolVersion }
-                        : new LiveEvent { Type = LiveEvent.Error, Id = request.Id, Version = LiveFrames.Version, Selvage = VerifyPipeline.ToolVersion,
-                            Text = $"This service speaks version {LiveFrames.Version} of the protocol and is part of Selvage {VerifyPipeline.ToolVersion}." });
+                        : new LiveEvent
+                        {
+                            Type = LiveEvent.Error, Id = request.Id, Version = LiveFrames.Version, Selvage = VerifyPipeline.ToolVersion,
+                            Text = $"This service speaks version {LiveFrames.Version} of the protocol and is part of Selvage {VerifyPipeline.ToolVersion}."
+                        });
                     if (!greeted)
                     {
                         break;

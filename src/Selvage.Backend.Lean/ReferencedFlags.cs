@@ -241,7 +241,7 @@ internal sealed partial class ReferencedAssemblies
         return kind is (int)SignatureTypeCode.ByReference or (int)SignatureTypeCode.TypedReference && (Has(FieldAttributes.Static) || !IsRefStruct(type)) ? "is a reference outside of a ref struct" : null;
     }
 
-    private string? WrongMethod(Shape type, MethodDefinition method)
+    private static string? WrongMethod(Shape type, MethodDefinition method)
     {
         bool Has(MethodAttributes flag) => (method.Attributes & flag) != 0;
         var (name, hasBody, isInterface) = (type.Md.GetString(method.Name), method.RelativeVirtualAddress != 0, type.IsInterface);
