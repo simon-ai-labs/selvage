@@ -296,7 +296,7 @@ public sealed class ReleaseTests
             Assert.AreEqual(1, summary["proven"]!.GetValue<int>());
             Assert.AreEqual(1, summary["rules"]!.GetValue<int>());
             Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
-            Assert.AreEqual(true, result.FreshProof);
+            Assert.IsTrue(result.FreshProof);
             StringAssert.StartsWith(result.SecondKernel, "nanoda ");
             Assert.AreEqual(summary["run"]!.GetValue<string>(), result.Run);
             Assert.AreEqual(result.Run, document.Run, "Each document names its own run, not the release run.");

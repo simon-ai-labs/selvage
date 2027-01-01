@@ -69,7 +69,7 @@ public sealed class VerifyTests
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
         Assert.IsNull(evidence.Failure);
-        Assert.AreEqual(true, evidence.FreshProof, "Lean checks every proof afresh.");
+        Assert.IsTrue(evidence.FreshProof, "Lean checks every proof afresh.");
         Assert.IsTrue(File.Exists(Path.Combine(job, "subject.json")));
 
         var catalog = CatalogLoader.Load(File.ReadAllText(Path.Combine(profile, "catalog.generated.json")));
@@ -1487,8 +1487,8 @@ public sealed class VerifyTests
         var run = await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Bound=" + changed);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(20,24)", StringComparison.Ordinal)
-            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an object, an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal)), run.ToString());
+        Assert.Contains(l => l.StartsWith(fixture.SourcePath + "(20,24)", StringComparison.Ordinal)
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an object, an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal), run.Out.Split('\n'), run.ToString());
     }
 
     /// <summary>
@@ -1569,8 +1569,8 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { "Virtual Unsupported", "Asked Unsupported" }, Statuses(changedOut), run.ToString());
         foreach (var (line, method, offset) in offsets)
         {
-            Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + line, StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal)
-                && l.Contains($"The method Case::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset})", StringComparison.Ordinal)), method + " " + run);
+            Assert.Contains(l => l.StartsWith(fixture.SourcePath + line, StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal)
+                && l.Contains($"The method Case::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset})", StringComparison.Ordinal), run.Out.Split('\n'), method + " " + run);
         }
     }
 
@@ -1616,8 +1616,8 @@ public sealed class VerifyTests
         var run = await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Invoked=" + changed);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(12,24)", StringComparison.Ordinal)
-            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("Shop::Call uses System.Func`2::Invoke with parameters or a result that .NET does not have there (IL offset ", StringComparison.Ordinal)), run.ToString());
+        Assert.Contains(l => l.StartsWith(fixture.SourcePath + "(12,24)", StringComparison.Ordinal)
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("Shop::Call uses System.Func`2::Invoke with parameters or a result that .NET does not have there (IL offset ", StringComparison.Ordinal), run.Out.Split('\n'), run.ToString());
     }
 
     /// <summary>
@@ -1674,8 +1674,8 @@ public sealed class VerifyTests
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         var results = E2E.ReadResult(outDir).Results;
         Assert.HasCount(3, results);
-        Assert.AreEqual(3, results.Select(r => r.Rule).Distinct().Count());
-        Assert.AreEqual(3, results.Select(r => r.Subject!.Signature).Distinct().Count());
+        Assert.HasCount(3, results.Select(r => r.Rule).Distinct());
+        Assert.HasCount(3, results.Select(r => r.Subject!.Signature).Distinct());
         Assert.IsTrue(results.All(r => r.Title == "Next"));
     }
 
@@ -1870,7 +1870,7 @@ public sealed class VerifyTests
             StringAssert.Contains(run.Out, status);
             StringAssert.EndsWith(run.Out, "It is no release: run a Release build for the whole project.\n");
             var others = new[] { "Sign", "Twin", "SumTo", "Outstanding" }.Where(m => !method.Contains(m, StringComparison.Ordinal));
-            Assert.IsFalse(others.Any(m => run.Out.Contains(m, StringComparison.Ordinal)), run.ToString());
+            Assert.DoesNotContain(m => run.Out.Contains(m, StringComparison.Ordinal), others, run.ToString());
         }
 
         await Ends("Sign", 0, "Sign  Proven\n");
@@ -2024,7 +2024,7 @@ public sealed class VerifyTests
         var accept = await fixture.RunAsync("accept", outDir);
 
         Assert.AreEqual(ExitCodes.TechnicalError, accept.ExitCode, accept.ToString());
-        Assert.IsFalse(interrupted.Any(Directory.Exists));
+        Assert.DoesNotContain(Directory.Exists, interrupted);
     }
 
     [TestMethod]
@@ -2619,13 +2619,13 @@ public sealed class VerifyTests
         var catalog = await Cli.RunAsync("catalog", "--project", unmarked.ProjectPath, "--project", marked.ProjectPath);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.AreEqual(1, run.Out.Split('\n').Count(l => l.TrimEnd() == note), run.Out);
+        Assert.ContainsSingle(l => l.TrimEnd() == note, run.Out.Split('\n'), run.Out);
         Assert.DoesNotContain("Marked.csproj carries", run.Out);
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.AreEqual("Id", result.Results.Single().Title);
         Assert.IsEmpty(result.Problems);
-        Assert.IsFalse(result.Notes.Any(n => n.Contains("Unmarked", StringComparison.Ordinal)), "The note is no part of the decision.");
+        Assert.DoesNotContain(n => n.Contains("Unmarked", StringComparison.Ordinal), result.Notes, "The note is no part of the decision.");
 
         // Standard output is the catalog alone, so the note stands on standard error.
         Assert.AreEqual(0, catalog.ExitCode, catalog.ToString());
