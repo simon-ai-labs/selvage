@@ -41,6 +41,16 @@ public sealed class ArchitectureTests
         Assert.IsFalse(Opens(typeof(Decision).Assembly.Location));
     }
 
+    /// <summary>Whoever starts a process without ProcessRunner lets the system look for the program, also in the current directory (GHSA-f3mp-rgpq-v33g).</summary>
+    [TestMethod]
+    public void OnlyTheProcessRunnerStartsProcesses()
+    {
+        var files = Directory.EnumerateFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => File.ReadAllText(f) is var text && (text.Contains("ProcessStartInfo", StringComparison.Ordinal) || text.Contains("Process.Start(", StringComparison.Ordinal))).Select(Path.GetFileName).ToArray();
+        CollectionAssert.AreEqual(new[] { "ProcessRunner.cs" }, files);
+    }
+
     /// <summary>The decision judges what lies on the disk. A run must not be able to hand it a result (issue 188).</summary>
     [TestMethod]
     public void TheDecisionKnowsNothingOfTheRunAndItsJobs()
@@ -108,7 +118,10 @@ public sealed class ArchitectureTests
             CollectionAssert.AreEqual(new[] { "11.0-recommended" }, properties["AnalysisLevel"].ToArray(), directory);
             CollectionAssert.AreEqual(new[] { "true" }, properties["EnforceCodeStyleInBuild"].ToArray(), directory);
             CollectionAssert.AreEqual(new[] { "true" }, properties["EnableNETAnalyzers"].ToArray(), directory);
-            StringAssert.StartsWith(File.ReadAllText(Path.Combine(Repo.Root, directory, ".editorconfig")), "root = true", directory);
+            var layout = File.ReadAllLines(Path.Combine(Repo.Root, directory, ".editorconfig"));
+            Assert.AreEqual("root = true", layout[0], directory);
+            // As .gitattributes has it. Without this line IDE0055 asks for the line ends of the system, and nothing compiles on Windows.
+            Assert.Contains("end_of_line = lf", layout, directory);
         }
 
         Assert.IsFalse(File.Exists(Path.Combine(Repo.Root, ".editorconfig")));

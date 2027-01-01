@@ -408,6 +408,18 @@ public sealed class AnswerTests
     [DataRow("""{"Properties":[],"Items":{}}""")]
     public void AnUnexpectedAnswerOfMsBuildIsAProblem(string output) => Assert.IsNotNull(StatusCommand.Read(output).Problem);
 
+    /// <summary>The status takes over what a global.json says about the version, and no directory with an SDK (GHSA-6gx4-wm2w-j666).</summary>
+    [TestMethod]
+    [DataRow(null, """{"sdk":{}}""", false)]
+    [DataRow("{}", """{"sdk":{}}""", false)]
+    [DataRow("[]", """{"sdk":{}}""", false)]
+    [DataRow("""{"sdk":"11.0.100"}""", """{"sdk":{}}""", false)]
+    [DataRow("no JSON", "{}", false)]
+    [DataRow("""{"sdk":{"version":"11.0.100","rollForward":"latestPatch","allowPrerelease":false}}""", """{"sdk":{"version":"11.0.100","rollForward":"latestPatch","allowPrerelease":false}}""", false)]
+    [DataRow("""{ /* ours */ "sdk":{"version":"11.0.100","paths":["fake","$host$"],"errorMessage":"x","new":1,}, "msbuild-sdks":{"A":"1"}}""", """{"sdk":{"version":"11.0.100"}}""", true)]
+    [DataRow("""{"sdk":{"version":11,"allowPrerelease":"true","p\u0061ths":[]}}""", """{"sdk":{}}""", true)]
+    public void OnlyTheVersionOfAGlobalJsonIsTakenOver(string? file, string wish, bool namesSdks) => Assert.AreEqual((wish, namesSdks), StatusCommand.SdkWish(file));
+
     [TestMethod]
     public void EveryTopicComesFromADocument()
     {

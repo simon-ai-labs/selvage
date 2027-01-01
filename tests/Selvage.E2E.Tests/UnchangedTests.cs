@@ -127,6 +127,24 @@ public sealed class UnchangedTests
         await File_("a DLL of the runtime", Directory.EnumerateFiles(subject.Runtimes, "System.Linq.dll", SearchOption.AllDirectories).First());
     }
 
+    /// <summary>A directory for the evidence that cannot be created ends the build in one message. It says nothing about the changed source, so the last result stays outdated.</summary>
+    // issue 476
+    [TestMethod]
+    public async Task OutputThatCannotBeUsedSettlesNothing()
+    {
+        var subject = Create(Good);
+        await subject.AssertAsync(true, "The first build.");
+        File.WriteAllText(subject.Fixture.SourcePath, Source.Replace("RETURN", "0", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(subject.Fixture.SourcePath, File.GetLastWriteTimeUtc(Path.Combine(subject.Out, "result.json")).AddTicks(1));
+        var (starts, build) = await subject.BuildAsync("-p:SelvageOutput=Code.cs/evidence");
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(0, starts, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "error SEL4010: ");
+        Assert.DoesNotContain("MSB4018", build.StandardOutput);
+        var last = LastResult.Find(subject.Fixture.ProjectPath).Result!;
+        Assert.IsNotNull(last.Outdated);
+    }
+
     /// <summary>A build that finds nothing to verify still describes itself. Otherwise a new time, as after a checkout, leaves the answers outdated for good.</summary>
     // issue 476
     [TestMethod]
