@@ -392,30 +392,6 @@ theorem amountVC_sound {t : Term} {n left : Nat} {w : SWorld} {W : World} {k : N
       rw [prop_mkEq] at this
       exact ⟨n, w1, by simpa [Env.int] using this, by omega, hs, hr.same hs hp, h⟩
 
-/-! ## More fuel -/
-
-theorem runAll_more {go go' : Frame → World → Res} (h : ∀ f w v w', go f w = .returned v w' → go' f w = .returned v w') :
-    ∀ (cs : List Frame) (w : World) (v : Option Value) (w' : World), runAll go cs w = .returned v w' → runAll go' cs w = .returned v w'
-  | [], _, _, _, hr => hr
-  | c :: cs, w, v, w', hr => by
-    simp only [runAll] at hr ⊢
-    cases hc : go c w with
-    | returned a b =>
-      rw [hc] at hr; rw [h _ _ _ _ hc]
-      revert hr
-      split
-      · rename_i e; cases e
-        split
-        · exact id
-        split
-        · exact id
-        · exact runAll_more h cs _ v w'
-      · intro hr; cases hr
-      · rename_i e; exact id
-    | threw => rw [hc] at hr; cases hr
-    | stuck => rw [hc] at hr; cases hr
-    | outOfFuel => rw [hc] at hr; cases hr
-
 /-! ## Methods that count, and `SequenceEqual` -/
 
 section

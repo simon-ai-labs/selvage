@@ -81,6 +81,7 @@ def method (m : Method) : Method :=
 def external : External → External
   | .delegateInvoke ps k => .delegateInvoke (ps.map r.kind) (k.map r.kind)
   | .listItem k e => .listItem (r.kind k) e
+  | .sequenceItem k => .sequenceItem (r.kind k)
   | .tryGet k => .tryGet (r.kind k)
   | .opaque ps k => .opaque (ps.map r.kind) (k.map r.kind)
   | e => e

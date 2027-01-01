@@ -198,54 +198,6 @@ def aroundLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (
                   (arriveVC L m code (.add .index (.lit 1)) none goal) (returnVC c p ps args none))))))
   | _, _, _ => .fail
 
-/-! ## Runs in parts -/
-
-def Returns (p : Program) (Q : Option Value → World → Prop) (f : Frame) (w : World) : Prop :=
-  ∃ fuel v w', run p fuel f w = .returned v w' ∧ Q v w'
-
-/-- Whole steps of one frame; a call counts as one step once it has returned. -/
-inductive Reaches (p : Program) : Frame → World → Frame → World → Prop where
-  | refl {f w} : Reaches p f w f w
-  | next {f w f' w' g u} : step p f w = .next f' w' → Reaches p f' w' g u → Reaches p f w g u
-  | call {f w c w1 r made n v w2 g u} : step p f w = .call c w1 r made → run p n c w1 = .returned v w2 →
-      Reaches p (r.push (made.or v)) w2 g u → Reaches p f w g u
-  | all {f w cs w1 r n v w2 g u} : step p f w = .all cs w1 r → runAll (run p n) cs w1 = .returned v w2 →
-      Reaches p (r.push v) w2 g u → Reaches p f w g u
-
-theorem Returns.of_reaches {p : Program} {Q f w g u} (h : Reaches p f w g u) (hg : Returns p Q g u) : Returns p Q f w := by
-  induction h with
-  | refl => exact hg
-  | next hs _ ih =>
-    obtain ⟨n, v, w', hr, hq⟩ := ih hg
-    exact ⟨n + 1, v, w', by simp only [run, hs]; exact hr, hq⟩
-  | call hs hc _ ih =>
-    rename_i n _ _ _ _ _
-    obtain ⟨m, v, w', hr, hq⟩ := ih hg
-    refine ⟨(n + m) + 1, v, w', ?_, hq⟩
-    simp only [run, hs]
-    rw [run_more hc m]
-    simp only
-    rw [Nat.add_comm]; exact run_more hr n
-  | all hs hc _ ih =>
-    rename_i n _ _ _ _ _
-    obtain ⟨m, v, w', hr, hq⟩ := ih hg
-    refine ⟨(n + m) + 1, v, w', ?_, hq⟩
-    simp only [run, hs]
-    rw [runAll_more (fun _ _ _ _ h => run_more h m) _ _ _ _ hc]
-    simp only
-    rw [Nat.add_comm]; exact run_more hr n
-
-/-- From every state of the invariant the frame returns with `Q`, or it reaches the invariant again with a smaller measure. -/
-theorem loop_rule {p : Program} {Q : Option Value → World → Prop} (I : Nat → Frame → World → Prop)
-    (body : ∀ n f w, I n f w → Returns p Q f w ∨ ∃ m g u, m < n ∧ I m g u ∧ Reaches p f w g u) :
-    ∀ n f w, I n f w → Returns p Q f w := by
-  intro n; induction n using Nat.strongRecOn with
-  | _ n ih =>
-    intro f w h
-    rcases body n f w h with hr | ⟨m, g, u, hm, hi, hreach⟩
-    · exact hr
-    · exact .of_reaches hreach (ih m hm g u hi)
-
 variable {E : Env}
 
 /-! ## Arrivals -/

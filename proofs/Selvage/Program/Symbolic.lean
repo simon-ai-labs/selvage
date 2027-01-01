@@ -1,4 +1,5 @@
 import Selvage.Program.Terms
+import Selvage.Program.Searches
 
 /-!
 # Symbolic execution of a program (ADR-05)
@@ -63,12 +64,13 @@ theorem seek_eq (c : Code) (pc : Nat) : seek c pc = fetch c.instrs pc := by
 def Loc.fixed : Loc → Bool
   | .arg _ | .static _ | .target _ => true
   | .field l _ => l.fixed
-  | .item _ => false
+  | .item l q => q.isSome && l.fixed
 
 /-- The term does not depend on the position. -/
 def Term.fixed : Term → Bool
-  | .lit _ | .arg _ | .tt | .ff | .same _ => true
-  | .index | .item _ | .tally | .count _ _ => false
+  | .lit _ | .arg _ | .tt | .ff | .same _ | .total _ | .number _ => true
+  | .item l q => q.isSome && l.fixed
+  | .index | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
   | .char a _ | .cap a | .written _ a => a.fixed
@@ -144,10 +146,16 @@ def eqInt : Int → Int → Bool
   | .negSucc m, .negSucc n => Nat.beq m n
   | _, _ => false
 
+/-- Whether both are the current position, or what the same search has found. -/
+def placed : Option Nat → Option Nat → Bool
+  | none, none => true
+  | some m, some n => Nat.beq m n
+  | _, _ => false
+
 def Loc.alike : Loc → Loc → Bool
   | .arg i, .arg j | .static i, .static j | .target i, .target j => Nat.beq i j
   | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
-  | .item l, .item l' => l.alike l'
+  | .item l q, .item l' q' => bif placed q q' then l.alike l' else false
   | _, _ => false
 
 /-- Whether two terms are written alike, for the kernel. -/
@@ -155,9 +163,10 @@ def Term.alike : Term → Term → Bool
   | .lit m, .lit n => eqInt m n
   | .arg i, .arg j => Nat.beq i j
   | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
-  | .addr l, .addr l' | .len l, .len l' | .item l, .item l' => l.alike l'
+  | .addr l, .addr l' | .len l, .len l' => l.alike l'
+  | .item l q, .item l' q' => bif placed q q' then l.alike l' else false
   | .count l m, .count l' m' => bif l.alike l' then m.alike m' else false
-  | .same n, .same m => Nat.beq n m
+  | .same n, .same m | .total n, .total m | .number n, .number m => Nat.beq n m
   | .tally, .tally | .index, .index | .tt, .tt | .ff, .ff => true
   | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' | .quot a b, .quot a' b' | .band a b, .band a' b'
   | .eq a b, .eq a' b' | .lt a b, .lt a' b' | .le a b, .le a' b' | .iff a b, .iff a' b' | .and a b, .and a' b' | .or a b, .or a' b' =>
@@ -780,7 +789,7 @@ def locClass : Loc → Option Nat
     | some (.instance c) => some c
     | _ => none
   | .target _ => none
-  | .item l => match locItems i params l with
+  | .item l _ => match locItems i params l with
     | some (_, .ref c) => c
     | _ => none
 
@@ -1068,11 +1077,11 @@ def switchVC (t : Term) (n : Nat) (targets : List Nat) (next : Nat) (w : SWorld)
   | [] => k next w
   | target :: rest => branch (t.mkEq (.lit n)) w fun b w => if b then k target w else switchVC t (n + 1) rest next w k
 
-/-- The entry at the current position, with what its type says about it. -/
-def itemValue (l : Loc) : Kind → Option (SVal × Term)
-  | .int32 => some (.i32 (.item l), Term.fits32 (.item l))
-  | .int64 => some (.i64 (.item l), Term.fits64 (.item l))
-  | .ref _ => some (.loc (.item l), .le (.lit (-1)) (.addr (.item l)))
+/-- The entry at the current position, or where a search has found one, with what its type says about it. -/
+def itemValue (l : Loc) (k : Kind) (q : Option Nat := none) : Option (SVal × Term) := match k with
+  | .int32 => some (.i32 (.item l q), Term.fits32 (.item l q))
+  | .int64 => some (.i64 (.item l q), Term.fits64 (.item l q))
+  | .ref _ => some (.loc (.item l q), .le (.lit (-1)) (.addr (.item l q)))
   | _ => none
 
 /-- Reads the entry of an array or a list at a constant index. The run itself makes no list. -/
@@ -1326,10 +1335,10 @@ def sameVC (args : List SVal) (result : Option SVal) (it : Items) (x y : SVal) (
 /-- What the world says at any position. Of the path only the facts stay that do not depend on the position. -/
 def SWorld.anywhere (w : SWorld) : SWorld := { w with path := w.path.filter (·.1.fixed), reads := [] }
 
-/-- The entries at the current position, and whether they are the same. -/
-def entriesVC (args : List SVal) (result : Option SVal) (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Term → SWorld → VC) : VC :=
+/-- The entries at the current position, or where a search has found one, and whether they are the same. -/
+def entriesVC (args : List SVal) (result : Option SVal) (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Term → SWorld → VC) (q : Option Nat := none) : VC :=
   match locItems p.image params la, locItems p.image params lb with
-  | some (_, ka), some (_, kb) => match itemValue la ka, itemValue lb kb with
+  | some (_, ka), some (_, kb) => match itemValue la ka q, itemValue lb kb q with
     | some (x, hx), some (y, hy) => .assume hx (.assume hy (sameVC params p args result it x y w (k x y)))
     | _, _ => .fail
   | _, _ => .fail
