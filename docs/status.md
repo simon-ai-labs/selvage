@@ -20,6 +20,15 @@ without a network ([test strategy](quality/test-strategy.md#test-levels), [ADR-1
 **Three more modules in the proof library ([issue 447](https://github.com/simon-ai-labs/selvage/issues/447)):** `Program/Common`, `Program/Free` and `Program/Spans` hold lemmas that stood in `Cases`, `Sound`, `Terms`, `Threads` and their neighbours, so that two long modules start to compile earlier: 48.7 s instead of 65.0 s on 4 cores. **The proof library changes** in its files, not in a statement, a definition of the model or an
 axiom. Its digest is a new one, so every kept proof is made again once.
 
+**What was run on this state**, on a virtual machine with 4 cores, Linux x64, with the pinned .NET SDK and the pinned Lean:
+
+- All tests in one run of `eng/coverage/run.sh`, at `f121639`: 800 end-to-end tests with the real prover and 5164 unit tests passed, none failed; 97.7 % of the lines and 94.1 % of the branches are covered.
+- The release build of `Selvage.slnx` with the proofs of Selvage itself, at `c2737a3`: 142 of 142 rules proven, no warning. The 15 DLLs in the packages are the ones that were proven.
+- The three parts of the acceptance with the samples and their broken variants: each ended as expected, in Release and in Debug.
+- Both halves of `eng/release/try.ps1` with the packed packages, under PowerShell on Linux.
+
+**Not run:** the changed workflows on GitHub, so the time of a whole run of `verify` is calculated and not measured; Windows, macOS, Visual Studio and the container images.
+
 ## In development for 1.2.0
 
 This state also contains the release candidate `1.1.3` and the published `1.1.2`, both below.
