@@ -588,6 +588,11 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
             }
 
+            if (resolved.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && made.ContainsKey((int)i.Operand)) is { } inPlace)
+            {
+                throw new Refused($"{name} makes a tuple directly in a variable, with a jump (?:, ??, &&, || or switch) in one of its parts (IL offset {inPlace.Offset}); put the value of that part into a variable first.");
+            }
+
             // The constants of decimal are members of the table. The one store to a constant field is in the static constructor, which is never read as a method.
             resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && (methods.ContainsKey((int)i.Operand) || externals.ContainsKey((int)i.Operand)) ? i with { Op = ProgramOp.Call } : i)] };
             // Array.Empty returns the same object every time, as the load of a field does.

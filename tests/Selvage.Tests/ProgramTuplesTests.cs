@@ -104,6 +104,7 @@ public sealed class ProgramTuplesTests // issue 579
     [TestMethod]
     [DataRow("public static int M((int A, int B) t) { t.A = 3; return t.A; }", "T::M writes to Item1 of a tuple (IL offset 3)", DisplayName = "a part is written")]
     [DataRow("public static (int, int) M((int A, int B) t) { var u = t; u.B = 1; return u; }", "T::M writes to Item2 of a tuple", DisplayName = "a part of a copy is written")]
+    [DataRow("public static int M(int a, bool b) { var t = (b ? a : 1, a); if (a > 1) t = (2, t.Item1); return t.Item1 + t.Item2; }", "T::M makes a tuple directly in a variable, with a jump", DisplayName = "made in place behind a jump")]
     [DataRow("public static (int, int, int, int, int, int, int, int) M(int n) => (n, 1, 2, 3, 4, 5, 6, 7);", "T::M", DisplayName = "eight parts")]
     [DataRow("public static int M((int, int, int, int, int, int, int, int) t) => t.Item8;", "a field of a generic type", DisplayName = "eight parts, read")]
     [DataRow("public static int M((int, TimeSpan) t) => t.Item1;", "a field of a generic type", DisplayName = "a part outside the model")]
