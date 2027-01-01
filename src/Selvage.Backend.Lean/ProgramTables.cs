@@ -103,15 +103,6 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
         }
     }
 
-    /// <summary>Which constant the method of a literal calls is only known at the end.</summary>
-    public void Spell(int token, string text)
-    {
-        Number(text);
-        spelled[token] = text;
-        methods[token] = ProgramStrings.Literal(token, 0, text);
-        methods[ProgramStrings.Made.Token] = ProgramStrings.Made;
-    }
-
     /* Classes */
 
     /// <summary>
