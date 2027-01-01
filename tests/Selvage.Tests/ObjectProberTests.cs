@@ -72,6 +72,7 @@ public sealed class ObjectProberTests
                 public void Mark() { Text = "done"; }
                 public static int Rank(string text) => text == "hi\"gh" ? 2 : 1;
                 public static string Named(string text) => text ?? "none";
+                public static bool IsName(string text, int max) => text != null && text.Length <= max && text.Length <= 255 && text.Length >= 3 && text[0] != '.' && text[0] != '-' && !text.EndsWith('.');
                 public static bool IsCode(string text) => text != null && text.Length >= 5 && text[0] == 'P';
             }
             public sealed class Door { public object Gate; public int Count; public int Enter() => Gate == null ? 0 : 1; }
@@ -81,6 +82,21 @@ public sealed class ObjectProberTests
                 public bool Opens(string name) => true;
                 public static long Price(System.Collections.Generic.IReadOnlyDictionary<int, long> prices, int key) => prices.TryGetValue(key, out var price) ? price : -1;
                 public static bool Has(System.Collections.Generic.List<int> list, int key) => list.Contains(key);
+            }
+            public sealed class Store
+            {
+                public System.Collections.Generic.Dictionary<Guid, int> ByGuid;
+                public System.Collections.Generic.Dictionary<string, int> ByName;
+                public System.Collections.Generic.HashSet<string> Names;
+                public System.Collections.Generic.IReadOnlySet<Guid> Ids;
+                public System.Collections.Generic.IReadOnlyDictionary<DateTime, string> ByDay;
+                public System.Collections.Generic.Dictionary<int, int> Counts;
+                public bool HasByGuid() => ByGuid != null;
+                public bool HasByName() => ByName != null;
+                public bool HasNames() => Names != null;
+                public bool HasIds() => Ids != null;
+                public bool HasByDay() => ByDay != null;
+                public bool HasCounts() => Counts != null;
             }
             public sealed class Maybe
             {
@@ -216,6 +232,7 @@ public sealed class ObjectProberTests
         Assert.IsFalse(ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, lines, writer, _ => true));
         Assert.AreEqual("", writer.ToString());
         Assert.ThrowsExactly<FormatException>(() => ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, ["[\"N.Box::Gone\"]"], writer, _ => false));
+        Assert.ThrowsExactly<FormatException>(() => ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, [], writer, _ => false)); // issue 466
     }
 
     [TestMethod]
@@ -448,6 +465,70 @@ public sealed class ObjectProberTests
         Assert.IsTrue(ObjectProber.Candidates(plain.Rule, plain.Image, ["text"]).All(c => c.Input.Texts!.Values.All(t => t is "" or "a" or "b" or "hi\"gh")));
     }
 
+    /// <summary>A rule about a text of at most 255 characters, with the numbers that its code names.</summary>
+    private static ((IrRule Rule, ProgramImage Image) Rule, IReadOnlyList<ObjectProber.Candidate> Candidates) IsName()
+    {
+        var rule = Rule("Note", "IsName", null, IrExpr.Binary(IrOp.Or, IrType.Bool, false, IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Result(IrType.Bool)), IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool))),
+            IrObservation.IsNull(At(0, true)), IrObservation.Value(At(0, true, IrText.Length), IrType.Int32));
+        return (rule, ObjectProber.Candidates(rule.Rule, rule.Image, ["text", "max"], code: [255, 3, '.', '-', 0]));
+    }
+
+    // issue 466
+    [TestMethod]
+    public void AnInputCarriesOnlyTheTextsItUses()
+    {
+        static void Check(IEnumerable<ObjectProber.Candidate> candidates, Func<ObjectProber.Cell, IEnumerable<string>> numbers)
+        {
+            var some = 0;
+            foreach (var input in candidates.Select(c => c.Input))
+            {
+                var named = input.Objects.SelectMany(numbers).Distinct().Order(StringComparer.Ordinal).ToArray();
+                CollectionAssert.AreEqual(named, input.Texts!.Keys.Order(StringComparer.Ordinal).ToArray(), JsonSerializer.Serialize(input));
+                some += named.Length;
+            }
+
+            Assert.AreNotEqual(0, some);
+        }
+
+        Check(IsName().Candidates, c => c.Type == "System.String" ? [c.Fields["System.String::value"]] : []);
+
+        var closed = new IrField("N.Desk", "Closed");
+        var set = Rule("Desk", "Opens", null, True, IrObservation.IsNull(At(0, true, closed)), IrObservation.Asked(At(0, true, closed), IrKey.At(At(1, true), true), IrType.Bool));
+        Check(ObjectProber.Candidates(set.Rule, set.Image, ["this", "name"]), c => c.Type == "System.String" ? [c.Fields["System.String::value"]] : c.Type == closed + "{}" ? c.Fields.Keys : []);
+    }
+
+    // issue 466
+    [TestMethod]
+    public void NoInputWithTextsIsTriedTwiceAlsoIfTheCodeAddsNumbers()
+    {
+        var inputs = IsName().Candidates.Select(c => JsonSerializer.Serialize(new { c.Input.Objects, c.Input.Arguments })).ToList();
+        Assert.IsGreaterThan(4096, inputs.Count, "The code adds inputs.");
+        Assert.HasCount(inputs.Count, inputs.Distinct().ToList());
+    }
+
+    // issue 466
+    [TestMethod]
+    public async Task TheSearchOfALongTextEndsWithTheMemoryOfTheChild()
+    {
+        var (rule, candidates) = IsName();
+        var directory = Directory.CreateTempSubdirectory("selvage-tests-").FullName;
+        try
+        {
+            var dll = Path.Combine(directory, "ProbeObjects.dll");
+            await File.WriteAllBytesAsync(dll, Image);
+            var (outputs, error) = await ObjectProber.ExecuteAsync(dll, Method("Note", "IsName").MetadataToken, rule.Image, candidates, directory, TimeSpan.FromMinutes(5), CancellationToken.None);
+            Assert.IsNull(error);
+            Assert.HasCount(candidates.Count, outputs!);
+            Assert.IsTrue(outputs!.All(o => o.Built));
+            Assert.IsNull(ObjectProber.Judge(rule.Rule, ["text", "max"], [], null, candidates, outputs!).Counterexample);
+            CollectionAssert.AreEquivalent(new[] { "true", "false" }, outputs!.Select(o => o.Result).Distinct().ToArray());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [TestMethod]
     public void FieldOfTypeObjectIsTriedWithAnObjectAndWithNull()
     {
@@ -456,6 +537,44 @@ public sealed class ObjectProberTests
         CollectionAssert.Contains(Judge("Door", "Enter", rule, "this").Counterexample!.Args.ToArray(), "this.Gate = null");
         var there = Rule("Door", "Enter", null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(0)), IrObservation.IsNull(At(0, true, gate)));
         CollectionAssert.Contains(Judge("Door", "Enter", there, "this").Counterexample!.Args.ToArray(), "this.Gate = new");
+    }
+
+    // issue 467
+    /// <summary>The model has no numbers for these keys, so the input says only that there is an object. It has to be one that the field can hold.</summary>
+    [TestMethod]
+    [DataRow("ByGuid")]
+    [DataRow("ByName")]
+    [DataRow("Names")]
+    [DataRow("Ids")]
+    [DataRow("ByDay")]
+    public void SetOrDictionaryWhoseKeysHaveNoNumberIsTriedEmptyAndWithNull(string name)
+    {
+        var field = new IrField("N.Store", name);
+        IrExpr Is(bool there) => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Bool), there ? IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool)) : IrExpr.Param(0, IrType.Bool));
+        var right = Rule("Store", "Has" + name, null, Is(true), IrObservation.IsNull(At(0, true, field)));
+        Assert.IsEmpty(right.Image.Keyed, "Neighbouring case: a type with contents has its own test.");
+        var inputs = ObjectProber.Candidates(right.Rule, right.Image, ["this"]).Select(c => c.Input).ToList();
+        var outputs = Run("Store", "Has" + name, right.Image, inputs);
+
+        Assert.HasCount(inputs.Count, outputs);
+        CollectionAssert.AreEquivalent(new[] { "true", "false" }, outputs.Select(o => o.Result).ToArray());
+        Assert.IsTrue(outputs.TrueForAll(o => o.Built && o.Threw is null));
+        Assert.IsTrue(outputs.Zip(inputs).All(o => o.First.Objects.Count == o.Second.Objects.Count), "The set in the field is the object of the input, not a second one.");
+        Assert.IsNull(Judge("Store", "Has" + name, right, "this").Counterexample);
+
+        var wrong = Judge("Store", "Has" + name, Rule("Store", "Has" + name, null, Is(false), IrObservation.IsNull(At(0, true, field))), "this").Counterexample!;
+        Assert.IsTrue(wrong.Args.Any(a => a.StartsWith("this." + name + " = ", StringComparison.Ordinal)), string.Join(", ", wrong.Args));
+    }
+
+    // issue 467
+    [TestMethod]
+    public void DictionaryWhoseKeysAreNumbersKeepsItsContents()
+    {
+        var counts = new IrField("N.Store", "Counts");
+        var (rule, image) = Rule("Store", "HasCounts", null, True, IrObservation.IsNull(At(0, true, counts)));
+        var inputs = ObjectProber.Candidates(rule, image, ["this"]).Select(c => c.Input).ToList();
+        Assert.IsTrue(inputs.Exists(i => i.Objects.Exists(o => o.Type == counts + "{}" && o.Fields.Count > 1)));
+        Assert.HasCount(inputs.Count, Run("Store", "HasCounts", image, inputs));
     }
 
     private static string Keyed(Type type) => type.Namespace + "." + type.Name + "<" + string.Join(",", type.GetGenericArguments().Select(a => a.FullName)) + ">";

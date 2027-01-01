@@ -68,6 +68,25 @@ public sealed class HintsTests
         Assert.IsNull(Hints.Places(image, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), 0x06000001)(0));
     }
 
+    /// <summary>A hint after a refutation does without the PDB. The search ended with the exception of .NET.</summary>
+    [TestMethod] // issue 480
+    public void WithADamagedPdbThereAreNoPlaces()
+    {
+        var compilation = CSharpCompilation.Create("Sunk", [CSharpSyntaxTree.ParseText("public static class T { public static int M() => 1; }", path: "T.cs", encoding: Encoding.UTF8)], TestAssemblies.Runtime,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        Assert.IsTrue(compilation.Emit(stream, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.Embedded, pdbFilePath: "Sunk.pdb")).Success);
+
+        string? File(byte[] bytes)
+        {
+            using var image = new AssemblyImage(bytes);
+            return Hints.Places(image, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), 0x06000001)(0)?.Place.File;
+        }
+
+        Assert.AreEqual("T.cs", File(stream.ToArray()), "Neighbouring case, the DLL of the compiler.");
+        Assert.IsNull(File(TestAssemblies.WithDamagedPdbEntry(stream.ToArray())));
+    }
+
     private const string Hull = "import Selvage.Program\nnamespace SelvageGenerated.R\nset_option maxHeartbeats 1000000 in\ntheorem required : x := by\n  sel_program 9\n";
 
     [TestMethod]
