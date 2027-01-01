@@ -56,6 +56,33 @@ Not published yet. This version is about collections.
 {What the model knows about a member such as \code{Math.Clamp} or \code{Enumerable.Any} is now a method of its own, and two tables name these methods in the order in which they are asked. Bodies written for such members share one header, which also fits long ones, and their exceptions one list of numbers. The proof files are the same as before.}
 
 % =============================================================================
+\section{Version 1.6.0 (in development)}
+
+Not published yet. This version makes the code of Selvage and its tests clearer and sturdier. Each fact stands at one place, and where a
+stack trace, a wrong line or silence came before, a diagnostic says what is wrong. Each entry names what changes for the user.
+
+\subsection{Messages and tools}
+
+\change{471}{The editor shows what is wrong with a Spec.Always}
+{A \code{Spec.Always} that Selvage cannot use got its message \code{SEL1018} only from the build. The editor now shows it at the same place while you write, and no message about a contract can be missing there any more.}
+
+\subsection{Documentation}
+
+\change{524}{A private way to report a false proof or a weakness}
+{\code{SECURITY.md} says where to report, what belongs there and which versions are corrected. Until now only a public issue was possible, so everybody knew of a weakness before there was a corrected version.}
+
+\change{558}{What the next Lean means for the second kernel}
+{Lean 4.38 no longer contains \code{nanoda}, the second kernel of every release. The decision about the second kernel now says so, names the ways on, and keeps Lean 4.37.1 until one is chosen, so that no update drops the check in passing.}
+
+\change{559}{The limit of the list of axioms is written down}
+{In Lean 4.37.1 the list of axioms that Selvage checks after each proof can miss axioms of imported declarations. No wrong proof is known from this; the documents now name the limit and the checks that stand beside it.}
+
+\subsection{For contributors}
+
+\change{555}{When code becomes a lambda, a local function, a method or a class}
+{\code{AGENTS.md} has ten short rules about the form of code, each with its origin and most with an example. The question came up in nearly every change, and each was answered anew. Nothing is rewritten only to follow them.}
+
+% =============================================================================
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the
@@ -89,10 +116,16 @@ first build on a new one, and for the checks of a pull request. A rule can also 
 \change{447}{The proof library compiles in less time}
 {On four cores it takes 58 seconds instead of 76. Three long modules waited for others they hardly use, so what they need is in modules of its own now. The library has a new digest, so every kept proof is made again once; the statements, the model and the axioms are unchanged.}
 
-\subsection{Correction}
+\change{564}{A project is restored and read in one step}
+{\code{verify}, \code{check}, \code{accept}, \code{bind} and \code{approve} started .NET twice for each project, once for its packages and once for its sources. One start does both now, in about 1.5 seconds instead of 2 to 2.7. The text for the second kernel also goes straight to its file, which saves a release processor time and memory. Both were found in the end-to-end tests, which also run with the compiler and the settings of the released tool now and need less processor time for the same checks.}
+
+\subsection{Corrections}
 
 \change{544}{The service for edits stays when VS Code is closed on Windows}
 {Windows often ended the service together with the window, so another editor lost it in the middle of its work. The extension now waits until its server has ended by itself. If VS Code crashes, the service can still end with it; the next edit starts it again.}
+
+\change{582}{The editor service is found at any moment}
+{Right after a client had left, \code{selvage live status} and \code{live stop} could say that the service does not run although it did, or a request was cut off. The service now opens the next connection before it ends the last one.}
 
 \subsection{For contributors}
 
