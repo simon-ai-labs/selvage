@@ -28,7 +28,7 @@ public sealed class AssemblyImage : IDisposable
         Pe = new PEReader(bytes);
         _metadata = new(() => Ask(() => Pe.HasMetadata ? Pe.GetMetadataReader() : throw new BadImageFormatException("The file contains no .NET metadata.")));
         _types = new(() => Metadata.TypeDefinitions.ToLookup(t => NameOf(Metadata, t), StringComparer.Ordinal));
-        _disorder = new(() => ReferencedAssemblies.DisorderOf(Pe));
+        _disorder = new(() => ReferencedAssemblies.DisorderOf(Pe, Metadata));
         _likeness = new(() => ProgramExtractor.LikenessOf(this));
     }
 
@@ -46,11 +46,30 @@ public sealed class AssemblyImage : IDisposable
     /// <summary>Ends with a <see cref="BadImageFormatException"/> if the bytes are no .NET assembly or are damaged.</summary>
     public MetadataReader Metadata => _metadata.Value;
 
+    /// <summary>The same for everybody who follows the rows and the signatures: it also ends with a <see cref="BadImageFormatException"/> if they have no order or no end (<see cref="Disorder"/>).</summary>
+    public MetadataReader Followed => Disorder is { } problem ? throw new BadImageFormatException(problem) : Metadata;
+
     /// <summary>The types of the assembly by name, in the order of the metadata.</summary>
     internal ILookup<string, TypeDefinitionHandle> Types => _types.Value;
 
     /// <summary>Why nothing of the DLL can be proven at all; null if nothing speaks against it. Each rule asks, and only the first one goes through the tables.</summary>
     internal string? Disorder => _disorder.Value;
+
+    /// <summary>Whether the bytes are .NET metadata whose rows and signatures have an order and an end. Who needs the file otherwise says why it cannot be read.</summary>
+    public bool IsInOrder
+    {
+        get
+        {
+            try
+            {
+                return Disorder is null;
+            }
+            catch (BadImageFormatException)
+            {
+                return false;
+            }
+        }
+    }
 
     /// <summary>Which name in the metadata could be taken for another one; null if there is none. Each rule asks, and only the first one goes through the names.</summary>
     internal string? Likeness => _likeness.Value;
