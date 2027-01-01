@@ -1313,7 +1313,7 @@ public sealed class ProgramExtractorTests
     [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]
     [DataRow("{ a[0] = null; return 0; }", "::set_Item, which is not part of the assembly")]
     [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "uses a generic method", DisplayName = "without a comparer Equals of the entries decides")]
-    [DataRow("=> System.Linq.Enumerable.Count(a);", "uses a generic method")]
+    [DataRow("=> (int)System.Linq.Enumerable.LongCount(a);", "uses a generic method")]
     [DataRow("=> a.Capacity;", "::get_Capacity, which is not part of the assembly")]
     public void OtherMethodsOfListsStayUnknown(string body, string reason)
     {
