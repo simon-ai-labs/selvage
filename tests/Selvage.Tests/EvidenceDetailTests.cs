@@ -1144,10 +1144,10 @@ public sealed class ReportFormatTests
     [DataRow("Price List/A:B.cs", "Price%20List/A%3AB.cs")]
     public void ReportsNameThePlaceOfARefutedAndOfAnOpenRule(string file, string uri)
     {
-        var refuted = EvaluatorTests.Bundle("I01");
-        var document = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02", "I03"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02", "I03"]),
+        var refuted = Bundle("I01");
+        var document = ReleaseEvaluator.Evaluate(Catalog("I01", "I02", "I03"), "p", Expectations(ids: ["I01", "I02", "I03"]),
             [refuted with { Evidence = refuted.Evidence with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0"], Actual = "-1", Source = "boundary-search" } } } },
-                EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", failureKind: "unsolved-goal")), EvaluatorTests.Bundle("I03")], Decision.DecodeRaw);
+                Bundle("I02", Raw("I02", failureKind: "unsolved-goal")), Bundle("I03")], Decision.DecodeRaw);
         CollectionAssert.AreEqual(new[] { ResultStatus.Refuted, ResultStatus.Unknown, ResultStatus.Proven }, document.Results.Select(r => r.Status).ToArray());
         SourcePlace? Where(RuleResult r) => new(file, r.Rule == "I01" ? 1234 : 7, 3, "");
 
@@ -1171,7 +1171,7 @@ public sealed class ReportFormatTests
         {
             Title = "Of<Foo>(a|b)\u001b[2J",
             Reason = "Cause <b>*x*</b>\r\n# y ``z`` \\|",
-            Subject = EvaluatorTests.Bundle().Evidence!.Subject! with { Signature = signature },
+            Subject = Bundle().Evidence!.Subject! with { Signature = signature },
             Counterexample = new Counterexample { Args = ["\"a`b``c\"", "\"x\ny\""], Actual = "\"hello world\"", Expected = "", Source = "boundary-search" },
         };
         var other = Result("I02", ResultStatus.Refuted, Codes.Refuted) with { Counterexample = new Counterexample { Args = ["1"], Actual = "10, afterwards this._total = 1", Expected = " a ", Source = "s" } };
