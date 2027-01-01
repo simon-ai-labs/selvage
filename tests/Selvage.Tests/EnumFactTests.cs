@@ -61,7 +61,7 @@ public sealed class EnumFactTests
 
     private static async Task<string> ProbeAsync(string method, string[] types, params string[][] inputs)
     {
-        var (outcomes, error) = await Prober.ExecuteAsync(_dll, "N.T", method, types, inputs, _directory, TimeSpan.FromMinutes(1), CancellationToken.None);
+        var (outcomes, error, _) = await Prober.ExecuteAsync(_dll, "N.T", method, types, inputs, _directory, TimeSpan.FromMinutes(1), CancellationToken.None);
         return error ?? string.Join(" ", outcomes!.Select(o => o.Text));
     }
 
@@ -80,9 +80,9 @@ public sealed class EnumFactTests
 
         var inputs = Prober.Candidates(rule, [], members: [[0, 4711, -2], []]);
 
-        Assert.IsTrue(inputs.Any(i => i[0] == "4711"), "The member is tried although no contract mentions it.");
-        Assert.IsTrue(inputs.Any(i => i[0] == "2147483647"));
-        Assert.IsFalse(inputs.Any(i => i[1] == "4711"), "It belongs to the first parameter only.");
+        Assert.Contains(i => i[0] == "4711", inputs, "The member is tried although no contract mentions it.");
+        Assert.Contains(i => i[0] == "2147483647", inputs);
+        Assert.DoesNotContain(i => i[1] == "4711", inputs, "It belongs to the first parameter only.");
     }
 
     private const string Domain = "namespace D { public enum Outcome { Ok, Missing = 5 } public enum Small : byte { A } public enum Both { X } public class Order { public enum Kind : long { Big = 10000000000 } } }";
@@ -147,7 +147,7 @@ public sealed class EnumFactTests
     {
         var dll = WithDomain(TestAssemblies.Compile("Domain", Domain));
 
-        var (outcomes, error) = await Prober.ExecuteAsync(dll, "N.T", "Next", ["D.Outcome", "D.Order/Kind"], [["0", "1"], ["7", "1"]], Path.GetDirectoryName(dll)!, TimeSpan.FromMinutes(1), CancellationToken.None);
+        var (outcomes, error, _) = await Prober.ExecuteAsync(dll, "N.T", "Next", ["D.Outcome", "D.Order/Kind"], [["0", "1"], ["7", "1"]], Path.GetDirectoryName(dll)!, TimeSpan.FromMinutes(1), CancellationToken.None);
 
         Assert.IsNull(error);
         Assert.AreEqual("5 7", string.Join(" ", outcomes!.Select(o => o.Text)));

@@ -97,6 +97,9 @@ needed beyond the verifier image.
 **Data.** All data is synthetic and in the repository. Evidence contains hashes, paths and tool versions
 and no credentials. A test that checks deletion works on marker files it created itself.
 
+**Assertions.** The recommended rules of MSTest are on, and a warning stops the build. A test uses the most exact assertion, such as `Assert.HasCount` instead of `Assert.AreEqual(3, list.Count)`, because that one shows the
+value when it fails. A test that cannot run on one system says so with `OSCondition`, so that the report shows it as skipped. Which rules are off, and why, is in `tests/Directory.Build.props`.
+
 **Unstable tests.** A test that fails once is a finding, also when the repetition passes. There is no
 automatic retry.
 

@@ -2,7 +2,6 @@ namespace Selvage.Tests;
 
 // issue 185
 [TestClass]
-[DoNotParallelize]
 public sealed class SharedProbesTests
 {
     private const string Source = """
@@ -58,7 +57,7 @@ public sealed class SharedProbesTests
         var text = await _shared.ObserveAsync(async children =>
         {
             asked++;
-            var (outcomes, error) = await Prober.ExecuteAsync(_dll, "Subject", method, ["Int32"], [["1"], ["2"]], work, TimeSpan.FromMinutes(1), ct, mode, children: children);
+            var (outcomes, error, _) = await Prober.ExecuteAsync(_dll, "Subject", method, ["Int32"], [["1"], ["2"]], work, TimeSpan.FromMinutes(1), ct, mode, children: children);
             return outcomes is null ? "! " + error : string.Join(' ', outcomes.Select(o => o.Text));
         }, t => t[0] != '!' && (expected is null || t == expected));
         return (text, asked);

@@ -294,7 +294,7 @@ public sealed partial class CilExtractorTests
     {
         var written = Enum.GetValues<CilOp>().Select(op => ExtractedText.Instruction(new CilInstruction(0, op, 0, 1))).ToList();
 
-        Assert.AreEqual(written.Count, written.Distinct(StringComparer.Ordinal).Count(), "Two operations are written alike.");
+        Assert.HasCount(written.Count, written.Distinct(StringComparer.Ordinal), "Two operations are written alike.");
         CollectionAssert.IsSubsetOf(Enum.GetValues<CilOp>(), CilDecoder.Opcodes.Select(o => o.Op).Distinct().ToArray(), "An operation has no opcode.");
     }
 
@@ -338,7 +338,7 @@ public sealed partial class CilExtractorTests
             .Select(m => m.Groups[2].Success ? Convert.ToInt32(m.Groups[1].Value + m.Groups[2].Value, 16) : Convert.ToInt32(m.Groups[1].Value, 16))
             .ToList();
 
-        Assert.AreEqual(codes.Count, codes.Distinct().Count(), "The Lean decoder lists an opcode twice.");
+        Assert.HasCount(codes.Count, codes.Distinct(), "The Lean decoder lists an opcode twice.");
         CollectionAssert.AreEquivalent(CilDecoder.Opcodes.Select(o => o.Code).ToList(), codes);
     }
 

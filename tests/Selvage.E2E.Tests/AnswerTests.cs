@@ -245,7 +245,7 @@ public sealed class AnswerTests
         var answer = Json(await Cli.RunAsync("candidates", "--project", Path.Combine(directory, project + ".csproj"), "--verdict", "hasRule", "--limit", "500", "--format", "json"));
         var found = answer["methods"]!.AsArray().Select(m => (string?)m!["method"]!).Select(m => m!.Split('(')[0]).ToHashSet(StringComparer.Ordinal);
         var approved = E2E.ReadJson(Path.Combine(directory, "selvage.required.json"))["rules"]!.AsArray().Select(r => (string)r!["signature"]!).ToList();
-        Assert.AreNotEqual(0, approved.Count);
+        Assert.IsNotEmpty(approved);
         foreach (var signature in approved)
         {
             var name = signature[(signature.IndexOf(' ', StringComparison.Ordinal) + 1)..signature.IndexOf('(', StringComparison.Ordinal)].Replace("::", ".", StringComparison.Ordinal).Replace('/', '.');
