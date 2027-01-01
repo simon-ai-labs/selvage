@@ -89,7 +89,7 @@ public sealed class DecimalTests
     [TestMethod]
     public void ContractSaysThatTheInputsAreDecimals()
     {
-        var rule = ContractBinder.Bind(TestSources.Compile("using Selvage; public sealed class C { private decimal _n; [Verify] public decimal M(decimal a, C c) { Spec.Requires(c != null && a > 0m); Spec.Ensures((decimal r) => r == a && _n == Spec.Old(_n) && c._n == Spec.Old(c._n)); return a; } }")).Rules.Single().Rule!;
+        var rule = ContractBinder.Bind(TestSources.Compile("using Selvage; public sealed class C { private decimal _n; [Verify] public decimal M(decimal a, C c) { Spec.Requires(c != null && a > 0m); Spec.Ensures((decimal r) => r == a && _n == Spec.Old(_n) && c._n == Spec.Old(c._n)); return a; } }")).Rules.Single().Rule;
         string Of(bool inputs) => LeanEmitter.ProgramContract(rule, _ => "1", _ => "2", inputs: inputs);
         const string rounded = "(Selvage.Expr.binary Selvage.Op2.eq false (Selvage.Expr.unary Selvage.Op1.round false ";
         var read = rule.Observed.Select((o, i) => (o, i)).Where(o => o.o.Type == IrType.Decimal && o.o.Place.Root != IrPlace.ResultRoot && (o.o.Place.Fields.Count == 0 || o.o.Place.Root == 0)).Select(o => o.i).ToList();

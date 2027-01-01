@@ -703,9 +703,9 @@ The proof starts from the rule of the class, and that is not kept everywhere.
 
 Status: Unknown.
 
-The method relies on `Spec.Always` of its class. That is a fact only if every constructor and every method that writes one of its fields is proven to keep it, and the one named in the message is not. The same code says that the DLL writes such a field somewhere without a rule, that a method can throw after it has written one although its rule names an exception, or that a constructor that can throw gives `this` to other code ([ADR-66](adr/ADR-66-rules-of-a-class.md)).
+The method relies on `Spec.Always` of its class. That is a fact only if every constructor and every method that writes one of its fields is proven to keep it, and the one named in the message is not. The same code says that the DLL writes such a field somewhere without a rule, that a method can throw after it has written one although its rule names an exception, or that a constructor that can throw gives `this` to other code ([ADR-66](adr/ADR-66-rules-of-a-class.md)). If it says that a method "has code that this check does not read", the method contains IL that the check does not know, or that is not valid because the DLL was damaged or changed after it was compiled. Only the rules of this class are open then.
 
-**What to do.** Correct the method that is named; it has a message of its own. Check the input first and write the fields last, and store or hand on `this` only after the constructor has returned.
+**What to do.** Correct the method that is named; if it has a rule, it has a message of its own. If the DLL was changed after it was compiled, build the project again. Check the input first and write the fields last, and store or hand on `this` only after the constructor has returned.
 
 ## Technical errors (code 4)
 
@@ -745,7 +745,7 @@ Contract differs from the bound hash, or from the contract approved in `selvage.
 
 The method of the rule is not in the DLL.
 
-Target method not found, also by `selvage method`.
+Target method not found, also by `selvage method`. The same code says that a DLL cannot be read, for example because it was cut off or changed while it was copied.
 
 **What to do.** Build again. If the method was renamed or has another signature, renew the catalog with `selvage catalog`.
 

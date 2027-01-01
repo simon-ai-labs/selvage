@@ -83,7 +83,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-The published version is [1.1.2](docs/release-notes-1.1.2.md); [1.1.3](docs/release-notes-1.1.3.md) is a release candidate, and this checkout is the development of 1.2.0. There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+The published version is [1.5.0](docs/release-notes-1.5.0.md); this checkout develops 1.6.0. There has been no independent review. **Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven.** Check [affected patterns and next steps](docs/status.md#false-proofs-of-published-versions) before relying on old evidence. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Selvage and unit tests
 
@@ -103,7 +103,7 @@ Related tools: Code Contracts had the same idea. Its static checker used [abstra
 
 **Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) stops the build with `SEL4009` before Lean is fetched; a `global.json` selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
-From 1.1.3 on, `dotnet tool exec selvage start` sets everything up, the editor too, and asks before it changes anything ([quickstart](docs/quickstart.md#1-add-the-package)). By hand:
+From 1.5.0 on, `dotnet tool exec selvage start` sets everything up, the editor too, and asks before it changes anything ([quickstart](docs/quickstart.md#1-add-the-package)). By hand:
 
 ```powershell
 dotnet add package Selvage.Build
@@ -123,7 +123,7 @@ The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); t
 
 ```bash
 docker build -f eng/docker/Dockerfile.build -t selvage-build .
-docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
 **The command `selvage`** is a .NET tool, from version `1.0.1` on. The build does not need it; it is for `doctor` and for the [release](#release):
@@ -212,7 +212,7 @@ The rule is written inside the method, at the start of its body:
 | `Spec.Ensures((T r) => condition)` | Postcondition over the parameters, the return value and their fields after the call; several are allowed |
 | `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
 | `Spec.Throws<TException>(condition)` (from `1.0.1` on) | Where the condition holds before the call, the method has to throw exactly this exception of the namespace `System`; where none holds it has to return ([ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)). A rule with it needs no `Spec.Ensures` |
-| `Spec.Always(condition)` (from `1.3.0` on) | Said once in a private method of a sealed class: what holds for the private fields of every object. Every constructor and every method that writes one of them is proven to keep it, also without `[Verify]`, and the other public methods start from it ([ADR-66](docs/adr/ADR-66-rules-of-a-class.md)) |
+| `Spec.Always(condition)` (from `1.5.0` on) | Said once in a private method of a sealed class: what holds for the private fields of every object. Every constructor and every method that writes one of them is proven to keep it, also without `[Verify]`, and the other public methods start from it ([ADR-66](docs/adr/ADR-66-rules-of-a-class.md)) |
 | `Spec.Invariant(() => condition)`, `Spec.Decreases(() => number)` (from `1.0.1` on) | At the start of the body of a `for`, `while` or `do` loop: what holds each time the loop decides whether to go on, and a number that is never negative there and falls with every pass. They help the proof and are no part of the contract |
 | `Spec.SameValues(left, right)` (from `1.0.1` on) | [Compare stored fields recursively](docs/structural-comparison.md) for sealed classes and records, including nulls, and two array or `List<T>` parameters entry by entry for every length. Use `Spec.Old` on either side in a postcondition |
 | `Spec.SameValuesInAnyOrder(left, right)` (from `1.0.1` on) | The same for two array or `List<T>` parameters whose order does not matter: every entry occurs equally often in both |
@@ -265,7 +265,7 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 |---|---|---|
 | `bool-cases` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; any body within the CIL model |
 | `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); any body within the CIL model |
-| `small-range` | Static methods on numbers and `bool` whose types and precondition leave at most 256 inputs, for example `month >= 1 && month <= 12`; the method and those it calls touch no objects | Runs the compiled method in the kernel for every input. Loops, recursion and products are fine here ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
+| `small-range` | Static methods on numbers and `bool` whose types and precondition leave at most 256 inputs, for example `month >= 1 && month <= 12`; the method and those it calls use no objects, no arrays and no `Nullable` | Runs the compiled method in the kernel for every input. Loops, recursion and products are fine here ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 | `program` | Everything else: numbers and enums as parameters or result, instance methods, classes, branches, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths, where a branch whose sides only compute numbers counts once ([ADR-59](docs/adr/ADR-59-branches-that-meet.md)); what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
 Outside the automation, where the build reports `SEL3001`: loops and recursion over more than a small range (other than the comparison of two arrays or lists with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`, and loops of the marked method with `Spec.Invariant` and `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)), and statements about whole event sequences (each single transition is proven). About a product of two variables, a quotient and `&` the proof uses a fixed set of proven facts: bounds that follow from the bounds of the operands, a square and the written-out square of a sum or a difference are not negative, `x * (y + z)` as two products, `q * b <= a < q * b + b` for `q = a / b` with `a >= 0` and `b >= 1`; for `&`, `|` and `^` that the order of the operands does not matter and that the result has their width. What needs more stays open, for example that `(a & b) & c` is `a & (b & c)`, or that swapping the two bytes of a `ushort` swaps them. A path also stays open when the facts about its products lead to more than 25000 new linear constraints in one step, for example `x * x - 4 * x * y + 4 * y * y >= 0`; the limit counts constraints and not time, so the answer is the same on every machine.

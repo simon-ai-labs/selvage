@@ -27,8 +27,9 @@ Lists have 20 entries unless `--limit` says otherwise (1 to 500). `matching` is 
 
 ## `selvage_status`
 
-`usable`, `problems`, `frameworks`, `sdk`, `package`, `packageVersion`, `toolVersion`, `leanInstalled`, `settings` (the properties of Selvage that are set), `approvedRules` and `lastResult` (`status`,
-`outdated`, `rules`, `configuration`). MSBuild only evaluates the project; nothing is built.
+`usable`, `problems`, `frameworks`, `sdk`, `package`, `packageVersion`, `toolVersion`, `leanInstalled`, `settings` (the properties of Selvage that are set, and the projects in `SelvageProject`), `approvedRules` (the rules in the files that the build compares) and `lastResult` (`status`,
+`outdated`, `rules`, `configuration`). MSBuild only evaluates the project; nothing is built and no target runs. It happens in a directory of its own with the installed SDK: of a `global.json`, `version`, `rollForward` and `allowPrerelease` count, and an SDK the repository names itself
+(`sdk.paths`) is not started. Response files are ignored. MSBuild still reads every file the project imports and can download the SDK packages it names, so `selvage mcp` does not mark the tool as read-only.
 
 ## `selvage_guide`
 
@@ -70,6 +71,10 @@ value of each parameter), `actual`, `expected`, `violated` (the clause and its p
 - The status is the worst one of all rules. It is `Proven` only if the run that proved exactly this DLL left its receipt (`verified.txt`). The exit code of the build says less: with
   [`selvage.config`](quickstart.md#selvageconfig) a build can succeed although rules are open.
 - **`outdated: true` means that nothing is known about the current files,** and there is no `status`. It is set if the DLL is not the verified one, if a source file does not have the checksum in the PDB, if a file the
-  compiler read, a `.cs` below the project, the project file or `selvage.required.json` is younger than the result, and if any of this cannot be found out. A file that only looks younger, for example after a checkout, is
-  enough. The next build settles it.
+  compiler read, a `.cs` below the project, the project file or the file with the approved rules (`selvage.required.json`, or the one in `SelvageRequired`) is younger than the build, and if any of this cannot be found
+  out. The build writes down what it compiled before the verifier starts, so a file saved while the verifier runs is younger. A file that only looks younger, for example after a checkout, is enough. The next build
+  settles it, also one that finds nothing changed and starts no verifier.
+- The result is that of the last build of the named project. Its directory is the one the build used, also with `SelvageOutput`; `--out` names another one. Two projects in one directory have one place for it, and the last
+  build wins: for the other one there is no result (`SEL4018`).
+- A result with rules of another project (`SelvageProject`) stays outdated, also after a build: the DLLs of the other projects are compared with the one of this project.
 - `input`, `violated` and `place` come from `explained.json`, which each run writes beside `result.json`. No decision reads it.

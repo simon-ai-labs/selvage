@@ -124,7 +124,11 @@ public static class Decision
         // The reports name the same place as the message of the build.
         var explained = result.Results.ToDictionary(r => r.Rule, r => BuildMessages.Explain(inputs, r), StringComparer.Ordinal);
         SourcePlace? Where(RuleResult r) => explained[r.Rule].Place is { } at ? new SourcePlace(at.File, at.Line, at.Column, "") : null;
-        await File.WriteAllTextAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun { Run = o.RunId, Rules = [.. result.Results.Select(r => explained[r.Rule])] }), ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun
+        {
+            Run = o.RunId, Projects = [.. o.Projects, .. o.ContractsProject is { } contracts ? [Path.GetFullPath(contracts)] : Array.Empty<string>()],
+            Rules = [.. result.Results.Select(r => explained[r.Rule])],
+        }), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result, Where), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, VerifyPipeline.ToolVersion, Explanations.Help, Where), ct).ConfigureAwait(false);
         // The build may accept open rules. Mark every DLL separately so even a partial write can never
