@@ -34,6 +34,9 @@ dotnet_diagnostic.CA1051.severity = none
 # CA1716: the name Step, in types for use inside the tool
 dotnet_diagnostic.CA1716.severity = none
 
+# CA2231: nobody compares the one struct with an Equals of its own by an operator, and without the operators the compiler refuses it
+dotnet_diagnostic.CA2231.severity = none
+
 [Selvage.Frontend/{Binding,Ir}/**.cs]
 # CA1845: also compiled for netstandard2.0, which lacks the method that the rule asks for
 dotnet_diagnostic.CA1845.severity = none
