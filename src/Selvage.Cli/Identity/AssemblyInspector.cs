@@ -389,7 +389,11 @@ public static class AssemblyInspector
     /// A named-field lookup alone cannot detect an extra field, even on an empty type.</summary>
     public static string? StorageMismatch(AssemblyImage image, IReadOnlyList<IrStorage> storage)
     {
-        if (storage.Count == 0) return null;
+        if (storage.Count == 0)
+        {
+            return null;
+        }
+
         try
         {
             var md = image.Metadata;
@@ -399,7 +403,11 @@ public static class AssemblyInspector
             foreach (var layout in storage)
             {
                 var definitions = owners[layout.Owner].ToList();
-                if (definitions.Count != 1) return $"Spec.SameValues needs one definition of {layout.Owner} in the DLL.";
+                if (definitions.Count != 1)
+                {
+                    return $"Spec.SameValues needs one definition of {layout.Owner} in the DLL.";
+                }
+
                 var owner = md.GetTypeDefinition(definitions[0]);
                 // A class with this name in another library can have fields of its own.
                 if ((owner.Attributes & TypeAttributes.Sealed) == 0 || owner.BaseType.Kind != HandleKind.TypeReference ||
@@ -413,7 +421,11 @@ public static class AssemblyInspector
                 foreach (var handle in owner.GetFields())
                 {
                     var field = md.GetFieldDefinition(handle);
-                    if ((field.Attributes & FieldAttributes.Static) != 0) continue;
+                    if ((field.Attributes & FieldAttributes.Static) != 0)
+                    {
+                        continue;
+                    }
+
                     var name = md.GetString(field.Name);
                     if (!seen.Add(name) || !layout.Fields.TryGetValue(name, out var expected) ||
                         field.DecodeSignature(qualified, null) != expected)

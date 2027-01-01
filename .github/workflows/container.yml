@@ -1,0 +1,45 @@
+# Builds the container of the README and verifies a mounted project in it, with the two commands as they stand there (eng/ci/test_workflows.py compares them).
+# Each week, by hand, and for every push that changes the container. Not for every pull request: the image has about 9 GB and little to do with most changes.
+name: container
+
+on:
+  # As editors.yml: for every branch, so that a change can be tried before there is a pull request.
+  push:
+    branches: ['**']
+    paths: ['eng/docker/**', '.github/workflows/container.yml']
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  # A newer commit of a branch replaces the run of the older one; every other run is alone in its group.
+  group: container-${{ github.event_name == 'push' && github.ref_name || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Starter is compiled and proven in this step; otherwise there is no image.
+      - name: Build the image
+        run: docker build -f eng/docker/Dockerfile.build -t selvage-build .
+      # As the user of this machine, who owns the checkout. The user that the image names could not write into it.
+      - name: Prove Invoice in the container
+        run: docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+      - name: The report belongs to the user of this machine and says that all rules are proven
+        run: |
+          [ "$(stat -c %u artifacts/selvage/Invoice/net11-release/result.json)" = "$(id -u)" ]
+          python3 - artifacts/selvage/Invoice/net11-release/result.json <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as file:
+              rules = [rule["status"] for rule in json.load(file)["results"]]
+          print(rules)
+          sys.exit(0 if len(rules) == 3 and set(rules) == {"Proven"} else 1)
+          PY

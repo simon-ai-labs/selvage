@@ -113,7 +113,7 @@ public static partial class VerifyPipeline
             return (null, $"{Codes.LibraryMismatch}: {foreign}");
         }
 
-        if (state.Forbidden.FirstOrDefault() is { } forbidden)
+        if (state.Forbidden is [var forbidden, ..])
         {
             return (null, $"{Codes.ProofPolicy}: {forbidden.File}:{forbidden.Line}: {forbidden.Message}");
         }
