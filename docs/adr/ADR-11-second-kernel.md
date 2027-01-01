@@ -64,6 +64,9 @@ Measured on 4 cores, 15 GB, Linux x64, Lean 4.37.1, with the packages before and
 
 The largest processes at 200 rules were `leanexport` with 1.3 GB and `nanoda` and `con-leche` with 0.3 GB each, for `samples/Programs` all three between 1.2 GB and 1.4 GB. So the 2 GB for a place of [ADR-15](ADR-15-build-time.md) hold for them too. The time on Windows was not measured.
 
+**The export goes to its file byte for byte** (1 January 2027, [issue 564](https://github.com/simon-ai-labs/selvage/issues/564)). The tool used to read it line by line into a string and to write that to the file. For a method of one line with one rule the text has 112 MB at this state of the library, a good deal
+more than the 30 MB above. Nothing on the way decodes it any more, so both kernels read exactly what `leanexport` wrote.
+
 **Rejected.** To take a clean part of an answer that is not clean as a whole: the second kernel stops at the first error, and what it had printed until then says nothing about the rest. To keep the answer in the evidence of each rule: with 100 rules each would carry the text about all of them.
 
 **Limits.** If one proof is refused, the run takes as long as before, plus the shared call. A rule of a catalog whose id is `LEAN`, `INIT`, `STD`, `LAKE` or `SELVAGE` could be taken for a module of Lean or of the library where file names ignore case; the exporter then fails and the rule is `SEL4010`, never proven.
