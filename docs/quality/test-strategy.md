@@ -151,10 +151,10 @@ are read again for every release, because a file in the repository does not show
 1. On a machine without Selvage, run the quickstart against nuget.org: the template is proven and the defect
    from `try.ps1` is refuted.
 2. Compare the SHA-256 of the files from GitHub with `SHA256SUMS` from the release run.
-3. For seven days, check new issues and the daily scans each working day.
+3. For seven days, check new issues, private reports ([SECURITY.md](../../SECURITY.md)) and the daily scans each working day.
 4. Stop criteria: any false *proven*, any foreign file deleted, or an installation that fails.
    Then unlist the version on nuget.org (it cannot be deleted), publish an advisory that names the affected
-   versions, and publish a corrected version. Users return by entering the previous version in
+   versions (made from the private report, if there is one), and publish a corrected version. Users return by entering the previous version in
    `global.json` and proving again; evidence of the faulty version is void.
 
 ## Performance

@@ -1,3 +1,5 @@
+extern alias analyzers;
+
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Compiles a single file like a user project with [Verify] methods and locates diagnostics by the text they point at.</summary>
@@ -35,6 +37,19 @@ internal static class TestSources
 
     public static string Show(IEnumerable<Diagnostic> diagnostics)
         => string.Join("\n", diagnostics.Select(d => d.ToString()));
+
+    /// <summary>
+    /// What the editor shows for this source is what the build says: the analyzer reports the codes of Selvage that the binder reports, at the same places.
+    /// The errors of the compiler come from the compiler itself in the editor.
+    /// </summary>
+    public static void AssertEditorAgrees(Compilation compilation, BindingResult result) // issue 471
+    {
+        static string[] Places(IEnumerable<Diagnostic> diagnostics)
+            => [.. diagnostics.Where(d => !d.Id.StartsWith("CS", StringComparison.Ordinal)).Select(d => d.Id + " at " + d.Location.SourceSpan).Order(StringComparer.Ordinal)];
+
+        var editor = compilation.WithAnalyzers([new analyzers::Selvage.Analyzers.ContractAnalyzer()]).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+        CollectionAssert.AreEqual(Places(result.Diagnostics), Places(editor), "The build says:\n" + Show(result.Diagnostics) + "\nThe editor says:\n" + Show(editor));
+    }
 
     /// <summary>The only diagnostic with this code.</summary>
     public static Diagnostic Single(IEnumerable<Diagnostic> diagnostics, string id)
