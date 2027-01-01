@@ -7,7 +7,7 @@ what is missing.
 
 Version `1.5.0` is prepared and not published. It contains `1.1.3`, `1.2.0` and `1.3.0`, which were never published on their own. Run on 2027-01-01 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs:
 the four packages were built; the library with its conformance runs; with the package `Selvage.Sdk` of this checkout 150 of 150 methods of the samples were proven and 150 of 150 of `samples/Refuted` refuted, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected;
-and the unit tests (4317 of 4317 in `Selvage.Tests`, 1558 of 1558 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows, the Mac, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.5.0.md).
+and the unit tests (4317 of 4317 in `Selvage.Tests`, 1558 of 1558 in `Selvage.Frontend.Tests`). These runs were made at `cb00dd7`, before the [security fixes](#security-fixes) were merged. That merged state, the end-to-end tests, Windows, the Mac, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.5.0.md).
 
 **`GetValueOrDefault` of a dictionary ([issue 565](https://github.com/simon-ai-labs/selvage/issues/565), [ADR-62](adr/ADR-62-questions-for-a-key.md)):** Both forms are proven in a method. The trusted description in the extractor grows by them; the proof library is unchanged. The model and the .NET runtime agree with and without optimization, and a wrong default
 is refuted by the real prover. Two more methods of Selvage itself are readable.
@@ -179,6 +179,15 @@ integers, bits and a division that rounds up (`Numbers.cs`). Nothing in the prod
 Lean 4.37.1 (2026-12-30): all acceptance scripts, among them `samples/Programs` (64 of 64 proven) and `samples/Refuted` (130 of 130
 refuted, in Release and in Debug), and the unit tests (3366 of 3366 in `Selvage.Tests`, 1189 of 1189 in `Selvage.Frontend.Tests`).
 The end-to-end tests and the coverage were left to the CI.
+
+## Security fixes
+
+**A rule about a method that .NET cannot load could be proven ([GHSA-fwhr-q2vv-5v9r](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-fwhr-q2vv-5v9r)), also in the published `1.1.1` and `1.1.2`.** The extractor compared types by a text made of the name of their assembly and a number. A name such as `!Lib`, which no compiler gives but the metadata allow, could make the texts of two types
+equal. Each library has a number of its own now, names with other characters than letters, digits, `.`, `-` and `_` are no friends (`InternalsVisibleTo`), and a library with a name that is no valid UTF-8 is refused, because two such names read the same. The proof library, the axioms and the lock are unchanged.
+
+**Four ways to run or read something of a repository that nobody had trusted:** a target framework given to `selvage mcp`, `candidates`, `method` or `bind` could bring further properties for MSBuild ([GHSA-cg7h-qmg9-wvh3](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-cg7h-qmg9-wvh3)); `selvage live start` and `live verify` could start a program `dotnet` of the current directory on Windows, and every tool could be found through an entry
+of the search path that is no full path ([GHSA-f3mp-rgpq-v33g](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-f3mp-rgpq-v33g)); `selvage status` ran targets a response file named, started an SDK that a `global.json` of the repository named (`sdk.paths`) and was marked as read-only ([GHSA-6gx4-wm2w-j666](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-6gx4-wm2w-j666)); the language server read files of a workspace before it was trusted ([GHSA-9pwq-6w7x-29pg](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-9pwq-6w7x-29pg)).
+The extension for Visual Studio was built with these changes on Linux and not run.
 
 ## Developed as 1.3.0, part of 1.5.0
 

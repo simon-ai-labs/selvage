@@ -410,7 +410,7 @@ Without saving, the `return` is marked: `SEL2001`, input `total = 0, paid = 1`. 
 | incomplete | Only a build can say more: the project was never built, the project file, `Directory.Build.*`, `Directory.Packages.props` or the restored packages changed, there is a new C# file, a source generator would have to run again, the project takes its rules from a `SelvageProject`, or the text does not compile |
 | unavailable | `SEL4032`: the service or the prover is missing or failed. `SEL4031`: `selvage.config` is wrong |
 | off | `selvage.config` says so |
-| untrusted | The workspace is not trusted. A verification runs your code, as a build does |
+| untrusted | The workspace is not trusted. A verification runs your code, as a build does, so until then no file of the project is read, also not `selvage.config` |
 | paused | You paused it. *Resume* verifies the text at hand |
 
 **This is never evidence.** Nothing the editor shows is written as a result, `selvage.required.json` is not compared, and the hints `SEL5001` and `SEL5002` come from the build alone. Only a build proves. What it gains: a proof that Lean accepted while

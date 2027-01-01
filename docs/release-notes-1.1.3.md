@@ -18,6 +18,12 @@
 
 `dotnet tool exec selvage start` references the package, installs the tool and Lean, installs or fetches the extension of your editor and builds once if there is a rule. It asks before it changes anything.
 
+## Security
+
+- **A false proof is closed, also in `1.1.1` and `1.1.2`.** If a library has a name that no compiler gives it, such as `!Lib`, two types could count as one, and a rule was proven for a method that .NET cannot load ([GHSA-fwhr-q2vv-5v9r](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-fwhr-q2vv-5v9r)). Names of libraries no longer take part in that comparison, and a library with a name that is no valid text is refused (`SEL1101`). Build again with this version if you use DLLs you did not get from a compiler you trust.
+- `selvage live` starts `dotnet` only from a full path on the search path, not a program of that name in the current directory ([GHSA-f3mp-rgpq-v33g](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-f3mp-rgpq-v33g)).
+- Without trust the language server reads no file of a workspace, and a reference with a directory in its name is refused ([GHSA-9pwq-6w7x-29pg](https://github.com/simon-ai-labs/selvage/security/advisories/GHSA-9pwq-6w7x-29pg)).
+
 ## Limits
 
 - Four time targets are missed. With 40 methods an unchanged Debug build costs 2.7 s more than plain C# (target 0.25 s) and a build after a prepared edit 3.3 s more (target 0.5 s). In the editor a refutation takes 414 ms (target 200 ms) and a proof 1.6 s (target 1 s) after the pause in typing, both at the 95th percentile. See [the measurements](live-performance.md) for the causes.
