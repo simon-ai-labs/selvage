@@ -73,8 +73,8 @@ first build on a new one, and for the checks of a pull request. No rule means an
 
 \subsection{For contributors}
 
-\change{442}{The checks of a pull request in under ten minutes}
-{The workflow \code{verify} took 49 minutes in the median. The entries below cut it into parts that run side by side and take out what was done more than once; every check it made before is still made.}
+\change{442}{The checks of a pull request in about twelve minutes instead of 49}
+{The entries below cut the workflow \code{verify} into parts that run side by side and take out what was done more than once; every check it made before is still made. It took 49 minutes in the median; the first two complete runs took 11:34 and 12:38 minutes.}
 
 \change{443}{A run shows where its time went}
 {The summary of a run lists every job with its budget and the slowest tests. A job over its budget is marked, and no time ever turns a run red.}
@@ -83,7 +83,7 @@ first build on a new one, and for the checks of a pull request. No rule means an
 {Every job that builds the tool proved the same rules again. One job does it now, and the run fails unless the DLLs in the packages are byte for byte the ones that were proven.}
 
 \change{451}{The end-to-end tests are distributed by recorded times}
-{Ten machines with four processes each take the tests, by weights that a script writes anew from a run. The last job compares the tests that were found with those that ran, so none can be lost on the way.}
+{Sixteen machines with four processes each take the tests, by weights that a script writes anew from a run. The last job compares the tests that were found with those that ran, so none can be lost on the way.}
 
 \change{450}{The longest end-to-end tests are cut into shorter ones}
 {No part of the tests can be shorter than its longest test. The longest are several tests now, or prove no more rules than they need; what they state is unchanged.}
