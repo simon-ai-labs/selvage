@@ -90,10 +90,10 @@ public class PredicateContractTests // issue 118
 
     [TestMethod]
     [DataRow("Kept.All(x => x > 0)", "Kept.All(x => x > 0)", "it needs a parameter")]
-    [DataRow("c.All(x => x != null)", "c.All(x => x != null)", "it needs a parameter")]
+    [DataRow("c.All(x => x)", "c.All(x => x)", "it needs a parameter")]
     public void FieldsAndOtherEntriesAreRefused(string clause, string at, string reason)
     {
-        var diagnostic = ContractBinder.Bind(TestSources.Compile(Source("(bool r) => " + clause, "bool M(int[] b, string[] c)"))).Diagnostics.Single();
+        var diagnostic = ContractBinder.Bind(TestSources.Compile(Source("(bool r) => " + clause, "bool M(int[] b, bool[] c)"))).Diagnostics.Single();
         Assert.AreEqual(at, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
         StringAssert.Contains(diagnostic.GetMessage(), reason);
     }
@@ -379,6 +379,53 @@ public class PredicateContractTests // issue 118
             Assert.IsTrue(Given(new(0, "") { Items = [] }));
             Assert.IsFalse(Given(new(0, "") { Items = [null] }), "An entry that no .NET program can have.");
         }
+    }
+
+    private static IrObject Text(int id, string text)
+    {
+        var made = Of(id, "System.String", (IrText.Field.Name, IrValue.Of(IrType.BigInteger, IrText.Number(text))), (IrText.Length.Name, Number(text.Length)));
+        made.Text = text;
+        return made;
+    }
+
+    private static IrObject Texts(string?[] entries) => new(0, "") { Items = entries.Select((e, n) => e is null ? null : (object?)Text(n + 1, e)).ToList() };
+
+    /// <summary>A string as an entry: compared with null, a literal and a parameter, and its length where null was asked for (ADR-77).</summary>
+    [TestMethod] // issue 571
+    [DataRow("a.All(x => x != null)", new[] { "a", null }, false)]
+    [DataRow("a.All(x => x != null)", new[] { "a", "" }, true)]
+    [DataRow("a.Any(x => x == \"big\")", new[] { null, "big" }, true)]
+    [DataRow("a.Any(x => x == \"big\")", new[] { null, "Big" }, false)]
+    [DataRow("a.Any(x => x == name)", new[] { null, "k" }, true)]
+    [DataRow("a.Any(x => x == name)", new[] { null, "" }, false)]
+    [DataRow("a.All(x => x != null && x.Length > 1)", new[] { "ab", "abc" }, true)]
+    [DataRow("a.All(x => x != null && x.Length > 1)", new[] { "ab", "a" }, false)]
+    [DataRow("a.All(x => x != null && x.Length > 1)", new[] { "ab", null }, false)]
+    [DataRow("a.All(x => x is null || x.Length > 1)", new[] { "ab", null }, true)]
+    [DataRow("a.Any(x => !(x == null) && x.Length == 0)", new[] { null, "" }, true)]
+    [DataRow("a.Any(x => x == \"ab\" && x.Length == 2)", new[] { "ab" }, true)]
+    public void AConditionAsksAStringAsAnEntry(string clause, string?[] entries, bool holds)
+    {
+        foreach (var type in new[] { "string[]", "List<string>", "IReadOnlyList<string>", "IEnumerable<string>", "ImmutableArray<string>" })
+        {
+            var rule = Bind(clause, type + " a, string name");
+            Assert.IsEmpty(IrTypeChecker.Check(rule));
+            object?[] arguments = [Texts(entries), Text(9, "k")];
+            Assert.AreEqual(holds, IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, True).Read(rule), True).IsTrue, type);
+        }
+    }
+
+    [TestMethod] // issue 571
+    [DataRow("a.All(x => x.Length > 1)", "x.Length > 1")]
+    [DataRow("a.All(x => x == null || x == name || name.Length > x.Length)", "x == null || x == name || name.Length > x.Length", DisplayName = "the string of the call is not asked for")]
+    [DataRow("a.Any(x => x == null && x.Length > 1)", "x == null && x.Length > 1")]
+    [DataRow("a.Any(x => x != \"ab\" && x.Length > 1)", "x != \"ab\" && x.Length > 1", DisplayName = "null is another text as well")]
+    public void TheLengthOfAStringThatMayBeNullIsRefused(string clause, string at)
+    {
+        var diagnostic = TestSources.Single(Bound(clause, "List<string> a, string name").Diagnostics, "SEL1001");
+
+        TestSources.AssertAt(diagnostic, at);
+        StringAssert.Contains(diagnostic.GetMessage(), "ends in an exception for some entry");
     }
 
     /// <summary>An array of an open class can be one of a derived class. What a field holds behind <c>IEnumerable</c> can be a query.</summary>

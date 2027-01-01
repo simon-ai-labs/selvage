@@ -151,6 +151,11 @@ namespace Selvage.Frontend.Binding
         private static IEnumerable<IrPlace> Known(IrExpr e, IReadOnlyList<IrObservation> read, bool holds)
             => e.Kind == IrKind.Param ? !holds && read[e.Index] is { Kind: IrObservationKind.IsNull, Place: var asked } ? [new IrPlace(asked.Root, asked.Fields, asked.Old || asked.Fields.Count == 0)] : []
                 : e.Op == IrOp.Not ? Known(e.Children[0], read, !holds)
-                : e.Op == (holds ? IrOp.And : IrOp.Or) ? e.Children.SelectMany(c => Known(c, read, holds)) : [];
+                : e.Op == (holds ? IrOp.And : IrOp.Or) ? e.Children.SelectMany(c => Known(c, read, holds))
+                // The comparison of two strings is a choice, also the one with null. A branch that always has the other value was not taken.
+                : e.Kind == IrKind.Cond && Is(e.Children[1], !holds) ? Known(e.Children[0], read, false).Concat(Known(e.Children[2], read, holds))
+                : e.Kind == IrKind.Cond && Is(e.Children[2], !holds) ? Known(e.Children[0], read, true).Concat(Known(e.Children[1], read, holds)) : [];
+
+        private static bool Is(IrExpr e, bool value) => e is { Kind: IrKind.Const, Type: IrType.Bool } && e.Value == (value ? "true" : "false");
     }
 }

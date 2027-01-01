@@ -26,6 +26,7 @@ public sealed class SelfVerificationTests
     private const string OfAStruct = "an instance member of a struct cannot carry a rule";
     private const string ReadsAList = $"reads a list in a field or behind an interface; version {Published}, which checks this build, does not describe that (ADR-61, issue 117)";
     private const string TakesAnImmutableArray = $"takes an ImmutableArray; version {Published}, which checks this build, does not describe that (ADR-77, issue 571)";
+    private const string TakesAListOfStructs = $"takes a list whose entries are structs; version {Published}, which checks this build, does not describe that (ADR-77, issue 571)";
     private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
     private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
@@ -114,6 +115,11 @@ public sealed class SelfVerificationTests
         ["ProgramKinds.get_Void/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.get_OpenList/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.get_OpenNullable/0"] = "returns a constant and has no parameter",
+        ["ProgramStrings.Search/3"] = TakesAListOfStructs, // issue 571
+        ["Structs.Holds/1"] = TakesAListOfStructs, // issue 571
+        ["ProgramKinds.IsString/1"] = "a rule would repeat the body", // issue 571
+        ["ObjectTranslator.Is/2"] = "a rule would repeat the body", // issue 571
+        ["ProgramTables.get_Spelled/0"] = "a rule would repeat the body",
         ["IrSlot.Immutable/1"] = "a rule would repeat the body", // issue 571
         ["ProgramKinds.get_OpenImmutable/0"] = "returns a constant and has no parameter", // issue 571
         ["ProgramImmutable.Load/1"] = "a table from one kind to a number, so a rule would repeat the body", // issue 571
@@ -372,7 +378,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber or TakesAnImmutableArray or TakesAListOfStructs).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains($"Include=\"Selvage.Build\" Version=\"{Published}\"", StringComparison.Ordinal),
             $"Selvage.Build is no longer {Published}. Give these a rule or another reason: " + string.Join(", ", waiting));

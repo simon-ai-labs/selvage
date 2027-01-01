@@ -1259,7 +1259,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(IEnumerable<(int, Pair)> a) => a.All(x => x.Item1 > x.Item2.A);", null)]
     [DataRow("public static bool M(ImmutableArray<(int, int)> a) => a.Any(x => x.Item1 > x.Item2);", null)]
     [DataRow("public static int M(List<Pair> a) => a[1].A;", null, DisplayName = "the entry of a list")]
-    [DataRow("public static bool M(List<string> a) => a.All(x => x != null);", "an invalid path", DisplayName = "a string as an entry, which no delegate takes")]
+    [DataRow("public static bool M(List<string> a) => a.All(x => x != null);", "System.Linq.Enumerable::All asks a function for entries that are strings", DisplayName = "a string as an entry, which no function takes")]
     [DataRow("public static int M(Pair[] a) => a[1].A;", "outside the profile", DisplayName = "an array of structs")]
     [DataRow("public static bool M(IEnumerable<int?> a) => a.All(x => x > 0);", "a generic method outside the profile", DisplayName = "a Nullable as an entry")]
     public void EntriesThatAreStructsAreDescribed(string members, string? reason)

@@ -31,6 +31,12 @@ public static partial class ProgramExtractor
                 return false;
             }
 
+            // ProgramPaths refuses the function as well, but says nothing of the entries.
+            if (kinds.IsString(entry))
+            {
+                throw new Refused($"System.Linq.{(isImmutable ? "ImmutableArrayExtensions" : "Enumerable")}::{(isAny ? "Any" : "All")} asks a function for entries that are strings, and in the model no function takes a string; that is outside the profile. A loop over the entries is described.");
+            }
+
             var truth = Types.Of("System.Boolean", false);
             var sequence = ProgramKind.Object with { Type = Types.Of(ProgramTypes.Sequence, entry.Type) };
             var condition = ProgramKind.Object with { Delegate = kinds.Function([entry], ProgramKind.Bool), Type = Types.Of(ProgramTypes.Function + "2", entry.Type, truth) };

@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Reflection.Emit;
+using System.Runtime.InteropServices;
 using Selvage.Cli.Identity;
 using Selvage.Frontend.Binding;
 
@@ -302,7 +304,7 @@ public sealed class ProgramModelTests
     private static CSharpCompilation CompilationFor(string source, OptimizationLevel optimization)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll" or "netstandard.dll").Select(p => MetadataReference.CreateFromFile(p));
+            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll" or "System.Collections.Immutable.dll" or "netstandard.dll").Select(p => MetadataReference.CreateFromFile(p));
         return CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization));
     }
@@ -2249,6 +2251,83 @@ public sealed class ProgramModelTests
         }
     }
 
+    private static bool IsImmutable(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>);
+
+    /// <summary>The ImmutableArray with this array in it, and the one of default for null.</summary>
+    private static object Frozen(IList? array, Type element) => typeof(ImmutableCollectionsMarshal).GetMethod(nameof(ImmutableCollectionsMarshal.AsImmutableArray))!.MakeGenericMethod(element).Invoke(null, [array])!;
+
+    /// <summary>
+    /// IEnumerable and ImmutableArray as parameters (ADR-77), behind the first a list and an array: null and default, no entry, two parameters that are the same one,
+    /// a condition that throws, reading twice, and entries that are structs or of a class that is not sealed.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task MoreSequencesBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 571
+    {
+        const string header = "using System; using System.Collections.Generic; using System.Collections.Immutable; using System.Linq; public class Item { public int V; }\npublic static class T\n{\n";
+        const string conditions = """
+            static bool Good(Item x) => x.V > 0;
+            public static bool AllPositive(SEQ<int> a, SEQ<int> b, int i) => a.All(x => x > 0);
+            public static bool AnyMore(SEQ<long> a, SEQ<long> b, int i) => a.Any(x => x > i);
+            public static bool Twice(SEQ<int> a, SEQ<int> b, int i) => a.Any(x => x == i) && a.All(x => x <= i) && b.Any(x => x > 0);
+            public static bool AllGood(SEQ<Item> a, SEQ<Item> b, int i) => a.All(Good);
+            public static bool AnyRead(SEQ<Item> a, SEQ<Item> b, int i) => a.Any(x => x.V > 0);
+            public static int Calls(SEQ<int> a, SEQ<int> b, int i) { var n = 0; a.All(x => { n++; return x > 0; }); a.Any(x => { n += 100; return x > 0; }); return n; }
+            public static bool Nothing(SEQ<int> a, SEQ<int> b, int i) { Func<int, bool> none = null; return a.All(none); }
+
+            """;
+        const string members = """
+            public static int Length(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a.Length;
+            public static bool IsEmpty(ImmutableArray<Item> a, ImmutableArray<Item> b, int i) => a.IsEmpty;
+            public static bool IsDefault(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a.IsDefault;
+            public static bool IsDefaultOrEmpty(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a.IsDefaultOrEmpty;
+            public static int At(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a[i];
+            public static int Field(ImmutableArray<Item> a, ImmutableArray<Item> b, int i) => a[i].V;
+            public static bool Same(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a == b;
+            public static bool Differ(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a != b;
+            public static int Sum(ImmutableArray<int> a, ImmutableArray<int> b, int i) { var sum = 0; for (var n = 0; n < a.Length; n++) sum = unchecked(sum + a[n]); return sum; }
+
+            """;
+        string Of(string text, string sequence) => header + text.Replace("SEQ", sequence, StringComparison.Ordinal) + "}";
+
+        foreach (var entry in new[] { "class", "struct" })
+        {
+            string As(string source) => source.Replace("public class Item", "public " + entry + " Item", StringComparison.Ordinal);
+            foreach (var arrays in new[] { false, true })
+            {
+                var passed = await ItemsAgreeAsync(As(Of(conditions, "IEnumerable")), optimization, ProgramShape.List, arrays);
+                foreach (var name in new[] { "AllPositive", "AnyMore", "Twice", "AnyRead", "AllGood" })
+                {
+                    Assert.Contains(name + ": 1", passed);
+                    Assert.Contains(name + ": 0", passed);
+                    Assert.Contains(name + ": threw argumentNull", passed);
+                }
+
+                Assert.AreEqual(entry == "class", passed.Contains("AllGood: threw nullReference"), "Only an entry that is an object can be null.");
+                Assert.Contains("Calls: 101", passed, "Both stop at the first entry that decides.");
+            }
+
+            var frozen = await ItemsAgreeAsync(As(Of(conditions, "ImmutableArray")), optimization, ProgramShape.Array);
+            foreach (var name in new[] { "AllPositive", "AnyMore", "Twice", "AnyRead", "AllGood" })
+            {
+                Assert.Contains(name + ": 1", frozen);
+                Assert.Contains(name + ": 0", frozen);
+                Assert.Contains(name + ": threw nullReference", frozen, "The ImmutableArray of default has no array.");
+            }
+
+            Assert.Contains("Nothing: threw nullReference", frozen, "The array is asked for before the function.");
+            Assert.Contains("Nothing: threw argumentNull", frozen);
+        }
+
+        var read = await ItemsAgreeAsync(Of(members, ""), optimization, ProgramShape.Array);
+        foreach (var line in new[] { "Length: 0", "Length: 3", "Length: threw nullReference", "IsEmpty: 1", "IsEmpty: threw nullReference", "IsDefault: 1", "IsDefault: 0", "IsDefaultOrEmpty: 1", "IsDefaultOrEmpty: 0",
+            "At: 5", "At: threw indexOutOfRange", "At: threw nullReference", "Field: 5", "Field: threw nullReference", "Same: 1", "Same: 0", "Differ: 1", "Differ: 0", "Sum: threw nullReference" })
+        {
+            Assert.Contains(line, read);
+        }
+    }
+
     private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape, bool arrays = false)
     {
         var image = Compile(source, optimization);
@@ -2293,7 +2372,8 @@ public sealed class ProgramModelTests
                     return element.IsEnum ? Enum.ToObject(element, value ?? 0) : Convert.ChangeType(value ?? 0, element, CultureInfo.InvariantCulture);
                 }
 
-                var made = value is null ? null : Activator.CreateInstance(item);
+                // A struct is always there, so null stands for its zero.
+                var made = value is null && !item.IsValueType ? null : Activator.CreateInstance(item);
                 item.GetField("V")!.SetValue(made ?? Activator.CreateInstance(item), (int)(value ?? 0));
                 return made;
             }
@@ -2311,7 +2391,7 @@ public sealed class ProgramModelTests
                     array.SetValue(Entry(values[n]), n);
                 }
 
-                return type.IsArray || arrays ? array : (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element), array)!;
+                return type.IsArray || arrays || IsImmutable(type) ? array : (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element), array)!;
             }
 
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
@@ -2351,7 +2431,7 @@ public sealed class ProgramModelTests
                 foreach (var index in new[] { 0, 1, 3, -1, int.MinValue })
                 {
                     inputs.Add($"([{string.Join(", ", heap)}], [{first}, {second}, {Lean(index)}])");
-                    var ran = Run(method, [a!, b!, index]);
+                    var ran = Run(method, IsImmutable(type) ? [Frozen(a, element), Frozen(b, element), index] : [a!, b!, index]);
                     expected.Add($"{method.Name}: {(type.IsInterface && ran == "threw argumentOutOfRange" ? "threw other" : ran)}");
                 }
             }

@@ -187,9 +187,13 @@ public sealed class TupleRuleTests // issue 579
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Status == ResultStatus.Proven));
     }
-    /// <summary>A loop reads entries that no clause names one by one. That none of them is null the model does not know, so the rule stays open and is not proven by assuming it.</summary>
-    [TestMethod]
-    public async Task ALoopOverAListOfTuplesStaysOpen()
+
+    /// <summary>
+    /// A condition for all entries assumes that each of them is there, and so a loop over them is proven (ADR-77). Without such a condition nothing is assumed: the model does not know that none is null,
+    /// and the rule stays open.
+    /// </summary>
+    [TestMethod] // issue 571
+    public async Task ALoopOverAListOfTuplesNeedsAConditionForItsEntries()
     {
         var fixture = Fixture.Create("Pairs", Source("""
             [Verify]
@@ -202,18 +206,20 @@ public sealed class TupleRuleTests // issue 579
             }
 
             [Verify]
-            public static bool AllPositive(List<(int N, bool Open)> xs)
+            public static bool Unasked(List<(int N, bool Open)> xs)
             {
                 Spec.Requires(xs != null);
-                Spec.Ensures((bool r) => r == xs.All(x => x.N > 0));
-                for (var i = 0; i < xs.Count; i++) if (xs[i].N <= 0) return false;
-                return true;
+                Spec.Ensures((bool r) => !r || xs.Count > 0);
+                for (var i = 0; i < xs.Count; i++) if (xs[i].Open) return true;
+                return false;
             }
             """));
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir);
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        Assert.IsTrue(E2E.ReadResult(outDir).Results.Where(r => r.Title is "AnyOpen" or "AllPositive").All(r => r.Status == ResultStatus.Unknown && r.Counterexample is null), run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.AreEqual(ResultStatus.Proven, results.Single(r => r.Title == "AnyOpen").Status, run.ToString());
+        Assert.IsTrue(results.Single(r => r.Title == "Unasked") is { Status: ResultStatus.Unknown, Counterexample: null }, run.ToString());
     }
 
     private const string Wrong = """
