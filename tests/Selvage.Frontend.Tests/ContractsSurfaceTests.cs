@@ -179,7 +179,7 @@ public sealed class SpecSurfaceTests
         Spec.Requires(Observed(false));
         Spec.State((int s) => s != 3);
         Spec.Step(state);
-        Spec.Ensures((int r) => r < 0);
+        Spec.Ensures((int r) => r < action);
         return state;
     }
 

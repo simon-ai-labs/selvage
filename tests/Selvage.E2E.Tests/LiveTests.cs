@@ -486,7 +486,7 @@ public sealed class LiveTests
         Assert.IsTrue(File.Exists(tool), tool);
         var environment = new Dictionary<string, string?>
         {
-            ["PATH"] = first + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"), ["DOTNET_ROOT"] = Path.GetDirectoryName(ProcessRunner.Locate("dotnet")!), ["SELVAGE_HOME"] = home.Directory,
+            ["PATH"] = first + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"), ["DOTNET_ROOT"] = Path.GetDirectoryName(ProcessRunner.Locate("dotnet")), ["SELVAGE_HOME"] = home.Directory,
         };
         try
         {

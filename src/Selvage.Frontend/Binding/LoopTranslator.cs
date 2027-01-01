@@ -31,7 +31,7 @@ namespace Selvage.Frontend.Binding
         {
             if (calls.Count == 0)
             {
-                return new IrLoop[0];
+                return [];
             }
 
             var loops = syntax.DescendantNodes(n => !(n is AnonymousFunctionExpressionSyntax || n is LocalFunctionStatementSyntax))
@@ -137,7 +137,7 @@ namespace Selvage.Frontend.Binding
 
             if (ContractBinder.MapType(op.Type) is { } type)
             {
-                return Observe(IrObservation.Value(new IrPlace(root, new IrField[0], true), type));
+                return Observe(IrObservation.Value(new IrPlace(root, [], true), type));
             }
 
             Unsupported(op.Syntax, Describe(op));
