@@ -245,7 +245,7 @@ A clause may use:
 
 Everything else is refused: other constructs, for example shifts, with `SEL1001`, any other call with `SEL1002`, and conversions that are not named here with `SEL1006`, for example to a smaller type, from `byte` or `ushort` to `uint` or `ulong`, and from a `char` of a string.
 
-A method with `[Verify]` has at most five parameters, `this` not counted. A static method on values has at least one (a static getter has none; version `1.1.0` still refuses it). It can be `private`, and so can its class.
+A method with `[Verify]` has at most 16 parameters, `this` not counted (five before `1.5.0`). A static method on values has at least one (a static getter has none; version `1.1.0` still refuses it). It can be `private`, and so can its class.
 
 The accessor of a property or an indexer can carry `[Verify]` as well: it stands before `get`, `set` or `init`, and the clauses are the first statements of its body. Reports call it `get_Name` and `set_Name`. An operator, a local function or a lambda cannot; `[Verify]` on one is `SEL1009`. This works from `1.1.0` on. `1.0.1` reports the clauses in an accessor as `SEL1013`, and `[Verify]` in such a place without a clause not at all.
 

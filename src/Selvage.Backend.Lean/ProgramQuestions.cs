@@ -80,6 +80,24 @@ public static class ProgramQuestions
         ]);
 
     /// <summary>
+    /// <c>GetValueOrDefault</c> of <c>CollectionExtensions</c>, with and without a value for a key that is missing (sources of the runtime: CollectionExtensions.cs). It refuses null in the place of the
+    /// dictionary itself, and then does what <c>TryGetValue</c> does.
+    /// </summary>
+    public static ProgramMethod OrDefault(int token, ProgramKind self, ProgramKind key, ProgramKind value, bool given, string name)
+    {
+        // ldarg.2, ret or ldc.i4.0, conv.i8 for a value of 64 bits, ret
+        byte[] other = given ? [0x04, 0x2A] : value.IsWide ? [0x16, 0x6A, 0x2A] : [0x16, 0x2A];
+        return Described(token, self, key, value, name,
+        [
+            // ldarg.0, brtrue.s over (newobj, throw)
+            0x02, 0x2D, 0x06, 0x73, .. Bytes(NoKey.Token), 0x7A, .. Null(key, true),
+            // ldarg.0, the key, call, ldc.i4.0, conv.i8, bne.un.s over the other value
+            0x02, .. Number(key), 0x28, .. Bytes(Has.Token), 0x16, 0x6A, 0x33, (byte)other.Length, .. other,
+            0x02, .. Number(key), 0x28, .. Bytes(Kept.Token), .. value.IsWide ? Array.Empty<byte>() : [0x69], 0x2A,
+        ]) with { IsStatic = true, Parameters = given ? [self, key, value] : [self, key] };
+    }
+
+    /// <summary>
     /// The code with <c>TryGetValue</c> as one instruction that names the local variable whose address stands directly before it, as <c>markTries</c> in
     /// <c>proofs/Selvage/Program/Decode.lean</c> has it. Any other address stays, and is refused later.
     /// </summary>

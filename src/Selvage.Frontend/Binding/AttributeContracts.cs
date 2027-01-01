@@ -144,8 +144,8 @@ namespace Selvage.Frontend.Binding
     /// </summary>
     public static class AttributeContracts
     {
-        /// <summary>The most parameters a method with a rule can have.</summary>
-        public const int MaxParameters = 5;
+        /// <summary>The most parameters a method with a rule can have: as many as <c>Func</c> and <c>Action</c> of .NET.</summary>
+        public const int MaxParameters = 16;
 
         private const string Contracts = "Selvage.Contracts";
 

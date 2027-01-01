@@ -1525,6 +1525,8 @@ public sealed class ProgramModelTests
             public static int ItemEnum(Dictionary<Tone, Tone> a, Tone k) => (int)a[k];
             public static int ItemText(Dictionary<string, int> a, string k) => a[k];
             public static bool KnownText(IReadOnlyDictionary<string, string> a, string k) => a.ContainsKey(k);
+            public static int OrZero(Dictionary<int, int> a, int k) => a.GetValueOrDefault(k);
+            public static long OrOther(IReadOnlyDictionary<string, long> a, string k) => a.GetValueOrDefault(k, 77);
             public static int Tried(Dictionary<int, int> a, int k) => a.TryGetValue(k, out var v) ? v : checked(v - 9);
             public static long TriedWide(IReadOnlyDictionary<string, long> a, string k) { long v = 77; if (!a.TryGetValue(k, out v)) return v; return v + v; }
             public static int TriedEnum(Dictionary<int, Tone> a, int k) { var found = a.TryGetValue(k, out var v); return found ? (int)v : -(int)v; }

@@ -32,7 +32,7 @@ public sealed class AutoProofTests
     }
 
     [TestMethod]
-    public void BooleanSignaturesAreEnumeratedUpToTheMostParametersARuleCanHave()
+    public void BooleanSignaturesAreEnumeratedUpToFiveParameters()
     {
         var one = For("public static bool M(bool a) => !a;");
         Assert.AreEqual("bool-cases", one.Strategy);
@@ -46,6 +46,7 @@ public sealed class AutoProofTests
         Assert.AreEqual("bool-cases", five.Strategy);
         Assert.Contains("cases p0 <;> cases p1 <;> cases p2 <;> cases p3 <;> cases p4 <;>\n", five.Proof);
         Assert.Contains("[.bool, .bool, .bool, .bool, .bool]", five.Proof);
+        // issue 548: a rule can have more parameters, and trying every assignment would take twice as long with each. Such a method is proven as a program.
         Assert.IsNull(Try("public static bool M(bool a, bool b, bool c, bool d, bool e, bool f) => a;"));
     }
 

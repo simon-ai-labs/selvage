@@ -13,7 +13,7 @@ namespace Selvage.Frontend.Binding
         public static string? Reason(IMethodSymbol method) => Declaration(method) ?? Types(method, objects: true, floatingPoint: true);
 
         /// <summary>
-        /// The reason that stays when the outer form is changed: a type of the signature, or how the method is called. <c>null</c> if there is none. For a method with six
+        /// The reason that stays when the outer form is changed: a type of the signature, or how the method is called. <c>null</c> if there is none. For a method with too many
         /// parameters, one of them outside the profile, <see cref="Reason"/> names the number first, as the binder does, and to change that alone would lead to the next refusal.
         /// </summary>
         public static string? Obstacle(IMethodSymbol method) => Called(method, objects: true, floatingPoint: true);
@@ -40,7 +40,7 @@ namespace Selvage.Frontend.Binding
                 return "move the decision into an ordinary static method that takes the values it needs";
             }
 
-            return method.Parameters.Length > AttributeContracts.MaxParameters ? "take at most five parameters, for example by handing over an object of a class of the same assembly" : null;
+            return method.Parameters.Length > AttributeContracts.MaxParameters ? "take at most " + AttributeContracts.MaxParameters.ToString(CultureInfo.InvariantCulture) + " parameters, for example by handing over an object of a class of the same assembly" : null;
         }
 
         /// <summary>Why the kind, the place, the number of parameters of the method lets it carry no rule; <c>null</c> if they do.</summary>
@@ -63,7 +63,7 @@ namespace Selvage.Frontend.Binding
 
             if (method.Parameters.Length > AttributeContracts.MaxParameters)
             {
-                return "it has " + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + " parameters; a rule supports at most five";
+                return "it has " + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + " parameters; a rule supports at most " + AttributeContracts.MaxParameters.ToString(CultureInfo.InvariantCulture);
             }
 
             // A static getter has none either, but it stands for one value, and a rule can say which.
