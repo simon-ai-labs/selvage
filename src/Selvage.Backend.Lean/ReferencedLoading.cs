@@ -76,7 +76,7 @@ internal sealed partial class ReferencedAssemblies
 
         public bool IsValue => Type is { } type && ReferencedAssemblies.IsValue(type);
 
-        public override string ToString() => Type is { } type ? Name(type) : Variable is { } at ? at.Module.Md.GetString(at.Module.Md.GetGenericParameter(at.Handle).Name) : Form[0] == '[' ? $"{Parts[0]}{Form.Split(';')[0]}" : Key;
+        public override string ToString() => Type is { } type ? Name(type) : Variable is { } at ? at.Module.Md.GetString(at.Module.Md.GetGenericParameter(at.Handle).Name) : Form[0] == '[' ? $"{Parts[0]}{Form.Split(';')[0]}" : Parts.IsEmpty ? Form : $"{Form}<{string.Join(", ", Parts)}>";
 
         private static int Counted(ImmutableArray<Shape> parts)
             => 1 + parts.Sum(p => (long)p.Count) is var count && count <= MostInOne ? (int)count : throw new NotLoaded($"a type that is put together from more than {MostInOne} types");
@@ -348,13 +348,13 @@ internal sealed partial class ReferencedAssemblies
         return !definition.GetDeclaringType().IsNil ? $"{Name(type with { Type = definition.GetDeclaringType() })}/{name}" : definition.Namespace.IsNil ? name : $"{reader.GetString(definition.Namespace)}.{name}";
     }
 
-    private static Shape Of(Declared type, ImmutableArray<Shape> arguments) => new($"{type.Module.Name}#{MetadataTokens.GetRowNumber(type.Type)}", arguments) { Type = type };
+    private static Shape Of(Declared type, ImmutableArray<Shape> arguments) => new($"{type.Module.Number}#{MetadataTokens.GetRowNumber(type.Type)}", arguments) { Type = type };
 
     /// <summary>The type with its own type parameters as the arguments.</summary>
     private static Shape Open(Declared type) => Of(type, Variables(type.Module, type.Definition.GetGenericParameters()));
 
     private static ImmutableArray<Shape> Variables(Module module, GenericParameterHandleCollection parameters)
-        => [.. parameters.Select(p => new Shape($"!{module.Name}#{MetadataTokens.GetRowNumber(p)}", []) { Variable = (module, p) })];
+        => [.. parameters.Select(p => new Shape($"!{module.Number}#{MetadataTokens.GetRowNumber(p)}", []) { Variable = (module, p) })];
 
     /// <summary>What stands in the definition of a type, with the arguments of the type in the place of its own type parameters.</summary>
     private static Shape Put(Shape inside, Shape type)
