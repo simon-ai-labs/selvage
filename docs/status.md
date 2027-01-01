@@ -5,10 +5,12 @@ what is missing.
 
 ## In development for 1.8.0
 
-**Lists a method makes and fills ([issue 573](https://github.com/simon-ai-labs/selvage/issues/573), [ADR-81](adr/ADR-81-lists-a-method-makes.md)), the part without a loop:** `new List<T>()`, with a capacity as well, `Add` and replacing an entry are in the model, next to `Count` and reading. A rule about values that are read from the list is proven. **The proof library changes:** `Model.lean`
-has three more members of .NET, and the search for proofs follows them. No axiom is new, and every kept proof is made again once. **Open in this issue:** `Add` in a loop ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580)) and the list as the result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570)).
-Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build of `Selvage.slnx` without a warning, the unit tests, the end-to-end tests of this change, of the model, of the rules about programs and of the skill (59), the self-tests of the library, and `eng/acceptance/run.sh` in all three parts with 151 of 151 broken variants refuted in Release and in Debug.
-**Not run:** the other end-to-end tests, the coverage, Windows and macOS.
+**Lists a method makes and fills ([issue 573](https://github.com/simon-ai-labs/selvage/issues/573), [ADR-81](adr/ADR-81-lists-a-method-makes.md)):** `new List<T>()`, with a capacity as well, `Add` and replacing an entry are in the model, next to `Count` and reading. A rule about values that are read from the list is proven, also where a loop fills it:
+an invariant then says how long the list is, and may name its first eight entries. **The proof library changes:** `Model.lean` has three more members of .NET, and the search for proofs follows them; the part about loops changes only the search and its proof of correctness. No axiom is new, and every kept proof is made again once.
+**Open in this issue:** the list as the result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570)), and a statement about every entry ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567)).
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 for the part without a loop: the Release build of `Selvage.slnx` without a warning, the unit tests, 59 end-to-end tests, the self-tests of the library and `eng/acceptance/run.sh` in all three parts. For the part with loops: the unit tests, the self-tests of the library, the end-to-end tests of lists, loops, new arrays and the
+model against the .NET runtime, with and without optimization, and `eng/acceptance/run.sh programs` with 85 methods of `samples/Programs` proven and 152 of 152 broken variants refuted in Release and in Debug.
+**Not run for the part with loops:** the other two parts of the acceptance, the other end-to-end tests, the coverage, Windows and macOS. The proof digests of the samples are made anew when the issues this one is merged with are in.
 
 ## In development for 1.5.0
 

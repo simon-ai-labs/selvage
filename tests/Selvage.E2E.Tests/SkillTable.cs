@@ -203,7 +203,14 @@ internal static class SkillTable
             "int M(int n) { Spec.Throws<ArgumentOutOfRangeException>(n < 0); Spec.Requires(n < 9); Spec.Ensures((int r) => r == 0); var x = new List<int>(n); return x.Count; }",
             "int M(int i) { Spec.Requires(i < 0 || i > 1); Spec.Throws<ArgumentOutOfRangeException>(true); var x = new List<int> { 1, 2 }; x[i] = 3; return 0; }",
             "int M(int a) { Spec.Throws<ArgumentOutOfRangeException>(true); var x = new List<int> { a }; return x[1]; }");
-        Open("`Add` in a loop", "int M(int a) { Spec.Requires(a >= 0 && a < 9); Spec.Ensures((int r) => r == a); var x = new List<int>(); int i = 0; while (i < a) { Spec.Invariant(() => i >= 0 && i <= a); Spec.Decreases(() => a - i); x.Add(i); i++; } return i; }");
+        static string Fills(string ensures, string invariant, string added, string returned, string limit = "n <= 1000000")
+            => $"int M(int a, int n) {{ Spec.Requires(n >= 1 && {limit}); Spec.Ensures((int r) => {ensures}); var list = new List<{(added[0] == 'n' ? "Leaf" : "int")}>(); for (var i = 0; i < n; i++) {{ Spec.Invariant(() => i >= 0 && i <= n{invariant}); Spec.Decreases(() => n - i); list.Add({added}); }} return {returned}; }} public sealed class Leaf {{ public int N; }}";
+        Works("`Add` in a loop, if an invariant says how long the list is and `Spec.Requires` limits that: `Spec.Invariant(() => i >= 0 && i <= n && list.Count == i)` with `n <= 1000000`", Fills("r == n", " && list.Count == i", "i", "list.Count"));
+        Works("`list[0]` to `list[7]` in an invariant too (`i == 0 \\|\\| list[0] == a`)", Fills("r == a", " && list.Count == i && (i == 0 || list[0] == a)", "i == 0 ? a : i", "list[0]"),
+            Fills("n < 8 || r == 7", " && list.Count == i && (i <= 7 || list[7] == 7)", "i", "n < 8 ? 0 : list[7]"));
+        Open("`Add` in a loop without a clause about `Count`, or with a `Count` that may reach 2147483591", Fills("r == n", "", "i", "list.Count"), Fills("r == n", " && list.Count == i", "i", "list.Count", "n <= int.MaxValue"));
+        Open("`Add(new Item())` in a loop", Fills("r == n", " && list.Count == i", "new Leaf()", "list.Count"));
+        Open("a statement about every entry", Fills("r == n - 1", " && list.Count == i", "i", "list[n - 1]"));
         Open("an entry at a variable index", "int M(int i) { Spec.Requires(i >= 0 && i < 2); Spec.Ensures((int r) => r == 1); var x = new List<int> { 1, 1 }; return x[i]; }");
         Open("`new List<int>().Count` without a variable", Makes("r == 0", "return new List<int>().Count;"));
         Open("a collection expression with entries (`[a, b]`; write `new List<int> { a, b }`)", Makes("r == 2", "List<int> x = [a, a]; return x.Count;"));

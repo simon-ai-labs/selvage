@@ -1,6 +1,6 @@
 # ADR-81 - Lists a method makes and fills
 
-**Status:** accepted and implemented (2027-01-01), for code without a loop. Extends [ADR-14](ADR-14-lists-comparers-any-order.md), [ADR-29](ADR-29-new-arrays.md) and [ADR-61](ADR-61-lists-in-fields-and-interfaces.md). **The trusted model changes:** `Model.lean` has three more members of .NET, `listNew`, `listAdd` and `listSet`,
+**Status:** accepted and implemented (2027-01-01). Extends [ADR-12](ADR-12-exceptions-and-loops.md), [ADR-14](ADR-14-lists-comparers-any-order.md), [ADR-29](ADR-29-new-arrays.md) and [ADR-61](ADR-61-lists-in-fields-and-interfaces.md). **The trusted model changes:** `Model.lean` has three more members of .NET, `listNew`, `listAdd` and `listSet`,
 and the extractor recognises them. No axiom and not the lock changes, and no rule about code that was within the model before means anything else.
 
 ## Context
@@ -20,13 +20,28 @@ A list could be read, and every method that made or changed one ended in `SEL110
    because a program that calls such code is `SEL1101` as a whole.
 7. **Nothing is proven about a method that changes a list that was there before the call.** It may be the same as another one of the caller. The proof search follows `Add` and the indexer, writing, only for an object made during the call, and has no next step for another one. Such a rule stays open (`SEL3001`), as for a store into an array of the caller. A wrong one is still refuted.
 8. **`Contains` and a change do not go together.** ADR-62 gives a list one answer about a key for the whole run (A45). A program that calls `List<T>.Contains` and changes a `List<T>` with the same entries is refused (`SEL1101`), wherever the two stand and whichever lists they are. Lists with other entries cannot be the same list and do not matter.
-9. **A comparer that changes a list while `SequenceEqual`, `Any` or `All` reads it** has no next step in the model, as since ADR-29 for an array.
+9. **A comparer that changes a list while `SequenceEqual`, `Any` or `All` reads it** has no next step in the model, as since ADR-29 for an array. .NET goes through the entries of the start, and nothing is proven about that.
+   **The loops that ADR-70 (issue 566) describes need the same when they arrive:** `Count(p)`, `First(p)`, `Where` and the others read the length once, so a function that changes the length of the list being gone through has to be refused or to have no next step, and never gets a meaning. Nothing of this issue ensures that for them.
+
+### In a loop
+
+10. **A list that a loop fills has another length in each round, so the state at the head holds the length as an unknown number.** With [issue 580](https://github.com/simon-ai-labs/selvage/issues/580) the objects made before the loop have a shape there. An object with fields and an array have the same fields and the same number of entries in every round. For a list whose length is not
+    the same at every arrival there is one more shape, `Made.grown`: a length, and the first entries. That every arrival has it is shown by Lean, also that the length is from 0 to 2147483591; nothing about it is assumed. What is not in the shape is not known in the round, and only an invariant says it: `list.Count == i`, or `i == 0 || list[0] == a`.
+11. **So many first entries are followed as the clauses at the loops name, at most eight.** Without a clause about an entry only the length is followed. Each entry that is followed makes `Add` ask whether it is the one that is added, so many of them would multiply the paths. A place behind the last entry has a value in the shape that says nothing, and reading it needs the proof that the list is longer.
+12. **`Add` needs the proof that the list is not full** (point 5). Without a loop the number is in the code; in a loop it has to follow from the invariant and from `Spec.Requires`, for example `n <= 1000000`. A counter that goes up to `int.MaxValue` leaves the rule open, and rightly: that list cannot be made.
+13. **Two names stay right in a loop for the reason of point 6.** A variable, a field or an entry with the list is a slot that holds the same object at every arrival, which is shown too. The indexer, writing, works in a loop also at a position that is no constant, if it is shown to be inside; the entries that are followed are compared with the position.
+14. **`SequenceEqual` with a comparer has no next step while such a list exists.** Its rule says that the comparer leaves every list as it was, and from a list of which only the first entries are known that cannot be read off.
+
+`Model.lean` does not change for this part: what a program does was there, and only the search and its proof of correctness are new (`SObj.grown`, `changeGrownVC_sound`, `made_sound`).
 
 ## Limits
 
-- No loop: a loop whose method makes an object stays open ([ADR-12](ADR-12-exceptions-and-loops.md)). [Issue 580](https://github.com/simon-ai-labs/selvage/issues/580) is about that.
+- **No statement about every entry,** as "each entry is positive" or "entry `i` is `i`", and so nothing about an entry that no clause names with a constant index. That needs a clause over all entries ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567)).
+- An entry of a list that a loop has filled is not read at a position that is no constant, not even where the value does not matter; `list[list.Count - 1]` stays open.
+- No object made in a round, as in `list.Add(new Item())` ([ADR-12](ADR-12-exceptions-and-loops.md)), and no list made in a round. Objects that were there before go in. The ninth entry and those after it cannot be named in an invariant.
+
 - No list as a result, and no clause that names one ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570)). The rule is about values that are read from the list.
-- An entry is read and replaced at a constant index. At any other one only the exception is proven, where the rule admits no index inside.
+- Without a loop that fills the list an entry is read and replaced at a constant index. At any other one only the exception is proven, where the rule admits no index inside.
 - Every other member, such as `Insert`, `Remove`, `Clear`, `AddRange` and `Sort`, and a collection expression with entries (`[a, b]`), which C# fills through `CollectionsMarshal`, is `SEL1101`.
 - **A condition for `foreach` over a list ([issue 572](https://github.com/simon-ai-labs/selvage/issues/572)), which that issue has to enforce.** `foreach` over a `List<T>` is `SEL1101` today, so nothing is wrong yet. In .NET every `Add` and every replaced entry changes the version, and the next `MoveNext` throws `InvalidOperationException`.
   A model that compares the length with the one at the start notices each `Add`, because a list never gets shorter here. It does not notice a replaced entry, also of the same value. So a program that has both an enumerator of a list and `listSet` has to be refused as a whole (`SEL1101`), and by Lean as well as by the extractor:
@@ -36,7 +51,7 @@ A list could be read, and every method that made or changed one ended in `SEL110
 ## How it is checked
 
 - Lean proves that the search for proofs follows the model (`Sound.lean`, `Correct.lean`, `Outcomes.lean`) and that renumbering the tokens changes nothing (`Renaming.lean`). `ConformanceExamples.lean` has small programs with a true rule that is proven, a false one beside it that is not, and code no compiler writes.
-- `ProgramModelTests` runs 38 methods in the model and on the .NET runtime, compiled with and without optimization: two names, a list in a field, in an object in an array or a list, in a closure and behind an interface, null for the list and for an entry, each index around the ends, each kind of capacity, and the order in which .NET looks at value, null and index.
-- `OwnListTests` proves 18 rules with the real prover, refutes 6 wrong ones with an input at their line, and shows that a list of the caller stays open.
+- `ProgramModelTests` runs 45 methods in the model and on the .NET runtime, compiled with and without optimization: two names, a list in a field, in an object in an array or a list, in a closure and behind an interface, null for the list and for an entry, each index around the ends, each kind of capacity, the order in which .NET looks at value, null and index, and lists that loops fill, read and change.
+- `OwnListTests` proves 35 rules with the real prover, 17 of them about a list in a loop, and refutes 9 wrong ones with an input at their line, 3 of them about a loop. It shows that a list of the caller, an invariant that is wrong or says too little, a list that may be full and the limits above stay open.
 - Unit tests: which members are described with which types, and the neighbours that are not.
-- `samples/Programs/Rounds.cs`: one list with two names, proven, and refuted where the second name is a copy.
+- `samples/Programs/Rounds.cs`: one list with two names, proven, and refuted where the second name is a copy; and a list that a loop fills, proven, and refuted where the first entry is another one.
