@@ -46,6 +46,14 @@
 \tableofcontents
 
 % =============================================================================
+\section{Version 1.6.0 (in development)}
+
+\subsection{For contributors}
+
+\change{518}{The build reports lost tasks, unused code and wrong layout}
+{The rules of .NET 11 and a fixed layout are on for the source and the tests of Selvage, and each rule that is off has its reason beside it. They found a \code{selvage mcp} that waited forever when its input failed with an unexpected error: it now ends with that error.}
+
+% =============================================================================
 \section{Version 1.5.0 (in development)}
 
 Not published yet. This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the

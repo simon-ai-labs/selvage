@@ -42,6 +42,7 @@ public sealed class IrEvaluatorTests
         Assert.AreEqual(IrValue.Overflow, IrValue.Overflow);
         Assert.AreNotEqual(IrValue.Overflow, IrValue.Of(false), "The error state is not a truth value.");
         Assert.AreNotEqual(IrValue.Of(false), IrValue.Overflow);
+        Assert.IsTrue(IrValue.Of(1) == IrValue.Of(1) && IrValue.Of(1) != IrValue.Of(1L) && IrValue.Of(false) != IrValue.Overflow, "The operators say the same.");
         Assert.IsFalse(IrValue.Of(3L).Equals("3"));
         Assert.IsTrue(IrValue.Of(3L).Equals((object)IrValue.Of(3L)));
         Assert.AreEqual(IrValue.Of(3L).GetHashCode(), IrValue.Of(IrType.Int64, 3).GetHashCode());
