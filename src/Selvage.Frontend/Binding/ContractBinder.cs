@@ -114,7 +114,7 @@ namespace Selvage.Frontend.Binding
         private static IEnumerable<Diagnostic> Chains(Compilation compilation, CancellationToken cancellationToken)
             => from tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal)
                from name in tree.GetRoot(cancellationToken).DescendantNodes().OfType<SimpleNameSyntax>()
-               // The name is only a cheap filter before the semantic model is asked; the symbol decides.
+                   // The name is only a cheap filter before the semantic model is asked; the symbol decides.
                where name.Identifier.ValueText == "For" && compilation.GetSemanticModel(tree).GetSymbolInfo(name, cancellationToken).Symbol is IMethodSymbol method
                    && IsContractsType(method.ContainingType, "Verify")
                select Diagnostic.Create(SelDiagnostics.MisplacedChain, (name.Parent as MemberAccessExpressionSyntax ?? (SyntaxNode)name).GetLocation());

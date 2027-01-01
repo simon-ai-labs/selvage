@@ -291,7 +291,9 @@ public sealed class VerifyLoweringTests
 
     private static string Text(IrExpr e) => e.Kind switch
     {
-        IrKind.Const => e.Value!, IrKind.Param => "p" + e.Index, IrKind.Result => "r",
+        IrKind.Const => e.Value!,
+        IrKind.Param => "p" + e.Index,
+        IrKind.Result => "r",
         _ => (e.Kind == IrKind.Cond ? "Cond" : e.Op.ToString()) + "(" + string.Join(", ", e.Children.Select(Text)) + ")",
     };
 

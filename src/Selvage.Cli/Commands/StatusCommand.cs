@@ -46,8 +46,12 @@ public static class StatusCommand
         var (approved, refused) = Approved(Path.Combine(directory, "selvage.required.json"));
         facts = facts with
         {
-            Sdk = selected, SdkProblem = selected is null ? null : InputLoader.SdkProblem(toolLock, selected), LeanInstalled = Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null,
-            Last = last, ApprovedRules = approved, Unreadable = [.. new[] { unreadable, refused }.OfType<string>()],
+            Sdk = selected,
+            SdkProblem = selected is null ? null : InputLoader.SdkProblem(toolLock, selected),
+            LeanInstalled = Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null,
+            Last = last,
+            ApprovedRules = approved,
+            Unreadable = [.. new[] { unreadable, refused }.OfType<string>()],
         };
         return AnswerWriter.Write(json, StatusAnswer.Of(facts, VerifyPipeline.ToolVersion), Text);
     }

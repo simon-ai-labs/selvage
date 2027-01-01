@@ -972,29 +972,29 @@ public sealed class ProgramModelTests
         (int[], int[])[] pairs = [([], []), ([1], []), ([], [1]), ([1, 2], [1, 2]), ([1, 2], [1, 3]), ([1, 2], [3, 2]),
             ([1, 2], [2]), ([2], [1, 2])];
         foreach (var (a, b) in pairs)
-        foreach (var fault in new string?[] { null, "openL", "openR", "moveL", "moveR", "readL", "readR", "closeL", "closeR" })
-        {
-            List<string> log = [];
-            var left = new Traced(Enumerable.Reverse(a), "L", log, fault);
-            var right = new Traced(Enumerable.Reverse(b), "R", log, fault);
-            for (var pass = 0; pass < 2; pass++)
+            foreach (var fault in new string?[] { null, "openL", "openR", "moveL", "moveR", "readL", "readR", "closeL", "closeR" })
             {
-                log.Clear();
-                string result;
-                try
+                List<string> log = [];
+                var left = new Traced(Enumerable.Reverse(a), "L", log, fault);
+                var right = new Traced(Enumerable.Reverse(b), "R", log, fault);
+                for (var pass = 0; pass < 2; pass++)
                 {
-                    result = left.SequenceEqual(right) ? "true" : "false";
-                }
-                catch (InvalidOperationException ex) when (ex.Message == "Injected " + fault)
-                {
-                    result = "throw";
-                }
+                    log.Clear();
+                    string result;
+                    try
+                    {
+                        result = left.SequenceEqual(right) ? "true" : "false";
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message == "Injected " + fault)
+                    {
+                        result = "throw";
+                    }
 
-                expected.Add(result + " " + string.Join(" ", log));
-                var failure = fault is null ? "none" : $"(some .{fault})";
-                lean.Append(CultureInfo.InvariantCulture, $"\n#eval tracePair [{string.Join(",", a)}] [{string.Join(",", b)}] {failure}\n");
+                    expected.Add(result + " " + string.Join(" ", log));
+                    var failure = fault is null ? "none" : $"(some .{fault})";
+                    lean.Append(CultureInfo.InvariantCulture, $"\n#eval tracePair [{string.Join(",", a)}] [{string.Join(",", b)}] {failure}\n");
+                }
             }
-        }
 
         await AgreeAsync(lean.ToString(), expected);
     }

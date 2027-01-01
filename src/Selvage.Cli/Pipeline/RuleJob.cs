@@ -685,7 +685,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     public JobEvidence Searched(JobEvidence evidence, IReadOnlyList<int>? unreached)
         => unreached is null ? evidence : evidence with
         {
-            Searched = true, Unreached = unreached.Count > 0 ? [.. unreached] : null, Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
+            Searched = true,
+            Unreached = unreached.Count > 0 ? [.. unreached] : null,
+            Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
         };
 
     /// <summary>The questions take time, and the diagnostic comes at the end of the run.</summary>
