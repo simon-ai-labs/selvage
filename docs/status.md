@@ -7,7 +7,7 @@ what is missing.
 
 **Rules that are too large, and the size of the library ([issue 575](https://github.com/simon-ai-labs/selvage/issues/575), [ADR-72](adr/ADR-72-rules-that-are-too-large.md)):** A rule whose proof passes the memory of Lean is open (`SEL3002`) also where Lean ended over it; before it was `SEL4010`. A contract with more than 500 levels is `SEL1001`; before, the process
 ended without a diagnostic. Lean ended from outside (code 137) is `SEL4010` instead of `SEL3002`. The proof library, the axioms and the generated proofs are unchanged. What each issue of this version costs stands in [library-size.md](library-size.md); the issue stays open until the last row.
-@RUN@
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build, the unit tests, the end-to-end tests `OracleTests`, `ToolTests` and `SkillTests`, and `eng/acceptance/run.sh`. A rule with 300 multiplications in a row was `SEL4010` before and is `SEL3002` now. **Not run:** the other end-to-end tests and the coverage.
 
 ## In development for 1.5.0
 
