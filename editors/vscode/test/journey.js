@@ -10,6 +10,7 @@ const path = require("path");
 const { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTests } = require("@vscode/test-electron");
 
 const windows = process.platform === "win32";
+const trace = require("./trace.js");
 
 async function main() {
   const [packages, vsix] = process.argv.slice(2).map(p => fs.realpathSync(p));
@@ -45,19 +46,44 @@ async function main() {
   const dotnet = (process.env.PATH ?? "").split(path.delimiter).map(d => d + path.sep + (windows ? "dotnet.exe" : "dotnet")).find(f => fs.existsSync(f));
   fs.mkdirSync(data + path.sep + "User", { recursive: true });
   fs.writeFileSync(data + path.sep + "User" + path.sep + "settings.json", JSON.stringify({ "selvage.command": [dotnet, "selvage"], "security.workspace.trust.enabled": false }));
+  const flag = work + ".flag";
+  const wait = setInterval(() => { if (fs.existsSync(flag)) { clearInterval(wait); trace.start(); } }, 100);
+  let since;
   try {
     await runTests({
       vscodeExecutablePath: executable,
       extensionDevelopmentPath: path.join(__dirname, "empty"),
       extensionTestsPath: path.join(__dirname, "journey-suite.js"),
-      extensionTestsEnv: { ...env, SELVAGE_TEST_VERSION: version },
+      extensionTestsEnv: { ...env, SELVAGE_TEST_VERSION: version, TRACE_FLAG: flag },
       launchArgs: [repository, "--disable-gpu", ...own],
     });
   } finally {
+    clearInterval(wait);
+    since = new Date().toISOString().slice(11, 23);
+    trace.say("VS Code has ended");
     run("dotnet", "selvage", "live", "stop");
   }
 
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10 });
+  trace.say("the deletion starts");
+  let failed;
+  try {
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10 });
+    trace.say("the deletion has succeeded");
+  } catch (error) {
+    failed = error;
+    trace.say("THE DELETION HAS FAILED: " + error.message);
+    for (const entry of fs.readdirSync(work, { recursive: true }).slice(0, 60)) {
+      console.log("  left: " + entry);
+    }
+  }
+  if (windows) {
+    await new Promise(done => setTimeout(done, 15000));
+    trace.say("15 s later the directory " + (fs.existsSync(work) ? "is there: " + fs.readdirSync(work).join(", ") : "is gone"));
+    await trace.stop(since);
+  }
+  if (failed) {
+    throw failed;
+  }
 }
 
 main().catch(error => { console.error(error); process.exit(1); });
