@@ -17,7 +17,7 @@ public static partial class ProgramExtractor
     /// The first row with a flag the model does not know, among the types and what is loaded with them: base classes, interfaces, the types around them, those of the values in their fields, and what a generic
     /// type or method asks of its type arguments, and the results of overriding methods that it compares. Null if there is none.
     /// </summary>
-    private static (string Name, int Flags)? UnknownRow(MetadataReader md, IEnumerable<TypeDefinitionHandle> named, params IReadOnlyList<Mention> mentioned)
+    internal static (string Name, int Flags)? UnknownRow(MetadataReader md, IEnumerable<TypeDefinitionHandle> named, params IReadOnlyList<Mention> mentioned)
     {
         var mentions = new MentionProvider(_ => new Foreign(1));
         var open = new Queue<TypeDefinitionHandle>(named);
@@ -69,7 +69,7 @@ public static partial class ProgramExtractor
             }
 
             var type = md.GetTypeDefinition(handle);
-            var name = new Lazy<string>(() => new KindProvider(md, new Dictionary<string, ProgramKind>(), false, new ProgramTypes()).NameOf(handle));
+            var name = new Lazy<string>(() => AssemblyImage.NameOf(md, handle));
             // Interfaces and layouts are looked at where an object or a value of the type takes part. That they fit the rest of the metadata is asked with the loading (ReferencedAssemblies.RequireFlags).
             var unknown = CilExtractor.UnknownOfLoaded(md, type);
             if (unknown != 0)
@@ -104,7 +104,7 @@ public static partial class ProgramExtractor
                 Constraints(method.GetGenericParameters());
             }
 
-            foreach (var compared in Reader.Compared(md, type, mentions))
+            foreach (var compared in TypeLoading.Compared(md, type, mentions))
             {
                 Mentioned(compared);
             }
@@ -120,6 +120,10 @@ public static partial class ProgramExtractor
 
         return null;
     }
+
+    /// <summary>The reason to refuse a row with a flag the model does not know; null if it has none. The tables in the proof file have no place for one, so nothing there would show it.</summary>
+    internal static string? Unknown(int flags, string name)
+        => flags == 0 ? null : $"{name} has metadata flags the model does not know (0x{flags.ToString("X", CultureInfo.InvariantCulture)}); that is outside the profile.";
 
     /// <summary>The unknown flags of a field nobody uses. A constant and data in the file are known where the value or the data is there; the runtime loads no constant that is also readonly.</summary>
     private static int UnknownOf(FieldDefinition field, bool ofEnum)
