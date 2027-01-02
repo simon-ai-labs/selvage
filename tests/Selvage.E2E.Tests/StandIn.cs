@@ -9,11 +9,13 @@ internal static class StandIn
         if (OperatingSystem.IsWindows())
         {
             var script = Path.Combine(directory, name + ".cmd");
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a fixed name in a directory that the test made
             File.WriteAllText(script, "@echo off\r\n" + cmd.ReplaceLineEndings("\r\n"));
             return script;
         }
 
         var file = Path.Combine(directory, name);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a fixed name in a directory that the test made
         File.WriteAllText(file, "#!/bin/sh\n" + shell);
         File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return file;

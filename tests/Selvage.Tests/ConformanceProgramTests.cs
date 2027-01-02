@@ -104,7 +104,7 @@ public sealed partial class ConformanceProgramTests
 
         foreach (var body in damaged.Concat(Read("valid")).Select(p => p.Body))
         {
-            Assert.IsNull(CilDecoder.Decode(body).Reason, Convert.ToHexString(body));
+            Expect.Accepted(CilDecoder.Decode(body).Reason, Convert.ToHexString(body));
         }
 
         foreach (var body in rejected)
@@ -194,7 +194,7 @@ public sealed partial class ConformanceProgramTests
     {
         var program = Of(parameters, returns, body);
 
-        Assert.IsNull(Reason(program));
+        Expect.Accepted(Reason(program));
         Assert.AreEqual(outcome, EndForZero(program, optimised: false));
         Assert.AreEqual(outcome, EndForZero(program, optimised: true));
     }

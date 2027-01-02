@@ -96,7 +96,7 @@ public static class ProjectForecast
     /// <param name="beside">The directory with the DLLs the project refers to, or null.</param>
     /// <param name="directory">The directory to which the files are named relatively.</param>
     /// <returns>The methods with a body, or why they are not known.</returns>
-    public static (IReadOnlyList<MethodForecast> Methods, string? Problem) Of(Compilation compilation, string? beside, string directory, CancellationToken ct = default)
+    public static (IReadOnlyList<MethodForecast> Methods, string? Problem) Of(Compilation compilation, string? beside, string directory, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ct.ThrowIfCancellationRequested();

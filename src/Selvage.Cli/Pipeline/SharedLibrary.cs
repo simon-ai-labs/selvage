@@ -5,7 +5,7 @@ namespace Selvage.Cli.Pipeline;
 /// compiled file is compared with the list that came with the release (<see cref="ReleaseList"/>). What differs is compiled again, and what still differs then is never used.
 /// </summary>
 /// <param name="build">Compiles the library in the directory it is given.</param>
-public sealed class SharedLibrary(string leanToolchain, Func<string, Task<ProcessResult>> build, TextWriter output)
+public sealed class SharedLibrary(string leanToolchain, Func<string, CancellationToken, Task<ProcessResult>> build, TextWriter output)
 {
     /// <summary>Lake takes the name of the package into the compiled files, so only a package of this name has the ones of the list.</summary>
     public const string PackageName = "selvage_proofs";
@@ -48,7 +48,7 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Task<Proces
 
     /// <summary>Sees to it that the library lies in <paramref name="directory"/> as it should.</summary>
     /// <returns>Null, or why no proof can be checked against it.</returns>
-    public async Task<string?> ProvideAsync(string directory, string library, CancellationToken ct = default)
+    public async Task<string?> ProvideAsync(string directory, string library, CancellationToken ct)
     {
         if (Directory.Exists(directory) && Difference(directory, library) is null)
         {
@@ -77,7 +77,7 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Task<Proces
 
         output.WriteLine($"Selvage: compiling the Lean library in {directory} (once for this machine) ...");
         await WriteSourcesAsync(work, library, leanToolchain, ct).ConfigureAwait(false);
-        var built = await build(work).ConfigureAwait(false);
+        var built = await build(work, ct).ConfigureAwait(false);
         if (built.ExitCode != 0)
         {
             output.WriteLine(built.StandardOutput);
@@ -96,7 +96,7 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Task<Proces
     }
 
     /// <summary>The digest of the sources that this library is compiled from, as of a package with them. Nothing has to be compiled for it.</summary>
-    public static async Task<string> SourcesDigestAsync(string library, string leanToolchain, CancellationToken ct = default)
+    public static async Task<string> SourcesDigestAsync(string library, string leanToolchain, CancellationToken ct)
     {
         var directory = Directory.CreateTempSubdirectory("selvage-library-").FullName;
         try
@@ -214,7 +214,7 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Task<Proces
     }
 
     /// <summary>Copies what was compiled into a package of its own, as a checkout of Selvage and its tests have one.</summary>
-    public static async Task CopyAsync(string directory, string proofs, CancellationToken ct = default)
+    public static async Task CopyAsync(string directory, string proofs, CancellationToken ct)
     {
         foreach (var file in Directory.EnumerateFiles(Path.Combine(directory, Compiled), "*", SearchOption.AllDirectories))
         {

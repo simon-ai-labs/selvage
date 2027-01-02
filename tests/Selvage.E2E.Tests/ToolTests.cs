@@ -217,8 +217,8 @@ public sealed class ToolTests
         try
         {
             Environment.SetEnvironmentVariable("PATH", E2E.NewDirectory("empty-path"));
-            built = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release");
-            restored = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release", "net11.0");
+            built = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release", CancellationToken.None);
+            restored = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release", "net11.0", CancellationToken.None);
         }
         finally
         {
@@ -332,7 +332,7 @@ public sealed class ToolTests
         for (var i = 0; i < 3; i++)
         {
             var (theorem, report) = (questions[i].Expected.Theorem, answers[i].Value!);
-            var refusal = new SecondKernelCheck { ExitCode = report.ExitCode }.Problem(report.Output, theorem, questions[i].Expected.ProofSha256, axioms, others: [.. questions.Select(q => q.Expected.Theorem)]);
+            var refusal = new SecondKernelCheck { ExitCode = report.ExitCode }.Problem(report.Output, questions[i].Expected, axioms, [.. questions.Select(q => q.Expected.Theorem)]);
             var difference = report.Definitions is null ? "not compared" : Problem(report.Definitions, theorem);
             Assert.AreEqual((i != 1 || wrong != "kernel", i != 1 || wrong.Length == 0), (refusal is null, difference is null), $"{i}: {refusal} {difference}");
         }
@@ -364,7 +364,7 @@ public sealed class ToolTests
         return lean.Value.Report;
     }
 
-    private static string? Problem(DefinitionsReport report, string theorem) => new DefinitionsCheck { Name = report.Name, ExitCode = report.ExitCode }.Problem(report.Output, theorem);
+    private static string? Problem(DefinitionsReport report, string theorem) => new DefinitionsCheck { Name = report.Name, ExitCode = report.ExitCode }.Problem(report.Output, new ExpectedProof(theorem, "", ""));
 
     [TestMethod]
     public async Task SecondKernelThatCannotBeRunIsNoAcceptance()

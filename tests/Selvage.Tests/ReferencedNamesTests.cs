@@ -15,7 +15,7 @@ public sealed partial class ReferencedAssembliesTests
 
     private static void IsAccepted(byte[] image, params byte[][] libraries)
     {
-        Assert.IsNull(Reason(image, libraries), Reason(image, libraries));
+        Expect.Accepted(Reason(image, libraries));
         Assert.AreEqual("True", Run(image, libraries));
     }
 

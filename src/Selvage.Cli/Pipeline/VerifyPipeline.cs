@@ -34,7 +34,7 @@ public static partial class VerifyPipeline
     }
 
     /// <summary>Record the rules of the project as the approved required set (selvage.required.json).</summary>
-    public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
+    public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct)
     {
         var path = o.RequiredPath ?? throw new UsageException("approve needs --required <file>.");
         if (RejectProfile(o))
@@ -85,7 +85,7 @@ public static partial class VerifyPipeline
     /// Release run: two separate, fresh runs over all rules in their own working directories.
     /// Both must prove every rule and establish the same statement about the same DLL.
     /// </summary>
-    public static async Task<int> AcceptAsync(VerifyOptions o, CancellationToken ct = default)
+    public static async Task<int> AcceptAsync(VerifyOptions o, CancellationToken ct)
     {
         if (o.OnlyRules is not null)
         {
@@ -122,7 +122,7 @@ public static partial class VerifyPipeline
             }
         }
 
-        if (await Preparation.ProvideAsync(o).ConfigureAwait(false) is not 0 and var unprepared)
+        if (await Preparation.ProvideAsync(o, ct).ConfigureAwait(false) is not 0 and var unprepared)
         {
             return unprepared;
         }
@@ -205,7 +205,7 @@ public static partial class VerifyPipeline
         return differences;
     }
 
-    public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
+    public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct)
     {
         var times = new Timings();
         if (RejectProfile(o))
@@ -303,7 +303,7 @@ public static partial class VerifyPipeline
     /// Proves one rule for whoever writes its contract, with the steps of <see cref="RunAsync"/> up to the decision. Nothing is decided about the project, and only the directory of the rule is written.
     /// </summary>
     /// <param name="method">The method as the user names it (<see cref="ProveCommand.Choose"/>).</param>
-    internal static async Task<int> ProveOneAsync(VerifyOptions o, string method, CancellationToken ct = default)
+    internal static async Task<int> ProveOneAsync(VerifyOptions o, string method, CancellationToken ct)
     {
         using var alone = await EvidenceStore.EnterAsync(o, ct).ConfigureAwait(false);
         var times = new Timings();
@@ -408,15 +408,25 @@ public static partial class VerifyPipeline
 
         // What was compared, compiled and named in the evidence is one library only if nothing changed in between.
         using var policy = times.Phase(PhaseName.Policy);
-        var ((proofTree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
-        if (tool is not null && sources != before)
+        var (proofTree, changed) = LookAgain(o, before);
+        if (tool is not null && changed is not null)
         {
-            version = new ToolCall<string>(ToolOutcome.Failed, null, unreadable ?? $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.", null);
+            version = new ToolCall<string>(ToolOutcome.Failed, null, changed, null);
             tool = null;
         }
 
         run.Lean = new LeanOfRun(runner, version, tool, proofTree ?? "");
         return [];
+    }
+
+    /// <summary>Looks at the proof directory once more after the library was compiled. What was compared before is not what Lean loads if a source is another one now.</summary>
+    /// <param name="o">Names the directory.</param>
+    /// <param name="before">The sources that were compared.</param>
+    /// <returns>The digest of the directory, and null or what is wrong.</returns>
+    private static (string? Tree, string? Problem) LookAgain(VerifyOptions o, string? before)
+    {
+        var ((tree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
+        return (tree, sources == before ? null : unreadable ?? $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.");
     }
 
     /// <summary>Lean loads from the compared library and from nowhere else, or what was compared says nothing.</summary>

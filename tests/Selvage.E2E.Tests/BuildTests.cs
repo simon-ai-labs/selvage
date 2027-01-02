@@ -225,7 +225,7 @@ public sealed class BuildTests
 
         foreach (var inputs in new[] { captured, null })
         {
-            var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", null, inputs, ProjectAccess.Build));
+            var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", null, inputs, ProjectAccess.Build, CancellationToken.None));
 
             Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
             Assert.IsNull(Selvage.Cli.Identity.PdbOrigin.Difference(fixture.AssemblyPath, bound.Compilation!, null));
