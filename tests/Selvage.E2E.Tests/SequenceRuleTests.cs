@@ -23,7 +23,7 @@ public sealed class SequenceRuleTests // issue 571
         """ + members + "\n}\n";
 
     private const string Right = """
-        [Verify] public static List<Money> Checked(List<Money> xs) { Spec.Requires(xs != null); Spec.Ensures((List<Money> r) => r == (xs.All(x => x.Cents > 0) ? xs : null)); Spec.Ensures((List<Money> r) => r == null || r.All(x => x.Cents > 0)); return xs.All(x => x.Cents > 0) ? xs : null; }
+        [Verify] public static List<Money> Checked(List<Money> xs) { Spec.Requires(xs != null); Spec.Ensures((List<Money> r) => (r != null) == xs.All(x => x.Cents > 0) && (r == null || r == xs)); Spec.Ensures((List<Money> r) => r == null || r.All(x => x.Cents > 0)); return xs.All(x => x.Cents > 0) ? xs : null; }
         [Verify] public static bool Passed(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x > 0); }
         [Verify] public static int Counted(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x > 0); }
         [Verify] public static int Number(IEnumerable<Open> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count()); return xs.Count(); }

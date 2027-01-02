@@ -29,6 +29,7 @@ In the sources of .NET 11.0.0:
    Described are `Length`, `IsEmpty`, `IsDefault`, `IsDefaultOrEmpty`, `==`, `!=`, the indexer, and `All` and `Any` with a condition, as IL with tokens of their own.
    The extractor keeps the two types apart: an array never goes where an `ImmutableArray<T>` is wanted, and never the other way round.
 5. **Entries of a list, an `IEnumerable<T>` or an `ImmutableArray<T>` can be objects of a class that is not `sealed`.** An entry may then be of a class nobody knows, and two entries may be the same object; the model says both for a parameter already. An **array** of such a class stays refused: a `Base[]` can be a `Derived[]`.
+   A method can return a list of structs as it can return one of tuples ([ADR-76](ADR-76-lists-as-a-result.md)).
 6. **Entries can be structs and tuples of the assembly,** in the same three. For the model such an entry is a reference and could be null. .NET has no such null. **A rule with `All` or `Any` over the list therefore has one more precondition that nobody has to write:** each entry, and each struct inside of it, is there. It is written into the
    statement Lean proves, once for each list, and nothing in the proof search takes it for granted. It excludes no input that .NET can have. With a constant index it is the precondition of ADR-78 for this one entry.
    **Without such a clause nothing is assumed**, and a loop that reads every entry stays open.

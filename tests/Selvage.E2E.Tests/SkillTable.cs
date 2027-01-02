@@ -163,6 +163,7 @@ internal static class SkillTable
             "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; }",
             // issue 570
             "List<int> M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((List<int> r) => r == a && r.Count == a.Count && r[0] == a[0]); return a; }",
+            "List<Cost> M(List<Cost> a) { Spec.Requires(a != null); Spec.Ensures((List<Cost> r) => r == null || r.All(x => x.N > 0)); return a.All(x => x.N > 0) ? a : null; } public readonly struct Cost(int n) { public readonly int N = n; }", // issue 571
             "IReadOnlyList<int> M(int a) { Spec.Ensures((IReadOnlyList<int> r) => r.Count == 2 && r[0] == a); return new[] { a, 7 }; }");
         // issue 571
         Works("an `IEnumerable<T>` of what a `List<T>` can hold, as a parameter, to ask it with `Any` and `All`, also more than once",
