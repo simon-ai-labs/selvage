@@ -1361,6 +1361,11 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int[] M(int[] a) => a.Select((x, i) => x + i).ToArray();", DisplayName = "with the position in Select")]
     [DataRow("public static int?[] M(int[] a) => a.Select(x => (int?)x).ToArray();")]
     [DataRow("public static int M((int A, int B)[] a) => a.Where(x => x.A > 0).ToArray().Length;", DisplayName = "a tuple")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.Where(x => x.X > 0).ToList().Count;", DisplayName = "a list of structs")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.ToList().Count;", DisplayName = "a copy of a list of structs")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.Select(x => x.X).ToArray().Length;", DisplayName = "numbers of structs")]
+    [DataRow("public static int M(List<(int A, int B)> a) => a.Where(x => x.A > 0).ToList().Count;", DisplayName = "a list of tuples")]
+    [DataRow("public static int M(int[] a) => a.Select(x => (x, x)).ToList().Count;", DisplayName = "numbers to tuples")]
     [DataRow("public static int M(int[] a) => a.Skip(1).ToArray().Length;")]
     [DataRow("public static int M(int[] a) => a.ToHashSet().Count;")]
     public void OtherQueriesStayUnknown(string members)
