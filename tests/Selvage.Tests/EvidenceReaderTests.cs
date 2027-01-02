@@ -65,7 +65,8 @@ public sealed class EvidenceReaderTests
     private static IEnumerable<object[]> Documents =>
     [
         [typeof(JobEvidence)], [typeof(ResultDocument)], [typeof(ExplainedRun)], [typeof(Catalog)], [typeof(RequiredSet)], [typeof(ToolchainLock)], [typeof(StoredProof)],
-        [typeof(ProofIndex).GetNestedType("Document", BindingFlags.NonPublic)!], [typeof(Cli.Live.LiveRequest)], [typeof(Cli.Live.LiveEvent)],
+        [typeof(ProofIndex).GetNestedType("Document", BindingFlags.NonPublic)!],
+        .. typeof(Cli.Live.LiveRequest).GetNestedTypes().Concat(typeof(Cli.Live.LiveEvent).GetNestedTypes()).Select(kind => new object[] { kind }),
     ];
 
     /// <summary>With every field, and with only those that cannot be null, each document is read and written again with the same bytes.</summary>
