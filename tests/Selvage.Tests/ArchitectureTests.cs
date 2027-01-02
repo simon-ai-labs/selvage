@@ -26,6 +26,16 @@ public sealed class ArchitectureTests
         Assert.IsEmpty(used.Except(allowed), string.Join(", ", used.Except(allowed)));
     }
 
+    /// <summary>The converter of .NET also takes a number, and any number. A document that was changed would then read as something that nobody wrote.</summary>
+    [TestMethod] // issue 482
+    public void EveryEnumOfTheEvidenceIsReadByItsNameOnly()
+    {
+        var converters = typeof(ResultStatus).Assembly.GetTypes().Where(t => t.IsEnum)
+            .Select(t => (t.Name, Converter: t.GetCustomAttribute<System.Text.Json.Serialization.JsonConverterAttribute>()?.ConverterType?.GetGenericTypeDefinition())).ToList();
+        Assert.Contains((nameof(ResultStatus), (Type?)typeof(EnumNameConverter<>)), converters, "The search finds the converters.");
+        Assert.IsEmpty(converters.Where(c => c.Converter is not null && c.Converter != typeof(EnumNameConverter<>)));
+    }
+
     /// <summary>Only <see cref="AssemblyImage"/> opens a PDB, because .NET throws more for a damaged one than a caller expects.</summary>
     [TestMethod] // issue 480
     public void OnlyTheImageOpensAPdb()
@@ -118,7 +128,10 @@ public sealed class ArchitectureTests
             CollectionAssert.AreEqual(new[] { "11.0-recommended" }, properties["AnalysisLevel"].ToArray(), directory);
             CollectionAssert.AreEqual(new[] { "true" }, properties["EnforceCodeStyleInBuild"].ToArray(), directory);
             CollectionAssert.AreEqual(new[] { "true" }, properties["EnableNETAnalyzers"].ToArray(), directory);
-            StringAssert.StartsWith(File.ReadAllText(Path.Combine(Repo.Root, directory, ".editorconfig")), "root = true", directory);
+            var layout = File.ReadAllLines(Path.Combine(Repo.Root, directory, ".editorconfig"));
+            Assert.AreEqual("root = true", layout[0], directory);
+            // As .gitattributes has it. Without this line IDE0055 asks for the line ends of the system, and nothing compiles on Windows.
+            Assert.Contains("end_of_line = lf", layout, directory);
         }
 
         Assert.IsFalse(File.Exists(Path.Combine(Repo.Root, ".editorconfig")));
@@ -180,5 +193,72 @@ public sealed class ArchitectureTests
         Assert.IsNotEmpty(packages);
         var unused = packages.Where(p => !used.Any(text => text.Contains($"PackageReference Include=\"{p}\"", StringComparison.Ordinal))).ToArray();
         Assert.IsEmpty(unused, string.Join(", ", unused));
+    }
+
+    private const BindingFlags Own = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+    private const string Reader = "Selvage.Backend.Lean.ProgramExtractor+Reader";
+    private const string Tables = "Selvage.Backend.Lean.ProgramTables";
+
+    /// <summary>Lean believes the tables, and the reader fills them. Nobody else gets one to ask it something (issue 497).</summary>
+    [TestMethod]
+    public void OnlyTheExtractionMakesAReader()
+    {
+        var makers = typeof(ProgramExtractor).Assembly.GetTypes().SelectMany(Methods)
+            .Where(m => Named(m, static opcode => opcode == 0x73).Any(made => made.DeclaringType?.FullName == Reader)).ToList();
+        Assert.IsNotEmpty(makers, "The search finds the place.");
+        // The function inside of Extract is a method of the class, or of one the compiler makes for its variables.
+        var others = makers.Where(m => !(m.Name.StartsWith("<Extract>", StringComparison.Ordinal) && (m.DeclaringType == typeof(ProgramExtractor) || m.DeclaringType!.DeclaringType == typeof(ProgramExtractor))))
+            .Select(m => $"{m.DeclaringType}::{m.Name}").ToList();
+        Assert.IsEmpty(others, string.Join(", ", others));
+    }
+
+    /// <summary>Access and loading are questions about the metadata. What they answer does not depend on what the program has read so far (issue 497).</summary>
+    [TestMethod]
+    public void AccessAndLoadingKnowNothingOfTheTables()
+    {
+        string[] trusted = [Reader, Tables];
+        Assert.Contains(Tables, Uses(typeof(ProgramExtractor).Assembly.GetType("Selvage.Backend.Lean.VirtualCalls", throwOnError: true)!, trusted), "The search finds a use.");
+        Assert.Contains(Reader, Uses(typeof(ProgramExtractor), trusted), "The search finds a use.");
+        Assert.IsEmpty(Uses(typeof(MemberAccess), trusted));
+        Assert.IsEmpty(Uses(typeof(TypeLoading), trusted));
+    }
+
+    /// <summary>Which of the types stand in the fields, the signatures or the code of a class and of those inside of it.</summary>
+    private static List<string> Uses(Type type, string[] of)
+    {
+        var names = type.GetNestedTypes(Own).Where(t => !of.Contains(t.FullName)).Prepend(type).SelectMany(t => t.GetFields(Own).Select(f => f.ToString()!)
+            .Concat(Methods(t).SelectMany(m => Named(m, static _ => true).Prepend(m).Select(n => $"{n.DeclaringType} {n}").Concat(m.GetMethodBody()?.LocalVariables.Select(l => l.ToString()!) ?? [])))).ToList();
+        return [.. of.Where(o => names.Exists(n => Regex.IsMatch(n, Regex.Escape(o) + @"(?!\w)")))];
+    }
+
+    private static IEnumerable<MethodBase> Methods(Type type) => type.GetMethods(Own).Concat<MethodBase>(type.GetConstructors(Own));
+
+    /// <summary>The members and types whose token stands behind such a byte of the code of a method. Too many are no harm, as in <see cref="Referenced"/>.</summary>
+    private static IEnumerable<MemberInfo> Named(MethodBase method, Func<byte, bool> behind)
+    {
+        var il = method.GetMethodBody()?.GetILAsByteArray() ?? [];
+        for (var i = 0; i + 4 < il.Length; i++)
+        {
+            var token = BitConverter.ToInt32(il, i + 1);
+            if (!behind(il[i]) || (token >> 24) is not (0x01 or 0x02 or 0x04 or 0x06 or 0x0A or 0x1B or 0x2B))
+            {
+                continue;
+            }
+
+            MemberInfo? named = null;
+            try
+            {
+                named = method.Module.ResolveMember(token, method.DeclaringType!.GetGenericArguments(), method.IsGenericMethod ? method.GetGenericArguments() : []);
+            }
+            catch (ArgumentException)
+            {
+                // Four bytes that only look like a token.
+            }
+
+            if (named is not null)
+            {
+                yield return named;
+            }
+        }
     }
 }

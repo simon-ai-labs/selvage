@@ -36,6 +36,12 @@ internal sealed partial class ReferencedAssemblies
     /// </summary>
     private const int MostNestedInARow = 200;
 
+    /// <summary>From how many types one can be put together, as <c>List&lt;int[]&gt;</c> is from three. Its name is written out to compare it, and a few classes that double a type argument make it longer than the memory.</summary>
+    private const int MostInOne = 1000;
+
+    /// <summary>How many types a method can need, those counted twice that are looked at twice. A few structs that name each other with their type parameters in other orders make more of them than fit into the memory.</summary>
+    private const int MostOfAMethod = 5000;
+
     private const MethodAttributes VirtualStatic = MethodAttributes.Virtual | MethodAttributes.Static;
 
     /// <summary>The way out as soon as something speaks against a type: its name and why, as the end of a sentence.</summary>
@@ -52,11 +58,11 @@ internal sealed partial class ReferencedAssemblies
         /// <summary>The type parameter it is.</summary>
         public (Module Module, GenericParameterHandle Handle)? Variable { get; init; }
 
+        /// <summary>How many types it is put together from. This stands in front of the key: a type that is too large gets none.</summary>
+        public int Count { get; } = Counted(Parts);
+
         /// <summary>Two shapes with the same key are the same type.</summary>
         public string Key { get; } = Parts.IsEmpty ? Form : $"{Form}<{string.Join(", ", Parts.Select(p => p.Key))}>";
-
-        /// <summary>How many types it is put together from.</summary>
-        public long Count { get; } = 1 + Parts.Sum(p => p.Count);
 
         public TypeDefinition Definition => Type!.Value.Definition;
 
@@ -71,6 +77,9 @@ internal sealed partial class ReferencedAssemblies
         public bool IsValue => Type is { } type && ReferencedAssemblies.IsValue(type);
 
         public override string ToString() => Type is { } type ? Name(type) : Variable is { } at ? at.Module.Md.GetString(at.Module.Md.GetGenericParameter(at.Handle).Name) : Form[0] == '[' ? $"{Parts[0]}{Form.Split(';')[0]}" : Parts.IsEmpty ? Form : $"{Form}<{string.Join(", ", Parts)}>";
+
+        private static int Counted(ImmutableArray<Shape> parts)
+            => 1 + parts.Sum(p => (long)p.Count) is var count && count <= MostInOne ? (int)count : throw new NotLoaded($"a type that is put together from more than {MostInOne} types");
     }
 
     /// <summary>What the type parameters in a signature stand for.</summary>
@@ -127,6 +136,9 @@ internal sealed partial class ReferencedAssemblies
 
     private readonly Dictionary<string, Signed> signatures = [];
 
+    /// <summary>How many types were looked at for the current question.</summary>
+    private int looked;
+
     /* Questions */
 
     /// <summary>Why the runtime cannot load a type of the DLL: the name of a type and what is wrong with it; null if nothing speaks against it.</summary>
@@ -142,6 +154,7 @@ internal sealed partial class ReferencedAssemblies
     private string? Unloaded(Func<IEnumerable<Shape>> needed)
     {
         var needs = new Dictionary<string, (Shape Type, List<Shape> Next)>();
+        looked = 0;
         try
         {
             var first = needed().ToList();
@@ -156,6 +169,7 @@ internal sealed partial class ReferencedAssemblies
                         throw new NotLoaded($"{at.Type}, which needs itself with ever larger type arguments");
                     }
 
+                    RequireFew();
                     needs[at.Type.Key] = (at.Type, Load(at.Type));
                     needs[at.Type.Key].Next.ForEach(t => open.Push((t, around)));
                 }
@@ -169,6 +183,15 @@ internal sealed partial class ReferencedAssemblies
         }
 
         return null;
+    }
+
+    /// <summary>Counts a further type and requires that they are not too many.</summary>
+    private void RequireFew()
+    {
+        if (++looked > MostOfAMethod)
+        {
+            throw new NotLoaded($"more than {MostOfAMethod} types");
+        }
     }
 
     /// <summary>
@@ -518,6 +541,7 @@ internal sealed partial class ReferencedAssemblies
             throw new NotLoaded($"{type}, which holds itself in a field of {around[^1]} in {around[^1].Module.Where}");
         }
 
+        RequireFew();
         var (open, depth) = (Open(type.Type!.Value), 0);
         foreach (var field in type.Definition.GetFields().Select(type.Md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0))
         {
@@ -972,7 +996,7 @@ internal sealed partial class ReferencedAssemblies
             var isInRuntime = (method.ImplAttributes & MethodImplAttributes.InternalCall) != 0;
             var isGeneric = !type.Parts.IsEmpty || method.GetGenericParameters().Count > 0;
             var isNative = (method.Attributes & MethodAttributes.PinvokeImpl) != 0;
-            var allowed = ProgramExtractor.Harmless | (type.IsValue ? 0 : MethodImplAttributes.Synchronized) | (isInRuntime ? MethodImplAttributes.InternalCall : 0);
+            var allowed = TypeLoading.Harmless | (type.IsValue ? 0 : MethodImplAttributes.Synchronized) | (isInRuntime ? MethodImplAttributes.InternalCall : 0);
             var other = method.ImplAttributes & ~allowed;
             var isTaken = isDelegate ? method.ImplAttributes == MethodImplAttributes.Runtime && method.RelativeVirtualAddress == 0 && (method.Attributes & MethodAttributes.Static) == 0
                 : (other == 0 || (isInRuntime && other == MethodImplAttributes.Runtime)) && !(isInRuntime && method.RelativeVirtualAddress != 0) && !(isGeneric && (isInRuntime || isNative || (type.Definition.Attributes & TypeAttributes.Import) != 0))

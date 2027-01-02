@@ -88,125 +88,19 @@ public static partial class ProofPolicy
     /// </summary>
     public static string StripCommentsAndStrings(string source)
     {
-        var sb = new StringBuilder(source.Length);
-        var depth = 0;
-        for (var i = 0; i < source.Length; i++)
+        ArgumentNullException.ThrowIfNull(source);
+        var code = new StringBuilder(source.Length);
+        for (var at = 0; at < source.Length;)
         {
-            var c = source[i];
-            var next = i + 1 < source.Length ? source[i + 1] : '\0';
-            if (depth > 0)
+            var (end, isCode) = LeanTokens.Next(source, at);
+            foreach (var c in source.AsSpan(at, end - at))
             {
-                if (c == '/' && next == '-')
-                {
-                    depth++;
-                    sb.Append("  ");
-                    i++;
-                }
-                else if (c == '-' && next == '/')
-                {
-                    depth--;
-                    sb.Append("  ");
-                    i++;
-                }
-                else
-                {
-                    sb.Append(c == '\n' ? '\n' : ' ');
-                }
-
-                continue;
+                code.Append(isCode || c == '\n' ? c : ' ');
             }
 
-            if (c == '/' && next == '-')
-            {
-                // For Lean "/--" is one word that opens a comment, so "/--/" is not a complete one. Inside a comment it is.
-                var opening = source.AsSpan(i).StartsWith("/--") ? 3 : 2;
-                depth = 1;
-                sb.Append(' ', opening);
-                i += opening - 1;
-            }
-            else if (c == '-' && next == '-')
-            {
-                while (i < source.Length && source[i] != '\n')
-                {
-                    sb.Append(' ');
-                    i++;
-                }
-
-                if (i < source.Length)
-                {
-                    sb.Append('\n');
-                }
-            }
-            else if (c == '«' && source.IndexOf('»', i) is var close and > 0)
-            {
-                sb.Append(source, i, close + 1 - i);
-                i = close;
-            }
-            else if (c is '\'' or 'r' && !AfterName(sb) && LiteralEnd(source, i) is var end and > 0)
-            {
-                foreach (var hidden in source.AsSpan(i, end - i))
-                {
-                    sb.Append(hidden == '\n' ? '\n' : ' ');
-                }
-
-                i = end - 1;
-            }
-            else if (c == '"')
-            {
-                sb.Append(' ');
-                i++;
-                while (i < source.Length && source[i] != '"')
-                {
-                    if (source[i] == '\\')
-                    {
-                        sb.Append(' ');
-                        i++;
-                    }
-
-                    if (i < source.Length)
-                    {
-                        sb.Append(source[i] == '\n' ? '\n' : ' ');
-                        i++;
-                    }
-                }
-
-                sb.Append(' ');
-            }
-            else
-            {
-                sb.Append(c);
-            }
+            at = end;
         }
 
-        return sb.ToString();
-    }
-
-    /// <summary>Whether the next character belongs to a name, as the one in <c>h'</c> does.</summary>
-    private static bool AfterName(StringBuilder code)
-        => code.Length > 0 && (char.IsLetter(code[^1]) || char.IsNumber(code[^1]) || code[^1] is '_' or '\'' or '!' or '?');
-
-    /// <summary>The position after the character or raw string that begins here, or 0 if none does.</summary>
-    private static int LiteralEnd(string source, int start)
-    {
-        if (source[start] == '\'')
-        {
-            var last = start + (source.AsSpan(start + 1).StartsWith("\\") ? 3 : 2);
-            return last < source.Length && source[last] == '\'' ? last + 1 : 0;
-        }
-
-        var quote = start + 1;
-        while (quote < source.Length && source[quote] == '#')
-        {
-            quote++;
-        }
-
-        if (quote == source.Length || source[quote] != '"')
-        {
-            return 0;
-        }
-
-        var close = "\"" + source[(start + 1)..quote];
-        var end = source.IndexOf(close, quote + 1, StringComparison.Ordinal);
-        return end < 0 ? source.Length : end + close.Length;
+        return code.ToString();
     }
 }

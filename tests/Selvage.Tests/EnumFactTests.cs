@@ -80,9 +80,9 @@ public sealed class EnumFactTests
 
         var inputs = Prober.Candidates(rule, [], members: [[0, 4711, -2], []]);
 
-        Assert.IsTrue(inputs.Any(i => i[0] == "4711"), "The member is tried although no contract mentions it.");
-        Assert.IsTrue(inputs.Any(i => i[0] == "2147483647"));
-        Assert.IsFalse(inputs.Any(i => i[1] == "4711"), "It belongs to the first parameter only.");
+        Assert.Contains(i => i[0] == "4711", inputs, "The member is tried although no contract mentions it.");
+        Assert.Contains(i => i[0] == "2147483647", inputs);
+        Assert.DoesNotContain(i => i[1] == "4711", inputs, "It belongs to the first parameter only.");
     }
 
     private const string Domain = "namespace D { public enum Outcome { Ok, Missing = 5 } public enum Small : byte { A } public enum Both { X } public class Order { public enum Kind : long { Big = 10000000000 } } }";

@@ -292,8 +292,12 @@ public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsV
     /// It decides only whether the proof is tried (ADR-05).
     /// </summary>
     public int? PathsOfACall { get; init; }
+
+    /// <summary>Whether it is a described search through an array or a list (ADR-74), whose loop Lean knows by its instructions. The loop of any other method needs a rule of its own.</summary>
+    public bool IsSearch { get; init; }
 }
 
+/// <summary>What a member outside the assembly is to the model. A new value stands at the end: approved rules of Selvage know the others by their numbers.</summary>
 public enum ExternalKind
 {
     /// <summary><c>System.Object::.ctor</c>.</summary>
@@ -363,6 +367,15 @@ public enum ExternalKind
     /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-64).</summary>
     NameOf,
 
+    /// <summary>The number of a text as a constant, and the comparison of two of them (ADR-71), as <see cref="ProgramExternal.Operation"/> says. It is in no assembly; the described methods of <c>string</c> call it.</summary>
+    TextNumber,
+
+    /// <summary>How many entries an array or a list has. Only the described methods of <c>Enumerable</c> ask (ADR-74).</summary>
+    SequenceLength,
+
+    /// <summary>An entry of an array or a list, for the same methods.</summary>
+    SequenceItem,
+
     /// <summary>
     /// What <c>foreach</c> calls on a list (ADR-80): <c>GetEnumerator</c>, and on the enumerator <c>MoveNext</c>, <c>get_Current</c> and <c>Dispose</c>. <see cref="ProgramEach.Resolve"/> gives them their
     /// meaning. <see cref="ProgramExternal.Index"/> is 1 for those of <c>List</c>, whose enumerator is a struct, and 0 for those of the interfaces.
@@ -371,9 +384,6 @@ public enum ExternalKind
     EachNext,
     EachEntry,
     EachEnd,
-
-    /// <summary>The number of a text as a constant, and the comparison of two of them (ADR-71), as <see cref="ProgramExternal.Operation"/> says. It is in no assembly; the described methods of <c>string</c> call it.</summary>
-    TextNumber,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -426,7 +436,7 @@ public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class,
 }
 
 /// <summary>
-/// A reference that an initializer puts into a field or gives to a constructor. Only <see cref="ProgramInitializers"/> goes through that code, so the fourth pass of <see cref="ProgramPaths"/> gets what it does with the types.
+/// A reference that an initializer puts into a field or gives to a constructor. Only <see cref="StaticFields"/> goes through that code, so the fourth pass of <see cref="ProgramPaths"/> gets what it does with the types.
 /// </summary>
 /// <param name="Owner">The field, or the constructor.</param>
 /// <param name="At">0 for a field, otherwise the parameter; 0 is the new object.</param>

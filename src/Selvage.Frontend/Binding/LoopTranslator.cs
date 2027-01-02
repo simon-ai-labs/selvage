@@ -157,7 +157,7 @@ namespace Selvage.Frontend.Binding
                 .Select(s => (InvocationExpressionSyntax)((ExpressionStatementSyntax)s).Expression) ?? Enumerable.Empty<InvocationExpressionSyntax>();
         }
 
-        protected override IrExpr? Translate(IOperation op)
+        protected override IrExpr? TranslateOne(IOperation op)
         {
             if (IsPosition(op))
             {
@@ -169,7 +169,7 @@ namespace Selvage.Frontend.Binding
                 return RefuseEntry(op);
             }
 
-            return Root(op) is { } root && ContractBinder.MapType(op.Type) is { } type ? Observe(IrObservation.Value(new IrPlace(root + FirstRoot, [], true), type)) : base.Translate(op);
+            return Root(op) is { } root && ContractBinder.MapType(op.Type) is { } type ? Observe(IrObservation.Value(new IrPlace(root + FirstRoot, [], true), type)) : base.TranslateOne(op);
         }
 
         /// <summary>A reference in a local variable, or in a parameter that the method assigns, names the object as it is at the loop.</summary>

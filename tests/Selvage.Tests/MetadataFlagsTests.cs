@@ -212,7 +212,7 @@ public sealed class MetadataFlagsTests
         // No object takes part, so an explicit layout does not count, if the runtime loads it. Without a place for the field it does not, and no compiler writes that.
         var placed = Compile("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public class T { [System.Runtime.InteropServices.FieldOffset(3)] public int A; public static bool Q(int a) => a == 7; }");
         Assert.IsNull(Plain(placed, "Q"));
-        Assert.AreEqual(true, Call(placed));
+        Assert.IsTrue(Call(placed));
         var without = TestAssemblies.WithTypeFlag(Image, "T", TypeAttributes.ExplicitLayout);
         Assert.AreEqual("The type of the method needs T, which may be too large to load.", Plain(without, "Q"));
         Assert.ThrowsExactly<TypeLoadException>(() => Call(without));
@@ -221,13 +221,13 @@ public sealed class MetadataFlagsTests
     [TestMethod]
     public void AStaticMethodOfAClassIsNotVirtual()
     {
-        Assert.AreEqual(true, Call(Image));
+        Assert.IsTrue(Call(Image));
         Assert.ThrowsExactly<TypeLoadException>(() => Call(TestAssemblies.WithMethodFlags(Image, Method(Image, "T", "Q"), MethodImplAttributes.IL, MethodAttributes.Virtual)));
     }
 
     /// <summary>What .NET itself does with <c>Q(7)</c>.</summary>
-    private static object? Call(byte[] image)
-        => new System.Runtime.Loader.AssemblyLoadContext("flags", isCollectible: false).LoadFromStream(new MemoryStream(image)).GetType("T", throwOnError: true)!.GetMethod("Q")!.Invoke(null, [7]);
+    private static bool Call(byte[] image)
+        => (bool)new System.Runtime.Loader.AssemblyLoadContext("flags", isCollectible: false).LoadFromStream(new MemoryStream(image)).GetType("T", throwOnError: true)!.GetMethod("Q")!.Invoke(null, [7])!;
 
     /// <summary>
     /// The runtime loads a type with all its fields and methods. With an unknown flag at one that no instruction names it loads none of it, and the call throws. Each source has one public field Spare and one method Idle
@@ -306,7 +306,7 @@ public sealed class MetadataFlagsTests
             + $" public class T : {parent} {{ public override {result} Get() => null; public static int M(int a) => a; public static bool Q(bool a, bool b) => a && b; }}");
         Assert.IsNull(Plain(image, "Q"), "The neighbouring case is the image of the compiler.");
         Assert.IsNull(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
-        Assert.AreEqual(true, Run(image));
+        Assert.IsTrue(Run(image));
         foreach (var (changed, name, flags) in new[]
         {
             (TestAssemblies.WithFieldFlag(image, Field(image, type, "Spare"), (FieldAttributes)1), "Spare", 0x7u),
@@ -330,7 +330,7 @@ public sealed class MetadataFlagsTests
         var image = Compile("public class Result { public int Spare; } public class Special : Result { } public class Source { public virtual Result Get() => null; } " + rest);
         var changed = TestAssemblies.WithFieldFlag(image, Field(image, "Result", "Spare"), (FieldAttributes)1);
         Assert.IsNull(Plain(changed, "Q"));
-        Assert.AreEqual(true, Run(changed));
+        Assert.IsTrue(Run(changed));
     }
 
     /// <summary>Every bit alone at a field and a method nobody uses. Of those that are refused here .NET 11.0.1 loads the type with some; that no compiler writes them is reason enough.</summary>
@@ -485,7 +485,7 @@ public sealed class MetadataFlagsTests
 
     private static string? Plain(byte[] image, string method) => CilExtractor.Extract(image, Method(image, "T", method)).Extraction!.Decoding.Reason;
 
-    private static object? Run(byte[] image) => Assembly.Load(image).GetType("T", throwOnError: true)!.GetMethod("Q")!.Invoke(null, [true, true]);
+    private static bool Run(byte[] image) => (bool)Assembly.Load(image).GetType("T", throwOnError: true)!.GetMethod("Q")!.Invoke(null, [true, true])!;
 
     private static TypeDefinitionHandle Type(MetadataReader md, string type) => md.TypeDefinitions.Single(t => md.GetString(md.GetTypeDefinition(t).Name) == type);
 

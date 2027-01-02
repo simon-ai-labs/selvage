@@ -45,7 +45,7 @@ public sealed class ForeachFactsTests
     }
 
     private static void Has(List<string> code, params string[] part)
-        => Assert.IsTrue(Enumerable.Range(0, code.Count).Any(at => code.Skip(at).Take(part.Length).SequenceEqual(part)), $"{string.Join(", ", part)}\nin {string.Join(", ", code)}");
+        => Assert.Contains(at => code.Skip(at).Take(part.Length).SequenceEqual(part), Enumerable.Range(0, code.Count), $"{string.Join(", ", part)}\nin {string.Join(", ", code)}");
 
     [TestMethod]
     [DataRow(OptimizationLevel.Release)]

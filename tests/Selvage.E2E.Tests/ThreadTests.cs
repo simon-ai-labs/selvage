@@ -125,6 +125,6 @@ public sealed class ThreadTests
         File.WriteAllText(evidence, claimed.ToJsonString());
         var check = await fixture.RunAsync("check", outDir);
         Assert.AreEqual(4, check.ExitCode, check.ToString());
-        Assert.AreEqual(1, E2E.ReadResult(outDir).Results.Count(r => r.Code == Codes.EvidenceTampered), check.ToString());
+        Assert.ContainsSingle(r => r.Code == Codes.EvidenceTampered, E2E.ReadResult(outDir).Results, check.ToString());
     }
 }

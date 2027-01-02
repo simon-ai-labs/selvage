@@ -621,7 +621,7 @@ the enumerator. So the calls get a meaning only in the code that C# makes for `f
 
 /-- Whether a call of this can change a list in another way than to make it longer. No case for everything else: who adds one has to say it. -/
 def External.changesList : External → Bool
-  | .objectInit | .delegateNew | .delegateInvoke _ _ | .exception _ _ | .listCount | .listItem _ _ | .comparerNew | .sequenceEqual | .reverseInts | .iteratorEqual
+  | .objectInit | .delegateNew | .delegateInvoke _ _ | .exception _ _ | .listCount | .listItem _ _ | .sequenceLength | .sequenceItem _ | .comparerNew | .sequenceEqual | .reverseInts | .iteratorEqual
   | .monitorEnter | .monitorExit | .join _ | .joinAll | .character _ | .ask _ | .tryGet _ | .decimal _ | .invariant | .nameOf
   | .eachStart | .eachNext | .eachEntry | .eachEnd | .big _ | .builder _ | .opaque _ _ => false
 

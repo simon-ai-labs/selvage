@@ -581,7 +581,7 @@ public static class ProgramPaths
                         ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.IntText or ExternalKind.TextNumber when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         // A list of strings is an array of them for the check, and nothing here reads its entries.
                         ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) || Top(Slot.Ref, Slot.Big) || Top(Slot.Texts, Slot.Big) ? Next(2, Slot.I64) : null,
-                        ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
+                        ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.SequenceLength or ExternalKind.SequenceItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
                         ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => pair == Slot.Reversed ? Next(2, Slot.I32) : null,
@@ -810,6 +810,8 @@ public static class ProgramPaths
         }
 
         running.Add(method);
+        // The theorem about a search replaces its loop, or the run follows an array of known length.
+        loops |= flow.Method.IsSearch;
         var paths = new Dictionary<int, (long Paths, long Apart)>();
         foreach (var offset in InOrder(flow, loops))
         {

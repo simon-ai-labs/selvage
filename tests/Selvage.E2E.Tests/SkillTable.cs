@@ -242,18 +242,45 @@ internal static class SkillTable
             "bool M(int[] a, int b) { Spec.Requires(a != null); Spec.Throws<ArgumentException>(b < 0); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); if (b < 0) throw new ArgumentException(); return a.Any(x => x > 3); }");
         // issue 580
         Rejected("`Take(n + 1)` and `Take(3)` in a clause", [.. new[] { "n + 1", "3" }.Select(n => $"bool M(int[] a, int n) {{ Spec.Requires(a != null); Spec.Ensures((bool r) => !r || a.Take({n}).All(x => x > 3)); return false; }}")]);
-        Open("a method that calls `All` or `Any` itself next to `Take` in a clause or `Spec.Invariant`",
+        Open("a method that calls `All`, `Any`, `Count` or `First` itself next to `Take` or `xs[r]` in a clause, or next to `Spec.Invariant`, also inside of the loop",
+            "int M(int[] a, int k) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0 && a.Take(k).Count(x => x > 3) >= 0); return a.Count(x => x > 3); }",
+            "int M(int[] a, int k) { Spec.Requires(a != null && k >= 0 && k < a.Length && a[k] > 3); Spec.Ensures((int r) => r > 3 || a[k] < 0); return a.FirstOrDefault(x => x > 3); }",
+            "int M(List<int> a, int b) { Spec.Requires(a != null && b < 9); Spec.Ensures((int r) => r >= 0); int n = 0; for (int i = 0; i < b; i++) { Spec.Invariant(() => i >= 0 && n >= 0); Spec.Decreases(() => 9 - i); n = a.Count(x => x > 3); } return n; }",
             "bool M(int[] a, int k) { Spec.Requires(a != null); Spec.Ensures((bool r) => !r || a.Take(k).All(x => x > 3)); return a.All(x => x > 3); }",
             "bool M(int[] a, int b) { Spec.Requires(a != null && b < 9); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); int i = 0; while (i < b) { Spec.Invariant(() => i <= 9); Spec.Decreases(() => 9 - i); i++; } return a.Any(x => x > 3); }");
         Open("`Spec.SameValues` next to `Spec.Invariant`",
             "bool M(int[] a, int[] b, int n) { Spec.Requires(a != null && b != null && n < 9); Spec.Ensures((bool r) => r == Spec.SameValues(a, b)); int i = 0; while (i < n) { Spec.Invariant(() => i <= 9); Spec.Decreases(() => 9 - i); i++; } return Enumerable.SequenceEqual(a, b, EqualityComparer<int>.Create((x, y) => x == y)); }");
         Rejected("strings as entries", Of("string[]", "Any", "x => x == \"a\""));
         Open("a string literal in the condition of the method (`l.Name == \"big\"`)", Of("Line[]", "Any", "l => l != null && l.Name == \"big\"") + Lines);
-        Open("`Any()` (write `xs.Count > 0`)", "bool M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Count > 0); return a.Any(); }".Replace("r == a.Count > 0", "r == (a.Count > 0)", StringComparison.Ordinal));
-        foreach (var (name, call) in new[] { ("Count", "a.Count(x => x > 3)"), ("First", "a.First(x => x > 3)"), ("FirstOrDefault", "a.FirstOrDefault(x => x > 3)"), ("Where", "a.Where(x => x > 3).ToArray().Length"), ("Select", "a.Select(x => x).ToArray().Length"), ("Sum", "a.Sum()") })
+        foreach (var (name, call) in new[] { ("Where", "a.Where(x => x > 3).ToArray().Length"), ("Select", "a.Select(x => x).ToArray().Length"), ("Sum", "a.Sum()") })
         {
             Open($"`{name}`", $"int M(int[] a) {{ Spec.Requires(a != null); Spec.Ensures((int r) => r >= int.MinValue); return {call}; }}");
         }
+
+        row = "`Count` and `First`"; // issue 568
+        static string Gives(string call, string ensures, string requires = "xs != null", string type = "int[]") => $"int M({type} xs) {{ Spec.Requires({requires}); Spec.Ensures((int r) => {ensures}); return {call}; }} ";
+        Works("over the same arrays and lists: `xs.Any()` and `xs.Count()`, in the method and in clauses",
+            "bool M(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any()); return xs.Any(); }", Gives("xs.Count()", "r == xs.Count()"));
+        Works("`Count` with a condition in both: `Spec.Ensures((int r) => r == lines.Count(l => l != null && l.Units > 0))`",
+            "int M(List<Line> lines) { Spec.Requires(lines != null); Spec.Ensures((int r) => r == lines.Count(l => l != null && l.Units > 0)); return lines.Count(l => l != null && l.Units > 0); } " + Lines);
+        Works("`r <= xs.Length` and `(r == xs.Length) == xs.All(x => x > 0)` are proven beside it", Gives("xs.Count(x => x > 0)", "r <= xs.Length && (r == xs.Length) == xs.All(x => x > 0)"));
+        Works("In a clause `xs.Take(n).Count(…)` counts among the first `n` entries", Gives("0", "xs.Take(r).Count(x => x > 0) == 0"));
+        Works("with `Spec.Invariant` a loop that counts is proven against `Count`, see below",
+            "int M(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; for (var i = 0; i < xs.Length; i++) { Spec.Invariant(() => 0 <= i && i <= xs.Length && n == xs.Take(i).Count(x => x > 0)); Spec.Decreases(() => (long)xs.Length - i); if (xs[i] > 0) n++; } return n; }",
+            "int M(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; foreach (var x in xs) { Spec.Invariant((int passed) => n == xs.Take(passed).Count(y => y > 0)); if (x > 0) n++; } return n; }");
+        Works("`First` and `FirstOrDefault` with a condition in the method only. Say in the rule what holds for the entry, and for `FirstOrDefault` when there is none: `xs.Any(x => x > 0) ? r > 0 : r == 0`",
+            Gives("xs.FirstOrDefault(x => x > 0)", "xs.Any(x => x > 0) ? r > 0 : r == 0"));
+        Works("`First` without a match throws `InvalidOperationException`, so require a match: `Spec.Requires(xs != null && xs.Any(x => x > 0))`", Gives("xs.First(x => x > 0)", "r > 0", "xs != null && xs.Any(x => x > 0)"));
+        Open("that the entry is the first one", Gives("xs.FirstOrDefault(x => x > 0)", "xs[0] <= 0 || r == xs[0]", "xs != null && xs.Length > 0"));
+        Rejected("`First` or `FirstOrDefault` in a clause", Gives("xs.First(x => x > 0)", "r == xs.First(x => x > 0)"), Gives("xs.FirstOrDefault(x => x > 0)", "r == xs.FirstOrDefault(x => x > 0)"));
+        Open("`First()` and `FirstOrDefault()` without a condition, `FirstOrDefault` with a default of your own, `Last`, `Single`, `LongCount`",
+            [.. new[] { "xs.First()", "xs.FirstOrDefault()", "xs.FirstOrDefault(x => x > 0, 1)", "xs.Last(x => x > 0)", "xs.Single(x => x > 0)", "(int)xs.LongCount(x => x > 0)" }.Select(call => Gives(call, "r >= int.MinValue", "xs != null && xs.Length > 0"))]);
+        Rejected("entries that are structs or tuples", "bool M((int, int)[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r || !r); return xs.Count(x => x.Item1 > 0) > 0; }");
+        Open("`First` behind `if (xs.Any(x => x > 0))` when no clause names `xs.Any(x => x > 0)`", Gives("xs.Any(x => x > 0) ? xs.First(x => x > 0) : 1", "r > 0"));
+        Open("an array that the method itself makes", "int M(int a) { Spec.Ensures((int r) => r >= 1); return new[] { a, 5 }.Count(x => x > 0); }");
+        Open("`Spec.Throws` next to it", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }");
+        Open("that one number is at most another one (`xs.Take(k).Count(…) <= xs.Count(…)`)", "int M(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((int r) => xs.Take(k).Count(x => x > 0) <= xs.Count(x => x > 0)); return k; }");
+        Open("a loop that counts, against `Count` in the rule, without `Spec.Invariant`", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; for (var i = 0; i < xs.Length; i++) { if (xs[i] > 0) n++; } return n; }");
 
         row = "Sets and dictionaries";
         static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";

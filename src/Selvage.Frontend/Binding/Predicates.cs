@@ -1,8 +1,9 @@
 namespace Selvage.Frontend.Binding
 {
     /// <summary>
-    /// <c>xs.All(x => …)</c> and <c>xs.Any(x => …)</c> in a clause (ADR-63). The comparison of ADR-10 has the meaning already: <c>xs</c> compared with itself, where two entries count as the same if the first one
+    /// <c>xs.All(x => …)</c>, <c>xs.Any(x => …)</c> and <c>xs.Count(x => …)</c> in a clause (ADR-63, ADR-74). The comparison of ADR-10 has the meaning already: <c>xs</c> compared with itself, where two entries count as the same if the first one
     /// meets the condition, is true exactly if all entries meet it. The condition can also name the call (ADR-73): its arguments follow the two entries.
+    /// <c>Count</c> is the number of positions at which the two entries count as the same.
     /// </summary>
     internal partial class ObjectTranslator
     {
@@ -14,10 +15,37 @@ namespace Selvage.Frontend.Binding
         /// <summary>Whether what is being read lies in a condition for entries.</summary>
         protected bool IsCondition => _entry != null;
 
-        private static bool IsPredicate(IMethodSymbol method) => method is { Name: "All" or "Any", IsStatic: true, Parameters: { Length: 2 } }
-            && IsLinq(method);
+        /// <summary><c>All</c>, <c>Any</c> and <c>Count</c> with a condition.</summary>
+        private static bool IsPredicate(IMethodSymbol method) => method is { Name: "All" or "Any" or "Count", Parameters: { Length: 2 } } && IsOfLinq(method);
 
-        private static bool IsLinq(IMethodSymbol method) => ContractBinder.MetadataName(method.ContainingType) == "System.Linq.Enumerable" && method.ContainingAssembly.Name == "System.Linq";
+        /// <summary><c>Any</c> and <c>Count</c> without one, of an array or a list: a question about the length (ADR-74).</summary>
+        private static bool AsksForLength(IInvocationOperation call) => call is { TargetMethod: { Name: "Any" or "Count", Parameters: { Length: 1 } } method } && IsOfLinq(method)
+            && ContractBinder.EntryType(Narrowed(call.Arguments[0].Value).Type) is not null;
+
+        private IrExpr? OfLength(IInvocationOperation call)
+        {
+            if (Into(call, Narrowed(call.Arguments[0].Value), IrArray.Length) is not { } place)
+            {
+                return null;
+            }
+
+            var length = Observe(IrObservation.Value(place, IrType.Int32));
+            return call.TargetMethod.Name == "Count" ? length : IrExpr.Binary(IrOp.Gt, IrType.Bool, false, length, IrExpr.Int32(0));
+        }
+
+        /// <summary>The operand before C# made an interface of it.</summary>
+        private static IOperation Narrowed(IOperation operand)
+        {
+            while (operand is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } })
+            {
+                operand = operand is IConversionOperation widening ? widening.Operand : ((IParenthesizedOperation)operand).Operand;
+            }
+
+            return operand;
+        }
+
+        private static bool IsOfLinq(IMethodSymbol method) => method.IsStatic
+            && ContractBinder.MetadataName(method.ContainingType) == "System.Linq.Enumerable" && method.ContainingAssembly.Name == "System.Linq";
 
         private IrExpr? OfEntries(IInvocationOperation call)
         {
@@ -28,8 +56,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var (operand, number) = Cut(Plain(call.Arguments[0].Value));
-
+            var (operand, number) = Cut(Narrowed(call.Arguments[0].Value));
             if (ContractBinder.Unwrap(call.Arguments[1].Value) is not IAnonymousFunctionOperation { Symbol: { Parameters: { Length: 1 } } symbol, Body: { Operations: { Length: 1 } body } } || body[0] is not IReturnOperation { ReturnedValue: { } condition })
             {
                 Unsupported(call.Arguments[1].Syntax, "a condition for entries that is no lambda with one expression");
@@ -95,21 +122,20 @@ namespace Selvage.Frontend.Binding
                 exists = IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, IrExpr.Binary(IrOp.Or, IrType.Bool, false, none, all));
             }
 
+            if (call.TargetMethod.Name == "Count")
+            {
+                // Null has no number of entries either, so only what is missing in the call is left to ask for.
+                var count = Observe(IrObservation.Items(place, place, read, met, upTo: upTo, counts: true));
+                return needed.Count > 0 ? IrExpr.Cond(IrType.Int32, exists, count, IrExpr.Int32(0)) : count;
+            }
+
             var every = Observe(IrObservation.Items(place, place, read, isAny ? Not(met) : met, upTo: upTo));
             return IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, isAny ? Not(every) : every);
         }
 
-        private static IOperation Plain(IOperation op)
-            => op switch
-            {
-                IParenthesizedOperation inner => Plain(inner.Operand),
-                IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } } widening => Plain(widening.Operand),
-                _ => op,
-            };
-
         /// <summary>The array or the list, and with <c>Take</c> the number of entries that count (ADR-12).</summary>
         private static (IOperation Entries, IOperation? Number) Cut(IOperation op)
-            => op is IInvocationOperation { TargetMethod: { Name: "Take", IsStatic: true, Parameters: { Length: 2 } } method } taken && IsLinq(method) ? (Plain(taken.Arguments[0].Value), taken.Arguments[1].Value) : (op, null);
+            => op is IInvocationOperation { TargetMethod: { Name: "Take", IsStatic: true, Parameters: { Length: 2 } } method } taken && IsOfLinq(method) ? (Narrowed(taken.Arguments[0].Value), taken.Arguments[1].Value) : (op, null);
 
         /// <summary>The place of an <c>int</c>, or <c>null</c> after a diagnostic, which says at <paramref name="at"/> that <paramref name="what"/> has no meaning.</summary>
         private IrPlace? Number(IOperation op, IOperation at, string what)

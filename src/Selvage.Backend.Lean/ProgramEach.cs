@@ -21,6 +21,7 @@ public static class ProgramEach
         ExternalKind.ObjectInit, ExternalKind.DelegateNew, ExternalKind.DelegateInvoke, ExternalKind.ListCount, ExternalKind.ListItem, ExternalKind.ComparerNew, ExternalKind.SequenceEqual, ExternalKind.ReverseInts,
         ExternalKind.IteratorEqual, ExternalKind.Exception, ExternalKind.Opaque, ExternalKind.MonitorEnter, ExternalKind.MonitorExit, ExternalKind.BigInteger, ExternalKind.Join, ExternalKind.JoinAll,
         ExternalKind.Character, ExternalKind.Builder, ExternalKind.Decimal, ExternalKind.ReadOnlyItem, ExternalKind.Ask, ExternalKind.TryGet, ExternalKind.IntText, ExternalKind.Invariant, ExternalKind.NameOf, ExternalKind.TextNumber,
+        ExternalKind.SequenceLength, ExternalKind.SequenceItem,
         ExternalKind.EachStart, ExternalKind.EachNext, ExternalKind.EachEntry, ExternalKind.EachEnd,
     }.ToFrozenSet();
 
@@ -237,7 +238,7 @@ public static partial class ProgramExtractor
             var list = ProgramKind.Object;
             if (c.Arguments is [var entry])
             {
-                var isText = texts is null && entry == kinds.GetPrimitiveType(PrimitiveTypeCode.String);
+                var isText = !tables.HasTexts && entry == kinds.GetPrimitiveType(PrimitiveTypeCode.String);
                 list = kinds.ListOf(entry) with { Type = Types.Of(ofList ? ProgramTypes.List : ProgramTypes.ReadOnlyIndexed, entry.Type) };
                 if (list.Shape != ProgramShape.List && !isText)
                 {
@@ -245,27 +246,31 @@ public static partial class ProgramExtractor
                 }
 
                 // The code is read again with the strings described.
-                AsksForTexts |= isText;
+                if (isText)
+                {
+                    tables.AskForTexts();
+                }
+
                 if (part == ExternalKind.EachEntry)
                 {
                     var item = ProgramEach.Item(entry);
-                    externals[item.Token] = item;
-                    methods[token] = ProgramEach.Entry(token, list, entry, c.FullName);
+                    tables.Set(item);
+                    tables.Set(ProgramEach.Entry(token, list, entry, c.FullName));
                 }
             }
 
             if (part == ExternalKind.EachStart)
             {
-                methods[token] = ProgramEach.Start(token, list, c.FullName);
+                tables.Set(ProgramEach.Start(token, list, c.FullName));
             }
             else if (part == ExternalKind.EachNext)
             {
-                externals[ProgramEach.Count.Token] = ProgramEach.Count;
-                externals[DescribedExceptions.NoValue.Token] = DescribedExceptions.NoValue;
-                methods[token] = ProgramEach.Next(token, list, !ofList, c.FullName);
+                tables.Set(ProgramEach.Count);
+                tables.Set(DescribedExceptions.NoValue);
+                tables.Set(ProgramEach.Next(token, list, !ofList, c.FullName));
             }
 
-            externals[token] = new ProgramExternal(token, part, [], null, c.FullName) { Index = ofList ? 1 : 0 };
+            tables.Set(new ProgramExternal(token, part, [], null, c.FullName) { Index = ofList ? 1 : 0 });
             return true;
         }
 
@@ -273,19 +278,19 @@ public static partial class ProgramExtractor
         private ProgramCode Each(ProgramMethod method, ProgramCode code, out ProgramMethod changed)
         {
             changed = method;
-            if (!code.Instructions.Any(i => i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Constrained && externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.EachStart or ExternalKind.EachNext or ExternalKind.EachEntry))
+            if (!code.Instructions.Any(i => i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Constrained && tables.Externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.EachStart or ExternalKind.EachNext or ExternalKind.EachEntry))
             {
                 return code;
             }
 
-            foreach (var end in code.Instructions.Where(i => i.Op == ProgramOp.Callvirt && disposes.Contains((int)i.Operand)).Select(i => (int)i.Operand))
+            foreach (var end in code.Instructions.Where(i => i.Op == ProgramOp.Callvirt && calls.IsDispose((int)i.Operand)).Select(i => (int)i.Operand))
             {
-                externals[end] = new ProgramExternal(end, ExternalKind.EachEnd, [], null, "System.IDisposable::Dispose");
+                tables.Set(new ProgramExternal(end, ExternalKind.EachEnd, [], null, "System.IDisposable::Dispose"));
             }
 
-            var found = ProgramEach.Variables(code, externals);
+            var found = ProgramEach.Variables(code, tables.Externals);
             var lists = found.Select(v => v < method.Locals.Count && kinds.Enumerators.TryGetValue(method.Locals[v].Type, out var of) ? of : default).ToList();
-            var (resolved, left) = ProgramEach.Resolve(code, found.Select((v, at) => (v, at)).ToDictionary(v => v.v, v => (method.Locals.Count + v.at, method.Locals.Count + found.Count + v.at, lists[v.at].IsStruct)), externals);
+            var (resolved, left) = ProgramEach.Resolve(code, found.Select((v, at) => (v, at)).ToDictionary(v => v.v, v => (method.Locals.Count + v.at, method.Locals.Count + found.Count + v.at, lists[v.at].IsStruct)), tables.Externals);
             if (left is not null || lists.Any(l => l.List.Type == 0))
             {
                 throw new Refused($"{method.Name} uses the enumerator of a list in another way than foreach does (IL offset {(left ?? code.Instructions[0]).Offset}); that is outside the profile.");

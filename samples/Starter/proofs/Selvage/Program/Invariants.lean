@@ -97,7 +97,7 @@ def Loc.early (n : Nat) : Loc → Bool
   | .field l _ | .len l | .over l _ | .rest l _ | .cut l _ => l.early n
   | .entry a b | .plus a b | .minus a b => a.early n && b.early n
   | .static _ | .target _ | .lit _ => true
-  | .item _ => false
+  | .item _ _ => false
 def Term.early (n : Nat) : Term → Bool
   | .lit _ | .tt | .ff => true
   | .arg i => Nat.blt i n

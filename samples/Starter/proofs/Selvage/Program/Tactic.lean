@@ -208,14 +208,14 @@ private def Search.guess (q : Search) (adjust : Loop → Loop) : Option Loop := 
   return settled q.pass (2 * (a.length + l.length)) (adjust L)
 
 /-- The loop of the entry. A body without one gets a `Loop` that nothing reaches. -/
-def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (choices : List (List Nat × Nat)) : Option Loop := do
+def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (choices : List (List Nat × Nat)) (scans : List Scan) : Option Loop := do
   let (args, _) ← start c.params 0
   let m ← p.image.method p.image.entry
   let code ← assoc p.codes p.image.entry
   let pairs ← pairsOf p.image c.params args c.items
-  let rule := some ⟨pairs, counters, choices⟩
+  let rule := some ⟨pairs, counters, choices, scans⟩
   let heads := heads code.instrs
-  if heads.isEmpty then return { loops := false, head := code.instrs.foldl (fun n (pc, _, _) => max n (pc + 1)) 0, args := [], locals := [], facts := [], choices }
+  if heads.isEmpty then return { loops := false, head := code.instrs.foldl (fun n (pc, _, _) => max n (pc + 1)) 0, args := [], locals := [], facts := [], choices, scans }
   heads.findSome? fun head => Search.guess {
     head
     -- With what the precondition says, as in `enterLoop`.
@@ -225,7 +225,7 @@ def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (c
         runToVC c.params p head fuel f { w with path := learn w.path (d.mkAnd v) true } pack fun _ _ => .fail
       | _ => .fail)
     pass := fun L => arrivals (runToVC c.params p head fuel ⟨m, code, L.args, L.locals, [], head⟩
-      ⟨[], [], [], learnAll [] L.facts, [], rule⟩ pack fun _ _ => .fail) } ({ · with choices })
+      ⟨[], [], [], learnAll [] L.facts, [], rule⟩ pack fun _ _ => .fail) } ({ · with choices, scans })
 
 /-- A call that decides one of several comparisons, and nobody has said which. -/
 private def unpackKey : Term → List Nat
@@ -235,6 +235,13 @@ private def undecidedIn : VC → Option (List Nat)
   | .need .ff (.done t) => if (unpackKey t).isEmpty then none else some (unpackKey t)
   | .need _ v | .assume _ v => undecidedIn v
   | .fork _ a b | .all a b => undecidedIn a <|> undecidedIn b
+  | _ => none
+
+/-- A scan that nobody has listed: the marker of `unlisted`. -/
+private def unlistedIn : VC → Option Scan
+  | .need .ff (.done (.iff (.addr l) t)) => some ⟨l, t⟩
+  | .need _ v | .assume _ v => unlistedIn v
+  | .fork _ a b | .all a b => unlistedIn a <|> unlistedIn b
   | _ => none
 
 /-- Of the slots that hold zero at first, one that grows by 1 in every pass is the position, and any other one that grows is the
@@ -382,6 +389,8 @@ instance : FromData External := ⟨fun
   | .node ``External.exception [e, n] => return .exception (← get e) (← get n)
   | .node ``External.listCount _ => some .listCount
   | .node ``External.listItem [k, e] => return .listItem (← get k) (← get e)
+  | .node ``External.sequenceLength _ => some .sequenceLength
+  | .node ``External.sequenceItem [k] => return .sequenceItem (← get k)
   | .node ``External.comparerNew _ => some .comparerNew
   | .node ``External.reverseInts _ => some .reverseInts
   | .node ``External.iteratorEqual _ => some .iteratorEqual
@@ -517,6 +526,9 @@ deriving instance ToExpr for Image
 deriving instance ToExpr for Code
 deriving instance ToExpr for Program
 deriving instance ToExpr for SVal
+deriving instance ToExpr for Scan
+deriving instance ToExpr for LinkKind
+deriving instance ToExpr for Link
 deriving instance ToExpr for Loop
 
 /-- `rfl` for a closed equation, left to the kernel. -/
@@ -573,15 +585,20 @@ private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters
   let some (args, _) := start c.params 0 | return none
   let some pairs := pairsOf p.image c.params args c.items | return none
   let conds := fun (L : Loop) => enterLoop c p fuel counters L :: if L.loops then [aroundLoop c p fuel counters L] else []
+  let text := fun (v : VC) => toString (repr v)
   let mut choices := []
+  let mut scans : List Scan := []
   let mut found := none
   repeat
-    let some L := guessLoop c p fuel counters choices | break
+    let some L := guessLoop c p fuel counters choices scans | break
     found := some L
     let before := conds L
+    if let some s := before.findSome? unlistedIn then
+      if scans.contains s then break
+      scans := scans ++ [s]
+      continue
     let some key := before.findSome? undecidedIn | break
     let (a :: b :: _) := key | break
-    let text := fun (v : VC) => toString (repr v)
     let others := (before.flatMap VC.bodies).map text
     let candidates := (Compared.candidates a b 0 pairs).map (·.1)
     let some first := candidates.head? | break
@@ -591,6 +608,16 @@ private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters
     choices := choices ++ [(key, fits.getD first)]
   let some L := found | return none
   let numbered := pairs.zipIdx
+  -- What a scan of the run has to do with a comparison of the rule about the same entries is tried out too (ADR-74).
+  let plain := (enterLoop c p fuel counters L).bodies.map text
+  let mut links : List Link := []
+  for (s, k) in scans.zipIdx do
+    for (q, n) in numbered do
+      if s.of = .arg q.left ∧ q.left = q.right ∧ q.items.anyOrder = false ∧ q.items.late = false ∧ s.simple = true then
+        for kind in [LinkKind.sub, .sup, .apart, .cover] do
+          let bodies := (enterLoop c p fuel counters { L with links := [⟨k, n, kind⟩] }).bodies
+          if ← probe (bodies.filter fun v => !plain.contains (text v)) then links := links ++ [⟨k, n, kind⟩]
+  let L : Loop := { L with links }
   -- One comparison for every two parameters.
   let leads := if L.loops then (numbered.filter fun (q, n) => !(pairs.take n).any fun r => r.left = q.left ∧ r.right = q.right).map (·.2) else [0]
   let lead ← if leads.length ≤ 1 then pure 0 else do
@@ -601,6 +628,9 @@ private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters
   if ← probe [(enterLoop c p fuel counters L).rest] then return some L
   let witness ← (numbered.filter (!·.1.items.anyOrder)).findM? fun (_, n) => probe [(enterLoop c p fuel counters { L with witness := some n }).rest]
   return some { L with witness := witness.map (·.2) }
+
+/-- Whether some method of the program is one of the described searches through an array or a list. -/
+private def hasScan (p : Program) : Bool := p.image.methods.any fun m => (scanOf p m.token).isSome
 
 elab "sel_conditions " fuel:num : tactic => withMainContext do
   let goal ← getMainGoal
@@ -622,7 +652,14 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
     let (args, _, _) ← forallMetaTelescope (← inferType proof)
     goal.assign (mkAppN proof args)
     replaceMainGoal (args.toList.map (·.mvarId!))
-  else if rule.items.isEmpty then
+    return
+  let steps' := fuel.getNat
+  let ordered := rule.inAnyOrder
+  let counts := if ordered.isEmpty then [] else guessCounts decoded steps'
+  let counters := counts.map (·.1)
+  -- A rule that compares nothing needs what the other path knows of a scan only where there is one.
+  let guess ← if rule.items.isEmpty ∧ !(hasScan decoded) ∨ 1 < ordered.length then pure none else guessComparisons rule decoded steps' counters
+  if rule.items.isEmpty ∧ guess.all (·.scans.isEmpty) then
     let conds ← mkAppM ``conditions #[contract, program, steps]
     let vc := toExpr (conditions rule decoded fuel.getNat)
     let hvc ← byKernel (← mkEq conds vc) vc
@@ -633,12 +670,8 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
     goal.assign (mkAppN proof args)
     replaceMainGoal [valid.mvarId!, types.mvarId!, rest.mvarId!]
   else
-    let ordered := rule.inAnyOrder
     unless ordered.length ≤ 1 do throwError "the rule compares more than one pair in any order"
-    let steps' := fuel.getNat
-    let counts := if ordered.isEmpty then [] else guessCounts decoded steps'
-    let counters := counts.map (·.1)
-    let some guess ← guessComparisons rule decoded steps' counters | throwError "the body has no loop the proof can follow"
+    let some guess := guess | throwError "the body has no loop the proof can follow"
     let list ← mkAppM ``Contract.inAnyOrder #[contract]
     let item ← match ordered with
       | [] => pure none
@@ -875,7 +908,7 @@ partial def guessCuts (c : Contract) (asked : Asked) (loops : List Invariant) (p
 /-- What a condition names: `f` for each place, `g` for each part. -/
 private partial def placesOf {α : Type} (f : Loc → List α) : Loc → List α
   | l => f l ++ match l with
-    | .field l _ | .len l | .item l | .over l _ | .rest l _ | .cut l _ => placesOf f l
+    | .field l _ | .len l | .item l _ | .over l _ | .rest l _ | .cut l _ => placesOf f l
     | .entry a b | .plus a b | .minus a b => placesOf f a ++ placesOf f b
     | _ => []
 /-- The places a term reads, with whether it asks which object stands there. -/
@@ -883,15 +916,15 @@ private partial def termPlaces : Term → List (Loc × Bool)
   | .arg i => [(.arg i, false)]
   | .field l f => [(.field l f, false)]
   | .addr l => [(l, true)]
-  | .len l | .item l => [(l, false)]
+  | .len l | .item l _ => [(l, false)]
   | .entry l p => [(.entry l p, false)]
-  | .every l n p => (l, false) :: termPlaces n ++ termPlaces p
+  | .every l n p | .amount l n p => (l, false) :: termPlaces n ++ termPlaces p
   | .count a b => [(a, false), (b, false)]
   | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => termPlaces a ++ termPlaces b
   | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => termPlaces a
   | .join a b c d => termPlaces a ++ termPlaces b ++ termPlaces c ++ termPlaces d
   | .ite a b c => termPlaces a ++ termPlaces b ++ termPlaces c
-  | .lit _ | .index | .same _ | .tally | .tt | .ff => []
+  | .lit _ | .index | .same _ | .number _ | .total _ | .tally | .tt | .ff => []
 /-- Every condition about all entries in a term, with whether it helps the proof if it holds (`true`) or if it does not (`false`). In an equation it can do both. -/
 private partial def everyIn (holds : Bool) : Term → List (Every × Bool)
   | .every l n p => [(⟨l, n, p⟩, holds)]
@@ -917,11 +950,21 @@ private def VC.terms : VC → List Term
   | .fork p a b => p :: (a.terms ++ b.terms)
   | .all a b => a.terms ++ b.terms
 
+/-- Every number of entries in a term. -/
+private partial def amountsIn : Term → List Every
+  | .amount l n p => [⟨l, n, p⟩]
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => amountsIn a ++ amountsIn b
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => amountsIn a
+  | .join a b c d => amountsIn a ++ amountsIn b ++ amountsIn c ++ amountsIn d
+  | .ite a b c => amountsIn a ++ amountsIn b ++ amountsIn c
+  | _ => []
+
 /-- The condition as the steps below can read it, with a proof that it is enough, and what is left to show. The positions are those at which the run reads an
     entry of the same array or list, and those that refute the other conditions about it. Where it reads the same list at two positions, they may be the same one. -/
 def withInstances (vc : VC) : MetaM (Lean.Expr × MVarId) := do
   let used := vc.every.eraseDups
-  let qs := (used.map (·.1)).eraseDups
+  let amounts := (vc.terms.flatMap amountsIn).eraseDups
+  let qs := (used.map (·.1) ++ amounts).eraseDups
   let open_ (vc : Lean.Expr) : MetaM Lean.Expr := do mkFreshExprSyntheticOpaqueMVar (← (← holdsGoal vc).mvarId!.getType)
   let parts := (vc.terms.flatMap termPlaces).eraseDups
   let places := parts.map (·.1)
@@ -937,7 +980,9 @@ def withInstances (vc : VC) : MetaM (Lean.Expr × MVarId) := do
     let here := read.filterMap fun (l, p) => if l = q.of then some p else none
     let refuting := qs.zipIdx.filterMap fun (r, m) => if m ≠ j ∧ r.of = q.of ∧ used.contains (r, false) then some (Loc.arg (n + m)) else none
     (if used.contains (q, true) then (here ++ refuting).map (Fact.held j) else []) ++
-      (if used.contains (q, false) then .refuted j :: here.map (Fact.apart j) else [])
+      (if used.contains (q, false) then .refuted j :: here.map (Fact.apart j) else []) ++
+      if !amounts.contains q then [] else .size j :: qs.zipIdx.flatMap fun (r, m) =>
+        if m = j ∨ !amounts.contains r ∨ r.of ≠ q.of ∨ r.body ≠ q.body then [] else (if j < m then [.level j m] else []) ++ here.map (Fact.next j m)
   let (n', qs', facts') := (mkRawNatLit n, toExpr qs, toExpr facts)
   let found := toExpr (vc.instances n qs facts)
   let goal ← open_ found
@@ -1218,14 +1263,17 @@ elab "sel_omega" : tactic => withMainContext do
            | sel_linear)))
   else evalTactic (← `(tactic| sel_linear))
 
-/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else. Where a pass takes one of two numbers, `sel_unknowns` gives
+/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else; or that a number of entries is not above its bound, or zero. Where a pass takes one of two numbers, `sel_unknowns` gives
     no names, because the `if` keeps the terms in its instance. -/
-private def saysOfEvery (type : Lean.Expr) : Bool :=
+private partial def saysOfEvery (type : Lean.Expr) : Bool :=
   let named (e : Lean.Expr) := match e.getAppFnArgs with
     | (``Eq, #[_, a, b]) => (a.isFVar || isAtom a) && b.int? == some 1
     | _ => false
   match type.getAppFnArgs with
-  | (``Or, #[a, _]) => named a || a.isAppOfArity ``Not 1 && named a.appArg!
+  | (``Or, #[a, b]) => named a || a.isAppOfArity ``Not 1 && named a.appArg! || (match a.getAppFnArgs, b.getAppFnArgs with
+    | (``LE.le, #[_, _, c, _]), (``Eq, #[_, c', zero]) => c.isFVar && c == c' && zero.int? == some 0
+    | _, _ => false)
+  | (``And, #[_, b]) => saysOfEvery b
   | _ => false
 
 /-- One path with conditions about every entry. They leave many choices, and `lia` looks at a choice only when it matters. `omega` would go through all combinations. -/

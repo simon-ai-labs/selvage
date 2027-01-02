@@ -23,7 +23,19 @@ the proof library with both conformance targets; the unit tests (4532 of 4532 in
 and all parts of `eng/acceptance/run.sh`, with 159 of 159 methods of the small samples proven, 159 of 159 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
 Fourteen methods with `foreach` were compared with the .NET runtime, with and without optimization. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
 
+**The development of 1.7.0 with issues 568 and 497 is merged:** A loop with an invariant that counts is proven against `xs.Count(p)` in the rule (`n == xs.Take(i).Count(p)`, also with `foreach`). `All`, `Any`, `Count` and `First` called in a method with such a loop stay open. What this merge adds of its own changes nothing in `Model.lean` or `Rule.lean`;
+in `Decode.lean` the two externals of the searches have the answer that they change no list. What issue 568 itself changes is below.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02 (`a058c8e3`; after it only the kept digests and this page changed): the Release build without warnings with 207 of 207 rules about Selvage itself; the proof library with both conformance targets;
+the unit tests (4750 of 4750 in `Selvage.Tests`, 1762 of 1762 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 in `Payments.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests`, `SkillTests`, `ExceptionRuleTests`, `HintTests` and `NewArrayTests` (125 of 125);
+and all parts of `eng/acceptance/run.sh`, with 161 of 161 methods of the small samples proven, 161 of 161 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+**Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
 ## In development for 1.7.0
+
+**Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,
+the instructions of the five methods in the extractor, assumption A49, and A44, which also speaks of the enumerator now. The axioms, `Rule.lean` and the lock are unchanged.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #567 and the newest `dev/1.6.0` merged: the Release build, the proof library with both conformance targets, the unit tests (4616 and 1679), the end-to-end tests about searches and conditions over entries and of the skill, and in Release the samples
+`Programs` (88 of 88 proven) and `Refuted` (155 of 155 refuted). **Not run when this was written:** the other end-to-end tests, the other parts of `eng/acceptance/run.sh`, among them `RefutedDebug`, `Filing` and `Invoice`, the rules of Selvage itself, and the coverage.
 
 **Conditions over entries that name the call ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567), [ADR-73](adr/ADR-73-conditions-over-entries.md)):** The condition of `All` and `Any` in a clause may read parameters, fields and the result, and a rule may have several of them, also beside `Spec.SameValues`. **This changes what is trusted:** in `Rule.lean` a
 condition sees the arguments and the result of the call, and `Items` has a bound and a number of entries that no clause uses yet. The axioms, the model, the assumptions and the lock are unchanged. Eleven clauses were compared with the .NET runtime in Debug and in Release, each for 360 calls.
@@ -195,7 +207,7 @@ and conversions between widths remain outside the model.
 
 **Every rule of the five projects is approved ([issue 163](https://github.com/simon-ai-labs/selvage/issues/163), [ADR-16](adr/ADR-16-self-verification.md)).**
 80 of the rules were proven, but not recorded in `selvage.required.json`, so a clause could be changed together with its code. An AI assistant read the 80 contracts with their code and decided on them on behalf of the maintainer;
-no second person has read them. Four were made stronger before: `GetByReferenceType`, `GetPointerType` and `GetPinnedType` of `KindProvider`, and `ProgramFilters.Variable`, which now requires a number of 16 bits. `DecisionTableTests` checks the decisions that
+no second person has read them. Four were made stronger before: `GetByReferenceType`, `GetPointerType` and `GetPinnedType` of `ProgramKinds`, and `ProgramFilters.Variable`, which now requires a number of 16 bits. `DecisionTableTests` checks the decisions that
 unit tests did not cover completely against tables of what must come out. Not proven, only tested, is that `ReferencedAssemblies.Up` gives a multiple of the boundary. `SelfVerificationTests.EveryRuleIsApproved` keeps the lists complete.
 
 **Rules about `decimal` ([issue 350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).**
@@ -1012,7 +1024,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 92 of 92 methods proven |
+| `samples/Programs` | 94 of 94 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

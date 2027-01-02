@@ -46,6 +46,7 @@ Nothing here is trusted; Lean checks each step.
 ## Limits
 
 - That two different terms are the same number is used only for entries of the same list in a method with a clause at a loop ([ADR-80](ADR-80-foreach.md), decision 10), not after a change of a field: after `at.V = at.V + 1` the rule `xs[at.V] == Spec.Old(xs[1])` for `at.V == 0` stays open.
+- Beside a condition for all entries or their number (`xs[i] == r && xs.All(x => x > 0)`) the rule stays open if the method itself calls `All`, `Any`, `Count`, `First` or `FirstOrDefault`. Without such a call both are proven together.
 - In an array that the method has made, only a position that is a constant on the way is read; the rest stays open.
 - Entries of the types that conditions over entries have (ADR-63), and the narrower integers and `bool` that a constant position has. No text.
 - `selvage` decides with Lean whether a changed rule with such an entry is weaker, and names no input for it.

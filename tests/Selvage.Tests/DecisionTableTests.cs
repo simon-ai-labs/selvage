@@ -141,7 +141,7 @@ public sealed class DecisionTableTests
         // noValue, target and nothing in the library: an empty Nullable, the address of a variable about to be set, and null before a comparison.
         foreach (var mark in new long[] { ProgramAddresses.NoValue, ProgramAddresses.Target, 3, -1 })
         {
-            Assert.AreEqual(false, Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Ldnull, CilOp.Nop, mark), $"ldnull {mark}");
+            Assert.IsFalse((bool?)Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Ldnull, CilOp.Nop, mark), $"ldnull {mark}");
         }
 
         // dropTarget
@@ -150,7 +150,7 @@ public sealed class DecisionTableTests
             Assert.AreEqual(core != CilOp.Pop, Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, core, (long)ProgramAddresses.Target), $"{core}");
         }
 
-        Assert.AreEqual(true, Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, CilOp.Pop, 0L), "An ordinary pop.");
+        Assert.IsTrue((bool?)Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, CilOp.Pop, 0L), "An ordinary pop.");
     }
 
     /// <summary>A pinned variable is one of an unsafe method. The model has none; the readers of names and types see through the mark.</summary>
@@ -158,7 +158,7 @@ public sealed class DecisionTableTests
     [TestMethod]
     public void APinnedVariableIsOutsideTheModelAndKeepsItsNameForTheReaders()
     {
-        var kinds = Backend.GetTypes().Single(t => t.Name == "KindProvider");
+        var kinds = Backend.GetTypes().Single(t => t.Name == "ProgramKinds");
         foreach (var shape in Enum.GetValues<ProgramShape>())
         {
             Assert.AreEqual(ProgramKind.Other, Call(kinds, "GetPinnedType", RuntimeHelpers.GetUninitializedObject(kinds), new ProgramKind(shape, 3, ProgramShape.Int32)), $"{shape}");
@@ -166,7 +166,7 @@ public sealed class DecisionTableTests
 
         foreach (var (reader, held) in new[] { ("MentionProvider", "Mention"), ("Shapes", "Shape") })
         {
-            var provider = Backend.GetTypes().Single(t => t.Name == reader && t.IsNested);
+            var provider = Backend.GetTypes().Single(t => t.Name == reader);
             var value = RuntimeHelpers.GetUninitializedObject(Backend.GetTypes().Single(t => t.Name == held));
             Assert.AreSame(value, Call(provider, "GetPinnedType", RuntimeHelpers.GetUninitializedObject(provider), value), reader);
         }

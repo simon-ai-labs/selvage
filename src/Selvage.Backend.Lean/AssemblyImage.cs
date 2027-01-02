@@ -28,7 +28,7 @@ public sealed class AssemblyImage : IDisposable
         Pe = new PEReader(bytes);
         _metadata = new(() => Ask(() => Pe.HasMetadata ? Pe.GetMetadataReader() : throw new BadImageFormatException("The file contains no .NET metadata.")));
         _types = new(() => Metadata.TypeDefinitions.ToLookup(t => NameOf(Metadata, t), StringComparer.Ordinal));
-        _disorder = new(() => ReferencedAssemblies.DisorderOf(Pe));
+        _disorder = new(() => ReferencedAssemblies.DisorderOf(Pe, Metadata));
         _likeness = new(() => ProgramExtractor.LikenessOf(this));
     }
 
@@ -46,11 +46,30 @@ public sealed class AssemblyImage : IDisposable
     /// <summary>Ends with a <see cref="BadImageFormatException"/> if the bytes are no .NET assembly or are damaged.</summary>
     public MetadataReader Metadata => _metadata.Value;
 
+    /// <summary>The same for everybody who follows the rows and the signatures: it also ends with a <see cref="BadImageFormatException"/> if they have no order or no end (<see cref="Disorder"/>).</summary>
+    public MetadataReader Followed => Disorder is { } problem ? throw new BadImageFormatException(problem) : Metadata;
+
     /// <summary>The types of the assembly by name, in the order of the metadata.</summary>
     internal ILookup<string, TypeDefinitionHandle> Types => _types.Value;
 
     /// <summary>Why nothing of the DLL can be proven at all; null if nothing speaks against it. Each rule asks, and only the first one goes through the tables.</summary>
     internal string? Disorder => _disorder.Value;
+
+    /// <summary>Whether the bytes are .NET metadata whose rows and signatures have an order and an end. Who needs the file otherwise says why it cannot be read.</summary>
+    public bool IsInOrder
+    {
+        get
+        {
+            try
+            {
+                return Disorder is null;
+            }
+            catch (BadImageFormatException)
+            {
+                return false;
+            }
+        }
+    }
 
     /// <summary>Which name in the metadata could be taken for another one; null if there is none. Each rule asks, and only the first one goes through the names.</summary>
     internal string? Likeness => _likeness.Value;
@@ -62,6 +81,50 @@ public sealed class AssemblyImage : IDisposable
         var name = md.GetString(type.Name);
         var space = md.GetString(type.Namespace);
         return type.GetDeclaringType() is { IsNil: false } outer ? NameOf(md, outer) + "/" + name : space.Length == 0 ? name : space + "." + name;
+    }
+
+    /// <summary>The name of a method of the assembly with its type, as <c>N.T::M</c>.</summary>
+    internal string MethodName(int token)
+    {
+        var definition = Metadata.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
+        return NameOf(Metadata, definition.GetDeclaringType()) + "::" + Metadata.GetString(definition.Name);
+    }
+
+    /// <summary>
+    /// What a token names that stands in a body: a type, a member, or nothing. Any four bytes can stand there. The model has numbers of its own for what no assembly
+    /// names (<see cref="SyntheticTokens"/>), and one token must not stand for two things.
+    /// </summary>
+    internal EntityHandle Entity(int token)
+        => token >> 24 is 0x01 or 0x02 or 0x04 or 0x06 or 0x0A or 0x1B or 0x2B && (token & 0xFFFFFF) is > 0 and var row && row <= Metadata.GetTableRowCount((TableIndex)(token >> 24)) ? MetadataTokens.EntityHandle(token) : default;
+
+    /// <summary>
+    /// Whether the token names a string. The first byte of the heap is not one, and neither is a place inside another string where the length is even: every
+    /// entry has one byte behind its characters (ECMA-335 II.24.2.4), also an empty one. The runtime throws there.
+    /// </summary>
+    internal bool IsText(int token)
+    {
+        var (at, size) = (token & 0xFFFFFF, Metadata.GetHeapSize(HeapIndex.UserString));
+        if (token >> 24 != (int)HandleKind.UserString || at >= size)
+        {
+            return false;
+        }
+
+        var entry = Pe.GetMetadata().GetReader(Metadata.GetHeapMetadataOffset(HeapIndex.UserString) + at, size - at);
+        return entry.TryReadCompressedInteger(out var length) && length % 2 == 1 && length <= entry.RemainingBytes;
+    }
+
+    /// <summary>The static constructor of the type, null if it has none.</summary>
+    internal MethodDefinitionHandle? Initializer(TypeDefinition type)
+    {
+        foreach (var handle in type.GetMethods())
+        {
+            if (Metadata.StringComparer.Equals(Metadata.GetMethodDefinition(handle).Name, ".cctor"))
+            {
+                return handle;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

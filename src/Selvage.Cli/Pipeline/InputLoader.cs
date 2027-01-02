@@ -204,7 +204,7 @@ public static class InputLoader
         }
 
         var names = (current.Target.IsInstance ? This : []).Concat(source?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
-        return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
+        return await ContractComparison.VerdictAsync(approved, current, names, lean, o.ProofRoot,
             Path.Combine(EvidenceStore.ProfileDirectory(o), JobFile.ComparisonDirectory), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
 
@@ -244,15 +244,13 @@ public static class InputLoader
 
     internal static Inputs WithIndex(VerifyOptions o, Inputs inputs, string path, bool reuse)
     {
-        var root = ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot;
-        var (library, problem) = ProofDirectory.AskProofs(root, ProofContext.LibraryDigest);
-        if (library is null)
+        var (context, problem) = ProofContext.Of(o, inputs.Lock, inputs.LockDigest);
+        if (context is null)
         {
             o.Out.WriteLine($"Selvage: warning SEL1103: Cannot compare the proof library. {problem}");
             return inputs;
         }
 
-        var context = new ProofContext(VerifyPipeline.ToolVersion, inputs.Lock.LeanToolchain, library, inputs.LockDigest);
         return inputs with { Index = new ProofIndex(path, context, o.Out, reuse, o.Projects.Count == 0 ? inputs.Catalog.CatalogVersion : null) };
     }
 }

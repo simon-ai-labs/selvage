@@ -1189,25 +1189,25 @@ end
 /-! ## Entries -/
 
 /-- An entry is what its type says. -/
-theorem itemValue_sound (hE : E.world.Ok E.image) {l : Loc} {a : Nat} {b : Bool} {k : Kind} {vs : List Value} {v : SVal} {known : Term}
+theorem itemValue_sound (hE : E.world.Ok E.image) {l : Loc} {a : Nat} {b : Bool} {k : Kind} {vs : List Value} {v : SVal} {known : Term} {q : Option Nat}
     (hl : E.loc l = some a) (hk : locItems E.image E.params l = some (b, k)) (ha : E.world.heap[a]? = some (.items b k vs))
-    (hi : E.index < vs.length) (h : itemValue l k = some (v, known)) :
-    vs[E.index]? = some (v.den E) ∧ (∀ n, v.Ok E n) ∧ E.prop known := by
-  have hget : vs[E.index]? = some vs[E.index] := List.getElem?_eq_getElem hi
+    (hi : E.spot q < vs.length) (h : itemValue l k q = some (v, known)) :
+    vs[E.spot q]? = some (v.den E) ∧ (∀ n, v.Ok E n) ∧ E.prop known := by
+  have hget : vs[E.spot q]? = some vs[E.spot q] := List.getElem?_eq_getElem hi
   have hkind := (hE.arrays a b k vs ha).2 _ (List.getElem_mem hi)
-  have hit : (E.items (E.loc l))[E.index]? = some vs[E.index] := by rw [items_eq hl ha, hget]
-  generalize vs[E.index] = x at hget hkind hit
+  have hit : (E.items (E.loc l))[E.spot q]? = some vs[E.spot q] := by rw [items_eq hl ha, hget]
+  generalize vs[E.spot q] = x at hget hkind hit
   cases k <;> simp only [itemValue, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
   · obtain ⟨n, rfl⟩ := hkind
-    have hr : E.int (.item l) = n.toInt := by simp only [Env.int, hit, Option.map_some, Option.getD_some, Value.int]
-    have hr' : In32 (E.int (.item l)) := by rw [hr]; exact in32_toInt n
+    have hr : E.int (.item l q) = n.toInt := by simp only [Env.int, hit, Option.map_some, Option.getD_some, Value.int]
+    have hr' : In32 (E.int (.item l q)) := by rw [hr]; exact in32_toInt n
     exact ⟨by rw [hget, den_i32 hr], fun _ => hr', by simpa using hr'⟩
   · obtain ⟨n, rfl⟩ := hkind
-    have hr : E.int (.item l) = n.toInt := by simp only [Env.int, hit, Option.map_some, Option.getD_some, Value.int]
-    have hr' : In64 (E.int (.item l)) := by rw [hr]; exact in64_toInt n
+    have hr : E.int (.item l q) = n.toInt := by simp only [Env.int, hit, Option.map_some, Option.getD_some, Value.int]
+    have hr' : In64 (E.int (.item l q)) := by rw [hr]; exact in64_toInt n
     exact ⟨by rw [hget, den_i64 hr], fun _ => hr', by simpa using hr'⟩
   · obtain ⟨r, rfl, href⟩ := hkind
-    have hloc : E.loc (.item l) = r := by simp only [Env.loc, hit, Option.map_some, Value.address, Option.join_some]
+    have hloc : E.loc (.item l q) = r := by simp only [Env.loc, hit, Option.map_some, Value.address, Option.join_some]
     refine ⟨by rw [hget]; simp only [SVal.den, hloc], fun _ => ⟨?_, ?_⟩, ?_⟩
     · simp only [locClass, hk, hloc]; exact href
     · intro b k h; cases h
@@ -1226,7 +1226,10 @@ theorem place_fixed {l : Loc} (h : l.fixed = true) : (E.at i junk).loc l = E.loc
   | field l f ih => simp only [Env.loc, Env.position, Env.slot, (ih h).1]; exact ⟨rfl, rfl⟩
   | static t => exact ⟨rfl, rfl⟩
   | target t => exact ⟨rfl, rfl⟩
-  | item l => cases h
+  | item l q ih =>
+    simp only [Loc.fixed, Bool.and_eq_true] at h
+    obtain ⟨n, rfl⟩ := Option.isSome_iff_exists.mp h.1
+    simp only [Env.loc, Env.position, (ih h.2).1]; exact ⟨rfl, rfl⟩
   | entry l p ihl ihp =>
     simp only [Loc.fixed, Bool.and_eq_true] at h
     simp only [Env.loc, Env.position, items, (ihl h.1).1, (ihp h.2).2, and_self]
@@ -1249,11 +1252,15 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
   | field l f => exact ⟨by simp only [Env.int, Env.slot, loc_fixed E i junk h]; rfl, by simp [Env.prop]⟩
   | addr l => exact ⟨by simp only [Env.int, loc_fixed E i junk h], by simp [Env.prop]⟩
   | len l => exact ⟨by simp only [Env.int, Env.items, loc_fixed E i junk h]; rfl, by simp [Env.prop]⟩
-  | index | item | tally | count | every => cases h
+  | index | tally | count | every | amount => cases h
+  | item l q =>
+    simp only [Term.fixed, Bool.and_eq_true] at h
+    obtain ⟨n, rfl⟩ := Option.isSome_iff_exists.mp h.1
+    exact ⟨by simp only [Env.int, loc_fixed E i junk h.2]; rfl, by simp [Env.prop]⟩
+  | same | number | total => exact ⟨by simp only [Env.int]; rfl, by simp [Env.prop]⟩
   | entry l p =>
     simp only [Term.fixed, Bool.and_eq_true] at h
     exact ⟨by simp only [Env.int, Env.items, loc_fixed E i junk h.1, (place_fixed E i junk h.2).2]; rfl, by simp [Env.prop]⟩
-  | same => exact ⟨by simp only [Env.int]; rfl, by simp [Env.prop]⟩
   | lit | arg | tt | ff => constructor <;> simp [Env.int, Env.prop, Env.at]
   | flag a ih =>
     have := (ih h).2
@@ -1293,6 +1300,86 @@ theorem sval_fixed {v : SVal} (h : v.fixed = true) (n m : Nat) : v.den (E.at i j
   · have := (term_fixed E i junk _ h).1; exact ⟨by simp only [SVal.den, this], fun _ => trivial⟩
 end
 
+
+/-! ## Scans (ADR-74) -/
+
+section
+variable {E E' : Env} {q : Option Nat} (hi : E'.image = E.image) (ha : E'.args = E.args) (hw : E'.world = E.world) (hq : E'.index = E.spot q)
+
+include hi ha hw hq in
+theorem loc_placed {l : Loc} (h : l.simple = true) : E.loc (l.placed q) = E'.loc l := by
+  induction l with
+  | arg n => simp only [Loc.placed, Env.loc, ha]
+  | field l f ih => simp only [Loc.placed, Env.loc, Env.slot, ih h, hi, hw]
+  | static t | target t => simp only [Loc.placed, Env.loc, hw]
+  | item l r ih =>
+    simp only [Loc.simple, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨rfl, h⟩ := h
+    simp only [Loc.placed, Env.loc, Env.items, ih h, hw, Env.spot, Option.elim_none, hq]
+  | entry | lit | len | plus | minus | over | rest | cut => cases h
+
+include hi ha hw hq in
+theorem term_placed {t : Term} (h : t.simple = true) : E.int (t.placed q) = E'.int t ∧ (E.prop (t.placed q) ↔ E'.prop t) := by
+  induction t with
+  | field l f => exact ⟨by simp only [Term.placed, Env.int, Env.slot, loc_placed hi ha hw hq h, hi, hw], by simp [Term.placed, Env.prop]⟩
+  | addr l => exact ⟨by simp only [Term.placed, Env.int, loc_placed hi ha hw hq h], by simp [Term.placed, Env.prop]⟩
+  | len l => exact ⟨by simp only [Term.placed, Env.int, Env.items, loc_placed hi ha hw hq h, hw], by simp [Term.placed, Env.prop]⟩
+  | item l r =>
+    simp only [Term.simple, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨rfl, h⟩ := h
+    exact ⟨by simp only [Term.placed, Env.int, Env.items, loc_placed hi ha hw hq h, hw, Env.spot, Option.elim_none, hq], by simp [Term.placed, Env.prop]⟩
+  | index | tally | count | number | total | same | entry | every | amount => cases h
+  | lit | tt | ff => constructor <;> simp [Term.placed, Env.int, Env.prop]
+  | arg => constructor <;> simp [Term.placed, Env.int, Env.prop, ha]
+  | flag a ih =>
+    have := (ih h).2
+    refine ⟨?_, by simp [Term.placed, Env.prop]⟩
+    by_cases hp : E'.prop a
+    · simp [Term.placed, Env.int, hp, this.mpr hp]
+    · simp [Term.placed, Env.int, hp, mt this.mp hp]
+  | dec a ih | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
+    have := ih h; constructor <;> simp [Term.placed, Env.int, Env.prop, this]
+  | cap a ih | written _ a ih => have := (ih h).1; exact ⟨by simp only [Term.placed, Env.int, this], by simp [Term.placed, Env.prop]⟩
+  | char a i ih => have := (ih h).1; exact ⟨by simp only [Term.placed, Env.int, this, hw], by simp [Term.placed, Env.prop]⟩
+  | ask n a k iha ihk =>
+    simp only [Term.simple, Bool.and_eq_true] at h
+    exact ⟨by simp only [Term.placed, Env.int, (iha h.1).1, (ihk h.2).1, hw], by simp [Term.placed, Env.prop]⟩
+  | join a la b lb iha ihla ihb ihlb =>
+    simp only [Term.simple, Bool.and_eq_true] at h
+    exact ⟨by simp only [Term.placed, Env.int, (iha h.1.1.1).1, (ihla h.1.1.2).1, (ihb h.1.2).1, (ihlb h.2).1, hw], by simp [Term.placed, Env.prop]⟩
+  | add a b iha ihb | sub a b iha ihb | mul a b iha ihb | eq a b iha ihb | lt a b iha ihb | le a b iha ihb | iff a b iha ihb
+  | and a b iha ihb | or a b iha ihb | quot a b iha ihb | band a b iha ihb =>
+    simp only [Term.simple, Bool.and_eq_true] at h
+    have h1 := iha h.1; have h2 := ihb h.2; constructor <;> simp [Term.placed, Env.int, Env.prop, h1, h2]
+  | ite a b c iha ihb ihc =>
+    simp only [Term.simple, Bool.and_eq_true] at h
+    have h1 := iha h.1.1; have h2 := ihb h.1.2; have h3 := ihc h.2
+    refine ⟨?_, by simp [Term.placed, Env.prop]⟩
+    by_cases hp : E'.prop a
+    · simp [Term.placed, Env.int, hp, h1.2.mpr hp, h2]
+    · simp [Term.placed, Env.int, hp, mt h1.2.mp hp, h3]
+end
+
+theorem loc_placed_none {l : Loc} (h : l.simple = true) : l.placed none = l := by
+  induction l with
+  | item l r ih => simp only [Loc.simple, Bool.and_eq_true, Option.isNone_iff_eq_none] at h; simp only [Loc.placed, ih h.2, h.1]
+  | field l f ih => simp only [Loc.placed, ih h]
+  | _ => rfl
+
+theorem term_placed_none {t : Term} (h : t.simple = true) : t.placed none = t := by
+  induction t <;> simp_all [Term.simple, Term.placed, loc_placed_none]
+
+/-- The entry at this position meets the condition of the scan. -/
+noncomputable def Env.meets (E : Env) (s : Scan) (i : Nat) : Bool := @decide ((E.at i fun _ => .code 0).prop s.holds) (Classical.propDecidable _)
+
+/-- The number and the place are those of the scan. -/
+def Env.Scanned (E : Env) (n : Nat) (s : Scan) : Prop :=
+  E.hits n = (List.range (E.items (E.loc s.of)).length).countP (E.meets s) ∧
+    (0 < E.hits n → E.place n < (E.items (E.loc s.of)).length ∧ E.meets s (E.place n) = true ∧ ∀ i < E.place n, E.meets s i = false)
+
+theorem scanned_at {n : Nat} {s : Scan} (h : E.Scanned n s) (hf : s.of.fixed = true) (i : Nat) (junk : Nat → Value) : (E.at i junk).Scanned n s := by
+  unfold Env.Scanned at h ⊢
+  rw [loc_fixed E i junk hf]; exact h
 
 /-! ## The world at another position -/
 
@@ -1671,9 +1758,12 @@ def Counts (p : Program) (W : World) (equal : Value → Value → Bool) (t : Nat
 def Env.RuleOk (E : Env) (p : Program) : Prop :=
   ∀ r, E.rule = some r → ArgsOk E.image E.world.heap E.params E.args ∧
     (∀ (n : Nat) (q : Pair), r.pairs[n]? = some q → E.same n = E.compares q.items q.left q.right ∧ E.Knows (.arg q.left) ∧ E.Knows (.arg q.right)) ∧
-    ∀ q, r.counted = some q → E.equal = E.entries q.items ∧ ∀ t ∈ r.counters, Counts p E.world E.equal t
+    (∀ q, r.counted = some q → E.equal = E.entries q.items ∧ ∀ t ∈ r.counters, Counts p E.world E.equal t) ∧
+    ∀ (n : Nat) (s : Scan), r.scans[n]? = some s → s.simple = true → s.of.fixed = true → E.Scanned n s
 
-theorem Env.RuleOk.at {p : Program} (h : E.RuleOk p) (i : Nat) (junk : Nat → Value) : (E.at i junk).RuleOk p := h
+theorem Env.RuleOk.at {p : Program} (h : E.RuleOk p) (i : Nat) (junk : Nat → Value) : (E.at i junk).RuleOk p := fun r hr =>
+  have ⟨h1, h2, h3, h4⟩ := h r hr
+  ⟨h1, h2, h3, fun n s hs hp hf => scanned_at (h4 n s hs hp hf) hf i junk⟩
 
 section
 variable {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image)
@@ -1700,11 +1790,11 @@ theorem sameVC_sound {args : List SVal} {res : Option SVal} {it : Items} {x y : 
     rw [he]; simp [hd]
 
 include hi hE in
-theorem entriesVC_sound {args : List SVal} {res : Option SVal} (hargs : ∀ n, AllOk E n args) {it : Items} {la lb : Loc} {w : SWorld} {W : World} {k : SVal → SVal → Term → SWorld → VC} (hr : Rep E w W)
+theorem entriesVC_sound {args : List SVal} {res : Option SVal} (hargs : ∀ n, AllOk E n args) {it : Items} {la lb : Loc} {w : SWorld} {W : World} {k : SVal → SVal → Term → SWorld → VC} {q : Option Nat} (hr : Rep E w W)
     (hres : OptOk E w.news.length res) (hka : E.Knows la) (hkb : E.Knows lb)
-    (ha : E.index < (E.items (E.loc la)).length) (hb : E.index < (E.items (E.loc lb)).length)
-    (h : (entriesVC E.params p args res it la lb w k).holds E) :
-    ∃ x y t w', (E.items (E.loc la))[E.index]? = some (x.den E) ∧ (E.items (E.loc lb))[E.index]? = some (y.den E) ∧
+    (ha : E.spot q < (E.items (E.loc la)).length) (hb : E.spot q < (E.items (E.loc lb)).length)
+    (h : (entriesVC E.params p args res it la lb w k q).holds E) :
+    ∃ x y t w', (E.items (E.loc la))[E.spot q]? = some (x.den E) ∧ (E.items (E.loc lb))[E.spot q]? = some (y.den E) ∧
       (∀ n, x.Ok E n) ∧ (∀ n, y.Ok E n) ∧
       (E.prop t ↔ it.entries E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, res.map (SVal.den E), E.world.texts⟩ (x.den E) (y.den E) = true) ∧
       w.Same w' ∧ Rep E w' W ∧ (k x y t w').holds E := by

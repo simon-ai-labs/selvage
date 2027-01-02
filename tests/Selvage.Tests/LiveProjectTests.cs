@@ -287,6 +287,28 @@ public sealed class LiveCompilerTests
         StringAssert.Contains(Problem(compiler, built), "U.cs");
     }
 
+    // issue 510
+    [TestMethod]
+    [DataRow("Storage/bin/New.cs", true)]
+    [DataRow("bin/New.cs", false)]
+    [DataRow(".claude/x/New.cs", false)]
+    public void ANewFileNeedsABuildWhereTheSdkCompilesIt(string name, bool counts)
+    {
+        using var built = new BuiltProject();
+        var added = Path.Combine(built.Home, name);
+        void Look(IReadOnlyDictionary<string, string> buffers)
+        {
+            var (snapshot, problem) = new LiveCompiler().Compile(built.Read(), buffers, built.Generation, CancellationToken.None);
+            Assert.AreEqual(counts, problem?.Contains("is newer than the last build", StringComparison.Ordinal) ?? false, problem);
+            Assert.AreEqual(counts, snapshot is null, problem);
+        }
+
+        Look(Buffer(added, "class New;"));
+        built.Write(name, "class New;");
+        File.SetLastWriteTimeUtc(added, File.GetLastWriteTimeUtc(built.Compilation).AddHours(1));
+        Look(new Dictionary<string, string>());
+    }
+
     /// <summary>A new file can change which method a call takes, and only MSBuild knows whether it belongs to the project.</summary>
     [TestMethod]
     public void ANewFileNeedsABuild()

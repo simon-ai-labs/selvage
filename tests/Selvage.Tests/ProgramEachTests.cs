@@ -39,12 +39,12 @@ public sealed class ProgramEachTests
         Assert.IsNull(extraction.Uncovered);
         var image = extraction.Image!;
         var method = image.Methods[0];
-        Assert.AreEqual(1, method.Locals.Count(l => l.Shape == ProgramShape.List));
+        Assert.ContainsSingle(l => l.Shape == ProgramShape.List, method.Locals);
         Assert.IsTrue(method.Locals is [.., { Shape: ProgramShape.Int32 }, { Shape: ProgramShape.Int32 }], "The number of entries gone through, and the length at the start.");
         CollectionAssert.AreEquivalent(new[] { ExternalKind.EachStart, ExternalKind.EachNext, ExternalKind.EachEntry, ExternalKind.EachEnd, ExternalKind.ListCount, ExternalKind.ReadOnlyItem, ExternalKind.Exception },
             image.Externals.Select(e => e.Kind).ToArray());
         Assert.IsTrue(image.Externals.All(e => e.OnlyBeforeThrow == (e.Kind == ExternalKind.Exception)));
-        Assert.IsFalse(method.Code.Instructions.Any(i => i.Op is ProgramOp.Ldloca or ProgramOp.Constrained));
+        Assert.DoesNotContain(i => i.Op is ProgramOp.Ldloca or ProgramOp.Constrained, method.Code.Instructions);
         var text = ProgramText.Section(extraction, "M");
         foreach (var part in new[] { ".eachStart)", ".eachNext)", ".eachEntry)", ".eachEnd)", ".listCount)" })
         {
@@ -58,7 +58,7 @@ public sealed class ProgramEachTests
         const string nested = "public static int M(List<int> a) { var n = 0; foreach (var x in a) foreach (var y in a) n++; return n; }";
         Assert.AreEqual(2, Of(nested).Image!.Methods[0].Locals.Count(l => l.Shape == ProgramShape.List));
         const string after = "public static int M(List<int> a) { var n = 0; foreach (var x in a) n++; foreach (var x in a) n++; return n; }";
-        Assert.AreEqual(1, Of(after).Image!.Methods[0].Locals.Count(l => l.Shape == ProgramShape.List), "With optimization the second loop has the variables of the first.");
+        Assert.ContainsSingle(l => l.Shape == ProgramShape.List, Of(after).Image!.Methods[0].Locals, "With optimization the second loop has the variables of the first.");
         Assert.AreEqual(2, Of(after, OptimizationLevel.Debug).Image!.Methods[0].Locals.Count(l => l.Shape == ProgramShape.List));
     }
 

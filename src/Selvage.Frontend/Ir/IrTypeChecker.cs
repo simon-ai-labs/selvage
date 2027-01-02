@@ -124,6 +124,7 @@ namespace Selvage.Frontend.Ir
             var places = observation.Entries.SelectMany(e => e.Places).ToList();
             Require(!before || places.TrueForAll(p => p.Root != IrPlace.ResultRoot), path, "the result does not exist before the call.", errors);
             Require(!before || places.TrueForAll(p => p.Old || p.Fields.Count == 0), path, "the precondition reads fields as they are before the call.", errors);
+            Require(!observation.IsCount || (!observation.AnyOrder && observation.Place.Equals(observation.Other)), path, "only the entries of one array or list are counted.", errors);
             Require(!observation.AnyOrder || places.TrueForAll(p => p.Root is 0 or 1), path, "a comparison in any order reads nothing but the entries.", errors);
             errors.AddRange(Check(entry).Select(e => path + "/" + e));
         }

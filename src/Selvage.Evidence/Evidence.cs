@@ -197,7 +197,14 @@ public sealed record Counterexample
 
     /// <summary>What the DLL does, as a verb with its object: it returns a value or throws an exception.</summary>
     public static string Does(string actual)
-        => actual.StartsWith(Throw, StringComparison.Ordinal) ? "throws " + actual[Throw.Length..] : "returns " + actual;
+    {
+        var (verb, value) = Outcome(actual);
+        return $"{verb} {value}";
+    }
+
+    /// <summary>The verb and its object, for a report that marks the object.</summary>
+    public static (string Verb, string Value) Outcome(string actual)
+        => actual.StartsWith(Throw, StringComparison.Ordinal) ? ("throws", actual[Throw.Length..]) : ("returns", actual);
 }
 
 /// <summary>
@@ -476,6 +483,10 @@ public sealed record ResultDocument
     public List<string> Notes { get; init; } = [];
 }
 
+/// <summary>Reads and writes an enum by the name of its value. .NET also takes a number, and any number.</summary>
+public sealed class EnumNameConverter<T>() : JsonStringEnumConverter<T>(namingPolicy: null, allowIntegerValues: false) where T : struct, Enum;
+
+/// <summary>The one reader and writer for the documents of Selvage.</summary>
 public static class EvidenceJson
 {
     public static readonly JsonSerializerOptions Options = new()
@@ -483,8 +494,9 @@ public static class EvidenceJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
-        // A null where the document needs a value makes it unreadable, instead of an exception wherever the value is used.
+        // A null or nothing where the document needs a value makes it unreadable, instead of an exception wherever the value is used.
         RespectNullableAnnotations = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { NothingMissing } },
         WriteIndented = true,
         NewLine = "\n",
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -494,4 +506,34 @@ public static class EvidenceJson
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options) + "\n";
 
     public static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Empty document.");
+
+    /// <summary>
+    /// What a record declares as not nullable in its parameters has to be there, and no list and no map has null as an entry. .NET checks neither: a missing parameter becomes null or 0,
+    /// and the annotations count for a property but not for the entries of a collection. <c>RespectRequiredConstructorParameters</c> would also ask for the parameters that may be null, which the writer leaves out.
+    /// </summary>
+    private static void NothingMissing(JsonTypeInfo type)
+    {
+        // Without a way to set it, a property belongs to an anonymous type, which is only written.
+        foreach (var property in type.Properties.Where(p => p is { Set: not null, AssociatedParameter: { IsNullable: false, HasDefaultValue: false } }))
+        {
+            property.IsRequired = true;
+        }
+
+        if (type.Kind == JsonTypeInfoKind.Enumerable)
+        {
+            type.OnDeserialized = list => Refuse((IEnumerable)list);
+        }
+        else if (type.Kind == JsonTypeInfoKind.Dictionary)
+        {
+            type.OnDeserialized = map => Refuse(((IDictionary)map).Values);
+        }
+
+        static void Refuse(IEnumerable entries)
+        {
+            if (entries.Cast<object?>().Contains(null))
+            {
+                throw new JsonException("A list or a map has null as an entry.");
+            }
+        }
+    }
 }

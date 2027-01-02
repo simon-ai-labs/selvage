@@ -27,6 +27,7 @@ public sealed class SelfVerificationTests
     private const string ReadsAList = $"reads a list in a field or behind an interface; version {Published}, which checks this build, does not describe that (ADR-61, issue 117)";
     private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
     private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
+    private const string SearchesAList = $"looks for the first entry of a list that meets a condition; version {Published}, which checks this build, does not describe that (ADR-74, issue 568)";
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
     private const string WritesALong = $"makes a text of a long; version {Published}, which checks this build, does not describe that (ADR-71, issue 574)";
     private const string SearchesStrings = $"uses StartsWith or EndsWith; version {Published}, which checks this build, does not describe them (ADR-60, issue 116)";
@@ -38,8 +39,8 @@ public sealed class SelfVerificationTests
         ["IrCall.Returned/3"] = "takes lists of any objects",
         ["SourceTrace.Outside/1"] = "chooses between two exception classes, and a clause cannot ask for the class of an object",
         ["PipelineOptions.Format/1"] = "throws an exception class of the assembly, which Spec.Throws cannot name (SEL1016)",
-        ["Reader.IsActionOrFunc/1"] = SearchesStrings,
-        ["Reader.IsOutside/1"] = SearchesStrings,
+        ["ProgramKinds.IsActionOrFunc/1"] = SearchesStrings,
+        ["VirtualCalls.IsOutside/1"] = SearchesStrings,
         ["ObjectProber.IsOptional/1"] = SearchesStrings,
         ["ObjectProber.IsText/1"] = SearchesStrings,
         ["ProofPolicy.IsReviewedLibrary/1"] = SearchesStrings,
@@ -49,6 +50,7 @@ public sealed class SelfVerificationTests
         ["CatalogLoadResult.get_Ok/0"] = ReadsAList,
         ["Arguments.Positional/1"] = ReadsAList,
         ["ProgramAddresses.IsCall/2"] = AsksASet,
+        ["VirtualCalls.IsDispose/1"] = AsksASet, // issue 572
         ["IrTarget.get_IsScalar/0"] = AsksEveryEntry,
         ["IrTypeChecker.Floating/2"] = AsksEveryEntry,
         ["IrTypeChecker.Exact/2"] = AsksEveryEntry,
@@ -72,6 +74,7 @@ public sealed class SelfVerificationTests
         ["ExtractedText.Instruction/1"] = WritesALong,
         ["ThreadReads.IsSettled/1"] = "adds two kinds to what a method with a rule says, so a rule would repeat the body",
         ["ProgramTypes.IsClass/1"] = AsksASet,
+        ["ProgramKinds.IsForeignEnum/1"] = AsksASet, // issue 497
         ["ProofIndex.Names/1"] = AsksASet,
         ["PortableProgram.Of/1"] = AsksASet, // issue 565
         ["TokenLabels.Of/1"] = AsksASet,
@@ -81,12 +84,17 @@ public sealed class SelfVerificationTests
         ["RunContext.get_Runner/0"] = "a rule would repeat the body",
         ["SharedProbes.get_Started/0"] = "a rule would repeat the body",
         ["Child.get_Process/0"] = "a rule would repeat the body",
-        ["IrObservation.Items/6"] = ReadsAList,
+        ["IrObservation.Items/7"] = ReadsAList,
         ["IrObservation.Entry/4"] = ReadsAList, // issue 580
         ["IrTypeChecker.IsListOf/2"] = "a rule would repeat the body",
         ["ObjectTranslator.IsChosen/1"] = "a rule would repeat the body",
         ["ObjectTranslator.get_FirstRoot/0"] = "a rule would repeat the body",
         ["ObjectTranslator.get_IsCondition/0"] = "a rule would repeat the body",
+        ["IrObservation.get_IsCount/0"] = "a rule would repeat the body", // issue 568
+        ["ProgramPaths.Field/2"] = SearchesAList,
+        ["CallSite.Ahead/2"] = SearchesAList,
+        ["CallSite.get_SecondBefore/0"] = SearchesAList,
+        ["CallSite.get_After/0"] = SearchesAList,
         ["MethodBriefing.Summary/1"] = "chooses a sentence, so a rule would repeat the body",
         ["MethodBriefing.Next/1"] = "chooses a sentence, so a rule would repeat the body",
         ["ResultAnswer.NextFor/1"] = "chooses a sentence, so a rule would repeat the body",
@@ -101,19 +109,31 @@ public sealed class SelfVerificationTests
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
-        ["Reader.AskForTexts/0"] = "sets a property and says whether a field is null, so a rule would repeat the body",
+        ["ProgramTables.AskForTexts/0"] = "sets a property and says whether a field is null, so a rule would repeat the body",
         ["Reader.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
-        ["KindProvider.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
-        ["KindProvider.get_Void/0"] = "returns a constant and has no parameter",
-        ["KindProvider.get_OpenList/0"] = "returns a constant and has no parameter",
-        ["KindProvider.get_OpenNullable/0"] = "returns a constant and has no parameter",
-        ["KindProvider.get_Handler/0"] = "returns a constant and has no parameter",
+        ["ProgramKinds.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
+        ["ProgramKinds.get_Void/0"] = "returns a constant and has no parameter",
+        ["ProgramKinds.get_OpenList/0"] = "returns a constant and has no parameter",
+        ["ProgramKinds.get_OpenNullable/0"] = "returns a constant and has no parameter",
+        ["ProgramKinds.get_Handler/0"] = "returns a constant and has no parameter",
         ["ProgramBuilder.get_Kind/0"] = "returns a constant and has no parameter",
-        ["KindProvider.GetFunctionPointerType/1"] = "takes a struct of .NET",
-        ["KindProvider.GetGenericMethodParameter/2"] = "takes a struct of .NET",
+        ["ProgramKinds.GetFunctionPointerType/1"] = "takes a struct of .NET",
+        ["ProgramKinds.GetGenericMethodParameter/2"] = "takes a struct of .NET",
         ["ArgumentProvider.GetModifiedType/3"] = "takes a struct with a struct of .NET in it",
         ["Reader.get_Types/0"] = "returns a field, so a rule would repeat the body",
-        ["KindProvider.get_Types/0"] = "returns a field, so a rule would repeat the body",
+        ["ProgramKinds.get_Types/0"] = "returns a field, so a rule would repeat the body",
+        ["ProgramTables.get_Methods/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Externals/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Fields/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Classes/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Statics/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Entries/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Literals/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Spelled/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_HasTexts/0"] = "says whether a field is null, so a rule would repeat the body", // issue 497
+        ["Reader.get_Tables/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["StaticFields.get_Puts/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["TypeLoading.get_Reached/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
         ["ProgramTypes.Members/1"] = ReadsAList,
         ["ProgramTypes.TokenOf/1"] = ReadsAList,
@@ -348,7 +368,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or SearchesAList or WritesANumber).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains($"Include=\"Selvage.Build\" Version=\"{Published}\"", StringComparison.Ordinal),
             $"Selvage.Build is no longer {Published}. Give these a rule or another reason: " + string.Join(", ", waiting));
