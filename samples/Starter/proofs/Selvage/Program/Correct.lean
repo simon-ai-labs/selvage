@@ -1395,9 +1395,9 @@ theorem gatherVC_sound {t : Nat} {m : Method} {stack : List SVal} {each : SFrame
   have hw0 : w0.writes = [] := by simp only [SWorld.steady, Bool.and_eq_true, List.isEmpty_iff] at hsteady; exact hsteady.1.1
   have hsimple' : holds.simple = true := by simp only [Scan.simple, Bool.and_eq_true] at hsimple; exact hsimple.2
   -- At every position the query answers, and leaves the objects as they were but for the cells.
-  let Answers : Prop := ∀ i junk, (VC.assume (insideTerm l) (knownVC E.params p args r l none
+  let Answers : Prop := ∀ i junk, (VC.assume (insideTerm l) (pathVC (SWorld.anywhere { w0 with news := w0.news ++ [.growing g.list g.elem] }).path (knownVC E.params p args r l none
         (SWorld.anywhere { w0 with news := w0.news ++ [.growing g.list g.elem] }) fun w' => enterVC p take [.new q, .i32 .index] fun f => each f w'
-          (takenVC E.params p cs q g.current g.elem (SWorld.anywhere { w0 with news := w0.news ++ [.growing g.list g.elem] }) holds gives))).holds (E.at i junk)
+          (takenVC E.params p cs q g.current g.elem (SWorld.anywhere { w0 with news := w0.news ++ [.growing g.list g.elem] }) holds gives)))).holds (E.at i junk)
   have hbody (hall : Answers) :
       ∀ i < N, ∀ W vs, I W vs → ∃ tk d n W', p.image.dispatch W.heap mt (E.world.heap.length + q) = some tk ∧ enter p tk [.ref (some (E.world.heap.length + q)), int i] = some d ∧
         run p n d W = .returned (some (.num (Cil.flag (E.meets ⟨l, holds⟩ i)))) W' ∧ I W' vs ∧ (E.meets ⟨l, holds⟩ i = true →
@@ -1414,6 +1414,7 @@ theorem gatherVC_sound {t : Nat} {m : Method} {stack : List SVal} {each : SFrame
       have h1 : E'.int .index = i := by simp only [Env.int]; rfl
       have h2 : E'.int (.len l) = N := by simp only [Env.int, hl']; rfl
       rw [h1, h2]; omega)
+    replace hbody := pathVC_sound hrep'.path hbody
     obtain ⟨_, hden0', hargsOk'⟩ := start_sound (E := E') hA hstart
     obtain ⟨w2, hs2, hr2, hbody⟩ := knownVC_sound (E := E') hi hE hargsOk' hden0' hA hpairs hin hrep' hw0 hbody
     have hq2 : q < w2.news.length := by rw [hs2.news]; show q < (w0.news ++ _).length; rw [List.length_append]; omega

@@ -181,8 +181,8 @@ def emptyVC (l : Loc) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld �
 def gatheredVC (ps : List Pair) (it : Items) (s : Scan) (gives : SVal) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
   match start params 0 with
   | some (args, _) => if w.steady = true then
-      .all (.assume (insideTerm s.of) (knownVC params p args ⟨ps, [], [], []⟩ s.of none w.anywhere fun w =>
-          .assume s.holds (sameVC params p args r it gives gives { w with path := learn w.path s.holds true } fun t _ => .done t)))
+      .all (.assume (insideTerm s.of) (pathVC w.anywhere.path (knownVC params p args ⟨ps, [], [], []⟩ s.of none w.anywhere fun w =>
+          .assume s.holds (sameVC params p args r it gives gives { w with path := learn w.path s.holds true } fun t _ => .done t))))
         (k (.bool, some (.tt, .tt)) w)
     else k (.int64, none) w
   | none => k (.int64, none) w
@@ -938,6 +938,7 @@ theorem gatheredVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps 
       rw [h1, h2]; omega)
     obtain ⟨_, hden', hok'⟩ := start_sound (E := E') hA hstart
     have hrep' : Rep E' w.anywhere W := rep_at hst hr i _
+    replace hbody := pathVC_sound hrep'.path hbody
     obtain ⟨w2, hs2, hr2, hbody⟩ := knownVC_sound (E := E') hi hE hok' hden' hA hpairs hin hrep' hw hbody
     have hh : E'.prop s.holds := by simpa only [Env.meets, decide_eq_true_eq] using hmeets
     replace hbody := hbody hh
