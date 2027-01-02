@@ -55,10 +55,7 @@ public sealed class ArchitectureTests
     [TestMethod]
     public void OnlyTheProcessRunnerStartsProcesses()
     {
-        foreach (var start in new[] { "ProcessStartInfo", "Process.Start(" })
-        {
-            CollectionAssert.AreEqual(new[] { "ProcessRunner.cs" }, SourcesWith(start), start);
-        }
+        CollectionAssert.AreEqual(new[] { "ProcessRunner.cs" }, SourcesWith("ProcessStartInfo").Union(SourcesWith("Process.Start(")).ToArray());
     }
 
     /// <summary>A result that somebody invents says nothing about a tool, and a second way to compile the library has messages of its own.</summary>
