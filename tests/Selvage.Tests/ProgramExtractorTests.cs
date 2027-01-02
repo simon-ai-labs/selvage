@@ -1143,10 +1143,44 @@ public sealed class ProgramExtractorTests
         CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
     }
 
+    /// <summary>Any and Count without a condition, and the searches with one (ADR-74). The loop of a search is no loop of the method.</summary>
+    [TestMethod] // issue 568
+    [DataRow("public static bool M(int[] a) => a.Any();", "Any")]
+    [DataRow("public static int M(List<long> a) => a.Count();", "Count")]
+    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);", "Count")]
+    [DataRow("public static long M(IReadOnlyList<long> a) => a.First(x => x > 0);", "First")]
+    [DataRow("public sealed class C { public int V; } public static C M(List<C> a) => a.FirstOrDefault(x => x.V > 0);", "FirstOrDefault")]
+    [DataRow("static bool Is(int x) => x > 0; public static int M(int[] a) => a.Count(Is) + a.First(Is);", "Count, First", DisplayName = "a method group, and two searches")]
+    public void SearchesThroughASequenceAreRead(string members, string names)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Debug, OptimizationLevel.Release })
+        {
+            var image = TestAssemblies.Compile("Searches", $"using System.Collections.Generic; using System.Linq; {Types} public static class T {{ {members} }}", optimization: optimization);
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+            Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+            Assert.IsNull(extraction.Uncovered, extraction.Uncovered);
+            const string linq = "System.Linq.Enumerable::";
+            Assert.AreEqual(names, string.Join(", ", extraction.Image.Methods.Where(m => m.Name.StartsWith(linq, StringComparison.Ordinal)).Select(m => m.Name[linq.Length..]).Order(StringComparer.Ordinal)));
+            CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
+        }
+    }
+
+    /// <summary>Neighbouring case of the loop of a search: one of the method itself.</summary>
+    [TestMethod] // issue 568
+    public void ALoopBesideASearchIsNotCovered()
+    {
+        var image = Compile("public static int M(int[] a) { var n = a.Count(x => x > 0); while (n > 9) n -= 9; return n; }", "using System.Collections.Generic; using System.Linq; " + Types);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Uncovered, "M contains a loop");
+    }
+
     [TestMethod]
-    [DataRow("public static bool M(int[] a) => a.Any();")]
-    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);")]
-    [DataRow("public static int M(int[] a) => a.First(x => x > 0);")]
+    [DataRow("public static int M(int[] a) => a.First();")]
+    [DataRow("public static int M(int[] a) => a.Last(x => x > 0);")]
+    [DataRow("public static int M(int[] a) => a.FirstOrDefault(x => x > 0, 7);", DisplayName = "a default of its own")]
+    [DataRow("public static long M(int[] a) => a.LongCount(x => x > 0);")]
+    [DataRow("public static int M(int[] a) => a.FirstOrDefault();")]
+    [DataRow("public struct P { public int X; } public static int M(P[] a) => a.FirstOrDefault(x => x.X > 0).X;", DisplayName = "a struct")]
+    [DataRow("public static int M((int A, int B)[] a) => a.FirstOrDefault(x => x.A > 0).B;", DisplayName = "a tuple")]
     [DataRow("public static bool M(int?[] a) => a.Any(x => x > 0);")]
     [DataRow("public static bool M(int[] a) => a.SkipWhile(x => x > 0) == null;", DisplayName = "another method with the same shape")]
     public void OtherConditionsForEntriesStayUnknown(string members) // issue 118
@@ -1279,7 +1313,7 @@ public sealed class ProgramExtractorTests
     [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]
     [DataRow("{ a[0] = null; return 0; }", "::set_Item, which is not part of the assembly")]
     [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "uses a generic method", DisplayName = "without a comparer Equals of the entries decides")]
-    [DataRow("=> System.Linq.Enumerable.Count(a);", "uses a generic method")]
+    [DataRow("=> (int)System.Linq.Enumerable.LongCount(a);", "uses a generic method")]
     [DataRow("=> a.Capacity;", "::get_Capacity, which is not part of the assembly")]
     public void OtherMethodsOfListsStayUnknown(string body, string reason)
     {

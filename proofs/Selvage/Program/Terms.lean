@@ -23,8 +23,8 @@ inductive Loc where
   | field (of : Loc) (field : Nat)
   | static (field : Nat)
   | target (static : Nat)
-  /-- The entry of an array at the current position of a loop. -/
-  | item (of : Loc)
+  /-- The entry of an array at the current position of a loop, or at the place a scan of the run has found (`Env.place`, ADR-74). -/
+  | item (of : Loc) (found : Option Nat := none)
   deriving DecidableEq, Repr, Lean.ToExpr
 
 /-- Integers and propositions in one type; `Env.int` and `Env.prop` read them. -/
@@ -41,7 +41,11 @@ inductive Term where
   | tally
   /-- The current position of a loop, and the number in an array there. -/
   | index
-  | item (of : Loc)
+  | item (of : Loc) (found : Option Nat := none)
+  /-- For a scan of the run through an array or a list: how many entries meet its condition (ADR-74). -/
+  | number (scan : Nat)
+  /-- How many entries are the same in the comparison of arrays at this position of the rule. -/
+  | total (comparison : Nat)
   /-- 1 if the comparison of arrays at this position of the rule yields `true` on the start, otherwise 0. -/
   | same (comparison : Nat)
   | add (a b : Term)
@@ -98,12 +102,79 @@ structure Pair where
   right : Nat
   deriving Repr
 
+/-- A scan of the run (ADR-74): a call that goes through the array or the list `of` and asks a condition about each entry. `holds` is what the condition says about the entry
+    at the current position. -/
+structure Scan where
+  of : Loc
+  holds : Term
+  deriving DecidableEq, Repr, Lean.ToExpr
+
+/-- The place says the same at every position of an array, and nothing of it depends on what the run finds. -/
+def Loc.simple : Loc → Bool
+  | .arg _ | .static _ | .target _ => true
+  | .field l _ => l.simple
+  | .item l q => q.isNone && l.simple
+
+/-- Only the start and the entry at the current position decide what the term says: what the condition of a scan may be. -/
+def Term.simple : Term → Bool
+  | .lit _ | .arg _ | .tt | .ff => true
+  | .field l _ | .addr l | .len l => l.simple
+  | .item l q => q.isNone && l.simple
+  | .count _ _ | .tally | .index | .number _ | .total _ | .same _ => false
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b | .ask _ a b => a.simple && b.simple
+  | .join a b c d => a.simple && b.simple && c.simple && d.simple
+  | .ite a b c => a.simple && b.simple && c.simple
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => a.simple
+
+/-- A scan that the proof can follow: its array or list is the same at every position. -/
+def Scan.simple (s : Scan) : Bool := s.of.simple && s.holds.simple
+
+/-- The same about the entry that a scan has found. -/
+def Loc.placed (q : Option Nat) : Loc → Loc
+  | .field l f => .field (l.placed q) f
+  | .item l _ => .item (l.placed q) q
+  | l => l
+
+def Term.placed (q : Option Nat) : Term → Term
+  | .field l f => .field (l.placed q) f
+  | .addr l => .addr (l.placed q)
+  | .len l => .len (l.placed q)
+  | .item l _ => .item (l.placed q) q
+  | .add a b => .add (a.placed q) (b.placed q)
+  | .sub a b => .sub (a.placed q) (b.placed q)
+  | .mul a b => .mul (a.placed q) (b.placed q)
+  | .quot a b => .quot (a.placed q) (b.placed q)
+  | .band a b => .band (a.placed q) (b.placed q)
+  | .eq a b => .eq (a.placed q) (b.placed q)
+  | .lt a b => .lt (a.placed q) (b.placed q)
+  | .le a b => .le (a.placed q) (b.placed q)
+  | .iff a b => .iff (a.placed q) (b.placed q)
+  | .and a b => .and (a.placed q) (b.placed q)
+  | .or a b => .or (a.placed q) (b.placed q)
+  | .ask n a b => .ask n (a.placed q) (b.placed q)
+  | .join a b c d => .join (a.placed q) (b.placed q) (c.placed q) (d.placed q)
+  | .ite a b c => .ite (a.placed q) (b.placed q) (c.placed q)
+  | .div a n => .div (a.placed q) n
+  | .mod a n => .mod (a.placed q) n
+  | .char a n => .char (a.placed q) n
+  | .cap a => .cap (a.placed q)
+  | .written l a => .written l (a.placed q)
+  | .wrap32 a => .wrap32 (a.placed q)
+  | .wrap64 a => .wrap64 (a.placed q)
+  | .uns32 a => .uns32 (a.placed q)
+  | .uns64 a => .uns64 (a.placed q)
+  | .dec a => .dec (a.placed q)
+  | .flag a => .flag (a.placed q)
+  | .not a => .not (a.placed q)
+  | t => t
+
 /-- What a run is about besides its start: the comparisons of the rule, in its order, and the methods proven to count for the one in any order. `choices` says
-    which comparison a call of `SequenceEqual` decides, if there are several about the same parameters. It is a guess and proves nothing. -/
+    which comparison a call of `SequenceEqual` decides, if there are several about the same parameters. It is a guess and proves nothing. `scans` lists the scans of the run, each once. -/
 structure Compared where
   pairs : List Pair
   counters : List Nat
   choices : List (List Nat × Nat) := []
+  scans : List Scan := []
   deriving Repr
 
 /-- The comparison in any order that the counting methods are about: the first one. -/
@@ -119,6 +190,10 @@ structure Env where
   index : Nat := 0
   junk : Nat → Value := fun _ => .code 0
   same : Nat → Bool := fun _ => false
+  /-- `Term.total` and `Term.number`, and the first place that each scan of the run finds. -/
+  total : Nat → Nat := fun _ => 0
+  hits : Nat → Nat := fun _ => 0
+  place : Nat → Nat := fun _ => 0
   /-- Only for a rule that compares entries: what the call returns, when two entries are the same for the methods that count, and what is asked. -/
   result : Option Value := none
   equal : Value → Value → Bool := fun _ _ => false
@@ -151,6 +226,9 @@ def Env.items (E : Env) (r : Option Nat) : List Value :=
     | _ => []
   | none => []
 
+/-- The position an entry stands at. -/
+def Env.position (E : Env) (found : Option Nat) : Nat := found.elim E.index E.place
+
 def Env.loc (E : Env) : Loc → Option Nat
   | .arg i => (E.args[i]?.map Value.address).join
   | .field l f => (E.slot (E.loc l) f).address
@@ -160,7 +238,7 @@ def Env.loc (E : Env) : Loc → Option Nat
       | some (.delegate t _) => t
       | _ => none
     | none => none
-  | .item l => ((E.items (E.loc l))[E.index]?.map Value.address).join
+  | .item l q => ((E.items (E.loc l))[E.position q]?.map Value.address).join
 
 /-- The first character and the length of the decimal text of a `long`. Both stay names for `omega`; what is used of them is their range. -/
 def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 64 n).toInt).headD 0
@@ -211,7 +289,9 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
   | .index => E.index
   | .same n => if E.same n then 1 else 0
-  | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
+  | .item l q => ((E.items (E.loc l))[E.position q]?.map Value.int).getD 0
+  | .number n => E.hits n
+  | .total n => E.total n
   | .add a b => E.int a + E.int b
   | .sub a b => E.int a - E.int b
   | .mul a b => E.int a * E.int b

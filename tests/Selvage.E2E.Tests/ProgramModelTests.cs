@@ -1587,6 +1587,105 @@ public sealed class ProgramModelTests
         }
     }
 
+    private const string SearchMethods = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static bool Good(Item x) => x == null || x.V > 0;
+            public static bool Some(List<int> a, List<int> b, int i) => a.Any();
+            public static int Size(List<Item> a, List<Item> b, int i) => a.Count();
+            public static int Positive(List<int> a, List<int> b, int i) => a.Count(x => x > 0);
+            public static int More(List<int> a, List<int> b, int i) => a.Count(x => x >= i) - b.Count(x => x >= i);
+            public static int AllGood(List<Item> a, List<Item> b, int i) => a.Count(Good);
+            public static int CountRead(List<Item> a, List<Item> b, int i) => a.Count(x => x.V > 0);
+            public static int First(List<int> a, List<int> b, int i) => a.First(x => x > 0);
+            public static int FirstMore(List<int> a, List<int> b, int i) => a.First(x => x >= i);
+            public static bool FirstLong(List<long> a, List<long> b, int i) => a.First(x => x != 7) > i;
+            public static int FirstThere(List<Item> a, List<Item> b, int i) => a.First(x => x != null).V;
+            public static int OrZero(List<int> a, List<int> b, int i) => a.FirstOrDefault(x => x > 1);
+            public static bool OrZeroLong(List<long> a, List<long> b, int i) => a.FirstOrDefault(x => x > i) == 0;
+            public static int OrNull(List<Item> a, List<Item> b, int i) => a.FirstOrDefault(x => x != null && x.V > 0)?.V ?? 40;
+            public static int FirstRead(List<Item> a, List<Item> b, int i) => a.FirstOrDefault(x => x.V > 5)?.V ?? 40;
+            public static int Calls(List<int> a, List<int> b, int i) { var n = 0; a.FirstOrDefault(x => { n++; return x > 0; }); a.Count(x => { n += 100; return x > 0; }); return n; }
+            public static int NoCount(List<int> a, List<int> b, int i) { Func<int, bool> none = null; return a.Count(none); }
+            public static int NoFirst(List<int> a, List<int> b, int i) { Func<int, bool> none = null; return a.First(none); }
+            public static int Made(List<int> a, List<int> b, int i) { var x = new[] { i, 1, 2 }; return x.Count(y => y > 1) + 10 * x.First(y => y != i) + 100 * x.FirstOrDefault(y => y > 2); }
+        }
+        """;
+
+    /// <summary>
+    /// <c>Any()</c>, <c>Count()</c>, <c>Count(p)</c>, <c>First(p)</c> and <c>FirstOrDefault(p)</c> over lists, arrays and what stands behind <c>IReadOnlyList</c> (ADR-74): null in the place of both, no
+    /// entry, no match, how often the condition runs, and one that throws.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task SearchesBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 568
+    {
+        foreach (var (shape, type, arrays) in new[] { (ProgramShape.List, "List<$1>", false), (ProgramShape.Array, "$1[]", false), (ProgramShape.List, "IReadOnlyList<$1>", true) })
+        {
+            var expected = await ItemsAgreeAsync(Regex.Replace(SearchMethods, @"List<(\w+)>", type), optimization, shape, arrays);
+            foreach (var name in new[] { "Some", "Size", "Positive", "More", "AllGood", "First", "FirstMore", "FirstLong", "FirstThere", "OrZero", "OrZeroLong", "OrNull", "CountRead", "FirstRead", "Calls", "NoCount", "NoFirst" })
+            {
+                Assert.Contains(name + ": threw argumentNull", expected, type);
+            }
+
+            foreach (var name in new[] { "First", "FirstMore", "FirstLong", "FirstThere" })
+            {
+                Assert.Contains(name + ": threw invalidOperation", expected, type);
+            }
+
+            Assert.Contains("Some: 1", expected);
+            Assert.Contains("Some: 0", expected);
+            Assert.Contains("Positive: 0", expected);
+            Assert.Contains("Positive: 2", expected);
+            Assert.Contains("OrZero: 0", expected);
+            Assert.Contains("OrNull: 40", expected);
+            Assert.Contains("CountRead: threw nullReference", expected);
+            Assert.Contains("FirstRead: threw nullReference", expected);
+        }
+    }
+
+    /// <summary>
+    /// An object behind <c>IReadOnlyList</c> that is neither an array nor a list is read through its enumerator (sources of .NET: <c>TryGetSpan</c> in Enumerable.cs). If that yields the entries of the
+    /// index, as assumption A44 asks, the answers are those for a list, and the condition runs as often.
+    /// </summary>
+    [TestMethod]
+    public void TheEnumeratorOfAnotherCollectionGivesTheSameAnswers() // issue 568
+    {
+        static string Answer(IEnumerable<int> source)
+        {
+            var calls = 0;
+            bool More(int x)
+            {
+                calls++;
+                return x > 1;
+            }
+
+            string First()
+            {
+                try
+                {
+                    return source.First(More).ToString(CultureInfo.InvariantCulture);
+                }
+                catch (InvalidOperationException)
+                {
+                    return "no match";
+                }
+            }
+
+            return $"{source.Any()} {source.Count()} {source.Count(More)} {First()} {source.FirstOrDefault(More)} {calls}";
+        }
+
+        foreach (var numbers in new int[][] { [], [1], [3], [0, 2, 5], [1, 1, 1, 7] })
+        {
+            var behind = new ArraySegment<int>([9, .. numbers, 9], 1, numbers.Length);
+            Assert.AreEqual(Answer(numbers), Answer(behind));
+            Assert.AreEqual(Answer(numbers.ToList()), Answer(behind));
+        }
+    }
+
     /// <summary>The conditions of clauses over entries (ADR-73), with the number for the result.</summary>
     private static readonly (string Name, string Clause)[] EntryClauses =
     [
@@ -1601,12 +1700,16 @@ public sealed class ProgramModelTests
         ("Either", "xs.All(x => x < k) || ys.Any(y => y != null && y.V > r)"),
         ("Objects", "ys.All(y => y != null && y.V <= unchecked(r + k))"),
         ("Kept", "xs.All(x => x >= Spec.Old(limits.Max) && x <= limits.Max)"),
+        // issue 568
+        ("Number", "xs.Count(x => x > k) == 1"),
+        ("NumberUnder", "!(xs.Count(x => x <= limits.Max) == 2)"),
+        ("Lengths", "xs.Any() && ys.Count() > 1"),
     ];
 
     /// <summary>
     /// What a clause over entries means in <c>Rule.lean</c> against what the same expression yields on the runtime, compiled with and without optimization (ADR-73): null, no entries, null entries, a
     /// condition that reads a parameter, a field before and after the call, or the result, and one that throws. Where C# throws, the clause has no value, whether it is negated or not. No clause can
-    /// have a bound or a number of entries yet; their meaning is compared with that of <c>Take</c> and <c>Count</c>.
+    /// have a bound yet; its meaning is compared with that of <c>Take</c>. A number of entries is compared with <c>Count</c>, in a clause and alone.
     /// </summary>
     [TestMethod]
     [DataRow(OptimizationLevel.Release, "List<int>", "List<Item>")]
