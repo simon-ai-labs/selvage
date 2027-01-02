@@ -146,6 +146,9 @@ Programs	System.Int32 Programs.Loops::Packets(System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Loops::FirstAbove(System.Int32[],System.Int32)	proven	-	-
 Programs	Programs.Survey Programs.Loops::Collect(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>)	proven	-	-
 Programs	System.Int32 Programs.Loops::FirstWithin(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Readings::AllWithin(System.Collections.Generic.IReadOnlyList`1<System.Int32>,System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Readings::FirstFailed(System.Collections.Generic.List`1<Programs.Reading>)	proven	-	-
+Programs	System.Int32 Programs.Readings::Highest(System.Int32[])	proven	-	-
 Programs	System.Byte Programs.Numbers::LowNibble(System.Byte)	proven	-	-
 Programs	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	proven	-	-
 Programs	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	proven	-	-
@@ -312,6 +315,9 @@ Refuted	System.Int32 Programs.Loops::Packets(System.Int32)	refuted	Loops.cs:57	i
 Refuted	System.Int32 Programs.Loops::FirstAbove(System.Int32[],System.Int32)	refuted	Loops.cs:65	prices = new[3], prices[0] = 0, prices[1] = 0, prices[2] = 0, limit = 0
 Refuted	Programs.Survey Programs.Loops::Collect(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>)	refuted	Loops.cs:116	wares = new[3], wares[0] = new, wares[0].Price = 1001, wares[1] = new, wares[1].Price = 1001, wares[2] = new, wares[2].Price = 1001
 Refuted	System.Int32 Programs.Loops::FirstWithin(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>,System.Int32)	refuted	Loops.cs:121	wares = new[3], wares[0] = new, wares[0].Price = 0, wares[1] = new, wares[1].Price = 0, wares[2] = new, wares[2].Price = 0, limit = 0
+Refuted	System.Boolean Programs.Readings::AllWithin(System.Collections.Generic.IReadOnlyList`1<System.Int32>,System.Int32)	refuted	Readings.cs:12	readings = new[3], readings[0] = 0, readings[1] = 0, readings[2] = 0, limit = 0
+Refuted	System.Int32 Programs.Readings::FirstFailed(System.Collections.Generic.List`1<Programs.Reading>)	refuted	Readings.cs:34	readings = new[3], readings[0] = null, readings[1] = null, readings[2] = new, readings[2].Value = -1
+Refuted	System.Int32 Programs.Readings::Highest(System.Int32[])	refuted	Readings.cs:80	readings = new[3], readings[0] = -1, readings[1] = -1, readings[2] = -1
 Refuted	System.Byte Programs.Numbers::LowNibble(System.Byte)	refuted	Numbers.cs:17	value = 16
 Refuted	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	refuted	Numbers.cs:31	high = 0, low = 1
 Refuted	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	refuted	Numbers.cs:46	items = 1, size = 2

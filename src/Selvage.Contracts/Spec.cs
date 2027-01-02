@@ -98,11 +98,28 @@ namespace Selvage
         }
 
         /// <summary>
-        /// Next to <see cref="Invariant"/>: a number that every pass of the loop makes smaller and that is never negative there. It shows that the
+        /// The same in a <c>foreach</c> over an array, a <c>List&lt;T&gt;</c> or an <c>IReadOnlyList&lt;T&gt;</c>. The parameter is the number of entries the loop has gone
+        /// through: 0 before the first pass, and the number of all entries where the loop ends. That it lies between these two is known without being said.
+        /// </summary>
+        [Conditional("SELVAGE_SPEC_CALLS")]
+        public static void Invariant(Func<int, bool> condition)
+        {
+        }
+
+        /// <summary>
+        /// Next to <see cref="Invariant(Func{bool})"/>: a number that every pass of the loop makes smaller and that is never negative there. It shows that the
         /// loop ends.
         /// </summary>
         [Conditional("SELVAGE_SPEC_CALLS")]
         public static void Decreases(Func<long> measure)
+        {
+        }
+
+        /// <summary>
+        /// The same in a <c>foreach</c>, with the number of entries the loop has gone through. It can be left out there: the number of entries that are left gets smaller with every pass.
+        /// </summary>
+        [Conditional("SELVAGE_SPEC_CALLS")]
+        public static void Decreases(Func<int, long> measure)
         {
         }
 

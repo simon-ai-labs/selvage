@@ -37,7 +37,7 @@ public static class ProgramText
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.SequenceLength or ExternalKind.ComparerNew
-            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual or ExternalKind.Ask or ExternalKind.TryGet) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual or ExternalKind.Ask or ExternalKind.TryGet or ExternalKind.EachStart) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
@@ -90,6 +90,10 @@ public static class ProgramText
             ExternalKind.IntText => $".decimal {Flag(e.Parameters[0].IsWide)}",
             ExternalKind.Invariant => ".invariant",
             ExternalKind.NameOf => ".nameOf",
+            ExternalKind.EachStart => ".eachStart",
+            ExternalKind.EachNext => ".eachNext",
+            ExternalKind.EachEntry => ".eachEntry",
+            ExternalKind.EachEnd => ".eachEnd",
             ExternalKind.BigInteger or ExternalKind.Decimal or ExternalKind.TextNumber => $".big ({e.Operation})",
             ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",

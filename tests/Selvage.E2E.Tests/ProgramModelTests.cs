@@ -1378,6 +1378,59 @@ public sealed class ProgramModelTests
         }
     }
 
+    private const string ForeachMethods = """
+        using System.Collections.Generic;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static int Half(int x) { if (x < 0) throw new System.ArgumentException("x"); return x / 2; }
+            static int Within(List<int> a, int i) { foreach (var x in a) { if (x > i) return x; } return -9; }
+            public static long Sum(List<int> a, List<int> b, int i) { var sum = 0L; foreach (var x in a) sum += x; return sum; }
+            public static long SumLong(List<long> a, List<long> b, int i) { var sum = 0L; foreach (var x in a) sum = unchecked(sum * 3 + x); return sum; }
+            public static int SumChecked(List<int> a, List<int> b, int i) { var sum = 0; foreach (var x in a) sum = checked(sum + x); return sum; }
+            public static int Find(List<int> a, List<int> b, int i) { var at = 0; foreach (var x in a) { if (x == 5) return at; at++; } return -1; }
+            public static int Leave(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) { if (x < 0) continue; n++; if (n > i) break; } return n; }
+            public static int Tones(List<Tone> a, List<Tone> b, int i) { var n = 0; foreach (var x in a) if (x == Tone.Mid) n++; return n; }
+            public static int Items(List<Item> a, List<Item> b, int i) { var n = 0; foreach (var x in a) n = unchecked(n * 2 + (x == null ? 1 : x.V)); return n; }
+            public static int ItemsRead(List<Item> a, List<Item> b, int i) { var n = 0; foreach (var x in a) n = unchecked(n + x.V); return n; }
+            public static int Throws(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) n += Half(x); return n; }
+            public static int Called(List<int> a, List<int> b, int i) => unchecked(Within(a, i) + Within(b, 0));
+            public static int After(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) n++; foreach (var x in b) n += 10; return n; }
+            public static int Each(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) foreach (var y in b) if (x == y) n++; return n; }
+            public static int Kept(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) { a = b; n++; } return n; }
+            public static int Caught(List<int> a, List<int> b, int i) { var n = 0; try { foreach (var x in a) n += Half(x); } catch (System.ArgumentException) { n = -n - 1; } return n; }
+        }
+        """;
+
+    private static void HasEveryEndOfForeach(List<string> expected)
+    {
+        foreach (var end in new[] { "Sum: threw nullReference", "Sum: 0", "SumChecked: threw overflow", "Find: 1", "Find: -1", "ItemsRead: threw nullReference", "Throws: threw argument", "After: 22", "Each: 2" })
+        {
+            Assert.Contains(end, expected);
+        }
+    }
+
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ForeachOverAnArrayBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+        => HasEveryEndOfForeach(await ItemsAgreeAsync(Regex.Replace(ForeachMethods, @"List<(\w+)>", "$1[]"), optimization, ProgramShape.Array));
+
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ForeachOverAListBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods, optimization, ProgramShape.List));
+        foreach (var arrays in new[] { false, true })
+        {
+            HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods.Replace("List<", "IReadOnlyList<", StringComparison.Ordinal), optimization, ProgramShape.List, arrays));
+        }
+    }
+
     /// <summary>What C# makes for <c>[a]</c> behind the interface counts and answers like a list, and throws another exception for an index outside. So the model names none.</summary>
     [TestMethod]
     public void CollectionExpressionBehindAnInterfaceThrowsAnotherExceptionThanAList() // issue 117

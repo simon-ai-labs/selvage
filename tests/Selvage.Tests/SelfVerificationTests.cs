@@ -50,6 +50,7 @@ public sealed class SelfVerificationTests
         ["CatalogLoadResult.get_Ok/0"] = ReadsAList,
         ["Arguments.Positional/1"] = ReadsAList,
         ["ProgramAddresses.IsCall/2"] = AsksASet,
+        ["VirtualCalls.IsDispose/1"] = AsksASet, // issue 572
         ["IrTarget.get_IsScalar/0"] = AsksEveryEntry,
         ["IrTypeChecker.Floating/2"] = AsksEveryEntry,
         ["IrTypeChecker.Exact/2"] = AsksEveryEntry,

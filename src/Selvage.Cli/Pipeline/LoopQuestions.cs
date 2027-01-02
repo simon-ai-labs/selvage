@@ -57,7 +57,7 @@ public static class LoopQuestions
     {
         if (part is LoopPart.Bound or LoopPart.Falls)
         {
-            return Place(loop.MeasurePlace!);
+            return loop.MeasurePlace is { } measure ? Place(measure) : null;
         }
 
         // Several clauses are one condition for the proof.

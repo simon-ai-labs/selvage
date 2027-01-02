@@ -15,6 +15,14 @@ the proof library with both conformance targets; the unit tests (4467 of 4467 in
 and all parts of `eng/acceptance/run.sh`, with 156 of 156 methods of the small samples proven, 156 of 156 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
 Thirteen clauses with conditions and eleven with an entry at a position were compared with the .NET runtime in Debug and in Release. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
 
+**`foreach` with an invariant ([issue 572](https://github.com/simon-ai-labs/selvage/issues/572), [ADR-80](adr/ADR-80-foreach.md)):** Over an array, a `List<T>` and an `IReadOnlyList<T>`. **For lists this changes the trusted model** (`Decode.lean`, `Paths.lean`, four names in `Model.lean`) and the extractor, and A20 and A44 say more. The axioms and the lock are unchanged.
+A clause can say what holds for the entries gone through (`xs.Take(passed).All(x => x <= most)`), so "all entries meet the condition", a search and the largest entry are proven with `foreach` too. For this the proof library links two reads of the same list at equal positions; Lean proves the step, and nothing more is trusted.
+A `foreach` that changes an object of the caller, or that comes after such a change, leaves the rule open, as every loop with an invariant does.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02, with issue 580 merged (`cf4ac857`; after it only the kept digests and documents changed): the Release build without warnings with 207 of 207 rules about Selvage itself;
+the proof library with both conformance targets; the unit tests (4532 of 4532 in `Selvage.Tests`, 1719 of 1719 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests`, `SkillTests`, `ExceptionRuleTests` and `NewArrayTests` (107 of 107);
+and all parts of `eng/acceptance/run.sh`, with 159 of 159 methods of the small samples proven, 159 of 159 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+Fourteen methods with `foreach` were compared with the .NET runtime, with and without optimization. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
 ## In development for 1.7.0
 
 **Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,
@@ -1009,7 +1017,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 91 of 91 methods proven |
+| `samples/Programs` | 94 of 94 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

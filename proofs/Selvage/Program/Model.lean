@@ -343,6 +343,12 @@ inductive External where
   | invariant
   /-- `Object.ToString`, which has a meaning only for an enum of the assembly; see `markNames`. -/
   | nameOf
+  /-- What `foreach` calls on a list (ADR-80): `GetEnumerator`, and on the enumerator `MoveNext`, `get_Current` and `Dispose`. They have a meaning only as C# uses them for `foreach`; see `markEach`
+  in `Decode.lean`. What the first three do stands in methods of the image with their tokens. -/
+  | eachStart
+  | eachNext
+  | eachEntry
+  | eachEnd
   | big (op : BigOp)
   | builder (op : BuilderOp)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/

@@ -19,6 +19,7 @@ public sealed class MethodBriefingTests
     private const string Object = "public sealed class T { private long _balance; public int Count { get; private set; } public bool M(long amount) { if (amount > _balance) { return false; } _balance -= amount; Count++; return true; } }";
     private const string Void = "public sealed class T { private int _n; public void M(int a) { _n = a + 1; } }";
     private const string Setter = "public sealed class T { private int _n; public int M { set { _n = value + 1; } } }";
+    private const string Each = "public static class T { public static long M(int[] a, System.Collections.Generic.List<int> b, System.Collections.Generic.IReadOnlyList<int> c) { long s = 0; foreach (var x in a) { s += x; } foreach (var x in b) { s += x; } foreach (var x in c) { s += x; } return s; } }"; // issue 572
     private const string Loop = "public static class T { public static long M(int n) { long s = 0; for (var i = 0; i < n; i++) { s += i; } while (s > 100) { s--; } return s; } }";
     private const string Workflow = "public static class T { [Transition(InitialState = 0, StateCount = 2, ActionCount = 1)] public static int M(int state, int action) { return state == 0 ? 1 : state; } }";
     private const string Throwing = "public static class T { public static int M(int a) { if (a < 0) { throw new ArgumentOutOfRangeException(nameof(a)); } return a; } }";
@@ -64,6 +65,7 @@ public sealed class MethodBriefingTests
     [DataRow(Void)]
     [DataRow(Setter)]
     [DataRow(Loop)]
+    [DataRow(Each)]
     [DataRow(Workflow)]
     [DataRow(Throwing)]
     public void AFilledFrameBindsAndOneWithHolesDoesNotCompile(string source)
@@ -87,6 +89,7 @@ public sealed class MethodBriefingTests
     [DataRow(Object)]
     [DataRow(Void)]
     [DataRow(Loop)]
+    [DataRow(Each)]
     [DataRow(Workflow)]
     [DataRow(Throwing)]
     public void AFrameHasNoConditionAndTheAnswerNoStatus(string source)
@@ -94,7 +97,7 @@ public sealed class MethodBriefingTests
         var answer = Ask(source);
         foreach (var line in answer.Frame!.Lines.Concat(answer.Frame.Loops.SelectMany(l => l.Lines)))
         {
-            StringAssert.Matches(line, new Regex(@"^Spec\.(Requires|Step|Throws<[\w.]+>)\(<<[^<>]+>>\);$|^Spec\.(Ensures|Invariant|Decreases)\(\(([\w.?\[\]]+ result)?\) => <<[^<>]+>>\);$"));
+            StringAssert.Matches(line, new Regex(@"^Spec\.(Requires|Step|Throws<[\w.]+>)\(<<[^<>]+>>\);$|^Spec\.(Ensures|Invariant|Decreases)\(\(([\w.?\[\]]+ result|int passed)?\) => <<[^<>]+>>\);$"));
         }
 
         var json = EvidenceJson.Write(answer);
@@ -170,6 +173,7 @@ public sealed class MethodBriefingTests
     [DataRow(Values, "paths")]
     [DataRow(Workflow, "cases")]
     [DataRow(Loop, "loop")]
+    [DataRow(Each, "loop")]
     public void TheLikelyStrategyFollowsFromTheSignatureAndTheBody(string source, string expected)
     {
         var strategy = Ask(source).Strategy!;
@@ -221,7 +225,8 @@ public sealed class MethodBriefingTests
     [TestMethod]
     [DataRow(Values, "Spec.Ensures((int result) =>")]
     [DataRow(Arrow, "Rewrite the body")]
-    [DataRow(Loop, "Spec.Invariant(")]
+    [DataRow(Loop, "Spec.Invariant(() =>")]
+    [DataRow(Each, "Spec.Invariant((int passed) =>")]
     [DataRow("public static class T { public static int M(" + Seventeen + ") { return a1; } }", "Change: take at most 16 parameters")]
     [DataRow("public static class T { public static int M(System.Guid a) => 1; }", "Code.cs(2,43): parameter type System.Guid")]
     public void TheTextSaysTheSame(string source, string part) => StringAssert.Contains(Selvage.Cli.Commands.MethodCommand.Text(Ask(source)), part);
