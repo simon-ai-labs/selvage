@@ -258,7 +258,7 @@ namespace Selvage.Frontend.Binding
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)), floatingPoint: true);
 
-        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
+        internal static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
             if (SignatureProfile.Types(method, objects, floatingPoint) is { } problem)
             {
@@ -317,7 +317,7 @@ namespace Selvage.Frontend.Binding
 
             var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
             return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
-                : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+                : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(NameOf((INamedTypeSymbol)type));
         }
 
         /// <summary>
@@ -347,9 +347,26 @@ namespace Selvage.Frontend.Binding
         /// <summary>A type whose values are objects of the model: a class or a struct of this assembly.</summary>
         internal static bool IsObject(ITypeSymbol? type, IAssemblySymbol assembly) => IsObjectClass(type, assembly) || IsStruct(type, assembly);
 
-        /// <summary>A struct the model describes (ADR-23): declared in this assembly and without type parameters. The extractor refuses what only the DLL shows.</summary>
+        /// <summary>A struct the model describes: one declared in this assembly and without type parameters (ADR-23), or a tuple (ADR-78). The extractor refuses what only the DLL shows.</summary>
         internal static bool IsStruct(ITypeSymbol? type, IAssemblySymbol assembly)
-            => type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsTupleType: false } value && IsDeclared(value, assembly);
+            => IsTuple(type) || (type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsTupleType: false } value && IsDeclared(value, assembly));
+
+        /// <summary>A tuple with the number of parts the model describes (ADR-78). What the parts hold says <see cref="Outside"/>.</summary>
+        internal static bool IsTuple(ITypeSymbol? type) => type is INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } };
+
+        /// <summary>A list whose entries are tuples. An array of them is not described (issue 571).</summary>
+        internal static bool HasTuples(ITypeSymbol? type, IMethodSymbol method) => IsList(type) && EntryType(type) is { } entry && IsTuple(entry) && Outside("", entry, method, true) is null;
+
+        /// <summary>Why a tuple cannot hold a value of the type; null if it can. What a parameter can have can stand there.</summary>
+        private static string? Part(ITypeSymbol type, IMethodSymbol method)
+            => IsComparedArray(type, method) || HasEntries(type, method) || HasKeys(type, method) ? null : Outside("", type, method, true);
+
+        /// <summary>The name of a type as the DLL has it. That of a tuple says the types of its parts; what the source text calls them is no part of the type.</summary>
+        internal static string NameOf(INamedTypeSymbol type)
+            => IsTuple(type) ? "System.ValueTuple`" + type.TupleElements.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "<" + string.Join(",", type.TupleElements.Select(p => Slot(p.Type).Name)) + ">" : MetadataName(type);
+
+        /// <summary>The field as the DLL names it: a part of a tuple has the number of its place there and not the name of the source text.</summary>
+        internal static IrField FieldOf(IFieldSymbol field) => new IrField(NameOf(field.ContainingType), (field.CorrespondingTupleField ?? field).MetadataName);
 
         /// <summary>A class whose objects the model describes: declared in this assembly, without type parameters, and no delegate.</summary>
         internal static bool IsObjectClass(ITypeSymbol? type, IAssemblySymbol assembly)
@@ -386,7 +403,7 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-61). A list has entries of int, long, an enum over them, string or a sealed class of the assembly.</summary>
         internal static bool HasEntries(ITypeSymbol? type, IMethodSymbol method)
-            => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method)));
+            => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method) || HasTuples(type, method)));
 
         /// <summary>
         /// An array whose length and entries a clause can name (ADR-29): of bool, an integer type, an enum over one, string or a sealed class of the assembly. An array of
@@ -403,13 +420,8 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         /// <param name="workflow">For a method with <c>[Transition]</c>; its conditions are filled in.</param>
         /// <param name="ofClass">What holds for every object of the class.</param>
-        internal static BoundRule? BindMethod(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
+        internal static BoundRule? BindMethod(IMethodSymbol method, IrTarget target, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
         {
-            if (BindTarget(method, method.Name, location, true, report, floatingPoint) is not { } target)
-            {
-                return null;
-            }
-
             var translator = new ObjectTranslator(method.Name, target, method, report, floatingPoint);
             if (target.IsScalar)
             {
@@ -505,6 +517,11 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            if (translator.Entries() is { } entries)
+            {
+                requires = requires is null ? entries : Both(requires, entries);
+            }
+
             var rule = new IrRule(id, target, requires, ensures ?? IrExpr.Bool(true), target.IsScalar ? null : translator.Observations, throws.Select(t => t.Clause).ToList(), translator.Storage);
             return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions, throws.Select(t => t.Location).ToList()) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
         }
@@ -517,6 +534,12 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static string? Outside(string what, ITypeSymbol type, IMethodSymbol method, bool objects = false)
         {
+            if (objects && type is INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 } } tuple)
+            {
+                return !IsTuple(type) ? what + type.ToDisplayString() + " is outside the profile: a tuple has two to seven parts there, and with more C# puts another tuple into the last one"
+                    : tuple.TupleElements.Select(p => Part(p.Type, method) is { } problem ? what + type.ToDisplayString() + " is outside the profile because of its part " + p.Name + ": " + problem : null).FirstOrDefault(p => p != null);
+            }
+
             if (objects && (IsText(type) || IsObject(type, method.ContainingAssembly)))
             {
                 return null;
@@ -529,7 +552,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly, tuple of two to seven of these" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a sealed class of the same assembly or a tuple)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)

@@ -2001,6 +2001,133 @@ public sealed class ProgramModelTests
         await AgreeAsync(lean.ToString(), expected);
     }
 
+    private const string ReturnedMethods = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static List<int> Given(List<int> a) => a;
+            static List<int> Kept(List<int> a) => a.All(x => x > 0) ? a : null;
+            static IReadOnlyList<int> Pair(int i) => new[] { i, 7 };
+            static IReadOnlyCollection<int> None() => Array.Empty<int>();
+            static List<Item> Read(List<Item> a) => a.All(x => x.V > 0) ? a : null;
+            public static bool Same(List<int> a, List<int> b, int i) => Given(a) == a;
+            public static bool Other(List<int> a, List<int> b, int i) => Given(a) == b;
+            public static int Count(List<int> a, List<int> b, int i) => Given(a).Count;
+            public static int First(List<int> a, List<int> b, int i) => Given(a)[0];
+            public static int KeptCount(List<int> a, List<int> b, int i) => Kept(a) == null ? -1 : Kept(a).Count;
+            public static bool PairThere(List<int> a, List<int> b, int i) => Pair(i) != null;
+            public static bool NoneThere(List<int> a, List<int> b, int i) => None() != null;
+            public static int ReadCount(List<Item> a, List<Item> b, int i) => Read(a) == null ? -1 : Read(a).Count;
+        }
+        """;
+
+    /// <summary>A method that returns a list it was given, null, a new array behind an interface or an empty one, and one that throws instead (ADR-76).</summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ReturnedListsBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 570
+    {
+        var expected = await ItemsAgreeAsync(ReturnedMethods, optimization, ProgramShape.List);
+
+        foreach (var answer in new[] { "Same: 1", "Other: 0", "Count: 0", "Count: threw nullReference", "First: threw argumentOutOfRange", "KeptCount: -1", "KeptCount: 0", "KeptCount: threw argumentNull", "PairThere: 1", "NoneThere: 1", "ReadCount: threw nullReference" })
+        {
+            Assert.Contains(answer, expected, string.Join("\n", expected.Distinct()));
+        }
+    }
+
+    /// <summary>Clauses about a returned list (ADR-76). <c>was</c> is the parameter as it was before the call.</summary>
+    private static readonly (string Name, string Clause)[] ReturnedClauses =
+    [
+        ("Length", "r.Count == 2"),
+        ("First", "r[0] > k"),
+        ("There", "r == null || r.Count > 0"),
+        ("Given", "r == xs && r.Count > 1"),
+        ("Grown", "r.Count == Spec.Old(xs.Count) + 1"),
+        ("Every", "r.All(x => x > k)"),
+        ("NotEvery", "!r.All(x => x > k)"),
+        ("Some", "r.Any(x => x == k)"),
+        ("Both", "r.All(x => x >= 0) && Spec.Old(xs.Any(x => x < 0))"),
+    ];
+
+    /// <summary>
+    /// What a clause about a returned list means in <c>Rule.lean</c> against what the same expression yields on the runtime, compiled with and without optimization (ADR-76): null, no entries, the list of the
+    /// caller that the method has changed, and another one, which is an array where the result is an interface. Where C# throws, the clause has no value.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release, "List<int>")]
+    [DataRow(OptimizationLevel.Debug, "IReadOnlyList<int>")]
+    public async Task ClausesForAReturnedListMeanWhatTheRuntimeSays(OptimizationLevel optimization, string type) // issue 570
+    {
+        var compilation = CompilationFor($$"""
+            using System.Collections.Generic; using System.Linq; using Selvage;
+            public static class T
+            {
+                {{string.Join("\n", ReturnedClauses.Select(c => $"[Verify] public static {type} {c.Name}({type} xs, int k) {{ Spec.Ensures(({type} r) => {c.Clause}); return xs; }}"))}}
+            }
+            public static class Ran
+            {
+                {{string.Join("\n", ReturnedClauses.Select(c => $"public static bool {c.Name}({type} xs, {type} was, int k, {type} r) => {c.Clause.Replace("Spec.Old(xs.Count)", "was.Count", StringComparison.Ordinal).Replace("Spec.Old(xs.Any(x => x < 0))", "was.Any(x => x < 0)", StringComparison.Ordinal)};"))}}
+            }
+            """, optimization).AddReferences(MetadataReference.CreateFromFile(E2E.ContractsDll));
+        var bound = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+
+        var rows = new List<(object?[] Args, string View)>();
+        int[][] contents = [[], [5, -3], [7, 7], [2, 3, 0]];
+        foreach (var k in new[] { -1, 2, 7, int.MaxValue })
+        {
+            foreach (var (was, after) in contents.Zip(contents.Skip(1).Append([])).Append((null!, null!)))
+            {
+                // The result: null, the list of the caller, or another one.
+                foreach (var made in contents.Append(null))
+                {
+                    foreach (var same in new[] { false, true })
+                    {
+                        if (same && made is not null)
+                        {
+                            continue;
+                        }
+
+                        var array = type[0] == 'I';
+                        string List(int[]? entries, string kind = "list") => $".{kind} .int32 [{string.Join(", ", (entries ?? []).Select(x => Lean(x)))}]";
+                        List<int>? Of(int[]? entries) => entries is null ? null : [.. entries];
+                        var xs = Of(after);
+                        rows.Add(([xs, Of(was), k, same ? xs : array ? made : Of(made)], $"⟨[.ref {(was is null ? "none" : "(some 0)")}, {Lean(k)}], [{List(was)}], [{List(after)}, {List(made, array ? "array" : "list")}], "
+                            + $"some (.ref {(same ? (was is null ? "none" : "(some 0)") : made is null ? "none" : "(some 1)")}), .base⟩"));
+                    }
+                }
+            }
+        }
+
+        var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
+            def image : Image := { entry := 0, methods := [], externals := [], fields := [], classes := [], overrides := [], statics := [] }
+            def views : List View := [{{string.Join(",\n  ", rows.Select(r => r.View))}}]
+            def said (c : Program.Contract) (v : View) : String := match eval (c.read image v) (resultVal c.returns v.result) c.ensures with
+              | .ok (.bool b) => if b then "1" else "0"
+              | _ => "threw"
+
+            """);
+        var ran = Assembly.Load(Emit(compilation)).GetType("Ran")!;
+        var expected = new List<string>();
+        foreach (var (name, _) in ReturnedClauses)
+        {
+            var contract = Frontend.Emit.LeanEmitter.ProgramContract(bound.Rules.Single(b => b.TargetSymbol.Name == name).Rule, _ => throw new InvalidOperationException(),
+                f => f.Equals(IrArray.Length) ? "lengthStep" : f.Equals(IrArray.Entry(0)) ? "(entryStep 0)" : throw new InvalidOperationException(f.ToString()));
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {name}\n{contract}\nend {name}\n#eval views.forM fun v => IO.println s!\"{name}: {{said {name}.contract v}}\"\n");
+            foreach (var (args, _) in rows)
+            {
+                var answer = Run(ran.GetMethod(name)!, args!);
+                expected.Add($"{name}: {(answer.StartsWith("threw", StringComparison.Ordinal) ? "threw" : answer)}");
+            }
+
+            Assert.IsTrue(new[] { "1", "0" }.All(a => expected.Contains($"{name}: {a}")), name);
+            Assert.AreEqual(name != "There", expected.Contains($"{name}: threw"), name);
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+    }
+
     private const string QuestionMethods = """
         using System.Collections.Generic;
         public enum Tone { Low, Mid = 5, High = -3 }
@@ -2333,6 +2460,155 @@ public sealed class ProgramModelTests
     /// sums that are rounded, that are halfway between two numbers and that overflow. The runtime decides whether the members are stated right.
     /// </summary>
     // issue 350
+    private const string TupleMethods = """
+        #nullable disable
+        using System;
+        using System.Collections.Generic;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public readonly struct Money { public readonly int Cents; public readonly bool Net; public Money(int cents, bool net) { Cents = cents; Net = net; } public int Twice() => checked(Cents * 2); }
+        public sealed class Row { public int A; public Row(int a) { A = a; } }
+        public static class T
+        {
+            static (int Count, string Problem) Counted(int a, bool b) => (a, b ? "x" : null);
+            static (int, int) Swapped((int A, int B) t) => (t.B, t.A);
+            static int Less((int A, int B) t) => unchecked(t.Item1 - t.Item2);
+            static (int A, (long B, bool C) D) Nested(int a, bool b) => (a, (unchecked(a * 2L), b));
+            static T2 Id<T2>(T2 x) => x;
+            static int Row((Row R, int N) t) => t.R == null ? t.N : t.R.A;
+            public static int Order(int a, int b) => Less((a, b));
+            public static int Swap(int a, int b) => Less(Swapped((a, b)));
+            public static int Names(int a, int b) { (int X, int Y) t = (a, b); (int Y, int X) u = t; return unchecked(u.X - u.Y); }
+            public static long Inner(int a, bool b) { var t = Nested(a, b); return t.D.C ? t.D.B : t.A; }
+            public static bool Equal(int a, int b) => (a, b) == (b, a);
+            public static bool NotEqual(int a, int b, bool c) => Nested(a, c) != Nested(b, true);
+            public static bool EqualNested(int a, int b, bool c) => Nested(a, c) == Nested(b, true);
+            public static bool Widened(int a, long b) { var t = (a, 1); var u = (b, 1L); return t == u; }
+            public static bool Lifted(int a, int b, bool c) { int? x = c ? a : null; var t = (x, 1); (int?, int) u = (b, 1); return t == u; }
+            public static bool Texts(int a, int b, bool c) => Counted(a, c) == Counted(b, true);
+            public static bool Decimals(int a, int b) { var t = ((decimal)a, 1.0m); var u = ((decimal)b, 1.00m); return t == u; }
+            public static int OrderOfParts(int a, int b) { try { return (checked(a + 1), 1 / b) == (0, 0) ? 1 : 2; } catch (OverflowException) { return -1; } catch (DivideByZeroException) { return -2; } }
+            public static int Empty(int a, bool b) { (int N, Row R) t = default; if (b) t = (a, new Row(7)); return t.R == null ? t.N : t.R.A; }
+            public static int EmptyNested(int a, bool b) { (int, (Money, int?), Tone) t = default; if (b) t = (a, (new Money(a, true), a), Tone.Mid); var (n, (m, o), e) = t; return m.Net ? m.Cents : o.HasValue ? 1 : unchecked(n + (int)e + m.Cents); }
+            public static bool EmptyIsEqual(int a) { (int, (bool, long)) t = default; return t == (a, (false, 0L)); }
+            static int Changed((int A, int B) t, int a) { if (a > 2) t = (a, 1); else t = default; return t.A; }
+            public static int Parameter(int a, int b) { var t = (b, b); var n = Changed(t, a); return unchecked(n - t.Item1); }
+            public static int Copied(int a, int b) { var t = (a, b); var u = t; t = (b, a); return unchecked(u.a * 3 - t.b); }
+            public static int Loop(int a) { var t = (Sum: 0, Last: 0); for (var i = 0; i < 4; i++) t = (unchecked(t.Sum + a), i); return unchecked(t.Sum + t.Last); }
+            public static int Struct(int a, bool b) { var t = (a, new Money(a, b)); var (_, m) = t; return m.Net ? m.Twice() : 0; }
+            public static int StructField(int a, bool b) { var t = (a, new Money(a, b)); return t.Item2.Cents; }
+            public static int Seven(int a, int b) { var t = (a, b, 1, 2L, true, Tone.High, (b, a)); return unchecked(t.Item1 * 2 + (int)t.Item4 + (int)t.Item6 + t.Item7.b - (t.Item5 ? t.Item3 : 0)); }
+            public static int Null(int a, bool b) => Row((b ? new Row(a) : null, 4));
+            public static int Throws(int a, int b) { var t = (A: a, B: b); try { t = (t.B, checked(t.A * 2)); } catch (OverflowException) { return t.Item1; } return t.Item2; }
+            public static int Lambda(int a, int b) { Func<(int A, int B), int> f = t => checked(t.A + b); return f((a, b)); }
+            public static int Switch(int a, bool b) => (a, b) switch { (0, _) => 1, (_, true) => 2, ( > 5, false) => 3, _ => 4 };
+            public static int Pattern(int a, int b) { var t = (a, b); return t is (1, > 2) ? 1 : t is { Item1: 2 } ? 2 : 0; }
+            public static int Decided(int a, bool b) { var t = b ? (a, 1) : (1, a); return unchecked(t.Item1 * 2 - t.Item2); }
+        }
+        """;
+
+    /// <summary>Tuples as the model describes them (ADR-78): made, read, compared, nested, as <c>default</c>, as a parameter, a result and a local variable.</summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task TuplesBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 579
+    {
+        var image = Compile(TupleMethods, optimization);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], loops: true, texts: IrText.Number, throws: true);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var inputs = Inputs(method).ToList();
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
+            expected.AddRange(inputs.Select(i => $"{method.Name}: {Run(method, i)}"));
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        foreach (var name in new[] { "Equal", "NotEqual", "EqualNested", "Widened", "Lifted", "Texts", "Decimals", "EmptyIsEqual" })
+        {
+            Assert.Contains(name + ": 1", expected);
+            Assert.Contains(name + ": 0", expected);
+        }
+    }
+
+    /// <summary>A tuple as the entry of a list: the whole object is in the heap of the model, with the one inside it.</summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task TuplesInAListBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 579
+    {
+        const string source = """
+            using System.Collections.Generic;
+            public static class T
+            {
+                public static long Sum(List<(int A, (long B, bool C) D)> xs, int i) { var x = xs[i]; return x.D.C ? x.D.B : x.A; }
+                public static bool Same(List<(int A, (long B, bool C) D)> xs, int i) => xs[i] == xs[0];
+                public static int Count(List<(int A, (long B, bool C) D)> xs, int i) => unchecked(xs.Count + i);
+                public static int Found(List<(int A, (long B, bool C) D)> xs, int i) { for (var n = 0; n < xs.Count; n++) if (xs[n].A == i) return n; return -1; }
+            }
+            """;
+        List<(int, (long, bool))>?[] lists = [null, [], [(1, (5, true))], [(1, (5, true)), (2, (6, false)), (1, (5, true)), (0, (0, false))]];
+        var image = Compile(source, optimization);
+        var lean = new StringBuilder(Prelude).Append("""
+            def made (i : Image) (c : Nat) (parts : List (Nat × Value)) : Obj := match i.cls c with
+              | some k => match i.blank k with
+                | .inst e t f => .inst e t fun x => (assoc parts x).getD (f x)
+                | o => o
+              | none => .array .other []
+
+            def reportOn (name : String) (i : Image) (inputs : List (List Obj × List Value)) : IO Unit := match load i with
+              | none => IO.println s!"{name}: does not decode"
+              | some p => for (heap, args) in inputs do match enter p p.image.entry args with
+                | none => IO.println s!"{name}: no entry"
+                | some f => IO.println <| s!"{name}: " ++ match run p 2000 f (startWorld p.image heap) with
+                  | .returned (some (.num (.i32 b))) _ => toString b.toInt
+                  | .returned (some (.num (.i64 b))) _ => toString b.toInt
+                  | .returned _ _ => "reference"
+                  | .threw e _ => s!"threw {e.label}"
+                  | .stuck => "stuck"
+                  | .outOfFuel => "out of fuel"
+
+
+            """);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], loops: true);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var program = extraction.Image;
+            var labels = new TokenLabels(program);
+            var kind = program.Methods[0].Parameters[0];
+            string Part(int type, int part) => labels.Text(program.Fields.Single(f => f.Owner == type && f.Name.EndsWith($"::Item{part}", StringComparison.Ordinal)).Token);
+            var inner = program.Fields.Single(f => f.Owner == kind.Class && f.Name.EndsWith(">>::Item2", StringComparison.Ordinal)).Kind.Class;
+            List<string> inputs = [];
+            foreach (var list in lists)
+            {
+                List<string> heap = [];
+                foreach (var (a, (b, c)) in list ?? [])
+                {
+                    heap.Add($"made Extracted.body {labels.Text(inner)} [({Part(inner, 1)}, {Lean(b)}), ({Part(inner, 2)}, {Lean(c)})]");
+                    heap.Add($"made Extracted.body {labels.Text(kind.Class)} [({Part(kind.Class, 1)}, {Lean(a)}), ({Part(kind.Class, 2)}, .ref (some {heap.Count - 1}))]");
+                }
+
+                heap.Add($".list ({ProgramText.Kind(kind.Element, labels.Text)}) [{string.Join(", ", Enumerable.Range(0, list?.Count ?? 0).Select(n => $".ref (some {(n * 2) + 1})"))}]");
+                foreach (var index in new[] { 0, 1, 2, 3, 4, -1 })
+                {
+                    inputs.Add($"([{string.Join(", ", heap)}], [.ref {(list is null ? "none" : $"(some {heap.Count - 1})")}, {Lean(index)}])");
+                    expected.Add($"{method.Name}: {Run(method, [list!, index])}");
+                }
+            }
+
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval reportOn \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs)}]\nend {method.Name}\n");
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        Assert.Contains("Sum: 5", expected);
+        Assert.Contains("Sum: threw argumentOutOfRange", expected);
+        Assert.Contains("Same: 1", expected);
+        Assert.Contains("Same: 0", expected);
+    }
+
     [TestMethod]
     [DataRow(OptimizationLevel.Release)]
     [DataRow(OptimizationLevel.Debug)]

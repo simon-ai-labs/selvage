@@ -5,7 +5,8 @@ public static class LspText
 {
     /// <summary>The full path of a document, or null if it is no file.</summary>
     public static string? PathOf(string uri)
-        => Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && parsed.IsFile && parsed.Host.Length == 0 ? Path.GetFullPath(OperatingSystem.IsWindows() ? WindowsPath(parsed.LocalPath) : parsed.LocalPath) : null;
+        => Uri.TryCreate(uri, UriKind.Absolute, out var parsed) && parsed.IsFile && parsed.Host.Length == 0 && !parsed.LocalPath.Contains('\0', StringComparison.Ordinal)
+            ? Path.GetFullPath(OperatingSystem.IsWindows() ? WindowsPath(parsed.LocalPath) : parsed.LocalPath) : null;
 
     /// <summary>VS Code writes <c>file:///c%3A/code</c>, others <c>file:///C:/code</c>. .NET takes only the second one for a path with a drive.</summary>
     public static string WindowsPath(string local)
@@ -36,19 +37,17 @@ public static class LspText
     }
 
     /// <summary>The text after a change as the editor describes it. Without a range the change is the whole text.</summary>
-    public static string Apply(string text, JsonObject change)
+    public static string Apply(string text, DocumentChange change)
     {
-        var replacement = (string?)change["text"] ?? "";
-        if (change["range"] is not JsonObject range)
+        ArgumentNullException.ThrowIfNull(change);
+        if (change.Range is not { } range)
         {
-            return replacement;
+            return change.Text;
         }
 
-        var (from, to) = (Offset(text, range["start"]), Offset(text, range["end"]));
-        return from <= to ? string.Concat(text.AsSpan(0, from), replacement, text.AsSpan(to)) : text;
+        var (from, to) = (Offset(text, range.Start.Line, range.Start.Character), Offset(text, range.End.Line, range.End.Character));
+        return from <= to ? string.Concat(text.AsSpan(0, from), change.Text, text.AsSpan(to)) : text;
     }
-
-    private static int Offset(string text, JsonNode? position) => Offset(text, (int?)position?["line"] ?? 0, (int?)position?["character"] ?? 0);
 
     /// <summary>The range from a place of the compiler, which counts from one, to the end of the word there, or of the line if there is no word.</summary>
     public static JsonObject Range(string? text, int line, int column)

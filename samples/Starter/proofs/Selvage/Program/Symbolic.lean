@@ -1017,6 +1017,7 @@ def stepVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → S
           | some n => if (i.field f).isSome then .fail else branch (Term.mkLt (.lit n) (.len l)) w fun b w => if b then readBase l ⟨f, 0, elem⟩ w fun v w => k (some v) w else k none w
           | none => k none w)
     | _ => loadVC i params v f old w k
+  | .null => k none w
   | _ => loadVC i params v f old w k
 
 /-- Whether an array of these entries takes the reference, see `takes`. -/

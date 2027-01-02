@@ -49,7 +49,7 @@ public sealed class BigIntegerTests
     public void DescribedMemberIsInTheTableWithItsOperation(string members, string operation)
     {
         var extraction = Extract(Compile(members));
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var external = extraction.Image!.Externals.Single();
         Assert.AreEqual((ExternalKind.BigInteger, operation), (external.Kind, external.Operation));
         Assert.DoesNotContain(i => ProgramAddresses.IsAddress(i.Op), extraction.Image.Methods.SelectMany(m => m.Code.Instructions), "No address is left.");
@@ -137,10 +137,10 @@ public sealed class BigIntegerTests
 
         var big = new ProgramKind(ProgramShape.BigInteger);
         Assert.IsNotNull(Analyze(big, 0x02, 0x02, 0xFE, 0x01, 0x2A).Invalid, "ceq");
-        Assert.IsNull(Analyze(ProgramKind.Int64, 0x02, 0x02, 0xFE, 0x01, 0x2A).Invalid);
+        Expect.Accepted(Analyze(ProgramKind.Int64, 0x02, 0x02, 0xFE, 0x01, 0x2A).Invalid);
         Assert.IsNotNull(Analyze(big, 0x02, 0x69, 0x2A).Invalid, "conv.i4");
         Assert.IsNotNull(Analyze(big, 0x02, 0x2D, 0x00, 0x16, 0x2A).Invalid, "brtrue");
-        Assert.IsNull(Analyze(big, 0x02, 0x26, 0x16, 0x2A).Invalid, "pop takes every value.");
+        Expect.Accepted(Analyze(big, 0x02, 0x26, 0x16, 0x2A).Invalid, "pop takes every value.");
     }
 
     /* The search */

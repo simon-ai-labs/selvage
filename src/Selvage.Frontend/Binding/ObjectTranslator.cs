@@ -45,11 +45,11 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        /// <summary>That no argument that is a struct is null; <c>null</c> without such an argument.</summary>
+        /// <summary>That no argument that is a struct is null, and no struct in a tuple; <c>null</c> without such an argument.</summary>
         public IrExpr? Structs()
         {
-            return _method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly))
-                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), [], true)))))
+            return _method.Parameters.SelectMany(p => Values(p.Type, new IrPlace(Argument(p), [], true)))
+                .Select(p => Not(Observe(IrObservation.IsNull(p))))
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
 
@@ -199,6 +199,9 @@ namespace Selvage.Frontend.Binding
 
                 case IBinaryOperation binary:
                     return OfBinary(binary);
+
+                case ITupleBinaryOperation tuples:
+                    return OfTuples(tuples);
 
                 case ICoalesceOperation choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
                     return Optional(choice.Value) is not { } first || Translate(choice.WhenNull) is not { } second ? null
@@ -472,9 +475,10 @@ namespace Selvage.Frontend.Binding
         /// <summary>Where the arguments of the call begin: in a condition for entries behind the two entries.</summary>
         protected int FirstRoot => _entry is null ? 0 : IrObservation.CallRoot;
 
-        /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
+        /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are, and neither is a struct in a tuple.</summary>
         private bool CanFail(IrPlace place)
-            => place.Fields.Count > (place.Root == FirstRoot && _target.IsInstance || _method.Parameters.Any(p => Argument(p) + FirstRoot == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
+            => place.Fields.Count > (place.Root == FirstRoot && _target.IsInstance ? 1
+                : _method.Parameters.FirstOrDefault(p => Argument(p) + FirstRoot == place.Root) is { } parameter ? Values(parameter.Type, new IrPlace(place.Root, [], place.Old)).Count(v => place.Fields.Take(v.Fields.Count).SequenceEqual(v.Fields)) : 0);
 
         /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
         private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
@@ -1311,6 +1315,11 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            if (ContractBinder.EntryType(owner.Type) is { } entry && ContractBinder.IsTuple(entry) && place.Root != IrPlace.ResultRoot)
+            {
+                Named(new IrPlace(place.Root - FirstRoot, place.Fields, true), step, entry);
+            }
+
             return new IrPlace(place.Root, step is null ? place.Fields : place.Fields.Concat(new[] { step }).ToList(), _old);
         }
 
@@ -1334,7 +1343,8 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || ContractBinder.IsStruct(field.Type, _method.ContainingAssembly)
+            var isPart = ContractBinder.IsTuple(field.ContainingType);
+            if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || (!isPart && ContractBinder.IsStruct(field.Type, _method.ContainingAssembly))
                 || (!plain && !ContractBinder.HasEntries(field.Type, _method) && !(_floatingPoint && ContractBinder.FloatingType(field.Type) != null)
                     && ContractBinder.Outside("", field.Type, _method, true) != null))
             {
@@ -1342,7 +1352,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(place.Root, place.Fields.Concat(new[] { new IrField(ContractBinder.MetadataName(field.ContainingType), field.MetadataName) }).ToList(), _old);
+            return new IrPlace(place.Root, place.Fields.Concat(new[] { ContractBinder.FieldOf(field) }).ToList(), _old);
         }
 
         /// <summary>

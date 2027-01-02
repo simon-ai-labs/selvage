@@ -287,11 +287,6 @@ end
 section
 variable {E : Env} {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {args : List SVal} {result : Option SVal}
 
-theorem zip_self_all {α : Type} (f : α → α → Bool) (xs : List α) : ((xs.zip xs).all fun e => f e.1 e.2) = xs.all fun x => f x x := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => simp only [List.zip_cons_cons, List.all_cons, ih]
-
 theorem zip_self_count {α : Type} (f : α → α → Bool) (xs : List α) : ((xs.zip xs).countP fun e => f e.1 e.2) = xs.countP fun x => f x x := by
   induction xs with
   | nil => rfl

@@ -242,7 +242,7 @@ public static partial class ProgramExtractor
                 list = kinds.ListOf(entry) with { Type = Types.Of(ofList ? ProgramTypes.List : ProgramTypes.ReadOnlyIndexed, entry.Type) };
                 if (list.Shape != ProgramShape.List && !isText)
                 {
-                    return ofList ? throw new Refused($"{c.From} goes through a list with foreach (IL offset {c.Call.Offset}) whose entries are outside the profile. Described are lists of int, long, an enum over them, strings and sealed classes of the assembly.") : false;
+                    return ofList ? throw new Refused($"{c.From} goes through a list with foreach (IL offset {c.Call.Offset}) whose entries are outside the profile. Described are lists of int, long, an enum over them, strings, sealed classes of the assembly and tuples.") : false;
                 }
 
                 // The code is read again with the strings described.

@@ -34,7 +34,7 @@ public sealed class UnreadableAssemblyTests
         var emitted = compilation.Emit(buffer);
         Assert.IsTrue(emitted.Success, string.Join("\n", emitted.Diagnostics));
         var bytes = buffer.ToArray();
-        var bound = ContractProject.FromCompilation(compilation);
+        var bound = ContractProject.FromCompilation(compilation, CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         var source = bound.CodeRules.Single(c => c.Signature.Contains($"::{method}(", StringComparison.Ordinal));
         using var image = new AssemblyImage(damaged is { } table ? TestAssemblies.WithRow(bytes, table, 1, 2, _ => 0xFFF0) : bytes);

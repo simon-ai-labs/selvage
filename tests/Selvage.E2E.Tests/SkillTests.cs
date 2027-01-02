@@ -99,7 +99,7 @@ public sealed partial class SkillTests
         var fixture = Project(cases);
         var output = fixture.NewOut();
         var run = await fixture.RunAsync("verify", output, "--format", "msbuild");
-        var bound = await ContractProject.BindAsync(fixture.ProjectPath, "Release");
+        var bound = await ContractProject.BindAsync(fixture.ProjectPath, "Release", CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         var results = E2E.ReadResult(output).Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
         var failures = new List<string>();

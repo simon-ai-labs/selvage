@@ -97,11 +97,11 @@ public sealed class NewArrayTests
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         foreach (var part in new[]
         {
-            "Method Swapped is refuted. Input (a = 0, b = 1): the DLL returns an array, afterwards result.Length = 2, result[0] = 1.",
+            "Method Swapped is refuted. Input (a = 0, b = 1): the DLL returns [1, 0].",
             "Method TooFar is refuted. Input (a = 0): the DLL throws System.IndexOutOfRangeException.",
-            "Method Longer is refuted. Input (a = 0): the DLL returns an array, afterwards result.Length = 2.",
+            "Method Longer is refuted. Input (a = 0): the DLL returns [0, 1].",
             "Method Shared is refuted. Input (a = false): the DLL returns false, expected true.",
-            "Method Widest is refuted. Input (a = 9223372036854775808): the DLL returns an array, afterwards result[0] = 9223372036854775808.",
+            "Method Widest is refuted. Input (a = 9223372036854775808): the DLL returns [9223372036854775808].",
             "Method Named is refuted. Input (b = new, b.Names = new[3], b.Names[0] = \"abc\"",
             "Method FromField is refuted. Input (b = new, b.Large = new[3], b.Large[0] = 2000000000",
         })
