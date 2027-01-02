@@ -20,6 +20,12 @@ public sealed class ObjectProberTests
                 public static bool Same(Box a, Box b) => ReferenceEquals(a, b);
             }
             public sealed class Line { public int Units; }
+            public static class Written
+            {
+                public static bool IsThis(long n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture) == "4294967338";
+                public static bool IsNone(long n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture) == "04294967338";
+                public static bool Any(long n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture) == "x";
+            }
             public static class Lines
             {
                 public static bool Same(Line[] a, Line[] b)
@@ -410,6 +416,23 @@ public sealed class ObjectProberTests
         var found = Judge("Note", "Named", named, "text").Counterexample!;
         StringAssert.StartsWith(found.Actual, "\"");
         Assert.AreEqual("text = " + found.Actual, found.Args[0], "The method returns what it was given.");
+    }
+
+    /// <summary>The number a decimal text names is an input to try: no other one shows that a rule about its text is wrong.</summary>
+    // issue 574
+    [TestMethod]
+    public void TheNumberATextNamesIsTried()
+    {
+        bool Tried(string method, IrExpr? requires = null)
+        {
+            var (rule, image) = Rule("Written", method, requires, True, IrObservation.Value(At(0, true), IrType.Int64));
+            return ObjectProber.Candidates(rule, image, ["n"], code: CodeConstants.Of(Image, Method("Written", method).MetadataToken)).Any(c => c.Input.Arguments[0] == "4294967338");
+        }
+
+        Assert.IsTrue(Tried("IsThis"), "a text of the code");
+        Assert.IsFalse(Tried("IsNone"), "No number has this text.");
+        Assert.IsTrue(Tried("Any", IrExpr.Binary(IrOp.Ne, IrType.Bool, false, IrExpr.Literal("4294967338"), IrExpr.Literal("x"))), "a text of the rule");
+        Assert.IsFalse(Tried("Any", IrExpr.Binary(IrOp.Ne, IrType.Bool, false, IrExpr.Literal("04294967338"), IrExpr.Literal("x"))));
     }
 
     [TestMethod]

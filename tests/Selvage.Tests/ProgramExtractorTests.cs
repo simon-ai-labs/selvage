@@ -1143,13 +1143,16 @@ public sealed class ProgramExtractorTests
     private const string Shown = """
         public enum Tone { Low, Mid = 5 } public enum Small : byte { No, Yes = 200 } public enum Unsigned : ushort { A = 65535 } public enum Signed : sbyte { A = -1 } public enum Short : short { A = -300 }
         [System.Flags] public enum Rights { None, Read } public enum Twice { One = 1, Eins = 1 } public enum Wide : long { A } public enum Much : uint { A } public enum NoneOfThem : ulong { }
-        public class Holder { public Tone T; public int V; } public struct Point { public int X; public override string ToString() => null; }
+        public class Holder { public Tone T; public int V; } public class Counted { public long N; } public struct Point { public int X; public override string ToString() => null; }
         """;
 
     /// <summary>The text of an int and of an enum (ADR-64).</summary>
     [TestMethod]
     [DataRow("public static string M(int a) => a.ToString(CultureInfo.InvariantCulture);", "", true)]
     [DataRow("public static string M(Holder a) => a.V.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(long a) => a.ToString(CultureInfo.InvariantCulture);", "", true)] // issue 574
+    [DataRow("public static string M(Counted a) => a.N.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(long a, int b) => a.ToString(CultureInfo.InvariantCulture) + b.ToString(CultureInfo.InvariantCulture);", "", true)]
     [DataRow("public static string M(Tone a) => a.ToString();", "Low,Mid", false)]
     [DataRow("public static string M(Holder a) => a.T.ToString();", "Low,Mid", false)]
     [DataRow("public static string M(Small a) => a.ToString();", "No,Yes", false)]
@@ -1172,14 +1175,19 @@ public sealed class ProgramExtractorTests
         CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
     }
 
-    private const string OtherNumber = "Described is only ToString(CultureInfo.InvariantCulture) of an int";
-    private const string OtherUse = "Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field";
+    private const string OtherNumber = "Described is only ToString(CultureInfo.InvariantCulture) of an int or a long";
+    private const string OtherUse = "Described are ToString(CultureInfo.InvariantCulture) of an int or a long and ToString() of an enum of the assembly, on a variable or a field";
 
     [TestMethod]
     [DataRow("public static string M(int a) => a.ToString();", OtherNumber)]
     [DataRow("public static string M(int a) => a.ToString(\"N2\");", OtherNumber)]
     [DataRow("public static string M(int a) => a.ToString(\"N2\", CultureInfo.InvariantCulture);", OtherNumber)]
-    [DataRow("public static string M(long a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString();", OtherNumber)] // issue 574
+    [DataRow("public static string M(long a) => a.ToString(\"N2\");", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString(\"N2\", CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString(CultureInfo.CurrentCulture);", OtherUse)]
+    [DataRow("public static string M(ulong a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(uint a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
     [DataRow("public static string M(byte a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
     [DataRow("public static string M(double a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
     [DataRow("public static string M(int a) => a.ToString(CultureInfo.CurrentCulture);", OtherUse)]
@@ -1770,7 +1778,7 @@ public sealed class ProgramExtractorTests
 
     /* Strings (ADR-21) */
 
-    private static ProgramExtraction Texts(string members, string types = Types, Func<string, long>? number = null)
+    private static ProgramExtraction Texts(string members, string types = Types, Func<string, BigInteger>? number = null)
     {
         var image = Compile(members, types);
         return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: number ?? IrText.Number);
@@ -1825,7 +1833,8 @@ public sealed class ProgramExtractorTests
         var image = Texts("public static bool M(string a) => a == \"high\" || a == \"low\";").Image!;
         CollectionAssert.IsSubsetOf(new[] { "high", "low" }, image.Texts.Values.ToList());
         var literals = image.Methods.Where(m => m.Token >> 24 == 0x70).ToList();
-        CollectionAssert.AreEquivalent(new[] { IrText.Number("high"), IrText.Number("low") }, literals.Select(l => l.Code.Instructions[0].Operand).ToArray());
+        string Constant(ProgramInstruction call) => image.Externals.Single(e => e.Kind == ExternalKind.TextNumber && call.Op == ProgramOp.Call && e.Token == call.Operand).Operation!;
+        CollectionAssert.AreEquivalent(new[] { "high", "low" }.Select(t => $".const {IrText.Number(t)}").ToArray(), literals.Select(l => Constant(l.Code.Instructions[0])).ToArray());
         CollectionAssert.AreEquivalent(new long[] { 4, 3 }, literals.Select(l => l.Code.Instructions[1].Operand).ToArray(), "The length is known, too.");
         Assert.IsFalse(image.Methods.SelectMany(m => m.Code.Instructions).Where(i => i.Op == ProgramOp.Ldstr).Any(i => image.Texts.ContainsKey((int)i.Operand)));
         StringAssert.Contains(Texts("public static bool M(string a) => a == \"high\" || a == \"low\";", number: _ => 1).Unsupported, "have the same number");
@@ -1874,6 +1883,7 @@ public sealed class ProgramExtractorTests
                 {
                     ("literals", "System.String::a literal"), ("structs of zeros", "Price::initobj"),
                     ("strings", "System.String"), ("strings", "System.String::value"), ("strings", "System.String::length"), ("strings", "System.String::.ctor"), ("strings", "System.String::character 1"),
+                    ("numbers of texts", "System.String::number"), ("strings", "System.String::same number"),
                     ("exceptions of described methods", "System.IndexOutOfRangeException::.ctor"), ("exceptions of described methods", "System.InvalidOperationException::.ctor"),
                     ("fields of Nullable", "System.Nullable`1<System.Int32>::value"), ("classes of Nullable", "System.Nullable`1<System.Int32>"),
                 },
@@ -1902,13 +1912,13 @@ public sealed class ProgramExtractorTests
 
     /// <summary>A search at the start or the end of a string (issue 116, ADR-60).</summary>
     [TestMethod]
-    [DataRow("public static bool M(string a) => a.StartsWith(\"xyz\", System.StringComparison.Ordinal);", "StartsWith", new[] { 1, 2 })]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"xyz\", System.StringComparison.Ordinal);", "StartsWith", new[] { 0, 1, 2 })]
     [DataRow("public static bool M(string a) => a.EndsWith(\"xyz\", System.StringComparison.Ordinal);", "EndsWith", new[] { 0x1000, 0x1001, 0x1002 })]
-    [DataRow("public static bool M(string a) => a.StartsWith(\"x\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "one character at the start")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"x\", System.StringComparison.Ordinal);", "StartsWith", new[] { 0 }, DisplayName = "one character at the start")]
     [DataRow("public static bool M(string a) => a.StartsWith(\"\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "the empty text at the start")]
     [DataRow("public static bool M(string a) => a.EndsWith(\"\", System.StringComparison.Ordinal);", "EndsWith", new int[0], DisplayName = "the empty text at the end")]
-    [DataRow("public static bool M(string a, char c) => a.StartsWith(c);", "StartsWith", new int[0], DisplayName = "a character")]
-    [DataRow("public static bool M(string a, char c) => a.EndsWith(c);", "EndsWith", new[] { 0x1000 }, DisplayName = "a character at the end")]
+    [DataRow("public static bool M(string a, char c) => a.StartsWith(c);", "StartsWith", new[] { 0 }, DisplayName = "a character")]
+    [DataRow("public static bool M(string a, char c) => a.EndsWith(c);", "EndsWith", new[] { 0, 0x1000 }, DisplayName = "a character at the end")]
     public void SearchAtTheStartOrTheEndIsDescribed(string members, string method, int[] characters)
     {
         var extraction = Texts(members);
@@ -1980,7 +1990,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Texts(members);
         Assert.IsNull(extraction.Unsupported);
-        var join = extraction.Image!.Externals.Single();
+        var join = extraction.Image!.Externals.Single(e => e.Kind != ExternalKind.TextNumber);
         Assert.AreEqual(ExternalKind.JoinAll, join.Kind);
         CollectionAssert.AreEqual(new[] { ProgramKind.ArrayOf(ProgramKind.Of(ProgramStrings.Class)) }, join.Parameters.ToArray());
         StringAssert.Contains(ProgramText.Section(extraction, "M"), ", .joinAll)");
@@ -2016,12 +2026,13 @@ public sealed class ProgramExtractorTests
     public void TextsOfTheProgramAndTheRuleStandInTheOrderOfTheirNumbers()
     {
         var extraction = Texts("public static bool M(string a) => a == \"high\" || a == \"l\\ud83d\\ude00\";");
-        var both = extraction with { Image = extraction.Image! with { RuleTexts = new Dictionary<long, string> { [IrText.Number("high")] = "high", [IrText.Number("\uffff")] = "\uffff" } } };
+        var both = extraction with { Image = extraction.Image! with { RuleTexts = new Dictionary<BigInteger, string> { [IrText.Number("high")] = "high", [IrText.Number("\uffff")] = "\uffff" } } };
         var text = ProgramText.Section(both, "M");
         var lines = text[text.IndexOf("  literals := [", StringComparison.Ordinal)..];
-        StringAssert.Contains(lines, $"(0x{IrText.Number("high").ToString("X16", System.Globalization.CultureInfo.InvariantCulture)}, [104, 105, 103, 104]),");
+        StringAssert.Contains(lines, $"(0x{IrText.Number("high").ToString("X24", System.Globalization.CultureInfo.InvariantCulture)}, [104, 105, 103, 104]),");
         StringAssert.Contains(lines, "[108, 55357, 56832]),");
-        // A first character from 0x8000 on makes the number negative in C#; in Lean it is the highest one.
+        // Hexadecimal digits that begin with F are those of a negative BigInteger; here they never are.
+        StringAssert.Contains(lines, "(0xFFFF00000000");
         StringAssert.Contains(lines, ", [65535])]");
         Assert.AreEqual(3, lines.Split("(0x").Length - 1, "No text stands there twice.");
     }
@@ -2048,8 +2059,9 @@ public sealed class ProgramExtractorTests
     {
         var image = Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";").Image!;
         CollectionAssert.AreEquivalent(new[] { "System.String::value", "System.String::length" }, image.Fields.Where(f => f.Owner == ProgramStrings.Class).Select(f => f.Name).ToArray());
-        var character = image.Externals.Single(e => e.Kind == ExternalKind.Character);
-        Assert.AreEqual("System.String::character 2", character.Name, "The first character comes out of the number.");
+        CollectionAssert.AreEqual(new[] { 0, 2 }, image.Externals.Where(e => e.Kind == ExternalKind.Character).Select(e => e.Index).Order().ToArray());
+        var character = image.Externals.Single(e => e is { Kind: ExternalKind.Character, Index: 2 });
+        Assert.AreEqual("System.String::character 2", character.Name);
         Assert.AreEqual(2, character.Index);
         StringAssert.Contains(ProgramText.Section(Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";"), "M"), $"({ProgramText.Token(character.Token)}, .character 2)");
         Assert.IsTrue(image.Externals.Any(e => e.Token == DescribedExceptions.NoCharacter.Token && e.Exception == "indexOutOfRange"));
@@ -2100,7 +2112,7 @@ public sealed class ProgramExtractorTests
     {
         // A string in the signature would ask for them anyway.
         var image = Compile("public static int M(Named n, int a) { if (a < 0) throw new System.ArgumentException" + arguments + "; return a; }", "public sealed class Named { public string Text; }");
-        ProgramExtraction Extract(Func<string, long>? texts, bool throws) => ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts, throws: throws);
+        ProgramExtraction Extract(Func<string, BigInteger>? texts, bool throws) => ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts, throws: throws);
         Assert.AreEqual(described, Extract(IrText.Number, true).Image!.HasTexts);
         Assert.IsFalse(Extract(IrText.Number, false).Image!.HasTexts, "Without Spec.Throws the path has to be excluded anyway.");
         Assert.IsFalse(Extract(null, true).Image!.HasTexts);
@@ -4276,7 +4288,7 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile($"{ShapeMembers} public static int {method}", Shapes, optimization);
-            foreach (var texts in new Func<string, long>?[] { null, IrText.Number })
+            foreach (var texts in new Func<string, BigInteger>?[] { null, IrText.Number })
             {
                 Assert.AreEqual(null, ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts).Unsupported, optimization.ToString());
             }
