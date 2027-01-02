@@ -94,7 +94,7 @@ public sealed class AnswerTests
         // The exit code in the document is 0, as after a build that selvage.config lets pass.
         Verified(status);
         var answer = Ask();
-        Assert.IsNull(answer.OutdatedReason, answer.OutdatedReason);
+        Expect.Accepted(answer.OutdatedReason);
         Assert.AreEqual((status, exit, false), (answer.Status, answer.ExitCode, answer.Outdated));
         Assert.AreEqual("notDecided", answer.Release);
     }
@@ -153,7 +153,7 @@ public sealed class AnswerTests
     public void AChangeMakesTheResultOutdated(string change, string reason)
     {
         Verified();
-        Assert.IsNull(Ask().OutdatedReason, Ask().OutdatedReason);
+        Expect.Accepted(Ask().OutdatedReason);
         var before = File.GetLastWriteTimeUtc(Source);
         var after = DateTime.UtcNow.AddHours(1);
         void Touch(string file, string text)
@@ -578,7 +578,7 @@ public sealed class AnswerTests
         Assert.AreEqual((ExitCodes.TechnicalError, NextKind.CorrectContract), (answer.ExitCode, answer.Next!.Kind));
         Assert.AreEqual(NextKind.WriteRule, CheckAnswer.Of(contracts with { Errors = [] }, root).Next!.Kind);
 
-        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static int M(int a) { Spec.Ensures((int r) => r == a); return a; } }"));
+        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static int M(int a) { Spec.Ensures((int r) => r == a); return a; } }"), CancellationToken.None);
         var good = CheckAnswer.Of(bound, root);
         Assert.AreEqual((ExitCodes.Fulfilled, NextKind.RunBuild, 1), (good.ExitCode, good.Next!.Kind, good.Rules.Count));
         Assert.IsFalse(EvidenceJson.Write(good).Contains("\"status\"", StringComparison.Ordinal));
@@ -588,7 +588,7 @@ public sealed class AnswerTests
     [TestMethod]
     public void AnExplanationSpeaksAboutParametersByName()
     {
-        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static long M(long total, long paid) { Spec.Ensures((long r) => r >= 0L); return total - paid; } }"));
+        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static long M(long total, long paid) { Spec.Ensures((long r) => r >= 0L); return total - paid; } }"), CancellationToken.None);
         var source = bound.CodeRules.Single();
         var refuted = new RuleResult { Rule = source.Id, Status = ResultStatus.Refuted, Code = "SEL2001", Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1" } };
         var explained = RuleExplanation.Of(refuted, source, isAboutObjects: false);

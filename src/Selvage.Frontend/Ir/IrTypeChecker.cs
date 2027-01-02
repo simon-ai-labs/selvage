@@ -112,14 +112,14 @@ namespace Selvage.Frontend.Ir
         /// <summary>The comparison of two entries is a rule of its own about the entries, the arguments and the result of the call.</summary>
         private static void Entries(IrRule rule, IrObservation observation, string path, bool before, List<string> errors)
         {
-            var arrays = new[] { observation.Place, observation.Other! }.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
-            if (arrays[0] is null || arrays[1] is null || rule.Target.Arguments[observation.Place.Root].IsList != rule.Target.Arguments[observation.Other!.Root].IsList)
+            IrSlot? Compared(IrPlace p) => p.Fields.Count > 0 ? null : p.Root == IrPlace.ResultRoot ? rule.Target.Result : p.Root >= 0 && p.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[p.Root] : null;
+            if (Compared(observation.Place) is not { Element: { } first } left || Compared(observation.Other!) is not { Element: { } second } right || left.IsList != right.IsList)
             {
-                errors.Add(path + ": only two parameters that are arrays or lists are compared entry by entry.");
+                errors.Add(path + ": only parameters and results that are arrays or lists are compared entry by entry.");
                 return;
             }
 
-            var entry = new IrRule("ENTRY", new IrTarget("", "", "", false, arrays.Concat(rule.Target.Arguments).ToList()!, rule.Target.Result.Scalar is null ? IrSlot.Void : rule.Target.Result), null, observation.Equal!, observation.Entries);
+            var entry = new IrRule("ENTRY", new IrTarget("", "", "", false, new[] { first, second }.Concat(rule.Target.Arguments).ToList(), rule.Target.Result.Scalar is null ? IrSlot.Void : rule.Target.Result), null, observation.Equal!, observation.Entries);
             Require(observation.Entries.All(e => e.Kind != IrObservationKind.Items), path, "entries are not compared as arrays.", errors);
             var places = observation.Entries.SelectMany(e => e.Places).ToList();
             Require(!before || places.TrueForAll(p => p.Root != IrPlace.ResultRoot), path, "the result does not exist before the call.", errors);

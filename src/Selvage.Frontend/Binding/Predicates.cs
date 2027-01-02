@@ -69,15 +69,16 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !ContractBinder.IsComparedArray(operand.Type, _method))
+            if (place.Fields.Count > 0 || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasTuples(operand.Type, _method)))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array or a list of int, long, an enum over them or a sealed class of the same assembly");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter or a result that is an array or a list of int, long, an enum over them or a sealed class of the same assembly, or a list of tuples");
                 return null;
             }
 
             var (observations, indices) = (_observations, _indices);
             (_observations, _indices, _entry) = (new List<IrObservation>(), new Dictionary<IrObservation, int>(), symbol.Parameters[0]);
             var met = TranslateWhole(condition);
+            met = met is null ? null : AllOf(Values(symbol.Parameters[0].Type, new IrPlace(0, [], _old)).Select(Exists).Append(met));
             var read = _observations;
             (_observations, _indices, _entry) = (observations, indices, null);
             if (met is null)
@@ -91,9 +92,16 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            // An object in the result can be one that the method has made.
+            if (place.Root == IrPlace.ResultRoot && read.Exists(o => o.Places.Any(p => p.Root is >= 0 and < IrObservation.CallRoot && p.Old)))
+            {
+                Unsupported(condition.Syntax, "a condition that reads an entry of the result before the call");
+                return null;
+            }
+
             // C# reads this for the first entry already, and throws if an object on the way is missing.
-            var there = new HashSet<IrPlace>(_method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)).Select(Argument).Concat(Enumerable.Repeat(0, _target.IsInstance ? 1 : 0))
-                .Select(n => new IrPlace(n, [], true)).Concat(_given).Select(p => new IrPlace(p.Root + IrObservation.CallRoot, p.Fields, p.Old)));
+            var there = new HashSet<IrPlace>(_method.Parameters.SelectMany(p => Values(p.Type, new IrPlace(Argument(p), [], true)).Concat(Values(p.Type, new IrPlace(Argument(p), [], false))))
+                .Concat(Enumerable.Repeat(new IrPlace(0, [], true), _target.IsInstance ? 1 : 0)).Concat(_given).Select(p => new IrPlace(p.Root + IrObservation.CallRoot, p.Fields, p.Old)));
             var needed = Always(met).Distinct().SelectMany(n => read[n].Places.Where(p => p.Root >= IrObservation.CallRoot && !Above(p).All(there.Contains)).Select(p => (Place: p, read[n].Kind, read[n].Type))).ToList();
             there.UnionWith(needed.SelectMany(n => Above(n.Place)));
 
@@ -120,6 +128,12 @@ namespace Selvage.Frontend.Binding
                     .Select(n => Observe(n.Kind == IrObservationKind.Value ? IrObservation.Value(n.Place, n.Type) : IrObservation.IsNull(n.Place))).Distinct()
                     .Select(o => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, o, o)).Aggregate((a, b) => IrExpr.Binary(IrOp.And, IrType.Bool, false, a, b));
                 exists = IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, IrExpr.Binary(IrOp.Or, IrType.Bool, false, none, all));
+            }
+
+            // The precondition knows no result.
+            if (place.Root != IrPlace.ResultRoot && ContractBinder.HasTuples(operand.Type, _method))
+            {
+                _lists.Add((place.Root, symbol.Parameters[0].Type));
             }
 
             if (call.TargetMethod.Name == "Count")

@@ -64,7 +64,15 @@ internal static class SkillTable
             Rejected($"`{type}`", Parameter(type));
         }
 
-        Rejected("tuples and other structs of .NET", Parameter("(int, int)"), Parameter("TimeSpan"));
+        // issue 579
+        Works("tuples of two to seven of these (a clause names a part by its name or `Item1`, and compares two tuples with `==`; write the type in the lambda exactly as the method does: `Spec.Ensures(((int Count, string? Problem) r) => r.Count >= 0)`)",
+            "(int Count, string? Problem) M(int a) { Spec.Ensures(((int Count, string? Problem) r) => r.Count >= 0); return a < 0 ? (0, \"negative\") : (a, null); }",
+            "(int A, int B) M((int A, int B) t) { Spec.Ensures(((int A, int B) r) => r == (t.B, t.Item1)); return (t.B, t.A); }",
+            "(int, int, int, int, int, int, bool) M(int a) { Spec.Ensures(((int, int, int, int, int, int, bool) r) => r.Item7); return (a, a, a, a, a, a, true); }");
+        Rejected("other structs of .NET such as `TimeSpan`", Parameter("TimeSpan"));
+        Rejected("tuples with a `float` or `double` or with eight and more parts", Parameter("(int, double)"), Parameter("(float, int)"), Parameter("(int, int, int, int, int, int, int, int)"));
+        Rejected("`(int, int)?`", Parameter("(int, int)?"));
+        Rejected("arrays of tuples", Parameter("(int, int)[]"));
         Rejected("generic structs", Parameter("Box<int>") + " public struct Box<T> { public T X; }");
         Rejected("interfaces", Parameter("IDisposable"));
         Rejected("`Func`", Parameter("Func<int>"));
@@ -142,13 +150,18 @@ internal static class SkillTable
             "int M(C a) { Spec.Requires(a != null && a.X != null); Spec.Ensures((int r) => r == a.X.Length); return a.X.Length; } public int[] X;");
         Works("`r.Length` and `r[0]` with constant indices, in the method and in clauses",
             "int M(int[] r) { Spec.Requires(r != null && r.Length > 0); Spec.Ensures((int x) => x == r[0]); return r.Length >= 1 ? r[0] : 0; }");
-        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings or sealed classes, as parameter or field, in the method and in clauses",
+        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings, sealed classes or tuples, as parameter, result or field, in the method and in clauses",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((int r) => r == a[0]); return a.Count > 0 ? a[0] : 0; }",
             "long M(IReadOnlyList<long> a) { Spec.Requires(a != null && a.Count > 1); Spec.Ensures((long r) => r == a[1]); return a[1]; }",
             "string M(IReadOnlyList<string> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((string r) => r == a[0]); return a[0]; }",
             "E M(List<E> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((E r) => r == a[0]); return a[0]; } public enum E { A, B }",
             "readonly List<Leaf> x = []; [Verify] public int M() { Spec.Requires(x != null && x.Count > 0 && x[0] != null); Spec.Ensures((int r) => r == x[0].N); return x[0].N; } public sealed class Leaf { public int N; }",
-            "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; }");
+            "int M(List<(int N, string? S)> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((int r) => r == a[0].N); return a[0].N; }",
+            "readonly List<(int N, bool B)> x = []; [Verify] public int M() { Spec.Requires(x != null && x.Count > 0); Spec.Ensures((int r) => r == x[0].N); return x[0].N; }",
+            "int M(IReadOnlyCollection<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Count); return a.Count; }",
+            // issue 570
+            "List<int> M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((List<int> r) => r == a && r.Count == a.Count && r[0] == a[0]); return a; }",
+            "IReadOnlyList<int> M(int a) { Spec.Ensures((IReadOnlyList<int> r) => r.Count == 2 && r[0] == a); return new[] { a, 7 }; }");
         Works("`Spec.Throws` for a null array or list and for an index outside when an entry is read (`IndexOutOfRangeException` for an array, `ArgumentOutOfRangeException` for a `List<T>`)",
             "int M(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; return x[1]; }",
             "int M(int a) { Spec.Throws<NullReferenceException>(true); int[] x = null!; return x[0]; }",
@@ -196,9 +209,11 @@ internal static class SkillTable
         Open("`SequenceEqual` on a new array", "bool M(int a) { Spec.Ensures((bool r) => r); return Enumerable.SequenceEqual(new[]{a},new[]{a},EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
         Open("handing a `string[]` on as another type where the program also reads entries of an array of objects",
             "bool M(string[] a, Leaf[] b) { Spec.Requires(a != null && b != null && b.Length > 0); Spec.Ensures((bool r) => !r || a.Length > 0); return Any(a) && b[0] != null; } static bool Any(object[] x) => x.Length >= 1; public sealed class Leaf {}");
-        Open("everything else about arrays, `List<T>` and the rest of LINQ, also a list as result, changing a list and `foreach` without an invariant",
+        Open("everything else about arrays, `List<T>` and the rest of LINQ, also making a list with `new List<T>()` or `ToList()` (return an array as `IReadOnlyList<T>`), changing a list and `foreach` without an invariant",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); Array.Reverse(a); return a.Length; }",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count < 9); Spec.Ensures((int r) => r >= 0); a.Add(1); return a.Count; }",
+            "List<int> M(int a) { Spec.Ensures((List<int> r) => r.Count == 1); return new List<int> { a }; }",
+            "List<int> M(int[] a) { Spec.Requires(a != null); Spec.Ensures((List<int> r) => r != null); return a.ToList(); }",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Where(x => x > 0).Count(); }",
             "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; foreach(int x in a) n++; return n; }");
 
@@ -209,7 +224,7 @@ internal static class SkillTable
             Of("Line[]", "All", "l => l != null && l.Units > 0") + Lines, Of("List<Line>", "Any", "l => l != null && l.Units > 0") + Lines,
             Of("int[]", "Any", "x => x > 3"), Of("List<long>", "All", "x => x > 3"), Of("List<E>", "All", "x => x == E.B") + Lines);
         const string Two = "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == (a.Any(x => x > 3) && a.All(x => x < 9))); return a.Any(x => x > 3) && a.All(x => x < 9); }";
-        Works("In a clause the source is a parameter, and the condition is a lambda with one expression about its entry that asks for null before it reads a field", Of("Line[]", "Any", "l => l != null && l.Units > 0") + Lines);
+        Works("In a clause the source is a parameter or the result, and the condition is a lambda with one expression about its entry that asks for null before it reads a field", Of("Line[]", "Any", "l => l != null && l.Units > 0") + Lines);
         Works("Require that the source is not null", Of("int[]", "All", "x => x > 3"));
         // issue 567
         Works("The condition may read parameters, fields of objects that are not null and the result, and a rule may have several: `r == (lines.All(l => l != null && l.Units <= most) && lines.All(l => l != null && l.Cents >= 0))`", Two,
@@ -227,8 +242,19 @@ internal static class SkillTable
             "int M(List<int> xs, int k) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0 && !xs.Take(r).Any(x => x == k)); for(int i=0;i<xs.Count;i++) { Spec.Invariant(() => i >= 0 && i <= xs.Count && !xs.Take(i).Any(x => x == k)); Spec.Decreases(() => (long)xs.Count - i); if(xs[i]==k) return i; } return xs.Count; }");
         Works("with `Spec.Invariant` a loop can find the first entry or the largest one, see below",
             "int M(List<int> xs) { Spec.Requires(xs != null && xs.Count > 0); Spec.Ensures((int r) => xs.All(x => x <= r) && xs.Any(x => x == r)); int best=xs[0]; for(int i=1;i<xs.Count;i++) { Spec.Invariant(() => i >= 0 && i <= xs.Count && xs.Take(i).All(x => x <= best) && xs.Take(i).Any(x => x == best)); Spec.Decreases(() => (long)xs.Count - i); if(xs[i]>best) best=xs[i]; } return best; }");
+        // issue 579
+        Works("A loop over a list of tuples as well: `r == xs.All(x => x.Count > 0)`, without asking for null, also `foreach (var (count, problem) in xs)` with `Spec.Invariant`",
+            "bool M(List<(int Count, string? Problem)> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x.Count > 0)); foreach (var (count, problem) in xs) { Spec.Invariant((int passed) => xs.Take(passed).All(x => x.Count > 0)); if (count <= 0) return false; } return true; }",
+            "bool M(List<(int Count, string? Problem)> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x.Count > 0)); for (var i = 0; i < xs.Count; i++) { if (xs[i].Count <= 0) return false; } return true; }");
+        Open("calling `All` or `Any` on a list of tuples in the method (write the loop)", "bool M(List<(int Count, string? Problem)> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x.Count > 0)); return xs.All(x => x.Count > 0); }");
         Works("What the method asks has to stand in the rule too; what follows from it can stand beside it: `r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))`",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))); return xs.All(x => x <= k); }");
+        // issue 570
+        Works("About a returned list: `Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0))` for `return xs.All(x => x > 0) ? xs : null;`, or for a new array with such entries",
+            "List<int> M(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0)); return xs.All(x => x > 0) ? xs : null; }",
+            "IReadOnlyList<int> M(int a) { Spec.Requires(a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x > 0)); return new[] { a, 7 }; }");
+        Open("a condition for the entries of a returned list that comes from a field (`r.All(x => x > 0)` for `return Numbers;`)",
+            "List<int> Numbers; [Verify] public List<int> M() { Spec.Requires(Numbers != null && Numbers.Count == 1 && Numbers[0] > 0); Spec.Ensures((List<int> r) => r.All(x => x > 0)); return Numbers; }");
         Open("a condition that the method asks and no clause says, only a weaker one (`!r || xs.All(x => x < k + 1)` alone)",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1)); return xs.All(x => x <= k); }");
         const string Limits = " public sealed class Limits { public int Max; }";
@@ -281,6 +307,7 @@ internal static class SkillTable
         Open("`Spec.Throws` next to it", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }");
         Open("that one number is at most another one (`xs.Take(k).Count(…) <= xs.Count(…)`)", "int M(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((int r) => xs.Take(k).Count(x => x > 0) <= xs.Count(x => x > 0)); return k; }");
         Open("a loop that counts, against `Count` in the rule, without `Spec.Invariant`", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; for (var i = 0; i < xs.Length; i++) { if (xs[i] > 0) n++; } return n; }");
+        Open("`Count` with a condition about a returned list (`r.Count(x => x > 0)`)", "int[] M(int a) { Spec.Ensures((int[] r) => r.Count(x => x > 0) == 1); return new[] { 5, 0 }; }"); // issue 570
 
         row = "Sets and dictionaries";
         static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";
@@ -360,6 +387,13 @@ internal static class SkillTable
             "C M(int[] a) { Spec.Requires(a != null); Spec.Ensures((C r) => r != null && r.X >= 0 && r.X <= a.Length); var c = new C(); for(int i=0;i<a.Length;i++) { Spec.Invariant(() => i >= 0 && i <= a.Length && c.X >= 0 && c.X <= i); Spec.Decreases(() => (long)a.Length - i); if(a[i]>0) c.X++; } return c; } public int X;",
             "int M(int n) { Spec.Requires(n>=0); Spec.Ensures((int r) => r==n); int i=0; while(i<n) { Spec.Invariant(() => i>=0 && i<=n); Spec.Decreases(() => n-i); i++; } return i; }");
 
+        // issue 579
+        Open("`t.Item1 = 1` (assign a new tuple)", "int M((int A, int B) t) { Spec.Ensures((int r) => r == 1); t.Item1 = 1; return t.A; }");
+        Open("`Equals` and `ToString` of a tuple (write `==`)", "bool M((int, int) a, (int, int) b) { Spec.Ensures((bool r) => r == (a == b)); return a.Equals(b); }",
+            "bool M((int, int) a) { Spec.Ensures((bool r) => r); return a.ToString() != null; }");
+        Open("a property of a struct in a tuple (`t.Price.Cents`; take it out first: `var price = t.Price;`)", "long M((Money Price, int N) t) { Spec.Ensures((long r) => r == t.Price.Cents); return t.Price.Cents; } public readonly record struct Money(long Cents);");
+        Open("an entry of a list of tuples that no clause names (say something about it in a clause of the rule, by its index, a position (`xs[r].N`) or with `All`)", "bool M(List<(int N, bool B)> a) { Spec.Requires(a != null && a.Count > 1); Spec.Ensures((bool r) => r || !r); return a[1].B; }");
+        Rejected("a local variable that holds a tuple in `Spec.Invariant` (take its parts into variables)", "int M(int n) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); var t = (A: 0, B: 1); while (t.A < n) { Spec.Invariant(() => t.A >= 0 && t.A <= n); Spec.Decreases(() => (long)n - t.A); t = (t.A + 1, 1); } return t.A; }");
         Open("`try`, `using` or `lock` directly inside a `finally` (call a method that has it)",
             "int M(int a) { Spec.Ensures((int r) => r == a); try { return a; } finally { try { Touch(a); } catch(Exception) {} } } static void Touch(int a) { }",
             "int M(int a) { Spec.Ensures((int r) => r == a); try { return a; } finally { using var d = new D(); } } public sealed class D: IDisposable { public void Dispose() {} }",

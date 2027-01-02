@@ -95,6 +95,9 @@ public static class Codes
 
     /// <summary>The service for the verification of edits cannot be used.</summary>
     public const string LiveUnavailable = "SEL4032";
+
+    /// <summary>A signal ended the command before it was done.</summary>
+    public const string Stopped = "SEL4035";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";
     public const string ReadTwice = "SEL5003";

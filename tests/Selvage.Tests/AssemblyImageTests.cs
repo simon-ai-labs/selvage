@@ -35,7 +35,9 @@ public sealed class AssemblyImageTests
             Assert.AreEqual(digest, Hashing.Sha256Hex(image.Bytes.ToArray()));
             Assert.AreEqual("Images", image.Metadata.GetString(image.Metadata.GetAssemblyDefinition().Name));
             Assert.AreEqual(digest, AssemblyInspector.Inspect(image, file).Sha256);
-            Assert.AreEqual(digest, CilExtractor.Extract(image, 0x06000001).Extraction?.AssemblySha256 ?? digest);
+            var (extraction, reason) = CilExtractor.Extract(image, 0x06000001);
+            Assert.IsNotNull(extraction, reason);
+            Assert.AreEqual(digest, extraction.AssemblySha256);
         }
 
         Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);

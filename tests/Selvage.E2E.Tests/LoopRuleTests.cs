@@ -1747,4 +1747,87 @@ public sealed class LoopRuleTests
             Assert.IsTrue(result.Code is Codes.UnsupportedExtraction or Codes.Refuted, name + run);
         }
     }
+
+    /// <summary>A loop with an invariant in a method that takes or returns a tuple, and one over a list of tuples, whose entries <c>foreach</c> can take apart. That a tuple is not null is known for a list about whose entries a clause of the rule says something.</summary>
+    [TestMethod]
+    public async Task TuplesGoThroughLoopsWithAnInvariant() // issues 572, 579 and 580
+    {
+        var (run, results, _, _) = await VerifyAsync("""
+            [Verify] public static (int Sum, int Seen) Returned(int[] xs) { Spec.Requires(xs != null); Spec.Ensures(((int Sum, int Seen) r) => r.Seen == xs.Length && r.Sum >= 0); var n = 0; for (var i = 0; i < xs.Length; i++) { Spec.Invariant(() => 0 <= i && i <= xs.Length && n == i); Spec.Decreases(() => (long)xs.Length - i); n++; } return (0, n); }
+            [Verify] public static int Taken((int From, int To) t) { Spec.Requires(t.From == 0 && t.To >= 0); Spec.Ensures((int r) => r == t.To); var n = 0; while (n < t.To) { Spec.Invariant(() => 0 <= n && n <= t.To); Spec.Decreases(() => (long)t.To - n); n++; } return n; }
+            [Verify] public static (int Count, bool Any) EachReturned(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures(((int Count, bool Any) r) => r.Count == xs.Count(x => x > 0) && r.Any == (r.Count > 0)); var n = 0; foreach (var x in xs) { Spec.Invariant((int passed) => n == xs.Take(passed).Count(y => y > 0)); if (x > 0) n++; } return (n, n > 0); }
+            [Verify] public static bool EachOf(List<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x.N > 0)); foreach (var x in xs) { Spec.Invariant((int passed) => xs.Take(passed).All(y => y.N > 0)); if (x.N <= 0) return false; } return true; }
+            [Verify] public static bool EachApart(List<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x.N > 0)); foreach (var (n, b) in xs) { Spec.Invariant((int passed) => xs.Take(passed).All(y => y.N > 0)); if (n <= 0) return false; } return true; }
+            [Verify] public static int EachCounted(IReadOnlyList<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x.B)); var c = 0; foreach (var (n, b) in xs) { Spec.Invariant((int passed) => c == xs.Take(passed).Count(y => y.B)); if (b) c++; } return c; }
+            [Verify] public static int Search(List<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= -1 && r < xs.Count && (r == -1 || xs[r].N > 3)); for (var i = 0; i < xs.Count; i++) { Spec.Invariant(() => 0 <= i && i <= xs.Count); Spec.Decreases(() => (long)xs.Count - i); if (xs[i].N > 3) return i; } return -1; }
+            [Verify] public static int At(List<(int N, bool B)> xs, int k) { Spec.Requires(xs != null && k >= 0 && k < xs.Count); Spec.Ensures((int r) => r == xs[k].N); return xs[k].N; }
+            [Verify] public static (int Sum, int Seen) ReturnedWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures(((int Sum, int Seen) r) => r.Seen == xs.Length + 1); var n = 0; for (var i = 0; i < xs.Length; i++) { Spec.Invariant(() => 0 <= i && i <= xs.Length && n == i); Spec.Decreases(() => (long)xs.Length - i); n++; } return (0, n); }
+            [Verify] public static bool EachApartWrong(List<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x.N > 0)); foreach (var (n, b) in xs) { Spec.Invariant((int passed) => xs.Take(passed).All(y => y.N > 0)); if (n < 0) return false; } return true; }
+            [Verify] public static int AtWrong(List<(int N, bool B)> xs, int k) { Spec.Requires(xs != null && k >= 0 && k < xs.Count); Spec.Ensures((int r) => r == xs[k].N + 1); return xs[k].N; }
+            [Verify] public static int EachUnnamed(List<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0); var c = 0; foreach (var (n, b) in xs) { Spec.Invariant((int passed) => c >= 0 && c <= passed); if (b) c++; } return c; }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.HasCount(12, results);
+        foreach (var (name, result) in results)
+        {
+            Assert.AreEqual(name == "EachUnnamed" ? ResultStatus.Unknown : name.EndsWith("Wrong", StringComparison.Ordinal) ? ResultStatus.Refuted : ResultStatus.Proven, result.Status, name + run);
+        }
+    }
+
+    /// <summary>A variable that holds a tuple has no name in a clause at a loop, and the rule is refused where it stands there.</summary>
+    [TestMethod]
+    public async Task ATupleInALocalVariableIsRefusedInAnInvariant() // issues 579 and 580
+    {
+        var fixture = Fixture.Create("Loops", """
+            using Selvage;
+            public static class Rules
+            {
+                [Verify] public static int Local(int n)
+                {
+                    Spec.Requires(n >= 0);
+                    Spec.Ensures((int r) => r == n);
+                    var t = (A: 0, B: 1);
+                    while (t.A < n)
+                    {
+                        Spec.Invariant(() => t.A <= n);
+                        Spec.Decreases(() => (long)n);
+                        t = (t.A + 1, 1);
+                    }
+
+                    return t.A;
+                }
+            }
+            """);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+
+        StringAssert.Contains(run.All, "(11,34): error SEL1001: Rule Local: 't' is outside the approved contract language");
+    }
+
+    /// <summary>
+    /// A list as the result beside an entry at a position, the first entries and a loop with an invariant. A number of entries of the result, and an entry at a position in an array that the method made, stay open.
+    /// </summary>
+    [TestMethod]
+    public async Task AReturnedListHasEntriesAtPositions() // issues 568, 570, 572 and 580
+    {
+        var (run, results, _, _) = await VerifyAsync("""
+            [Verify] public static List<int> Same(List<int> xs, int k) { Spec.Requires(xs != null && k >= 0 && k < xs.Count); Spec.Ensures((List<int> r) => r[k] == xs[k] && r.Count == xs.Count); return xs; }
+            [Verify] public static List<int> SameEntryAll(List<int> xs, int k) { Spec.Requires(xs != null && k >= 0 && k < xs.Count && xs.All(x => x > 0)); Spec.Ensures((List<int> r) => r[k] > 0 && r.All(x => x > 0)); return xs; }
+            [Verify] public static List<int> SameTake(List<int> xs, int k) { Spec.Requires(xs != null && xs.Take(k).All(x => x > 0)); Spec.Ensures((List<int> r) => r.Take(k).All(x => x > 0)); return xs; }
+            [Verify] public static List<int> AfterLoop(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0)); foreach (var x in xs) { Spec.Invariant((int passed) => xs.Take(passed).All(y => y > 0)); if (x <= 0) return null; } return xs; }
+            [Verify] public static List<int> Dup(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r.Count == xs.Count); foreach (var x in xs) { Spec.Invariant((int passed) => passed >= 0); } return xs; }
+            [Verify] public static List<int> SameTakeWrong(List<int> xs, int k) { Spec.Requires(xs != null && xs.Take(k).All(x => x > 0)); Spec.Ensures((List<int> r) => r.All(x => x > 0) && r.Take(k).All(x => x > 0)); return xs; }
+            [Verify] public static IReadOnlyList<int> MadeEntryWrong(int a, int k) { Spec.Requires(k == 1 && a > 9); Spec.Ensures((IReadOnlyList<int> r) => r[k] == a); return new[] { a, 7 }; }
+            [Verify] public static List<int> AfterLoopWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0)); foreach (var x in xs) { Spec.Invariant((int passed) => xs.Take(passed).All(y => y >= 0)); if (x < 0) return null; } return xs; }
+            [Verify] public static List<int> SameCount(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r.Count(x => x > 0) == xs.Count(x => x > 0)); return xs; }
+            [Verify] public static IReadOnlyList<int> MadeEntry(int a, int k) { Spec.Requires(k == 0 && a > 0); Spec.Ensures((IReadOnlyList<int> r) => r[k] == a); return new[] { a, 7 }; }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.HasCount(10, results);
+        foreach (var (name, result) in results)
+        {
+            Assert.AreEqual(name is "SameCount" or "MadeEntry" ? ResultStatus.Unknown : name.EndsWith("Wrong", StringComparison.Ordinal) ? ResultStatus.Refuted : ResultStatus.Proven, result.Status, name + run);
+        }
+    }
 }

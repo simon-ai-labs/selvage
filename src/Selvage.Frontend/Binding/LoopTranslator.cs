@@ -29,7 +29,7 @@ namespace Selvage.Frontend.Binding
         /// <summary>
         /// The clauses of every loop of the method in the order of the source text, none if no loop has one, and <c>null</c> after a diagnostic.
         /// </summary>
-        public static IReadOnlyList<IrLoop>? Read(SemanticModel model, SyntaxNode syntax, IMethodSymbol method, IReadOnlyList<InvocationExpressionSyntax> calls, System.Action<Diagnostic> report)
+        public static IReadOnlyList<IrLoop>? Read(SemanticModel model, SyntaxNode syntax, IrTarget target, IMethodSymbol method, IReadOnlyList<InvocationExpressionSyntax> calls, System.Action<Diagnostic> report)
         {
             if (calls.Count == 0)
             {
@@ -86,12 +86,6 @@ namespace Selvage.Frontend.Binding
             if (!complete)
             {
                 return null;
-            }
-
-            // The binder of the rule reports the signature.
-            if (ContractBinder.TargetOf(method) is not { } target)
-            {
-                return [];
             }
 
             var assigned = new HashSet<ISymbol>(model.GetOperation(syntax)!.Descendants().SelectMany(PathTranslator.Assigned).OfType<IParameterSymbol>(), SymbolEqualityComparer.Default);

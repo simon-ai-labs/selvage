@@ -29,6 +29,9 @@ stands. So a method that returns the position of a wrong entry kept its rule.
 
 `r == -1 || xs[r] == k` has a value for -1, because `||` does not read its right side then, as in C#.
 
+**In a list of tuples** (`xs[r].N`) the rule also assumes that no entry of the list is null, as it does where a clause has a condition for all entries ([ADR-78](ADR-78-tuples.md), decision 6). The position can be each of them, so all are named. This assumption leaves out no call: a tuple is a struct, and .NET has
+no null for it. Null exists only in the model, where a tuple is a reference. It is made only for a parameter that is a list of tuples. For an entry that is an object of a class, which can be null in .NET, nothing is assumed, and the clause fails there as the table says.
+
 ## How it is proven
 
 Nothing here is trusted; Lean checks each step.
@@ -53,6 +56,7 @@ Nothing here is trusted; Lean checks each step.
 
 ## How it is checked
 
+- `TupleContractTests.AnEntryAtAPositionHasItsParts` has what a rule assumes of a list of tuples, and `NothingIsAssumedOfAnEntryThatIsNoTuple` that it assumes nothing of other entries.
 - `ProgramModelTests.EntriesAtAPositionMeanWhatTheRuntimeSays` evaluates eleven clauses with `Rule.lean` and runs the same expressions on .NET, over arrays compiled with optimization and over lists without it: null, no entries, -1, the length, `int.MinValue` and `int.MaxValue`, null entries, a field as the position that the call changes, and entries that the call changes, so that the two heaps
   differ.
 - `ConformanceExamples.lean` has the table above as examples that Lean checks.

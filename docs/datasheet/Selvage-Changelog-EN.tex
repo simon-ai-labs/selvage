@@ -63,7 +63,7 @@ Not published yet. No rule means anything else than before. The trusted definiti
 {A loop with \code{Spec.Invariant} can read the entries of an array or a list with an index, keep references in local variables and change an object that the method made before the loop. Its clauses can say what holds for the entries passed so far, \code{xs.Take(i).All(x => x != k)}, and a rule can name the entry at the returned position, \code{xs[r] == k}. With \code{n == xs.Take(i).Count(x => x > 0)} a loop that counts is proven against \code{Count} in the rule. Before, such a rule stayed open or was refused, so a search of a list could not be proven. An entry at a position that is no constant is proven outside of a loop too. Still open is a loop that changes an object of the caller, or that comes after such a change.}
 
 \change{572}{foreach with an invariant}
-{A rule about a method with \code{foreach} over an array, a \code{List<T>} or an \code{IReadOnlyList<T>} is proven with \code{Spec.Invariant((int passed) => ...)}, where \code{passed} is the number of entries gone through. With \code{xs.Take(passed).All(...)} it says what holds for them, so ``all entries meet the condition'', a search and the largest entry are proven too. Before, such a loop had to be written with an index. A program that goes through a list and can change one is refused, because .NET ends such a loop in an exception.}
+{A rule about a method with \code{foreach} over an array, a \code{List<T>} or an \code{IReadOnlyList<T>} is proven with \code{Spec.Invariant((int passed) => ...)}, where \code{passed} is the number of entries gone through. With \code{xs.Take(passed).All(...)} it says what holds for them, so ``all entries meet the condition'', a search and the largest entry are proven too, also over a list of tuples whose entries \code{foreach} takes apart. Before, such a loop had to be written with an index. A program that goes through a list and can change one is refused, because .NET ends such a loop in an exception.}
 
 % =============================================================================
 \section{Version 1.7.0 (in development)}
@@ -79,8 +79,13 @@ every \code{long}. Approved rules stay approved; proofs are made anew once.}
 \change{567}{Conditions over the entries of a list name what the call has}
 {A clause can say \code{lines.All(l => l != null \&\& l.Units <= most)}: the condition of \code{All} and \code{Any} may read parameters, fields and the result, and a rule may have several of them. Until now one condition about the entry alone was possible. Loops and methods with two such calls are proven too, and a wrong rule is refuted with a list that shows it.}
 
+\change{570}{A method with a rule can return a list}
+{A method that returns a \code{List<T>}, an \code{IReadOnlyList<T>} or an \code{IReadOnlyCollection<T>} can carry a rule, which names \code{Count}, entries and, with \code{All} and \code{Any}, a condition for every entry, also of an array. The message of a refuted rule shows what came back, as in \code{[1, null]}, where it only said ``an array'' before. Making a list in the method is not possible yet.}
 \change{568}{\code{Count}, \code{First} and \code{FirstOrDefault} over arrays and lists}
 {A method can count the entries that meet a condition or search for the first one, and the rule can say so with \code{lines.Count(l => \ldots)} and \code{lines.Any(l => \ldots)}. Until now such a method was outside of what Selvage reads and had to be rewritten as a loop. \code{First} without a match is the exception of .NET and not a proof, and \code{Any()} and \code{Count()} ask for the length.}
+
+\change{579}{Methods that take or return a tuple}
+{A tuple of two to seven parts, such as \code{(int Count, string? Problem)}, can be a parameter, a result, a local variable and an entry of a list, and a clause names its parts as you wrote them or as \code{Item1}. So a rule now notices when two parts of the same type are exchanged. Before, every method with a tuple was \code{SEL1009}. A loop over a list of tuples is proven too, if a clause says something about its entries with \code{All} or \code{Any}.}
 
 \subsection{Clearer results}
 
@@ -108,6 +113,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{471}{The editor shows what is wrong with a Spec.Always}
 {A \code{Spec.Always} that Selvage cannot use got its message \code{SEL1018} only from the build. The editor now shows it at the same place while you write, and no message about a contract can be missing there any more.}
+
+\change{470}{No Verify is left out without a message}
+{A method with a type that Selvage does not support was not proven and not reported if it had a clause at a loop, and \code{[method: Verify]} at a primary constructor or an event was ignored. Both are now \code{SEL1009}, so a project with such a method no longer passes.}
 
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
@@ -147,6 +155,12 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{510}{New C\# files are noticed where the SDK compiles them, and linked directories stop nothing}
 {\code{selvage result} and the editor overlooked a new file in a directory such as \code{Storage/bin}, and took one in \code{.claude} for a part of the project. They now leave out exactly what the SDK leaves out. Directories that link to each other no longer keep \code{selvage result} or the verification of edits busy without end, and links in a circle no longer end \code{selvage mcp}.}
+
+\change{511}{No verdict stays on a text that Selvage could not read}
+{If an editor sent a change that could not be read, the old verdict stayed on the new text. It now goes, and the state names the file and says what to do. If the input is no message at all, \code{selvage lsp} says why before it ends.}
+
+\change{485}{Lean and the search end with Selvage}
+{If \code{selvage} was ended by a signal, Lean and a method under test went on, with up to 4\,GB or a core until somebody ended them. Ctrl+C and \code{kill} now end the tools first, and the command says \code{SEL4035}; if Selvage ends in any other way, Windows and Linux end its tools.}
 
 \subsection{Damaged and unusual input}
 
@@ -201,6 +215,12 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{528}{Every check on a kept proof has a test}
 {A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}
+
+\change{517}{The decision about one rule stands in short steps}
+{The method that decides whether a rule counts as proven had 390 lines and derived in nine places where a proof comes from. It now names that origin once, and every group of checks is a step of its own, in the same order and with the same codes and messages. A test lists for each origin which fields the evidence must have and which it must not.}
+
+\change{526}{A test about a refused method names the reason}
+{About a hundred cases only asked whether Selvage refuses a method. If a check disappeared and another one refused the same method, nobody learned of it; three cases already tested something else than their name says. Every case now names its reason, and a test that expects a method to be accepted shows why it is not.}
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}

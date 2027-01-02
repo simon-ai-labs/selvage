@@ -352,14 +352,14 @@ public sealed record CompilationInputs
 /// </summary>
 public static class ContractProject
 {
-    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, CancellationToken ct = default)
+    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, CancellationToken ct)
         => BindAsync(projectPath, configuration, null, ct);
 
-    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework, CancellationToken ct = default)
+    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework, CancellationToken ct)
         => BindAsync(projectPath, configuration, targetFramework, null, ProjectAccess.Build, ct);
 
     public static async Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework,
-        CompilationInputs? captured, ProjectAccess access, CancellationToken ct = default)
+        CompilationInputs? captured, ProjectAccess access, CancellationToken ct)
     {
         var errors = new List<string>();
         if (!File.Exists(projectPath))
@@ -483,7 +483,7 @@ public static class ContractProject
     /// and its output was not recorded. Null if every method is known, or if <paramref name="dll"/> is no assembly,
     /// which the check of the rules reports. Names with '&lt;' belong to the compiler alone.
     /// </summary>
-    public static string? UndeclaredMethod(Compilation compilation, string assemblyPath, byte[] dll, CancellationToken ct = default)
+    public static string? UndeclaredMethod(Compilation compilation, string assemblyPath, byte[] dll, CancellationToken ct)
     {
         IReadOnlyList<MethodFact> built;
         try
@@ -516,7 +516,7 @@ public static class ContractProject
         }
     }
 
-    public static BoundContracts FromCompilation(Compilation compilation, CancellationToken ct = default)
+    public static BoundContracts FromCompilation(Compilation compilation, CancellationToken ct)
     {
         var errors = new List<string>();
         var result = ContractBinder.Bind(compilation, floatingPoint: true, ct);

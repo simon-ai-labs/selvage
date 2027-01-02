@@ -85,7 +85,7 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
         return new(null, false, false, false);
     }
 
-    public static async Task<int> RunAsync(string mode, string[] arguments)
+    public static async Task<int> RunAsync(string mode, string[] arguments, CancellationToken ct)
     {
         BuildPolicy policy;
         try
@@ -112,7 +112,7 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
         var a = Arguments.Parse(arguments);
         var (ask, sdk) = (a.Flag(OptionNames.IfPrepared), a.Single(OptionNames.Sdk));
         var options = PipelineOptions.Read(a);
-        if (ask && (await Preparation.LockAsync(options.LockPath, sdk).ConfigureAwait(false)).Refused is { Length: > 0 } refused)
+        if (ask && (await Preparation.LockAsync(options.LockPath, sdk, ct).ConfigureAwait(false)).Refused is { Length: > 0 } refused)
         {
             BuildMessages.WriteLoadErrors(options, [$"{Codes.ToolchainMismatch}: {refused}"]);
             return ExitCodes.TechnicalError;
@@ -122,7 +122,7 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
         {
             AsksForLean = ask,
             WarningFile = (mode == "release" ? policy.Release : policy.Debug) ? policy.FileName : null,
-        }).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
     }
 
     public static bool CanWarn(ResultDocument result, string run)

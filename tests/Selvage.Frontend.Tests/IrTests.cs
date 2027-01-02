@@ -302,8 +302,8 @@ public sealed class IrTypeCheckerTests
 
         Assert.IsEmpty(Errors(IrExpr.Param(0, IrType.Bool), Items()));
         Assert.IsEmpty(Errors(null, Items(old: false)), "A postcondition may read the entries after the call.");
-        CollectionAssert.Contains(Errors(null, Items(right: 2)).ToList(), "observe/0: only two parameters that are arrays or lists are compared entry by entry.");
-        CollectionAssert.Contains(Errors(null, Items(right: 7)).ToList(), "observe/0: only two parameters that are arrays or lists are compared entry by entry.");
+        CollectionAssert.Contains(Errors(null, Items(right: 2)).ToList(), "observe/0: only parameters and results that are arrays or lists are compared entry by entry.");
+        CollectionAssert.Contains(Errors(null, Items(right: 7)).ToList(), "observe/0: only parameters and results that are arrays or lists are compared entry by entry.");
         Assert.IsEmpty(Errors(null, Items(), Items(old: false)));
         CollectionAssert.Contains(Errors(IrExpr.Param(0, IrType.Bool), Items(old: false)).ToList(), "observe/0: the precondition reads fields as they are before the call.");
         CollectionAssert.Contains(Errors(null, Items(read: [Items()])).ToList(), "observe/0: entries are not compared as arrays.");

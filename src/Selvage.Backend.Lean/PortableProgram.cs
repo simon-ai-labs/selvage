@@ -11,7 +11,10 @@ namespace Selvage.Backend.Lean;
 public sealed class PortableProgram
 {
     /// <summary>What turns the token of a struct into that of its zeros, as in <see cref="ProgramStruct.Zero"/>.</summary>
-    private const int Zeros = SyntheticTokens.Zeros - 0x02000000;
+    private const int Zeros = ProgramStruct.Zeros;
+
+    /// <summary>The zeros of the tuples, which an <c>initobj</c> names by a row of the specifications, 0x1B (<see cref="ProgramTuple.ZeroOf"/>). As a signed number it is below 0.</summary>
+    private const int TupleZeros = unchecked(0x1B000000 + Zeros);
 
     private const int Table = unchecked((int)0xFF000000);
 
@@ -75,9 +78,10 @@ public sealed class PortableProgram
     [Verify]
     internal static bool IsOfTheDll(int token)
     {
-        Spec.Ensures((bool r) => r == ((token > 0 && token < 0x70000000) || (token > 0x70000000 && token < 0x70800000) || (token >= 0x7A000000 && token <= 0x7AFFFFFF)));
+        Spec.Ensures((bool r) => r == ((token > 0 && token < 0x70000000) || (token > 0x70000000 && token < 0x70800000) || (token >= 0x7A000000 && token <= 0x7AFFFFFF) || (token >= -0x6D000000 && token < -0x6C000000)));
 
-        return (token > 0 && token < ProgramWritten.FirstName && token != ProgramStrings.Unknown) || (token >= SyntheticTokens.Zeros && token < SyntheticTokens.Strings);
+        return (token > 0 && token < ProgramWritten.FirstName && token != ProgramStrings.Unknown) || (token >= SyntheticTokens.Zeros && token < SyntheticTokens.Strings)
+            || (token >= TupleZeros && token < TupleZeros + 0x01000000);
     }
 
     private void Name(int token)
@@ -87,10 +91,11 @@ public sealed class PortableProgram
             return;
         }
 
-        if ((token & Table) == SyntheticTokens.Zeros)
+        if ((token & Table) is SyntheticTokens.Zeros or TupleZeros)
         {
-            Name(token - Zeros);
-            _numbers[token] = Of(token - Zeros) + Zeros;
+            var type = unchecked(token - Zeros);
+            Name(type);
+            _numbers[token] = unchecked(Of(type) + Zeros);
         }
         else
         {

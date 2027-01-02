@@ -213,7 +213,7 @@ Duplicate rule ID.
 
 `[Verify]` stands at a member that cannot carry a rule.
 
-Target method outside the profile: `[Verify]` on an operator, a finalizer, the accessor of an event, a local function or a lambda, a generic or an `async` method, one with a `ref`, `out` or `in` parameter, an instance member of a struct or an interface (in a struct no lambda can read `this`, CS1673; a static method or getter can carry a rule), any member of a `ref struct`, of a generic type or of an extension block, more than 16 parameters, a static method without parameters (a static getter is allowed), or a parameter or result of another type than `bool`, an integer type from `sbyte` to `ulong`, an enum (not one of .NET itself), a `Nullable<T>` of one of these, `BigInteger`, `decimal`, `string` and a class or struct of the assembly; a parameter or result may also be an array of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly, and a parameter a `List<T>` of `int`, `long`, an enum over them or a sealed class of the assembly.
+Target method outside the profile: `[Verify]` on an operator, a finalizer, the accessor of an event, an event without accessors (`[method: Verify]`), a local function or a lambda, on a primary constructor (`[method: Verify]` at the class; it has no body in which a clause could stand, and only one that has to keep a `Spec.Always` is checked), at a place where the compiler ignores it with the warning CS0657, such as a property, a generic or an `async` method, one with a `ref`, `out` or `in` parameter, an instance member of a struct or an interface (in a struct no lambda can read `this`, CS1673; a static method or getter can carry a rule), any member of a `ref struct`, of a generic type or of an extension block, more than 16 parameters, a static method without parameters (a static getter is allowed), or a parameter or result of another type than `bool`, an integer type from `sbyte` to `ulong`, an enum (not one of .NET itself), a `Nullable<T>` of one of these, `BigInteger`, `decimal`, `string`, a class or struct of the assembly and a tuple of two to seven parts of types that a parameter can have (the message names a part that is none); a parameter or result may also be an array of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly, or a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` of `int`, `long`, an enum over them, `string`, a sealed class of the assembly or a tuple ([ADR-61](adr/ADR-61-lists-in-fields-and-interfaces.md), [ADR-76](adr/ADR-76-lists-as-a-result.md)). `IEnumerable<T>` is not: a query behind it would run after the method has ended.
 
 ```csharp fails
 [Verify]
@@ -966,6 +966,8 @@ An edit could not be verified.
 
 The [verification of edits](quickstart.md#6-verify-while-you-type) gave no verdict. The message says why: the service could not be started or ended, the project was not built yet or was changed since, the text does not compile, or `--trust` is missing. Builds are not affected and never report it.
 
+If the editor sends a change of a file that cannot be read, Selvage does not know the text on the screen any more. It takes back what it said about the projects of that file and names the file. Nothing is verified for them until the file is closed or opened again. If the input of `selvage lsp` is no message at all, the process writes the reason to standard error and ends with exit code 4.
+
 **What to do.** Follow the reason that the message names, for example build the project once. `dotnet build` gives the verdict in any case.
 
 ### SEL4033
@@ -983,6 +985,14 @@ The rule is proven, but nobody approved its contract.
 The proof is accepted, but nobody approved this contract, and the build (`SelvageRequireApproval=true`) or the command (`--require-approval`) demands that for every rule. The contract is missing in `selvage.required.json`, or its entry has the old schema, which records none. Reported for each such rule at its method. A refuted or open rule is reported as such instead.
 
 **What to do.** Read the rule. If it says what is meant, record it with `selvage approve`.
+
+### SEL4035
+
+The command was stopped before it was done.
+
+Somebody ended Selvage while it worked, for example with Ctrl+C or `kill` (SIGINT or SIGTERM). Every tool that it had started was ended first. Nothing was decided: there is no receipt, and nothing counts as proven. A second signal ends Selvage at once and without this line. It says nothing about the code or the rules.
+
+**What to do.** Run the command or the build again.
 
 ## Information about a proven method
 

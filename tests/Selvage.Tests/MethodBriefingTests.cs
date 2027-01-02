@@ -27,7 +27,7 @@ public sealed class MethodBriefingTests
     private static MethodAnswer Ask(string source, string name = "M")
     {
         var compilation = ProjectForecastTests.Project("using System; using Selvage;\n" + source);
-        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop");
+        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop", CancellationToken.None);
         Assert.IsNull(problem);
         return MethodBriefing.Of(compilation, methods.First(m => Regex.IsMatch(m.Method, @"\." + name + @"(\(|\.[sg]et|$)")), "/work/Shop");
     }
