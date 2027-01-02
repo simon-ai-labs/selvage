@@ -41,7 +41,7 @@ namespace Selvage.Frontend.Binding
         {
             for (var i = 0; i < _target.Parameters.Count; i++)
             {
-                Observe(IrObservation.Value(new IrPlace(i, new IrField[0], true), _target.Parameters[i]));
+                Observe(IrObservation.Value(new IrPlace(i, [], true), _target.Parameters[i]));
             }
         }
 
@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? Structs()
         {
             return _method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly))
-                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), new IrField[0], true)))))
+                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), [], true)))))
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
 
@@ -88,7 +88,7 @@ namespace Selvage.Frontend.Binding
         public IrExpr? TranslateStanding(IInvocationOperation clause, bool atEnd)
         {
             (_ensures, _old, _result, _state) = (atEnd, !atEnd, null, null);
-            return Translate(clause.Arguments[0].Value);
+            return TranslateWhole(clause.Arguments[0].Value);
         }
 
         /// <summary>Whether what is being read lies in <c>Spec.Old</c>.</summary>
@@ -101,7 +101,16 @@ namespace Selvage.Frontend.Binding
         {
             _ensures = true;
             _old = false;
-            return Translate(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
+            return TranslateWhole(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
+        }
+
+        /// <summary>Keeps which parameters are not null. Where one is, the precondition does not hold, whatever else it says.</summary>
+        protected void Given(IOperation precondition)
+        {
+            if (!IsTooDeep(precondition, o => o.ChildOperations))
+            {
+                _given.UnionWith(Parts(precondition).Select(Present).OfType<IParameterSymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, _method)).Select(p => new IrPlace(Argument(p), [], true)));
+            }
         }
 
         /// <summary>The condition of a Spec call, or <c>null</c> after a diagnostic.</summary>
@@ -124,7 +133,19 @@ namespace Selvage.Frontend.Binding
                 argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
             }
 
-            return Translate(argument);
+            var isRequired = clause.TargetMethod.Name == "Requires";
+            if (isRequired)
+            {
+                Given(argument);
+            }
+
+            var condition = TranslateWhole(argument);
+            if (isRequired && condition != null)
+            {
+                _given.UnionWith(Known(condition, _observations, true));
+            }
+
+            return condition;
         }
 
         /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>
@@ -252,12 +273,12 @@ namespace Selvage.Frontend.Binding
 
             if (property.Property is { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
             {
-                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
+                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(Found(counted, IrType.Int32)) : null;
             }
 
             if (property.Property.Name == "Count" && ContractBinder.IsList(property.Property.ContainingType))
             {
-                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
+                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(Found(counted, IrType.Int32)) : null;
             }
 
             if (property.Property is { IsIndexer: true, ContainingType: { TypeArguments: { Length: 2 } dictionary } keyed } && ContractBinder.IsKeyed(keyed))
@@ -320,13 +341,20 @@ namespace Selvage.Frontend.Binding
                     return null;
                 }
 
-                return IrExpr.Result(returned);
+                // In a condition for entries the result stands beside them, and is read like they are.
+                return _entry is null ? IrExpr.Result(returned) : Observe(IrObservation.Value(new IrPlace(IrPlace.ResultRoot, [], false), returned));
             }
 
             // Spec.State speaks about the state, the first parameter, under a name of its own.
             if (op is IParameterReferenceOperation { Parameter: var s } && SymbolEqualityComparer.Default.Equals(s, _state))
             {
-                return IrExpr.Param(0, IrType.Int32);
+                if (_entry is null)
+                {
+                    return IrExpr.Param(0, IrType.Int32);
+                }
+
+                Unsupported(op.Syntax, "a condition for entries that names the state of Spec.State");
+                return null;
             }
 
             if (PlaceOf(op) is not { } place)
@@ -336,7 +364,7 @@ namespace Selvage.Frontend.Binding
 
             if (ScalarType(op.Type) is { } type)
             {
-                return Observe(IrObservation.Value(place, type));
+                return Observe(Found(place, type));
             }
 
             Unsupported(op.Syntax, "a reference as a value: " + Describe(op));
@@ -359,7 +387,7 @@ namespace Selvage.Frontend.Binding
             }
 
             _asksForNull = true;
-            var place = PlaceOf(owner);
+            var place = Fixed(owner);
             _asksForNull = false;
             return place != null && KeyOf(asked) is { } key ? Observe(IrObservation.Asked(place, key, type)) : null;
         }
@@ -389,7 +417,7 @@ namespace Selvage.Frontend.Binding
             }
             else if (op.Type != null && ContractBinder.IsKey(op.Type, _method) && ContractBinder.MapNumber(op.Type) is not (IrNumber.UInt32 or IrNumber.UInt64))
             {
-                return PlaceOf(op) is { } place ? IrKey.At(place, ContractBinder.IsText(op.Type)) : null;
+                return Fixed(op) is { } place ? IrKey.At(place, ContractBinder.IsText(op.Type)) : null;
             }
 
             Unsupported(op.Syntax, "a key that is no constant, parameter or field of a type with a number of its own: " + Describe(op));
@@ -436,9 +464,12 @@ namespace Selvage.Frontend.Binding
         /// <summary>Whether the expression can be an error. The clauses where it cannot keep their contract as it is.</summary>
         private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Kind == IrObservationKind.Asked || _observations[e.Index].Places.Any(CanFail) : Throws(e) || e.Children.Any(CanFail);
 
+        /// <summary>Where the arguments of the call begin: in a condition for entries behind the two entries.</summary>
+        protected int FirstRoot => _entry is null ? 0 : IrObservation.CallRoot;
+
         /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
         private bool CanFail(IrPlace place)
-            => place.Fields.Count > (_entry is null && place.Root == 0 && _target.IsInstance || _entry is null && _method.Parameters.Any(p => Argument(p) == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
+            => place.Fields.Count > (place.Root == FirstRoot && _target.IsInstance || _method.Parameters.Any(p => Argument(p) + FirstRoot == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
 
         /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
         private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
@@ -509,7 +540,7 @@ namespace Selvage.Frontend.Binding
                     return new OptionalExpr(Throws(sum) ? IrExpr.Binary(IrOp.Or, IrType.Bool, false, missing, Evaluated(sum, IrExpr.Bool(false))) : missing, sum);
 
                 default:
-                    return PlaceOf(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)),
+                    return Fixed(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)),
                         Observe(IrObservation.Value(place.Then(ContractBinder.OptionalField(value)), ContractBinder.MapType(value)!.Value))) : null;
             }
         }
@@ -553,7 +584,7 @@ namespace Selvage.Frontend.Binding
             op = ContractBinder.Unwrap(op);
             if (op.ConstantValue is { HasValue: true, Value: var constant })
             {
-                return constant is string text ? new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length)) : new TextExpr(IrExpr.Bool(true), IrExpr.Int64(0), IrExpr.Int32(0));
+                return constant is string text ? new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length)) : new TextExpr(IrExpr.Bool(true), IrExpr.Const(IrType.BigInteger, "0"), IrExpr.Int32(0));
             }
 
             switch (op)
@@ -572,7 +603,7 @@ namespace Selvage.Frontend.Binding
                     return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
 
                 default:
-                    return PlaceOf(op) is { } place ? At(place) : null;
+                    return Fixed(op) is { } place ? At(place) : null;
             }
         }
 
@@ -614,7 +645,7 @@ namespace Selvage.Frontend.Binding
         {
             if (text.IsLiteral)
             {
-                return text.Text is null && !isJoin ? new TextExpr(IrExpr.Bool(true), IrExpr.Int64(0), IrExpr.Int32(0)) : Named(text.Text ?? "");
+                return text.Text is null && !isJoin ? new TextExpr(IrExpr.Bool(true), IrExpr.Const(IrType.BigInteger, "0"), IrExpr.Int32(0)) : Named(text.Text ?? "");
             }
 
             if (text.Place is null || text.IsNumber)
@@ -630,7 +661,7 @@ namespace Selvage.Frontend.Binding
 
         private static TextExpr Named(string text) => new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length));
 
-        private TextExpr At(IrPlace place) => new TextExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.Int64)),
+        private TextExpr At(IrPlace place) => new TextExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.BigInteger)),
             IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, Observe(IrObservation.Value(place.Then(IrText.Length), IrType.Int32)), IrExpr.Int32(IrText.LengthMask)));
 
         /// <summary>
@@ -703,7 +734,7 @@ namespace Selvage.Frontend.Binding
                     return Text(choice.Value) is { } value && Join(choice.WhenNull) is { } otherwise && Join(choice.Value) is { } kept ? new JoinedExpr(value.IsNull, otherwise, kept) : null;
 
                 default:
-                    return PlaceOf(op) is { } place ? new JoinedExpr(IrJoined.At(place)) : null;
+                    return Fixed(op) is { } place ? new JoinedExpr(IrJoined.At(place)) : null;
             }
         }
 
@@ -819,7 +850,7 @@ namespace Selvage.Frontend.Binding
 
         private static bool IsWritten(IInvocationOperation call) => call is { Instance: { Type: { } type } } && call.TargetMethod.Name == "ToString" && (type.TypeKind == TypeKind.Enum || ContractBinder.MapNumber(type) != null);
 
-        /// <summary><c>n.ToString(CultureInfo.InvariantCulture)</c> of an <c>int</c>, and <c>ToString()</c> of an enum: the name of its value, or the number of one without a name.</summary>
+        /// <summary><c>n.ToString(CultureInfo.InvariantCulture)</c> of an <c>int</c> or a <c>long</c>, and <c>ToString()</c> of an enum: the name of its value, or the number of one without a name.</summary>
         private JoinedExpr? Written(IInvocationOperation call)
         {
             var value = ContractBinder.Unwrap(call.Instance!);
@@ -831,18 +862,18 @@ namespace Selvage.Frontend.Binding
                     return null;
                 }
 
-                return Translate(value) is not { } number || PlaceOf(value) is not { } held ? null : type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Reverse().Aggregate(new JoinedExpr(IrJoined.Decimal(held)), (others, name) => new JoinedExpr(
+                return Translate(value) is not { } number || Fixed(value) is not { } held ? null : type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Reverse().Aggregate(new JoinedExpr(IrJoined.Decimal(held)), (others, name) => new JoinedExpr(
                     IrExpr.Binary(IrOp.Eq, IrType.Bool, false, number, IrExpr.Int32(System.Convert.ToInt32(name.ConstantValue, System.Globalization.CultureInfo.InvariantCulture))), new JoinedExpr(IrJoined.Of(name.Name)), others));
             }
 
-            if (value.Type!.SpecialType != SpecialType.System_Int32 || call.Arguments.Length != 1 || ContractBinder.Unwrap(call.Arguments[0].Value) is not IConversionOperation { OperatorMethod: null, Operand: IPropertyReferenceOperation { Property: { Name: "InvariantCulture", ContainingType: { Name: "CultureInfo" } culture } } }
+            if (value.Type!.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64) || call.Arguments.Length != 1 || ContractBinder.Unwrap(call.Arguments[0].Value) is not IConversionOperation { OperatorMethod: null, Operand: IPropertyReferenceOperation { Property: { Name: "InvariantCulture", ContainingType: { Name: "CultureInfo" } culture } } }
                 || SymbolEqualityComparer.Default.Equals(culture.ContainingAssembly, _method.ContainingAssembly))
             {
-                Unsupported(call.Syntax, "a number as text other than ToString(CultureInfo.InvariantCulture) of an int");
+                Unsupported(call.Syntax, "a number as text other than ToString(CultureInfo.InvariantCulture) of an int or a long");
                 return null;
             }
 
-            return PlaceOf(value) is { } place ? new JoinedExpr(IrJoined.Decimal(place)) : null;
+            return Fixed(value) is { } place ? new JoinedExpr(IrJoined.Decimal(place)) : null;
         }
 
         /// <summary>Why the text of the enum is more than the name of a constant or a number; null if it is not.</summary>
@@ -880,10 +911,10 @@ namespace Selvage.Frontend.Binding
         private static TextExpr Either(IrExpr condition, TextExpr first, TextExpr second)
         {
             Spec.Ensures((TextExpr r) => r.IsNull != null && r.IsNull.Kind == IrKind.Cond && r.IsNull.Type == IrType.Bool);
-            Spec.Ensures((TextExpr r) => r.Number != null && r.Number.Kind == IrKind.Cond && r.Number.Type == IrType.Int64);
+            Spec.Ensures((TextExpr r) => r.Number != null && r.Number.Kind == IrKind.Cond && r.Number.Type == IrType.BigInteger);
             Spec.Ensures((TextExpr r) => r.Length != null && r.Length.Kind == IrKind.Cond && r.Length.Type == IrType.Int32);
 
-            return new TextExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(IrType.Int64, condition, first.Number, second.Number), IrExpr.Cond(IrType.Int32, condition, first.Length, second.Length));
+            return new TextExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(IrType.BigInteger, condition, first.Number, second.Number), IrExpr.Cond(IrType.Int32, condition, first.Length, second.Length));
         }
 
         /// <summary>The value in the type of another <c>Nullable</c>, if that keeps every value.</summary>
@@ -1007,14 +1038,14 @@ namespace Selvage.Frontend.Binding
 
             // About an object of no class of the assembly, such as the one a lock is taken on, a rule can ask whether it is there.
             _asksForNull = IsNull(right);
-            var first = PlaceOf(left);
+            var first = IsNull(right) ? PlaceOf(left) : Fixed(left);
             _asksForNull = false;
             IrExpr? equal = null;
             if (IsNull(right))
             {
-                equal = first is null ? null : Observe(IrObservation.IsNull(first));
+                equal = first is null ? null : Observe(Found(first, null));
             }
-            else if (PlaceOf(right) is { } second && first != null)
+            else if (Fixed(right) is { } second && first != null)
             {
                 equal = Observe(IrObservation.Same(first, second));
             }
@@ -1053,11 +1084,7 @@ namespace Selvage.Frontend.Binding
                     return Old(call, () => PlaceOf(call.Arguments[0].Value));
 
                 case IParameterReferenceOperation { Parameter: var entry } when SymbolEqualityComparer.Default.Equals(entry, _entry):
-                    return new IrPlace(0, new IrField[0], _old);
-
-                case IInstanceReferenceOperation or IParameterReferenceOperation when _entry != null:
-                    Unsupported(op.Syntax, "a condition for entries that names something else than the entry: " + op.Syntax);
-                    return null;
+                    return new IrPlace(0, [], _old);
 
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                     return Root(op, 0);
@@ -1071,7 +1098,13 @@ namespace Selvage.Frontend.Binding
                             return null;
                         }
 
-                        return Root(op, IrPlace.ResultRoot);
+                        if (_entry is null)
+                        {
+                            return Root(op, IrPlace.ResultRoot);
+                        }
+
+                        Unsupported(op.Syntax, "a condition for entries that names a result which is no value");
+                        return null;
                     }
 
                     // A parameter of a primary constructor lives in a field that has no name in C#.
@@ -1127,22 +1160,80 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(root, new IrField[0], root != IrPlace.ResultRoot);
+            return new IrPlace(root == IrPlace.ResultRoot ? root : root + FirstRoot, [], root != IrPlace.ResultRoot);
         }
 
+        /// <summary>An entry, at a constant position or at one that a place says (ADR-79).</summary>
         private IrPlace? Entry(IOperation op, IOperation owner, IOperation at)
         {
-            if (!(at.ConstantValue is { HasValue: true, Value: int index and >= 0 and <= IrArray.MaxIndex }))
+            if (at.ConstantValue is { HasValue: true, Value: int index and >= 0 and <= IrArray.MaxIndex })
             {
-                Unsupported(op.Syntax, "an entry of an array or a list at an index that is no constant from 0 to " + IrArray.MaxIndex.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return Into(op, owner, IrArray.Entry(index));
+            }
+
+            if (Number(at, op, "an entry of an array or a list at an index that is no constant from 0 to " + IrArray.MaxIndex.ToString(CultureInfo.InvariantCulture) + " and no parameter, variable, field or result") is not { } position
+                || Into(op, owner, null) is not { } place)
+            {
                 return null;
             }
 
-            return Into(op, owner, IrArray.Entry(index));
+            if (IsChosen(place))
+            {
+                Unsupported(op.Syntax, "an entry of an array or a list that is an entry at a computed index itself");
+                return null;
+            }
+
+            _chosen.Add(new ChosenEntry(place, position, op));
+            return new IrPlace(Chosen - _chosen.Count, [], _old);
         }
 
-        /// <summary>The length or an entry of the array or the list that <paramref name="owner"/> names (ADR-29, ADR-61).</summary>
-        private IrPlace? Into(IOperation op, IOperation owner, IrField step)
+        /// <summary>An entry at a computed index, while the fields behind it are read.</summary>
+        private readonly struct ChosenEntry
+        {
+            public ChosenEntry(IrPlace place, IrPlace position, IOperation at)
+            {
+                Place = place; Position = position; At = at;
+            }
+
+            public IrPlace Place { get; }
+            public IrPlace Position { get; }
+            public IOperation At { get; }
+        }
+
+        /// <summary>A place with this root or a lower one starts at an entry of <see cref="_chosen"/>.</summary>
+        private const int Chosen = -1000;
+
+        private readonly List<ChosenEntry> _chosen = new List<ChosenEntry>();
+
+        private static bool IsChosen(IrPlace place) => place.Root < Chosen;
+
+        /// <summary>What a clause reads at a place: a value of the type, or without one whether it is null.</summary>
+        private IrObservation Found(IrPlace place, IrType? type)
+        {
+            if (!IsChosen(place))
+            {
+                return type is { } read ? IrObservation.Value(place, read) : IrObservation.IsNull(place);
+            }
+
+            var entry = _chosen[Chosen - place.Root - 1];
+            return IrObservation.Entry(entry.Place, entry.Position, place.Fields, type);
+        }
+
+        /// <summary>A place that is no entry at a computed index, or <c>null</c> after a diagnostic.</summary>
+        private IrPlace? Fixed(IOperation op)
+        {
+            var place = PlaceOf(op);
+            if (place is null || !IsChosen(place))
+            {
+                return place;
+            }
+
+            Unsupported(_chosen[Chosen - place.Root - 1].At.Syntax, "an entry of an array or a list at a computed index, read for anything but a number, a truth value or a comparison with null");
+            return null;
+        }
+
+        /// <summary>The length or an entry of the array or the list that <paramref name="owner"/> names (ADR-29, ADR-61), without a step the array itself, in the heap the entry is read from.</summary>
+        private IrPlace? Into(IOperation op, IOperation owner, IrField? step)
         {
             while (owner is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } })
             {
@@ -1167,7 +1258,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(place.Root, place.Fields.Concat(new[] { step }).ToList(), _old);
+            return new IrPlace(place.Root, step is null ? place.Fields : place.Fields.Concat(new[] { step }).ToList(), _old);
         }
 
         private IrPlace? Along(IOperation op, IOperation owner, IFieldSymbol field)

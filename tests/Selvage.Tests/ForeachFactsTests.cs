@@ -128,11 +128,11 @@ public sealed class ForeachFactsTests
             {
                 if (behind)
                 {
-                    foreach (var _ in (IReadOnlyList<int>)list) { passes++; if (passes == 2) Change(list); }
+                    foreach (var _ in (IReadOnlyList<int>)list) { passes++; if (passes == 2) { Change(list); } }
                 }
                 else
                 {
-                    foreach (var _ in list) { passes++; if (passes == 2) Change(list); }
+                    foreach (var _ in list) { passes++; if (passes == 2) { Change(list); } }
                 }
             });
             Assert.AreEqual(throws ? nameof(InvalidOperationException) : "returns", end, "The change stands in the last pass, and the question for another entry still notices it.");

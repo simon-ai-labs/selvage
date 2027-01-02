@@ -76,13 +76,9 @@ public class PredicateContractTests // issue 118
     [DataRow("a.Any(x => x == null || x.Next.Units > 0)", "x == null || x.Next.Units > 0", "ends in an exception for some entry")]
     [DataRow("a.Any(x => x == null && x.Units > 0)", "x == null && x.Units > 0", "ends in an exception for some entry")]
     [DataRow("a.All(x => x != null && checked(x.Units + 1) > 0)", "x != null && checked(x.Units + 1) > 0", "ends in an exception for some entry")]
-    [DataRow("a.All(x => x != null && x.Units > k)", "k", "names something else than the entry: k")]
-    [DataRow("a.All(x => r)", "r", "names something else than the entry: r")]
-    [DataRow("a.All(x => x != null) && a.All(x => x == null)", "a.All(x => x == null)", "a second comparison of arrays or lists")]
     [DataRow("a.All(Line.Good)", "Line.Good", "a condition for entries that is no lambda")]
     [DataRow("a.All(x => x != null && x.Parts != null && x.Parts.Length > 0)", "x != null && x.Parts != null && x.Parts.Length > 0", "reads an array")]
     [DataRow("a.All(x => a.All(y => y != null))", "a.All(y => y != null)", "inside of another one")]
-    [DataRow("a.All(x => x != null) || a.Any(x => x != null)", "a.Any(x => x != null)", "a second comparison of arrays or lists")]
     public void OtherConditionsAreRefusedWhereTheyStand(string clause, string at, string reason)
     {
         var diagnostic = Bound(clause, "List<Line> a, int k").Diagnostics.Single();
@@ -93,8 +89,6 @@ public class PredicateContractTests // issue 118
 
     [TestMethod]
     [DataRow("Kept.All(x => x > 0)", "Kept.All(x => x > 0)", "it needs a parameter")]
-    [DataRow("Spec.SameValues(b, b) && b.All(x => x > 0)", "b.All(x => x > 0)", "a second comparison of arrays or lists")]
-    [DataRow("b.All(x => x > Limit)", "Limit", "names something else than the entry")]
     [DataRow("c.All(x => x != null)", "c.All(x => x != null)", "it needs a parameter")]
     public void FieldsAndOtherEntriesAreRefused(string clause, string at, string reason)
     {
@@ -108,4 +102,259 @@ public class PredicateContractTests // issue 118
     [DataRow("a.Count(x => x > 0) == 1")]
     [DataRow("a.First(x => x > 0) == 1")]
     public void OtherMethodsOfLinqStayUnknownCalls(string clause) => TestSources.Single(Bound(clause, "int[] a").Diagnostics, "SEL1002");
+
+    /// <summary>The entries before a position, as <c>Take</c> has them: none for a negative number, all beyond the end.</summary>
+    [TestMethod] // issue 580
+    [DataRow("a.Take(k).All(x => x > 0)", 2, true)]
+    [DataRow("a.Take(k).All(x => x > 0)", 3, false)]
+    [DataRow("a.Take(k).All(x => x > 0)", 9, false)]
+    [DataRow("a.Take(k).All(x => x > 0)", int.MaxValue, false)]
+    [DataRow("a.Take(k).All(x => x > 5)", 0, true)]
+    [DataRow("a.Take(k).All(x => x > 5)", -1, true)]
+    [DataRow("a.Take(k).All(x => x > 5)", int.MinValue, true)]
+    [DataRow("a.Take(k).Any(x => x == 2)", 1, false)]
+    [DataRow("a.Take(k).Any(x => x == 2)", 2, true)]
+    [DataRow("!Enumerable.Take(a, (k)).Any(x => x == 2)", 1, true)]
+    public void TakeCountsTheEntriesBeforeAPosition(string clause, int k, bool holds)
+    {
+        foreach (var type in new[] { "int[]", "List<int>" })
+        {
+            var rule = Bind(clause, type + " a, int k");
+            Assert.IsEmpty(IrTypeChecker.Check(rule));
+            IrValue Of(IrObject? a) => IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned([a, Number(k)], [a, Number(k)], True).Read(rule), True);
+            Assert.AreEqual(holds, Of(Numbers(1, 2, -3)).IsTrue);
+            Assert.IsTrue(Of(null).IsOverflow, "C# throws for null.");
+        }
+    }
+
+    [TestMethod] // issue 580
+    public void TakeReadsTheResultAndAFieldBeforeOrAfterTheCall()
+    {
+        var rule = BindWhole("Spec.Ensures((int r) => a.Take(r).All(x => x != k) && a.Take(Spec.Old(Limit)).All(x => x > 0));", "int[] a, int k", "int");
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        IrValue Of(int result, int before, int after) => IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned([This(before), Numbers(1, 2, -3), Number(-3)], [This(after), Numbers(1, 2, -3), Number(-3)], Number(result)).Read(rule), Number(result));
+        Assert.IsTrue(Of(2, 2, 3).IsTrue);
+        Assert.IsFalse(Of(3, 2, 2).IsTrue);
+        Assert.IsFalse(Of(2, 3, 2).IsTrue);
+    }
+
+    /// <summary>C# looks at no entry and so reads nothing of the call if the number is zero.</summary>
+    [TestMethod] // issue 580
+    public void AMissingObjectIsNoErrorWhereNoEntryCounts()
+    {
+        var rule = BindWhole("Spec.Ensures((bool r) => a.Take(k).All(x => x < limits.Max));", "int[] a, int k, Limits limits");
+        Assert.IsTrue(Ensured(rule, True, This(), Numbers(1), Number(0), null).IsTrue);
+        Assert.IsTrue(Ensured(rule, True, This(), Numbers(1), Number(-1), null).IsTrue);
+        Assert.IsTrue(Ensured(rule, True, This(), Numbers(1), Number(1), null).IsOverflow);
+    }
+
+    [TestMethod] // issue 580
+    [DataRow("a.Take(k + 1).All(x => x > 0)", "k + 1", "SEL1001")]
+    [DataRow("a.Take(3).All(x => x > 0)", "3", "SEL1001")]
+    [DataRow("a.Take(..k).All(x => x > 0)", "..k", "SEL1001")]
+    [DataRow("a.Take(k).Take(k).All(x => x > 0)", "a.Take(k)", "SEL1002")]
+    [DataRow("a.Take(k).Count() > 0", "a.Take(k).Count()", "SEL1002")]
+    public void AnotherNumberOfEntriesIsRefusedWhereItStands(string clause, string at, string code)
+    {
+        var diagnostic = Bound(clause, "int[] a, int k").Diagnostics.Single();
+        Assert.AreEqual(code, diagnostic.Id);
+        Assert.AreEqual(at, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+    }
+
+    private const string Limits = "public sealed class Limits { public int Max; public Limits Next; public string Name; public int[] Parts; public HashSet<int> Known; } public struct Range { public int Low; }";
+
+    private static BindingResult Whole(string clauses, string head, string result = "bool", string fields = "") => ContractBinder.Bind(TestSources.Compile($$"""
+        using Selvage;
+        using System.Collections.Generic;
+        using System.Linq;
+        public sealed class Line { public int Units; public string Name; }
+        {{Limits}}
+        public sealed class T
+        {
+            public int Limit; public readonly Limits Own; {{fields}}
+            [Verify]
+            public {{result}} M({{head}})
+            {
+                {{clauses}}
+                return default;
+            }
+        }
+        """));
+
+    private static IrRule BindWhole(string clauses, string head, string result = "bool")
+    {
+        var bound = Whole(clauses, head, result);
+        Assert.IsEmpty(bound.Diagnostics, TestSources.Show(bound.Diagnostics));
+        return bound.Rules.Single().Rule;
+    }
+
+    private static IrObject Of(int id, string type, params (string Name, object? Value)[] fields)
+    {
+        var made = new IrObject(id, type);
+        foreach (var (name, value) in fields)
+        {
+            made.Fields[new IrField(type, name)] = value;
+        }
+
+        return made;
+    }
+
+    private static IrValue Number(int value) => IrValue.Of(IrType.Int32, value);
+
+    private static IrValue Ensured(IrRule rule, IrValue result, params object?[] arguments) => IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, result).Read(rule), result);
+
+    private static IrObject This(int limit = 0, object? own = null) => Of(100, "T", ("Limit", Number(limit)), ("Own", own));
+
+    [TestMethod] // issue 567
+    public void TwoConditionsInOneRuleKeepTheirMeaning()
+    {
+        var rule = BindWhole("Spec.Ensures((bool r) => r == (a.All(x => x > 0) && !a.Any(x => x > 9) || b.All(x => x == 1)));", "int[] a, List<int> b");
+
+        Assert.HasCount(3, rule.Observed.Where(o => o.Kind == IrObservationKind.Items));
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        Assert.IsTrue(Ensured(rule, True, This(), Numbers(1, 9), Numbers(2)).IsTrue);
+        Assert.IsFalse(Ensured(rule, True, This(), Numbers(1, 10), Numbers(2)).IsTrue);
+        Assert.IsTrue(Ensured(rule, True, This(), Numbers(1, 10), Numbers(1)).IsTrue);
+    }
+
+    [TestMethod] // issue 567
+    [DataRow("a.All(x => x <= k)", 3, true)]
+    [DataRow("a.All(x => x <= k)", 1, false)]
+    [DataRow("a.All(x => x <= Limit)", 1, true, DisplayName = "a field of this")]
+    [DataRow("a.Any(x => x == k)", 2, true)]
+    [DataRow("a.All(x => x <= k && x < Spec.Old(Limit))", 2, true)]
+    public void AConditionNamesParametersAndFields(string clause, int k, bool holds)
+        => Assert.AreEqual(holds, Ensured(BindWhole("Spec.Ensures((bool r) => " + clause + ");", "int[] a, int k"), True, This(7), Numbers(1, 2), Number(k)).IsTrue);
+
+    [TestMethod] // issue 567
+    public void AConditionNamesTheResult()
+    {
+        var rule = BindWhole("Spec.Ensures((int r) => a.All(x => x <= r) && a.Any(x => x == r));", "int[] a", "int");
+
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        Assert.IsTrue(Ensured(rule, Number(5), This(), Numbers(5, 2)).IsTrue);
+        Assert.IsFalse(Ensured(rule, Number(6), This(), Numbers(5, 2)).IsTrue);
+        Assert.IsFalse(Ensured(rule, Number(2), This(), Numbers(5, 2)).IsTrue);
+    }
+
+    /// <summary>C# throws for the first entry if <c>limits</c> is null, and not at all without an entry.</summary>
+    [TestMethod] // issue 567
+    [DataRow("a.All(x => x < limits.Max)")]
+    [DataRow("!a.All(x => x < limits.Max)")]
+    [DataRow("a.Any(x => limits.Max > x)")]
+    [DataRow("a.All(x => limits.Max > x && x > 0)")]
+    [DataRow("a.All(x => limits.Next == null || x > 0)")]
+    public void AMissingObjectOfTheCallIsAnErrorAsSoonAsThereIsAnEntry(string clause)
+    {
+        var rule = BindWhole("Spec.Ensures((bool r) => r == " + clause + ");", "int[] a, Limits limits");
+
+        Assert.IsTrue(Ensured(rule, True, This(), Numbers(1), null).IsOverflow);
+        Assert.IsTrue(Ensured(rule, IrValue.Of(false), This(), Numbers(1), null).IsOverflow);
+        Assert.IsFalse(Ensured(rule, True, This(), Numbers(), null).IsOverflow);
+        Assert.IsFalse(Ensured(rule, True, This(), Numbers(1), Of(1, "Limits", ("Max", Number(3)), ("Next", null))).IsOverflow);
+    }
+
+    [TestMethod] // issue 567
+    [DataRow("a.All(x => limits != null && x < limits.Max)")]
+    [DataRow("a.All(x => limits == null || limits.Next == null || x < limits.Next.Max)")]
+    [DataRow("a.All(x => limits == null ? x > 0 : x < limits.Max)")]
+    [DataRow("a.All(x => x > range.Low)")]
+    [DataRow("a.All(x => x > 0 && x > Limit)")]
+    [DataRow("a.All(x => limits.Max > x && limits.Max > 0)")]
+    [DataRow("a.All(x => x < a.Length)")]
+    public void AConditionThatHasAValueForEveryCallIsAccepted(string clause) => BindWhole("Spec.Ensures((bool r) => " + clause + ");", "int[] a, Limits limits, Range range");
+
+    /// <summary>The rule says nothing about a call without the object, so it is there.</summary>
+    [TestMethod] // issue 567
+    [DataRow("Spec.Requires(limits != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(limits is not null && k > 0); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(a != null && (null != limits) && a.All(x => x > 0 && x < limits.Max)); Spec.Ensures((bool r) => r);")]
+    [DataRow("Spec.Requires(Own != null && Own.Next != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < Spec.Old(Own.Next.Max)));")]
+    public void WhatThePreconditionAsksForIsThere(string clauses) => BindWhole(clauses, "int[] a, Limits limits, int k");
+
+    [TestMethod] // issue 567
+    [DataRow("Spec.Requires(limits != null || k > 0); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(limits == null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    [DataRow("Spec.Requires(Own != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < Own.Max));", DisplayName = "the call can change the field")]
+    [DataRow("Spec.Ensures((bool r) => limits != null); Spec.Ensures((bool r) => a.All(x => x > 0 && x < limits.Max));")]
+    public void WhatNoPreconditionAsksForMayBeMissing(string clauses)
+        => StringAssert.Contains(Whole(clauses, "int[] a, Limits limits, int k").Diagnostics.Single().GetMessage(), "ends in an exception for some entry");
+
+    /// <summary>C# reaches what stands behind a condition only for some entries, and a rule cannot say for which.</summary>
+    [TestMethod] // issue 567
+    [DataRow("a.All(x => x > 0 && x < limits.Max)", "x > 0 && x < limits.Max", "ends in an exception for some entry", "SEL1001")]
+    [DataRow("a.Any(x => limits == null && x < limits.Max)", "limits == null && x < limits.Max", "ends in an exception for some entry", "SEL1001")]
+    [DataRow("a.All(x => x == 0 ? limits.Max > 0 : true)", "x == 0 ? limits.Max > 0 : true", "ends in an exception for some entry", "SEL1001")]
+    [DataRow("a.All(x => checked(x + k) > 0)", "checked(x + k) > 0", "ends in an exception for some entry", "SEL1001")]
+    [DataRow("a.All(x => x < a[0])", "x < a[0]", "reads an array", "SEL1001")]
+    [DataRow("a.All(x => limits != null && limits.Known.Contains(x))", "limits != null && limits.Known.Contains(x)", "reads an array", "SEL1001")]
+    [DataRow("a.All(x => Spec.SameValues(a, a))", "Spec.SameValues(a, a)", "a comparison of arrays or lists inside of a condition for entries", "SEL1001")]
+    [DataRow("a.All(x => a.All(y => y > x))", "a.All(y => y > x)", "inside of another one", "SEL1001")]
+    [DataRow("a.Count(x => x > k) == 1", "a.Count(x => x > k)", "", "SEL1002")]
+    public void WhatACallCannotSayForEveryEntryIsRefusedWhereItStands(string clause, string at, string reason, string id)
+    {
+        var diagnostic = Whole("Spec.Ensures((bool r) => " + clause + ");", "int[] a, int k, Limits limits").Diagnostics.Single();
+
+        Assert.AreEqual(at, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        StringAssert.Contains(diagnostic.GetMessage(), reason);
+        Assert.AreEqual(id, diagnostic.Id);
+    }
+
+    [TestMethod] // issue 567
+    public void TheResultInAConditionIsAValueAndStandsAfterTheCall()
+    {
+        void Refused(string clauses, string result, string at, string reason)
+        {
+            var diagnostic = Whole(clauses, "int[] a, List<Line> b", result).Diagnostics.Single();
+            Assert.AreEqual(at, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+            StringAssert.Contains(diagnostic.GetMessage(), reason);
+        }
+
+        Refused("Spec.Ensures((Line r) => b.All(x => x != r));", "Line", "r", "a condition for entries that names a result which is no value");
+        Refused("Spec.Ensures((int r) => a.All(x => x > Spec.Old(r)));", "int", "r", "Spec.Old of the result");
+        Refused("Spec.Ensures((int r) => Spec.Old(a.All(x => x > r)));", "int", "r", "Spec.Old of the result");
+    }
+
+    [TestMethod] // issue 567
+    public void ASecondComparisonInAnyOrderIsRefused()
+    {
+        var diagnostic = Whole("Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(b, c));", "int[] a, int[] b, int[] c").Diagnostics.Single();
+
+        Assert.AreEqual("Spec.SameValuesInAnyOrder(b, c)", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        StringAssert.Contains(diagnostic.GetMessage(), "a second comparison of arrays or lists in any order; a rule has at most one");
+        BindWhole("Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValues(b, c) && a.All(x => x > 0));", "int[] a, int[] b, int[] c");
+    }
+
+    /// <summary>An entry is an object of the heap, and <c>Spec.Old</c> reads it as it was.</summary>
+    [TestMethod] // issue 567
+    public void AConditionReadsTheEntriesBeforeAndAfterTheCall()
+    {
+        var rule = BindWhole("Spec.Ensures((bool r) => b.All(x => x != null && x.Units == Spec.Old(x.Units) + k));", "List<Line> b, int k");
+        static IrObject Lines(int units) => new(1, "") { Items = [Of(2, "Line", ("Units", Number(units)), ("Name", null))] };
+
+        IrValue After(int units) => IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned([This(), Lines(3), Number(2)], [This(), Lines(units), Number(2)], True).Read(rule), True);
+        Assert.IsTrue(After(5).IsTrue);
+        Assert.IsFalse(After(3).IsTrue);
+    }
+
+    [TestMethod] // issue 567
+    public void TheRepresentationShowsWhereAConditionReads()
+    {
+        var json = IrJsonWriter.WriteRule(BindWhole("Spec.Ensures((int r) => a.All(x => x < k + r));", "int[] a, int k", "int"));
+
+        StringAssert.Contains(json, """{"root": 4, "fields": [], "old": true}""");
+        StringAssert.Contains(json, """{"root": "result", "fields": [], "old": false}""");
+    }
+
+    [TestMethod] // issue 580
+    public void TheRepresentationShowsHowManyEntriesCount()
+    {
+        string Json(string clause) => IrJsonWriter.WriteRule(BindWhole("Spec.Ensures((int r) => " + clause + ");", "int[] a, int k", "int"));
+
+        StringAssert.Contains(Json("a.Take(k).All(x => x > 0)"), """
+            "p": [{"root": 1, "fields": [], "old": false}, {"root": 1, "fields": [], "old": false}, {"root": 2, "fields": [], "old": true}]
+            """);
+        Assert.AreNotEqual(Json("a.Take(k).All(x => x > 0)"), Json("a.Take(r).All(x => x > 0)"));
+        Assert.AreNotEqual(Json("a.Take(k).All(x => x > 0)"), Json("a.All(x => x > 0)"));
+    }
 }

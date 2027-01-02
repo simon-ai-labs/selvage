@@ -218,8 +218,7 @@ public static class ProgramPaths
             }
             while (open.Count > known);
 
-            var paths = new Dictionary<int, long>();
-            return Count(image, flows, image.Entry, paths, [], loops, counts) > MaxPaths
+            return Count(image, flows, image.Entry, [], [], loops, counts) is var (paths, apart) && paths + apart > MaxPaths
                 ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0) { Method = image.Entry }
                 : new ProgramAnalysis(null, null, image.Methods.Sum(m => m.Code.Instructions.Count));
         }
@@ -578,9 +577,9 @@ public static class ProgramPaths
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
                         ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && !(told && external.Delegate == 0) && !(typed && external.Type == 0) && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
                             => Call([Made(external), .. external.Parameters], external.Returns, false, Place.Delegates, -1),
-                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.IntText when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character or ExternalKind.IntText or ExternalKind.TextNumber when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         // A list of strings is an array of them for the check, and nothing here reads its entries.
-                        ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) ? Next(2, Slot.I64) : null,
+                        ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) || Top(Slot.Ref, Slot.Big) || Top(Slot.Texts, Slot.Big) ? Next(2, Slot.I64) : null,
                         ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
@@ -792,8 +791,11 @@ public static class ProgramPaths
         }
     }
 
-    /// <summary>The number of paths through a method and everything it calls, at most one more than the limit.</summary>
-    private static long Count(ProgramImage image, Dictionary<int, Flow> flows, int method, Dictionary<int, long> known, HashSet<int> running, bool loops, bool counts)
+    /// <summary>
+    /// The number of paths through a method and everything it calls, and beside them those through the comparers of its comparisons. Each number is at most one more than the limit.
+    /// What a comparer does for two entries is shown once, in a goal of its own, and the run goes on with the answer (ADR-73): its paths add to the others and do not multiply them.
+    /// </summary>
+    private static (long Paths, long Apart) Count(ProgramImage image, Dictionary<int, Flow> flows, int method, Dictionary<int, (long Paths, long Apart)> known, HashSet<int> running, bool loops, bool counts)
     {
         if (known.TryGetValue(method, out var count))
         {
@@ -803,11 +805,11 @@ public static class ProgramPaths
         var flow = flows[method];
         if (flow.Method.PathsOfACall is { } described)
         {
-            return known[method] = described;
+            return known[method] = (described, 0);
         }
 
         running.Add(method);
-        var paths = new Dictionary<int, long>();
+        var paths = new Dictionary<int, (long Paths, long Apart)>();
         foreach (var offset in InOrder(flow, loops))
         {
             var i = flow.Code[offset];
@@ -818,24 +820,30 @@ public static class ProgramPaths
             }
 
             // After a jump back the next pass starts; the proof looks at one.
-            var after = Math.Max(After(flow, i).Sum(o => paths.GetValueOrDefault(o, 1)), 1);
-            var called = Called(image, i).Select(c =>
+            var behind = After(flow, i).Select(o => paths.GetValueOrDefault(o, (1, 0))).ToList();
+            var after = Math.Max(behind.Sum(b => b.Paths), 1);
+            var aside = behind.Sum(b => b.Apart);
+            var calls = Called(image, i).Select(c =>
                 !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, counts, counts)
-                    : c.Open ? 1
-                    : throw new Stop(flow.Method, null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum();
+                    : c.Open ? (Paths: 1, Apart: 0)
+                    : throw new Stop(flow.Method, null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty((Paths: 1, Apart: 0)).ToList();
+            var (called, compared) = (calls.Sum(c => c.Paths), calls.Sum(c => c.Apart));
             if (i.Op is ProgramOp.Call or ProgramOp.Callvirt && Joined(image, (int)i.Operand))
             {
                 // One path goes on after a joined call. The others end inside it, or in the exception it ends in, which each of them can take to a handler.
-                var handled = after - flow.Successors[offset].Sum(o => paths.GetValueOrDefault(o, 1));
-                paths[offset] = Math.Min(MaxPaths + 1, after - handled + Math.Max(called * handled, called - 1));
+                var handled = after - flow.Successors[offset].Sum(o => paths.GetValueOrDefault(o, (1, 0)).Paths);
+                paths[offset] = Bounded(after - handled + Math.Max(called * handled, called - 1), aside + compared);
                 continue;
             }
 
-            paths[offset] = Math.Min(MaxPaths + 1, after * called);
+            var apart = i.Op == ProgramOp.Call && image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind == ExternalKind.SequenceEqual);
+            paths[offset] = apart ? Bounded(after, aside + called + compared) : Bounded(after * called, (aside * called) + compared);
         }
 
         running.Remove(method);
         return known[method] = paths[0];
+
+        static (long Paths, long Apart) Bounded(long paths, long apart) => (Math.Min(MaxPaths + 1, paths), Math.Min(MaxPaths + 1, apart));
     }
 
     /// <summary>How many instructions a side of a branch may have, <c>sideLength</c> in <c>proofs/Selvage/Program/Symbolic.lean</c>.</summary>
@@ -912,7 +920,7 @@ public static class ProgramPaths
     private static bool Quiet(ProgramImage image, int token, int depth)
         => depth > 0 && image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false } method && method.Code.Regions.Count == 0 && method.Code.Instructions.All(i => i.Op switch
         {
-            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind is ExternalKind.Character or ExternalKind.Ask) => true,
+            ProgramOp.Call when image.Externals.Any(e => e.Token == (int)i.Operand && (e.Kind is ExternalKind.Character or ExternalKind.Ask || e.Operation?.Split(' ')[0] is ".const" or ".compare")) => true,
             ProgramOp.Call or ProgramOp.Callvirt => Quiet(image, (int)i.Operand, depth - 1),
             ProgramOp.Core => i.Core is not (CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf),
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Stfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Castclass

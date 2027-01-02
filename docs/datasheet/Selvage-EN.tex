@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{1\,Jan\,2027, revision 79}
+\docdate{1\,Jan\,2027, revision 81}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.3.0-dev}{Date}{1 January 2027}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.7.0-dev}{Date}{1 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the development of \code{1.3.0}, ahead of the published version \code{1.1.2} and of \code{1.1.3} and \code{1.2.0}, which are not published. What \code{1.2.0} and \code{1.3.0} change is listed in the change log, and so is what is ready for \code{1.5.0}: shorter builds and releases, without a change to what a rule means. New in \code{1.1.3} are the verification of edits in VS Code, Visual Studio and Rider (\repodoc{adr/ADR-49-verification-of-edits.md}), a store of proofs on the machine for Debug builds (\repodoc{adr/ADR-50-local-proof-store.md}) and the guided setup. New in \code{1.1.2} are the check of the precondition of a called method at the call (\repodoc{adr/ADR-46-call-preconditions.md}), which can turn a green build red without a change to the code, calls of \code{Math.Min}, \code{Math.Max}, \code{Math.Clamp} and \code{ArgumentNullException.ThrowIfNull}, comparisons of \code{float} and \code{double}, \code{decimal} with \code{+} and \code{-}, and for each proven rule whether it needs that no other thread writes (\repodoc{adr/ADR-47-other-threads.md}). Changes from \code{1.1.0} to \code{1.1.1} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
+This document describes the development of \code{1.7.0}, ahead of the published version \code{1.5.0}; the change log lists what is new. \code{1.5.0} contains \code{1.1.3}, \code{1.2.0} and \code{1.3.0}, which were never published; the change log lists what came with each. New in \code{1.5.0} are more provable C\# (collections, strings, numbers as text, up to 16 parameters), rules for every object of a class, shorter builds, the verification of edits in VS Code, Visual Studio and Rider (\repodoc{adr/ADR-49-verification-of-edits.md}), a store of proofs on the machine for Debug builds (\repodoc{adr/ADR-50-local-proof-store.md}) and the guided setup. New in \code{1.1.2} are the check of the precondition of a called method at the call (\repodoc{adr/ADR-46-call-preconditions.md}), which can turn a green build red without a change to the code, calls of \code{Math.Min}, \code{Math.Max}, \code{Math.Clamp} and \code{ArgumentNullException.ThrowIfNull}, comparisons of \code{float} and \code{double}, \code{decimal} with \code{+} and \code{-}, and for each proven rule whether it needs that no other thread writes (\repodoc{adr/ADR-47-other-threads.md}). Changes from \code{1.1.0} to \code{1.1.1} include the verification of builds without \code{Optimize}, so also of Debug builds (\code{1.1.0} verifies only optimised ones; \repodoc{adr/ADR-41-every-build.md}), a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined in the code and in a rule, with \code{+} and interpolation from any number of strings and with \code{string.Concat} from two to four (\repodoc{adr/ADR-31-joined-texts.md}, \repodoc{adr/ADR-40-built-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Versions 1.0.0, 1.0.1 and 1.1.0 can report false rules as proven. Review the \href{https://github.com/simon-ai-labs/selvage/blob/main/docs/status.md\#false-proofs-of-published-versions}{affected patterns by version} before relying on old evidence. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -210,11 +210,12 @@ The container is built from a checkout of the \href{https://github.com/simon-ai-
 
 \begin{codeblockt}{shell}{Linux x64}
 docker build -f eng/docker/Dockerfile.build -t selvage-build .
-docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
+docker run --rm --user "$(id -u)" -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 \end{codeblockt}
 
 Building the image compiles and proves the starter project; if that fails, no image is
-produced. It was last built and run before Lean was fetched by the build.
+produced. The container runs as you (\code{--user}), because it writes the result and the report into your
+project. Each week a workflow of the repository runs these two commands.
 
 \subsection{Checking the setup}
 
@@ -224,7 +225,7 @@ dotnet tool install selvage
 dotnet selvage doctor
 \end{codeblockt}
 
-From \code{1.1.3} on, \code{dotnet tool exec selvage start} does the whole setup with questions: package, tool, Lean, the extension of the editor and one build if there is a rule.
+From \code{1.5.0} on, \code{dotnet tool exec selvage start} does the whole setup with questions: package, tool, Lean, the extension of the editor and one build if there is a rule.
 \code{selvage doctor} checks that SDK and Lean match the pinned state. The build does not need the
 tool. It must have the version of \code{Selvage.Build}: \code{verify}, \code{accept}, \code{check}
 and \code{approve} refuse a proof library that is not the one of the tool (\code{SEL4029}). Without \code{--lock} the toolchain lock that
@@ -279,9 +280,9 @@ refresh the file. A second kernel requires fresh proofs. \code{selvage accept} n
 The search runs again after a checkout. A change of platform can change the digest of the base library and
 therefore the lines of rules that name it.
 
-\subsection{While typing (from 1.1.3)}
+\subsection{While typing (from 1.5.0)}
 
-A client for VS Code, Rider or Visual Studio, a file of each release on GitHub and not published in a marketplace, starts
+A client for VS Code, Rider or Visual Studio, a file of each release on GitHub and not yet published in a marketplace, starts
 \code{selvage lsp}. A local service of the user then verifies the unsaved text with the rules and the
 decision of a build and marks a refuted rule with its input. The verdict holds for this text only. It writes no
 evidence, does not compare the approved rules, and only a build confirms it. It needs one build of the project
@@ -299,7 +300,7 @@ The tool answers questions without proving anything. Each command takes \code{--
 
 \begin{labstable}{P{40mm}L}
   \labsheadrow\thc{Command} & \thc{Answer}\\
-  \code{selvage status}     & Whether the project can use Selvage, what is set up, and one next step. Builds nothing.\\
+  \code{selvage status}     & Whether the project can use Selvage, what is set up, and one next step. Builds nothing and starts no SDK of the repository.\\
   \code{selvage candidates} & Which methods Selvage can read, and what prevents it for the others. That a rule can be shown to hold is not said.\\
   \code{selvage method}     & What a rule at one method may name, a frame with holes, and questions for the requirement.\\
   \code{selvage bind}       & Whether the rules are written correctly.\\
@@ -387,6 +388,9 @@ public static int Count(int n)
 
 Where a condition of \code{Spec.Throws} holds before the call, the method has to throw exactly this exception; where none holds
 it has to return. The clauses in the loop only help the proof and are no part of the contract: a wrong one leaves the rule open.
+A loop can read the entries of an array or a list with an index, keep references in local variables and change an object that the method itself made
+before the loop. That everything else in memory stays as it was is proven, not assumed. An object made in a pass, a change to an object of the caller,
+and a clause about every entry the loop has passed are not covered.
 Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
 
 \subsection{Not part of the shipped assembly}
@@ -402,7 +406,7 @@ The accessor of a property can carry a rule as well: \code{[Verify]} stands befo
 
 A contract is an expression over the parameters, the return value and their instance fields. A property
 counts as its field if it only returns it. Added since \code{1.1.0}: the length of an array and its entries at a constant index from 0 to 255, for example
-\code{r.Length == 2 \&\& r[0] == a}. References are compared with \code{null} and with
+\code{r.Length == 2 \&\& r[0] == a}. In the version under development the index can also be a parameter, a field, the result or, at a loop, a variable (\code{r == -1 || xs[r] == k}, \repodoc{adr/ADR-79-entries-at-a-position.md}), and \code{xs.Take(n).All(x => ...)} speaks about the first \code{n} entries. References are compared with \code{null} and with
 \code{ReferenceEquals}. Strings are compared with \code{==}, \code{!=}, \code{string.Equals} and \code{string.IsNullOrEmpty}, measured with \code{Length} and joined;
 a \code{Nullable<T>} is asked for \code{HasValue}, \code{Value} and \code{GetValueOrDefault}. A contract may use
 addition, subtraction and multiplication, with \code{checked} or without, division, remainder, the bitwise
@@ -448,7 +452,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
   \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also \code{foreach} over an array, \code{List<T>} or \code{IReadOnlyList<T>} (not published yet, \repodoc{adr/ADR-80-foreach.md}) & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also over the entries of an array or a list with an index or with \code{foreach} (\repodoc{adr/ADR-80-foreach.md}), with clauses about those passed so far & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -460,8 +464,8 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts (such as \code{(a \& b) \& c} against \code{a \& (b \& c)}, or a sum of squares in a loop), or needs more than 25000 new linear constraints in one step;
-  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, the constructors of \code{Exception} and of the twelve exceptions that \code{Spec.Throws} can name, also as the base of an exception class of the project, \code{Count} and the indexer of \code{List<T>}, \code{IReadOnlyList<T>} and \code{IReadOnlyCollection<T>} (\repodoc{adr/ADR-61-lists-in-fields-and-interfaces.md}), \code{Contains}, \code{ContainsKey}, \code{TryGetValue}, \code{GetValueOrDefault} and the indexer of sets, lists and dictionaries (\repodoc{adr/ADR-62-questions-for-a-key.md}), \code{Any} and \code{All} with a condition (\repodoc{adr/ADR-63-any-and-all.md}), \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 and of \code{decimal} that ADR-48 names) and into other assemblies;
-  \item structs other than \code{BigInteger}, \code{decimal}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, the constructors of \code{Exception} and of the twelve exceptions that \code{Spec.Throws} can name, also as the base of an exception class of the project, \code{Count} and the indexer of \code{List<T>}, \code{IReadOnlyList<T>} and \code{IReadOnlyCollection<T>} (\repodoc{adr/ADR-61-lists-in-fields-and-interfaces.md}), \code{Contains}, \code{ContainsKey}, \code{TryGetValue}, \code{GetValueOrDefault} and the indexer of sets, lists and dictionaries (\repodoc{adr/ADR-62-questions-for-a-key.md}), \code{Any} and \code{All} with a condition, which in a clause may name parameters, fields and the result (\repodoc{adr/ADR-63-any-and-all.md}, \repodoc{adr/ADR-73-conditions-over-entries.md}), \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 and of \code{decimal} that ADR-48 names) and into other assemblies;
+  \item structs other than \code{BigInteger}, \code{decimal}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} or a \code{long} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}, \repodoc{adr/ADR-71-text-of-a-long.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
   \item for static methods on \code{float} and \code{double}, operations beyond constants, loads, stores, same-width comparisons, branches, unary minus and \code{IsNaN}. A clamp that passes NaN through violates the bounds unless its contract excludes NaN (\repodoc{adr/ADR-45-floating-comparisons.md});
   \item an exception that a store into an array raises or an index outside an \code{IReadOnlyList<T>}, a store into an array of the caller, and \code{SequenceEqual} on a new array;
   \item statements about whole event sequences. For a workflow, each single transition is
@@ -469,7 +473,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 \end{itemize}
 
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>}, \code{BigInteger} and \code{decimal}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
-work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
+work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} or a \code{long} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}, \repodoc{adr/ADR-71-text-of-a-long.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
 anything but a class of the assembly, these and \code{using} also with such a class where a value of a library type outside the core library of .NET was put into a place of another type (\repodoc{adr/ADR-14-lists-comparers-any-order.md}), equality of two records,
 static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), calls of native methods (\code{DllImport}) of a library and into a library that has one with \code{SuppressGCTransition}, and results that are exceptions other than twelve of the namespace \code{System}. A library whose types or methods a method names has to lie next to the verified DLL and has to have them, and the types of the assembly have to load with it; for the packages of a class library \code{CopyLocalLockFileAssemblies} puts them there (\repodoc{adr/ADR-14-lists-comparers-any-order.md}). A rule about a method with \code{lock} says nothing about other threads. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
@@ -490,7 +494,7 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (83), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (86), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -526,7 +530,8 @@ The exit code of each run is in \code{acceptance.json}.
   Unverified target framework & \code{SEL1102} names each target other than \code{net11.0} in a multi-target build. Pack and publish also warn for unverified targets with \code{--no-build}.\\
   Method outside the automation & \code{SEL3001} with the clauses that could not be shown and, where the method branches, a path on which each is open. No counterexample is invented.\\
   Precondition at a call & \code{SEL2003} for a confirmed violation, \code{SEL3003} for an open proof. Check the arguments and fields at entry. In a method with a loop such a call stays open unless all admitted inputs can be run one by one.\\
-  Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
+  Fixed limit of Lean reached: steps, depth or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help. If Lean crashed or was ended from outside, it is \code{SEL4010}.\\
+  Condition with more than 500 operations inside each other, or clauses that are more together & \code{SEL1001} at the condition or at the method.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
 \end{labstable}
 
@@ -885,7 +890,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} is verified, and only optimised code. The proof of a Debug build is about its optimised form and not about the DLL in \code{bin/Debug}; code below \code{\#if DEBUG} is not part of it.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
-  \item Loops over more than a small range, other than the comparison of two arrays or lists and loops of the marked method with \code{Spec.Invariant}, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating-point operations beyond ADR-45 are not covered.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists and loops of the marked method with \code{Spec.Invariant}, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} or a \code{long} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}, \repodoc{adr/ADR-71-text-of-a-long.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating-point operations beyond ADR-45 are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority

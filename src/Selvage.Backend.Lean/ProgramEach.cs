@@ -20,7 +20,7 @@ public static class ProgramEach
     {
         ExternalKind.ObjectInit, ExternalKind.DelegateNew, ExternalKind.DelegateInvoke, ExternalKind.ListCount, ExternalKind.ListItem, ExternalKind.ComparerNew, ExternalKind.SequenceEqual, ExternalKind.ReverseInts,
         ExternalKind.IteratorEqual, ExternalKind.Exception, ExternalKind.Opaque, ExternalKind.MonitorEnter, ExternalKind.MonitorExit, ExternalKind.BigInteger, ExternalKind.Join, ExternalKind.JoinAll,
-        ExternalKind.Character, ExternalKind.Builder, ExternalKind.Decimal, ExternalKind.ReadOnlyItem, ExternalKind.Ask, ExternalKind.TryGet, ExternalKind.IntText, ExternalKind.Invariant, ExternalKind.NameOf,
+        ExternalKind.Character, ExternalKind.Builder, ExternalKind.Decimal, ExternalKind.ReadOnlyItem, ExternalKind.Ask, ExternalKind.TryGet, ExternalKind.IntText, ExternalKind.Invariant, ExternalKind.NameOf, ExternalKind.TextNumber,
         ExternalKind.EachStart, ExternalKind.EachNext, ExternalKind.EachEntry, ExternalKind.EachEnd,
     }.ToFrozenSet();
 
@@ -48,7 +48,7 @@ public static class ProgramEach
             // ldarg.0, callvirt Count, ldarg.2, beq.s over what follows: behind an interface ldarg.2, brtrue.s over (ldc.i4.0, ret); newobj, throw
             0x02, 0x6F, .. BitConverter.GetBytes(Count.Token), 0x04, 0x2E, (byte)(isInterface ? 11 : 6),
             .. isInterface ? new byte[] { 0x04, 0x2D, 0x02, 0x16, 0x2A } : [],
-            0x73, .. BitConverter.GetBytes(ProgramOptional.NoValue), 0x7A,
+            0x73, .. BitConverter.GetBytes(DescribedExceptions.NoValue.Token), 0x7A,
             // ldarg.1, ldarg.2, blt.s over (ldc.i4.0, ret), ldarg.1, ldc.i4.1, add, ret
             0x03, 0x04, 0x32, 0x02, 0x16, 0x2A, 0x03, 0x17, 0x58, 0x2A,
         ]);
@@ -63,8 +63,8 @@ public static class ProgramEach
 
     private static ProgramMethod Described(int token, bool isStatic, IReadOnlyList<ProgramKind> parameters, ProgramKind returns, string name, params byte[] il)
     {
-        byte[] body = [(byte)(il.Length << 2 | 2), .. il];
-        return new(token, 0, isStatic, false, parameters, returns, 0, [], body, ProgramDecoder.Decode(body, false).Code!, name);
+        var (body, code) = DescribedCode.Of(name, il);
+        return new(token, 0, isStatic, false, parameters, returns, 0, [], body, code, name);
     }
 
     /// <summary>The local variables that an enumerator is stored to directly behind <c>GetEnumerator</c>.</summary>
@@ -217,9 +217,10 @@ public static partial class ProgramExtractor
     private sealed partial class Reader
     {
         /// <summary>A member that <c>foreach</c> calls on a list or its enumerator. Name, type and assembly have to be right; that it is there with this signature <see cref="RequireDeclared"/> has seen.</summary>
-        private bool Each(int token, MemberReference member, string type, string name, ImmutableArray<ProgramKind> arguments, ProgramInstruction i, string from)
+        private bool Each(CallSite c)
         {
-            var kind = (type, name, i.Op) switch
+            var (token, type) = (c.Token, c.Type);
+            var kind = (type, c.Name, c.Call.Op) switch
             {
                 (ProgramTypes.List or ProgramTypes.Sequence, "GetEnumerator", ProgramOp.Callvirt) => ExternalKind.EachStart,
                 (ProgramEach.OfList, "MoveNext", ProgramOp.Call) or ("System.Collections.IEnumerator", "MoveNext", ProgramOp.Callvirt) => ExternalKind.EachNext,
@@ -227,21 +228,20 @@ public static partial class ProgramExtractor
                 _ => (ExternalKind?)null,
             };
             var ofList = type is ProgramTypes.List or ProgramEach.OfList;
-            if (kind is not { } part || !(type == ProgramEach.OfList ? kinds.IsInCollections(member.Parent) : kinds.IsCollections(member.Parent)) || (!ofList && kinds.GivesOwnEntries))
+            if (kind is not { } part || !(type == ProgramEach.OfList ? kinds.IsInCollections(c.Member.Parent) : kinds.IsCollections(c.Member.Parent)) || (!ofList && kinds.GivesOwnEntries))
             {
                 return false;
             }
 
             // MoveNext of the interface is one member for the entries of all types.
             var list = ProgramKind.Object;
-            var full = $"{type}::{name}";
-            if (arguments is [var entry])
+            if (c.Arguments is [var entry])
             {
                 var isText = texts is null && entry == kinds.GetPrimitiveType(PrimitiveTypeCode.String);
                 list = kinds.ListOf(entry) with { Type = Types.Of(ofList ? ProgramTypes.List : ProgramTypes.ReadOnlyIndexed, entry.Type) };
                 if (list.Shape != ProgramShape.List && !isText)
                 {
-                    return ofList ? throw new Refused($"{from} goes through a list with foreach (IL offset {i.Offset}) whose entries are outside the profile. Described are lists of int, long, an enum over them, strings and sealed classes of the assembly.") : false;
+                    return ofList ? throw new Refused($"{c.From} goes through a list with foreach (IL offset {c.Call.Offset}) whose entries are outside the profile. Described are lists of int, long, an enum over them, strings and sealed classes of the assembly.") : false;
                 }
 
                 // The code is read again with the strings described.
@@ -250,22 +250,22 @@ public static partial class ProgramExtractor
                 {
                     var item = ProgramEach.Item(entry);
                     externals[item.Token] = item;
-                    methods[token] = ProgramEach.Entry(token, list, entry, full);
+                    methods[token] = ProgramEach.Entry(token, list, entry, c.FullName);
                 }
             }
 
             if (part == ExternalKind.EachStart)
             {
-                methods[token] = ProgramEach.Start(token, list, full);
+                methods[token] = ProgramEach.Start(token, list, c.FullName);
             }
             else if (part == ExternalKind.EachNext)
             {
                 externals[ProgramEach.Count.Token] = ProgramEach.Count;
-                externals[ProgramOptional.NoValue] = new ProgramExternal(ProgramOptional.NoValue, ExternalKind.Exception, [], null, "System.InvalidOperationException::.ctor") { Exception = "invalidOperation" };
-                methods[token] = ProgramEach.Next(token, list, !ofList, full);
+                externals[DescribedExceptions.NoValue.Token] = DescribedExceptions.NoValue;
+                methods[token] = ProgramEach.Next(token, list, !ofList, c.FullName);
             }
 
-            externals[token] = new ProgramExternal(token, part, [], null, full) { Index = ofList ? 1 : 0 };
+            externals[token] = new ProgramExternal(token, part, [], null, c.FullName) { Index = ofList ? 1 : 0 };
             return true;
         }
 

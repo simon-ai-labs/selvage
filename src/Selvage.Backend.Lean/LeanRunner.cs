@@ -19,7 +19,7 @@ public sealed record VerifyReport
     public required string Theorem { get; init; }
     public string? Statement { get; init; }
     public IReadOnlyList<string> Axioms { get; init; } = [];
-    
+
     /// <summary>The digest of the proof file, as Lean printed it from the file it checked.</summary>
     public string? ProofSha256 { get; init; }
 
@@ -74,6 +74,13 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 
     [GeneratedRegex(@"^def (.+)\.proofSha256 : String :=\s*""([0-9a-f]{64})""$")]
     private static partial Regex DigestMessage();
+
+    /// <summary>
+    /// What Lean writes to standard error when it passes the limit of <c>--memory</c> outside of a proof step that could report it (<c>memory_exception</c> in
+    /// <c>src/runtime/exception.cpp</c> of Lean 4.37.1). The sentence is the one of that exception; no other end of a process counts as a limit (ADR-72).
+    /// </summary>
+    [GeneratedRegex(@"^(?:.*: )?excessive memory consumption detected at '[^'\r\n]*' \(potential solution: increase memory consumption threshold\)(?=\r?$)", RegexOptions.Multiline)]
+    private static partial Regex MemoryPassed();
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LeanEnvironment> _environments = new(StringComparer.Ordinal);
 
@@ -221,7 +228,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             return Classify<LeanCheck>(p, "lean");
         }
 
-        var raw = new JsonObject
+        var report = new JsonObject
         {
             ["schema"] = ReportSchema,
             ["theorem"] = theorem,
@@ -229,14 +236,21 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             ["checkLine"] = checkLine,
             ["exitCode"] = p.ExitCode,
             ["output"] = p.StandardOutput,
-        }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        };
+        if (p.ExitCode != 0 && MemoryPassed().Match(p.StandardError) is { Success: true } passed)
+        {
+            // Standard error is not part of the report. This line is, because the decision is made from the evidence alone.
+            report["limit"] = passed.Value;
+        }
+
+        var raw = report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         string[] generated = module is null ? [full, file] : [full, file, Path.GetFullPath(module)];
         try
         {
             var check = new LeanCheck(raw, Decode(raw));
             // What Lean wrote to standard error is the only explanation then, and it is not part of the report.
             return check.Report.FailureKind == ToolError
-                ? new ToolCall<LeanCheck>(ToolOutcome.Failed, check, ToolText.Exited("Lean", p.ExitCode, p.StandardError, generated, RestOfErrors), p)
+                ? new ToolCall<LeanCheck>(ToolOutcome.Failed, check, ToolText.Ended(p.ExitCode, p.StandardError, generated, RestOfErrors), p)
                 : new ToolCall<LeanCheck>(ToolOutcome.Ok, check, "", p);
         }
         catch (FormatException e)
@@ -517,7 +531,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
                 Verified = false,
                 Stage = "lean",
                 Theorem = theorem,
-                FailureKind = ToolRun.IsOutOfMemory(exitCode) ? "memory-limit" : ToolError,
+                FailureKind = MemoryPassed().IsMatch(Text(root, "limit") ?? "") ? "memory-limit" : ToolError,
                 FailureMessage = $"Lean exited with code {exitCode.ToString(CultureInfo.InvariantCulture)} without an error message.",
             };
         }
@@ -606,7 +620,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             return "memory-limit";
         }
 
-        string[] budget = ["maximum recursion depth", "heartbeats", "deterministic timeout", "maximum number of steps"];
+        string[] budget = ["maximum recursion depth", "(kernel) deep recursion detected", "heartbeats", "deterministic timeout", "maximum number of steps"];
         return budget.Any(b => data.Contains(b, StringComparison.Ordinal)) ? "resource-limit" : "elaboration-error";
     }
 

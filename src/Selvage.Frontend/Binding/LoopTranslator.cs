@@ -33,7 +33,7 @@ namespace Selvage.Frontend.Binding
         {
             if (calls.Count == 0)
             {
-                return new IrLoop[0];
+                return [];
             }
 
             var loops = syntax.DescendantNodes(n => !(n is AnonymousFunctionExpressionSyntax || n is LocalFunctionStatementSyntax))
@@ -91,14 +91,16 @@ namespace Selvage.Frontend.Binding
             // The binder of the rule reports the signature.
             if (ContractBinder.TargetOf(method) is not { } target)
             {
-                return new IrLoop[0];
+                return [];
             }
 
             var assigned = new HashSet<ISymbol>(model.GetOperation(syntax)!.Descendants().SelectMany(PathTranslator.Assigned).OfType<IParameterSymbol>(), SymbolEqualityComparer.Default);
+            var preconditions = AttributeContracts.ContractCalls(model, syntax).Where(c => Name(c) == "Requires").Select(c => model.GetOperation(c)).OfType<IInvocationOperation>().Select(c => c.Arguments[0].Value).ToList();
             var read = new List<IrLoop>();
             foreach (var loop in loops)
             {
                 var translator = new LoopTranslator(target, method, assigned, report);
+                preconditions.ForEach(translator.Given);
                 IrExpr? invariant = IrExpr.Bool(true), measure = null;
                 if (loop is CommonForEachStatementSyntax each)
                 {
@@ -121,6 +123,12 @@ namespace Selvage.Frontend.Binding
                     {
                         invariant = invariant!.Kind == IrKind.Const ? value : IrExpr.Binary(IrOp.And, IrType.Bool, false, invariant, value);
                     }
+                }
+
+                if (IsTooDeep(invariant))
+                {
+                    report(TooManyClauses(loop.GetFirstToken().GetLocation(), method.Name));
+                    complete = false;
                 }
 
                 if (complete)
@@ -161,7 +169,7 @@ namespace Selvage.Frontend.Binding
                 return RefuseEntry(op);
             }
 
-            return Root(op) is { } root && ContractBinder.MapType(op.Type) is { } type ? Observe(IrObservation.Value(new IrPlace(root, new IrField[0], true), type)) : base.Translate(op);
+            return Root(op) is { } root && ContractBinder.MapType(op.Type) is { } type ? Observe(IrObservation.Value(new IrPlace(root + FirstRoot, [], true), type)) : base.Translate(op);
         }
 
         /// <summary>A reference in a local variable, or in a parameter that the method assigns, names the object as it is at the loop.</summary>
@@ -178,9 +186,9 @@ namespace Selvage.Frontend.Binding
                 return base.PlaceOf(op);
             }
 
-            if (ContractBinder.HasEntries(op.Type!, _method) || ContractBinder.IsText(op.Type) || ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
+            if (ContractBinder.HasEntries(op.Type, _method) || ContractBinder.IsText(op.Type) || ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
             {
-                return new IrPlace(root, new IrField[0], false);
+                return new IrPlace(root + FirstRoot, [], false);
             }
 
             Unsupported(op.Syntax, Describe(op));

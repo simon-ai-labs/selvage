@@ -49,6 +49,8 @@ public sealed class ThreadReadsTests
     [DataRow("public static int M(Point p) => p.X + p.X + p.Twice();", DisplayName = "a struct of its own")]
     [DataRow("public static int M(int? n) => n.HasValue ? n.Value : 0;", DisplayName = "a Nullable of its own")]
     [DataRow("public static bool M(string s, string t) => s == t || s.Length == t.Length;", DisplayName = "strings do not change")]
+    [DataRow("public static bool M(string s) => s[0] == 'y' || s[0] == 'z' || s.StartsWith('a');", DisplayName = "the first character stands in the number of the text")] // issue 574
+    [DataRow("public static bool M(string s) => s[1] == 'y';", false, DisplayName = "not: another character")]
     [DataRow("public static int M(Box b) { if (b == null) throw new ArgumentNullException(\"b\"); return b.N; }", DisplayName = "an exception")]
     [DataRow("public static int M(int[] a) => a.Length + a.Length;", DisplayName = "the length of an array")]
     [DataRow("public static bool M(Base b) => b is Box;", DisplayName = "the class of an object")]

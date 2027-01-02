@@ -11,6 +11,8 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="earlier">What an earlier run left, if proofs are kept where they can be. The rule is named only when it is known why its proof is run.</param>
 internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, string directory, JobEvidence? kept, RuleTimings times, EarlierRun? earlier = null)
 {
+    private static readonly string[] This = ["this"];
+
     private readonly VerifyOptions _o = run.Options;
     private readonly Inputs _inputs = run.Inputs;
     private JobEvidence _evidence = new() { Schema = JobEvidence.SchemaId };
@@ -432,7 +434,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         // A rule without a contract ended above, so the types are known here.
         // The rule says nothing about other inputs, and a loop may never end for them.
-        var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token)).Where(c => Prober.InDomain(_bound, c)).ToList();
+        var candidates = Prober.Candidates(_bound, rule.Examples, members: Prober.Members(rule.Target.Signature, _facts.Enums), code: CodeConstants.Of(_image, Token, IrText.Written)).Where(c => Prober.InDomain(_bound, c)).ToList();
         _admitted = candidates.Select(c => new ObjectProber.Input([], [.. c])).ToList();
         var (outcomes, probeError) = await times.InAsync(PhaseName.Probe, () => ExecuteAsync(candidates, null, children, ct)).ConfigureAwait(false);
         if (outcomes is null)
@@ -465,8 +467,8 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             return new(null, null, Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, _uncovered));
         }
 
-        var names = (_bound!.Target.IsInstance ? new[] { "this" } : []).Concat(_source!.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
-        var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token));
+        var names = (_bound!.Target.IsInstance ? This : []).Concat(_source!.ParameterNames ?? _bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        var candidates = ObjectProber.Candidates(_bound, program, names, code: CodeConstants.Of(_image, Token, IrText.Written));
         _admitted = candidates.Select(c => c.Input).ToList();
         var (outputs, probeError) = await times.InAsync(PhaseName.Probe, () => ObjectProber.ExecuteAsync(_assemblyPath, Token, program, candidates, directory, _o.ProbeTimeout, ct, beside: _beside, children: children)).ConfigureAwait(false);
         if (outputs is null)
@@ -685,7 +687,9 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     public JobEvidence Searched(JobEvidence evidence, IReadOnlyList<int>? unreached)
         => unreached is null ? evidence : evidence with
         {
-            Searched = true, Unreached = unreached.Count > 0 ? [.. unreached] : null, Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
+            Searched = true,
+            Unreached = unreached.Count > 0 ? [.. unreached] : null,
+            Hints = OpenQuestions.HintsOf(_plan.Program!, _plan.Threads?.Second, unreached, _image, _assemblyPath, _bound!),
         };
 
     /// <summary>The questions take time, and the diagnostic comes at the end of the run.</summary>

@@ -200,7 +200,7 @@ internal sealed partial class ReferencedAssemblies
             return;
         }
 
-        bool IsObject(Part part) => !part.Held.IsValue && !IsAddress(part.Held);
+        static bool IsObject(Part part) => !part.Held.IsValue && !IsAddress(part.Held);
         var isBehind = Classes(type).Skip(1).Any(c => Parts(c).Count > 0 || c.Definition.GetLayout().Size != 0);
         foreach (var part in parts.Where(p => !HoldsOnlyBits(p.Held)))
         {

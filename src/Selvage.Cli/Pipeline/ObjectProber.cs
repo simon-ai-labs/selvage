@@ -121,7 +121,14 @@ public static class ObjectProber
 
                 foreach (var (name, text) in cell.Fields)
                 {
-                    fields[name].SetValue(at, Value(fields[name].FieldType, text));
+                    var declared = fields[name].FieldType;
+                    // Of a plain object a rule can only ask whether it is there. The field says of what type it has to be. No other field refers to the one it replaces.
+                    if (declared != typeof(object) && text[0] == '#' && int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture) is var index && input.Objects[index].Type == Plain)
+                    {
+                        objects[index] = Filled(declared, [], null);
+                    }
+
+                    fields[name].SetValue(at, Value(declared, text));
                 }
             }
 
@@ -375,7 +382,9 @@ public static class ObjectProber
     {
         var all = new List<Slot>();
         var classes = image.Classes.ToDictionary(c => c.Token);
-        var read = rule.Observed.SelectMany(o => o.Places).Where(p => p.Root != IrPlace.ResultRoot).ToList();
+        // A condition for entries reads the arguments of the call too.
+        var read = rule.Observed.SelectMany(o => o.Places).Concat(rule.Observed.SelectMany(o => o.Entries).SelectMany(e => e.Places).Where(p => p.Root >= IrObservation.CallRoot)
+            .Select(p => new IrPlace(p.Root - IrObservation.CallRoot, p.Fields, p.Old))).Where(p => p.Root != IrPlace.ResultRoot).ToList();
         Slot Add(string path, ProgramKind kind, IrField? field, int owner, int depth, List<IrPlace> below)
         {
             var slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner };
@@ -499,12 +508,13 @@ public static class ObjectProber
             all.Add(slot);
             var entry = kind.Shape == ProgramShape.Array && rule.Target.Arguments[root].Element?.Number is { } number ? ProgramKind.Integer(number.ClrName())!.Value : kind.Element;
             var below = rule.Observed.Where(o => o.Kind == IrObservationKind.Items)
-                .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => o.Places.ElementAt(p.Root).Root == root)).ToList();
+                .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => p.Root is >= 0 and < IrObservation.CallRoot && o.Places.ElementAt(p.Root).Root == root)).ToList();
+            var chosen = rule.Observed.Where(o => o.Kind == IrObservationKind.Entry && o.Place.Root == root && o.Place.Fields.Count == 0).Select(o => new IrPlace(root, o.Below, o.Place.Old)).ToList();
             for (var i = 0; i < MaxLength; i++)
             {
                 // What a clause reads from the entry itself starts behind the step to it.
                 var own = Under(read.Where(p => p.Root == root).ToList(), IrArray.Entry(i), 0).Select(p => new IrPlace(root, p.Fields.Skip(1).ToList(), p.Old));
-                slot.Fields.Add(Add($"{path}[{Index(i)}]", entry, null, 0, 0, [.. below, .. own]));
+                slot.Fields.Add(Add($"{path}[{Index(i)}]", entry, null, 0, 0, [.. below, .. chosen, .. own]));
             }
 
             return slot;
@@ -541,7 +551,7 @@ public static class ObjectProber
         {
             if (IsKeyed(cell.Type))
             {
-                at.Keys = cell.Fields.ToDictionary(f => long.Parse(f.Key, System.Globalization.CultureInfo.InvariantCulture), f => long.Parse(f.Value, System.Globalization.CultureInfo.InvariantCulture));
+                at.Keys = cell.Fields.ToDictionary(f => BigInteger.Parse(f.Key, System.Globalization.CultureInfo.InvariantCulture), f => long.Parse(f.Value, System.Globalization.CultureInfo.InvariantCulture));
                 continue;
             }
 
@@ -554,7 +564,7 @@ public static class ObjectProber
             foreach (var (name, text) in cell.Fields)
             {
                 var separator = name.IndexOf("::", StringComparison.Ordinal);
-                at.Fields[new IrField(name[..separator], name[(separator + 2)..])] = Value(text);
+                at.Fields[new IrField(name[..separator], name[(separator + 2)..])] = name == ProgramStrings.Content.Name ? IrValue.Of(IrType.BigInteger, BigInteger.Parse(text, System.Globalization.CultureInfo.InvariantCulture)) : Value(text);
             }
         }
 
@@ -563,7 +573,7 @@ public static class ObjectProber
 
     /// <summary>
     /// Inputs that the precondition admits: small numbers first, all combinations or a selection spread over them, the same in every run.
-    /// Then, in addition and up to the same limit, inputs with the constants of the code (<paramref name="code"/>).
+    /// Then, in addition and up to the same limit, inputs with the constants of the code (<paramref name="code"/>) and the numbers that texts of the rule name.
     /// </summary>
     public static IReadOnlyList<Candidate> Candidates(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit = 4096, IEnumerable<long>? code = null)
     {
@@ -571,7 +581,7 @@ public static class ObjectProber
         if (code is not null)
         {
             var seen = result.Select(c => JsonSerializer.Serialize(c.Input)).ToHashSet(StringComparer.Ordinal);
-            result.AddRange(Selection(rule, image, names, limit, code).Where(c => seen.Add(JsonSerializer.Serialize(c.Input))));
+            result.AddRange(Selection(rule, image, names, limit, code.Concat(IrText.In(rule).Select(IrText.Written).OfType<long>())).Where(c => seen.Add(JsonSerializer.Serialize(c.Input))));
         }
 
         return result;
@@ -586,7 +596,7 @@ public static class ObjectProber
         var searches = image.Methods.Where(m => m.Name is ProgramStrings.StartName or ProgramStrings.EndName).ToList();
         var ofCharacters = searches.Any(m => m.Parameters.Count == 2);
         var characters = ofCharacters || image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
-        var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Places).Any(p => p.Fields.Contains(IrText.Length)) || rule.Observed.Any(o => o.Text is not null)
+        var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Fields).Contains(IrText.Length) || rule.Observed.Any(o => o.Text is not null)
             ? constants.Where(c => c >= 0 && c <= MaxText).SelectMany(c => new[] { (int)c - 1, (int)c, (int)c + 1 }).Where(n => n > 0).Distinct().Order().ToList() : [];
         // At most eight, because each is also put together with each other one.
         var sought = (searches.Any(m => m.Parameters.Count == 3) ? image.Texts.Values.Order(StringComparer.Ordinal) : Enumerable.Empty<string>()).Concat(ofCharacters ? characters.Select(c => c.ToString()) : []).Take(8).ToList();
@@ -813,8 +823,8 @@ public static class ObjectProber
         var made = output.Result[0] == '#' ? output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : null;
         var value = made is null ? output.Result : IsText(made.Type) ? Quoted(output.Texts![made.Fields[ProgramStrings.Content.Name]]) : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
         var result = value is null ? made!.Type.EndsWith("[]", StringComparison.Ordinal) ? "an array" : "an object of " + made.Type : trace?.DisplayResult(value) ?? value;
-        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && IsValue(o.Place.Fields.FirstOrDefault()?.DeclaringType ?? "") ? 1 : 0)).Distinct()
-            .Where(o => !IrText.Length.Equals(o.Place.Fields.LastOrDefault())).Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
+        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && o.Place.Fields is [var first, ..] && IsValue(first.DeclaringType) ? 1 : 0)).Distinct()
+            .Where(o => o.Place.Fields is not [.., var last] || !IrText.Length.Equals(last)).Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
                 && (o.Place.Root == IrPlace.ResultRoot || !o.Value.Equals(call.Read(IrObservation.Value(new IrPlace(o.Place.Root, o.Place.Fields, true), o.Value.Type)))))
             .Select(o => $"{Display(o.Place, names)} = {(IsText(o.Place.Fields[^1].DeclaringType) ? Quoted((output.Texts ?? [])[o.Value.ToString()]) : Shown(rule, trace, o.Place.Fields[^1], 0, o.Value.ToString()))}").ToList();
         return fields.Count == 0 ? result : $"{result}, afterwards {string.Join(", ", fields)}";

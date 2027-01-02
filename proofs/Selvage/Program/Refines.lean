@@ -17,8 +17,9 @@ open Selvage
 
 def Observation.ty : Observation → Ty
   | .value _ ty => ty
-  | .joined _ length => if length then .int32 else .int64
+  | .joined _ length => if length then .int32 else .big
   | .asked _ _ ty => ty
+  | .entry _ _ _ ty => ty.getD .bool
   | _ => .bool
 
 def Joined.isBefore : Joined → Bool
@@ -37,6 +38,7 @@ def Observation.isBefore : Observation → Bool
   | .same p q => p.old && p.root != .result && q.old && q.root != .result
   | .joined t _ => t.isBefore
   | .asked p k _ => p.old && p.root != .result && k.isBefore
+  | .entry p q _ _ => p.old && p.root != .result && q.old && q.root != .result
 
 def scalarTy : Option Kind → Option Ty
   | some .bool => some .bool
@@ -108,6 +110,10 @@ theorem at_before {i : Image} {p : Place} {a : List Value} {b x y : List Obj} {r
     p.at i ⟨a, b, x, r, t⟩ = p.at i ⟨a, b, y, s, t⟩ := by
   cases p with | mk root fields old => cases root <;> simp_all [Place.at]
 
+theorem entry_before {i : Image} {p q : Place} {fs : List Nat} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (hp : p.old = true) (hr : p.root ≠ .result)
+    (hq : q.old = true) (hr' : q.root ≠ .result) : p.entryAt i ⟨a, b, x, r, t⟩ q fs = p.entryAt i ⟨a, b, y, s, t⟩ q fs := by
+  simp only [Place.entryAt, at_before (x := x) (y := y) (r := r) (s := s) hp hr, at_before (x := x) (y := y) (r := r) (s := s) hq hr', hp, ite_true]
+
 theorem joined_before {i : Image} {j : Joined} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : j.isBefore = true) :
     j.read i ⟨a, b, x, r, t⟩ = j.read i ⟨a, b, y, s, t⟩ := by
   induction j with
@@ -132,7 +138,12 @@ theorem key_before {i : Image} {k : Key} {a : List Value} {b x y : List Obj} {r 
 
 theorem read_before {i : Image} {o : Observation} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : o.isBefore = true) :
     o.read i ⟨a, b, x, r, t⟩ = o.read i ⟨a, b, y, s, t⟩ := by
-  cases o <;> simp only [Observation.isBefore, Bool.and_eq_true, bne_iff_ne] at h <;> simp only [Observation.read]
+  cases o
+  case entry p q fs ty =>
+    simp only [Observation.isBefore, Bool.and_eq_true, bne_iff_ne] at h
+    cases ty <;> simp only [Observation.read, entry_before (x := x) (y := y) (r := r) (s := s) h.1.1.1 h.1.1.2 h.1.2 h.2]
+  all_goals simp only [Observation.isBefore, Bool.and_eq_true, bne_iff_ne] at h
+  all_goals simp only [Observation.read]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1.1.1 h.1.1.2, at_before (x := x) (y := y) (r := r) (s := s) h.1.2 h.2]
@@ -200,6 +211,16 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
       exact .inl (toVal_ty hx)
   | isNull p => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
   | same p q => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
+  | entry p q fields ty =>
+    cases ty with
+    | none => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
+    | some ty =>
+      simp only [Observation.read, Observation.ty, Observation.about, Option.getD_some]
+      cases h : (p.entryAt i v q fields).bind (toVal ty) with
+      | none => exact .inr ⟨rfl, rfl⟩
+      | some x =>
+        obtain ⟨w, _, hx⟩ := Option.bind_eq_some_iff.mp h
+        exact .inl (toVal_ty hx)
   | asked p k ty =>
     simp only [Observation.read, Observation.about, Observation.ty]
     split

@@ -39,7 +39,7 @@ inductive Value where
       static field either (`Program.valid`), so it never reaches another frame. -/
   | place (index : Nat)
   /-- A `DefaultInterpolatedStringHandler` (ADR-40): the number and the length of the text it has put together so far. -/
-  | built (text : BitVec 64 × BitVec 32)
+  | built (text : Int × BitVec 32)
   deriving DecidableEq, Repr
 
 /-- The integer types of C#. On the evaluation stack there are only 32 and 64 bits; the type says which numbers a slot holds and how an
@@ -326,16 +326,16 @@ inductive External where
   | join (parts : Nat)
   /-- `string.Concat` with an array of strings (ADR-31). -/
   | joinAll
-  /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
+  /-- The character at this index of the text with the number on the stack (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
   | character (index : Nat)
   /-- What the object answers to the question about the key (`Texts.ask`, ADR-62). It is not in the assembly; what stands for `Contains`, `ContainsKey` and the indexer of a dictionary calls it. No instruction changes the
   objects it is called with: that is up to the extractor. -/
   | ask (question : Nat)
   /-- `TryGetValue` of a dictionary with values of this kind (ADR-62). It has a meaning only as C# uses it for a local variable; see `markTries` in `Decode.lean`. -/
   | tryGet (kind : Kind)
-  /-- `int.ToString(IFormatProvider)`, and `CultureInfo.InvariantCulture`, which has a meaning only directly before it (ADR-64); see `markNames` in `Decode.lean`. The first makes the
-  decimal text of the number. -/
-  | decimal
+  /-- `int.ToString(IFormatProvider)`, or with `wide` that of `long`, and `CultureInfo.InvariantCulture`, which has a meaning only directly before it (ADR-64, ADR-71); see `markNames` in
+  `Decode.lean`. The first makes the decimal text of the number. -/
+  | decimal (wide : Bool)
   | invariant
   /-- `Object.ToString`, which has a meaning only for an enum of the assembly; see `markNames`. -/
   | nameOf
@@ -504,12 +504,12 @@ inductive Obj where
 
 /-- What the model does not say about texts, as functions of their numbers (ADR-31). A statement holds for all of them, and no instruction changes them. -/
 structure Texts where
-  /-- The lower 48 bits of the number of two joined texts. The upper 16 bits are the first character. -/
-  join : BitVec 64 → BitVec 64 → BitVec 48
-  /-- The character at an index from 1 on; the index `0x1000 + n` is the place `n` characters before the last one (ADR-60). -/
-  char : BitVec 64 → Nat → BitVec 16
+  /-- The lower 80 bits of the number of two joined texts. Above them stands the first character. -/
+  join : Int → Int → BitVec 80
+  /-- The character at an index from 1 on; the index `0x1000 + n` is the place `n` characters before the last one (ADR-60). The first one is in the number, see `Texts.at`. -/
+  char : Int → Nat → BitVec 16
   /-- What a set, a list or a dictionary answers (ADR-62): for question 0 not 0 if the object at the address has the key, for question 1 the value it has for the key. -/
-  ask : Nat → Nat → BitVec 64 → BitVec 64 := fun _ _ _ => 0
+  ask : Nat → Nat → Int → BitVec 64 := fun _ _ _ => 0
 
 /-- Two such functions, where nothing depends on them. -/
 def Texts.base : Texts := ⟨fun _ _ => 0, fun _ _ => 0, fun _ _ _ => 0⟩
@@ -858,7 +858,7 @@ def element (heap : List Obj) (list : Bool) (k : Kind) (address : Nat) (index : 
 def Image.textFields (i : Image) : Option (Nat × Nat) :=
   match i.text with
   | none => none
-  | some c => match i.fields.find? (fun f => f.owner == c && f.kind == .int64), i.fields.find? (fun f => f.owner == c && f.kind == .int32) with
+  | some c => match i.fields.find? (fun f => f.owner == c && f.kind == .big), i.fields.find? (fun f => f.owner == c && f.kind == .int32) with
     | some number, some length => some (number.token, length.token)
     | _, _ => none
 
@@ -866,11 +866,11 @@ def Image.textFields (i : Image) : Option (Nat × Nat) :=
 def Image.textClass (i : Image) : Option Class := i.text.bind i.cls
 
 /-- The number and the length of a text: null counts as the empty text, and of the field for the length only the lower 31 bits count. -/
-def Image.textOf (i : Image) (heap : List Obj) : Value → Option (BitVec 64 × BitVec 32)
+def Image.textOf (i : Image) (heap : List Obj) : Value → Option (Int × BitVec 32)
   | .ref none => some (0, 0)
   | .ref (some a) => match i.textFields with
     | some (number, length) => match i.load heap a number, i.load heap a length with
-      | some (.num (.i64 n)), some (.num (.i32 l)) => some (n, l &&& 0x7FFFFFFF)
+      | some (.big n), some (.num (.i32 l)) => some (n, l &&& 0x7FFFFFFF)
       | _, _ => none
     | none => none
   | _ => none
@@ -883,36 +883,46 @@ def digitUnits : Nat → Nat → List Nat
   | 0, n => [48 + n % 10]
   | fuel + 1, n => if n < 10 then [48 + n] else digitUnits fuel (n / 10) ++ [48 + n % 10]
 
-/-- What `int.ToString` makes of a number with the invariant culture: a minus sign for a negative one, then its digits (ADR-64). -/
-def decimalUnits (n : Int) : List Nat := (if n < 0 then [45] else []) ++ digitUnits 9 n.natAbs
+/-- What `long.ToString` and `int.ToString` make of a number with the invariant culture: a minus sign for a negative one, then its digits (ADR-64, ADR-71). -/
+def decimalUnits (n : Int) : List Nat := (if n < 0 then [45] else []) ++ digitUnits 18 n.natAbs
 
-/-- The number of the text of an `int`: its first character, 16 bits no other text has below it, and the `int` itself. So two of them are the same text exactly if the numbers are the same.
-    `namesTexts` checks that the literals keep to it, and for the texts of an input a proof holds whatever numbers they have. -/
-def decimalMark : BitVec 16 := 0xDEC1
+/-- The place of the first character in the number of a text: below it there are 80 bits (ADR-71). -/
+def firstPlace : Int := 1208925819614629174706176
 
-def decimal (n : BitVec 32) : BitVec 64 × BitVec 32 :=
+/-- The number and the length of the decimal text of a `long`. The number is the first character, 16 bits that are 1, and the `long` itself. Every other text has 0 in these 16 bits. So two of them are the
+    same text exactly if the numbers are the same (`decimal_same` in `Numbers.lean`). `namesTexts` checks that the literals keep to it (`literal_same`), and for the texts of an input a proof holds whatever
+    numbers they have. -/
+def decimal (n : BitVec 64) : Int × BitVec 32 :=
   let units := decimalUnits n.toInt
-  (BitVec.ofNat 16 (units.headD 0) ++ (decimalMark ++ n), .ofNat 32 units.length)
+  ((units.headD 0 : Nat) * firstPlace + 18446744073709551616 + (n.toNat : Nat), .ofNat 32 units.length)
+
+/-- The number whose text a call asks for: one of the width of the call. -/
+def written (wide : Bool) : SVal → Option (BitVec 64)
+  | .i32 n => if wide then none else some (n.signExtend 64)
+  | .i64 n => if wide then some n else none
 
 /-- Two joined texts. An empty one leaves the other as it is. Otherwise the first character is that of the first text, the lengths add up, and nothing else
     is said than that the number depends on the two numbers. -/
-def Texts.joined (t : Texts) (a b : BitVec 64 × BitVec 32) : BitVec 64 × BitVec 32 :=
-  if a.2 = 0 then b else if b.2 = 0 then a else (a.1.extractLsb' 48 16 ++ t.join a.1 b.1, joinedLength a.2 b.2)
+def Texts.joined (t : Texts) (a b : Int × BitVec 32) : Int × BitVec 32 :=
+  if a.2 = 0 then b else if b.2 = 0 then a else (a.1 / firstPlace * firstPlace + (t.join a.1 b.1).toNat, joinedLength a.2 b.2)
+
+/-- The character at an index: the first one stands in the number of the text. -/
+def Texts.at (t : Texts) (number : Int) (index : Nat) : BitVec 16 := if index = 0 then .ofInt 16 (number / firstPlace) else t.char number index
 
 /-- Joins from left to right. -/
-def Texts.all (t : Texts) (parts : List (BitVec 64 × BitVec 32)) : BitVec 64 × BitVec 32 := parts.foldl t.joined (0, 0)
+def Texts.all (t : Texts) (parts : List (Int × BitVec 32)) : Int × BitVec 32 := parts.foldl t.joined (0, 0)
 
 /-- The texts of these values. -/
-def Image.textsOf (i : Image) (heap : List Obj) : List Value → Option (List (BitVec 64 × BitVec 32))
+def Image.textsOf (i : Image) (heap : List Obj) : List Value → Option (List (Int × BitVec 32))
   | [] => some []
   | v :: vs => match i.textOf heap v, i.textsOf heap vs with
     | some t, some ts => some (t :: ts)
     | _, _ => none
 
 /-- The object of a text, as the constructor for the literals makes it. -/
-def Image.textObj (i : Image) (c : Class) (t : BitVec 64 × BitVec 32) : Option Obj :=
+def Image.textObj (i : Image) (c : Class) (t : Int × BitVec 32) : Option Obj :=
   match i.textFields with
-  | some (number, length) => some (setField (setField (i.blank c) number (.num (.i64 t.1))) length (.num (.i32 t.2)))
+  | some (number, length) => some (setField (setField (i.blank c) number (.big t.1)) length (.num (.i32 t.2)))
   | none => none
 
 /-- The method a virtual call runs. It is fixed if no class can override it, or by the class of the object. -/
@@ -967,9 +977,9 @@ def BuilderOp.run (i : Image) (heap : List Obj) (texts : Texts) (locals : List V
   | _, _ => none
 
 /-- The number that stands for a key: the integer, or the number of a text. Null has none. -/
-def Image.keyOf (i : Image) (heap : List Obj) : Value → Option (BitVec 64)
-  | .num (.i32 b) => some (b.signExtend 64)
-  | .num (.i64 b) => some b
+def Image.keyOf (i : Image) (heap : List Obj) : Value → Option Int
+  | .num (.i32 b) => some b.toInt
+  | .num (.i64 b) => some b.toInt
   | .ref (some a) => (i.textOf heap (.ref (some a))).map (·.1)
   | _ => none
 
@@ -1246,13 +1256,14 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
             | none => stuck
           else stuck
         | _, _ => stuck
-      | some (.character index), .num (.i64 n) :: s => go next (.num (.i32 ((w.texts.char n index).setWidth 32)) :: s)
-      | some .decimal, .num (.i32 n) :: s => match p.image.textClass with
-        | some c => match p.image.textObj c (Program.decimal n) with
+      | some (.character index), .big n :: s => go next (.num (.i32 ((w.texts.at n index).setWidth 32)) :: s)
+      | some (.decimal wide), .num n :: s => match Program.written wide n, p.image.textClass with
+        | some n, some c => match p.image.textObj c (Program.decimal n) with
           | some o => .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [o] }
           | none => stuck
-        | none => stuck
-      | some (.ask question), .num (.i64 key) :: .ref (some a) :: s => go next (.num (.i64 (w.texts.ask question a key)) :: s)
+        | _, _ => stuck
+      | some (.ask question), .num (.i64 key) :: .ref (some a) :: s => go next (.num (.i64 (w.texts.ask question a key.toInt)) :: s)
+      | some (.ask question), .big key :: .ref (some a) :: s => go next (.num (.i64 (w.texts.ask question a key)) :: s)
       | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull w)
       | some .comparerNew, .ref _ :: .ref (some d) :: s => match w.heap[d]? with
         | some (.delegate target m) =>

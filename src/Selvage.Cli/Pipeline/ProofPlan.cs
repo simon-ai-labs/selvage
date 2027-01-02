@@ -93,7 +93,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
         }
 
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
-        var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
+        var named = bound.Observed.Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Entries.Append(o)).SelectMany(o => o.Fields)
             // What is joined is read by the number and the length of its parts.
             .Concat(bound.Observed.Any(o => o.Text is not null || o.Key is { IsText: true }) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var written = IrText.In(bound).Distinct(StringComparer.Ordinal).ToList();
@@ -115,7 +115,7 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             }
 
             var observed = rule.Observed;
-            foreach (var field in observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
+            foreach (var field in observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Fields)
                 .Concat(observed.Any(o => o.Text is not null || o.Key is { IsText: true }) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()))
             {
                 named.TryAdd(field, new FieldName(field.DeclaringType, field.Name));
@@ -163,9 +163,14 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
             return new ProofPlan(null, "", "the DLL declares other parameter or return types than the contract", null);
         }
 
-        if (compares && (bound.Throws.Count > 0 || source.Loops.Count > 0))
+        if (source.Loops.Count > 0 && bound.Observed.Any(o => o.Kind == IrObservationKind.Items && (o.AnyOrder || !o.Place.Equals(o.Other))))
         {
-            return new ProofPlan(null, "", null, "Spec.Throws and Spec.Invariant together with a comparison of two arrays or lists are not covered", read);
+            return new ProofPlan(null, "", null, "Spec.Invariant together with a comparison of two arrays or lists is not covered", read);
+        }
+
+        if (compares && source.Loops.Count == 0 && bound.Throws.Count > 0)
+        {
+            return new ProofPlan(null, "", null, "Spec.Throws together with a condition for the entries of an array or a list, or a comparison of two, is not covered without Spec.Invariant", read);
         }
 
         var loops = new List<(IrLoop, int, IReadOnlyList<int>)>();

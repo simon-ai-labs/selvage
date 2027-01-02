@@ -173,13 +173,13 @@ namespace Selvage.Frontend.Ir
 
         public IReadOnlyList<IrExpr> Children { get; }
 
-        private static readonly IrExpr[] None = new IrExpr[0];
+        private static readonly IrExpr[] None = [];
 
         public static IrExpr Const(IrType type, string value) => new IrExpr(IrKind.Const, type, IrOp.None, false, value, -1, None);
         public static IrExpr Bool(bool value) => Const(IrType.Bool, value ? "true" : "false");
         public static IrExpr Int32(int value) => Const(IrType.Int32, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         public static IrExpr Int64(long value) => Const(IrType.Int64, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        public static IrExpr Literal(string text) => new IrExpr(IrKind.Const, IrType.Int64, IrOp.None, false, IrText.Number(text).ToString(System.Globalization.CultureInfo.InvariantCulture), -1, None) { Text = text };
+        public static IrExpr Literal(string text) => new IrExpr(IrKind.Const, IrType.BigInteger, IrOp.None, false, IrText.Number(text).ToString(System.Globalization.CultureInfo.InvariantCulture), -1, None) { Text = text };
         public static IrExpr Param(int index, IrType type) => new IrExpr(IrKind.Param, type, IrOp.None, false, null, index, None);
         public static IrExpr Result(IrType type) => new IrExpr(IrKind.Result, type, IrOp.None, false, null, -1, None);
 
@@ -357,8 +357,8 @@ namespace Selvage.Frontend.Ir
         public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null, IReadOnlyList<IrThrow>? throws = null,
             IReadOnlyList<IrStorage>? storage = null)
         {
-            Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations; Throws = throws ?? new IrThrow[0];
-            Storage = storage ?? new IrStorage[0];
+            Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations; Throws = throws ?? [];
+            Storage = storage ?? [];
         }
 
         public string Id { get; }
@@ -400,6 +400,6 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>The observations, also for a rule on values alone: there each parameter is one.</summary>
         public IReadOnlyList<IrObservation> Observed
-            => Observations ?? Target.Parameters.Select((p, i) => IrObservation.Value(new IrPlace(i, new IrField[0], true), p)).ToList();
+            => Observations ?? Target.Parameters.Select((p, i) => IrObservation.Value(new IrPlace(i, [], true), p)).ToList();
     }
 }

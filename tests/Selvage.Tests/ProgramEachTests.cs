@@ -185,7 +185,7 @@ public sealed class ProgramEachTests
         var info = method.GetDynamicILInfo();
         void Put(int old, RuntimeMethodHandle handle, RuntimeTypeHandle type) => BitConverter.GetBytes(info.GetTokenFor(handle, type)).CopyTo(il, il.AsSpan().IndexOf(BitConverter.GetBytes(old)));
         Put(ProgramEach.Count.Token, typeof(List<int>).GetProperty("Count")!.GetMethod!.MethodHandle, typeof(List<int>).TypeHandle);
-        Put(ProgramOptional.NoValue, typeof(InvalidOperationException).GetConstructor([])!.MethodHandle, typeof(InvalidOperationException).TypeHandle);
+        Put(DescribedExceptions.NoValue.Token, typeof(InvalidOperationException).GetConstructor([])!.MethodHandle, typeof(InvalidOperationException).TypeHandle);
         info.SetCode(il, 8);
         info.SetLocalSignature([0x07, 0x00]);
         var next = method.CreateDelegate<Func<List<int>, int, int, int>>();

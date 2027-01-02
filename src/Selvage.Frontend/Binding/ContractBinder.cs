@@ -5,7 +5,7 @@ namespace Selvage.Frontend.Binding
     {
         public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null, IReadOnlyList<Location>? throws = null)
         {
-            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0]; Throws = throws ?? new Location[0];
+            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? []; Throws = throws ?? [];
         }
 
         /// <summary>Where the conditions of <see cref="IrRule.Throws"/> are written.</summary>
@@ -54,17 +54,17 @@ namespace Selvage.Frontend.Binding
         private const string ContractsNamespace = "Selvage.Contracts";
 
         public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken = default)
-            => Bind(compilation, cancellationToken, floatingPoint: false);
+            => Bind(compilation, floatingPoint: false, cancellationToken);
 
         /// <summary>Opt into floating-point clauses for program proofs (issue 351).</summary>
-        public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken, bool floatingPoint)
+        public static BindingResult Bind(Compilation compilation, bool floatingPoint, CancellationToken cancellationToken = default)
         {
             var rules = ImmutableArray.CreateBuilder<BoundRule>();
             var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
             var chains = Chains(compilation, cancellationToken).ToImmutableArray();
 
-            var marked = AttributeContracts.Read(compilation, diagnostics.Add, cancellationToken, floatingPoint);
+            var marked = AttributeContracts.Read(compilation, diagnostics.Add, floatingPoint, cancellationToken);
             rules.AddRange(marked.Bound);
             foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
             {
@@ -114,7 +114,7 @@ namespace Selvage.Frontend.Binding
         private static IEnumerable<Diagnostic> Chains(Compilation compilation, CancellationToken cancellationToken)
             => from tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal)
                from name in tree.GetRoot(cancellationToken).DescendantNodes().OfType<SimpleNameSyntax>()
-               // The name is only a cheap filter before the semantic model is asked; the symbol decides.
+                   // The name is only a cheap filter before the semantic model is asked; the symbol decides.
                where name.Identifier.ValueText == "For" && compilation.GetSemanticModel(tree).GetSymbolInfo(name, cancellationToken).Symbol is IMethodSymbol method
                    && IsContractsType(method.ContainingType, "Verify")
                select Diagnostic.Create(SelDiagnostics.MisplacedChain, (name.Parent as MemberAccessExpressionSyntax ?? (SyntaxNode)name).GetLocation());
@@ -429,7 +429,7 @@ namespace Selvage.Frontend.Binding
                 requires = requires is null ? untouched : Both(requires, untouched);
             }
 
-            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : [])
             {
                 var condition = translator.TranslateStanding(standing, atEnd: false);
                 complete &= condition != null;
@@ -482,7 +482,7 @@ namespace Selvage.Frontend.Binding
                 }
             }
 
-            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : [])
             {
                 if (translator.TranslateStanding(standing, atEnd: true) is not { } condition)
                 {
@@ -492,6 +492,12 @@ namespace Selvage.Frontend.Binding
 
                 postconditions.Add((condition, standing.Arguments[0].Syntax.GetLocation()));
                 ensures = Both(ensures, condition);
+            }
+
+            if (ExpressionTranslator.IsTooDeep(requires) || ExpressionTranslator.IsTooDeep(ensures))
+            {
+                report(ExpressionTranslator.TooManyClauses(location, method.Name));
+                return null;
             }
 
             if (!complete)
@@ -635,6 +641,54 @@ namespace Selvage.Frontend.Binding
             _rule = rule; _target = target; _report = report;
         }
 
+        /// <summary>
+        /// How many levels a condition may have. Every level is a call inside a call for all code that reads it, and .NET ends a process whose stack is used up without a word.
+        /// Lean gives up between 200 and 250 (ADR-72).
+        /// </summary>
+        internal const int MostLevels = 500;
+
+        /// <summary>Whether a tree has more than <see cref="MostLevels"/> levels. It goes level by level and needs no stack, and it looks once at what several parents of a level share.</summary>
+        internal static bool IsTooDeep<T>(T root, System.Func<T, IEnumerable<T>> children)
+            where T : class
+        {
+            var level = new List<T> { root };
+            for (var levels = 1; levels <= MostLevels; levels++)
+            {
+                level = level.SelectMany(children).Distinct().ToList();
+                if (level.Count == 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal static bool IsTooDeep(IrExpr? condition) => condition != null && IsTooDeep(condition, e => e.Children);
+
+        /// <summary>That several clauses, each of which may be read, are too many together.</summary>
+        internal static Diagnostic TooManyClauses(Location location, string rule)
+            => Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, location, rule, Inv($"more than {MostLevels} clauses and operations inside each other"));
+
+        /// <summary>A condition from its first operation on. Everything that reads one comes in here.</summary>
+        protected IrExpr? TranslateWhole(IOperation op)
+        {
+            // The operations first, because the translation itself goes down level by level. A few of them, such as Math.Clamp, become several levels.
+            if (!IsTooDeep(op, o => o.ChildOperations))
+            {
+                var condition = Translate(op);
+                if (!IsTooDeep(condition))
+                {
+                    return condition;
+                }
+            }
+
+            Unsupported(op.Syntax, Inv($"a condition with more than {MostLevels} operations inside each other"));
+            return null;
+        }
+
+        private static string Inv(System.FormattableString text) => System.FormattableString.Invariant(text);
+
         // ADR-44. Only the integer overloads on the same core library as the primitive result type.
         internal static bool IsIntegerMath(IMethodSymbol method)
             => method.IsStatic && method.Name is "Min" or "Max" or "Clamp"
@@ -705,7 +759,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var body = Translate(ret.ReturnedValue);
+            var body = TranslateWhole(ret.ReturnedValue);
             if (body != null && body.Type != IrType.Bool)
             {
                 Unsupported(ret.ReturnedValue.Syntax, "predicate without Bool result");
@@ -904,7 +958,7 @@ namespace Selvage.Frontend.Binding
         private static IrExpr Exact(IrExpr value)
             => value.Type == IrType.BigInteger ? value : value.Kind == IrKind.Const ? IrExpr.Const(IrType.BigInteger, value.Value!) : IrExpr.WidenBig(value);
 
-        private IrExpr? TranslateConstant(IOperation op)
+        private static IrExpr? TranslateConstant(IOperation op)
         {
             var type = ContractBinder.MapType(op.Type);
             var value = op.ConstantValue.Value;

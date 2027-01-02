@@ -84,11 +84,11 @@ public sealed class ObjectContractTests
     [DataRow("_coin != null", "IsNull arg0._coin")]
     [DataRow("other == this", "Same arg1@old arg0@old")]
     [DataRow("ReferenceEquals(other, _next)", "Same arg1@old arg0._next")]
-    [DataRow("_name == null", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32", DisplayName = "string and null")]
-    [DataRow("_name == \"x\"", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32", DisplayName = "string and literal")]
-    [DataRow("Spec.Old(_name) != _title", "IsNull arg0._name@old", "Value arg0._name.value@old Int64", "Value arg0._name.length@old Int32", "IsNull arg0._title", "Value arg0._title.value Int64", "Value arg0._title.length Int32", DisplayName = "two strings")]
-    [DataRow("string.IsNullOrEmpty(_name)", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32")]
-    [DataRow("_name.Length == 3", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32", DisplayName = "length of a string")]
+    [DataRow("_name == null", "IsNull arg0._name", "Value arg0._name.value BigInteger", "Value arg0._name.length Int32", DisplayName = "string and null")]
+    [DataRow("_name == \"x\"", "IsNull arg0._name", "Value arg0._name.value BigInteger", "Value arg0._name.length Int32", DisplayName = "string and literal")]
+    [DataRow("Spec.Old(_name) != _title", "IsNull arg0._name@old", "Value arg0._name.value@old BigInteger", "Value arg0._name.length@old Int32", "IsNull arg0._title", "Value arg0._title.value BigInteger", "Value arg0._title.length Int32", DisplayName = "two strings")]
+    [DataRow("string.IsNullOrEmpty(_name)", "IsNull arg0._name", "Value arg0._name.value BigInteger", "Value arg0._name.length Int32")]
+    [DataRow("_name.Length == 3", "IsNull arg0._name", "Value arg0._name.value BigInteger", "Value arg0._name.length Int32", DisplayName = "length of a string")]
     [DataRow("_limit == null", "IsNull arg0._limit", DisplayName = "empty Nullable")]
     [DataRow("_limit is not null", "IsNull arg0._limit")]
     [DataRow("_limit == (int?)null", "IsNull arg0._limit", DisplayName = "null of a Nullable")]
@@ -924,7 +924,7 @@ public sealed class ObjectContractTests
     {
         var rule = StringRule(text + " == b");
         var joined = rule.Observed.Where(o => o.Kind == IrObservationKind.Joined).ToList();
-        CollectionAssert.AreEqual(new[] { IrType.Int64, IrType.Int32 }, joined.Select(o => o.Type).ToArray(), "The number and the length.");
+        CollectionAssert.AreEqual(new[] { IrType.BigInteger, IrType.Int32 }, joined.Select(o => o.Type).ToArray(), "The number and the length.");
         Assert.AreEqual(2, IrJsonWriter.WriteRule(rule).Split("\"joined\": " + steps + "}").Length - 1, IrJsonWriter.WriteRule(rule));
         Assert.IsEmpty(IrTypeChecker.Check(rule));
         CollectionAssert.AreEquivalent(joined[0].Text!.All.Where(t => t is { IsLiteral: true, Text: not null }).Select(t => t.Text).Distinct().ToList(), IrText.In(rule).Distinct().ToList());
@@ -981,14 +981,14 @@ public sealed class ObjectContractTests
         StringAssert.Contains(lean, $".joined (.join (.join (.place ⟨.arg 0, [], true⟩) (.literal {IrText.Number("x")} 1)) (.place ⟨.arg 1, [], true⟩)) false");
         StringAssert.Contains(LeanEmitter.ProgramContract(StringRule("string.Concat(a, null) == b"), _ => "0x7A000001", _ => "?"), ".joined (.join (.place ⟨.arg 0, [], true⟩) (.literal 0 0)) true");
         // Two choices make four texts, and the constants next to a choice stay apart from it, as in the code.
-        Assert.AreEqual(4, StringRule("(a ?? \"1\") + \"2\" + (b ?? \"3\") == b").Observed.Count(o => o.Kind == IrObservationKind.Joined && o.Type == IrType.Int64));
+        Assert.AreEqual(4, StringRule("(a ?? \"1\") + \"2\" + (b ?? \"3\") == b").Observed.Count(o => o.Kind == IrObservationKind.Joined && o.Type == IrType.BigInteger));
     }
 
     [TestMethod]
     public void ObservationsOfJoinedTextsAreTheSameOnlyForTheSameSteps()
     {
-        var a = IrJoined.At(new IrPlace(0, new IrField[0], true));
-        var b = IrJoined.At(new IrPlace(1, new IrField[0], true));
+        var a = IrJoined.At(new IrPlace(0, [], true));
+        var b = IrJoined.At(new IrPlace(1, [], true));
         var one = IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false);
         Assert.AreEqual(one, IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false));
         Assert.AreEqual(one.GetHashCode(), IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false).GetHashCode());
@@ -1029,13 +1029,13 @@ public sealed class ObjectContractTests
     [TestMethod]
     public void OnlyStringsAreJoined()
     {
-        var at = new IrPlace(0, new IrField[0], true);
+        var at = new IrPlace(0, [], true);
         IReadOnlyList<string> Errors(IrSlot slot, IrPlace place) => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [slot], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true),
             [IrObservation.Joined(IrJoined.Join(IrJoined.At(place), IrJoined.Of("x")), true)]));
         Assert.IsEmpty(Errors(IrSlot.Class("System.String"), at));
         Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("N.C"), at));
-        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(1, new IrField[0], true)));
-        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(IrPlace.ResultRoot, new IrField[0], false)));
+        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(1, [], true)));
+        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(IrPlace.ResultRoot, [], false)));
         Assert.IsEmpty(Errors(IrSlot.Class("N.C"), at.Then(new IrField("N.C", "Name"))));
     }
 
@@ -1058,6 +1058,16 @@ public sealed class ObjectContractTests
         return bound.Rules.Single().Rule;
     }
 
+    /// <summary>The record of a contract stays as it was before the numbers of the texts changed, so that an approval of an earlier version holds (ADR-71). The digests were made by the code before that change.</summary>
+    [TestMethod]
+    [DataRow("a == \"high\" || b == null || a == \"\"", "C6EE71A50E29CC275D8533B212D44A6AF161CC776CD3A6B164B79D3E24468F61")]
+    [DataRow("a == \"42\" || a != \"-2147483648\" && a == \"2147483648\"", "189A32F9138DB801105E067C4351F90911366F66216FFF6D921DA26C46A12BA7")]
+    [DataRow("(a ?? \"none\") + \"-7\" + b == (b == null ? null : a)", "8F3718C469A81FD780EDD347D5F92E2B1F524C3290ABD2834C7AF6A61FA1467D")]
+    [DataRow("(a == null ? b : a) == (b == \"\\uffff\" ? null : \"x\")", "B2072E58D17A6F18F895575A8A754876E9220C492FD8FB117BAFA74D370CD90A")]
+    [DataRow("a.Length > 3 && string.IsNullOrEmpty(b)", "B27A315C9D978148894A2136917C15010536B23C8D4CCAAF8E534D760EF0E215")]
+    public void TheRecordOfAContractAboutStringsIsTheOneOfEarlierVersions(string condition, string digest) // issue 574
+        => Assert.AreEqual(digest, System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(IrJsonWriter.WriteRule(StringRule(condition))))));
+
     [TestMethod]
     public void TextOfALiteralStandsInTheContractAndTwoTextsWithOneNumberAreNoticed()
     {
@@ -1065,8 +1075,8 @@ public sealed class ObjectContractTests
         CollectionAssert.AreEqual(new[] { "high", "l\u00f6w" }, IrText.In(rule).ToArray());
         StringAssert.Contains(IrJsonWriter.WriteRule(rule), "\"text\": \"l\\u00f6w\"");
         // The first six bytes of the SHA-256 of no byte are e3 b0 c4 42 98 fc.
-        Assert.AreEqual(0xFC9842C4B0E3L, IrText.Number(""));
-        Assert.AreEqual('\uffff', (char)(IrText.Number("\uffffa") >> 48), "The first character stands in front.");
+        Assert.AreEqual(new System.Numerics.BigInteger(0xFC9842C4B0E3L), IrText.Number(""));
+        Assert.AreEqual('\uffff', (char)(ushort)(IrText.Number("\uffffa") >> 80), "The first character stands in front.");
         Assert.AreNotEqual(IrText.Number("a"), IrText.Number("\u6100"));
         Assert.IsFalse(IrText.Collide(["a", "b", "a"], IrText.Number));
         Assert.IsTrue(IrText.Collide(["a", "b"], _ => 1L));

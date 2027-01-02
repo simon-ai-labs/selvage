@@ -7,10 +7,10 @@ namespace Selvage.Frontend.Binding
     internal sealed partial class LoopTranslator
     {
         /// <summary>What stands for the entry of a pass in a <c>foreach</c>; null for any other loop. Before the first pass there is no entry.</summary>
-        private IReadOnlyList<ILocalSymbol>? _entry;
+        private IReadOnlyList<ILocalSymbol>? _variables;
 
         /// <summary>The variables without a name; none outside of a <c>foreach</c>.</summary>
-        private string[] _hidden = new string[0];
+        private string[] _hidden = [];
 
         /// <summary>The parameter of the clause that is being read.</summary>
         private IParameterSymbol? _position;
@@ -24,7 +24,7 @@ namespace Selvage.Frontend.Binding
         /// <summary>The two variables come first, so that whoever looks for their places knows where they are.</summary>
         private void Enter(SemanticModel model, CommonForEachStatementSyntax loop)
         {
-            _entry = ((ILoopOperation)model.GetOperation(loop)!).Locals;
+            _variables = ((ILoopOperation)model.GetOperation(loop)!).Locals;
             _hidden = new[] { IrLoop.Entries, IrLoop.Position };
         }
 
@@ -34,12 +34,12 @@ namespace Selvage.Frontend.Binding
             return TranslateLoopClause(clause);
         }
 
-        private IrExpr Passed => Observe(IrObservation.Value(new IrPlace(IrLoop.Local + 1, new IrField[0], true), IrType.Int32));
+        private IrExpr Passed => Observe(IrObservation.Value(new IrPlace(IrLoop.Local + 1 + FirstRoot, [], true), IrType.Int32));
 
         private IrExpr All => Observe(IrObservation.Value(new IrPlace(IrLoop.Local, new[] { IrArray.Length }, false), IrType.Int32));
 
         /// <summary>An array that is null comes to the condition and throws there.</summary>
-        private IrExpr Missing => Observe(IrObservation.IsNull(new IrPlace(IrLoop.Local, new IrField[0], false)));
+        private IrExpr Missing => Observe(IrObservation.IsNull(new IrPlace(IrLoop.Local, [], false)));
 
         private IrExpr Between()
             => IrExpr.Binary(IrOp.Or, IrType.Bool, false, Missing, IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Le, IrType.Bool, false, IrExpr.Int32(0), Passed), IrExpr.Binary(IrOp.Le, IrType.Bool, false, Passed, All)));
@@ -48,7 +48,7 @@ namespace Selvage.Frontend.Binding
 
         private bool IsPosition(IOperation op) => op is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, _position);
 
-        private bool IsEntry(IOperation op) => op is ILocalReferenceOperation { Local: var local } && _entry?.Contains(local, SymbolEqualityComparer.Default) == true;
+        private bool IsEntry(IOperation op) => op is ILocalReferenceOperation { Local: var local } && _variables?.Contains(local, SymbolEqualityComparer.Default) == true;
 
         private IrExpr? RefuseEntry(IOperation op)
         {

@@ -25,6 +25,12 @@ namespace Selvage.Frontend.Binding
 
             if (ContractBinder.EntryType(call.TargetMethod.TypeArguments[0]) is { } entry)
             {
+                if (_entry != null)
+                {
+                    Unsupported(call.Syntax, "a comparison of arrays or lists inside of a condition for entries");
+                    return null;
+                }
+
                 return Entries(entry);
             }
 
@@ -49,7 +55,7 @@ namespace Selvage.Frontend.Binding
                 {
                     var (observations, indices) = (_observations, _indices);
                     (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
-                    var equal = Expand(type, new IrPlace(0, new IrField[0], left.Old), new IrPlace(1, new IrField[0], right.Old));
+                    var equal = Expand(type, new IrPlace(0, [], left.Old), new IrPlace(1, [], right.Old));
                     var entries = _observations;
                     (_observations, _indices) = (observations, indices);
                     if (equal is null)
@@ -58,12 +64,12 @@ namespace Selvage.Frontend.Binding
                     }
 
                     var comparison = IrObservation.Items(left, right, entries, equal, anyOrder);
-                    if (_observations.TrueForAll(o => o.Kind != IrObservationKind.Items || o.Equals(comparison)))
+                    if (!anyOrder || _observations.TrueForAll(o => !o.AnyOrder || o.Equals(comparison)))
                     {
                         return Observe(comparison);
                     }
 
-                    Unsupported(call.Syntax, "a second comparison of arrays or lists; a rule has at most one");
+                    Unsupported(call.Syntax, "a second comparison of arrays or lists in any order; a rule has at most one");
                     return null;
                 }
 
@@ -135,7 +141,7 @@ namespace Selvage.Frontend.Binding
                 return Old(call, () => Operand(call.Arguments[0].Value));
             }
 
-            return PlaceOf(op) is { } place ? new IrPlace(place.Root, place.Fields, _old) : null;
+            return Fixed(op) is { } place ? new IrPlace(place.Root, place.Fields, _old) : null;
         }
     }
 }

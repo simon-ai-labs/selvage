@@ -15,7 +15,7 @@ public static class ImageOverloads
     extension(ProgramExtractor)
     {
         public static ProgramExtraction Extract(byte[] bytes, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false,
-            Func<string, long>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false)
+            Func<string, System.Numerics.BigInteger>? texts = null, bool throws = false, string? beside = null, bool floatingPoint = false)
         {
             using var image = new AssemblyImage(bytes);
             return ProgramExtractor.Extract(image, methodToken, named, foreign, loops, counts, texts, throws, beside, floatingPoint);
@@ -27,7 +27,7 @@ public static class ImageOverloads
         public static IReadOnlySet<long> Of(byte[] bytes, int methodToken)
         {
             using var image = new AssemblyImage(bytes);
-            return CodeConstants.Of(image, methodToken);
+            return CodeConstants.Of(image, methodToken, Selvage.Frontend.Ir.IrText.Written);
         }
     }
 

@@ -18,7 +18,7 @@ namespace Selvage.Program
 open Selvage
 
 /-- A reference that exists before the call. An entry can stand at a position that is no constant, so the same type names the numbers that say
-    which entry it is: one type without a mutual one is what the kernel compares fastest. `Env.loc` reads a reference, `Env.position` a number. -/
+    which entry it is, and neither this type nor `Term` is a mutual one. `Env.loc` reads a reference, `Env.position` a number. -/
 inductive Loc where
   | arg (index : Nat)
   | field (of : Loc) (field : Nat)
@@ -57,8 +57,10 @@ inductive Term where
   | item (of : Loc)
   /-- The number in an array or a list at a position. -/
   | entry (of position : Loc)
-  /-- 1 if the comparison of the arrays yields `true` on the start, otherwise 0. -/
-  | same
+  /-- Whether `body` holds at every position of the array or the list that is smaller than `below` (issue 580). `body` reads the entry there as `item`. -/
+  | every (of : Loc) (below body : Term)
+  /-- 1 if the comparison of arrays at this position of the rule yields `true` on the start, otherwise 0. -/
+  | same (comparison : Nat)
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
@@ -75,7 +77,7 @@ inductive Term where
   | ask (question : Nat) (object key : Term)
   /-- The number, or 2147483647 if it is greater: the length of a joined text. -/
   | cap (a : Term)
-  /-- The first character of the decimal text of an `int`, or the length of that text (ADR-64). -/
+  /-- The first character of the decimal text of an `int` or a `long`, or the length of that text (ADR-64). -/
   | written (length : Bool) (a : Term)
   | wrap32 (a : Term)
   | wrap64 (a : Term)
@@ -106,13 +108,23 @@ inductive VC where
   | all (body rest : VC)
   deriving Repr, Lean.ToExpr
 
-/-- What a run is about besides its start: a comparison of the parameters `left` and `right`, and the methods proven to count. -/
-structure Compared where
+/-- A comparison of a rule and the two parameters it is about. -/
+structure Pair where
   items : Items
   left : Nat
   right : Nat
-  counters : List Nat
   deriving Repr
+
+/-- What a run is about besides its start: the comparisons of the rule, in its order, and the methods proven to count for the one in any order. `choices` says
+    which comparison a call of `SequenceEqual` decides, if there are several about the same parameters. It is a guess and proves nothing. -/
+structure Compared where
+  pairs : List Pair
+  counters : List Nat
+  choices : List (List Nat × Nat) := []
+  deriving Repr
+
+/-- The comparison in any order that the counting methods are about: the first one. -/
+def Compared.counted (r : Compared) : Option Pair := r.pairs.find? (·.items.anyOrder)
 
 /-- The unknown start of a run. -/
 structure Env where
@@ -123,8 +135,9 @@ structure Env where
   /-- Only for loops: the current position, what the slots hold whose value does not matter, and `Term.same`. -/
   index : Nat := 0
   junk : Nat → Value := fun _ => .code 0
-  same : Bool := false
-  /-- Only for a rule that compares entries: when two are the same, and what is asked. -/
+  same : Nat → Bool := fun _ => false
+  /-- Only for a rule that compares entries: what the call returns, when two entries are the same for the methods that count, and what is asked. -/
+  result : Option Value := none
   equal : Value → Value → Bool := fun _ _ => false
   rule : Option Compared := none
 
@@ -174,6 +187,7 @@ def Env.position (E : Env) : Loc → Int
   | .arg i => (E.args[i]?.map Value.int).getD 0
   | .field l f => (E.slot (E.loc l) f).int
   | .len l => (E.items (E.loc l)).length
+  | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
   | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
   | .plus a b => E.position a + E.position b
   | .minus a b => E.position a - E.position b
@@ -183,9 +197,9 @@ def Env.position (E : Env) : Loc → Int
   | _ => 0
 end
 
-/-- The first character and the length of the decimal text of an `int`. Both stay names for `omega`; what is used of them is their range. -/
-def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 32 n).toInt).headD 0
-def digitsInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 32 n).toInt).length
+/-- The first character and the length of the decimal text of a `long`. Both stay names for `omega`; what is used of them is their range. -/
+def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 64 n).toInt).headD 0
+def digitsInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 64 n).toInt).length
 
 theorem digitUnits_range : ∀ (fuel n : Nat), n < 10 ^ (fuel + 1) → 1 ≤ (digitUnits fuel n).length ∧ (digitUnits fuel n).length ≤ fuel + 1 ∧ 48 ≤ (digitUnits fuel n).headD 0 ∧ (digitUnits fuel n).headD 0 ≤ 57
   | 0, n, h => by simp only [digitUnits, List.length_cons, List.length_nil, List.headD_cons]; omega
@@ -198,16 +212,16 @@ theorem digitUnits_range : ∀ (fuel n : Nat), n < 10 ^ (fuel + 1) → 1 ≤ (di
       | nil => rw [hd] at this; simp at this
       | cons d ds => rw [hd] at this; simp only [List.cons_append, List.length_cons, List.length_append, List.length_nil, List.headD_cons] at this ⊢; omega
 
-theorem decimalUnits_range (n : BitVec 32) : 1 ≤ (decimalUnits n.toInt).length ∧ (decimalUnits n.toInt).length ≤ 11 ∧ 45 ≤ (decimalUnits n.toInt).headD 0 ∧ (decimalUnits n.toInt).headD 0 ≤ 57 := by
+theorem decimalUnits_range (n : BitVec 64) : 1 ≤ (decimalUnits n.toInt).length ∧ (decimalUnits n.toInt).length ≤ 20 ∧ 45 ≤ (decimalUnits n.toInt).headD 0 ∧ (decimalUnits n.toInt).headD 0 ≤ 57 := by
   have h1 := BitVec.le_toInt n; have h2 := BitVec.toInt_lt (x := n)
-  have := digitUnits_range 9 n.toInt.natAbs (by omega)
+  have := digitUnits_range 18 n.toInt.natAbs (by omega)
   unfold decimalUnits
   split
   · simp only [List.cons_append, List.nil_append, List.length_cons, List.headD_cons]; omega
   · simp only [List.nil_append]; omega
 
-theorem lead_range (n : Int) : 45 ≤ leadInt n ∧ leadInt n ≤ 57 := by unfold leadInt; have := decimalUnits_range (BitVec.ofInt 32 n); omega
-theorem digits_range (n : Int) : 1 ≤ digitsInt n ∧ digitsInt n ≤ 11 := by unfold digitsInt; have := decimalUnits_range (BitVec.ofInt 32 n); omega
+theorem lead_range (n : Int) : 45 ≤ leadInt n ∧ leadInt n ≤ 57 := by unfold leadInt; have := decimalUnits_range (BitVec.ofInt 64 n); omega
+theorem digits_range (n : Int) : 1 ≤ digitsInt n ∧ digitsInt n ≤ 20 := by unfold digitsInt; have := decimalUnits_range (BitVec.ofInt 64 n); omega
 /-- Two numbers are different, or their texts begin and are as long as each other. -/
 theorem written_same (n m : Int) : n < m ∨ m < n ∨ (leadInt n = leadInt m ∧ digitsInt n = digitsInt m) := by
   by_cases h : n = m
@@ -222,49 +236,50 @@ def number : Option Nat → Int
 
 open Classical in
 mutual
-noncomputable def Env.int (E : Env) : Term → Int
-  | .lit n => n
-  | .arg i => (E.args[i]?.map Value.int).getD 0
-  | .field l f => (E.slot (E.loc l) f).int
-  | .addr l => number (E.loc l)
-  | .len l => (E.items (E.loc l)).length
-  | .count l l' => (E.items (E.loc l)).countP (E.equal · (((E.items (E.loc l'))[E.index]?).getD (.code 0)))
-  | .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
-  | .index => E.index
-  | .same => if E.same then 1 else 0
-  | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
-  | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
-  | .add a b => E.int a + E.int b
-  | .sub a b => E.int a - E.int b
-  | .mul a b => E.int a * E.int b
-  | .div a k => E.int a / k
-  | .mod a k => E.int a % k
-  | .quot a b => (E.int a).tdiv (E.int b)
-  | .band a b => bitAnd (E.int a) (E.int b)
-  | .join a la b lb => (E.world.texts.joined (.ofInt 64 (E.int a), .ofInt 32 (E.int la)) (.ofInt 64 (E.int b), .ofInt 32 (E.int lb))).1.toInt
-  | .char a i => (E.world.texts.char (.ofInt 64 (E.int a)) i).toNat
-  | .ask q a k => (E.world.texts.ask q (E.int a).toNat (.ofInt 64 (E.int k))).toInt
-  | .cap a => min (E.int a) 2147483647
-  | .written length a => if length then digitsInt (E.int a) else leadInt (E.int a)
-  | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
-  | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
-  | .uns32 a => E.int a % 4294967296
-  | .uns64 a => E.int a % 18446744073709551616
-  | .dec a => Dec.round (E.int a)
-  | .flag p => if E.prop p then 1 else 0
-  | .ite p a b => if E.prop p then E.int a else E.int b
-  | _ => 0
-noncomputable def Env.prop (E : Env) : Term → Prop
-  | .tt => True
-  | .ff => False
-  | .eq a b => E.int a = E.int b
-  | .lt a b => E.int a < E.int b
-  | .le a b => E.int a ≤ E.int b
-  | .iff p q => E.prop p ↔ E.prop q
-  | .not p => ¬ E.prop p
-  | .and p q => E.prop p ∧ E.prop q
-  | .or p q => E.prop p ∨ E.prop q
-  | _ => False
+noncomputable def Env.int : Env → Term → Int
+  | _, .lit n => n
+  | E, .arg i => (E.args[i]?.map Value.int).getD 0
+  | E, .field l f => (E.slot (E.loc l) f).int
+  | E, .addr l => number (E.loc l)
+  | E, .len l => (E.items (E.loc l)).length
+  | E, .count l l' => (E.items (E.loc l)).countP (E.equal · (((E.items (E.loc l'))[E.index]?).getD (.code 0)))
+  | E, .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
+  | E, .index => E.index
+  | E, .same n => if E.same n then 1 else 0
+  | E, .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
+  | E, .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
+  | E, .add a b => E.int a + E.int b
+  | E, .sub a b => E.int a - E.int b
+  | E, .mul a b => E.int a * E.int b
+  | E, .div a k => E.int a / k
+  | E, .mod a k => E.int a % k
+  | E, .quot a b => (E.int a).tdiv (E.int b)
+  | E, .band a b => bitAnd (E.int a) (E.int b)
+  | E, .join a la b lb => (E.world.texts.joined (E.int a, .ofInt 32 (E.int la)) (E.int b, .ofInt 32 (E.int lb))).1
+  | E, .char a i => (E.world.texts.char (E.int a) i).toNat
+  | E, .ask q a k => (E.world.texts.ask q (E.int a).toNat (E.int k)).toInt
+  | E, .cap a => min (E.int a) 2147483647
+  | E, .written length a => if length then digitsInt (E.int a) else leadInt (E.int a)
+  | E, .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
+  | E, .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
+  | E, .uns32 a => E.int a % 4294967296
+  | E, .uns64 a => E.int a % 18446744073709551616
+  | E, .dec a => Dec.round (E.int a)
+  | E, .flag p => if E.prop p then 1 else 0
+  | E, .ite p a b => if E.prop p then E.int a else E.int b
+  | _, _ => 0
+noncomputable def Env.prop : Env → Term → Prop
+  | _, .tt => True
+  | _, .ff => False
+  | E, .eq a b => E.int a = E.int b
+  | E, .lt a b => E.int a < E.int b
+  | E, .le a b => E.int a ≤ E.int b
+  | E, .iff p q => E.prop p ↔ E.prop q
+  | E, .not p => ¬ E.prop p
+  | E, .and p q => E.prop p ∧ E.prop q
+  | E, .or p q => E.prop p ∨ E.prop q
+  | E, .every l n p => ∀ i : Nat, i < (E.items (E.loc l)).length → (i : Int) < E.int n → Env.prop { E with index := i } p
+  | _, _ => False
 end
 
 /-- The same start at another position of a loop. -/
@@ -347,9 +362,8 @@ def Term.mkMul : Term → Term → Term
 def Term.bounds : Term → Option (Int × Int)
   | .lit n => some (n, n)
   | .flag _ => some (0, 1)
-  | .join _ _ _ _ => some (-9223372036854775808, 9223372036854775807)
   | .char _ _ => some (0, 65535)
-  | .written length _ => some (if length then (1, 11) else (45, 57))
+  | .written length _ => some (if length then (1, 20) else (45, 57))
   | .cap a => match a.bounds with
     | some (lo, hi) => some (min lo 2147483647, min hi 2147483647)
     | none => none
@@ -553,11 +567,7 @@ theorem bounds_sound {t : Term} {lo hi : Int} (h : t.bounds = some (lo, hi)) : l
   induction t generalizing lo hi with
   | lit n => cases h; simp [Env.int]
   | flag p => cases h; simp only [Env.int]; split <;> simp
-  | join a la b lb =>
-    cases h; simp only [Env.int]
-    generalize (E.world.texts.joined _ _).1 = x
-    have h1 := BitVec.le_toInt x; have h2 := BitVec.toInt_lt (x := x); omega
-  | char a i => cases h; simp only [Env.int]; have := (E.world.texts.char (.ofInt 64 (E.int a)) i).isLt; omega
+  | char a i => cases h; simp only [Env.int]; have := (E.world.texts.char (E.int a) i).isLt; omega
   | written length a =>
     have h1 := lead_range (E.int a); have h2 := digits_range (E.int a)
     cases length <;> (cases h; simp only [Env.int, Bool.false_eq_true, ite_true, ite_false]; omega)

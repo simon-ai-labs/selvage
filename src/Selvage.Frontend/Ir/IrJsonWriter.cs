@@ -3,7 +3,8 @@ namespace Selvage.Frontend.Ir
     /// <summary>
     /// Deterministic serialization of the contract representation: fixed key order,
     /// UTF-8 without BOM, LF, two spaces of indentation, trailing newline. The same
-    /// rule yields the same bytes on every machine; source paths are not included.
+    /// rule yields the same bytes on every machine; source paths are not included. The number of a text is written
+    /// as the <c>Int64</c> it was before 1.7.0, so that the digest of an approved contract stays; the text stands beside it.
     /// </summary>
     public static class IrJsonWriter
     {
@@ -71,19 +72,19 @@ namespace Selvage.Frontend.Ir
             }
             else
             {
-                WriteExpr(sb, rule.Requires);
+                WriteExpr(sb, rule.Requires, rule.Observed);
             }
 
             sb.Append(",\n");
             sb.Append(pad).Append("  \"ensures\": ");
-            WriteExpr(sb, rule.Ensures);
+            WriteExpr(sb, rule.Ensures, rule.Observed);
             if (rule.Throws.Count > 0)
             {
                 sb.Append(",\n").Append(pad).Append("  \"throws\": [");
                 for (var i = 0; i < rule.Throws.Count; i++)
                 {
                     sb.Append(i == 0 ? "" : ", ").Append("{\"exception\": ").Append(Quote(rule.Throws[i].Exception)).Append(", \"when\": ");
-                    WriteExpr(sb, rule.Throws[i].Condition);
+                    WriteExpr(sb, rule.Throws[i].Condition, rule.Observed);
                     sb.Append('}');
                 }
 
@@ -95,9 +96,9 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>An observation: kind, type and one or two places; for two arrays also what makes two entries the same.</summary>
         private static string Observation(IrObservation o)
-            => "{\"o\": " + Quote(o.Kind.ToString().ToLowerInvariant()) + ", \"t\": " + Quote(o.Type.ToString()) + ", \"p\": ["
+            => "{\"o\": " + Quote(o.Kind.ToString().ToLowerInvariant()) + ", \"t\": " + Quote((o.IsTextNumber ? IrType.Int64 : o.Type).ToString()) + ", \"p\": ["
                 + string.Join(", ", o.Places.Select(p => "{\"root\": " + (p.Root == IrPlace.ResultRoot ? "\"result\"" : p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + (o.Text is null ? "" : ", \"joined\": " + Joined(o.Text)) + Key(o.Key) + Entries(o) + "}";
+                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + (o.Text is null ? "" : ", \"joined\": " + Joined(o.Text)) + Key(o.Key) + Entries(o) + Below(o) + "}";
 
         /// <summary>A joined text: a place by its position in <c>p</c>, in an object if a number is there, a text of the rule or null, or a list of the two that are joined.</summary>
         private static string Joined(IrJoined text)
@@ -125,6 +126,11 @@ namespace Selvage.Frontend.Ir
             return sb.ToString();
         }
 
+        /// <summary>An entry at a computed position: the fields behind it, and whether it is asked for null. The second place in <c>p</c> is the position.</summary>
+        private static string Below(IrObservation o)
+            => o.Kind != IrObservationKind.Entry ? "" : ", \"below\": [" + string.Join(", ", o.Below.Select(f => Quote(f.ToString()))) + "], \"null\": " + (o.AsksForNull ? "true" : "false");
+
+        /// <summary>A comparison of entries. A third place in <c>p</c> is the number of entries that count (<see cref="IrObservation.UpTo"/>).</summary>
         private static string Entries(IrObservation o)
         {
             if (o.Equal is null)
@@ -133,18 +139,24 @@ namespace Selvage.Frontend.Ir
             }
 
             var sb = new StringBuilder((o.AnyOrder ? ", \"anyOrder\": true" : "") + ", \"observe\": [" + string.Join(", ", o.Entries.Select(Observation)) + "], \"equal\": ");
-            WriteExpr(sb, o.Equal);
+            WriteExpr(sb, o.Equal, o.Entries);
             return sb.ToString();
         }
 
+        /// <summary>An expression that names no text of a caller, on one line.</summary>
+        public static void WriteExpr(StringBuilder sb, IrExpr e) => WriteExpr(sb, e, []);
+
         /// <summary>An expression on one line. Keys: k, t, then node-specific.</summary>
-        public static void WriteExpr(StringBuilder sb, IrExpr e)
+        /// <param name="observed">What the arguments stand for.</param>
+        /// <param name="isText">Whether the expression is compared with the number of a text and so is one, also where it is the constant 0 of a text that is null.</param>
+        private static void WriteExpr(StringBuilder sb, IrExpr e, IReadOnlyList<IrObservation> observed, bool isText = false)
         {
-            sb.Append("{\"k\": ").Append(Quote(KindName(e.Kind))).Append(", \"t\": ").Append(Quote(e.Type.ToString()));
+            isText |= IsText(e, observed);
+            sb.Append("{\"k\": ").Append(Quote(KindName(e.Kind))).Append(", \"t\": ").Append(Quote((isText ? IrType.Int64 : e.Type).ToString()));
             switch (e.Kind)
             {
                 case IrKind.Const:
-                    sb.Append(", \"v\": ").Append(Quote(e.Value!));
+                    sb.Append(", \"v\": ").Append(Quote(e.Text is null ? e.Value! : IrText.Recorded(e.Text).ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     if (e.Text != null)
                     {
                         sb.Append(", \"text\": ").Append(Quote(e.Text));
@@ -164,22 +176,26 @@ namespace Selvage.Frontend.Ir
                         sb.Append(", \"checked\": ").Append(e.Checked ? "true" : "false");
                     }
 
-                    WriteChildren(sb, e);
+                    WriteChildren(sb, e, observed, isText);
                     break;
                 case IrKind.Cond:
                 case IrKind.Widen:
                 case IrKind.WidenUn:
                 case IrKind.WidenBig:
                 case IrKind.WidenDec:
-                    WriteChildren(sb, e);
+                    WriteChildren(sb, e, observed, isText);
                     break;
             }
 
             sb.Append('}');
         }
 
-        private static void WriteChildren(StringBuilder sb, IrExpr e)
+        private static bool IsText(IrExpr e, IReadOnlyList<IrObservation> observed)
+            => e.Text != null || (e.Kind == IrKind.Param && e.Index < observed.Count && observed[e.Index].IsTextNumber) || (e.Kind == IrKind.Cond && e.Children.Skip(1).Any(c => IsText(c, observed)));
+
+        private static void WriteChildren(StringBuilder sb, IrExpr e, IReadOnlyList<IrObservation> observed, bool isText)
         {
+            isText = e.Kind == IrKind.Cond ? isText : e.Kind == IrKind.Binary && e.Children.Any(c => IsText(c, observed));
             sb.Append(", \"a\": [");
             for (var i = 0; i < e.Children.Count; i++)
             {
@@ -188,7 +204,7 @@ namespace Selvage.Frontend.Ir
                     sb.Append(", ");
                 }
 
-                WriteExpr(sb, e.Children[i]);
+                WriteExpr(sb, e.Children[i], observed, isText && !(e.Kind == IrKind.Cond && i == 0));
             }
 
             sb.Append(']');

@@ -167,6 +167,9 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>Whether a set, a list or a dictionary has a key, or the value a dictionary has for it (ADR-62).</summary>
         Asked,
+
+        /// <summary>An entry of an array or a list at a position that a place says, or what its fields lead to: the value, or whether it is null (ADR-79).</summary>
+        Entry,
     }
 
     /// <summary>The key a rule asks for: the value at a place, or a constant.</summary>
@@ -179,7 +182,7 @@ namespace Selvage.Frontend.Ir
 
         public IrPlace? Place { get; }
 
-        /// <summary>The number of the key as an Int64. A text the rule names carries it.</summary>
+        /// <summary>The number of the key as an Int64. A text the rule names is a BigInteger and carries the text.</summary>
         public IrExpr? Constant { get; }
 
         public bool IsText { get; }
@@ -199,7 +202,7 @@ namespace Selvage.Frontend.Ir
         public override int GetHashCode() => Place?.GetHashCode() ?? StringComparer.Ordinal.GetHashCode(Constant!.Value!);
     }
 
-    /// <summary>A text in a rule: that at a place, the decimal one of the <c>int</c> at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
+    /// <summary>A text in a rule: that at a place, the decimal one of the <c>int</c> or the <c>long</c> at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
     public sealed class IrJoined : IEquatable<IrJoined>
     {
         private IrJoined(IrPlace? place, string? text, IrJoined? left, IrJoined? right, bool isNumber = false)
@@ -209,7 +212,7 @@ namespace Selvage.Frontend.Ir
 
         public IrPlace? Place { get; }
 
-        /// <summary>Whether an <c>int</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-64).</summary>
+        /// <summary>Whether an <c>int</c>, a <c>long</c> or an enum is at <see cref="Place"/>, and the text is that number as the invariant culture writes it (ADR-64, ADR-71).</summary>
         public bool IsNumber { get; }
 
         /// <summary>The text the rule names. Null is the null reference; see <see cref="IsLiteral"/>.</summary>
@@ -261,10 +264,10 @@ namespace Selvage.Frontend.Ir
             return new IrJoined(null, null, left, right);
         }
 
-        public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : new IrPlace[0];
+        public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : [];
 
         /// <summary>The texts the rule names in it.</summary>
-        public IEnumerable<string> Texts => Left != null ? Left.Texts.Concat(Right!.Texts) : Text != null ? new[] { Text } : new string[0];
+        public IEnumerable<string> Texts => Left != null ? Left.Texts.Concat(Right!.Texts) : Text != null ? new[] { Text } : [];
 
         /// <summary>This text and every one it is joined from.</summary>
         public IEnumerable<IrJoined> All => Left != null ? Left.All.Concat(Right!.All).Concat(new[] { this }) : new[] { this };
@@ -280,19 +283,27 @@ namespace Selvage.Frontend.Ir
     /// </summary>
     public sealed class IrObservation : IEquatable<IrObservation>
     {
-        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null)
+        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null, IrKey? key = null, IrPlace? upTo = null, IReadOnlyList<IrField>? below = null, bool asksForNull = false)
         {
-            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
+            (Below, AsksForNull) = (below ?? [], asksForNull);
+            UpTo = upTo; Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? []; Equal = equal; AnyOrder = anyOrder; Text = text; Key = key;
         }
+
+        /// <summary>The position of the first argument of the call in <see cref="Entries"/>.</summary>
+        public const int CallRoot = 2;
 
         public IrObservationKind Kind { get; }
         public IrType Type { get; }
         public IrPlace Place { get; }
 
-        /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>.</summary>
+        /// <summary>Whether this is the number of a text, which the recorded contract calls an <c>Int64</c> (<see cref="IrJsonWriter"/>).</summary>
+        public bool IsTextNumber => Kind == IrObservationKind.Joined ? Type == IrType.BigInteger : Kind == IrObservationKind.Value && Place.Fields.Count > 0 && Place.Fields[Place.Fields.Count - 1].Equals(IrText.Field);
+
+        /// <summary>The second place of <see cref="IrObservationKind.Same"/> and <see cref="IrObservationKind.Items"/>, and the position of <see cref="IrObservationKind.Entry"/>, an <c>int</c>.</summary>
         public IrPlace? Other { get; }
 
-        /// <summary>For <see cref="IrObservationKind.Items"/>: what <see cref="Equal"/> reads of two entries. There argument 0 is the entry of the first array, argument 1 that of the second.</summary>
+        /// <summary>For <see cref="IrObservationKind.Items"/>: what <see cref="Equal"/> reads of two entries. There argument 0 is the entry of the first array, argument 1 that of the second,
+        /// and the arguments of the call follow from <see cref="CallRoot"/> on (ADR-73).</summary>
         public IReadOnlyList<IrObservation> Entries { get; }
 
         /// <summary>For <see cref="IrObservationKind.Items"/>: when two entries are the same.</summary>
@@ -301,13 +312,25 @@ namespace Selvage.Frontend.Ir
         /// <summary>For <see cref="IrObservationKind.Items"/>: the position does not matter, only how often an entry occurs.</summary>
         public bool AnyOrder { get; }
 
+        /// <summary>For <see cref="IrObservationKind.Items"/>: where the number stands before which the entries count, or null if all do. It is an <c>int</c>; none counts if it is negative.</summary>
+        public IrPlace? UpTo { get; }
+
+        /// <summary>For <see cref="IrObservationKind.Entry"/>: the fields behind the entry. They and the entry are read as <see cref="Place"/> is, before or after the call; the position chooses for itself.</summary>
+        public IReadOnlyList<IrField> Below { get; }
+
+        /// <summary>For <see cref="IrObservationKind.Entry"/>: whether it says that the reference there is null, instead of its value.</summary>
+        public bool AsksForNull { get; }
+
         /// <summary>For <see cref="IrObservationKind.Joined"/>: the text. <see cref="Places"/> are those in it; <see cref="Place"/> says nothing then.</summary>
         public IrJoined? Text { get; }
 
         /// <summary>For <see cref="IrObservationKind.Asked"/>: the key. <see cref="Place"/> is then the set, the list or the dictionary.</summary>
         public IrKey? Key { get; }
 
-        public IEnumerable<IrPlace> Places => Text != null ? Text.Places : new[] { Place, Other, Key?.Place }.OfType<IrPlace>();
+        public IEnumerable<IrPlace> Places => Text != null ? Text.Places : new[] { Place, Other, Key?.Place, UpTo }.OfType<IrPlace>();
+
+        /// <summary>Every field it reads on the way from an argument or the result.</summary>
+        public IEnumerable<IrField> Fields => Places.SelectMany(p => p.Fields).Concat(Below);
 
         [Verify]
         public static IrObservation Value(IrPlace place, IrType type)
@@ -333,14 +356,14 @@ namespace Selvage.Frontend.Ir
             return new IrObservation(IrObservationKind.Same, IrType.Bool, left, right);
         }
 
-        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
-            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
+        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false, IrPlace? upTo = null)
+            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder, upTo: upTo);
 
-        private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, new IrField[0], false);
+        private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, [], false);
 
-        /// <summary>The number of a joined text as an Int64, or its length as an Int32.</summary>
+        /// <summary>The number of a joined text as a BigInteger, or its length as an Int32.</summary>
         public static IrObservation Joined(IrJoined text, bool length)
-            => new IrObservation(IrObservationKind.Joined, length ? IrType.Int32 : IrType.Int64, Nowhere, null, text: text);
+            => new IrObservation(IrObservationKind.Joined, length ? IrType.Int32 : IrType.BigInteger, Nowhere, null, text: text);
 
         /// <summary>As a Bool whether <paramref name="place"/> has the key, otherwise the value it has for it; without the key there is none.</summary>
         [Verify]
@@ -351,10 +374,14 @@ namespace Selvage.Frontend.Ir
             return new IrObservation(IrObservationKind.Asked, type, place, null, key: key);
         }
 
+        /// <summary>The value of this type at a computed position, without a type whether it is null.</summary>
+        public static IrObservation Entry(IrPlace place, IrPlace position, IReadOnlyList<IrField> below, IrType? type)
+            => new IrObservation(IrObservationKind.Entry, type ?? IrType.Bool, place, position, below: below, asksForNull: type is null);
+
         // The same two arrays can be compared in different ways: All and Any bring a condition of their own (ADR-63).
         private bool ComparesAs(IrObservation other) => Equal is null || other.Equal is null ? Equal == other.Equal : Equal.IsSame(other.Equal) && Entries.SequenceEqual(other.Entries);
 
-        public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key);
+        public bool Equals(IrObservation? other) => other != null && ComparesAs(other) && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text) && Equals(Key, other.Key) && Equals(UpTo, other.UpTo) && AsksForNull == other.AsksForNull && Below.SequenceEqual(other.Below);
         public override bool Equals(object? obj) => Equals(obj as IrObservation);
         public override int GetHashCode() => (Text?.GetHashCode() ?? Place.GetHashCode()) * 31 + (int)Kind;
     }

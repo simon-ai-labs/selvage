@@ -85,14 +85,14 @@ public static class ProgramText
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.Ask => $".ask {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.TryGet => $".tryGet {Kind(e.Returns!.Value)}",
-            ExternalKind.IntText => ".decimal",
+            ExternalKind.IntText => $".decimal {Flag(e.Parameters[0].IsWide)}",
             ExternalKind.Invariant => ".invariant",
             ExternalKind.NameOf => ".nameOf",
             ExternalKind.EachStart => ".eachStart",
             ExternalKind.EachNext => ".eachNext",
             ExternalKind.EachEntry => ".eachEntry",
             ExternalKind.EachEnd => ".eachEnd",
-            ExternalKind.BigInteger or ExternalKind.Decimal => $".big ({e.Operation})",
+            ExternalKind.BigInteger or ExternalKind.Decimal or ExternalKind.TextNumber => $".big ({e.Operation})",
             ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
@@ -136,9 +136,9 @@ public static class ProgramText
     }
 
     /// <summary>Texts as Lean has them: the number and the UTF-16 code units, in the order of the numbers.</summary>
-    public static string Texts(IEnumerable<KeyValuePair<long, string>> texts)
-        => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => unchecked((ulong)t.Key)).ThenBy(t => t.Value, StringComparer.Ordinal)
-            .Select(t => $"(0x{t.Key.ToString("X16", CultureInfo.InvariantCulture)}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
+    public static string Texts(IEnumerable<KeyValuePair<BigInteger, string>> texts)
+        => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => t.Key).ThenBy(t => t.Value, StringComparer.Ordinal)
+            .Select(t => $"(0x{t.Key.ToString("X25", CultureInfo.InvariantCulture)[1..]}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
 
     private static readonly ConcurrentDictionary<System.Reflection.Assembly, Lazy<string>> Libraries = new();
 

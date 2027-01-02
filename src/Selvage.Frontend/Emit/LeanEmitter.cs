@@ -66,6 +66,9 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         private const string Required = "set_option maxHeartbeats 1000000 in\ntheorem required ";
 
+        /// <summary>The theorems that can stand behind it.</summary>
+        private static readonly string[] AfterTheRule = ["satisfiable", "independent"];
+
         /// <summary>The proof file up to the theorem of the rule: the bytes of the method and the contract.</summary>
         public static string BeforeTheorem(string hull) => hull.Substring(0, hull.IndexOf(Required, StringComparison.Ordinal));
 
@@ -146,9 +149,9 @@ namespace Selvage.Frontend.Emit
                 var after = hull.IndexOf(end, StringComparison.Ordinal) + end.Length;
                 Extracted = hull.Substring(start, after - start);
                 var theorem = hull.IndexOf(Required, StringComparison.Ordinal);
-                var stop = new[] { "satisfiable", "independent" }.Select(n => hull.IndexOf("\ntheorem " + n + " ", theorem, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+                var stop = AfterTheRule.Select(n => hull.IndexOf("\ntheorem " + n + " ", theorem, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
                 Theorem = hull.Substring(after, (stop < 0 ? hull.IndexOf("\nend " + GeneratedNamespace, theorem, StringComparison.Ordinal) : stop) + 1 - after).TrimStart('\n');
-                Throws = hull.IndexOf(Required + ": contract.Throwing", StringComparison.Ordinal) >= 0;
+                Throws = hull.Contains(Required + ": contract.Throwing", StringComparison.Ordinal);
                 Calls = hull.IndexOf("WithCalls ", theorem, StringComparison.Ordinal) >= 0;
             }
 
@@ -231,13 +234,7 @@ namespace Selvage.Frontend.Emit
             return sb.Insert(digest, Sha256(sb.ToString())).ToString();
         }
 
-        private static string Sha256(string text)
-        {
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-            {
-                return string.Concat(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text)).Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
-            }
-        }
+        private static string Sha256(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 
         /// <summary>The namespace of the program without the tokens of its DLL (ADR-68).</summary>
         private const string PortableName = "Portable";
@@ -269,7 +266,7 @@ namespace Selvage.Frontend.Emit
             const string end = "\nend " + PortableName + "\n";
             var start = hull.IndexOf("namespace " + PortableName + "\n", StringComparison.Ordinal);
             var imports = string.Concat(hull.Split('\n').Where(l => l.StartsWith("import ", StringComparison.Ordinal)).Select(l => l + "\n"));
-            return Sha256(imports + hull.Substring(start, hull.IndexOf(end, start, StringComparison.Ordinal) + end.Length - start));
+            return Sha256(string.Concat(imports, hull.AsSpan(start, hull.IndexOf(end, start, StringComparison.Ordinal) + end.Length - start)));
         }
 
         private const string DigestStart = "def proofSha256 : String := \"";
@@ -291,45 +288,57 @@ namespace Selvage.Frontend.Emit
                     ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)
                     : "." + scalar.ToString().ToLowerInvariant();
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
-            var slots = (IReadOnlyList<int>)new int[0];
+            var slots = (IReadOnlyList<int>)[];
             int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : IrTyping.Position(root, rule.Target.Arguments.Count);
-            string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Root(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
+            // In a condition for entries the two entries come first (IrObservation.CallRoot).
+            var entries = 0;
+            int Shifted(int root) => root < entries ? root : entries + Root(root - entries);
+            string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Shifted(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             // Null has the length of the empty text, and nothing asks for its number.
             string Joined(IrJoined t) => t.Left != null ? "(.join " + Joined(t.Left) + " " + Joined(t.Right!) + ")"
                 : t.Place != null ? (t.IsNumber ? "(.decimal " : "(.place ") + Place(t.Place) + ")"
-                : "(.literal " + (t.Text is null ? 0UL : unchecked((ulong)IrText.Number(t.Text))).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.Text ?? "").Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+                : "(.literal " + (t.Text is null ? BigInteger.Zero : IrText.Number(t.Text)).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.Text ?? "").Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
             string Observation(IrObservation o)
             {
                 switch (o.Kind)
                 {
                     case IrObservationKind.Value: return ".value " + Place(o.Place) + " " + Read(o.Type);
                     case IrObservationKind.IsNull: return ".isNull " + Place(o.Place);
+                    case IrObservationKind.Entry:
+                        return ".entry " + Place(o.Place) + " " + Place(o.Other!) + " [" + string.Join(", ", o.Below.Select(fieldToken)) + "] " + (o.AsksForNull ? "none" : "(some " + Read(o.Type) + ")");
                     case IrObservationKind.Joined: return ".joined " + Joined(o.Text!) + (o.Type == IrType.Int32 ? " true" : " false");
                     case IrObservationKind.Asked:
                         return ".asked " + Place(o.Place) + (o.Key!.Place is { } key ? " (.place " + Place(key)
-                            : " (.literal " + unchecked((ulong)long.Parse(o.Key.Constant!.Value!, System.Globalization.CultureInfo.InvariantCulture)).ToString(System.Globalization.CultureInfo.InvariantCulture)) + ") " + Read(o.Type);
+                            : " (.literal (" + o.Key.Constant!.Value + ")") + ") " + Read(o.Type);
                     default: return ".same " + Place(o.Place) + " " + Place(o.Other!);
                 }
             }
 
             // In Lean the comparisons of arrays and lists follow the other observations.
+            static (List<IrObservation> Single, List<IrObservation> Arrays, List<int> Position) Ordered(IReadOnlyList<IrObservation> read)
+            {
+                var order = read.OrderBy(o => o.Kind == IrObservationKind.Items).ToList();
+                return (order.Where(o => o.Kind != IrObservationKind.Items).ToList(), order.Where(o => o.Kind == IrObservationKind.Items).ToList(), read.Select(o => order.IndexOf(o)).ToList());
+            }
+
             var observed = rule.Observed;
-            var order = observed.OrderBy(o => o.Kind == IrObservationKind.Items).ToList();
-            var position = observed.Select(o => order.IndexOf(o)).ToList();
-            var arrays = order.Where(o => o.Kind == IrObservationKind.Items).ToList();
+            var (single, arrays, position) = Ordered(observed);
             string Items(IrObservation o)
             {
-                var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n");
+                var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [");
+                entries = IrObservation.CallRoot;
+                text.Append(string.Join(",\n      ", o.Entries.Select(Observation))).Append("],\n");
+                entries = 0;
                 Expr(text, o.Equal!, 2);
-                return text.Append(o.AnyOrder ? ",\n    true⟩" : ",\n    false⟩").ToString();
+                return text.Append(o.AnyOrder ? ",\n    true, " : ",\n    false, ").Append(o.UpTo is { } upTo ? "some (" + Observation(IrObservation.Value(upTo, IrType.Int32)) + ")" : "none").Append(", false⟩").ToString();
             }
 
             var sb = new StringBuilder();
             sb.Append("def contract : Selvage.Program.Contract where\n");
             sb.Append("  params := [").Append(string.Join(", ", rule.Target.Arguments.Select(Kind))).Append("]\n");
             sb.Append("  returns := ").Append(rule.Target.Result.IsVoid ? "none" : "some (" + Kind(rule.Target.Result) + ")").Append('\n');
-            sb.Append("  observe := [").Append(string.Join(",\n    ", order.Take(order.Count - arrays.Count).Select(Observation))).Append("]\n");
+            sb.Append("  observe := [").Append(string.Join(",\n    ", single.Select(Observation))).Append("]\n");
             if (arrays.Count > 0)
             {
                 sb.Append("  items := [").Append(string.Join(",\n    ", arrays.Select(Items))).Append("]\n");
@@ -369,12 +378,13 @@ namespace Selvage.Frontend.Emit
                 for (var i = 0; i < loops.Count; i++)
                 {
                     slots = loops[i].Slots;
+                    var (values, conditions, places) = Ordered(loops[i].Loop.Observations);
                     sb.Append(i == 0 ? "\n" : ",\n").Append("  ⟨").Append(loops[i].Head.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", [")
-                        .Append(string.Join(",\n    ", loops[i].Loop.Observations.Select(Observation))).Append("],\n");
-                    Expr(sb, loops[i].Loop.Invariant, 2);
+                        .Append(string.Join(",\n    ", values.Select(Observation))).Append("],\n");
+                    Expr(sb, loops[i].Loop.Invariant, 2, places);
                     sb.Append(",\n");
-                    Expr(sb, loops[i].Loop.Measure, 2);
-                    sb.Append('⟩');
+                    Expr(sb, loops[i].Loop.Measure, 2, places);
+                    sb.Append(",\n    [").Append(string.Join(",\n    ", conditions.Select(Items))).Append("]⟩");
                 }
 
                 sb.Append("]\n");
@@ -392,7 +402,8 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false, IReadOnlyList<int>? independent = null, PortablePart? portable = null, bool carried = false)
         {
-            var outcomes = Asks(rule) || loops || catches;
+            // Only this tactic knows how to count the entries before a position (ADR-12).
+            var outcomes = Asks(rule) || loops || catches || rule.Observed.Any(o => o.UpTo != null);
             var limit = fuel.ToString(System.Globalization.CultureInfo.InvariantCulture);
             string Complete(string imports, string proof)
             {

@@ -3,6 +3,7 @@ import Selvage.Program.ConformanceData
 import Selvage.Program.ConformanceExamples
 import Selvage.Program.ConformanceExecutor
 import Selvage.Program.ConformanceFloatExamples
+import Selvage.Program.ConformanceSequences
 
 /-!
 # Conformance of the model of programs with the IL tests of the .NET runtime

@@ -8,6 +8,8 @@ public sealed class LoopRuleTests
     {
         var fixture = Fixture.Create("Loops", $$"""
             using System;
+            using System.Collections.Generic;
+            using System.Linq;
             using Selvage;
 
             namespace Loops;
@@ -39,6 +41,8 @@ public sealed class LoopRuleTests
             }
         """;
 
+    // Both and Sum have a limit for the number of rounds: the search for counterexamples runs them for many pairs of inputs, and with 2^31 rounds each it came close to
+    // its time budget. The other loops have no limit.
     [TestMethod]
     public async Task LoopsOfEveryFormAreProvenForAllInputs()
     {
@@ -101,7 +105,7 @@ public sealed class LoopRuleTests
                 [Verify]
                 public static long Sum(int count, int price)
                 {
-                    Spec.Requires(price >= 0 && price <= 1_000);
+                    Spec.Requires(price >= 0 && price <= 1_000 && count <= 1_000_000);
                     Spec.Throws<ArgumentOutOfRangeException>(count < 0);
                     Spec.Ensures((long r) => r >= count - 1L || price == 0);
 
@@ -632,6 +636,303 @@ public sealed class LoopRuleTests
         Assert.AreEqual(Codes.Refuted, results["Collect"].Code, run.ToString());
         Assert.AreEqual(Codes.Refuted, results["Through"].Code, run.ToString());
         Assert.AreEqual(Codes.ProofOpen, results["Same"].Code, "Even a store that changes nothing is one the proof has no account of." + run);
+    }
+
+    /// <summary>The same method over an array and over a list.</summary>
+    private static string OverBoth(string name, string method) => method.Replace("TYPE", "int[]", StringComparison.Ordinal).Replace("SIZE", "Length", StringComparison.Ordinal)
+        + method.Replace($" {name}(", $" {name}OfList(", StringComparison.Ordinal).Replace("TYPE", "List<int>", StringComparison.Ordinal).Replace("SIZE", "Count", StringComparison.Ordinal);
+
+    private const string Every = """
+            [Verify] public static bool Every(TYPE xs, int most)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((bool r) => r == xs.All(x => x <= most));
+                for (var i = 0; i < xs.SIZE; i++)
+                {
+                    Spec.Invariant(() => 0 <= i && i <= xs.SIZE && xs.Take(i).All(x => x <= most));
+                    Spec.Decreases(() => (long)xs.SIZE - i);
+                    if (xs[i] > most) return false;
+                }
+
+                return true;
+            }
+        """;
+
+    private const string Largest = """
+            [Verify] public static int Largest(TYPE xs)
+            {
+                Spec.Requires(xs != null && xs.SIZE > 0);
+                Spec.Ensures((int r) => xs.All(x => x <= r) && xs.Any(x => x == r));
+                var best = xs[0];
+                for (var i = 1; i < xs.SIZE; i++)
+                {
+                    Spec.Invariant(() => 0 <= i && i <= xs.SIZE && xs.Take(i).All(x => x <= best) && xs.Take(i).Any(x => x == best));
+                    Spec.Decreases(() => (long)xs.SIZE - i);
+                    if (xs[i] > best) best = xs[i];
+                }
+
+                return best;
+            }
+        """;
+
+    /// <summary>What "all entries so far" says helps in both directions: one more entry meets it, and so an entry before the bound does.</summary>
+    [TestMethod] // issue 580
+    public async Task ALoopComputesWhetherAllEntriesMeetACondition()
+    {
+        var (run, results, _, _) = await VerifyAsync(OverBoth("Every", Every) + OverBoth("Largest", Largest) + """
+                public sealed class Line { public int Units; }
+                public sealed class Limits { public int Max; }
+
+                [Verify] public static bool AnyLine(Line[] lines, Limits limits)
+                {
+                    Spec.Requires(lines != null && limits != null);
+                    Spec.Ensures((bool r) => r == lines.Any(x => x != null && x.Units > limits.Max));
+                    var found = false;
+                    for (var i = 0; i < lines.Length && !found; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= lines.Length && found == lines.Take(i).Any(x => x != null && x.Units > limits.Max));
+                        Spec.Decreases(() => (long)lines.Length - i);
+                        found = lines[i] != null && lines[i].Units > limits.Max;
+                    }
+
+                    return found;
+                }
+
+                [Verify] public static bool Backwards(int[] xs, int k)
+                {
+                    Spec.Requires(xs != null);
+                    Spec.Ensures((bool r) => r == xs.Any(x => x == k));
+                    var n = xs.Length;
+                    while (n > 0)
+                    {
+                        Spec.Invariant(() => 0 <= n && n <= xs.Length && xs.Any(x => x == k) == xs.Take(n).Any(x => x == k));
+                        Spec.Decreases(() => n);
+                        n--;
+                        if (xs[n] == k) return true;
+                    }
+
+                    return false;
+                }
+
+                // What the precondition says about every entry is known in the loop and behind it.
+                [Verify] public static int Last(int[] xs)
+                {
+                    Spec.Requires(xs != null && xs.All(x => x >= 0));
+                    Spec.Ensures((int r) => r >= 0);
+                    var last = 0;
+                    for (var i = 0; i < xs.Length; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && last >= 0);
+                        Spec.Decreases(() => (long)xs.Length - i);
+                        last = xs[i];
+                    }
+
+                    return last;
+                }
+            """);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.HasCount(7, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), run.ToString());
+    }
+
+    [TestMethod] // issue 580
+    public async Task AWrongRuleAboutAllEntriesIsRefutedAndAWrongInvariantLeavesItOpen()
+    {
+        var (run, results, _, _) = await VerifyAsync(
+            OverBoth("SkipsFirst", Variant(Every, "SkipsFirst", "var i = 0", "var i = 1"))
+            + OverBoth("SaysLess", Variant(Every, "SaysLess", "Take(i).All(x => x <= most)", "Take(i).All(x => x < most)"))
+            + OverBoth("SaysNothing", Variant(Every, "SaysNothing", " && xs.Take(i).All(x => x <= most)", ""))
+            + OverBoth("SaysAll", Variant(Every, "SaysAll", "Take(i).All", "All")));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var name in new[] { "SkipsFirst", "SkipsFirstOfList" })
+        {
+            Assert.AreEqual(Codes.Refuted, results[name].Code, name + run);
+            StringAssert.Contains(results[name].Reason, "xs = new");
+            StringAssert.Contains(results[name].Reason, "r == xs.All(x => x <= most)");
+        }
+
+        foreach (var (name, said) in new[] { ("SaysLess", "keeps"), ("SaysNothing", "where the loop ends"), ("SaysAll", "before the first pass") })
+        {
+            foreach (var open in new[] { name, name + "OfList" })
+            {
+                Assert.AreEqual(Codes.ProofOpen, results[open].Code, open + run);
+                StringAssert.Contains(results[open].Reason, said);
+            }
+        }
+    }
+
+    private const string First = """
+            [Verify] public static int First(TYPE xs, int k)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((int r) => r >= -1 && r < xs.SIZE);
+                Spec.Ensures((int r) => r == -1 || xs[r] == k);
+                Spec.Ensures((int r) => xs.Take(r).All(x => x != k));
+                Spec.Ensures((int r) => r != -1 || xs.All(x => x != k));
+                for (var i = 0; i < xs.SIZE; i++)
+                {
+                    Spec.Invariant(() => 0 <= i && i <= xs.SIZE && xs.Take(i).All(x => x != k));
+                    Spec.Decreases(() => (long)xs.SIZE - i);
+                    if (xs[i] == k) return i;
+                }
+
+                return -1;
+            }
+        """;
+
+    /// <summary>None before it meets the condition, the entry returned does, and -1 only if none does; also with objects, and with the position in a variable.</summary>
+    [TestMethod] // issue 580
+    public async Task ASearchReturnsTheFirstEntryThatMeetsACondition()
+    {
+        const string line = """
+                [Verify] public static int FirstLine(TYPE lines, int least)
+                {
+                    Spec.Requires(lines != null);
+                    Spec.Ensures((int r) => r >= -1 && r < lines.SIZE);
+                    Spec.Ensures((int r) => r == -1 || (lines[r] != null && lines[r].Units > least));
+                    Spec.Ensures((int r) => lines.Take(r).All(x => x == null || x.Units <= least));
+                    Spec.Ensures((int r) => r != -1 || lines.All(x => x == null || x.Units <= least));
+                    for (var i = 0; i < lines.SIZE; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= lines.SIZE && lines.Take(i).All(x => x == null || x.Units <= least));
+                        Spec.Decreases(() => (long)lines.SIZE - i);
+                        var line = lines[i];
+                        if (line != null && line.Units > least) return i;
+                    }
+
+                    return -1;
+                }
+            """;
+        const string largest = """
+                [Verify] public static int WhereLargest(TYPE xs)
+                {
+                    Spec.Requires(xs != null && xs.SIZE > 0);
+                    Spec.Ensures((int r) => r >= 0 && r < xs.SIZE && xs[r] >= xs[0]);
+                    var best = 0;
+                    for (var i = 1; i < xs.SIZE; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= xs.SIZE && 0 <= best && best < xs.SIZE && xs[best] >= xs[0]);
+                        Spec.Decreases(() => (long)xs.SIZE - i);
+                        if (xs[i] > xs[best]) best = i;
+                    }
+
+                    return best;
+                }
+            """;
+        var (run, results, _, _) = await VerifyAsync("    public sealed class Line { public int Units; }\n" + OverBoth("First", First) + OverBoth("WhereLargest", largest)
+            + OverBoth("FirstLine", line.Replace("TYPE", "Line[]", StringComparison.Ordinal)).Replace("FirstLineOfList(Line[]", "FirstLineOfList(List<Line>", StringComparison.Ordinal));
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.HasCount(6, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), run.ToString());
+    }
+
+    [TestMethod] // issue 580
+    public async Task AWrongSearchIsRefutedAtTheClauseAndAWrongInvariantLeavesItOpen()
+    {
+        var (run, results, _, _) = await VerifyAsync(
+            OverBoth("Another", Variant(First, "Another", "xs[i] == k", "xs[i] >= k"))
+            + OverBoth("NotTheFirst", Variant(First, "NotTheFirst", "return i;", "return xs.SIZE > i + 1 && xs[i + 1] == k ? i + 1 : i;"))
+            + OverBoth("GivesUp", Variant(First, "GivesUp", "if (xs[i] == k)", "if (i == 2) break;\n                    if (xs[i] == k)"))
+            + OverBoth("SaysOther", Variant(First, "SaysOther", "Take(i).All(x => x != k)", "Take(i).All(x => x == k)")));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var (name, clause) in new[] { ("Another", "r == -1 || xs[r] == k"), ("NotTheFirst", "xs.Take(r).All(x => x != k)"), ("GivesUp", "r != -1 || xs.All(x => x != k)") })
+        {
+            foreach (var wrong in new[] { name, name + "OfList" })
+            {
+                Assert.AreEqual(Codes.Refuted, results[wrong].Code, wrong + run);
+                StringAssert.Contains(results[wrong].Reason, "xs = new");
+                StringAssert.Contains(results[wrong].Reason, "(int r) => " + clause);
+            }
+        }
+
+        foreach (var open in new[] { "SaysOther", "SaysOtherOfList" })
+        {
+            Assert.AreEqual(Codes.ProofOpen, results[open].Code, open + run);
+            StringAssert.Contains(results[open].Reason, "xs.Take(i).All(x => x == k)");
+        }
+    }
+
+    private static string Variant(string text, string name, string from, string to)
+    {
+        var own = text[(text.IndexOf("static ", StringComparison.Ordinal) + 7)..text.IndexOf('(', StringComparison.Ordinal)].Split(' ')[1];
+        return text.Contains(from, StringComparison.Ordinal) ? text.Replace($" {own}(", $" {name}(", StringComparison.Ordinal).Replace(from, to, StringComparison.Ordinal) : throw new InvalidOperationException(from);
+    }
+
+    /// <summary>A position that a parameter or a field says, also where the method changes the field: each clause says which one it means.</summary>
+    [TestMethod] // issue 580
+    public async Task AnEntryAtAPositionIsReadBeforeOrAfterTheCallAsTheClauseSays()
+    {
+        var (run, results, _, _) = await VerifyAsync("""
+                public sealed class Cursor { public int At; }
+
+                [Verify] public static int Read(List<int> xs, int k)
+                {
+                    Spec.Requires(xs != null && k >= 0 && k < xs.Count && xs[k] > 0);
+                    Spec.Ensures((int r) => r == xs[k] && r > 0);
+                    return xs[k];
+                }
+
+                [Verify] public static int Next(int[] xs, Cursor cursor)
+                {
+                    Spec.Requires(xs != null && cursor != null && cursor.At >= 0 && cursor.At < xs.Length - 1);
+                    Spec.Ensures((int r) => r == xs[cursor.At] && xs[Spec.Old(cursor.At)] == Spec.Old(xs[cursor.At]));
+                    cursor.At = cursor.At + 1;
+                    return xs[cursor.At];
+                }
+
+                [Verify] public static int Stays(int[] xs, Cursor cursor)
+                {
+                    Spec.Requires(xs != null && cursor != null && cursor.At >= 0 && cursor.At < xs.Length - 1);
+                    Spec.Ensures((int r) => r == Spec.Old(xs[cursor.At]));
+                    cursor.At = cursor.At + 1;
+                    return xs[cursor.At];
+                }
+
+                [Verify] public static int Beyond(int[] xs, int k)
+                {
+                    Spec.Requires(xs != null);
+                    Spec.Ensures((int r) => xs[k] == r);
+                    return k >= 0 && k < xs.Length ? xs[k] : 0;
+                }
+
+                // A rule without a loop can count the entries before a number as well.
+                [Verify] public static bool Head(int[] xs, int k)
+                {
+                    Spec.Requires(xs != null);
+                    Spec.Ensures((bool r) => !r || xs.Take(k).All(x => x == 7));
+                    return k <= 0 || (k == 1 && xs.Length >= 1 && xs[0] == 7);
+                }
+
+                [Verify] public static int Checked(int[] xs)
+                {
+                    Spec.Throws<ArgumentNullException>(xs == null);
+                    Spec.Ensures((int r) => xs.Take(r).All(x => x != 0) && r >= 0);
+                    if (xs == null) throw new ArgumentNullException(nameof(xs));
+                    var i = 0;
+                    while (i < xs.Length && xs[i] != 0)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= xs.Length && xs.Take(i).All(x => x != 0));
+                        Spec.Decreases(() => (long)xs.Length - i);
+                        i++;
+                    }
+
+                    return i;
+                }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var name in new[] { "Read", "Next", "Head", "Checked" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        Assert.AreEqual(Codes.Refuted, results["Stays"].Code, run.ToString());
+        StringAssert.Contains(results["Stays"].Reason, "cursor.At = 0");
+        Assert.AreEqual(Codes.Refuted, results["Beyond"].Code, "A clause without a value does not count as true." + run);
     }
 
     [TestMethod]

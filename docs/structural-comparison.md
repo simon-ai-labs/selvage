@@ -81,7 +81,7 @@ every length, without a precondition and without an invariant written by the use
 sealed class that `Spec.SameValues` accepts by itself. An open class is refused, because its array may really be one of a derived class.
 
 The proof follows one loop with a counter from 0 in steps of 1, in the method itself; the loop may call other methods of the assembly.
-Both operands are parameters, and a rule compares one pair of arrays. Another loop leaves the rule open (`SEL3001`). The reasons are in
+Both operands are parameters. A rule can compare several pairs, one of them in any order ([ADR-73](adr/ADR-73-conditions-over-entries.md)). Another loop leaves the rule open (`SEL3001`). The reasons are in
 [ADR-10](adr/ADR-10-arrays-and-loops.md).
 
 ## Compare two lists

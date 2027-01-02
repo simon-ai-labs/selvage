@@ -197,7 +197,7 @@ public sealed class NativeExampleTests
         var auto = Selvage.Frontend.Emit.AutoProof.For(Method(compilation, "Workflow", "Decide"));
         Assert.IsNotNull(auto);
         Assert.AreEqual("transition-cases", auto.Strategy);
-        Assert.AreEqual(72, System.Text.RegularExpressions.Regex.Matches(auto.Preamble, "private theorem c_").Count);
+        Assert.AreEqual(72, System.Text.RegularExpressions.Regex.Count(auto.Preamble, "private theorem c_"));
         Assert.Contains("exact c_11_5 pre", auto.Proof);
         Assert.DoesNotContain("sorry", auto.Preamble + auto.Proof);
     }

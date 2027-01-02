@@ -51,7 +51,7 @@ namespace Selvage.Frontend.Ir
         private static bool Observations(IrRule rule, List<string> errors)
         {
             var before = errors.Count;
-            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? new IrExpr[0] : new[] { rule.Requires }).SelectMany(Indices));
+            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? [] : new[] { rule.Requires }).SelectMany(Indices));
             for (var i = 0; i < rule.Observations!.Count; i++)
             {
                 var observation = rule.Observations[i];
@@ -67,9 +67,14 @@ namespace Selvage.Frontend.Ir
                     Asked(rule, observation, "observe/" + i, errors);
                 }
 
+                if (observation is { Kind: IrObservationKind.Entry, Place: { Fields: { Count: 0 }, Root: var list } })
+                {
+                    Require((list == IrPlace.ResultRoot ? rule.Target.Result : list >= 0 && list < rule.Target.Arguments.Count ? rule.Target.Arguments[list] : null)?.Element != null, "observe/" + i, "only an array or a list has an entry at a position.", errors);
+                }
+
                 if (observation.Kind == IrObservationKind.Items)
                 {
-                    Entries(rule, observation, "observe/" + i, errors);
+                    Entries(rule, observation, "observe/" + i, used.Contains(i), errors);
                 }
 
                 foreach (var place in observation.Places)
@@ -77,17 +82,20 @@ namespace Selvage.Frontend.Ir
                     var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
                         : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
                     var path = "observe/" + i;
-                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && IsWritten(observation, place) ? root.Scalar == IrType.Int32 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && IsWritten(observation, place) ? root.Scalar is IrType.Int32 or IrType.Int64 : place.Fields.Count == 0 && (ReferenceEquals(place, observation.UpTo) || (observation.Kind == IrObservationKind.Entry && ReferenceEquals(place, observation.Other))) ? root.Scalar == IrType.Int32 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
                         path, "the place does not fit the signature.", errors);
                     Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
-                    Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
+                    Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items && !IsListOf(observation, place)) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
                 }
             }
 
-            // The proof follows one loop, and that compares one pair of arrays or lists (ADR-10).
-            Require(rule.Observations.Count(o => o.Kind == IrObservationKind.Items) <= 1, "observe", "a rule compares at most one pair of arrays or lists.", errors);
+            // The methods that count do it for one comparison (ADR-14, ADR-73).
+            Require(rule.Observations.Count(o => o.AnyOrder) <= 1, "observe", "a rule compares at most one pair of arrays or lists in any order.", errors);
             return errors.Count == before;
         }
+
+        /// <summary>The array or the list whose entry is read: also without a field on the way its content is that before or after the call.</summary>
+        private static bool IsListOf(IrObservation observation, IrPlace place) => observation.Kind == IrObservationKind.Entry && ReferenceEquals(place, observation.Place);
 
         private static bool IsWritten(IrObservation observation, IrPlace place) => observation.Text != null && observation.Text.All.Any(t => t.IsNumber && ReferenceEquals(t.Place, place));
 
@@ -101,18 +109,22 @@ namespace Selvage.Frontend.Ir
             Require(observation.Key!.Place is not { } place || Root(place) is not { } key || (observation.Key.IsText ? key.Name == IrText.Field.DeclaringType : key.Number != null || key.Scalar == IrType.Bool), path, "the key is a number, a truth value or a string.", errors);
         }
 
-        /// <summary>The comparison of two entries is a rule of its own about two arguments, which are the entries.</summary>
-        private static void Entries(IrRule rule, IrObservation observation, string path, List<string> errors)
+        /// <summary>The comparison of two entries is a rule of its own about the entries, the arguments and the result of the call.</summary>
+        private static void Entries(IrRule rule, IrObservation observation, string path, bool before, List<string> errors)
         {
-            var arrays = observation.Places.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
+            var arrays = new[] { observation.Place, observation.Other! }.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
             if (arrays[0] is null || arrays[1] is null || rule.Target.Arguments[observation.Place.Root].IsList != rule.Target.Arguments[observation.Other!.Root].IsList)
             {
                 errors.Add(path + ": only two parameters that are arrays or lists are compared entry by entry.");
                 return;
             }
 
-            var entry = new IrRule("ENTRY", new IrTarget("", "", "", false, arrays!, IrSlot.Void), null, observation.Equal!, observation.Entries);
+            var entry = new IrRule("ENTRY", new IrTarget("", "", "", false, arrays.Concat(rule.Target.Arguments).ToList()!, rule.Target.Result.Scalar is null ? IrSlot.Void : rule.Target.Result), null, observation.Equal!, observation.Entries);
             Require(observation.Entries.All(e => e.Kind != IrObservationKind.Items), path, "entries are not compared as arrays.", errors);
+            var places = observation.Entries.SelectMany(e => e.Places).ToList();
+            Require(!before || places.TrueForAll(p => p.Root != IrPlace.ResultRoot), path, "the result does not exist before the call.", errors);
+            Require(!before || places.TrueForAll(p => p.Old || p.Fields.Count == 0), path, "the precondition reads fields as they are before the call.", errors);
+            Require(!observation.AnyOrder || places.TrueForAll(p => p.Root is 0 or 1), path, "a comparison in any order reads nothing but the entries.", errors);
             errors.AddRange(Check(entry).Select(e => path + "/" + e));
         }
 
