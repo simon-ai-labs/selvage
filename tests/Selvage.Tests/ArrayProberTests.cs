@@ -18,6 +18,7 @@ public sealed class ArrayProberTests
             public static uint Large(uint[] a) => a[0];
             public static byte Small(byte[] a) => a[0];
             public static bool Flag(bool[] a) => a[0];
+            public static bool Yes(int[] a, int k, Row x) => true;
         }
         """;
 
@@ -37,7 +38,7 @@ public sealed class ArrayProberTests
         var method = Loaded.GetType("T")!.GetMethod(name)!;
         var names = method.GetParameters().Select(p => p.Name!).ToList();
         var rule = new IrRule("R", new IrTarget("ProbeArrays", "T", name, false, method.GetParameters().Select(p => Slot(p.ParameterType)).ToList(), Slot(method.ReturnType)), requires, ensures, observed);
-        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().Select(f => new FieldName(f.DeclaringType, f.Name)), texts: IrText.Number);
+        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().Select(f => new FieldName(f.DeclaringType, f.Name)), texts: IrText.Number);
         Assert.IsNull(program.Unsupported);
         var inputs = ObjectProber.Candidates(rule, program.Image!, names);
         var writer = new StringWriter { NewLine = "\n" };
@@ -75,6 +76,26 @@ public sealed class ArrayProberTests
         Assert.IsNull(Search("Two", null, IrExpr.Param(0, IrType.Bool), same).Found);
         var missing = IrObservation.IsNull(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(1)], false));
         Assert.AreEqual("an array", Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!.Actual);
+    }
+
+    // issue 567
+    [TestMethod]
+    public void AConditionForEntriesGivesItsConstantsAndTheObjectsItReads()
+    {
+        // Spec.Requires(a != null && a.All(e => e > 1000)); Spec.Ensures((bool r) => a.All(e => e > 1001));
+        IrPlace there = new(0, [], true), entry = new(0, [], false);
+        IrObservation Every(IrExpr condition, params IrObservation[] read) => IrObservation.Items(there, there, [IrObservation.Value(entry, IrType.Int32), .. read], condition);
+        IrExpr Above(int limit) => Is(IrOp.Gt, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(limit));
+        IrExpr And(IrExpr left, IrExpr right) => IrExpr.Binary(IrOp.And, IrType.Bool, false, left, right);
+        var given = IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool));
+        var found = Search("Yes", And(given, IrExpr.Param(1, IrType.Bool)), IrExpr.Param(2, IrType.Bool), IrObservation.IsNull(there), Every(Above(1000)), Every(Above(1001))).Found!;
+        StringAssert.Contains(string.Join(", ", found.Args), "a[0] = 1001");
+
+        // Spec.Requires(x != null && a.All(e => e > k)); Spec.Ensures((bool r) => a.All(e => e > x.Value));
+        IrExpr Over(int read) => Is(IrOp.Gt, IrExpr.Param(0, IrType.Int32), IrExpr.Param(read, IrType.Int32));
+        found = Search("Yes", And(given, IrExpr.Param(1, IrType.Bool)), IrExpr.Param(2, IrType.Bool), IrObservation.IsNull(new IrPlace(2, [], true)),
+            Every(Over(1), Read(IrObservation.CallRoot + 1, IrType.Int32)), Every(Over(1), Read(IrObservation.CallRoot + 2, IrType.Int32, Value))).Found!;
+        StringAssert.Contains(string.Join(", ", found.Args), "x.Value = ");
     }
 
     [TestMethod]

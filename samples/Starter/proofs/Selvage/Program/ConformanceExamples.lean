@@ -208,7 +208,7 @@ def numbersRule (same : Expr) : Contract where
   params := [.array .int32, .array .int32]
   returns := some .bool
   observe := []
-  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, false⟩]
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, false, none, false⟩]
   requires := .const (.bool true)
   ensures := .binary .eq false (.result .bool) (.param 0 .bool)
 
@@ -301,7 +301,7 @@ def listsRule (same : Expr) (anyOrder : Bool) (free : Bool := false) : Contract 
   params := [ints, ints]
   returns := some .bool
   observe := [.isNull ⟨.arg 0, [], true⟩, .isNull ⟨.arg 1, [], true⟩]
-  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, anyOrder⟩]
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, anyOrder, none, false⟩]
   requires := if free then .const (.bool true) else .binary .and false (.unary .not false (isTrue 0)) (.unary .not false (isTrue 1))
   ensures := .binary .eq false (.result .bool) (.param 2 .bool)
 
@@ -322,6 +322,43 @@ example : True := by
   fail_if_success (refine ignore (p := (listsRule equalNumbers true).Obligation (anyOrderImage 0x17 0x17)) ?_; sel_program 80; done)
   fail_if_success (refine ignore (p := (listsRule equalNumbers true).Obligation (anyOrderImage 0x16 0x18)) ?_; sel_program 80; done)
   trivial
+
+-- issue 567: no proof is found for a comparison with a bound or for a number of entries, and none for a wrong one.
+example : True := by
+  fail_if_success (refine ignore (p := { listsRule equalNumbers false true with items := (listsRule equalNumbers false).items.map ({ · with upTo := some (.isNull ⟨.arg 0, [], true⟩) }) }.Obligation (positionsImage 0x16)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := { listsRule equalNumbers false true with items := (listsRule equalNumbers false).items.map ({ · with count := true }) }.Obligation (positionsImage 0x16)) ?_; sel_program 80; done)
+  trivial
+
+/-! ## What a condition over entries means (ADR-73, issue 567)
+
+The call has a list, a number and a second list; `after` is the heap after it. `read` evaluates the comparison of the first list with itself. -/
+
+/-- The first entry is less than what this place has. -/
+def lessThan (limit : Place) (list : Place := ⟨.arg 0, [], true⟩) (upTo : Option Observation := none) (count : Bool := false) : Items :=
+  ⟨list, list, [.value ⟨.arg 0, [], false⟩ .int32, .value limit .int32], .binary .lt false (.param 0 .int32) (.param 1 .int32), false, upTo, count⟩
+
+def readOf (c : Items) (list : Option Nat) (k : Int) (result : Option Value := none) : Val :=
+  c.read (image 20) ⟨[.ref list, int32 k, .ref (some 1)], [.list .int32 [int32 1, int32 5, int32 2], .list .int32 []], [.list .int32 [int32 1, int32 9, int32 2], .list .int32 []], result, .base⟩
+
+-- Argument `n` of the call is argument `n + 2` of the condition: 1, 5 and 2 are all below 6, and not all below 5. No entry is below nothing.
+example : [6, 5].map (readOf (lessThan ⟨.arg 3, [], true⟩) (some 0)) = [.bool true, .bool false] := by decide +kernel
+example : readOf (lessThan ⟨.arg 3, [], true⟩) (some 1) 0 = .bool true := by decide +kernel
+-- Two null references are the same; that null has no entries is said by the length, which the clause reads beside this.
+example : readOf (lessThan ⟨.arg 3, [], true⟩) none 0 = .bool true := by decide +kernel
+-- The list before the call or after it, where 5 has become 9.
+example : [true, false].map (fun old => readOf (lessThan ⟨.arg 3, [], true⟩ ⟨.arg 0, [], old⟩) (some 0) 6) = [.bool true, .bool false] := by decide +kernel
+-- The result of the call. Before it there is none, and then the condition has no value, which counts as not met.
+example : [some (int32 6), some (int32 5), none].map (fun r => readOf (lessThan ⟨.result, [], false⟩) (some 0) 0 r) = [.bool true, .bool false, .bool false] := by decide +kernel
+-- A place that does not exist for an entry: not met, and without an entry nothing is asked. So the frontend refuses what can be missing.
+example : [some 0, some 1].map (fun l => readOf (lessThan ⟨.arg 9, [], true⟩) l 0) = [.bool false, .bool true] := by decide +kernel
+-- A bound: none or a negative one is no entry, one above the length is all of them; one that is no `int` has no value, and that is no `Bool`.
+example : [-2147483648, -1, 0, 1, 2, 3, 2147483647].map (readOf (lessThan ⟨.arg 1, [], false⟩ (upTo := some (.value ⟨.arg 1, [], true⟩ .int32))) (some 0)) =
+    [.bool true, .bool true, .bool true, .bool false, .bool false, .bool false, .bool false] := by decide +kernel
+example : readOf (lessThan ⟨.arg 3, [], true⟩ (upTo := some (.isNull ⟨.arg 0, [], true⟩))) (some 0) 9 = missing .bool := by decide +kernel
+-- How many entries meet it, all or those before the bound. Null has no number of them.
+example : [0, 2, 3, 6].map (readOf (lessThan ⟨.arg 3, [], true⟩ (count := true)) (some 0)) = [.int32 0, .int32 1, .int32 2, .int32 3] := by decide +kernel
+example : [-1, 0, 2, 3].map (readOf (lessThan ⟨.arg 3, [], true⟩ (upTo := some (.value ⟨.arg 1, [], true⟩ .int32)) (count := true)) (some 0)) = [.int32 0, .int32 0, .int32 1, .int32 2] := by decide +kernel
+example : [none, some 1].map (fun l => readOf (lessThan ⟨.arg 3, [], true⟩ (count := true)) l 6) = [missing .int32, .int32 0] := by decide +kernel
 
 /-! A start named as data, for `requires a.N > 5` on a cell. -/
 

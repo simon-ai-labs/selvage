@@ -67,7 +67,7 @@ def Loc.fixed : Loc → Bool
 
 /-- The term does not depend on the position. -/
 def Term.fixed : Term → Bool
-  | .lit _ | .arg _ | .tt | .ff | .same => true
+  | .lit _ | .arg _ | .tt | .ff | .same _ => true
   | .index | .item _ | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
@@ -157,7 +157,8 @@ def Term.alike : Term → Term → Bool
   | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
   | .addr l, .addr l' | .len l, .len l' | .item l, .item l' => l.alike l'
   | .count l m, .count l' m' => bif l.alike l' then m.alike m' else false
-  | .tally, .tally | .index, .index | .same, .same | .tt, .tt | .ff, .ff => true
+  | .same n, .same m => Nat.beq n m
+  | .tally, .tally | .index, .index | .tt, .tt | .ff, .ff => true
   | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' | .quot a b, .quot a' b' | .band a b, .band a' b'
   | .eq a b, .eq a' b' | .lt a b, .lt a' b' | .le a b, .le a' b' | .iff a b, .iff a' b' | .and a b, .and a' b' | .or a b, .or a' b' =>
     bif a.alike a' then b.alike b' else false
@@ -1311,9 +1312,23 @@ where
 
 /-! ## Entries of arrays and lists -/
 
-/-- Whether these two values are the same in the sense of the comparison. -/
-def sameVC (it : Items) (x y : SVal) (w : SWorld) (k : Term → SWorld → VC) : VC :=
-  observeAll params p [x, y] none it.observe w fun env w => match translate env none it.same with
+/-- The arguments from position `n` on, and what their types say about them. -/
+def start : List Kind → Nat → Option (List SVal × Term)
+  | [], _ => some ([], .tt)
+  | k :: ks, n => match start ks (n + 1) with
+    | none => none
+    | some (vs, known) => match k with
+      | .bool => some (.i32 (.flag (.eq (.arg n) (.lit 1))) :: vs, (Term.and (.le (.lit 0) (.arg n)) (.le (.arg n) (.lit 1))).mkAnd known)
+      | .int32 => some (.i32 (.arg n) :: vs, (Term.fits32 (.arg n)).mkAnd known)
+      | .int64 => some (.i64 (.arg n) :: vs, (Term.fits64 (.arg n)).mkAnd known)
+      | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
+      | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
+      | .single | .double | .other | .builder => none
+      | .big | .dec => some (.big (.arg n) :: vs, known)
+
+/-- Whether these two values are the same in the sense of the comparison, for a call with these arguments and this result. -/
+def sameVC (args : List SVal) (result : Option SVal) (it : Items) (x y : SVal) (w : SWorld) (k : Term → SWorld → VC) : VC :=
+  observeAll params p (x :: y :: args) result it.observe w fun env w => match translate env none it.same with
     | some (.bool, d, v) => k (d.mkAnd v) w
     | _ => .fail
 
@@ -1321,23 +1336,38 @@ def sameVC (it : Items) (x y : SVal) (w : SWorld) (k : Term → SWorld → VC) :
 def SWorld.anywhere (w : SWorld) : SWorld := { w with path := w.path.filter (·.1.fixed), reads := [] }
 
 /-- The entries at the current position, and whether they are the same. -/
-def entriesVC (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Term → SWorld → VC) : VC :=
+def entriesVC (args : List SVal) (result : Option SVal) (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Term → SWorld → VC) : VC :=
   match locItems p.image params la, locItems p.image params lb with
   | some (_, ka), some (_, kb) => match itemValue la ka, itemValue lb kb with
-    | some (x, hx), some (y, hy) => .assume hx (.assume hy (sameVC params p it x y w (k x y)))
+    | some (x, hx), some (y, hy) => .assume hx (.assume hy (sameVC params p args result it x y w (k x y)))
     | _, _ => .fail
   | _, _ => .fail
 
-/-- Every field on the way is one the model describes, so that the place reads the same in every later heap without changes. -/
-def Place.plain (i : Image) (q : Place) : Bool := q.fields.all fun f => (entryOf f).isNone && (i.field f).all (·.kind != .other)
+/-- Every field on the way is one the model describes, so that the place reads the same in every later heap without changes. Of the result only the value itself. -/
+def Place.plain (i : Image) (q : Place) : Bool := (q.root != .result || q.fields.isEmpty) && q.fields.all fun f => (entryOf f).isNone && (i.field f).all (·.kind != .other)
 def Observation.plain (i : Image) : Observation → Bool
   | .value q _ | .isNull q => q.plain i
   | .same q r => q.plain i && r.plain i
   | .joined _ _ | .asked _ _ _ => false
-def Items.plain (i : Image) (it : Items) : Bool := it.observe.all (·.plain i)
 
-/-- The comparison yields `true` on the start. -/
-def sameTrue : Term := .eq .same (.lit 1)
+/-- Where the places of an observation start. A joined text and a question count as the result, which nothing here follows. -/
+def Observation.roots : Observation → List Root
+  | .value q _ | .isNull q => [q.root]
+  | .same q r => [q.root, r.root]
+  | .joined _ _ | .asked _ _ _ => [.result]
+
+/-- The condition needs the result of the call, so it has a value only after the return. -/
+def Items.late (it : Items) : Bool := it.observe.any (·.roots.contains .result)
+/-- The condition reads nothing but the two entries. -/
+def Items.own (it : Items) : Bool := it.observe.all (·.roots.all fun r => match r with | .arg n => decide (n < 2) | .result => false)
+/-- Every field is one the model describes, and so is the type of every argument of the call it starts at. -/
+def Items.plain (i : Image) (params : List Kind) (it : Items) : Bool := it.observe.all fun o => o.plain i && o.roots.all fun r => match r with
+  | .arg (n + 2) => params[n]?.all (· != .other)
+  | _ => true
+
+/-- The comparison yields `true` or `false` on the start. -/
+def sameTrue (n : Nat) : Term := .eq (.same n) (.lit 1)
+def sameFalse (n : Nat) : Term := .eq (.same n) (.lit 0)
 
 /-- The method and the object of a comparer made during the run. -/
 def comparerOf (w : SWorld) : SVal → Option (Nat × Option SVal)
@@ -1348,42 +1378,62 @@ def comparerOf (w : SWorld) : SVal → Option (Nat × Option SVal)
     | _ => none
   | _ => none
 
-/-- `SequenceEqual` on the two parameters the rule compares: at every position the comparer returns what the rule says,
+/-- The comparisons a call of `SequenceEqual` on these parameters can decide, each with its position. -/
+def Compared.candidates (a b : Nat) : Nat → List Pair → List (Nat × Items)
+  | _, [] => []
+  | n, q :: qs => if q.left = a ∧ q.right = b ∧ q.items.anyOrder = false ∧ q.items.late = false then (n, q.items) :: candidates a b (n + 1) qs else candidates a b (n + 1) qs
+
+/-- What the guess reads: this call decides one of several comparisons, and nobody has said which. It cannot be proven. -/
+def undecided (key : List Nat) : VC := .need .ff (.done (key.foldr (fun n t => .add (.lit (n : Nat)) t) .index))
+
+/-- What is known on this path about all entries holds for the one at the current position. -/
+def givenVC (args : List SVal) (a b : Nat) : Nat → List Pair → SWorld → (SWorld → VC) → VC
+  | _, [], w, k => k w
+  | n, q :: qs, w, k => if q.left = a ∧ q.right = b ∧ q.items.anyOrder = false ∧ q.items.late = false ∧ q.items.plain p.image params = true ∧ verdict w.path (sameTrue n) = some true then
+      entriesVC params p args none q.items (.arg a) (.arg b) w fun _ _ t w => .assume t (givenVC args a b (n + 1) qs { w with path := learn w.path t true } k)
+    else givenVC args a b (n + 1) qs w k
+
+/-- `SequenceEqual` on the two parameters a comparison of the rule is about: at every position the comparer returns what the rule says,
     and leaves the world as it was. Then the result is that of the rule. -/
 def sequenceVC (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC)
     (goOn : List SVal → SWorld → VC) : VC :=
-  match stack, w.rule with
-  | c :: .loc lb :: .loc la :: s, some r => match comparerOf w c with
+  match stack, w.rule, start params 0 with
+  | c :: .loc (.arg b) :: .loc (.arg a) :: s, some r, some (args, _) => match comparerOf w c with
     | some (m, target) =>
-      if la = .arg r.left ∧ lb = .arg r.right ∧ r.items.anyOrder = false ∧ r.items.plain p.image = true ∧ w.steady = true ∧
-          (target.all (·.steady)) = true ∧ ((locItems p.image params la).any fun e => !p.image.areTexts e.2) = true ∧
-          ((locItems p.image params lb).any fun e => !p.image.areTexts e.2) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
-        nonNull (.loc la) w fun w => nonNull (.loc lb) w fun w =>
-          .all (entriesVC params p r.items la lb w.anywhere fun x y t w' =>
-            enterVC p m (target.toList ++ [x, y]) fun f => each f w' fun v w'' =>
-              if w''.news = w.news ∧ w''.writes = w.writes ∧ w''.statics = w.statics then match v with
-                | some (.i32 u) => match u.asFlag with
-                  | some q => .done (.iff q t)
-                  | none => .fail
-                | _ => .fail
-              else .fail)
-            (goOn (.i32 (.flag sameTrue) :: s) w)
-      else .fail
+      let key := a :: b :: m :: ((target.bind (delegateOf p w)).map (·.1)).toList
+      let found := Compared.candidates a b 0 r.pairs
+      match (match found with | [q] => some q | _ => (r.choices.lookup key).bind fun n => found.find? (·.1 == n)) with
+      | some (n, it) =>
+        if r.pairs[n]?.any (fun q => q.left == a && q.right == b) = true ∧ it.plain p.image params = true ∧ w.steady = true ∧
+            (target.all (·.steady)) = true ∧ ((locItems p.image params (.arg a)).any fun e => !p.image.areTexts e.2 && e.2 != .other) = true ∧
+            ((locItems p.image params (.arg b)).any fun e => !p.image.areTexts e.2 && e.2 != .other) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
+          nonNull (.loc (.arg a)) w fun w => nonNull (.loc (.arg b)) w fun w =>
+            .all (givenVC params p args a b 0 r.pairs w.anywhere fun g => entriesVC params p args none it (.arg a) (.arg b) g fun x y t w' =>
+              enterVC p m (target.toList ++ [x, y]) fun f => each f w' fun v w'' =>
+                if w''.news = w.news ∧ w''.writes = w.writes ∧ w''.statics = w.statics then match v with
+                  | some (.i32 u) => match u.asFlag with
+                    | some q => .done (.iff q t)
+                    | none => .fail
+                  | _ => .fail
+                else .fail)
+              (goOn (.i32 (.flag (sameTrue n)) :: s) w)
+        else .fail
+      | none => if found.isEmpty then .fail else undecided key
     | none => .fail
-  | _, _ => .fail
+  | _, _, _ => .fail
 
 /-- `0 ≤ count ≤ Array.MaxLength`. -/
 def countTerm (l l' : Loc) : Term := .and (.le (.lit 0) (.count l l')) (.le (.count l l') (.lit 0x7FFFFFC7))
 
 /-- The call of a method that is proven to count, for the current entry of the left parameter. -/
 def countVC (m : Method) (stack : List SVal) (w : SWorld) (goOn : List SVal → SWorld → VC) : VC :=
-  match stack, w.rule, m.params with
-  | x :: .loc l :: s, some r, [.items b k, kx] =>
-    match locItems p.image params (.arg r.left) with
+  match stack, w.rule.bind (·.counted), m.params with
+  | x :: .loc l :: s, some q, [.items b k, kx] =>
+    match locItems p.image params (.arg q.left) with
     | some (_, kl) =>
-      if locItems p.image params l = some (b, k) ∧ kx = kl ∧ w.pure = true ∧ (itemValue (.arg r.left) kl).map (·.1) = some x then
-        nonNull (.loc l) w fun w => .need (.lt .index (.len (.arg r.left)))
-          (.assume (countTerm l (.arg r.left)) (goOn (.i32 (.count l (.arg r.left)) :: s) w))
+      if locItems p.image params l = some (b, k) ∧ kx = kl ∧ w.pure = true ∧ (itemValue (.arg q.left) kl).map (·.1) = some x then
+        nonNull (.loc l) w fun w => .need (.lt .index (.len (.arg q.left)))
+          (.assume (countTerm l (.arg q.left)) (goOn (.i32 (.count l (.arg q.left)) :: s) w))
       else .fail
     | none => .fail
   | _, _, _ => .fail
@@ -1921,20 +1971,6 @@ def runVC : Nat → SFrame → SWorld → (Option SVal → SWorld → VC) → VC
 end
 
 /-! ## The contract -/
-
-/-- The arguments from position `n` on, and what their types say about them. -/
-def start : List Kind → Nat → Option (List SVal × Term)
-  | [], _ => some ([], .tt)
-  | k :: ks, n => match start ks (n + 1) with
-    | none => none
-    | some (vs, known) => match k with
-      | .bool => some (.i32 (.flag (.eq (.arg n) (.lit 1))) :: vs, (Term.and (.le (.lit 0) (.arg n)) (.le (.arg n) (.lit 1))).mkAnd known)
-      | .int32 => some (.i32 (.arg n) :: vs, (Term.fits32 (.arg n)).mkAnd known)
-      | .int64 => some (.i64 (.arg n) :: vs, (Term.fits64 (.arg n)).mkAnd known)
-      | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
-      | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
-      | .single | .double | .other | .builder => none
-      | .big | .dec => some (.big (.arg n) :: vs, known)
 
 def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))
   | some .bool, some v => (valueTerm .bool v).map fun t => some (.bool, t)

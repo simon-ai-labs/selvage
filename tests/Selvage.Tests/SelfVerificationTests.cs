@@ -82,6 +82,10 @@ public sealed class SelfVerificationTests
         ["RunContext.get_Runner/0"] = "a rule would repeat the body",
         ["SharedProbes.get_Started/0"] = "a rule would repeat the body",
         ["Child.get_Process/0"] = "a rule would repeat the body",
+        ["ObjectTranslator.get_FirstRoot/0"] = "a rule would repeat the body", // issue 567
+        ["ObjectTranslator.get_IsCondition/0"] = "a rule would repeat the body", // issue 567
+        ["ObjectTranslator.get_KnowsEntries/0"] = "a rule would repeat the body", // issue 567
+        ["LoopTranslator.get_KnowsEntries/0"] = "a rule would repeat the body", // issue 567
         ["IrObservation.Items/5"] = ReadsAList,
         ["MethodBriefing.Summary/1"] = "chooses a sentence, so a rule would repeat the body",
         ["MethodBriefing.Next/1"] = "chooses a sentence, so a rule would repeat the body",
