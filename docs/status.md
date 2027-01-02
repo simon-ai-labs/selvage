@@ -5,6 +5,10 @@ what is missing.
 
 ## In development for 1.7.0
 
+**Lists as a result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570), [ADR-76](adr/ADR-76-lists-as-a-result.md)):** A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`, a clause names `Count`, entries at constant indices and, also for an array, a condition for every entry, and the message of a refuted rule shows what came back. Nothing that is trusted changes: the axioms, the model,
+`Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended. A method cannot make a list yet (#573, #569).
+RUNS570
+
 **Conditions over entries that name the call ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567), [ADR-73](adr/ADR-73-conditions-over-entries.md)):** The condition of `All` and `Any` in a clause may read parameters, fields and the result, and a rule may have several of them, also beside `Spec.SameValues`. **This changes what is trusted:** in `Rule.lean` a
 condition sees the arguments and the result of the call, and `Items` has a bound and a number of entries that no clause uses yet. The axioms, the model, the assumptions and the lock are unchanged. Eleven clauses were compared with the .NET runtime in Debug and in Release, each for 360 calls.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #574 merged: the Release build, the proof library with both conformance targets, the unit tests (4432 and 1624), the end-to-end tests about conditions over entries and of the skill, and in Release
