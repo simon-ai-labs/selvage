@@ -47,7 +47,7 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.6.0-dev}{Date}{1 January 2027}
+  {\covermeta{State}{Toolchain 1.6.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
@@ -62,6 +62,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{471}{The editor shows what is wrong with a Spec.Always}
 {A \code{Spec.Always} that Selvage cannot use got its message \code{SEL1018} only from the build. The editor now shows it at the same place while you write, and no message about a contract can be missing there any more.}
+
+\change{470}{No Verify is left out without a message}
+{A method with a type that Selvage does not support was not proven and not reported if it had a clause at a loop, and \code{[method: Verify]} at a primary constructor or an event was ignored. Both are now \code{SEL1009}, so a project with such a method no longer passes.}
 
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
@@ -101,6 +104,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{510}{New C\# files are noticed where the SDK compiles them, and linked directories stop nothing}
 {\code{selvage result} and the editor overlooked a new file in a directory such as \code{Storage/bin}, and took one in \code{.claude} for a part of the project. They now leave out exactly what the SDK leaves out. Directories that link to each other no longer keep \code{selvage result} or the verification of edits busy without end, and links in a circle no longer end \code{selvage mcp}.}
+
+\change{511}{No verdict stays on a text that Selvage could not read}
+{If an editor sent a change that could not be read, the old verdict stayed on the new text. It now goes, and the state names the file and says what to do. If the input is no message at all, \code{selvage lsp} says why before it ends.}
 
 \change{485}{Lean and the search end with Selvage}
 {If \code{selvage} was ended by a signal, Lean and a method under test went on, with up to 4\,GB or a core until somebody ended them. Ctrl+C and \code{kill} now end the tools first, and the command says \code{SEL4035}; if Selvage ends in any other way, Windows and Linux end its tools.}
@@ -158,6 +164,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{528}{Every check on a kept proof has a test}
 {A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}
+
+\change{517}{The decision about one rule stands in short steps}
+{The method that decides whether a rule counts as proven had 390 lines and derived in nine places where a proof comes from. It now names that origin once, and every group of checks is a step of its own, in the same order and with the same codes and messages. A test lists for each origin which fields the evidence must have and which it must not.}
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}

@@ -192,6 +192,22 @@ internal static class EvidenceSamples
         KernelAnswer = answer,
     };
 
+    /// <summary>The same evidence with an answer of the comparison of the definitions that counts.</summary>
+    internal static EvidenceBundle Compared(EvidenceBundle bundle) => bundle with
+    {
+        Evidence = bundle.Evidence with { Definitions = new() { Name = "con-leche", AnswerSha256 = Hashing.Sha256Hex(SameDefinitions) } },
+        DefinitionsAnswer = SameDefinitions,
+    };
+
+    internal const string SameDefinitions = "con-leche: theorem SelvageGenerated.I01.required justified by the solution\ncon-leche: theorem SelvageGenerated.I01.satisfiable justified by the solution\n";
+
+    /// <summary>Evidence whose proof comes from the local store (issue 378). Its report is the one of the build that proved it.</summary>
+    internal static EvidenceBundle Stored(Func<JobEvidence, JobEvidence>? change = null, string? raw = null) => Bundle(raw: raw, change: e =>
+    {
+        var stored = e with { FreshProof = false, ProvenIn = JobEvidence.LocalStore, ProvenFor = OtherSha };
+        return change is null ? stored : change(stored);
+    });
+
     /// <summary>The decision about the profile of the samples. Without other expectations it is the one about the rule I01.</summary>
     internal static ResultDocument Evaluate(IReadOnlyList<EvidenceBundle> bundles, ReleaseExpectations? expectations = null, Catalog? catalog = null, Func<string, VerifierFacts?>? decode = null)
         => ReleaseEvaluator.Evaluate(catalog ?? Catalog("I01"), "p", expectations ?? Expectations(), bundles, decode ?? Decision.DecodeRaw);
