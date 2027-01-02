@@ -30,6 +30,13 @@ the unit tests (4750 of 4750 in `Selvage.Tests`, 1762 of 1762 in `Selvage.Fronte
 and all parts of `eng/acceptance/run.sh`, with 161 of 161 methods of the small samples proven, 161 of 161 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
 **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
 
+**The development of 1.7.0 with issues 570 and 579 is merged too:** A loop with an invariant is proven in a method that takes or returns a tuple and over a list of tuples, also where `foreach` takes the entries apart, and a list that is the result can have an entry at a position (`r[k] == xs[k]`). **A rule assumes one thing more:** where it names an entry at a position in a parameter that is a
+list of tuples, it assumes that no entry of that list is null, as it does with `All`. .NET has no null for a tuple. `Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`, the axioms and the lock are unchanged.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02 (`c7a78895`; after it only the kept digests and this page changed): the Release build without warnings with 212 of 212 rules about Selvage itself; the proof library with both conformance targets;
+the unit tests (4861 of 4861 in `Selvage.Tests`, 1894 of 1894 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 in `Payments.Tests`); the end-to-end tests `NewArrayTests`, `HintTests` and `ExceptionRuleTests` (25 of 25) and `SkillTests` (4 of 4);
+and all parts of `eng/acceptance/run.sh`, with 166 of 166 methods of the small samples proven, 166 of 166 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+On `7f2445c4`, which has the same code of the tool and the same proof library, also `ProgramModelTests` (59 of 59 with `SkillTests`); and before that commit, with one message worded differently, `LoopRuleTests`, `TupleRuleTests`, `ListResultTests` and `SearchesAreProvenAndRefuted` (40 of 40). **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
 ## In development for 1.7.0
 
 **Lists as a result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570), [ADR-76](adr/ADR-76-lists-as-a-result.md)):** A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`, a clause names `Count`, entries at constant indices and, also for an array, a condition for every entry, and the message of a refuted rule shows what came back. Nothing that is trusted changes: the axioms, the model,
