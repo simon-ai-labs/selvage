@@ -1,5 +1,3 @@
-using System.Runtime.Loader;
-
 namespace Selvage.Tests;
 
 /// <summary>
@@ -39,49 +37,22 @@ public sealed partial class ReferencedAssembliesTests
 
     private static byte[] Lib(string? from = null, string? to = null, params byte[][] references)
     {
-        Assert.IsTrue(from is null || Library.Contains(from, StringComparison.Ordinal), from);
-        return TestAssemblies.Compile("Lib", from is null ? Library : Library.Replace(from, to, StringComparison.Ordinal), references: references);
+        return TestAssemblies.Compile("Lib", from is null ? Library : TestAssemblies.Replaced(Library, from, to!), references: references);
     }
 
     private static byte[] Subject(string code, string types = "", string name = "App")
         => TestAssemblies.Compile(name, $"using System; public static class T {{ public static bool M(int a) {{ if (a < 0) {{ {code} }} return true; }} }} {types}", references: Lib());
 
-    private static string? Reason(byte[] image, params byte[][] libraries)
-    {
-        using var directory = TestAssemblies.Beside(libraries);
-        return Reason(image, directory.Path);
-    }
+    /// <summary>The class <c>T</c> whose <c>M</c> makes the runtime load a type, in code that no call comes to.</summary>
+    private static string Asks(string type = "K", string members = "")
+        => $"public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if ({type}.Has()) throw new System.Exception(\"\"); }} return true; }} {members}}}";
 
-    private static string? Reason(byte[] image, string? beside)
-    {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
-        return ProgramExtractor.Extract(image, token, [], beside: beside).Unsupported;
-    }
+    private static string? Reason(byte[] image, params byte[][] libraries) => TestAssemblies.Refusal(image, libraries);
+
+    private static string? Reason(byte[] image, string? beside) => ProgramExtractor.Extract(image, TestImage.Method(image), [], beside: beside).Unsupported;
 
     /// <summary>What a call does that does not come to the reference: the name of the exception, or the result.</summary>
-    private static string Run(byte[] image, params byte[][] libraries)
-    {
-        // Never unloaded, see ProgramExtractorTests.
-        var context = new AssemblyLoadContext("subject", isCollectible: false);
-        context.Resolving += (c, name) => libraries.Where(l => NameOf(l) == name.Name).Select(l => c.LoadFromStream(new MemoryStream(l))).FirstOrDefault();
-        try
-        {
-            return context.LoadFromStream(new MemoryStream(image)).GetType("T")!.GetMethod("M")!.Invoke(null, [5])!.ToString()!;
-        }
-        catch (TargetInvocationException e)
-        {
-            return e.InnerException!.GetType().Name;
-        }
-    }
-
-    private static string NameOf(byte[] library)
-    {
-        using var pe = new PEReader(new MemoryStream(library, writable: false));
-        var md = pe.GetMetadataReader();
-        return md.GetString(md.GetAssemblyDefinition().Name);
-    }
+    private static string Run(byte[] image, params byte[][] libraries) => TestAssemblies.Run(image, libraries, 5);
 
     [TestMethod]
     [DataRow("throw new Exception(Its.L.F());", "public static string F() => \"\";", "", "T::M uses Its.L::F, which Lib.dll does not have (IL offset 4); the runtime throws there.", "MissingMethodException", DisplayName = "a static method that is gone")]
@@ -109,8 +80,7 @@ public sealed partial class ReferencedAssembliesTests
         // The offset is that of the instruction in the DLL of the test.
         var image = Subject(code);
 
-        Expect.Accepted(Reason(image, Lib()));
-        Assert.AreEqual("True", Run(image, Lib()));
+        IsAnswered(null, "True", image, Lib());
         Assert.AreEqual(reason, Reason(image, library));
         Assert.AreEqual(thrown, Run(image, library));
     }
@@ -132,10 +102,8 @@ public sealed partial class ReferencedAssembliesTests
         var call = thrown is null ? "if (K.Of(null)) throw new Exception(\"\");" : "if (K.Has()) throw new Exception(\"\");";
         var image = Subject(call, $"public class {type} public static bool Has() => true; }} public class Box<P> {{ }}");
 
-        Expect.Accepted(Reason(image, Lib()));
-        Assert.AreEqual("True", Run(image, Lib()));
-        Assert.AreEqual($"T::M needs {reason}; that is outside the profile.", Reason(image, Lib(from, to)));
-        Assert.AreEqual(thrown ?? "True", Run(image, Lib(from, to)));
+        IsAnswered(null, "True", image, Lib());
+        IsAnswered(reason, thrown ?? "True", image, Lib(from, to));
     }
 
     /// <summary>A ref struct can be the argument of a type that says so (<c>allows ref struct</c>) and a field of another one.</summary>
@@ -161,8 +129,7 @@ public sealed partial class ReferencedAssembliesTests
             public ref struct Held { Its.S s; public static bool Of() => true; }
             """, references: Lib(before, any + before));
         Expect.Accepted(Reason(image, Lib(before, any + before)));
-        Expect.Accepted(Reason(image, Lib(before, any + "public ref struct S {")));
-        Assert.AreEqual("True", Run(image, Lib(before, any + "public ref struct S {")));
+        IsAnswered(null, "True", image, Lib(before, any + "public ref struct S {"));
     }
 
     /// <summary>A new value of a struct is no object. A compiler writes it so only for a value that nobody uses.</summary>
@@ -187,8 +154,7 @@ public sealed partial class ReferencedAssembliesTests
     public void ALibraryThatHasItInAnotherPlaceIsAccepted(string code, string from, string to)
     {
         var image = Subject(code);
-        Expect.Accepted(Reason(image, Lib(from, to)));
-        Assert.AreEqual("True", Run(image, Lib(from, to)));
+        IsAnswered(null, "True", image, Lib(from, to));
     }
 
     /// <summary>A field of another assembly is outside the profile, also one that is there.</summary>
@@ -215,7 +181,7 @@ public sealed partial class ReferencedAssembliesTests
 
         const string source = "namespace Its { public class Own { public static string Of<P>(P a) => \"\"; } }";
         var library = TestAssemblies.Compile("Lib", source);
-        var gone = TestAssemblies.Compile("Lib", source.Replace("Of<P>(P a)", "Of<P>(P[] a)", StringComparison.Ordinal));
+        var gone = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(source, "Of<P>(P a)", "Of<P>(P[] a)"));
         var image = TestAssemblies.Compile("App", "using System; public static class T { public static bool M(int a) { if (a < 0) throw new Exception(Its.Own.Of(a)); return true; } }", references: library);
         StringAssert.StartsWith(Reason(image, library), "T::M uses a generic method outside the profile (IL offset 5).");
         Assert.AreEqual(Reason(image, library), Reason(image, gone));
@@ -271,16 +237,7 @@ public sealed partial class ReferencedAssembliesTests
     private static string RunFromFile(byte[] image, byte[] library)
     {
         using var directory = TestAssemblies.Beside(library);
-        var context = new AssemblyLoadContext("subject", isCollectible: false);
-        context.Resolving += (c, name) => name.Name == "Lib" ? c.LoadFromAssemblyPath(Path.Combine(directory.Path, "Lib.dll")) : null;
-        try
-        {
-            return context.LoadFromStream(new MemoryStream(image)).GetType("T")!.GetMethod("M")!.Invoke(null, [5])!.ToString()!;
-        }
-        catch (TargetInvocationException e)
-        {
-            return e.InnerException!.GetType().Name;
-        }
+        return TestAssemblies.Run(image, (c, name) => name.Name == "Lib" ? c.LoadFromAssemblyPath(Path.Combine(directory.Path, "Lib.dll")) : null, 5);
     }
 
     private static (Platform Own, Platform Other) Platforms
@@ -348,9 +305,8 @@ public sealed partial class ReferencedAssembliesTests
         const string version = "[assembly: System.Reflection.AssemblyVersion(\"2.0.0.0\")] ";
         var image = Subject("throw new Exception(Its.L.F());");
         var there = TestAssemblies.Compile("There", version + "namespace Its { public class L { public static string F() => \"\"; } }");
-        var forwarding = TestAssemblies.Compile("Lib", version.Replace("]", "][assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.L))]", StringComparison.Ordinal), references: there);
-        Expect.Accepted(Reason(image, forwarding, there));
-        Assert.AreEqual("True", Run(image, forwarding, there));
+        var forwarding = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(version, "]", "][assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.L))]"), references: there);
+        IsAnswered(null, "True", image, forwarding, there);
 
         var without = TestAssemblies.Compile("There", version + "namespace Its { public class L { } }");
         Assert.AreEqual("T::M uses Its.L::F, which There.dll does not have (IL offset 4); the runtime throws there.", Reason(image, forwarding, without));
@@ -358,7 +314,7 @@ public sealed partial class ReferencedAssembliesTests
         Assert.AreEqual("T::M uses Its.L::F, but There.dll is neither next to the DLL nor part of .NET (IL offset 4); that is outside the profile.", Reason(image, forwarding));
 
         // Both say that the other one has it.
-        var back = TestAssemblies.Compile("There", version.Replace("]", "][assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.L))]", StringComparison.Ordinal), references: Lib());
+        var back = TestAssemblies.Compile("There", TestAssemblies.Replaced(version, "]", "][assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.L))]"), references: Lib());
         Assert.AreEqual("T::M uses Its.L::F, which is forwarded without an end (IL offset 4); the runtime throws there.", Reason(image, forwarding, back));
     }
 
@@ -441,7 +397,7 @@ public sealed partial class ReferencedAssembliesTests
         Assert.AreEqual(reason, Reason(image, Lib(from, to)));
         foreach (var (friend, accepted) in new[] { ("App", true), ("app", true), ("Apple", false), ("App, PublicKey=00240000", false), ("", false) })
         {
-            var library = TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{friend}\")] {Library.Replace(from, to, StringComparison.Ordinal)}");
+            var library = TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{friend}\")] {TestAssemblies.Replaced(Library, from, to)}");
             Assert.AreEqual(accepted ? null : reason, Reason(image, library), friend);
         }
     }
@@ -452,10 +408,9 @@ public sealed partial class ReferencedAssembliesTests
     {
         var key = typeof(TestMethodAttribute).Assembly.GetName().GetPublicKey()!;
         var image = Signed("App", "using System; public static class T { public static bool M(int a) { if (a < 0) throw new Exception(Its.L.F()); return true; } }", key, Lib());
-        byte[] Friend(string of) => TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{of}\")] {Library.Replace("public static string F()", "internal static string F()", StringComparison.Ordinal)}");
+        byte[] Friend(string of) => TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{of}\")] {TestAssemblies.Replaced(Library, "public static string F()", "internal static string F()")}");
         var own = "App, PublicKey=" + Convert.ToHexString(key);
-        Expect.Accepted(Reason(image, Friend(own)));
-        Assert.AreEqual("True", Run(image, Friend(own)));
+        IsAnswered(null, "True", image, Friend(own));
 
         const string closed = "T::M uses Its.L::F, to which Lib.dll gives no access (IL offset 4); the runtime throws there.";
         var other = "App, PublicKey=" + Convert.ToHexString(typeof(object).Assembly.GetName().GetPublicKey()!);
@@ -478,12 +433,11 @@ public sealed partial class ReferencedAssembliesTests
         const string friend = "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")] ";
         var image = Subject("throw new Exception(Its.L.F());");
         Assert.AreEqual("T::M uses Its.L::F, to which Lib.dll gives no access (IL offset 4); the runtime throws there.",
-            Reason(image, TestAssemblies.Compile("Lib", friend + Library.Replace("public static string F() =>", "private static string F() =>", StringComparison.Ordinal))));
+            Reason(image, TestAssemblies.Compile("Lib", friend + TestAssemblies.Replaced(Library, "public static string F() =>", "private static string F() =>"))));
 
         var derived = Subject("Mine.Has();", "public class Mine : Its.L { public static void Has() => throw new Exception(Kept()); }");
         Expect.Accepted(Reason(derived, Lib()));
-        Expect.Accepted(Reason(derived, Lib("protected internal static string Kept", "protected static string Kept")));
-        Assert.AreEqual("True", Run(derived, Lib("protected internal static string Kept", "protected static string Kept")));
+        IsAnswered(null, "True", derived, Lib("protected internal static string Kept", "protected static string Kept"));
     }
 
     /* What the DLL says */
@@ -523,8 +477,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AMemberOfAnArrayWithTwoDimensionsHasTheTypesOfTheArray(string code, string signature, string changed, string member)
     {
         var image = Subject(code);
-        Expect.Accepted(Reason(image));
-        Assert.AreEqual("True", Run(image));
+        IsAnswered(null, "True", image);
         Convert.FromHexString(changed).CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString(signature)));
         StringAssert.StartsWith(Reason(image), $"T::M uses an array with several dimensions::{member} with parameters or a result that such an array does not have there (IL offset ");
         Assert.AreEqual("MissingMethodException", Run(image));
@@ -560,7 +513,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = Subject("throw new Exception(Its.L.F());");
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
-        var method = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
+        var method = TestImage.Method(image);
         var member = Convert.ToHexString(BitConverter.GetBytes(MetadataTokens.GetToken(md.MemberReferences.Single(m => md.StringComparer.Equals(md.GetMemberReference(m).Name, "F")))));
         var changed = TestAssemblies.WithCode(image, method, from + member, to + member);
         Expect.Accepted(Reason(image, Lib()));
@@ -574,13 +527,11 @@ public sealed partial class ReferencedAssembliesTests
     {
         const string before = "public class Box<P> {";
         string Of(string go) => $"public abstract class Base {{ public {go} }} {before}";
-        var full = TestAssemblies.Compile("Lib", Library.Replace(before, Of("virtual string Go() => null;"), StringComparison.Ordinal));
-        var changed = TestAssemblies.Compile("Lib", Library.Replace(before, Of("abstract string Go();"), StringComparison.Ordinal));
+        var full = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Library, before, Of("virtual string Go() => null;")));
+        var changed = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Library, before, Of("abstract string Go();")));
         var image = TestAssemblies.Compile("App", "using System; public class K : Its.Base { public override string Go() => null; public bool Has(int a) { if (a < 0) throw new Exception(base.Go()); return true; } } public static class T { public static bool M(int a) => new K().Has(a); }", references: full);
         // Creating an object below a class of a library is outside the profile; the method itself is not.
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var has = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "Has")));
+        var has = TestImage.Method(image, "Has", "K");
         string? Has(byte[] library)
         {
             using var directory = TestAssemblies.Beside(library);
@@ -598,11 +549,9 @@ public sealed partial class ReferencedAssembliesTests
     public void AnExplicitImplementationOfAMethodThatIsGoneIsRefused()
     {
         var image = TestAssemblies.Compile("App", "public class K : Its.I { public int N; string Its.I.Go() => null; } public static class T { public static bool M(int a) => new K().N == 0; }", references: Lib());
-        Expect.Accepted(Reason(image, Lib()));
-        Assert.AreEqual("True", Run(image, Lib()));
+        IsAnswered(null, "True", image, Lib());
         var changed = Lib("string Go();", "string Went() => null;");
-        Assert.AreEqual("T::M needs K, a type that may not load; that is outside the profile.", Reason(image, changed));
-        Assert.AreEqual("MissingMethodException", Run(image, changed));
+        IsAnswered("K, a type that may not load", "MissingMethodException", image, changed);
     }
 
     /// <summary>The name of a generic type says how many type parameters it has, but nothing holds it to that.</summary>
@@ -614,7 +563,6 @@ public sealed partial class ReferencedAssembliesTests
         var image = TestAssemblies.Compile("App", "using System; public static class T { public static bool M(int a) { if (a < 0) throw new Exception(new Its.Pair<int, int>().ToString()); return true; } }", references: two);
         Expect.Accepted(Reason(image, two));
         image[image.AsSpan().IndexOf("Pair`2"u8) + 5] = (byte)'1';
-        Assert.AreEqual("T::M needs Its.Pair`1, which has another number of type parameters in Lib.dll; that is outside the profile.", Reason(image, one));
-        Assert.AreEqual("TypeLoadException", Run(image, one));
+        IsAnswered("Its.Pair`1, which has another number of type parameters in Lib.dll", "TypeLoadException", image, one);
     }
 }

@@ -99,8 +99,7 @@ public sealed partial class ReferencedAssembliesTests
         var library = Called($"{WithoutTransition}static extern int G(int a); public interface I {{ string Go(); string All(__arglist); }}");
         var image = Caller("throw new Exception(K.Of());", isOptimized: false, "public class K : Its.L.I { string Its.L.I.Go() => null; string Its.L.I.All(__arglist) => null; public static string Of() => null; }", library);
 
-        Expect.Accepted(Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(null, "True", image, library);
     }
 
     /// <summary>The same through a further library. One that is not there is never compiled, and one that nothing leads to does not count.</summary>
@@ -114,12 +113,9 @@ public sealed partial class ReferencedAssembliesTests
 
         Assert.AreEqual($"T::M uses Its.L::F, but Far.dll {Early} (IL offset 5); that is outside the profile.", Reason(image, library, early));
         Assert.AreEqual("DllNotFoundException", Run(image, library, early));
-        Expect.Accepted(Reason(image, library, plain));
-        Assert.AreEqual("True", Run(image, library, plain));
-        Expect.Accepted(Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
-        Expect.Accepted(Reason(image, alone, early));
-        Assert.AreEqual("True", Run(image, alone, early));
+        IsAnswered(null, "True", image, library, plain);
+        IsAnswered(null, "True", image, library);
+        IsAnswered(null, "True", image, alone, early);
     }
 
     /// <summary>
