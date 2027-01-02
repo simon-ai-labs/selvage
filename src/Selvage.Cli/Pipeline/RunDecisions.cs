@@ -131,14 +131,33 @@ public static class RunDecisions
         return generated && fresh == true && applicationFiles == 0;
     }
 
-    /// <summary>Whether the instruction does the same on every heap (<c>Instr.isFree</c> in the proof library).</summary>
+    /// <summary>
+    /// Whether the instruction does the same on every heap (<c>Instr.isFree</c> in the proof library). What is not named here counts as not free: the rule then gets the ordinary proof, or the
+    /// reader learns why there is none.
+    /// </summary>
     [Verify]
-    public static bool IsFree(ProgramOp op)
+    public static bool IsFree(ProgramOp op, CilOp core, long operand)
     {
-        Spec.Ensures((bool r) => r == !(op == ProgramOp.Ldfld || op == ProgramOp.Stfld || op == ProgramOp.Ldsfld || op == ProgramOp.Stsfld
-            || op == ProgramOp.Newobj || op == ProgramOp.Callvirt || op == ProgramOp.Ldftn || op == ProgramOp.Isinst || op == ProgramOp.Castclass));
+        // Nothing that the library refuses gets a yes.
+        Spec.Ensures((bool r) => !r || (op != ProgramOp.Ldfld && op != ProgramOp.Stfld && op != ProgramOp.Ldsfld && op != ProgramOp.Stsfld && op != ProgramOp.Newobj && op != ProgramOp.Callvirt
+            && op != ProgramOp.Ldftn && op != ProgramOp.Ldlen && op != ProgramOp.LdelemI4 && op != ProgramOp.LdelemI8 && op != ProgramOp.LdelemRef && op != ProgramOp.Isinst
+            && op != ProgramOp.Castclass && op != ProgramOp.Newarr && op != ProgramOp.Ldelem && op != ProgramOp.Stelem && op != ProgramOp.StelemRef && op != ProgramOp.TryGet
+            && op != ProgramOp.Unset && op != ProgramOp.Place && op != ProgramOp.Ldarga && op != ProgramOp.Ldloca && op != ProgramOp.Ldflda && op != ProgramOp.Initobj
+            && op != ProgramOp.Constrained));
+        // With another operand both are instructions of their own in the library: noValue, target, nothing and dropTarget.
+        Spec.Ensures((bool r) => !r || op != ProgramOp.Ldnull || operand == 0L);
+        Spec.Ensures((bool r) => !r || op != ProgramOp.Core || core != CilOp.Pop || operand != ProgramAddresses.Target);
 
-        return op is not (ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Callvirt or ProgramOp.Ldftn or ProgramOp.Isinst or ProgramOp.Castclass);
+        return op switch
+        {
+            ProgramOp.Core => core != CilOp.Pop || operand != ProgramAddresses.Target,
+            ProgramOp.Ldnull => operand == 0,
+            ProgramOp.Starg or ProgramOp.Ldloc or ProgramOp.Stloc or ProgramOp.LdcR4 or ProgramOp.LdcR8 or ProgramOp.Ldstr or ProgramOp.Neg or ProgramOp.Not or ProgramOp.Num
+                or ProgramOp.NumOvf or ProgramOp.Shift or ProgramOp.Conv or ProgramOp.ConvI4 or ProgramOp.ConvOvf or ProgramOp.CgtUn or ProgramOp.CltUn or ProgramOp.BgeUn or ProgramOp.BgtUn
+                or ProgramOp.BleUn or ProgramOp.BltUn or ProgramOp.Switch or ProgramOp.Call or ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.AsThis or ProgramOp.Rethrow
+                or ProgramOp.ThrowNull or ProgramOp.Endfilter or ProgramOp.CaughtIs => true,
+            _ => false,
+        };
     }
 
     /// <summary>The same for a method outside the assembly (<c>External.isFree</c>).</summary>

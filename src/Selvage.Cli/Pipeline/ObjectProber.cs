@@ -16,7 +16,7 @@ public static class ObjectProber
     public sealed record Cell(string Type, Dictionary<string, string> Fields);
 
     /// <summary>One input: all objects, and the arguments with <c>this</c> first.</summary>
-    /// <remarks>The object of a string holds a number (ADR-21); <paramref name="Texts"/> says which text it stands for.</remarks>
+    /// <remarks>The object of a string holds a number (ADR-21); <paramref name="Texts"/> says which text it stands for, for the numbers of this input only.</remarks>
     public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null, [property: JsonConverter(typeof(AnyTexts))] Dictionary<string, string>? Texts = null);
 
     /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects or the invocation ran out of memory.</summary>
@@ -55,21 +55,29 @@ public static class ObjectProber
 
     /* The child process */
 
-    /// <summary>The first line lists the fields to read afterwards, every other one is an input. False if a library is missing.</summary>
-    public static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
+    /// <summary>
+    /// The first line lists the fields to read afterwards, every other one is an input. They are read one after the other, so that only one is in memory. False if a library is missing.
+    /// </summary>
+    public static bool RunChild(Assembly assembly, int token, IEnumerable<string> lines, TextWriter results, Func<Exception?, bool> lacks)
     {
         var method = assembly.ManifestModule.ResolveMethod(token)!;
         var returnType = (method as MethodInfo)?.ReturnType ?? typeof(void);
+        using var line = lines.GetEnumerator();
+        if (!line.MoveNext())
+        {
+            throw new FormatException("The list of the fields is missing.");
+        }
+
         var types = method.GetParameters().Select(p => p.ParameterType).ToList();
-        var declared = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n) && !IsTuple(n)).Select(n => (Name: n, Field: FieldOf(assembly, n))).ToList();
+        var declared = JsonSerializer.Deserialize<List<string>>(line.Current)!.Where(n => !IsValue(n) && !IsTuple(n)).Select(n => (Name: n, Field: FieldOf(assembly, n))).ToList();
         // The types of the tuples in the signature and the fields by their names. One that only the code uses never stands in an input or a result. All parts count, so that a result is shown as a whole.
         var tuples = types.Append(returnType).Concat(declared.Select(f => f.Field.FieldType)).SelectMany(Tuples).DistinctBy(NameOf).ToDictionary(NameOf, StringComparer.Ordinal);
         var fields = declared.Concat(tuples.SelectMany(t => t.Value.GetFields().Select(f => (Name: $"{t.Key}::{f.Name}", Field: f)))).ToDictionary(f => f.Name, f => f.Field);
         // An array in a field has the name of the field in place of that of its type.
         Type? Held(string cell) => fields.GetValueOrDefault(cell[..^2])?.FieldType;
-        foreach (var line in lines.Skip(1))
+        while (line.MoveNext())
         {
-            var input = JsonSerializer.Deserialize<Input>(line)!;
+            var input = JsonSerializer.Deserialize<Input>(line.Current)!;
             var made = input.Objects.Select(o => IsArray(o.Type) || IsKeyed(o.Type) || IsValue(o.Type) ? null : o.Type == Plain ? typeof(object) : IsTuple(o.Type) ? tuples[o.Type] : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
             if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsKeyed(m.Second.Type) && !IsValue(m.Second.Type)))
             {
@@ -637,7 +645,18 @@ public static class ObjectProber
             var values = all.Select((s, i) => (Slot: s, Value: choice(i))).ToDictionary(s => s.Slot, s => s.Value);
             var cells = new List<Cell>();
             var indices = new Dictionary<string, string>(StringComparer.Ordinal);
-            var candidate = new Candidate { Input = new Input(cells, [], asked, texts) };
+            // Only the texts of this input: every line for the child has its table with it, and two inputs are the same whatever texts the others have.
+            var used = texts is null ? null : new Dictionary<string, string>(StringComparer.Ordinal);
+            var candidate = new Candidate { Input = new Input(cells, [], asked, used) };
+            void Use(string number)
+            {
+                // The key of a dictionary with numbers stands for itself.
+                if (texts?.TryGetValue(number, out var text) == true)
+                {
+                    used![number] = text;
+                }
+            }
+
             string? Place(Slot slot, int root)
             {
                 var value = values[slot];
@@ -646,6 +665,11 @@ public static class ObjectProber
                 {
                     var at = Reference(cells.Count);
                     cells.Add(new Cell(slot.Array!, contents));
+                    foreach (var key in contents.Keys)
+                    {
+                        Use(key);
+                    }
+
                     return at;
                 }
 
@@ -673,6 +697,7 @@ public static class ObjectProber
                     cell.Fields[field.Field?.ToString() ?? Index(at)] = content;
                     if (field.Owner == ProgramStrings.Class)
                     {
+                        Use(content);
                         // The text says how long it is.
                         cell.Fields[ProgramStrings.Measure.Name] = Index(texts![content].Length);
                     }
@@ -749,24 +774,24 @@ public static class ObjectProber
     /* The comparison */
 
     /// <summary>Runs the inputs in a child process.</summary>
-    public static async Task<(IReadOnlyList<Output>? Outputs, string? Error)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
+    public static async Task<(IReadOnlyList<Output>? Outputs, string? Error, int? EndedAt)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
         IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
         var fields = JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name));
-        var (lines, error) = await Prober.RunAsync([.. Prober.Beside(beside), Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+        var (lines, error, endedAt) = await Prober.RunAsync([.. Prober.Beside(beside), Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)
         {
-            return (null, error);
+            return (null, error, endedAt);
         }
 
         try
         {
-            return (lines.Select(l => JsonSerializer.Deserialize<Output>(l) ?? throw new JsonException("Empty line.")).ToList(), null);
+            return (lines.Select(l => JsonSerializer.Deserialize<Output>(l) ?? throw new JsonException("Empty line.")).ToList(), null, null);
         }
         catch (JsonException e)
         {
-            return (null, "The probe process returned an unreadable result: " + e.Message);
+            return (null, "The probe process returned an unreadable result: " + e.Message, null);
         }
     }
 

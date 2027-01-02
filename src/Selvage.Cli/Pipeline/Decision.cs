@@ -121,7 +121,11 @@ public static class Decision
         }
 
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun { Run = o.RunId, Rules = [.. result.Results.Select(r => BuildMessages.Explain(inputs, r))] }), ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun
+        {
+            Run = o.RunId, Projects = [.. o.Projects, .. o.ContractsProject is { } contracts ? [Path.GetFullPath(contracts)] : Array.Empty<string>()],
+            Rules = [.. result.Results.Select(r => BuildMessages.Explain(inputs, r))],
+        }), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, VerifyPipeline.ToolVersion, Explanations.Help), ct).ConfigureAwait(false);
         // The build may accept open rules. Mark every DLL separately so even a partial write can never
