@@ -55,6 +55,19 @@ public sealed class SequenceResultTests // issue 570
         Assert.AreEqual(name, result.Name);
     }
 
+    /// <summary>A tuple is never null (ADR-78). Of the entries of a result the precondition cannot say so, because it has no result yet.</summary>
+    [TestMethod]
+    public void AListOfTuplesIsAResultAndThePreconditionSaysNothingAboutIt()
+    {
+        var rule = Bind("Spec.Ensures((List<(int N, string S)> r) => r.Count > 0 && r[0].N > 0 && r.All(x => x.N > 0));", "static List<(int N, string S)> M(List<(int N, string S)> a)");
+        Assert.AreEqual("System.Collections.Generic.List`1<System.ValueTuple`2<System.Int32,System.String>>", rule.Target.Result.Name);
+        Assert.IsNull(rule.Requires);
+
+        // Of the same entries of a parameter it does.
+        rule = Bind("Spec.Ensures((List<(int N, string S)> r) => a.All(x => x.N > 0));", "static List<(int N, string S)> M(List<(int N, string S)> a)");
+        Assert.IsNotNull(rule.Requires);
+    }
+
     [TestMethod]
     [DataRow("IEnumerable<int>", DisplayName = "a query could run after the method")]
     [DataRow("IList<int>")]

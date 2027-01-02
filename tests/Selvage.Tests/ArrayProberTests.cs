@@ -75,7 +75,10 @@ public sealed class ArrayProberTests
         var same = IrObservation.Same(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(0)], false), new IrPlace(0, [], true));
         Assert.IsNull(Search("Two", null, IrExpr.Param(0, IrType.Bool), same).Found);
         var missing = IrObservation.IsNull(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(1)], false));
-        Assert.AreEqual("[null, Row]", Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!.Actual);
+        // The entry 0 is the argument, and the first input that is tried has an object there.
+        var found = Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!;
+        Assert.AreEqual("a = new", found.Args[0]);
+        Assert.AreEqual("[Row, Row]", found.Actual);
     }
 
     // issue 567

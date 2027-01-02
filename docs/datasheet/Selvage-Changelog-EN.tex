@@ -71,6 +71,9 @@ every \code{long}. Approved rules stay approved; proofs are made anew once.}
 \change{568}{\code{Count}, \code{First} and \code{FirstOrDefault} over arrays and lists}
 {A method can count the entries that meet a condition or search for the first one, and the rule can say so with \code{lines.Count(l => \ldots)} and \code{lines.Any(l => \ldots)}. Until now such a method was outside of what Selvage reads and had to be rewritten as a loop. \code{First} without a match is the exception of .NET and not a proof, and \code{Any()} and \code{Count()} ask for the length.}
 
+\change{579}{Methods that take or return a tuple}
+{A tuple of two to seven parts, such as \code{(int Count, string? Problem)}, can be a parameter, a result, a local variable and an entry of a list, and a clause names its parts as you wrote them or as \code{Item1}. So a rule now notices when two parts of the same type are exchanged. Before, every method with a tuple was \code{SEL1009}. A loop over a list of tuples is proven too, if a clause says something about its entries with \code{All} or \code{Any}.}
+
 \subsection{Clearer results}
 
 \change{575}{A rule that is too large always says so}

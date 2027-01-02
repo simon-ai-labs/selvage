@@ -9,7 +9,7 @@ A method that returned a `List<T>`, an `IReadOnlyList<T>` or an `IReadOnlyCollec
 
 ## Decision
 
-1. **A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`** with the entries that such a list has as a parameter: `int`, `long`, an enum over them, `string` or a sealed class of the assembly. A clause names `r.Count`, `r[0]` with a constant index (not for `IReadOnlyCollection<T>`, which has none in C#), `r == null` and `r == xs`.
+1. **A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`** with the entries that such a list has as a parameter: `int`, `long`, an enum over them, `string`, a sealed class of the assembly or a tuple ([ADR-78](ADR-78-tuples.md)). A clause names `r.Count`, `r[0]` with a constant index (not for `IReadOnlyCollection<T>`, which has none in C#), `r == null` and `r == xs`.
 2. **`r.All(…)` and `r.Any(…)` are possible for a returned list or array**, except for strings as entries, with the conditions of ADR-73.
 3. **`IEnumerable<T>`, `IList<T>` and `ICollection<T>` stay refused as a result** (`SEL1009`). Behind the first may be a query that runs after the method has ended. The other two are no parameter type either.
 4. **The result is read after the call.** `Spec.Old` of the result stays `SEL1001`. So is a condition that reads an entry of the result before the call (`r.All(x => Spec.Old(x.Units) > 0)`): the method may have made the object, and then it was not there.
@@ -22,6 +22,7 @@ A method that returned a `List<T>`, an `IReadOnlyList<T>` or an `IReadOnlyCollec
 | No entries | `[]` |
 | Numbers, enums, texts | `[1, 2]`, `[Road (0), Rail (1)]`, `[null, "b"]` |
 | Objects | `[Line { Units = 3 }, null]`: the class, and the fields the rule reads of an entry |
+| Tuples | `[(0, false), (3, true)]` |
 | More than 10 entries | The first 10, and the number of all: `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...] with 12 entries`. An entry behind them that the rule reads stands beside it: `afterwards result[10] = 5` |
 
 ## What it means
@@ -60,7 +61,8 @@ The child process reports the entries of a returned array, `List<T>` and of what
 - `r.Count(…)` with a condition ([ADR-74](ADR-74-searches.md)) is understood, and a wrong number refuted, but no number of entries of a result is proven. `r.Any()` and `r.Count()` ask for the length and are proven.
 - `Spec.SameValues` of the result stays `SEL1001`; an entry at an index that is no constant is [#580](https://github.com/simon-ai-labs/selvage/issues/580).
 - A method that returns an array behind an interface can carry a rule; one that reads `Count` or an entry of what such a method returned stays open, as before: the model reads an array behind an interface only in a clause (A44).
-- Structs and other entries belong to [#571](https://github.com/simon-ai-labs/selvage/issues/571).
+- That a tuple in a returned list is not null is known only if a clause says something about the same list as a parameter: the precondition, where ADR-78 puts it, has no result. So a loop over `xs` that returns it stays open beside `r.All(x => x.Count > 0)` alone. An array of tuples cannot be made yet.
+- Structs of the assembly and other entries belong to [#571](https://github.com/simon-ai-labs/selvage/issues/571).
 
 ## How it is checked
 
