@@ -950,7 +950,7 @@ theorem gatheredVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps 
     rw [show args'.map (SVal.den E') = args.map (SVal.den E) from hden'.trans hden.symm] at this
     exact this
   unfold Items.read Items.cut
-  simp only [h1, h2, hc, hup, ho, Place.at, deref, Option.map_some, hO, Bool.false_eq_true, ite_false, beq_self_eq_true, Bool.true_and]
+  simp only [h1, h2, hc, hup, ho, Place.at, deref, hO, Bool.false_eq_true, ite_false, beq_self_eq_true, Bool.true_and]
   congr 1
   refine (zip_self_all _ _).trans (List.all_eq_true.mpr fun x hx => ?_)
   obtain ⟨i, hi', rfl⟩ := List.mem_map.mp hx
