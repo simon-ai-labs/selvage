@@ -94,7 +94,7 @@ public sealed class SequenceRuleTests // issue 571
         }
 
         Refuted("Passed", "xs[0] = 0", "true");
-        Refuted("Counted", "xs[0] = 0", "1");
+        Refuted("Counted", "xs[0] = 0", "3");
         Refuted("Null", "xs = null", "System.ArgumentNullException");
         Refuted("Objects", "xs[0] = null", "System.NullReferenceException");
         Refuted("Length", "xs = default", "System.NullReferenceException");
