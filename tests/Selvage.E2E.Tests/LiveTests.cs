@@ -53,7 +53,7 @@ public sealed class LiveTests
     private static async Task<Seen> VerifyAsync(LiveVerifier verifier, Fixture fixture, IReadOnlyDictionary<string, string>? buffers = null)
     {
         IReadOnlyList<LiveRule> rules = [];
-        var end = await verifier.RunAsync(LiveJob.For(fixture.ProjectPath, buffers ?? None, true), said => rules = said.Rules ?? rules, CancellationToken.None);
+        var end = await verifier.RunAsync(LiveJob.For(fixture.ProjectPath, buffers ?? None, true), said => rules = said("") is LiveEvent.Verdict verdict ? verdict.Rules : rules, CancellationToken.None);
         return new Seen(end, rules);
     }
 
@@ -511,7 +511,7 @@ public sealed class LiveTests
         var endpoint = LiveEndpoint.In(home.Directory, VerifyPipeline.ToolVersion).Endpoint!;
         var service = Cli.InToolEnvironmentAsync(() => Selvage.Cli.Commands.LiveCommand.RunAsync(Arguments.Parse(["serve"]), stop.Token));
         var (input, output) = (new Pipe(), new Pipe());
-        var editing = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), trusted: true, token => LiveClient.ConnectAsync(endpoint, () => null, TimeSpan.FromMinutes(5), token), CancellationToken.None);
+        var editing = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), TextWriter.Null, trusted: true, token => LiveClient.ConnectAsync(endpoint, () => null, TimeSpan.FromMinutes(5), token), CancellationToken.None);
         using var editor = new LspConnection(output.Reader.AsStream(), input.Writer.AsStream());
         var uri = LspText.UriOf(fixture.SourcePath);
 
