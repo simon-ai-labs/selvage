@@ -47,7 +47,7 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.6.0-dev}{Date}{1 January 2027}
+  {\covermeta{State}{Toolchain 1.6.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
@@ -62,6 +62,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{471}{The editor shows what is wrong with a Spec.Always}
 {A \code{Spec.Always} that Selvage cannot use got its message \code{SEL1018} only from the build. The editor now shows it at the same place while you write, and no message about a contract can be missing there any more.}
+
+\change{470}{No Verify is left out without a message}
+{A method with a type that Selvage does not support was not proven and not reported if it had a clause at a loop, and \code{[method: Verify]} at a primary constructor or an event was ignored. Both are now \code{SEL1009}, so a project with such a method no longer passes.}
 
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
@@ -95,6 +98,15 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{475}{report.sarif points at the code, and report.md shows names and values as they are}
 {A refuted rule had no place in \code{report.sarif}, so that code scanning could not show it at the line. Every rule that is not proven now has the file, line and column of the message of the build. Backticks, \code{<Foo>} and line breaks from the code no longer break \code{report.md}, which also shows the hints, and \code{selvage inspect} prints one line for each method whatever its name contains.}
+
+\change{478}{Edits are checked with the same look at the Lean library, and share its places with the builds}
+{If the Lean package of a project changed while it was compiled, a build refused it and the verification of edits did not. Now both do, so no proof made with a changed library is stored for a later Debug build. The Lean processes that answer edits also count among those the machine may have, so that a build and an editor together need less memory.}
+
+\change{510}{New C\# files are noticed where the SDK compiles them, and linked directories stop nothing}
+{\code{selvage result} and the editor overlooked a new file in a directory such as \code{Storage/bin}, and took one in \code{.claude} for a part of the project. They now leave out exactly what the SDK leaves out. Directories that link to each other no longer keep \code{selvage result} or the verification of edits busy without end, and links in a circle no longer end \code{selvage mcp}.}
+
+\change{511}{No verdict stays on a text that Selvage could not read}
+{If an editor sent a change that could not be read, the old verdict stayed on the new text. It now goes, and the state names the file and says what to do. If the input is no message at all, \code{selvage lsp} says why before it ends.}
 
 \subsection{Damaged and unusual input}
 

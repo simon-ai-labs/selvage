@@ -16,16 +16,23 @@ public sealed record LiveJob(string Project, string Snapshot, IReadOnlyDictionar
 }
 
 /// <summary>How the work on a snapshot ended.</summary>
-public sealed record LiveEnd(LiveOutcome Outcome, string? Text = null, int? Prepared = null);
+/// <param name="Outcome">How it ended.</param>
+/// <param name="Text">Why, for the user.</param>
+/// <param name="Prepared">How many proofs the next build finds.</param>
+/// <param name="Code">The diagnostic that the text belongs to, if it is not about the verification itself.</param>
+public sealed record LiveEnd(LiveOutcome Outcome, string? Text = null, int? Prepared = null, string? Code = null)
+{
+    public LiveEvent.Done For(string id) => new(id, Outcome, Code, Text, Prepared);
+}
 
 /// <summary>
 /// Decides which snapshot is verified when, and who hears of it. Of one client and one project only the newest snapshot counts: an older one ends as superseded, and its
 /// work stops as soon as no other client waits for it. A project is worked on once at a time. Every request ends exactly once.
 /// </summary>
-/// <param name="work">Verifies a snapshot. It gets a way to publish what is known meanwhile and gives the end.</param>
+/// <param name="work">Verifies a snapshot. It gets a way to publish what is known meanwhile, as an answer for the name of whoever waits, and gives the end.</param>
 /// <param name="workers">How many projects are worked on at the same time.</param>
 /// <param name="capacity">How many snapshots may wait.</param>
-public sealed class LiveScheduler(Func<LiveJob, Action<LiveEvent>, CancellationToken, Task<LiveEnd>> work, int workers, int capacity) : IAsyncDisposable
+public sealed class LiveScheduler(Func<LiveJob, Action<Func<string, LiveEvent>>, CancellationToken, Task<LiveEnd>> work, int workers, int capacity) : IAsyncDisposable
 {
     private sealed record Waiter(object Client, string Id, Action<LiveEvent> Tell);
 
@@ -33,7 +40,7 @@ public sealed class LiveScheduler(Func<LiveJob, Action<LiveEvent>, CancellationT
     {
         public LiveJob Job { get; } = job;
         public List<Waiter> Waiters { get; } = [];
-        public List<LiveEvent> Said { get; } = [];
+        public List<Func<string, LiveEvent>> Said { get; } = [];
         public CancellationTokenSource Stop { get; } = new();
         public Task? Running { get; set; }
     }
@@ -71,7 +78,7 @@ public sealed class LiveScheduler(Func<LiveJob, Action<LiveEvent>, CancellationT
             Leave(w => w.Client == client, i => i.Job.Project == job.Project && i != same, LiveOutcome.Superseded);
             if (_closed || (same is null && _items.Count(i => i.Running is null) >= capacity))
             {
-                tell(Ended(id, new LiveEnd(LiveOutcome.Busy, "The service has too much to do. It verifies the next change.")));
+                tell(new LiveEnd(LiveOutcome.Busy, "The service has too much to do. It verifies the next change.").For(id));
                 return;
             }
 
@@ -89,7 +96,7 @@ public sealed class LiveScheduler(Func<LiveJob, Action<LiveEvent>, CancellationT
             same.Waiters.Add(new Waiter(client, id, tell));
             foreach (var said in same.Said)
             {
-                tell(said with { Id = id });
+                tell(said(id));
             }
 
             Fill();
@@ -136,10 +143,8 @@ public sealed class LiveScheduler(Func<LiveJob, Action<LiveEvent>, CancellationT
         Judged += end.Outcome == LiveOutcome.Judged ? 1 : 0;
         Cancelled += end.Outcome == LiveOutcome.Cancelled ? 1 : 0;
         Superseded += end.Outcome == LiveOutcome.Superseded ? 1 : 0;
-        waiter.Tell(Ended(waiter.Id, end));
+        waiter.Tell(end.For(waiter.Id));
     }
-
-    private static LiveEvent Ended(string id, LiveEnd end) => new() { Type = LiveEvent.Done, Id = id, Outcome = end.Outcome, Text = end.Text, Prepared = end.Prepared };
 
     private void Fill()
     {
@@ -178,7 +183,7 @@ public sealed class LiveScheduler(Func<LiveJob, Action<LiveEvent>, CancellationT
         }
     }
 
-    private void Say(Item item, LiveEvent said)
+    private void Say(Item item, Func<string, LiveEvent> said)
     {
         lock (_lock)
         {
@@ -191,7 +196,7 @@ public sealed class LiveScheduler(Func<LiveJob, Action<LiveEvent>, CancellationT
             item.Said.Add(said);
             foreach (var waiter in item.Waiters)
             {
-                waiter.Tell(said with { Id = waiter.Id });
+                waiter.Tell(said(waiter.Id));
             }
         }
     }

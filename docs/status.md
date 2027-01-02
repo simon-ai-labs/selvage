@@ -773,7 +773,9 @@ Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `
 run: Windows, macOS and the container images.
 
 **Issues 80, 81 and 85 (2026-12-24), published in `1.1.0`:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
-lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. The limit of steps of the
+lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. At a primary constructor and at an
+event without accessors (`[method: Verify]`) it was still ignored until `1.6.0`; there it is `SEL1009` as well, and a primary constructor that has to keep a `Spec.Always` is checked as without the
+attribute ([issue 470](https://github.com/simon-ai-labs/selvage/issues/470)). The limit of steps of the
 theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
 ends as `SEL3002`. The compiled Lean library is shared between the projects of a machine ([ADR-17](adr/ADR-17-shared-library.md)). The proof library, the lock and the axioms are
 unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1398 of 1398 tests of `Selvage.Tests` (894) and `Selvage.Frontend.Tests` (504), 13 end-to-end tests about
