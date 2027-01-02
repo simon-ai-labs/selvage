@@ -3,7 +3,7 @@ namespace Selvage.Cli.Commands;
 /// <summary>Compares the tools of this machine and the proof package with the toolchain lock.</summary>
 public static class DoctorCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         // The full path, as verify takes it: Lean started behind a link followed by ".." would be asked in another directory than the one checked below.
@@ -18,7 +18,7 @@ public static class DoctorCommand
             Console.Out.WriteLine((good ? "  ok       " : "  MISSING  ") + text);
         }
 
-        var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);
+        var read = await ToolchainLockFile.ReadAsync(lockPath, ct).ConfigureAwait(false);
         var toolLock = read.Lock;
         if (toolLock is not null)
         {
@@ -37,7 +37,7 @@ public static class DoctorCommand
 
         // The SDK that a build started here would use (global.json decides). That the right one is installed
         // somewhere is not enough.
-        var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], null, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], null, TimeSpan.FromMinutes(1), null, ct).ConfigureAwait(false);
         var selected = sdk.ExitCode == 0 ? sdk.StandardOutput.Trim() : null;
         var refused = toolLock is not null && !toolLock.VerifierSdk.Accepts(selected);
 
@@ -49,7 +49,7 @@ public static class DoctorCommand
         // With an SDK that is refused anyway Lean is not asked: elan would fetch the toolchain first.
         var runner = new LeanRunner(lake, TimeSpan.FromMinutes(1), pinned);
         var lean = refused ? new ToolCall<string>(ToolOutcome.NotFound, null, "Lean is not looked for until the selected .NET SDK is one that the toolchain lock admits.", null)
-            : await runner.ToolchainAsync(package ? proofRoot! : Directory.GetCurrentDirectory()).ConfigureAwait(false);
+            : await runner.ToolchainAsync(package ? proofRoot! : Directory.GetCurrentDirectory(), ct).ConfigureAwait(false);
         if (lean.Value is null)
         {
             Line(false, lean.Diagnostic);

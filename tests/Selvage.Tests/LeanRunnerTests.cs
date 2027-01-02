@@ -382,7 +382,7 @@ public sealed class LeanRunnerTests
     }
 }
 
-/// <summary>Start, environment, working directory, time limit and cancellation of the process runner.</summary>
+/// <summary>Start, environment, working directory and cancellation before the start. What a time limit or a signal does is not tested (docs/status.md).</summary>
 [TestClass]
 public sealed class ProcessRunnerTests
 {
@@ -434,6 +434,37 @@ public sealed class ProcessRunnerTests
         var run = await ProcessRunner.RunAsync(tool.Executable, [], Path.Combine(tool.Home, "does-not-exist"), TimeSpan.FromSeconds(5), FakeTool.ExitCode(0));
         Assert.IsFalse(run.Started);
         Assert.AreEqual(-1, run.ExitCode);
+    }
+
+    [TestMethod] // issue 485
+    public async Task ACancelledRunStartsNothing()
+    {
+        using var tool = new FakeTool();
+        var name = Path.GetFileNameWithoutExtension(tool.Executable);
+        var before = ProcessRunner.Starts(name);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => ProcessRunner.RunAsync(tool.Executable, [], null, TimeSpan.FromMinutes(1), FakeTool.ExitCode(0), new CancellationToken(canceled: true)));
+        Assert.AreEqual(before, ProcessRunner.Starts(name));
+        Assert.IsFalse(tool.WasAsked);
+
+        await ProcessRunner.RunAsync(tool.Executable, [], null, TimeSpan.FromMinutes(1), FakeTool.ExitCode(0), CancellationToken.None);
+        Assert.AreEqual(before + 1, ProcessRunner.Starts(name), "The search finds the start.");
+    }
+
+    /// <summary>The system ends a child with its parent. macOS cannot, and only the live service goes on.</summary>
+    [TestMethod] // issue 485
+    public void AChildEndsWithSelvageAndHoldsNoOutputOfItsCaller()
+    {
+        foreach (var outlives in new[] { false, true })
+        {
+            var start = ProcessRunner.StartInfo("tool", ["a"], null, null, outlives);
+            Assert.IsNotNull(start.InheritedHandles);
+            Assert.IsEmpty(start.InheritedHandles);
+            if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+            {
+                Assert.AreEqual(!outlives, start.KillOnParentExit);
+            }
+        }
     }
 }
 

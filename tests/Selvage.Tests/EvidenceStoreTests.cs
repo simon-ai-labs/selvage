@@ -57,7 +57,7 @@ public sealed class EvidenceStoreTests
     {
         File.WriteAllText(Path.Combine(Rule(Current), JobFile.Evidence), EvidenceJson.Write(EvidenceSamples.Bundle(change: e => e with { DurationMs = 1234 }).Evidence));
         File.WriteAllText(Path.Combine(Rule(Gone), JobFile.Evidence), "no JSON");
-        var known = await EvidenceStore.DurationsAsync(_directory.Path, [Current, Gone, "NONE12345678"]);
+        var known = await EvidenceStore.DurationsAsync(_directory.Path, [Current, Gone, "NONE12345678"], CancellationToken.None);
         Assert.AreEqual((Current, 1234L), (known.Single().Key, known.Single().Value));
     }
 
@@ -65,10 +65,10 @@ public sealed class EvidenceStoreTests
     public async Task EvidenceThatCannotBeReadIsAProblemAndADirectoryWithoutItIsNot()
     {
         Rule(Current, JobFile.Hull);
-        Assert.AreEqual((0, 0), Counts(await EvidenceStore.ReadAsync(_directory.Path, _directory.Path)));
+        Assert.AreEqual((0, 0), Counts(await EvidenceStore.ReadAsync(_directory.Path, _directory.Path, CancellationToken.None)));
 
         File.WriteAllText(Path.Combine(Rule(Gone), JobFile.Evidence), "no JSON");
-        var read = await EvidenceStore.ReadAsync(_directory.Path, _directory.Path);
+        var read = await EvidenceStore.ReadAsync(_directory.Path, _directory.Path, CancellationToken.None);
         Assert.AreEqual((0, 1), Counts(read));
         StringAssert.StartsWith(read.Problems[0], $"{Codes.ReportInvalid}: {Gone}/{JobFile.Evidence} is invalid: ");
     }
@@ -83,7 +83,7 @@ public sealed class EvidenceStoreTests
         {
             var evidence = EvidenceSamples.Bundle(change: e => e with { SecondKernel = new() { AnswerSha256 = kernelDigest }, Definitions = new() { AnswerSha256 = definitions } }).Evidence;
             File.WriteAllText(Path.Combine(Rule(Current), JobFile.Evidence), EvidenceJson.Write(evidence));
-            var (bundles, problems) = await EvidenceStore.ReadAsync(_directory.Path, _directory.Path);
+            var (bundles, problems) = await EvidenceStore.ReadAsync(_directory.Path, _directory.Path, CancellationToken.None);
             Assert.IsEmpty(problems);
             return bundles.Single();
         }

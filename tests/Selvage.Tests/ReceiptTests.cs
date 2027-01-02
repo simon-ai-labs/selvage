@@ -169,10 +169,10 @@ public sealed class ReceiptTests
             };
             var exit = await (command switch
             {
-                "verify" => VerifyPipeline.RunAsync(options),
-                "accept" => VerifyPipeline.AcceptAsync(options),
-                "check" => Decision.DecideAsync(options),
-                _ => VerifyPipeline.ApproveAsync(options),
+                "verify" => VerifyPipeline.RunAsync(options, CancellationToken.None),
+                "accept" => VerifyPipeline.AcceptAsync(options, CancellationToken.None),
+                "check" => Decision.DecideAsync(options, CancellationToken.None),
+                _ => VerifyPipeline.ApproveAsync(options, CancellationToken.None),
             });
             Assert.AreEqual(command == "approve" ? ExitCodes.Fulfilled : ExitCodes.TechnicalError, exit, output.ToString());
             return [.. output.ToString().Split('\n').Where(l => l.Contains(Codes.RequiredMissing, StringComparison.Ordinal)).Distinct()];
