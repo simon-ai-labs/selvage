@@ -105,6 +105,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{510}{New C\# files are noticed where the SDK compiles them, and linked directories stop nothing}
 {\code{selvage result} and the editor overlooked a new file in a directory such as \code{Storage/bin}, and took one in \code{.claude} for a part of the project. They now leave out exactly what the SDK leaves out. Directories that link to each other no longer keep \code{selvage result} or the verification of edits busy without end, and links in a circle no longer end \code{selvage mcp}.}
 
+\change{511}{No verdict stays on a text that Selvage could not read}
+{If an editor sent a change that could not be read, the old verdict stayed on the new text. It now goes, and the state names the file and says what to do. If the input is no message at all, \code{selvage lsp} says why before it ends.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}
