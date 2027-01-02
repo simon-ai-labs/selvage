@@ -390,6 +390,18 @@ public sealed class McpTests
         Assert.AreEqual(content, File.ReadAllText(file));
     }
 
+    /// <summary>The argument is right then. Only a file that is no JSON stays SEL4022.</summary>
+    [TestMethod] // issue 490
+    public void ConfigureNamesAFileThatCannotBeUsed()
+    {
+        var file = Path.Combine(root, ".mcp.json");
+        Directory.CreateDirectory(file);
+        var (exit, text, error) = ProcessState.Run("mcp", "--configure", "--root", root);
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.AreEqual("", text);
+        StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{file}' cannot be used: ");
+    }
+
     [TestMethod]
     public void TheRootMustExist() => StringAssert.Contains(ProcessState.Run("mcp", "--root", Path.Combine(root, "none")).Error, "SEL4022");
 }

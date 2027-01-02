@@ -27,7 +27,7 @@ public sealed partial class ToolCalls(ProjectRoot root, string? lockPath, Func<I
         {
             return Failed(tool, Codes.InvalidArguments, e.Message);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return Failed(tool, Codes.InvalidArguments, "The project cannot be looked up: " + e.Message);
         }

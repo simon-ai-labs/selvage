@@ -199,7 +199,7 @@ public sealed record CompilationInputs
         {
             lines = File.ReadAllLines(file);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (null, $"The compiler inputs '{file}' cannot be read: {e.Message}");
         }
@@ -409,7 +409,7 @@ public static class ContractProject
 
         // In the order of the compiler, which is that of the attributes in the DLL: first its command line, then what the generators added. In which order they did is not known.
         var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Order(StringComparer.Ordinal).Select(g => (Path: g, Generated: true)))
-            .Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
+            .Select(s => new SourceFile(s.Path, RunFiles.Use(s.Path, File.ReadAllBytes), s.Generated)).ToList();
 
         // A check proves nothing. It accepts only evidence for the contract it reads, and another text of a clause is another contract.
         var ownCompilation = !access.MayBuild || (captured is null ? build : IsOutput(inputs, access));
@@ -443,7 +443,7 @@ public static class ContractProject
     /// </summary>
     private static bool IsOutput(CompilationInputs inputs, ProjectAccess access)
         => (access.Supplied.GetValueOrDefault(inputs.AssemblyName) ?? inputs.TargetPath) is var dll
-            && File.Exists(dll) && File.Exists(inputs.Output) && Hashing.Sha256File(dll) == Hashing.Sha256File(inputs.Output);
+            && File.Exists(dll) && File.Exists(inputs.Output) && RunFiles.Use(dll, Hashing.Sha256File) == RunFiles.Use(inputs.Output, Hashing.Sha256File);
 
     /// <summary>The compilation of the build, made from the same command line as by the compiler (CSharpCompiler.CreateCompilation). Null if its application configuration is not readable.</summary>
     internal static CSharpCompilation? Compile(CompilationInputs inputs, IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references)
@@ -457,7 +457,7 @@ public static class ContractProject
                 using var stream = File.OpenRead(configuration);
                 comparer = DesktopAssemblyIdentityComparer.LoadFromXml(stream);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Xml.XmlException)
+            catch (Exception e) when (e.IsFileFailure || e is ArgumentException or System.Xml.XmlException)
             {
                 return null;
             }

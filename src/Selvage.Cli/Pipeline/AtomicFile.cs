@@ -48,7 +48,7 @@ public static class AtomicFile
         {
             File.Delete(file);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             // The first failure is the one to report.
         }

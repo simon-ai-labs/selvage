@@ -42,6 +42,12 @@ public static partial class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
+        // Before the project is built, which can take a while.
+        if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } place && !Directory.Exists(place))
+        {
+            throw new RunFileException(path, new DirectoryNotFoundException($"The directory '{place}' does not exist."));
+        }
+
         var (inputs, errors, _) = await InputLoader.LoadAsync(o, mayBuild: true, needsProofs: false, library: true, ct).ConfigureAwait(false);
         if (inputs is null)
         {
@@ -63,7 +69,7 @@ public static partial class VerifyPipeline
         if (File.Exists(path))
         {
             // Approving again is a decision about the change, so the change is shown.
-            var (previous, problem) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
+            var (previous, problem) = ApprovedContracts.Read(await RunFiles.ReadAsync(path, ct).ConfigureAwait(false), path, o.Profile);
             foreach (var change in previous is null ? [] : await ApprovedContracts.ChangesAsync(previous, rules, (before, now) => InputLoader.VerdictAsync(o, inputs.Lock, before,
                 inputs.Contracts.Rules[now.Id], inputs.Sources.GetValueOrDefault(now.Id), ct)).ConfigureAwait(false))
             {
@@ -77,7 +83,7 @@ public static partial class VerifyPipeline
         }
 
         ct.ThrowIfCancellationRequested();
-        AtomicFile.Write(path, EvidenceJson.Write(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = o.Profile, Rules = rules }));
+        RunFiles.Use(path, file => AtomicFile.Write(file, EvidenceJson.Write(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = o.Profile, Rules = rules })));
         o.Out.WriteLine($"Selvage: {rules.Count} required rules recorded in {path}.");
         return 0;
     }
@@ -113,7 +119,7 @@ public static partial class VerifyPipeline
             SharesProbes = false,
             Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
         }).ToList();
-        File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));
+        RunFiles.Delete(Path.Combine(RunFiles.CreateDirectory(o.OutDir), "acceptance.json"));
         foreach (var run in runs)
         {
             EvidenceStore.DeleteDecision(run);
@@ -136,7 +142,7 @@ public static partial class VerifyPipeline
             o.Out.WriteLine($"Selvage: release run {i} of 2 ({run.RunId})");
             worst = Math.Max(worst, await RunAsync(run, ct).ConfigureAwait(false));
             var file = Path.Combine(EvidenceStore.ProfileDirectory(run), "result.json");
-            documents.Add(File.Exists(file) ? EvidenceJson.Read<ResultDocument>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)) : null);
+            documents.Add(File.Exists(file) ? EvidenceJson.Read<ResultDocument>(await RunFiles.ReadAsync(file, ct).ConfigureAwait(false)) : null);
         }
 
         var differences = Differences(documents[0], documents[1], [.. runs.Select(r => r.RunId)]);
@@ -150,7 +156,7 @@ public static partial class VerifyPipeline
             runs = documents.Select((d, i) => new { run = runs[i].RunId, exitCode = d?.ExitCode, released = d?.Released, proven = d?.Results.Count(r => r.Status == ResultStatus.Proven), rules = d?.Results.Count }),
             differences,
         };
-        await File.WriteAllTextAsync(Path.Combine(o.OutDir, "acceptance.json"), System.Text.Json.JsonSerializer.Serialize(summary, EvidenceJson.Options) + "\n", ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(o.OutDir, "acceptance.json"), System.Text.Json.JsonSerializer.Serialize(summary, EvidenceJson.Options) + "\n", ct).ConfigureAwait(false);
         foreach (var difference in differences)
         {
             o.Out.WriteLine("Selvage: error " + Codes.ReportInvalid + ": " + difference);
@@ -244,17 +250,17 @@ public static partial class VerifyPipeline
         }
 
         var directory = EvidenceStore.ProfileDirectory(o);
-        Directory.CreateDirectory(directory);
+        RunFiles.CreateDirectory(directory);
         using var first = earlier is null ? await EvidenceStore.EnterAsync(o, ct).ConfigureAwait(false) : null;
         if (first is not null)
         {
             EvidenceStore.DeleteDecision(o);
         }
 
-        await File.WriteAllTextAsync(Path.Combine(directory, "contract.ir.json"), inputs.Contracts.IrJson, ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(directory, "contract.ir.json"), inputs.Contracts.IrJson, ct).ConfigureAwait(false);
         if (o.Projects.Count > 0)
         {
-            await File.WriteAllTextAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
         }
 
         if (o.ProofFile is not null)
@@ -446,7 +452,7 @@ public static partial class VerifyPipeline
         {
             return await ProofWorkspace.ProvideAsync(directory, run.Options.Library, run.Inputs.Lock, run.Options.Out, run.Options.Lake, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return $"{Codes.ToolFailure}: The compiled Lean library '{directory}' cannot be read or written: {e.Message}";
         }
@@ -477,7 +483,7 @@ public static partial class VerifyPipeline
                 var jobDirectory = Path.Combine(directory, rule.Id);
                 var earlier = observed is not null ? await EarlierRun.ReadAsync(jobDirectory, token).ConfigureAwait(false) : null;
                 JobFile.Delete(jobDirectory);
-                Directory.CreateDirectory(jobDirectory);
+                RunFiles.CreateDirectory(jobDirectory);
                 var job = new RuleJob(run, rule, profile, jobDirectory, observed?.GetValueOrDefault(rule.Id), times, earlier);
                 var evidence = await job.RunAsync(token).ConfigureAwait(false);
                 // A kept proof has the time of the run that proved it, not that of looking at it again.

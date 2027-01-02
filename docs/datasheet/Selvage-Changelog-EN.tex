@@ -150,6 +150,10 @@ held, and everything else is said at once with its reason.}
 {\code{selvage mcp --configure} and \code{selvage approve} emptied the file before they filled it, so a full disk or the end of the process cost its old content, in \code{.mcp.json} also the entries of other servers. Now the new text is written beside the file, which is then replaced in one step. Links, access rights and
 the refusal of a read-only file stay. The command needs the right to write in the directory.}
 
+\change{490}{A place that cannot be used is a message and no crash}
+{If Selvage could not write where \code{--out} or \code{--required} pointed, for example below a file or on a full disk, the command ended with a stack trace, and \code{selvage bind --format json} gave no document. Now it ends with \code{SEL4010}, the path and the reason. Evidence that cannot be opened is a problem of its rule,
+\code{SEL4007}, and \code{selvage mcp --configure} no longer blames an argument when the file is the problem.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}

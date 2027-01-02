@@ -40,7 +40,7 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Cancellatio
             using var file = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return false;
         }

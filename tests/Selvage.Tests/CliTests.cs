@@ -1251,7 +1251,7 @@ public sealed class CommandLineTests
     public async Task OnlyAnUnusableArgumentIsAUsageError()
     {
         using var state = new ProcessState();
-        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no") })
+        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no"), new IOException("no"), new UnauthorizedAccessException("no") }) // issue 490: what does not come from RunFiles
         {
             Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _, _) => Task.FromException<int>(mistake), CancellationToken.None)));
         }
@@ -1265,6 +1265,23 @@ public sealed class CommandLineTests
         }, CancellationToken.None));
         CollectionAssert.AreEqual(new[] { "verify", "--reuse" }, given);
         Assert.AreEqual($"Error: {Codes.InvalidArguments}: The option --out is missing.\n", state.Error);
+    }
+
+    /// <summary>A place that cannot be used is a mistake of the user or of the machine, and the message names it.</summary>
+    [TestMethod] // issue 490
+    public void AnOutputBelowAFileIsNamed()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "afile");
+        File.WriteAllText(file, "");
+        var output = Path.Combine(file, "x");
+
+        var (exit, _, error) = ProcessState.Run("accept", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--project", Path.Combine(directory.Path, "App.csproj"), "--proofs", directory.Path, "--out", output);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{output}' cannot be used: ");
+        Assert.HasCount(2, error.Split('\n'), error);
+        Assert.AreEqual("", File.ReadAllText(file));
     }
 
     /// <summary>The runtime refuses an empty path with a message about a parameter of its own. For Windows spaces alone are empty as well.</summary>
