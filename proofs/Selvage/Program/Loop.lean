@@ -48,10 +48,10 @@ structure Loop where
   /-- On a way without the loop: the comparison for which the position is one that refutes it, if there is such a position. -/
   witness : Option Nat := none
   choices : List (List Nat × Nat) := []
-  scans : List Scan := []
-  links : List Link := []
   /-- The parameters about which a condition for the entries of the result is followed as well. -/
   origins : List Nat := []
+  scans : List Scan := []
+  links : List Link := []
   deriving Repr
 
 /-- The slots of an arrival are those of `Loop`, at the position `next` and with the number `tally`. -/
@@ -150,18 +150,18 @@ def compared (origins : List Nat) : List Items → List Items
   | [] => []
   | it :: its => if it.atResult then origins.map it.about ++ compared origins its else it :: compared origins its
 
-/-- The value of comparison `n`: yes or no, or the number of entries, which null does not have. -/
-def pairValue (n : Nat) (it : Items) : Ty × Option (Term × Term) :=
-  if it.count then match it.left with
-    | ⟨.arg a, [], _⟩ => (.int32, some (.not (isNull (.arg a)), .total n))
-    | _ => (.int64, none)
+/-- The value a comparison of two parameters has in the expressions of the contract; with `count` it is the number, which null does not have. -/
+def Items.value (n : Nat) (it : Items) : Ty × Option (Term × Term) :=
+  if it.count then match it.left.root with
+    | .arg a => (.int32, some (.not (isNull (.arg a)), .total n))
+    | .result => (.int64, none)
   else (.bool, some (.tt, sameTrue n))
 
 /-- The value the comparisons have in the precondition. One that needs the result of the call cannot be used there. No comparison is a `long`. -/
 def startEntries (origins : List Nat) : Nat → List Items → List (Ty × Option (Term × Term))
   | _, [] => []
   | n, it :: its => if it.atResult then (.int64, none) :: startEntries origins (n + origins.length) its
-    else (if it.late = true then (.int64, none) else pairValue n it) :: startEntries origins (n + 1) its
+    else (if it.late = true then (.int64, none) else it.value n) :: startEntries origins (n + 1) its
 
 section
 variable (params : List Kind) (p : Program) (args : List SVal) (r : Option SVal)
@@ -205,7 +205,7 @@ def returnedVC (ps : List Pair) (origins : List Nat) (n : Nat) (it : Items) (w :
 def resultEntriesVC (ps : List Pair) (origins : List Nat) : Nat → List Items → SWorld → (List (Ty × Option (Term × Term)) → SWorld → VC) → VC
   | _, [], w, k => k [] w
   | n, it :: its, w, k => if it.atResult then returnedVC params p args r ps origins n it w fun t w => resultEntriesVC ps origins (n + origins.length) its w fun ts w => k (t :: ts) w
-    else resultEntriesVC ps origins (n + 1) its w fun ts w => k (pairValue n it :: ts) w
+    else resultEntriesVC ps origins (n + 1) its w fun ts w => k (it.value n :: ts) w
 end
 
 def inBoth (a b : Nat) : Term := .and (.lt .index (.len (.arg a))) (.lt .index (.len (.arg b)))
@@ -733,27 +733,6 @@ def Env.Totals (E : Env) (n : Nat) (ps : List Pair) : Prop := ∀ (m : Nat) (q :
 theorem Env.Totals.tail {n : Nat} {q : Pair} {qs : List Pair} (h : E.Totals n (q :: qs)) : E.Totals (n + 1) qs := fun m q' hq => by
   have := h (m + 1) q' (by simpa using hq); rwa [show n + (m + 1) = n + 1 + m by omega] at this
 
-/-- The comparisons from position `n` on have the value of `pairValue`, and each about a parameter names it. -/
-def Env.Values (E : Env) (v : View) (args : List SVal) (returned : Bool) (n : Nat) (its : List Items) : Prop :=
-  ∀ (m : Nat) (it : Items), its[m]? = some it → (it.late = false ∨ returned = true → ObsRep E (pairValue (n + m) it) (it.read E.image v)) ∧
-    ∀ a o, it.left = ⟨.arg a, [], o⟩ → args[a]? = some (.loc (.arg a))
-
-theorem pairValue_rep {v : View} {q : Pair} {n : Nat} {o : Bool} (hleft : q.items.left = ⟨.arg q.left, [], o⟩) (hs : E.same n = E.compares q.items q.left q.right) (ht : E.total n = E.tallied q.items q.left)
-    (hl : (E.items (E.loc (.arg q.left))).length ≤ 0x7FFFFFC7) (hr : q.items.read E.image v = E.reads q.items q.left q.right) : ObsRep E (pairValue n q.items) (q.items.read E.image v) := by
-  rw [hr]
-  unfold Env.reads pairValue
-  split
-  · rw [hleft]
-    have hle : E.tallied q.items q.left ≤ (E.items (E.loc (.arg q.left))).length := List.countP_le_length
-    have hi : E.int (.total n) = E.tallied q.items q.left := by simp only [Env.int, ht]
-    refine ⟨fun hd => ?_, fun hd => ?_⟩
-    · simp only [Env.prop, isNull_iff] at hd
-      rw [ite_eq_right hd]
-      exact ⟨_, rfl, by rw [hi, BitVec.toInt_eq_toNat_of_lt] <;> simp only [BitVec.toNat_ofNat] <;> omega⟩
-    · simp only [Env.prop, isNull_iff, Classical.not_not] at hd
-      rw [ite_eq_left hd]; simp [missing]
-  · exact .sure ⟨_, rfl, by rw [prop_same.1, hs]⟩
-
 /-- Where an array or a list is compared with itself, the comparison is true if all of its entries count. -/
 theorem compares_self {it : Items} {a : Nat} (ho : it.anyOrder = false) : E.compares it a a = true ↔ E.tallied it a = (E.items (E.loc (.arg a))).length := by
   unfold Env.compares Env.tallied
@@ -798,14 +777,35 @@ theorem totalKnowns_hold {all : Bool} : ∀ {ps : List Pair} {n : Nat}, E.Sames 
       have : E.tallied q.items q.left ≠ (E.items (E.loc (.arg q.left))).length := fun h => by rw [hself.mpr h] at hcmp; cases hcmp
       refine ⟨⟨by omega, by omega⟩, .inl rfl, .inr (by omega)⟩
 
+/-- The comparisons from position `n` on have the values the contract uses, and each about a parameter names it. -/
+def Env.Values (E : Env) (v : View) (args : List SVal) (returned : Bool) (n : Nat) (its : List Items) : Prop :=
+  ∀ (m : Nat) (it : Items), its[m]? = some it → (it.late = false ∨ returned = true → ObsRep E (it.value (n + m)) (it.read E.image v) ∧ (it.count = false → it.read E.image v = .bool (E.same (n + m)))) ∧
+    ∀ a o, it.left = ⟨.arg a, [], o⟩ → args[a]? = some (.loc (.arg a))
+
 theorem Env.Values.tail {v : View} {args : List SVal} {b : Bool} {n : Nat} {its its' : List Items} (h : E.Values v args b n (its ++ its')) : E.Values v args b (n + its.length) its' :=
   fun m it hm => by
     have := h (its.length + m) it (by rw [List.getElem?_append_right (by omega)]; simpa using hm)
     rwa [← Nat.add_assoc] at this
 
-theorem values_hold (hE : E.world.Ok E.image) (hA : ArgsOk E.image E.world.heap E.params E.args) {args : List SVal} (hok : ∀ n, AllOk E n args) (hden : args.map (SVal.den E) = E.args)
+/-- What `Items.value` says of a pair is what the comparison says on the start. -/
+theorem value_rep {n : Nat} {q : Pair} (ht : E.total n = E.tallied q.items q.left) (hs : E.same n = E.compares q.items q.left q.right) (hroot : q.items.left.root = .arg q.left)
+    (hl : (E.items (E.loc (.arg q.left))).length ≤ 0x7FFFFFC7) : ObsRep E (q.items.value n) (E.reads q.items q.left q.right) := by
+  unfold Items.value Env.reads
+  split
+  · rw [hroot]
+    have hle : E.tallied q.items q.left ≤ (E.items (E.loc (.arg q.left))).length := List.countP_le_length
+    have hi : E.int (.total n) = E.tallied q.items q.left := by simp only [Env.int, ht]
+    refine ⟨fun hd => ?_, fun hd => ?_⟩
+    · simp only [Env.prop, isNull_iff] at hd
+      rw [ite_eq_right hd]
+      exact ⟨_, rfl, by rw [hi, BitVec.toInt_eq_toNat_of_lt] <;> simp only [BitVec.toNat_ofNat] <;> omega⟩
+    · simp only [Env.prop, isNull_iff, Classical.not_not] at hd
+      rw [ite_eq_left hd]; simp [missing]
+  · exact .sure ⟨_, rfl, by rw [prop_same.1, hs]⟩
+
+theorem values_hold (hE : E.world.Ok E.image) (hA : ArgsOk E.image E.world.heap E.params E.args) {args : List SVal} (hok : AllOk E 0 args) (hden : args.map (SVal.den E) = E.args)
     {w : SWorld} {W : World} (hr : Rep E w W) (hw : w.writes = []) {ps : List Pair} {r : Option Value} {returned : Bool} (hs : E.Sames 0 ps) (ht : E.Totals 0 ps)
-    (hlen : ∀ q ∈ ps, (E.items (E.loc (.arg q.left))).length ≤ 0x7FFFFFC7)
+    (hl : ∀ q ∈ ps, (E.items (E.loc (.arg q.left))).length ≤ 0x7FFFFFC7)
     (hpar : ∀ q ∈ ps, q.items.params E.params args = some (q.left, q.right)) (hplain : ∀ q ∈ ps, q.items.plain E.image E.params = true)
     (hlate : returned = true → ∀ q ∈ ps, q.items.late = true → r = E.result) :
     E.Values ⟨args.map (SVal.den E), E.world.heap, W.heap, r, E.world.texts⟩ args returned 0 (ps.map (·.items)) := fun m it hm => by
@@ -813,11 +813,14 @@ theorem values_hold (hE : E.world.Ok E.image) (hA : ArgsOk E.image E.world.heap 
   obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hm
   have hmem := List.mem_of_getElem? hq
   obtain ⟨_, _, _, _, _, _, h1, _, _, _, _, _, h5, _, _, _⟩ := params_spec (hpar q hmem)
-  refine ⟨fun hl => ?_, fun a o ha => ?_⟩
-  · refine pairValue_rep h1 (hs m q hq) (ht m q hq) (hlen q hmem) (items_read hE hA hr hw (hplain q hmem) (hpar q hmem) (hok 0) hden fun h => ?_)
-    rcases hl with hl | hl
-    · rw [hl] at h; cases h
-    · exact hlate hl q hmem h
+  refine ⟨fun hl' => ?_, fun a o ha => ?_⟩
+  · rw [items_read hE hA hr hw (hplain q hmem) (hpar q hmem) hok hden fun h => by
+      rcases hl' with hl' | hl'
+      · rw [hl'] at h; cases h
+      · exact hlate hl' q hmem h]
+    refine ⟨value_rep (ht m q hq) (hs m q hq) (by rw [h1]) (hl q hmem), fun hc => ?_⟩
+    unfold Env.reads
+    rw [hc, hs m q hq]; rfl
   · rw [h1] at ha; cases ha; exact h5
 
 theorem atResult_spec {it : Items} (h : it.atResult = true) :
@@ -848,12 +851,13 @@ theorem startEntries_rep {origins : List Nat} {v : View} {args : List SVal} : �
       have := h.tail; rwa [List.length_map] at this
     · rename_i ha
       rw [ite_eq_right ha] at h
-      have h1 := (h 0 it rfl).1
+      obtain ⟨h1, _⟩ := h 0 it rfl
       refine .cons ?_ (startEntries_rep (Env.Values.tail (its := [it]) h))
+      show ObsRep E _ (it.read E.image v)
       split
       · exact items_ty _ _ _
       · rename_i hl
-        exact h1 (.inl (by simpa using hl))
+        exact (h1 (.inl (by simpa using hl))).1
 
 include hi hE in
 theorem eachVC_sound {args : List SVal} {r : Option SVal} {it : Items} {W : World} (hok : ∀ n, AllOk E n args) :
@@ -969,13 +973,13 @@ theorem returnedVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps 
   · rename_i a
     split at h
     · rename_i m hm
+      refine ⟨_, w, .refl w, hr, h, .sure ⟨E.same (n + m), ?_, by rw [prop_same.1]⟩⟩
       obtain ⟨hlt, heq, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hm
       have hget : (origins.map it.about)[m]? = some (it.about a) := by
         rw [List.getElem?_map, List.getElem?_eq_getElem hlt, Option.map_some, eq_of_beq heq]
       obtain ⟨h3, h4⟩ := hv m _ hget
-      have h3 := h3 (.inr rfl)
-      rw [about_read hat (by simp only [List.getElem?_map, h4 a false rfl, Option.map_some]), pairValue, show (it.about a).count = false from hc] at h3
-      exact ⟨_, w, .refl w, hr, h, h3⟩
+      rw [← (h3 (.inr rfl)).2 hc]
+      exact (about_read hat (by simp only [List.getElem?_map, h4 a false rfl, Option.map_some])).symm
     · obtain ⟨t, h, ht⟩ := emptyVC_sound (args := args) hi hat hr (hro _ rfl) h
       exact ⟨t, w, .refl w, hr, h, ht⟩
   · obtain ⟨t, h, ht⟩ := emptyVC_sound (args := args) hi hat hr (hro _ rfl) h
@@ -1022,8 +1026,9 @@ theorem resultEntriesVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args)
     · rename_i ha
       rw [ite_eq_right ha] at hv
       obtain ⟨ts, w2, h, hts⟩ := resultEntriesVC_sound hA hsames hok hden hps hr hw hro (Env.Values.tail (its := [it]) hv) h
-      exact ⟨_, w2, h, .cons ((hv 0 it rfl).1 (.inr rfl)) hts⟩
-
+      refine ⟨_, w2, h, .cons ?_ hts⟩
+      show ObsRep E _ (it.read E.image _)
+      exact ((hv 0 it rfl).1 (.inr rfl)).1
 
 theorem sameKnowns_hold : ∀ {ps : List Pair} {n : Nat}, E.Sames n ps → ∀ t ∈ sameKnowns n ps, E.prop t
   | [], _, _, _, h => by cases h
@@ -1225,20 +1230,20 @@ theorem returnVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {c : C
   rename_i hw
   rw [hcp] at h
   obtain ⟨env, w', hs', hr', h, henv⟩ := observeAll_sound hi hE hr (hok _) hro h
-  have hw' : w'.writes = [] := by rw [hs'.writes]; simpa using hw
-  have hro' : OptOk E w'.news.length r := by rw [hs'.news]; exact hro
-  obtain ⟨w2, hs2, hr2, h⟩ := witnessVC_sound hi hE hA hok hden hps hs hwit hr' hw' hro' h
-  obtain ⟨w3, hs3, hr3, h⟩ := foundVC_sound hi hE hA hok hden hps hs hss hr2 (by rw [hs2.writes]; exact hw') (by rw [hs2.news]; exact hro') h
-  have hvalues := values_hold (returned := true) hE hA hok hden hr (by simpa using hw) hs ht (fun q hq => short_length hE hok (hps.params q hq)) hps.params hps.plain fun _ => hps.late
+  simp only [List.isEmpty_iff] at hw
+  obtain ⟨w2, hs2, hr2, h⟩ := witnessVC_sound hi hE hA hok hden hps hs hwit hr' (by rw [hs'.writes]; exact hw) (by rw [hs'.news]; exact hro) h
+  obtain ⟨w3, hs3, hr3, h⟩ := foundVC_sound hi hE hA hok hden hps hs hss hr2 (by rw [hs2.writes, hs'.writes]; exact hw) (by rw [hs2.news, hs'.news]; exact hro) h
+  have hvalues := values_hold (returned := true) hE hA (hok 0) hden hr hw hs ht (fun q hq => short_length hE hok (hps.params q hq)) hps.params hps.plain fun _ => hps.late
   rw [hc] at hvalues
-  obtain ⟨same, _, h, hsame⟩ := resultEntriesVC_sound hi hE hA hs hok hden hps.params hr3 (by rw [hs3.writes, hs2.writes]; exact hw') (by rw [hs3.news, hs2.news]; exact hro') hvalues h
+  obtain ⟨same, _, h, hsame⟩ := resultEntriesVC_sound hi hE hA hs hok hden hps.params hr3 (by rw [hs3.writes, hs2.writes, hs'.writes]; exact hw) (by rw [hs3.news, hs2.news, hs'.news]; exact hro) hvalues h
   split at h
   case h_2 => exact h.elim
   rename_i t hres
   split at h
   case h_2 => exact h.elim
   rename_i d v htr
-  have hread : EnvRep E (env ++ same) (c.read p.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩) := by rw [hi]; exact henv.append hsame
+  have hread : EnvRep E (env ++ same) (c.read p.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩) := by
+    rw [hi]; exact henv.append hsame
   have hm := translate_sound hread (scalar_sound hro hres) c.ensures htr
   have hfin := (prop_mkAnd E _ _).mp h
   obtain ⟨x, hx, b, rfl, hb⟩ := hm.1 hfin.1
@@ -1640,8 +1645,7 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (counters : List Na
   rename_i d v htr
   have hread : EnvRep F (env ++ startEntries L.origins 0 c.items) (c.read p.image ⟨args, W.heap, W.heap, none, W.texts⟩) := by
     simp only [viewOf] at henv
-    have := values_hold (E := F) (returned := false) hW hA (hok i0 _) (hden i0 _) hr1 hs1.writes (r := none) (hs i0 _) (htot i0 _) (fun q hq => short_length (E := F) hW (hok i0 _) (hpar q hq))
-      hpar hplain (by intro h; cases h)
+    have := values_hold (E := F) (returned := false) hW hA (hok i0 _ 0) (hden i0 _) hr1 hs1.writes (r := none) (hs i0 _) (htot i0 _) (fun q hq => short_length (E := F) hW (hok i0 _) (hpar q hq)) hpar hplain (by intro h; cases h)
     rw [hitems] at this
     have := startEntries_rep this
     rw [hden] at henv this

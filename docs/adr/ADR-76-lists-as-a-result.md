@@ -1,6 +1,6 @@
 # ADR-76 - Lists as a result
 
-**Status:** accepted and implemented (2027-01-01). Part of [issue 570](https://github.com/simon-ai-labs/selvage/issues/570). Carries out [ADR-70](ADR-70-sequences.md) and extends [ADR-61](ADR-61-lists-in-fields-and-interfaces.md), [ADR-29](ADR-29-new-arrays.md) and [ADR-73](ADR-73-conditions-over-entries.md).
+**Status:** accepted and implemented (2027-01-02). Part of [issue 570](https://github.com/simon-ai-labs/selvage/issues/570). Carries out [ADR-70](ADR-70-sequences.md) and extends [ADR-61](ADR-61-lists-in-fields-and-interfaces.md), [ADR-29](ADR-29-new-arrays.md) and [ADR-73](ADR-73-conditions-over-entries.md).
 **Nothing that is trusted changes:** the axioms, `Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`, the assumptions and the lock are the same. In the proof library only the proof search changes (`Loop.lean`, `Symbolic.lean`, `Sound.lean`, `Tactic.lean`), and Lean checks each of its steps.
 
 ## Context
@@ -56,6 +56,7 @@ The child process reports the entries of a returned array, `List<T>` and of what
 
 - **A method cannot make a list yet.** `new List<T>()` and `Add` are [#573](https://github.com/simon-ai-labs/selvage/issues/573), `ToList` is [#569](https://github.com/simon-ai-labs/selvage/issues/569). Until then the result is a parameter, a field, null, or a new array behind an interface.
 - `r.All(…)` and `r.Any(…)` stay open for a list from a field, unless it is known to be empty, and for a method that changes an object that was there before (ADR-10).
+- `r.Count(…)` with a condition ([ADR-74](ADR-74-searches.md)) is understood, and a wrong number refuted, but no number of entries of a result is proven. `r.Any()` and `r.Count()` ask for the length and are proven.
 - `Spec.SameValues` of the result stays `SEL1001`; an entry at an index that is no constant is [#580](https://github.com/simon-ai-labs/selvage/issues/580).
 - A method that returns an array behind an interface can carry a rule; one that reads `Count` or an entry of what such a method returned stays open, as before: the model reads an array behind an interface only in a clause (A44).
 - Structs and other entries belong to [#571](https://github.com/simon-ai-labs/selvage/issues/571).

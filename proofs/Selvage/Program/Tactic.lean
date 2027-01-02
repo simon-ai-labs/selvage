@@ -625,9 +625,6 @@ private def guessAbout (c : Contract) (p : Program) (fuel : Nat) (counters : Lis
   let witness ← (numbered.filter (!·.1.items.anyOrder)).findM? fun (_, n) => probe [(enterLoop c p fuel counters { L with witness := some n }).rest]
   return some { L with witness := witness.map (·.2) }
 
-/-- Whether some method of the program is one of the described searches through an array or a list. -/
-private def hasScan (p : Program) : Bool := p.image.methods.any fun m => (scanOf p m.token).isSome
-
 /-- A condition for the entries of the result is followed about the parameters the method can return. In a loop it then has to hold at every
     position, so this is tried out: about all of them, about one, about none, and at last without the loop, as for a new array of known length. -/
 private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) : TacticM (Option Loop) := do
@@ -645,6 +642,9 @@ private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters
       first := first <|> some L
       if ← probe ((enterLoop c p fuel counters L :: if L.loops then [aroundLoop c p fuel counters L] else []).flatMap fun vc => vc.rest :: vc.bodies) then return some L
   return first
+
+/-- Whether some method of the program is one of the described searches through an array or a list. -/
+private def hasScan (p : Program) : Bool := p.image.methods.any fun m => (scanOf p m.token).isSome
 
 elab "sel_conditions " fuel:num : tactic => withMainContext do
   let goal ← getMainGoal

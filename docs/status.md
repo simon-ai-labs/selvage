@@ -5,6 +5,10 @@ what is missing.
 
 ## In development for 1.7.0
 
+**Lists as a result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570), [ADR-76](adr/ADR-76-lists-as-a-result.md)):** A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`, a clause names `Count`, entries at constant indices and, also for an array, a condition for every entry, and the message of a refuted rule shows what came back. Nothing that is trusted changes: the axioms, the model,
+`Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended. A method cannot make a list yet (#573, #569).
+RUNS570
+
 **Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,
 the instructions of the five methods in the extractor, assumption A49, and A44, which also speaks of the enumerator now. The axioms, `Rule.lean` and the lock are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #567 and the newest `dev/1.6.0` merged: the Release build, the proof library with both conformance targets, the unit tests (4616 and 1679), the end-to-end tests about searches and conditions over entries and of the skill, and in Release the samples
@@ -794,7 +798,9 @@ Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `
 run: Windows, macOS and the container images.
 
 **Issues 80, 81 and 85 (2026-12-24), published in `1.1.0`:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
-lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. The limit of steps of the
+lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. At a primary constructor and at an
+event without accessors (`[method: Verify]`) it was still ignored until `1.6.0`; there it is `SEL1009` as well, and a primary constructor that has to keep a `Spec.Always` is checked as without the
+attribute ([issue 470](https://github.com/simon-ai-labs/selvage/issues/470)). The limit of steps of the
 theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
 ends as `SEL3002`. The compiled Lean library is shared between the projects of a machine ([ADR-17](adr/ADR-17-shared-library.md)). The proof library, the lock and the axioms are
 unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1398 of 1398 tests of `Selvage.Tests` (894) and `Selvage.Frontend.Tests` (504), 13 end-to-end tests about
