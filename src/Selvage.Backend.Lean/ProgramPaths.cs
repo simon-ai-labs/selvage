@@ -333,7 +333,7 @@ public static class ProgramPaths
             if (detail == Detail.Types && !method.TakesQuery && Escapes(image, method, instruction, at.Stack, open!))
             {
                 throw new Stop(method, $"The method {method.Name} uses a query of Where or Select for something else than another Where or Select, ToArray or ToList (IL offset {Text(at.Offset)}). .NET reads the source only when somebody reads the query, and nobody else may have it "
-                    + "until then; so end the query with ToArray() or ToList() here, or give the condition to Any, Count or First directly.", null);
+                    + "until then; so end the query with ToArray() or ToList() here, or give the condition to Any, Count or First directly.", null, at.Offset);
             }
 
             if (After(image, method, instruction, at.Stack, handed, detail, open ?? []) is not { } after)
