@@ -17,8 +17,11 @@ Thirteen clauses with conditions and eleven with an entry at a position were com
 
 **`foreach` with an invariant ([issue 572](https://github.com/simon-ai-labs/selvage/issues/572), [ADR-80](adr/ADR-80-foreach.md)):** Over an array, a `List<T>` and an `IReadOnlyList<T>`. **For lists this changes the trusted model** (`Decode.lean`, `Paths.lean`, four names in `Model.lean`) and the extractor, and A20 and A44 say more. The axioms and the lock are unchanged.
 A clause can say what holds for the entries gone through (`xs.Take(passed).All(x => x <= most)`), so "all entries meet the condition", a search and the largest entry are proven with `foreach` too. For this the proof library links two reads of the same list at equal positions; Lean proves the step, and nothing more is trusted.
-Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, merged with issues 567 and 580: the proof library with both conformance targets, the unit tests (1699 of 1699 in `Selvage.Frontend.Tests`, 4503 of 4504 in `Selvage.Tests`; the one that failed compares the library in `samples/Starter`, which is not renewed yet), the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests`, `SkillTests`, `ExceptionRuleTests` and `NewArrayTests`,
-and `samples/Programs/Readings.cs` by itself in Release: 3 of 3 methods proven, and 3 of 3 refuted with one defect each. **Not run:** the other end-to-end tests, the acceptance, the coverage and the proofs about Selvage itself. The kept digests of the samples and the two PDFs are not renewed.
+A `foreach` that changes an object of the caller, or that comes after such a change, leaves the rule open, as every loop with an invariant does.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02, with issue 580 merged (`cf4ac857`; after it only the kept digests and documents changed): the Release build without warnings with 207 of 207 rules about Selvage itself;
+the proof library with both conformance targets; the unit tests (4532 of 4532 in `Selvage.Tests`, 1719 of 1719 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests`, `SkillTests`, `ExceptionRuleTests` and `NewArrayTests` (107 of 107);
+and all parts of `eng/acceptance/run.sh`, with 159 of 159 methods of the small samples proven, 159 of 159 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+Fourteen methods with `foreach` were compared with the .NET runtime, with and without optimization. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
 
 ## In development for 1.7.0
 
