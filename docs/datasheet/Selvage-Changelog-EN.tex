@@ -96,6 +96,12 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{475}{report.sarif points at the code, and report.md shows names and values as they are}
 {A refuted rule had no place in \code{report.sarif}, so that code scanning could not show it at the line. Every rule that is not proven now has the file, line and column of the message of the build. Backticks, \code{<Foo>} and line breaks from the code no longer break \code{report.md}, which also shows the hints, and \code{selvage inspect} prints one line for each method whatever its name contains.}
 
+\change{478}{Edits are checked with the same look at the Lean library, and share its places with the builds}
+{If the Lean package of a project changed while it was compiled, a build refused it and the verification of edits did not. Now both do, so no proof made with a changed library is stored for a later Debug build. The Lean processes that answer edits also count among those the machine may have, so that a build and an editor together need less memory.}
+
+\change{510}{New C\# files are noticed where the SDK compiles them, and linked directories stop nothing}
+{\code{selvage result} and the editor overlooked a new file in a directory such as \code{Storage/bin}, and took one in \code{.claude} for a part of the project. They now leave out exactly what the SDK leaves out. Directories that link to each other no longer keep \code{selvage result} or the verification of edits busy without end, and links in a circle no longer end \code{selvage mcp}.}
+
 \change{511}{No verdict stays on a text that Selvage could not read}
 {If an editor sent a change that could not be read, the old verdict stayed on the new text. It now goes, and the state names the file and says what to do. If the input is no message at all, \code{selvage lsp} says why before it ends.}
 
@@ -146,6 +152,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{538}{A failed test says which value was wrong}
 {The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
+
+\change{536}{No test passes on Windows with half of its checks left out}
+{Two tests ended early on Windows and were reported as passed, one of them before it had tried that a wrong proof library is refused. One now runs there as a whole, the part of the other about links is reported as skipped, and a check finds the next test of this kind.}
 
 \change{528}{Every check on a kept proof has a test}
 {A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}

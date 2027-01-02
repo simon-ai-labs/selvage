@@ -276,7 +276,8 @@ public sealed class AnswerTests
     public void OutputBesideTheProjectChangesNothing()
     {
         Verified();
-        foreach (var directory in new[] { "obj", "bin", Path.Combine("sub", "obj") })
+        // issue 510: the SDK compiles what lies in sub/obj, so that is no output.
+        foreach (var directory in new[] { "obj", "bin", Path.Combine(".claude", "worktrees", "x") })
         {
             Directory.CreateDirectory(Path.Combine(root, directory));
             var file = Path.Combine(root, directory, "Made.cs");
@@ -285,6 +286,22 @@ public sealed class AnswerTests
         }
 
         Assert.IsFalse(Ask().Outdated);
+    }
+
+    /// <summary>The SDK leaves out the two directories of the project and no other with such a name.</summary>
+    // issue 510
+    [TestMethod]
+    [DataRow("Storage/bin/New.cs")]
+    [DataRow("sub/obj/New.cs")]
+    [DataRow("node_modules/New.cs")]
+    public void AFileThatTheSdkCompilesIsSeen(string file)
+    {
+        Verified();
+        var added = Path.Combine(root, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(added)!);
+        File.WriteAllText(added, "");
+        File.SetLastWriteTimeUtc(added, DateTime.UtcNow.AddHours(1));
+        Assert.AreEqual(file + " is younger than the verification", Ask().OutdatedReason);
     }
 
     [TestMethod]
