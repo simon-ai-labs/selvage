@@ -21,6 +21,16 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
             return ToolRun.Outcome(Started, TimedOut, ExitCode);
         }
     }
+
+    /// <summary>Null after a success, otherwise what went wrong. A used-up time limit and a tool that could not be started are always named.</summary>
+    /// <param name="failed">What is said about a tool that ran to its end and reported an error.</param>
+    public string? Problem(string what, Func<ProcessResult, string> failed) => Outcome switch
+    {
+        ToolOutcome.Ok => null,
+        ToolOutcome.NotFound => $"{what} could not be started: {StandardError.Trim()}",
+        ToolOutcome.TimedOut => $"Timeout after {Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.",
+        _ => failed(this),
+    };
 }
 
 /// <summary>

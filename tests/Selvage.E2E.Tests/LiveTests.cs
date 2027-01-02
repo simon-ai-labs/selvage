@@ -375,7 +375,7 @@ public sealed class LiveTests
         Assert.IsNull(await new SharedLibrary(toolchain, (to, _) =>
         {
             E2E.CopyTree(Path.Combine(E2E.ProofRoot, ".lake"), Path.Combine(to, ".lake"), _ => true);
-            return Task.FromResult(new ProcessResult(0, "", "", false, TimeSpan.Zero, "copy"));
+            return Task.FromResult<string?>(null);
         }, TextWriter.Null).ProvideAsync(library, brought, CancellationToken.None));
 
         Assert.DoesNotContain("compiling the Lean library", await BuildAsync(fixture, true));

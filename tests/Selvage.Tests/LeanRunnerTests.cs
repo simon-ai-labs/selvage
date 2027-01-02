@@ -436,6 +436,24 @@ public sealed class ProcessRunnerTests
         Assert.AreEqual(-1, run.ExitCode);
     }
 
+    /// <summary>Only a tool that ran to its end is asked what it says; the other ends have a text of their own.</summary>
+    [TestMethod] // issue 487
+    [DataRow(true, false, 0, null)]
+    [DataRow(true, false, 3, "failed with 3")]
+    [DataRow(true, true, -1, "Timeout after 7200 s in lake build; the process tree was terminated.")]
+    [DataRow(false, false, -1, "lake build could not be started: no such file")]
+    public void EveryEndOfARunHasATextOfItsOwn(bool started, bool timedOut, int exitCode, string? problem)
+    {
+        var run = new ProcessResult(exitCode, "", " no such file\n", timedOut, TimeSpan.FromHours(2), "lake build") { Started = started };
+        var asked = 0;
+        Assert.AreEqual(problem, run.Problem("lake build", r =>
+        {
+            asked++;
+            return $"failed with {r.ExitCode}";
+        }));
+        Assert.AreEqual(run.Outcome == ToolOutcome.Failed ? 1 : 0, asked);
+    }
+
     [TestMethod] // issue 485
     public async Task ACancelledRunStartsNothing()
     {
