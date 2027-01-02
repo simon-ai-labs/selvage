@@ -30,9 +30,16 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
 
     public void Send(LiveRequest request)
     {
+        // What is not about a project waits under no name.
+        var project = request switch
+        {
+            LiveRequest.Submit submit => submit.Project,
+            LiveRequest.Cancel cancel => cancel.Project,
+            LiveRequest.Hello or LiveRequest.Status or LiveRequest.Shutdown => "",
+        };
         lock (_lock)
         {
-            _waiting[request.Project ?? ""] = request;
+            _waiting[project] = request;
         }
 
         _signal.Writer.TryWrite(true);
@@ -123,7 +130,7 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
             if (!connected)
             {
                 // Nothing runs that could be cancelled, and nobody starts a service for that.
-                foreach (var project in _waiting.Where(w => w.Value.Type == LiveRequest.Cancel).Select(w => w.Key).ToList())
+                foreach (var project in _waiting.Where(w => w.Value is LiveRequest.Cancel).Select(w => w.Key).ToList())
                 {
                     _waiting.Remove(project);
                 }
@@ -145,9 +152,9 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
 
             var request = _waiting.GetAt(0).Value;
             _waiting.RemoveAt(0);
-            if (request.Type == LiveRequest.Submit)
+            if (request is LiveRequest.Submit submit)
             {
-                _sent.Add(request.Id);
+                _sent.Add(submit.Id);
             }
 
             return request;
@@ -159,7 +166,7 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
     {
         lock (_lock)
         {
-            List<string> names = [.. _waiting.Values.Where(r => r.Type == LiveRequest.Submit).Select(r => r.Id)];
+            List<string> names = [.. _waiting.Values.OfType<LiveRequest.Submit>().Select(r => r.Id)];
             _waiting.Clear();
             return names;
         }
@@ -202,7 +209,7 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
                 return;
             }
 
-            if (said.Type is LiveEvent.Done or LiveEvent.Error)
+            if (said is LiveEvent.Done or LiveEvent.Error)
             {
                 lock (_lock)
                 {

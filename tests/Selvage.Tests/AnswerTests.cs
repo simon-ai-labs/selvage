@@ -299,6 +299,7 @@ public sealed class AnswerTests
         Verified();
         var added = Path.Combine(root, file);
         Directory.CreateDirectory(Path.GetDirectoryName(added)!);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a name given by the rows of the test, in its own directory
         File.WriteAllText(added, "");
         File.SetLastWriteTimeUtc(added, DateTime.UtcNow.AddHours(1));
         Assert.AreEqual(file + " is younger than the verification", Ask().OutdatedReason);

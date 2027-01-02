@@ -126,30 +126,31 @@ public sealed class ExceptionOutcomeTests
 
         const string space = "SelvageGenerated.I01";
         var check = new SecondKernelCheck { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = 0 };
+        var file = new ExpectedProof(theorem, "", "ab");
         string Answer(string statement) => $"theorem {theorem} : Selvage.Program.Contract.{statement} {space}.Extracted.body := _\n\ntheorem {space}.satisfiable : Selvage.Program.Contract.Satisfiable {space}.contract {space}.Extracted.body := _\n\ndef {space}.proofSha256 : String := \"ab\"";
         var throwing = Answer($"Throwing {space}.contract {space}.asked");
         var plain = Answer($"Obligation {space}.contract");
-        Assert.IsNull(check.Problem(throwing, theorem, "ab", [], throws: true));
-        Assert.IsNull(check.Problem(plain, theorem, "ab", []));
-        Assert.IsNotNull(check.Problem(plain, theorem, "ab", [], throws: true), "The rule names exceptions, the answer does not.");
-        Assert.IsNotNull(check.Problem(throwing, theorem, "ab", []));
+        Assert.IsNull(check.Problem(throwing, file with { Throws = true }, [], []));
+        Assert.IsNull(check.Problem(plain, file, [], []));
+        Assert.IsNotNull(check.Problem(plain, file with { Throws = true }, [], []), "The rule names exceptions, the answer does not.");
+        Assert.IsNotNull(check.Problem(throwing, file, [], []));
 
         // issue 293
         var calling = Answer($"ObligationWithCalls {space}.contract {space}.calls");
         var both = Answer($"ThrowingWithCalls {space}.contract {space}.asked {space}.calls");
-        Assert.IsNull(check.Problem(calling, theorem, "ab", [], calls: true));
-        Assert.IsNull(check.Problem(both, theorem, "ab", [], throws: true, calls: true));
-        Assert.IsNotNull(check.Problem(plain, theorem, "ab", [], calls: true), "The rule needs the preconditions at its calls, the answer does not name them.");
-        Assert.IsNotNull(check.Problem(throwing, theorem, "ab", [], throws: true, calls: true));
-        Assert.IsNotNull(check.Problem(calling, theorem, "ab", []));
+        Assert.IsNull(check.Problem(calling, file with { Calls = true }, [], []));
+        Assert.IsNull(check.Problem(both, file with { Throws = true, Calls = true }, [], []));
+        Assert.IsNotNull(check.Problem(plain, file with { Calls = true }, [], []), "The rule needs the preconditions at its calls, the answer does not name them.");
+        Assert.IsNotNull(check.Problem(throwing, file with { Throws = true, Calls = true }, [], []));
+        Assert.IsNotNull(check.Problem(calling, file, [], []));
 
         // issue 352
         CollectionAssert.AreEqual(new[] { theorem, space + ".satisfiable", space + ".independent", space + ".proofSha256" }, SecondKernelCheck.Shown(theorem, independent: true).ToList());
         CollectionAssert.AreEqual(new[] { theorem, space + ".satisfiable", space + ".proofSha256" }, SecondKernelCheck.Shown(theorem).ToList());
         var threads = plain.Replace($"def {space}", $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _\n\ndef {space}");
-        Assert.IsNull(check.Problem(threads, theorem, "ab", [], independent: true));
-        Assert.IsNotNull(check.Problem(threads, theorem, "ab", []), "The proof file does not say that.");
-        Assert.IsNotNull(check.Problem(plain, theorem, "ab", [], independent: true));
-        Assert.IsNotNull(check.Problem(threads.Replace("Program.Independent", "Trivial"), theorem, "ab", [], independent: true));
+        Assert.IsNull(check.Problem(threads, file with { Independent = true }, [], []));
+        Assert.IsNotNull(check.Problem(threads, file, [], []), "The proof file does not say that.");
+        Assert.IsNotNull(check.Problem(plain, file with { Independent = true }, [], []));
+        Assert.IsNotNull(check.Problem(threads.Replace("Program.Independent", "Trivial"), file with { Independent = true }, [], []));
     }
 }
