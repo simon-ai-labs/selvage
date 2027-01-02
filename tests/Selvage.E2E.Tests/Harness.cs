@@ -315,15 +315,8 @@ internal sealed class Fixture
     public string PrecompiledCopy()
     {
         var image = File.ReadAllBytes(AssemblyPath);
-        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
-        {
-            var header = pe.PEHeaders.CorHeaderStartOffset;
-            BitConverter.GetBytes((int)System.Reflection.PortableExecutable.CorFlags.ILLibrary).CopyTo(image, header + 16);
-            BitConverter.GetBytes(pe.PEHeaders.CorHeader!.MetadataDirectory.RelativeVirtualAddress).CopyTo(image, header + 64);
-            BitConverter.GetBytes(148).CopyTo(image, header + 68);
-        }
-
-        return WithImage(image);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false));
+        return WithImage(ImageChanges.WithCliHeader(image, System.Reflection.PortableExecutable.CorFlags.ILLibrary, 148, pe.PEHeaders.CorHeader!.MetadataDirectory.RelativeVirtualAddress));
     }
 
     /// <summary>

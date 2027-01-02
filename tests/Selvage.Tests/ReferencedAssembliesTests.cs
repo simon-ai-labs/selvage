@@ -216,7 +216,7 @@ public sealed partial class ReferencedAssembliesTests
         Assert.AreEqual("T::M uses Its.L::F, but Lib.dll is the assembly Other (IL offset 4); that is outside the profile.", Reason(image, directory.Path));
         File.WriteAllText(file, "no assembly");
         StringAssert.StartsWith(Reason(image, directory.Path), "T::M uses Its.L::F, but lib.dll cannot be read: ");
-        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(Lib())); // issue 480
+        File.WriteAllBytes(file, ImageChanges.WithDamagedMetadata(Lib())); // issue 480
         StringAssert.StartsWith(Reason(image, directory.Path), "T::M uses Its.L::F, but lib.dll cannot be read: The file is damaged. ");
         File.WriteAllBytes(file, Native(Lib()));
         Assert.AreEqual("T::M uses Its.L::F, but lib.dll is no .NET assembly (IL offset 4); that is outside the profile.", Reason(image, directory.Path));
@@ -269,7 +269,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = Subject("throw new Exception(Its.L.F());");
         string? Marked(byte[] library, CorFlags flags, int machine = 0)
-            => Reason(image, TestAssemblies.WithCliHeader(machine == 0 ? library : TestAssemblies.WithMachine(library, machine), flags, 0));
+            => Reason(image, ImageChanges.WithCliHeader(machine == 0 ? library : ImageChanges.WithMachine(library, machine), flags, 0));
         Assert.AreEqual("T::M uses Its.L::F, but Lib.dll is no pure IL (IL offset 4); that is outside the profile.", Marked(Lib(), 0));
         Assert.IsNull(Marked(Lib(), CorFlags.ILOnly | CorFlags.Requires32Bit | CorFlags.Prefers32Bit), "A preference for 32 bits.");
         Assert.AreEqual("T::M uses Its.L::F, but Lib.dll is built for another platform (IL offset 4); that is outside the profile.", Marked(Lib(), CorFlags.ILOnly | CorFlags.Requires32Bit));
@@ -454,7 +454,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = Subject(code);
         Expect.Accepted(Reason(image));
-        Convert.FromHexString(changed).CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString(signature.Replace(" ", "", StringComparison.Ordinal))));
+        image = ImageChanges.WithBytes(image, signature.Replace(" ", "", StringComparison.Ordinal), changed);
         StringAssert.StartsWith(Reason(image), $"T::M uses {member} with parameters or a result that ");
         Assert.AreEqual("MissingMethodException", Run(image));
     }
@@ -465,7 +465,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = Subject("string s = null; throw new ArgumentException(s.Trim('x'));");
         Expect.Accepted(Reason(image));
-        Convert.FromHexString("0420000E03").CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString("0420010E03")));
+        image = ImageChanges.WithBytes(image, "0420010E03", "0420000E03");
         StringAssert.StartsWith(Reason(image), "T::M uses System.String::Trim with parameters or a result that .NET does not have there (IL offset ");
     }
 
@@ -478,7 +478,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = Subject(code);
         IsAnswered(null, "True", image);
-        Convert.FromHexString(changed).CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString(signature)));
+        image = ImageChanges.WithBytes(image, signature, changed);
         StringAssert.StartsWith(Reason(image), $"T::M uses an array with several dimensions::{member} with parameters or a result that such an array does not have there (IL offset ");
         Assert.AreEqual("MissingMethodException", Run(image));
     }
@@ -490,7 +490,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = Subject("var x = new object[1, 2]; throw new Exception(System.Threading.Interlocked.Exchange(ref x[0, 1], null).ToString());");
         StringAssert.Contains(Reason(image), "one of a type outside the profile (IL offset 13)");
         Assert.AreEqual("True", Run(image));
-        Convert.FromHexString("062002101C0809").CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString("062002101C0808")));
+        image = ImageChanges.WithBytes(image, "062002101C0808", "062002101C0809");
         StringAssert.StartsWith(Reason(image), "T::M uses an array with several dimensions::Address with parameters or a result that such an array does not have there (IL offset 13)");
         Assert.AreEqual("MissingMethodException", Run(image));
     }
@@ -500,7 +500,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = Subject("throw new Exception(((string[,])null)[0, 1]);");
         Expect.Accepted(Reason(image));
-        image[image.AsSpan().IndexOf("\0Get\0"u8) + 2] = (byte)'u';
+        image = TypeNames.WithBytes(image, "Get", [.. "Gut"u8]);
         StringAssert.StartsWith(Reason(image), "T::M uses an array with several dimensions::Gut with parameters or a result that such an array does not have there (IL offset ");
         Assert.AreEqual("MissingMethodException", Run(image));
     }
@@ -515,7 +515,7 @@ public sealed partial class ReferencedAssembliesTests
         var md = pe.GetMetadataReader();
         var method = TestImage.Method(image);
         var member = Convert.ToHexString(BitConverter.GetBytes(MetadataTokens.GetToken(md.MemberReferences.Single(m => md.StringComparer.Equals(md.GetMemberReference(m).Name, "F")))));
-        var changed = TestAssemblies.WithCode(image, method, from + member, to + member);
+        var changed = ImageChanges.WithCode(image, method, from + member, to + member);
         Expect.Accepted(Reason(image, Lib()));
         Assert.AreEqual(reason, Reason(changed, Lib()));
         Assert.AreEqual(thrown, Run(changed, Lib()));
@@ -562,7 +562,7 @@ public sealed partial class ReferencedAssembliesTests
         var one = TestAssemblies.Compile("Lib", "namespace Its { public class Pair<A> { } }");
         var image = TestAssemblies.Compile("App", "using System; public static class T { public static bool M(int a) { if (a < 0) throw new Exception(new Its.Pair<int, int>().ToString()); return true; } }", references: two);
         Expect.Accepted(Reason(image, two));
-        image[image.AsSpan().IndexOf("Pair`2"u8) + 5] = (byte)'1';
+        image = TypeNames.WithBytes(image, "Pair`2", [.. "Pair`1"u8]);
         IsAnswered("Its.Pair`1, which has another number of type parameters in Lib.dll", "TypeLoadException", image, one);
     }
 }

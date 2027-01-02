@@ -75,7 +75,7 @@ public sealed class ReferencedMemberTests
         Assert.IsTrue(Call(image));
         // An instance method without parameters that returns a string, with its length in front (ECMA-335 II.23.2.2).
         byte[] signature = [3, 0x20, 0, 0x0E];
-        image[image.AsSpan().IndexOf(signature) + 3] = 0x1C;
+        image.AsSpan(ImageChanges.Only(image, signature))[3] = 0x1C;
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image));
         Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false for the changed DLL.");
         var changed = fixture.WithImage(image);
@@ -294,17 +294,8 @@ public sealed class ReferencedMemberTests
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Shop=" + fixture.WithImage(changed)),
             "Shop::Slow needs Box, whose Unused is virtual and also static or native in the assembly, as no compiler writes it");
 
-        byte[] WithFlag(MethodAttributes flag)
-        {
-            using var pe = new PEReader(new MemoryStream(image, writable: false));
-            var md = pe.GetMetadataReader();
-            var row = TestImage.Method(image, "Unused", "Box") & 0xFFFFFF;
-            // The flags stand behind the address and the flags of the implementation (ECMA-335 II.22.26).
-            var at = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodDef) + (row - 1) * md.GetTableRowSize(TableIndex.MethodDef) + 6;
-            var result = (byte[])image.Clone();
-            BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(image, at) | (int)flag)).CopyTo(result, at);
-            return result;
-        }
+        // The flags stand behind the address and the flags of the implementation (ECMA-335 II.22.26).
+        byte[] WithFlag(MethodAttributes flag) => ImageChanges.WithRow(image, TableIndex.MethodDef, TestImage.Method(image, "Unused", "Box") & 0xFFFFFF, 6, f => f | (int)flag);
     }
 
     /// <summary>

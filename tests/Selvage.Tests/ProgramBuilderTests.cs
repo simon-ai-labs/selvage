@@ -159,7 +159,7 @@ public sealed class ProgramBuilderTests
         var image = Emit("Built", "public static class T { public static string M(string a, object b, string c) => $\"x{a}y{a}z\"; }");
         var token = TestImage.Method(image);
 
-        Expect.Answer(reason, Extract(TestAssemblies.WithCode(image, token, from, to)).Unsupported);
+        Expect.Answer(reason, Extract(ImageChanges.WithCode(image, token, from, to)).Unsupported);
     }
 
     /// <summary>The builder is a struct. Only creating it is an exception from the rule for the structs of other assemblies, not a call through a table of methods it does not have.</summary>
@@ -174,7 +174,7 @@ public sealed class ProgramBuilderTests
         var method = TestImage.Method(image);
         var literal = Convert.ToHexString(BitConverter.GetBytes(MetadataTokens.GetToken(md.MemberReferences.Single(m => md.GetString(md.GetMemberReference(m).Name) == "AppendLiteral"))));
 
-        var unsupported = Extract(TestAssemblies.WithCode(image, method, "28" + literal, opcode + literal)).Unsupported;
+        var unsupported = Extract(ImageChanges.WithCode(image, method, "28" + literal, opcode + literal)).Unsupported;
 
         Expect.Answer(reason, unsupported);
     }
@@ -195,18 +195,11 @@ public sealed class ProgramBuilderTests
             var md = pe.GetMetadataReader();
             string Whole(TypeReference type) => md.GetString(type.Namespace) + "." + md.GetString(type.Name);
             var handle = md.TypeReferences.Single(t => Whole(md.GetTypeReference(t)) == space + "." + name);
-            var at = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.TypeRef) + (MetadataTokens.GetRowNumber(handle) - 1) * md.GetTableRowSize(TableIndex.TypeRef);
-            var heap = pe.PEHeaders.MetadataStartOffset + md.GetHeapMetadataOffset(HeapIndex.String);
-            int Offset(string text)
-            {
-                var found = image.AsSpan(heap, md.GetHeapSize(HeapIndex.String)).IndexOf(System.Text.Encoding.UTF8.GetBytes("\0" + text + "\0"));
-                Assert.IsGreaterThanOrEqualTo(0, found, text);
-                return found + 1;
-            }
+            int Offset(string text) => md.GetHeapOffset(md.TypeDefinitions.Select(t => md.GetTypeDefinition(t).Namespace).First(n => md.StringComparer.Equals(n, text)));
 
             // The row: the scope, the name, the namespace, each in two bytes.
-            BitConverter.GetBytes(checked((ushort)Offset(name))).CopyTo(image, at + 2);
-            BitConverter.GetBytes(checked((ushort)Offset(space))).CopyTo(image, at + 4);
+            image = ImageChanges.WithRow(image, TableIndex.TypeRef, MetadataTokens.GetRowNumber(handle), 2, _ => checked((ushort)Offset(name)));
+            image = ImageChanges.WithRow(image, TableIndex.TypeRef, MetadataTokens.GetRowNumber(handle), 4, _ => checked((ushort)Offset(space)));
         }
 
         var extraction = Extract(image);

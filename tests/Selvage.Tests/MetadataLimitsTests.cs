@@ -209,9 +209,9 @@ public sealed class MetadataLimitsTests
     {
         const string source = "public enum E { A } public static class L { public static void Two(int a, int b) { } }";
         Assert.AreEqual("", Reason(source, ["E"]) ?? "");
-        var reason = Reason(source, ["E"], l => TestAssemblies.WithSignature(l, md => md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(TestImage.Method(l, "Two", "L") & 0xFFFFFF)).Signature, 0x00, 0x7F, 0x01, Int32, Int32));
+        var reason = Reason(source, ["E"], l => ImageChanges.WithSignature(l, md => md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(TestImage.Method(l, "Two", "L") & 0xFFFFFF)).Signature, 0x00, 0x7F, 0x01, Int32, Int32));
         StringAssert.Contains(reason, "Lib.dll is damaged: it has a signature that names 127 parameters, type arguments or sizes and ends after 3 bytes");
-        StringAssert.Contains(Reason(source, ["E"], TestAssemblies.WithDamagedMetadata), "Lib.dll cannot be read: The file is damaged.");
+        StringAssert.Contains(Reason(source, ["E"], ImageChanges.WithDamagedMetadata), "Lib.dll cannot be read: The file is damaged.");
     }
 
     private const string One = "public class One<X> { } public class Two<X, Y> { } ";
@@ -271,8 +271,8 @@ public sealed class MetadataLimitsTests
         var rows = Enumerable.Range(0, count).Select(i => MetadataTokens.GetRowNumber(md.TypeDefinitions.Single(t => md.StringComparer.Equals(md.GetTypeDefinition(t).Name, $"S{i}`{count}")))).ToList();
         foreach (var row in rows)
         {
-            image = TestAssemblies.WithRow(image, TableIndex.TypeDef, row, 0, f => f | (int)TypeAttributes.SequentialLayout, size: 4);
-            image = TestAssemblies.WithRow(image, TableIndex.TypeDef, row, 8, _ => (MetadataTokens.GetRowNumber(value) << 2) | 1);
+            image = ImageChanges.WithRow(image, TableIndex.TypeDef, row, 0, f => f | (int)TypeAttributes.SequentialLayout, size: 4);
+            image = ImageChanges.WithRow(image, TableIndex.TypeDef, row, 8, _ => (MetadataTokens.GetRowNumber(value) << 2) | 1);
         }
 
         var heap = read.Pe.PEHeaders.MetadataStartOffset + md.GetHeapMetadataOffset(HeapIndex.Blob);
@@ -284,9 +284,9 @@ public sealed class MetadataLimitsTests
             {
                 // A generic instance of a class by the coded index of its row (ECMA-335 II.23.2.8).
                 byte[] instance = [0x15, 0x12, .. CompressedRow(row)];
-                if (signature.IndexOf(instance) is >= 0 and var at)
+                if (signature.IndexOf(instance) >= 0)
                 {
-                    signature[at + 1] = 0x11;
+                    signature[ImageChanges.Only(signature, instance)][1] = 0x11;
                 }
             }
         }

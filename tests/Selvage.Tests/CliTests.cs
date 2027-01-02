@@ -98,8 +98,7 @@ public sealed class AssemblyInspectorShapeTests
     {
         var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
         // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
-        var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
-        image[at] = (byte)rank;
+        image.AsSpan(ImageChanges.Only(image, [0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]))[5] = (byte)rank;
         return image;
     }
 
@@ -111,7 +110,7 @@ public sealed class AssemblyInspectorShapeTests
     [DataRow((CorFlags)0, 0, true, DisplayName = "mixed mode")]
     public void NativeCodeBesidesTheIlIsReadFromTheHeader(CorFlags flags, int nativeHeaderSize, bool native)
     {
-        var image = TestAssemblies.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
+        var image = ImageChanges.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
 
         Assert.AreEqual(native, AssemblyInspector.HasNativeCode(image));
         Assert.AreEqual(native, InspectBytes(image).HasNativeCode);
@@ -1151,7 +1150,7 @@ public sealed class CommandLineTests
         File.WriteAllBytes(file, image);
         Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
 
-        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        File.WriteAllBytes(file, ImageChanges.WithDamagedMetadata(image));
         var run = ProcessState.Run("inspect", file);
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
         StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");

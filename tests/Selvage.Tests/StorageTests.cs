@@ -31,7 +31,7 @@ public sealed class StorageTests
         var dll = TestAssemblies.Compile("Data", "public sealed class Entry { public int Units; }");
         var record = new IrStorage("Entry", new Dictionary<string, string> { ["Units"] = "System.Int32" });
         Assert.IsNull(AssemblyInspector.StorageMismatch(dll, [record]));
-        Assert.Contains("derived directly from object", AssemblyInspector.StorageMismatch(TestAssemblies.WithReference(dll, "System.Private.CoreLib", version, key), [record])!);
+        Assert.Contains("derived directly from object", AssemblyInspector.StorageMismatch(ImageChanges.WithReference(dll, "System.Private.CoreLib", version, key), [record])!);
     }
 
     [TestMethod]

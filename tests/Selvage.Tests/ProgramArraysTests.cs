@@ -222,7 +222,7 @@ public sealed class ProgramArraysTests
     public void ATypeWithoutAccessIsRefused(string expression)
     {
         var image = TestAssemblies.Compile("Extract", $"{Types}\npublic class Holder<X> {{ }}\npublic class Outer {{ public sealed class P {{ }} }}\npublic static class T {{ public static bool M(int a) => {expression}; }}\n");
-        var hidden = TestAssemblies.WithTypeFlag(image, "P", TypeAttributes.NestedPrivate);
+        var hidden = ImageChanges.WithTypeFlag(image, "P", TypeAttributes.NestedPrivate);
 
         StringAssert.Contains(Read(hidden).Unsupported, "T::M has no access to Outer/P (IL offset ");
         Assert.DoesNotContain("has no access", Read(image).Unsupported ?? "", "Neighbouring case.");
