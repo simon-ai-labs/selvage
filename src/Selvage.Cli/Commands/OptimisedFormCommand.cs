@@ -24,7 +24,7 @@ public static class OptimisedFormCommand
             return ExitCodes.TechnicalError;
         }
 
-        await File.WriteAllLinesAsync(target, lines, ct).ConfigureAwait(false);
+        await RunFiles.WriteLinesAsync(target, lines, ct).ConfigureAwait(false);
         BuildDirectories.Clean(Path.GetDirectoryName(target)!);
         return 0;
     }

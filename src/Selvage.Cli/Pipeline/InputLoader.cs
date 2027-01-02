@@ -12,10 +12,10 @@ public static class InputLoader
     {
         var errors = new List<string>();
         var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
-        var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, Hashing.Sha256File);
+        var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, p => RunFiles.Use(p, Hashing.Sha256File));
         var access = new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations);
         var (catalog, code) = await ReadRulesAsync(o, access, errors, ct).ConfigureAwait(false);
-        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || Hashing.Sha256File(b.Key) != b.Value))
+        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || RunFiles.Use(b.Key, Hashing.Sha256File) != b.Value))
         {
             errors.Add($"{Codes.SubjectMismatch}: The supplied DLL '{path}' (SHA-256 {digest[..12]}) was changed while the project was read. Build first, then supply the DLL.");
         }
@@ -98,7 +98,7 @@ public static class InputLoader
         }
         else
         {
-            var loaded = CatalogLoader.Load(await File.ReadAllTextAsync(o.CatalogPath, ct).ConfigureAwait(false));
+            var loaded = CatalogLoader.Load(await RunFiles.ReadAsync(o.CatalogPath, ct).ConfigureAwait(false));
             errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
             catalog = loaded.Catalog;
             if (o.ContractsProject is not null)
@@ -151,7 +151,7 @@ public static class InputLoader
 
         foreach (var file in approvals.Where(File.Exists))
         {
-            var bytes = await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
+            var bytes = await RunFiles.UseAsync(file, path => File.ReadAllBytesAsync(path, ct)).ConfigureAwait(false);
             using var text = new StreamReader(new MemoryStream(bytes, writable: false));
             var (required, problem) = ApprovedContracts.Read(await text.ReadToEndAsync(ct).ConfigureAwait(false), file, o.Profile);
             if (required is null)

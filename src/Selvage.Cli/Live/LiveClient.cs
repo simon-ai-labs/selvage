@@ -45,7 +45,7 @@ public sealed class LiveClient : IAsyncDisposable
             await client.DisposeAsync().ConfigureAwait(false);
             return (null, answer?.Text ?? "The service closed the connection.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or TimeoutException or ProtocolException)
+        catch (Exception e) when (e.IsFileFailure || e is TimeoutException or ProtocolException)
         {
             await client.DisposeAsync().ConfigureAwait(false);
             return (null, e is TimeoutException ? "The service for the verification of edits does not run." : e.Message);

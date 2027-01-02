@@ -77,6 +77,15 @@ public sealed class ArchitectureTests
     public void OnlyOnePlaceReplacesAFile()
         => CollectionAssert.AreEqual(new[] { "AtomicFile.cs" }, SourcesWith("File.Move(").Intersect(SourcesWith("overwrite: true")).ToArray());
 
+    /// <summary>A second catch could go on without the file, and that the two types belong together is said once.</summary>
+    [TestMethod] // issue 490
+    public void AFileThatCannotBeUsedEndsTheCommand()
+    {
+        CollectionAssert.AreEquivalent(new[] { "CommandLine.cs", "BindCommand.cs" }, SourcesWith("catch (RunFileException"));
+        var filters = SourcesWith("is IOException").Intersect(SourcesWith("or UnauthorizedAccessException")).ToArray();
+        CollectionAssert.AreEqual(new[] { "FileFailures.cs" }, filters, string.Join(", ", filters));
+    }
+
     private static string?[] SourcesWith(string text)
         => [.. Directory.EnumerateFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))

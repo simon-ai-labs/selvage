@@ -170,7 +170,7 @@ public static class StartCommand
         {
             return Fail(host, e.Message);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return Fail(host, e.Message);
         }

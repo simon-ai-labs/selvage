@@ -53,7 +53,7 @@ public sealed class LiveVerifier(string home, string work, string? library = nul
         {
             return BuildPolicy.Read(Path.GetDirectoryName(project)!).Live ? null : new LiveEnd(LiveOutcome.Off, $"'{BuildPolicy.LiveSetting}' is false in selvage.config.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             return new LiveEnd(LiveOutcome.Unavailable, $"{Codes.BuildConfiguration}: Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}");
         }
@@ -195,7 +195,7 @@ public sealed class LiveVerifier(string home, string work, string? library = nul
                 Directory.Delete(directory, recursive: true);
                 return;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 // A virus scanner or a dying child still holds a file. The service empties its directory when it starts the next time.
                 if (attempt < attempts)

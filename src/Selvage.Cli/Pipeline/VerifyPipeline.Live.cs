@@ -166,7 +166,7 @@ public static partial class VerifyPipeline
         {
             return Hashing.Sha256Hex(File.ReadAllText(o.LockPath).ReplaceLineEndings("\n")) == tools.LockDigest && ProofDirectory.ProofTreeDigest(o.ProofRoot) == tools.ProofTree;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return false;
         }

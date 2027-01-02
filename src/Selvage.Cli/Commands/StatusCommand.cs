@@ -40,7 +40,7 @@ public static class StatusCommand
         {
             globalJson = NearestGlobalJson(directory);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return AnswerWriter.Fail(json, StatusAnswer.ToolName, AnswerScope.Project, Codes.CatalogInvalid, $"The {GlobalJson} cannot be read: {e.Message}");
         }
@@ -199,7 +199,7 @@ public static class StatusCommand
             {
                 return (null, $"The approved rules '{name}' were not found.");
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 return (null, $"The approved rules '{name}' cannot be read: {e.Message}");
             }

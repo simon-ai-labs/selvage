@@ -93,7 +93,7 @@ public sealed class ProofIndex
         {
             return new Lines();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             if (warn)
             {
@@ -146,7 +146,7 @@ public sealed class ProofIndex
             ct.ThrowIfCancellationRequested();
             AtomicFile.Write(_path, text);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             _output.WriteLine($"Selvage: warning SEL1104: Cannot update {_path}. {e.Message.ReplaceLineEndings(" ")}");
         }

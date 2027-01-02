@@ -61,7 +61,7 @@ public sealed class JobSlots(string directory, int count, TextWriter output)
                 }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             _unusable = true;
             output.WriteLine($"Selvage: '{directory}' cannot be used, so this run does not see how many proofs others are checking: {e.Message}");

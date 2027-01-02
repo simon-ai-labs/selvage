@@ -117,7 +117,7 @@ public sealed class ProofStore
                 ? (new ProofStore(DirectoryIn(home), key, context.Line(""), allowedAxioms), null)
                 : (null, $"'{path}' is not a key of Selvage. Delete it together with '{DirectoryIn(home)}'.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (null, e.Message);
         }
@@ -164,7 +164,7 @@ public sealed class ProofStore
         {
             File.Delete(file);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             // Somebody reads it. The next one who meets it tries again.
         }
@@ -184,7 +184,7 @@ public sealed class ProofStore
         {
             return (StoreOutcome.Miss, null, null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (StoreOutcome.Unavailable, null, "cannot be read: " + e.Message);
         }
@@ -264,7 +264,7 @@ public sealed class ProofStore
             AtomicFile.Write(path, EvidenceJson.Write(entry with { Seal = SealOf(entry) }));
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             // On Windows two that write the same entry at the same moment can hinder each other. Then the other one has stored it.
             return Look(expected).Outcome == StoreOutcome.Hit ? null : e.Message;

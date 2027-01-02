@@ -33,7 +33,7 @@ public sealed class LiveCompiler
         {
             return CompileCurrent(project, buffers.GroupBy(b => b.Key, LiveProject.Paths).ToDictionary(g => g.Key, g => g.Last().Value, LiveProject.Paths), directory, ct);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             // A file that another program writes, or that is gone since the build. The next edit or build asks again.
             return (null, $"A file of the project cannot be read: {e.Message}");

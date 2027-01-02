@@ -49,7 +49,7 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots, bool isTrusted)
         {
             return (!isTrusted && new DirectoryInfo(obj).LinkTarget is not null) || !Directory.Exists(obj) ? [] : [.. Directory.EnumerateFiles(obj, Pattern).Select(f => Path.Combine(directory, Path.GetFileName(f)[..^(Pattern.Length - 1)] + ".csproj")).Where(File.Exists)];
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return [];
         }
@@ -63,7 +63,7 @@ public sealed class ProjectFinder(IReadOnlyList<string> roots, bool isTrusted)
             inside = [.. new DirectoryInfo(directory).EnumerateDirectories()
                 .Where(d => !d.Name.StartsWith('.') && !Skipped.Contains(d.Name, StringComparer.OrdinalIgnoreCase) && d.Name != "obj" && d.LinkTarget is null).Select(d => d.FullName)];
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return [];
         }
