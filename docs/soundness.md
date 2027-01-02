@@ -280,7 +280,9 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
   If an invocation throws `OutOfMemoryException`, the search skips that input and continues with the next one.
   This includes an exception thrown explicitly by the method. Such a run supplies no counterexample,
   confirmed example, witness for the precondition or evidence of a difference between the runtime modes.
-  If the child process itself fails, the search reports a technical failure.
+  If the child process itself fails, the search reports a technical failure. If it ends while it runs one of the inputs,
+  the inputs before that one run again in a process of their own. Only a complete answer to all of them, marked so that what
+  the method writes itself is not taken for a result, can refute the rule; otherwise it stays a technical failure, and the message names the input if the earlier ones violate nothing.
   Outside of `accept` one child runs several rules one after the other. Whatever it finds is reported only after a process of its own confirmed it. State that an earlier rule left in the base library could hide a violation; that weakens the search and no proof ([ADR-53](adr/ADR-53-shared-search-processes.md)).
 - **The search runs on the build machine, also for a DLL of another architecture.** If the DLL, or one next to it, is built for arm64 and the search runs on x64, or
   the other way round, the child process loads the same IL with its own architecture in the header, in memory only ([ADR-39](adr/ADR-39-other-architectures.md)). The result says so in a note if that is the verified DLL; for one next to it there is no note. Digest, proof

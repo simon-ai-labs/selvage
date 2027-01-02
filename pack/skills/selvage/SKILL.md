@@ -107,7 +107,8 @@ Use `Spec.Throws<ArgumentNullException>(order == null)` for `ArgumentNullExcepti
 **Where a loop can stand.** Except for comparing two arrays or lists: in the marked method itself, not in one it calls, and not in a `catch` or `finally`. That method has only numbers and `bool` as
 local variables, so no `lock` and no `using`, and makes no object and writes no field before or in the loop. Otherwise the rule stays open. To store the result
 under a `lock`, run the loop first and hand the result to a method that has the `lock`. A static method on numbers and `bool` that admits at most 256 inputs is run for
-each of them; there loops without clauses, loops inside loops and short recursion work.
+each of them; there loops without clauses, loops inside loops and short recursion work. For that it and the methods it calls use no object, no array and no `Nullable`; otherwise it
+gets the ordinary proof, and a loop needs its clauses.
 
 **`lock`.** The rule needs `Spec.Requires(_gate != null)` for the field, and it says nothing about other threads.
 

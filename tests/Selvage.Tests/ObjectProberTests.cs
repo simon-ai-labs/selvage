@@ -78,6 +78,7 @@ public sealed class ObjectProberTests
                 public void Mark() { Text = "done"; }
                 public static int Rank(string text) => text == "hi\"gh" ? 2 : 1;
                 public static string Named(string text) => text ?? "none";
+                public static bool IsName(string text, int max) => text != null && text.Length <= max && text.Length <= 255 && text.Length >= 3 && text[0] != '.' && text[0] != '-' && !text.EndsWith('.');
                 public static bool IsCode(string text) => text != null && text.Length >= 5 && text[0] == 'P';
             }
             public sealed class Door { public object Gate; public int Count; public int Enter() => Gate == null ? 0 : 1; }
@@ -237,6 +238,7 @@ public sealed class ObjectProberTests
         Assert.IsFalse(ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, lines, writer, _ => true));
         Assert.AreEqual("", writer.ToString());
         Assert.ThrowsExactly<FormatException>(() => ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, ["[\"N.Box::Gone\"]"], writer, _ => false));
+        Assert.ThrowsExactly<FormatException>(() => ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, [], writer, _ => false)); // issue 466
     }
 
     [TestMethod]
@@ -484,6 +486,70 @@ public sealed class ObjectProberTests
         // Where nobody asks for a length, no such text is tried.
         var plain = Rule("Note", "Rank", null, True, IrObservation.IsNull(At(0, true)), IrObservation.Value(At(0, true, IrText.Field), IrType.Int64));
         Assert.IsTrue(ObjectProber.Candidates(plain.Rule, plain.Image, ["text"]).All(c => c.Input.Texts!.Values.All(t => t is "" or "a" or "b" or "hi\"gh")));
+    }
+
+    /// <summary>A rule about a text of at most 255 characters, with the numbers that its code names.</summary>
+    private static ((IrRule Rule, ProgramImage Image) Rule, IReadOnlyList<ObjectProber.Candidate> Candidates) IsName()
+    {
+        var rule = Rule("Note", "IsName", null, IrExpr.Binary(IrOp.Or, IrType.Bool, false, IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Result(IrType.Bool)), IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool))),
+            IrObservation.IsNull(At(0, true)), IrObservation.Value(At(0, true, IrText.Length), IrType.Int32));
+        return (rule, ObjectProber.Candidates(rule.Rule, rule.Image, ["text", "max"], code: [255, 3, '.', '-', 0]));
+    }
+
+    // issue 466
+    [TestMethod]
+    public void AnInputCarriesOnlyTheTextsItUses()
+    {
+        static void Check(IEnumerable<ObjectProber.Candidate> candidates, Func<ObjectProber.Cell, IEnumerable<string>> numbers)
+        {
+            var some = 0;
+            foreach (var input in candidates.Select(c => c.Input))
+            {
+                var named = input.Objects.SelectMany(numbers).Distinct().Order(StringComparer.Ordinal).ToArray();
+                CollectionAssert.AreEqual(named, input.Texts!.Keys.Order(StringComparer.Ordinal).ToArray(), JsonSerializer.Serialize(input));
+                some += named.Length;
+            }
+
+            Assert.AreNotEqual(0, some);
+        }
+
+        Check(IsName().Candidates, c => c.Type == "System.String" ? [c.Fields["System.String::value"]] : []);
+
+        var closed = new IrField("N.Desk", "Closed");
+        var set = Rule("Desk", "Opens", null, True, IrObservation.IsNull(At(0, true, closed)), IrObservation.Asked(At(0, true, closed), IrKey.At(At(1, true), true), IrType.Bool));
+        Check(ObjectProber.Candidates(set.Rule, set.Image, ["this", "name"]), c => c.Type == "System.String" ? [c.Fields["System.String::value"]] : c.Type == closed + "{}" ? c.Fields.Keys : []);
+    }
+
+    // issue 466
+    [TestMethod]
+    public void NoInputWithTextsIsTriedTwiceAlsoIfTheCodeAddsNumbers()
+    {
+        var inputs = IsName().Candidates.Select(c => JsonSerializer.Serialize(new { c.Input.Objects, c.Input.Arguments })).ToList();
+        Assert.IsGreaterThan(4096, inputs.Count, "The code adds inputs.");
+        Assert.HasCount(inputs.Count, inputs.Distinct().ToList());
+    }
+
+    // issue 466
+    [TestMethod]
+    public async Task TheSearchOfALongTextEndsWithTheMemoryOfTheChild()
+    {
+        var (rule, candidates) = IsName();
+        var directory = Directory.CreateTempSubdirectory("selvage-tests-").FullName;
+        try
+        {
+            var dll = Path.Combine(directory, "ProbeObjects.dll");
+            await File.WriteAllBytesAsync(dll, Image);
+            var (outputs, error, _) = await ObjectProber.ExecuteAsync(dll, Method("Note", "IsName").MetadataToken, rule.Image, candidates, directory, TimeSpan.FromMinutes(5), CancellationToken.None);
+            Assert.IsNull(error);
+            Assert.HasCount(candidates.Count, outputs!);
+            Assert.IsTrue(outputs!.All(o => o.Built));
+            Assert.IsNull(ObjectProber.Judge(rule.Rule, ["text", "max"], [], null, candidates, outputs!).Counterexample);
+            CollectionAssert.AreEquivalent(new[] { "true", "false" }, outputs!.Select(o => o.Result).Distinct().ToArray());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [TestMethod]
