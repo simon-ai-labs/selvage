@@ -9,19 +9,17 @@ public static class DirectoryLock
     {
         for (var said = false; ; said = true)
         {
-            try
+            if (ExclusiveFile.TryOpen(path) is { } held)
             {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                return held;
             }
-            catch (IOException) when (File.Exists(path))
-            {
-                if (!said)
-                {
-                    output.WriteLine(waiting);
-                }
 
-                await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
+            if (!said)
+            {
+                output.WriteLine(waiting);
             }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
         }
     }
 }

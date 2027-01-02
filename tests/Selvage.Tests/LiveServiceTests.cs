@@ -490,6 +490,25 @@ public sealed class LiveServiceTests
         Assert.IsFalse(Directory.Exists(service.Endpoint.Work));
     }
 
+    /// <summary>Only a lock that somebody holds means that another service runs.</summary>
+    // issue 488
+    [TestMethod]
+    public async Task ALockThatCannotBeOpenedEndsTheServiceWithItsReason()
+    {
+        using var home = new TempDirectory();
+        var endpoint = LiveEndpoint.In(home.Path, "test").Endpoint!;
+        Directory.CreateDirectory(endpoint.Lock);
+        LiveServer Server() => new(endpoint, (_, _, _) => Task.FromResult(new LiveEnd(LiveOutcome.Judged)), _ => throw new AssertFailedException("Nobody asks for the status."), token => Task.Delay(Timeout.Infinite, token));
+
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Server().RunAsync(Ct));
+
+        Directory.Delete(endpoint.Lock);
+        using (ExclusiveFile.TryOpen(endpoint.Lock))
+        {
+            Assert.IsFalse(await Server().RunAsync(Ct), "Neighbour: somebody holds it.");
+        }
+    }
+
     // issue 477
     [TestMethod]
     public async Task AnUnforeseenExceptionWhileARequestIsAnsweredEndsTheService()
