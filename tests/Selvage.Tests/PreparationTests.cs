@@ -2,7 +2,6 @@ namespace Selvage.Tests;
 
 // issue 180
 [TestClass]
-[DoNotParallelize]
 public sealed class PreparationTests
 {
     private static readonly string Lock = Path.Combine(Repo.Root, "eng", "toolchain.lock.json");

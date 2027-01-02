@@ -18,7 +18,12 @@ public sealed class ContractComparisonTests
 
     private static IrObservation Total(bool old) => IrObservation.Value(new IrPlace(0, [new IrField("N.Counter", "_total")], old), Long);
 
-    private static Task<string> Verdict(IrRule? approved, IrRule current) => ContractComparison.VerdictAsync(approved, current, Names, null, "", "", [], CancellationToken.None);
+    /// <summary>The entry that <c>selvage approve</c> writes for the rule.</summary>
+    internal static RequiredRule Approval(IrRule rule) => new() { Contract = JsonElement.Parse(ApprovedContracts.Text(rule)), ContractSha256 = ApprovedContracts.Digest(rule) };
+
+    private static Task<string> Verdict(IrRule approved, IrRule current) => Verdict(Approval(approved), current);
+
+    private static Task<string> Verdict(RequiredRule approval, IrRule current) => ContractComparison.VerdictAsync(approval, current, Names, null, "", "", [], CancellationToken.None);
 
     [TestMethod]
     public void RecordedContractIsReadBackWithEveryKindOfExpression()
@@ -160,7 +165,7 @@ public sealed class ContractComparisonTests
         var turned = Counter(IrExpr.Binary(IrOp.Le, IrType.Bool, false, IrExpr.Param(0, Long), IrExpr.Param(1, Long)), Total(true), Total(false));
         var positive = Counter(Compare(IrOp.Ge, IrExpr.Param(0, Long), 0), Total(false));
         StringAssert.StartsWith(await Verdict(grows, turned), ContractComparison.Undecided);
-        var weaker = await ContractComparison.VerdictAsync(grows, positive, ["this", "amount"], null, "", "", [], CancellationToken.None);
+        var weaker = await ContractComparison.VerdictAsync(Approval(grows), positive, ["this", "amount"], null, "", "", [], CancellationToken.None);
         StringAssert.Contains(weaker, "this._total afterwards = ");
         var aligned = ContractComparison.Aligned(grows, positive)!.Value;
         CollectionAssert.AreEqual(aligned.Old.Observed.ToList(), aligned.New.Observed.ToList());
@@ -169,7 +174,7 @@ public sealed class ContractComparisonTests
     [TestMethod]
     public async Task WithoutRecordOrWithOtherTypesNothingIsClaimed()
     {
-        StringAssert.Contains(await Verdict(null, Rule(5, IrExpr.Bool(true))), "does not record the contract");
+        StringAssert.Contains(await Verdict(new RequiredRule { ContractSha256 = "ab" }, Rule(5, IrExpr.Bool(true))), "does not record the contract");
         var other = new IrRule("R", new IrTarget("A", "N.T", "M", [IrType.Int32], Long), null, IrExpr.Bool(true));
         StringAssert.Contains(await Verdict(Rule(5, IrExpr.Bool(true)), other), "types of the method changed");
     }
@@ -196,6 +201,15 @@ public sealed class ContractComparisonTests
             var rule = new IrRule("R", new IrTarget("A", "N.T", "M", false, [slot], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true), []);
             var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
             Assert.AreEqual(type + "System.Int32>", read!.Target.Declared[0].Name);
+            Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
+
+            // issue 570: the same list as the result, with a condition for its entries.
+            var result = new IrPlace(IrPlace.ResultRoot, [], false);
+            var every = IrObservation.Items(result, result, [IrObservation.Value(new IrPlace(0, [], false), IrType.Int32)], IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)));
+            rule = new IrRule("R", new IrTarget("A", "N.T", "M", false, [IrSlot.Of(IrType.Int32)], slot), null, IrExpr.Param(0, IrType.Bool), [every]);
+            read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
+            Assert.AreEqual(type + "System.Int32>", read!.Target.Result.Name);
+            CollectionAssert.AreEqual(rule.Observed.ToList(), read.Observed.ToList());
             Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
         }
     }
@@ -245,6 +259,156 @@ public sealed class ContractComparisonTests
         Assert.AreNotEqual(ApprovedContracts.Digest(Stored("_a")), ApprovedContracts.Digest(Stored("_a", "_b")));
         Assert.AreEqual(ContractComparison.Undecided + ": the classes it compares, or their stored fields, changed.", await Verdict(Stored("_a"), Stored("_a", "_b")));
         Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(Stored("_a", "_b"), Stored("_b", "_a")));
+    }
+
+    // issue 474
+    [TestMethod]
+    [DataRow(IrType.Single, "It is weaker: for the input (a = ")]
+    [DataRow(IrType.Double, "It is weaker: for the input (a = ")]
+    [DataRow(IrType.Decimal, "It is weaker: for the input (a = ", DisplayName = "Neighbour: decimal")]
+    public async Task AWeakerContractAboutFloatingPointIsShownWithAnInput(IrType type, string expected)
+    {
+        var (exact, weaker) = Cheaper(type);
+        var verdict = await ContractComparison.VerdictAsync(Approval(exact), weaker, ["a", "b"], null, "", "", [], CancellationToken.None);
+        StringAssert.StartsWith(verdict, expected);
+        StringAssert.Contains(verdict, "it admits result = true, which the approved contract does not.");
+    }
+
+    // issue 474
+    /// <summary>The tactic refuses both types, so Lean is not started: the tool here would prove whatever it is asked.</summary>
+    [TestMethod]
+    [DataRow(IrType.Single, ": Lean does not compare contracts about float or double.")]
+    [DataRow(IrType.Double, ": Lean does not compare contracts about float or double.")]
+    [DataRow(IrType.Decimal, ": Lean is not available.", DisplayName = "Neighbour: decimal")]
+    public async Task AStrongerContractAboutFloatingPointIsNotDecidedAndTheReasonIsNamed(IrType type, string reason)
+    {
+        var (exact, weaker) = Cheaper(type);
+        Assert.AreEqual(ContractComparison.Undecided + reason, await Verdict(weaker, exact));
+
+        // Only the result has the type.
+        var returns = new IrRule("R", new IrTarget("A", "N.T", "M", [Long], type), null, IrExpr.Bool(true));
+        Assert.AreEqual(ContractComparison.Undecided + reason, await Verdict(returns, returns));
+    }
+
+    /// <summary><c>r == (a &lt; b)</c> and <c>!r || a &lt;= b</c>.</summary>
+    private static (IrRule Exact, IrRule Weaker) Cheaper(IrType type)
+    {
+        var target = new IrTarget("A", "N.T", "Cheaper", [type, type], IrType.Bool);
+        IrExpr Of(IrOp op, IrExpr left, IrExpr right) => IrExpr.Binary(op, IrType.Bool, false, left, right);
+        var (a, b, r) = (IrExpr.Param(0, type), IrExpr.Param(1, type), IrExpr.Result(IrType.Bool));
+        return (new("R", target, null, Of(IrOp.Eq, r, Of(IrOp.Lt, a, b))), new("R", target, null, Of(IrOp.Or, IrExpr.Unary(IrOp.Not, IrType.Bool, false, r), Of(IrOp.Le, a, b))));
+    }
+
+    // issue 474
+    [TestMethod]
+    [DataRow("\"widen\"", "\"stretch\"", DisplayName = "unknown expression")]
+    [DataRow("\"same\"", "\"alike\"", DisplayName = "unknown observation")]
+    [DataRow("\"Int32\"", "\"Half\"", DisplayName = "unknown type")]
+    [DataRow("", "", DisplayName = "another digest")]
+    public async Task ARecordThatCannotBeReadIsNotCalledMissing(string written, string damaged)
+    {
+        var place = new IrPlace(0, [], true);
+        var rule = new IrRule("R", new IrTarget("A", "N.T", "M", false, [IrSlot.Class("N.Node"), IrSlot.Of(IrType.Int32)], IrSlot.Of(IrType.Bool)), null,
+            Compare(IrOp.Eq, IrExpr.Widen(IrExpr.Int32(1)), 1), [IrObservation.Same(place, place)]);
+        var text = ApprovedContracts.Text(rule);
+        StringAssert.Contains(text, written, StringComparison.OrdinalIgnoreCase);
+        var changed = written.Length == 0 ? text : text.Replace(written, damaged, StringComparison.OrdinalIgnoreCase);
+        var approval = new RequiredRule { Contract = JsonElement.Parse(changed), ContractSha256 = written.Length == 0 ? "ab" : Hashing.Sha256Hex(changed) };
+        Assert.AreEqual(ContractComparison.Undecided + ": the contract in the approval cannot be read. It was changed by hand, or another version of Selvage wrote it.", await Verdict(approval, rule));
+    }
+
+    // issue 474
+    /// <summary>The next value of one of these enums needs an example here, and the reader has to know it.</summary>
+    [TestMethod]
+    public void EveryValueThatTheWriterKnowsIsReadBack()
+    {
+        var examples = Enum.GetValues<IrType>().Select(t => ($"{t}", Example(t)))
+            .Concat(Enum.GetValues<IrNumber>().Select(n => ($"{n}", Example(n))))
+            .Concat(Enum.GetValues<IrKind>().Select(k => ($"{k}", With(Example(k), Example(IrObservationKind.Value)))))
+            .Concat(Enum.GetValues<IrOp>().Select(o => ($"{o}", With(Example(o), Example(IrObservationKind.Value)))))
+            .Concat(Enum.GetValues<IrObservationKind>().Select(k => ($"{k}", With(IrExpr.Bool(true), Example(k)))));
+        foreach (var (value, rule) in examples)
+        {
+            var text = ApprovedContracts.Text(rule);
+            var read = ContractComparison.Recorded(JsonElement.Parse(text), ApprovedContracts.Digest(rule));
+            Assert.IsNotNull(read, $"{value} is not read back: {text}");
+            Assert.AreEqual(text, ApprovedContracts.Text(read));
+        }
+    }
+
+    // issue 567
+    /// <summary>A record changed by hand can name a value that the rule does not read. It cannot be compared, also if its digest fits.</summary>
+    [TestMethod]
+    public void AValueThatTheRuleDoesNotReadMakesTheRecordUnreadable()
+    {
+        IrRule Rule(int index) => With(IrExpr.Param(index, IrType.Double), Example(IrObservationKind.Value));
+        Assert.IsNotNull(ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(Rule(0))), ApprovedContracts.Digest(Rule(0))));
+        Assert.IsNull(ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(Rule(1))), ApprovedContracts.Digest(Rule(1))));
+    }
+
+    private static IrRule With(IrExpr ensures, params IrObservation[] observed) => new("R", new IrTarget("A", "N.T", "M", false, [IrSlot.Class("N.Node")], IrSlot.Void), null, ensures, observed);
+
+    /// <summary>Alone, in an array and in a list, and as the result.</summary>
+    private static IrRule Slots(IrSlot slot) => new("R", new IrTarget("A", "N.T", "M", false, [slot, IrSlot.Array(slot), IrSlot.List(slot)], slot), null, IrExpr.Bool(true), []);
+
+    private static IrRule Example(IrType type) => Slots(IrSlot.Of(type));
+
+    private static IrRule Example(IrNumber number) => Slots(IrSlot.Of(number));
+
+    private static IrExpr Example(IrKind kind)
+    {
+        var number = IrExpr.Int32(1);
+        IrExpr example = kind switch
+        {
+            IrKind.Const => number,
+            IrKind.Param => IrExpr.Param(0, IrType.Int32),
+            IrKind.Result => IrExpr.Result(IrType.Int32),
+            IrKind.Unary => IrExpr.Unary(IrOp.Neg, IrType.Int32, true, number),
+            IrKind.Binary => IrExpr.Binary(IrOp.Add, IrType.Int32, true, number, number),
+            IrKind.Cond => IrExpr.Cond(IrType.Int32, IrExpr.Bool(true), number, number),
+            IrKind.Widen => IrExpr.Widen(number),
+            IrKind.WidenUn => IrExpr.WidenUn(IrExpr.Const(IrType.UInt32, "1")),
+            IrKind.WidenBig => IrExpr.WidenBig(number),
+            IrKind.WidenDec => IrExpr.WidenDec(number),
+            _ => throw new AssertFailedException($"{kind} has no example."),
+        };
+        Assert.AreEqual(kind, example.Kind);
+        return example;
+    }
+
+    private static IrExpr Example(IrOp op)
+    {
+        var (number, yes) = (IrExpr.Int32(1), IrExpr.Bool(true));
+        var example = op switch
+        {
+            IrOp.None => yes,
+            IrOp.Not => IrExpr.Unary(op, IrType.Bool, false, yes),
+            IrOp.Neg => IrExpr.Unary(op, IrType.Int32, false, number),
+            IrOp.IsNaN => IrExpr.Unary(op, IrType.Bool, false, IrExpr.Param(0, IrType.Double)),
+            IrOp.Add or IrOp.Sub or IrOp.Mul or IrOp.Div or IrOp.Rem or IrOp.BitAnd or IrOp.BitOr or IrOp.BitXor => IrExpr.Binary(op, IrType.Int32, false, number, number),
+            IrOp.Eq or IrOp.Ne or IrOp.Lt or IrOp.Le or IrOp.Gt or IrOp.Ge => IrExpr.Binary(op, IrType.Bool, false, number, number),
+            IrOp.And or IrOp.Or => IrExpr.Binary(op, IrType.Bool, false, yes, yes),
+            _ => throw new AssertFailedException($"{op} has no example."),
+        };
+        Assert.AreEqual(op, example.Op);
+        return example;
+    }
+
+    private static IrObservation Example(IrObservationKind kind)
+    {
+        var place = new IrPlace(0, [], true);
+        var example = kind switch
+        {
+            IrObservationKind.Value => IrObservation.Value(place, IrType.Double),
+            IrObservationKind.IsNull => IrObservation.IsNull(place),
+            IrObservationKind.Same => IrObservation.Same(place, place),
+            IrObservationKind.Items => IrObservation.Items(place, place, [IrObservation.Value(place, IrType.Int32)], IrExpr.Bool(true)),
+            IrObservationKind.Joined => IrObservation.Joined(IrJoined.At(place), true),
+            IrObservationKind.Asked => IrObservation.Asked(place, IrKey.Of(1), IrType.Bool),
+            _ => throw new AssertFailedException($"{kind} has no example."),
+        };
+        Assert.AreEqual(kind, example.Kind);
+        return example;
     }
 
     private static IrRule Lists(bool anyOrder, params IrStorage[] storage)
@@ -299,14 +463,14 @@ public sealed class ContractComparisonTests
     {
         List<string> messages =
         [
-            EvaluatorTests.Message("information", 307, "SelvageComparison.refines : Selvage.Program.Refines SelvageComparison.stronger SelvageComparison.weaker"),
-            EvaluatorTests.Message("information", 308, "'SelvageComparison.refines' does not depend on any axioms"),
-            held ? EvaluatorTests.Message("information", 309, "The kernel holds SelvageComparison.refines")
-                : EvaluatorTests.Message("error", 304, "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached"),
+            EvidenceSamples.Message("information", 307, "SelvageComparison.refines : Selvage.Program.Refines SelvageComparison.stronger SelvageComparison.weaker"),
+            EvidenceSamples.Message("information", 308, "'SelvageComparison.refines' does not depend on any axioms"),
+            held ? EvidenceSamples.Message("information", 309, "The kernel holds SelvageComparison.refines")
+                : EvidenceSamples.Message("error", 304, "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached"),
         ];
         using var tool = new FakeTool().Prints(string.Join('\n', messages) + "\n");
         var rule = Rule(5, Compare(IrOp.Gt, Result, 5));
-        Assert.AreEqual(expected, await ContractComparison.VerdictAsync(rule, rule, Names, tool.Runner(held ? 0 : 1), tool.Home, Path.Combine(tool.Home, "work"), [], CancellationToken.None));
+        Assert.AreEqual(expected, await ContractComparison.VerdictAsync(Approval(rule), rule, Names, tool.Runner(held ? 0 : 1), tool.Home, Path.Combine(tool.Home, "work"), [], CancellationToken.None));
         StringAssert.EndsWith(ContractComparison.Theorem(rule, rule), LeanRunner.Asking("SelvageComparison.refines", "Selvage.Program.Refines SelvageComparison.stronger SelvageComparison.weaker"));
     }
 }

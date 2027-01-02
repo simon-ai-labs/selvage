@@ -50,7 +50,7 @@ public static class AssemblyInspector
     public static AssemblyFacts Inspect(AssemblyImage image, string path, string? beside = null)
     {
         ArgumentNullException.ThrowIfNull(image);
-        var md = image.Metadata;
+        var md = image.Followed;
         if (!md.IsAssembly)
         {
             throw new BadImageFormatException("The file is a module without an assembly manifest.");
@@ -108,7 +108,7 @@ public static class AssemblyInspector
     public static IReadOnlyList<MethodFact> Methods(AssemblyImage image)
     {
         ArgumentNullException.ThrowIfNull(image);
-        return ReadMethods(image.Metadata, new NameProvider(image.Metadata));
+        return ReadMethods(image.Followed, new NameProvider(image.Metadata));
     }
 
     private static List<MethodFact> ReadMethods(MetadataReader md, NameProvider provider)
@@ -174,7 +174,8 @@ public static class AssemblyInspector
                     // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a simple name from the reference table, read as data
                     using var library = AssemblyImage.Read(path);
                     digests[file] = library.Sha256;
-                    if (library.Pe.HasMetadata)
+                    // No enums from one that is damaged. The extraction of a method that needs it names the file and the reason.
+                    if (library.IsInOrder)
                     {
                         declared[file] = found = ReadEnums(library.Metadata, new NameProvider(library.Metadata));
                     }
