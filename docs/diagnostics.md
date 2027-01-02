@@ -213,7 +213,7 @@ Duplicate rule ID.
 
 `[Verify]` stands at a member that cannot carry a rule.
 
-Target method outside the profile: `[Verify]` on an operator, a finalizer, the accessor of an event, a local function or a lambda, a generic or an `async` method, one with a `ref`, `out` or `in` parameter, an instance member of a struct or an interface (in a struct no lambda can read `this`, CS1673; a static method or getter can carry a rule), any member of a `ref struct`, of a generic type or of an extension block, more than 16 parameters, a static method without parameters (a static getter is allowed), or a parameter or result of another type than `bool`, an integer type from `sbyte` to `ulong`, an enum (not one of .NET itself), a `Nullable<T>` of one of these, `BigInteger`, `decimal`, `string` and a class or struct of the assembly; a parameter or result may also be an array of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly, and a parameter a `List<T>` of `int`, `long`, an enum over them or a sealed class of the assembly.
+Target method outside the profile: `[Verify]` on an operator, a finalizer, the accessor of an event, an event without accessors (`[method: Verify]`), a local function or a lambda, on a primary constructor (`[method: Verify]` at the class; it has no body in which a clause could stand, and only one that has to keep a `Spec.Always` is checked), at a place where the compiler ignores it with the warning CS0657, such as a property, a generic or an `async` method, one with a `ref`, `out` or `in` parameter, an instance member of a struct or an interface (in a struct no lambda can read `this`, CS1673; a static method or getter can carry a rule), any member of a `ref struct`, of a generic type or of an extension block, more than 16 parameters, a static method without parameters (a static getter is allowed), or a parameter or result of another type than `bool`, an integer type from `sbyte` to `ulong`, an enum (not one of .NET itself), a `Nullable<T>` of one of these, `BigInteger`, `decimal`, `string` and a class or struct of the assembly; a parameter or result may also be an array of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly, and a parameter a `List<T>` of `int`, `long`, an enum over them or a sealed class of the assembly.
 
 ```csharp fails
 [Verify]
@@ -966,6 +966,8 @@ Cannot read `selvage.config`. Check access and JSON syntax. Use each of `debug`,
 An edit could not be verified.
 
 The [verification of edits](quickstart.md#6-verify-while-you-type) gave no verdict. The message says why: the service could not be started or ended, the project was not built yet or was changed since, the text does not compile, or `--trust` is missing. Builds are not affected and never report it.
+
+If the editor sends a change of a file that cannot be read, Selvage does not know the text on the screen any more. It takes back what it said about the projects of that file and names the file. Nothing is verified for them until the file is closed or opened again. If the input of `selvage lsp` is no message at all, the process writes the reason to standard error and ends with exit code 4.
 
 **What to do.** Follow the reason that the message names, for example build the project once. `dotnet build` gives the verdict in any case.
 

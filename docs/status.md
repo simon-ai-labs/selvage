@@ -14,7 +14,7 @@ is refuted by the real prover. Two more methods of Selvage itself are readable.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests, the end-to-end tests of this change and of the skill, and `eng/acceptance/run.sh` with 150 of 150 broken variants refuted in Release and in Debug. **Not run:** the other end-to-end tests and the coverage.
 
 **Up to 16 parameters ([issue 548](https://github.com/simon-ai-labs/selvage/issues/548)):** The limit of five came from the proof by cases of truth values, which keeps it. A method with more `bool` is proven as a program. The model and the proof library are unchanged. An end-to-end test proves a sum of 16 numbers and a conjunction of eight truth values, and refutes both
-if the code forgets the last one. Of the methods of Selvage itself it makes one more readable (`ReleaseEvaluator.Fail`, seven parameters); the others with more than five have further obstacles.
+if the code forgets the last one. Of the methods of Selvage itself it makes one more readable (`ReleaseEvaluator.ResultOf`, seven parameters); the others with more than five have further obstacles.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the unit tests of the frontend and of the tool, this end-to-end test and those of the skill, and `eng/acceptance/run.sh` in Release and in Debug with 150 of 150 broken variants refuted. **Not run:** the other end-to-end tests and the coverage.
 
 **The checks of a pull request in parts ([issue 442](https://github.com/simon-ai-labs/selvage/issues/442)):** `verify` proves the rules of Selvage itself once per run instead of in seven jobs, runs the end-to-end tests in sixteen parts with four processes each, the acceptance in three, the test on Windows in two, and the unit tests once and
@@ -773,7 +773,9 @@ Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `
 run: Windows, macOS and the container images.
 
 **Issues 80, 81 and 85 (2026-12-24), published in `1.1.0`:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
-lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. The limit of steps of the
+lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. At a primary constructor and at an
+event without accessors (`[method: Verify]`) it was still ignored until `1.6.0`; there it is `SEL1009` as well, and a primary constructor that has to keep a `Spec.Always` is checked as without the
+attribute ([issue 470](https://github.com/simon-ai-labs/selvage/issues/470)). The limit of steps of the
 theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
 ends as `SEL3002`. The compiled Lean library is shared between the projects of a machine ([ADR-17](adr/ADR-17-shared-library.md)). The proof library, the lock and the axioms are
 unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1398 of 1398 tests of `Selvage.Tests` (894) and `Selvage.Frontend.Tests` (504), 13 end-to-end tests about
