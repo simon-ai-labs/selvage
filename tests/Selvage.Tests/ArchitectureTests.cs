@@ -61,6 +61,18 @@ public sealed class ArchitectureTests
         CollectionAssert.AreEqual(new[] { "ProcessRunner.cs" }, files);
     }
 
+    /// <summary>With a default value a caller can forget the token, and its tool goes on when Selvage is stopped.</summary>
+    [TestMethod] // issue 485
+    public void NoTokenOfTheCommandLineToolHasADefaultValue()
+    {
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var tokens = typeof(Decision).Assembly.GetTypes().SelectMany(t => t.GetMethods(all).Cast<MethodBase>().Concat(t.GetConstructors(all)))
+            .SelectMany(m => m.GetParameters().Where(p => p.ParameterType == typeof(CancellationToken)).Select(p => (Method: $"{m.DeclaringType!.Name}.{m.Name}", p.HasDefaultValue))).ToList();
+        Assert.IsGreaterThan(50, tokens.Count, "The search finds the tokens.");
+        var forgotten = tokens.Where(t => t.HasDefaultValue).Select(t => t.Method).ToArray();
+        Assert.IsEmpty(forgotten, string.Join(", ", forgotten));
+    }
+
     /// <summary>The decision judges what lies on the disk. A run must not be able to hand it a result (issue 188).</summary>
     [TestMethod]
     public void TheDecisionKnowsNothingOfTheRunAndItsJobs()

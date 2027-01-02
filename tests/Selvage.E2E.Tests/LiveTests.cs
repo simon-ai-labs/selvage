@@ -372,11 +372,11 @@ public sealed class LiveTests
         var compiled = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(30)).BuildLibraryAsync(E2E.ProofRoot));
         Assert.IsTrue(compiled.Value, compiled.Diagnostic);
         var library = SharedLibrary.Place(home.Directory, null, brought, toolchain);
-        Assert.IsNull(await new SharedLibrary(toolchain, to =>
+        Assert.IsNull(await new SharedLibrary(toolchain, (to, _) =>
         {
             E2E.CopyTree(Path.Combine(E2E.ProofRoot, ".lake"), Path.Combine(to, ".lake"), _ => true);
             return Task.FromResult(new ProcessResult(0, "", "", false, TimeSpan.Zero, "copy"));
-        }, TextWriter.Null).ProvideAsync(library, brought));
+        }, TextWriter.Null).ProvideAsync(library, brought, CancellationToken.None));
 
         Assert.DoesNotContain("compiling the Lean library", await BuildAsync(fixture, true));
         var verifier = Service();

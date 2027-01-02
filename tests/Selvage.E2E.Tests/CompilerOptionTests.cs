@@ -596,7 +596,7 @@ public sealed class CompilerOptionTests
             File.WriteAllText(fixture.ProjectPath, project);
             BuildTests.AddProperties(fixture, $"<CheckForOverflowUnderflow>{value}</CheckForOverflowUnderflow>");
 
-            var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release"));
+            var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", CancellationToken.None));
 
             Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
             Assert.IsNull(Selvage.Cli.Identity.PdbOrigin.Difference(fixture.AssemblyPath, bound.Compilation!, null), value);

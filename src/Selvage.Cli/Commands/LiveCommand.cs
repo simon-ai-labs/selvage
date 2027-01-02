@@ -19,7 +19,7 @@ public static class LiveCommand
     /// <summary>How long a started service may take until it answers.</summary>
     internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
-    public static async Task<int> RunAsync(Arguments a, CancellationToken ct = default)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var action = a.Positional(0);
         var project = action == Verify ? Path.GetFullPath(a.RequiredPath(OptionNames.Project)) : null;
@@ -79,7 +79,7 @@ public static class LiveCommand
     }
 
     /// <summary><c>selvage lsp</c>: the language server on the standard streams. It starts the service with the first change that it has to verify.</summary>
-    public static async Task<int> ServeEditorAsync(Arguments a, CancellationToken ct = default)
+    public static async Task<int> ServeEditorAsync(Arguments a, CancellationToken ct)
     {
         var trusted = a.Flag(OptionNames.Trust);
         _ = a.Flag("stdio");

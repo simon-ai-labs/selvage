@@ -5,7 +5,7 @@ namespace Selvage.Cli.Commands;
 /// <summary>Lists the methods of a project with what is known about each before it has a rule. It builds the project, starts no Lean and runs none of its code.</summary>
 public static class CandidatesCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var json = AnswerWriter.IsJson(a);
         var project = Path.GetFullPath(a.RequiredPath(OptionNames.Project));
@@ -14,21 +14,21 @@ public static class CandidatesCommand
         var query = Query(a);
         a.RejectUnused();
 
-        var (_, methods, problem) = await ReadAsync(project, configuration, framework).ConfigureAwait(false);
+        var (_, methods, problem) = await ReadAsync(project, configuration, framework, ct).ConfigureAwait(false);
         return problem is not null ? AnswerWriter.Fail(json, CandidatesAnswer.ToolName, AnswerScope.Project, Codes.CatalogInvalid, problem)
             : AnswerWriter.Write(json, query.Answer(methods), Text);
     }
 
     /// <summary>The methods of a project, or why they are not known. A contract with an error does not matter here: it belongs to a method that has a rule.</summary>
-    internal static async Task<(Compilation? Compilation, IReadOnlyList<MethodForecast> Methods, string? Problem)> ReadAsync(string project, string configuration, string? framework)
+    internal static async Task<(Compilation? Compilation, IReadOnlyList<MethodForecast> Methods, string? Problem)> ReadAsync(string project, string configuration, string? framework, CancellationToken ct)
     {
-        var bound = await ContractProject.BindAsync(project, configuration, framework).ConfigureAwait(false);
+        var bound = await ContractProject.BindAsync(project, configuration, framework, ct).ConfigureAwait(false);
         if (bound.Compilation is not { } compilation)
         {
             return (null, [], string.Join('\n', bound.Errors));
         }
 
-        var (methods, problem) = ProjectForecast.Of(compilation, bound.Beside, Path.GetDirectoryName(project)!);
+        var (methods, problem) = ProjectForecast.Of(compilation, bound.Beside, Path.GetDirectoryName(project)!, ct);
         return (compilation, methods, problem);
     }
 

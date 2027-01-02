@@ -34,7 +34,7 @@ public static partial class VerifyPipeline
     }
 
     /// <summary>Record the rules of the project as the approved required set (selvage.required.json).</summary>
-    public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
+    public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct)
     {
         var path = o.RequiredPath ?? throw new UsageException("approve needs --required <file>.");
         if (RejectProfile(o))
@@ -85,7 +85,7 @@ public static partial class VerifyPipeline
     /// Release run: two separate, fresh runs over all rules in their own working directories.
     /// Both must prove every rule and establish the same statement about the same DLL.
     /// </summary>
-    public static async Task<int> AcceptAsync(VerifyOptions o, CancellationToken ct = default)
+    public static async Task<int> AcceptAsync(VerifyOptions o, CancellationToken ct)
     {
         if (o.OnlyRules is not null)
         {
@@ -122,7 +122,7 @@ public static partial class VerifyPipeline
             }
         }
 
-        if (await Preparation.ProvideAsync(o).ConfigureAwait(false) is not 0 and var unprepared)
+        if (await Preparation.ProvideAsync(o, ct).ConfigureAwait(false) is not 0 and var unprepared)
         {
             return unprepared;
         }
@@ -205,7 +205,7 @@ public static partial class VerifyPipeline
         return differences;
     }
 
-    public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
+    public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct)
     {
         var times = new Timings();
         if (RejectProfile(o))
@@ -303,7 +303,7 @@ public static partial class VerifyPipeline
     /// Proves one rule for whoever writes its contract, with the steps of <see cref="RunAsync"/> up to the decision. Nothing is decided about the project, and only the directory of the rule is written.
     /// </summary>
     /// <param name="method">The method as the user names it (<see cref="ProveCommand.Choose"/>).</param>
-    internal static async Task<int> ProveOneAsync(VerifyOptions o, string method, CancellationToken ct = default)
+    internal static async Task<int> ProveOneAsync(VerifyOptions o, string method, CancellationToken ct)
     {
         using var alone = await EvidenceStore.EnterAsync(o, ct).ConfigureAwait(false);
         var times = new Timings();
