@@ -308,6 +308,9 @@ namespace Selvage.Frontend.Ir
         /// <summary>For <see cref="IrObservationKind.Items"/>: the position does not matter, only how often an entry occurs.</summary>
         public bool AnyOrder { get; }
 
+        /// <summary>Whether this is a number of entries (ADR-74).</summary>
+        public bool IsCount => Kind == IrObservationKind.Items && Type == IrType.Int32;
+
         /// <summary>For <see cref="IrObservationKind.Joined"/>: the text. <see cref="Places"/> are those in it; <see cref="Place"/> says nothing then.</summary>
         public IrJoined? Text { get; }
 
@@ -340,8 +343,9 @@ namespace Selvage.Frontend.Ir
             return new IrObservation(IrObservationKind.Same, IrType.Bool, left, right);
         }
 
-        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
-            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
+        /// <param name="counts">Whether it is the number of positions at which the entries are the same, as an Int32, and not whether all are (ADR-74).</param>
+        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false, bool counts = false)
+            => new IrObservation(IrObservationKind.Items, counts ? IrType.Int32 : IrType.Bool, left, right, entries, equal, anyOrder);
 
         private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, [], false);
 

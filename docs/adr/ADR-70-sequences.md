@@ -141,6 +141,8 @@ In a clause `xs.Any(p)` is there already, `xs.Any()` and `xs.Count()` are the le
 **Traps.** The null checks come in the order source, function. `First` throws `InvalidOperationException` both for no entries and for no match. An entry null of `FirstOrDefault` and no match look alike. `Count` cannot overflow here, because the model has at most `0x7FFFFFC7` entries. An object behind `IReadOnlyList<T>` goes through its
 **enumerator**, while A44 speaks only of `Count` and the index: extend A44 to "its enumerator yields the same entries in the same order".
 
+**Done** in [ADR-74](ADR-74-searches.md). `First` needed no position that stays: the position of the match is put into the facts of the run, and the entry follows from it.
+
 ### 569: `Where` and `Select` with `ToList` or `ToArray`
 
 **Mechanism.** Decisions 5 to 7, as `chained` in the trial: one class for an array or a list, one for `Where`, one for `Select`, below one class with `Length`, `Take` and `current`; `ToArray` and `ToList` over that class. The field `current` is read into a local variable before the function is called and written after it, so a function that reads the same query again does no harm.

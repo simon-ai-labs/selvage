@@ -313,6 +313,10 @@ inductive External where
   /-- The indexer of `List<T>`, reading, or that of `IReadOnlyList<T>`. An index outside ends in `outside`: `List<T>` throws `ArgumentOutOfRangeException`, and behind the interface
   it is `other`, because the classes C# makes for `[a, b]` throw another exception (ADR-61). -/
   | listItem (elem : Kind) (outside : Exn)
+  /-- The length of an array or of a list, whichever is there, and its entry at an index (ADR-74). Neither is in the assembly: what stands for a method of `Enumerable` calls them, which takes both.
+  An index outside has no meaning; the loops that call it stay below the length. -/
+  | sequenceLength
+  | sequenceItem (elem : Kind)
   /-- `EqualityComparer<T>.Create(equals, getHashCode)`. -/
   | comparerNew
   /-- `Enumerable.SequenceEqual(first, second, comparer)`, for arrays and lists and a comparer of `comparerNew`. -/
@@ -1321,6 +1325,19 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           | _ => stuck
         | _ => stuck
       | some (.listItem k outside) => load true outside k
+      | some .sequenceLength => match f.stack with
+        | .ref none :: _ => .done (.threw .nullReference w)
+        | .ref (some a) :: s => match w.heap[a]? with
+          | some (.items _ _ items) => go next (.num (.i32 (.ofNat 32 items.length)) :: s)
+          | _ => stuck
+        | _ => stuck
+      | some (.sequenceItem k) => match f.stack with
+        | .num (.i32 n) :: .ref (some a) :: s => match w.heap[a]? with
+          | some (.items l _ _) => match element w.heap l k a n with
+            | some (some v) => go next (v :: s)
+            | _ => stuck
+          | _ => stuck
+        | _ => stuck
       | _ => stuck
 
 def fetch : List (Nat × Instr × Nat) → Nat → Option (Instr × Nat)

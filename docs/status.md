@@ -9,6 +9,11 @@ what is missing.
 Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. A loop over a list of tuples is proven where a clause says something about the entries with `All` or `Any`, and open where none does; outside are
 `float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
 
+**Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,
+the instructions of the five methods in the extractor, assumption A49, and A44, which also speaks of the enumerator now. The axioms, `Rule.lean` and the lock are unchanged.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #567 and the newest `dev/1.6.0` merged: the Release build, the proof library with both conformance targets, the unit tests (4616 and 1679), the end-to-end tests about searches and conditions over entries and of the skill, and in Release the samples
+`Programs` (88 of 88 proven) and `Refuted` (155 of 155 refuted). **Not run when this was written:** the other end-to-end tests, the other parts of `eng/acceptance/run.sh`, among them `RefutedDebug`, `Filing` and `Invoice`, the rules of Selvage itself, and the coverage.
+
 **Conditions over entries that name the call ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567), [ADR-73](adr/ADR-73-conditions-over-entries.md)):** The condition of `All` and `Any` in a clause may read parameters, fields and the result, and a rule may have several of them, also beside `Spec.SameValues`. **This changes what is trusted:** in `Rule.lean` a
 condition sees the arguments and the result of the call, and `Items` has a bound and a number of entries that no clause uses yet. The axioms, the model, the assumptions and the lock are unchanged. Eleven clauses were compared with the .NET runtime in Debug and in Release, each for 360 calls.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #574 merged: the Release build, the proof library with both conformance targets, the unit tests (4432 and 1624), the end-to-end tests about conditions over entries and of the skill, and in Release
@@ -996,7 +1001,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 88 of 88 methods proven |
+| `samples/Programs` | 91 of 91 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
