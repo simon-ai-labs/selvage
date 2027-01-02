@@ -225,8 +225,22 @@ public sealed class TupleContractTests // issue 579
         Assert.IsTrue(Admits(new IrObject(0, "") { Items = [new IrObject(1, ""), new IrObject(2, "")] }));
         Assert.IsFalse(Admits(new IrObject(0, "") { Items = [new IrObject(1, ""), null] }));
 
-        // The precondition knows no result, and of a list in a field nothing is assumed.
+        // The precondition knows no result.
         Assert.IsNull(Bound("Spec.Ensures((List<(int N, string? S)> r) => r[i].N > 0);", "List<(int N, string? S)> M(int i)").Requires);
+    }
+
+    /// <summary>An entry that is an object can be null in .NET, and a number is never a reference. For them the rule assumes nothing, and the clause fails where the entry is null.</summary>
+    [TestMethod]
+    [DataRow("List<Box?>", "xs[r]!.N > 0")]
+    [DataRow("IReadOnlyList<Box?>", "xs[r]!.N > 0")]
+    [DataRow("Box?[]", "xs[r]!.N > 0")]
+    [DataRow("List<Box?>", "xs.All(x => x != null && x.N > 0) && xs[0]!.N > 0")]
+    [DataRow("List<int>", "xs[r] > 0")]
+    [DataRow("int[]", "xs[r] > 0")]
+    public void NothingIsAssumedOfAnEntryThatIsNoTuple(string type, string clause) // issues 579 and 580
+    {
+        var rule = Bound("Spec.Ensures((int r) => " + clause + ");", "int M(" + type + " xs)");
+        Assert.IsNull(rule.Requires);
     }
 
     [TestMethod]

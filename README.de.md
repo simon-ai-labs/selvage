@@ -297,7 +297,7 @@ Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Reg
   Exception-Filter (`when`), die mehr als den Typ der Exception und lokale Werte benutzen ([ADR-37](docs/adr/ADR-37-exception-filters.md)), und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Tupel mit zwei bis sieben Teilen darf Parameter, Ergebnis, lokale Variable oder Eintrag einer Liste sein; eine Klausel nennt seine Teile wie der Quelltext oder als `Item1`
   ([ADR-78](docs/adr/ADR-78-tuples.md)). Ausserhalb liegen ein Tupel, das an Ort und Stelle geaendert wird (`t.Item1 = 1`), eines mit `float` oder `double`, Arrays von Tupeln, `Equals` und die anderen Methoden
-  von `ValueTuple`. Eine Schleife ueber eine Liste von Tupeln wird bewiesen, wenn eine Klausel mit `All` oder `Any` etwas ueber ihre Eintraege sagt.
+  von `ValueTuple`. Eine Schleife ueber eine Liste von Tupeln wird bewiesen, wenn eine Klausel der Regel mit `All`, `Any` oder `Count` etwas ueber ihre Eintraege sagt oder einen an einer Position nennt (`xs[r].N`), auch `foreach` mit `Spec.Invariant`.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
   `null` und fuer zwei Parameter, die dasselbe Objekt sind. Ein Feld, das keine Klausel nennt, darf sich aendern. Eine
   Regel an einer virtuellen Methode gilt fuer ihren eigenen Rumpf, nicht fuer Ueberschreibungen.

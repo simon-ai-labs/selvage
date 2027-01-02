@@ -105,6 +105,8 @@ The model has no counter of changes. So it has to be shown that no run of the mo
 - *A counter in every list.* Exact for every change. It makes each list of every proof larger, and is not needed for `Add`.
 - *Without the length at the start*, refusing every program that goes through a list and changes one. Needs one variable less, but would refuse the most common use of the two together, `foreach (var x in xs) ys.Add(x)`.
 
+**Lists of tuples** need nothing of their own: `foreach (var (n, open) in xs)` reads the entry and its parts, and is proven where a clause of the rule says something about the entries ([ADR-78](ADR-78-tuples.md), decision 6).
+
 ## Limits that stay
 
 - `foreach` over a string, a span, a set, a dictionary, an `IEnumerable<T>`, an `IReadOnlyCollection<T>`, an array with two dimensions and any other sequence; a list with other entries than `int`, `long`, an enum over them, `string` or a sealed class of the assembly; `await foreach`.
