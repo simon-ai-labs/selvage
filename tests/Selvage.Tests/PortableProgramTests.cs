@@ -27,7 +27,7 @@ public sealed class PortableProgramTests
         var md = pe.GetMetadataReader();
         var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
         var extraction = ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;
     }
 
@@ -130,7 +130,7 @@ public sealed class PortableProgramTests
         var emitted = compilation.Emit(buffer);
         Assert.IsTrue(emitted.Success, string.Join("\n", emitted.Diagnostics));
         var image = buffer.ToArray();
-        var bound = ContractProject.FromCompilation(compilation);
+        var bound = ContractProject.FromCompilation(compilation, CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         var source = bound.CodeRules.Single(c => c.Signature.Contains($"::{method}(", StringComparison.Ordinal));
         var token = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod(method)!.MetadataToken;

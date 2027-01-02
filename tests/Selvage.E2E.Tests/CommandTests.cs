@@ -91,7 +91,7 @@ public sealed class DerivationTests
     {
         var legacy = await Shared.LegacyAsync();
 
-        var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(legacy.Fixture.ProjectPath, "Release"));
+        var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(legacy.Fixture.ProjectPath, "Release", CancellationToken.None));
 
         Assert.IsEmpty(bound.Errors);
         Assert.AreEqual("Legacy", bound.AssemblyName);

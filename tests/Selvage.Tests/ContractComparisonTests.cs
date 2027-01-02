@@ -202,6 +202,15 @@ public sealed class ContractComparisonTests
             var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
             Assert.AreEqual(type + "System.Int32>", read!.Target.Declared[0].Name);
             Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
+
+            // issue 570: the same list as the result, with a condition for its entries.
+            var result = new IrPlace(IrPlace.ResultRoot, [], false);
+            var every = IrObservation.Items(result, result, [IrObservation.Value(new IrPlace(0, [], false), IrType.Int32)], IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)));
+            rule = new IrRule("R", new IrTarget("A", "N.T", "M", false, [IrSlot.Of(IrType.Int32)], slot), null, IrExpr.Param(0, IrType.Bool), [every]);
+            read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
+            Assert.AreEqual(type + "System.Int32>", read!.Target.Result.Name);
+            CollectionAssert.AreEqual(rule.Observed.ToList(), read.Observed.ToList());
+            Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
         }
     }
 

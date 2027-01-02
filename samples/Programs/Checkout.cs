@@ -103,4 +103,35 @@ public static class Checkout
         return lines.FirstOrDefault(l => l is not null && l.Cents == 0);
 #endif
     }
+
+    // 77 · A list as the result: what comes back is the cart itself, and only if every line of it can be shipped.
+    [Verify]
+    public static List<CartLine> Shippable(List<CartLine> lines)
+    {
+        Spec.Requires(lines != null);
+        Spec.Ensures((List<CartLine> ready) => ready == null || (ready == lines && ready.All(l => l != null && l.Units > 0)));
+
+#if REFUTED
+        // Broken variant: a line without units is shipped as well.
+        return lines.All(l => l is not null && l.Units >= 0) ? lines : null;
+#else
+        return lines.All(l => l is not null && l.Units > 0) ? lines : null;
+#endif
+    }
+
+    // 78 · A new array behind an interface, read with Count and the index: two instalments that are the price together, and the first is not the smaller one.
+    [Verify]
+    public static IReadOnlyList<int> Instalments(int cents)
+    {
+        Spec.Requires(cents >= 0);
+        Spec.Ensures((IReadOnlyList<int> parts) => parts.Count == 2 && parts[0] + parts[1] == cents && parts[0] >= parts[1] && parts.All(p => p >= 0));
+
+        var half = cents / 2;
+#if REFUTED
+        // Broken variant: the odd cent is lost.
+        return new[] { half, half };
+#else
+        return new[] { cents - half, half };
+#endif
+    }
 }

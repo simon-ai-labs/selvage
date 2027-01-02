@@ -135,6 +135,8 @@ Programs	System.Int32 Programs.Checkout::BoxFor(System.Int32[],System.Int32)	pro
 Programs	System.Boolean Programs.Checkout::IsWithin(System.Collections.Generic.List`1<Programs.CartLine>,System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Checkout::ForTwo(System.Int32[],System.Int32)	proven	-	-
 Programs	Programs.CartLine Programs.Checkout::GiftIn(System.Collections.Generic.List`1<Programs.CartLine>)	proven	-	-
+Programs	System.Collections.Generic.List`1<Programs.CartLine> Programs.Checkout::Shippable(System.Collections.Generic.List`1<Programs.CartLine>)	proven	-	-
+Programs	System.Collections.Generic.IReadOnlyList`1<System.Int32> Programs.Checkout::Instalments(System.Int32)	proven	-	-
 Programs	System.String Programs.Orders::Reference(System.Int32)	proven	-	-
 Programs	System.String Programs.Orders::Label(Programs.OrderState)	proven	-	-
 Programs	System.String Programs.Orders::Key(System.Int64)	proven	-	-
@@ -301,6 +303,8 @@ Refuted	System.Int32 Programs.Checkout::BoxFor(System.Int32[],System.Int32)	refu
 Refuted	System.Boolean Programs.Checkout::IsWithin(System.Collections.Generic.List`1<Programs.CartLine>,System.Int32)	refuted	Checkout.cs:56	lines = new[3], lines[0] = new, lines[0].Units = 0, lines[0].Cents = 0, lines[1] = new, lines[1].Units = 0, lines[1].Cents = 0, lines[2] = new, lines[2].Units = 0, lines[2].Cents = 0, most = 0
 Refuted	System.Int32 Programs.Checkout::ForTwo(System.Int32[],System.Int32)	refuted	Checkout.cs:86	grams = new[3], grams[0] = 0, grams[1] = 0, grams[2] = 0, most = 0
 Refuted	Programs.CartLine Programs.Checkout::GiftIn(System.Collections.Generic.List`1<Programs.CartLine>)	refuted	Checkout.cs:101	lines = new[3], lines[0] = new, lines[0].Cents = -1, lines[1] = new, lines[1].Cents = -1, lines[2] = new, lines[2].Cents = -1
+Refuted	System.Collections.Generic.List`1<Programs.CartLine> Programs.Checkout::Shippable(System.Collections.Generic.List`1<Programs.CartLine>)	refuted	Checkout.cs:116	lines = new[3], lines[0] = new, lines[0].Units = 0, lines[1] = new, lines[1].Units = 0, lines[2] = new, lines[2].Units = 0
+Refuted	System.Collections.Generic.IReadOnlyList`1<System.Int32> Programs.Checkout::Instalments(System.Int32)	refuted	Checkout.cs:132	cents = 1
 Refuted	System.String Programs.Orders::Reference(System.Int32)	refuted	Orders.cs:25	number = 1
 Refuted	System.String Programs.Orders::Label(Programs.OrderState)	refuted	Orders.cs:41	state = Open (0)
 Refuted	System.String Programs.Orders::Key(System.Int64)	refuted	Orders.cs:56	id = 2147483648

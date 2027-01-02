@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{2\,Jan\,2027, revision 82}
+\docdate{2\,Jan\,2027, revision 83}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.7.0-dev}{Date}{1 January 2027}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.7.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -461,7 +461,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts (such as \code{(a \& b) \& c} against \code{a \& (b \& c)}, or a sum of squares in a loop), or needs more than 25000 new linear constraints in one step;
-  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, the constructors of \code{Exception} and of the twelve exceptions that \code{Spec.Throws} can name, also as the base of an exception class of the project, \code{Count} and the indexer of \code{List<T>}, \code{IReadOnlyList<T>} and \code{IReadOnlyCollection<T>} (\repodoc{adr/ADR-61-lists-in-fields-and-interfaces.md}), \code{Contains}, \code{ContainsKey}, \code{TryGetValue}, \code{GetValueOrDefault} and the indexer of sets, lists and dictionaries (\repodoc{adr/ADR-62-questions-for-a-key.md}), \code{Any()} and \code{Count()} of an array or a list, \code{Any}, \code{All} and \code{Count} with a condition, which in a clause may name parameters, fields and the result, and in the method \code{First} and \code{FirstOrDefault} with a condition (\repodoc{adr/ADR-63-any-and-all.md}, \repodoc{adr/ADR-73-conditions-over-entries.md}, \repodoc{adr/ADR-74-searches.md}), \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 and of \code{decimal} that ADR-48 names) and into other assemblies;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{float.IsNaN}, \code{double.IsNaN}, integer \code{Math.Min}, \code{Math.Max} and \code{Math.Clamp}, \code{ArgumentNullException.ThrowIfNull(object, string)}, the constructors of \code{Exception} and of the twelve exceptions that \code{Spec.Throws} can name, also as the base of an exception class of the project, \code{Count} and the indexer of \code{List<T>}, \code{IReadOnlyList<T>} and \code{IReadOnlyCollection<T>} (\repodoc{adr/ADR-61-lists-in-fields-and-interfaces.md}; as a result \repodoc{adr/ADR-76-lists-as-a-result.md}), \code{Contains}, \code{ContainsKey}, \code{TryGetValue}, \code{GetValueOrDefault} and the indexer of sets, lists and dictionaries (\repodoc{adr/ADR-62-questions-for-a-key.md}), \code{Any()} and \code{Count()} of an array or a list, \code{Any}, \code{All} and \code{Count} with a condition, which in a clause may name parameters, fields and the result, and in the method \code{First} and \code{FirstOrDefault} with a condition (\repodoc{adr/ADR-63-any-and-all.md}, \repodoc{adr/ADR-73-conditions-over-entries.md}, \repodoc{adr/ADR-74-searches.md}), \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 and of \code{decimal} that ADR-48 names) and into other assemblies;
   \item structs other than \code{BigInteger}, \code{decimal}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} or a \code{long} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}, \repodoc{adr/ADR-71-text-of-a-long.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, binary floating-point arithmetic and conversions between floating-point widths;
   \item for static methods on \code{float} and \code{double}, operations beyond constants, loads, stores, same-width comparisons, branches, unary minus and \code{IsNaN}. A clamp that passes NaN through violates the bounds unless its contract excludes NaN (\repodoc{adr/ADR-45-floating-comparisons.md});
   \item an exception that a store into an array raises or an index outside an \code{IReadOnlyList<T>}, a store into an array of the caller, and \code{SequenceEqual} on a new array;
@@ -492,7 +492,7 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (91), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (93), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -560,6 +560,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
   \code{SEL4032} & No verdict about unsaved text; only from \code{selvage live} or an editor, never from a build.\\
   \code{SEL4034} & A proven rule is not approved, and \code{SelvageRequireApproval=true} or \code{--require-approval} demands that.\\
+  \code{SEL4035} & The command was stopped (Ctrl+C, \code{kill}) before it was done. Its tools were ended first, and nothing was decided.\\
   \code{SEL4033} & In a run with the second kernel: the definitions behind the proven statement are not those of this version of Selvage, or could not be compared.\\
   \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
