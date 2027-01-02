@@ -602,6 +602,16 @@ public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, lo
     public int Called { get; init; }
 }
 
+/// <summary>The code of a method as it was read, or the reason why it lies outside the profile.</summary>
+public sealed record ReadCode(ProgramCode? Code, string? Reason)
+{
+    /// <summary>The instruction that the reason is about, 0 for the code as a whole.</summary>
+    public int Offset { get; init; }
+
+    /// <summary>The opcode that the model does not have, if that is the reason.</summary>
+    public int? Opcode { get; init; }
+}
+
 public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions)
 {
     /// <summary>The protected regions, an inner one before the one around it.</summary>
