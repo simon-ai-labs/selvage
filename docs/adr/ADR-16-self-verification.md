@@ -86,7 +86,7 @@ half of them use, in their own code, files and processes, another project ([ADR-
 | `IrExpr`, `IrObservation`, `IrSlot`, `ObjectTranslator`, `SourcePath` | of a node of a contract that these methods make: its kind, type and operator, and which object it refers to; not its operands, because a clause for `1.1.2` cannot name the entries of a list |
 | `IrTarget`, `IrField`, `AttributeContracts` | the type a method returns and the exception where there is none, when two fields are the same, which calls are clauses of a contract |
 | `LeanEmitter`, `LeanRunner`, `Hints`, `LoopQuestions` | the names of the theorems, the text that is kept of a proof, what Lean is asked about a finished theorem |
-| `TypeTexts`, `SignatureTexts`, `NameProvider`, `KindProvider`, `ProgramKind` | how a type stands in a signature, and the fields of each kind of value |
+| `TypeTexts`, `SignatureTexts`, `NameProvider`, `ProgramKinds`, `ProgramKind` | how a type stands in a signature, and the fields of each kind of value |
 | `ProofWorkspace`, `ToolchainLockFile` | the text of the Lake package of an earlier version, by which it is recognised, and the message about a lock that cannot be read |
 
 Most of these decisions stood inside longer methods and were moved out to be provable.

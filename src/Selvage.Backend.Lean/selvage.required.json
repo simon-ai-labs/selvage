@@ -2610,244 +2610,22 @@
       ]
     },
     {
-      "id": "GETBYREF4F39417A",
-      "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetByReferenceType(System.String)",
+      "id": "GETBYREF53BF3C0A",
+      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetByReferenceType(Selvage.Backend.Lean.ProgramKind)",
       "title": "GetByReferenceType",
-      "contractSha256": "49ef18a7db8f46a262cd9f861dfb306dcb7c69ec4fe2a31dab29c15bc4ac4df6",
+      "contractSha256": "7fc2775d59eea39deefe91df8c0d75b1372eff58652072a3fb4120cca5f23731",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/TypeTexts",
+          "type": "Selvage.Backend.Lean.ProgramKinds",
           "method": "GetByReferenceType",
           "instance": true,
           "parameters": [
             "Ref"
           ],
           "returns": "Ref",
-          "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetByReferenceType(System.String)"
-        },
-        "observe": [
-          {
-            "o": "isnull",
-            "t": "Bool",
-            "p": [
-              {
-                "root": "result",
-                "fields": [],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int64",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "System.String::value"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "System.String::length"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "joined",
-            "t": "Int64",
-            "p": [
-              {
-                "root": 1,
-                "fields": [],
-                "old": true
-              }
-            ],
-            "joined": [
-              "&",
-              0
-            ]
-          },
-          {
-            "o": "joined",
-            "t": "Int32",
-            "p": [
-              {
-                "root": 1,
-                "fields": [],
-                "old": true
-              }
-            ],
-            "joined": [
-              "&",
-              0
-            ]
-          }
-        ],
-        "requires": null,
-        "ensures": {
-          "k": "cond",
-          "t": "Bool",
-          "a": [
-            {
-              "k": "param",
-              "t": "Bool",
-              "i": 0
-            },
-            {
-              "k": "const",
-              "t": "Bool",
-              "v": "false"
-            },
-            {
-              "k": "cond",
-              "t": "Bool",
-              "a": [
-                {
-                  "k": "const",
-                  "t": "Bool",
-                  "v": "false"
-                },
-                {
-                  "k": "const",
-                  "t": "Bool",
-                  "v": "false"
-                },
-                {
-                  "k": "cond",
-                  "t": "Bool",
-                  "a": [
-                    {
-                      "k": "binary",
-                      "t": "Bool",
-                      "op": "eq",
-                      "a": [
-                        {
-                          "k": "binary",
-                          "t": "Int32",
-                          "op": "bitand",
-                          "a": [
-                            {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 2
-                            },
-                            {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "2147483647"
-                            }
-                          ]
-                        },
-                        {
-                          "k": "param",
-                          "t": "Int32",
-                          "i": 4
-                        }
-                      ]
-                    },
-                    {
-                      "k": "cond",
-                      "t": "Bool",
-                      "a": [
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "eq",
-                          "a": [
-                            {
-                              "k": "binary",
-                              "t": "Int32",
-                              "op": "bitand",
-                              "a": [
-                                {
-                                  "k": "param",
-                                  "t": "Int32",
-                                  "i": 2
-                                },
-                                {
-                                  "k": "const",
-                                  "t": "Int32",
-                                  "v": "2147483647"
-                                }
-                              ]
-                            },
-                            {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "0"
-                            }
-                          ]
-                        },
-                        {
-                          "k": "const",
-                          "t": "Bool",
-                          "v": "true"
-                        },
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "eq",
-                          "a": [
-                            {
-                              "k": "param",
-                              "t": "Int64",
-                              "i": 1
-                            },
-                            {
-                              "k": "param",
-                              "t": "Int64",
-                              "i": 3
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "k": "const",
-                      "t": "Bool",
-                      "v": "false"
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "clauses": [
-        "Spec.Ensures((string r) => r == \"&\" + elementType)"
-      ]
-    },
-    {
-      "id": "GETBYREF82732F58",
-      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetByReferenceType(Selvage.Backend.Lean.ProgramKind)",
-      "title": "GetByReferenceType",
-      "contractSha256": "6f6bc7abe6c573b4dd638f129459963de33c9df3a580d689153a3f98fb92e693",
-      "contract": {
-        "rule": "APPROVED",
-        "target": {
-          "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/KindProvider",
-          "method": "GetByReferenceType",
-          "instance": true,
-          "parameters": [
-            "Ref"
-          ],
-          "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetByReferenceType(Selvage.Backend.Lean.ProgramKind)"
+          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetByReferenceType(Selvage.Backend.Lean.ProgramKind)"
         },
         "observe": [
           {
@@ -3055,6 +2833,228 @@
       },
       "clauses": [
         "Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0)"
+      ]
+    },
+    {
+      "id": "GETBYREF6CC8D869",
+      "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetByReferenceType(System.String)",
+      "title": "GetByReferenceType",
+      "contractSha256": "57137187ea8490c8981ca080bff6c75e8b07fb9a05f567825dbb135a691921c2",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.TypeTexts",
+          "method": "GetByReferenceType",
+          "instance": true,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetByReferenceType(System.String)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int64",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::value"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "System.String::length"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int64",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              "&",
+              0
+            ]
+          },
+          {
+            "o": "joined",
+            "t": "Int32",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ],
+            "joined": [
+              "&",
+              0
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "cond",
+          "t": "Bool",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            },
+            {
+              "k": "const",
+              "t": "Bool",
+              "v": "false"
+            },
+            {
+              "k": "cond",
+              "t": "Bool",
+              "a": [
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "const",
+                  "t": "Bool",
+                  "v": "false"
+                },
+                {
+                  "k": "cond",
+                  "t": "Bool",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Int32",
+                          "op": "bitand",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "2147483647"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 4
+                        }
+                      ]
+                    },
+                    {
+                      "k": "cond",
+                      "t": "Bool",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "binary",
+                              "t": "Int32",
+                              "op": "bitand",
+                              "a": [
+                                {
+                                  "k": "param",
+                                  "t": "Int32",
+                                  "i": 2
+                                },
+                                {
+                                  "k": "const",
+                                  "t": "Int32",
+                                  "v": "2147483647"
+                                }
+                              ]
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "const",
+                          "t": "Bool",
+                          "v": "true"
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 1
+                            },
+                            {
+                              "k": "param",
+                              "t": "Int64",
+                              "i": 3
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "const",
+                      "t": "Bool",
+                      "v": "false"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((string r) => r == \"&\" + elementType)"
       ]
     },
     {
@@ -3684,15 +3684,15 @@
       ]
     },
     {
-      "id": "GETMODIF104DF1F0",
-      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetModifiedType(Selvage.Backend.Lean.ProgramKind,Selvage.Backend.Lean.ProgramKind,System.Boolean)",
+      "id": "GETMODIF0A714F22",
+      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetModifiedType(Selvage.Backend.Lean.ProgramKind,Selvage.Backend.Lean.ProgramKind,System.Boolean)",
       "title": "GetModifiedType",
-      "contractSha256": "b5fe4dfb73f4d35a14c73228e1853a8c675bae349767904b8fe92da39f595fc2",
+      "contractSha256": "b8cb37f208aa9d5883f9ed6411256f923ee285f9ba0c4ec65d1a2c8f0a49005f",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/KindProvider",
+          "type": "Selvage.Backend.Lean.ProgramKinds",
           "method": "GetModifiedType",
           "instance": true,
           "parameters": [
@@ -3701,7 +3701,7 @@
             "Bool"
           ],
           "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetModifiedType(Selvage.Backend.Lean.ProgramKind,Selvage.Backend.Lean.ProgramKind,System.Boolean)"
+          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetModifiedType(Selvage.Backend.Lean.ProgramKind,Selvage.Backend.Lean.ProgramKind,System.Boolean)"
         },
         "observe": [
           {
@@ -4005,6 +4005,55 @@
       "clauses": [
         "Spec.Ensures((ProgramKind r) => r.Shape == unmodifiedType.Shape && r.Class == unmodifiedType.Class && r.Entries == unmodifiedType.Entries)",
         "Spec.Ensures((ProgramKind r) => r.Delegate == unmodifiedType.Delegate && r.Type == unmodifiedType.Type)"
+      ]
+    },
+    {
+      "id": "GETMODIF63ABA8A4",
+      "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetModifiedType(Selvage.Backend.Lean.Mention,Selvage.Backend.Lean.Mention,System.Boolean)",
+      "title": "GetModifiedType",
+      "contractSha256": "8ec205070066b28c93ff8bf62cc6033eb07aad618fd491609ade0a47e71f1763",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.MentionProvider",
+          "method": "GetModifiedType",
+          "instance": true,
+          "parameters": [
+            "Ref",
+            "Ref",
+            "Bool"
+          ],
+          "returns": "Ref",
+          "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetModifiedType(Selvage.Backend.Lean.Mention,Selvage.Backend.Lean.Mention,System.Boolean)"
+        },
+        "observe": [
+          {
+            "o": "same",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              },
+              {
+                "root": 2,
+                "fields": [],
+                "old": true
+              }
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "param",
+          "t": "Bool",
+          "i": 0
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((Mention r) => ReferenceEquals(r, unmodifiedType))"
       ]
     },
     {
@@ -4402,55 +4451,6 @@
       },
       "clauses": [
         "Spec.Ensures((string r) => r == unmodifiedType + \" \" + (isRequired ? \"modreq\" : \"modopt\") + \"(\" + modifier + \")\")"
-      ]
-    },
-    {
-      "id": "GETMODIFC9E9540C",
-      "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetModifiedType(Selvage.Backend.Lean.ProgramExtractor/Mention,Selvage.Backend.Lean.ProgramExtractor/Mention,System.Boolean)",
-      "title": "GetModifiedType",
-      "contractSha256": "1e0763f658ce09d7c5e3c472b81fdab42c024bdee7fe5b308553754ef502f498",
-      "contract": {
-        "rule": "APPROVED",
-        "target": {
-          "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/MentionProvider",
-          "method": "GetModifiedType",
-          "instance": true,
-          "parameters": [
-            "Ref",
-            "Ref",
-            "Bool"
-          ],
-          "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetModifiedType(Selvage.Backend.Lean.ProgramExtractor/Mention,Selvage.Backend.Lean.ProgramExtractor/Mention,System.Boolean)"
-        },
-        "observe": [
-          {
-            "o": "same",
-            "t": "Bool",
-            "p": [
-              {
-                "root": "result",
-                "fields": [],
-                "old": false
-              },
-              {
-                "root": 2,
-                "fields": [],
-                "old": true
-              }
-            ]
-          }
-        ],
-        "requires": null,
-        "ensures": {
-          "k": "param",
-          "t": "Bool",
-          "i": 0
-        }
-      },
-      "clauses": [
-        "Spec.Ensures((Mention r) => ReferenceEquals(r, unmodifiedType))"
       ]
     },
     {
@@ -5251,6 +5251,53 @@
       ]
     },
     {
+      "id": "GETPINNE03B38961",
+      "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetPinnedType(Selvage.Backend.Lean.Mention)",
+      "title": "GetPinnedType",
+      "contractSha256": "96a005a6ee2da74c08f7ba2ef348f829e7f4a5f4c6d836167bfde3d1c537550c",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.MentionProvider",
+          "method": "GetPinnedType",
+          "instance": true,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "Selvage.Backend.Lean.Mention Selvage.Backend.Lean.MentionProvider::GetPinnedType(Selvage.Backend.Lean.Mention)"
+        },
+        "observe": [
+          {
+            "o": "same",
+            "t": "Bool",
+            "p": [
+              {
+                "root": "result",
+                "fields": [],
+                "old": false
+              },
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ]
+          }
+        ],
+        "requires": null,
+        "ensures": {
+          "k": "param",
+          "t": "Bool",
+          "i": 0
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((Mention r) => ReferenceEquals(r, elementType))"
+      ]
+    },
+    {
       "id": "GETPINNE2139670F",
       "signature": "System.String Selvage.Backend.Lean.ReferencedAssemblies/SignatureTexts::GetPinnedType(System.String)",
       "title": "GetPinnedType",
@@ -5473,248 +5520,22 @@
       ]
     },
     {
-      "id": "GETPINNE56564020",
-      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetPinnedType(Selvage.Backend.Lean.ProgramKind)",
+      "id": "GETPINNE4913A2AC",
+      "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetPinnedType(System.String)",
       "title": "GetPinnedType",
-      "contractSha256": "1cddafe01758f0e9d6af05d9a1a2895670351d8855af874f977b91dce48625dc",
+      "contractSha256": "ea52c46e08d4867760fcf485ef55bf96d5f5fcfc8b8730f8cc701df0a4116a55",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/KindProvider",
+          "type": "Selvage.Backend.Lean.TypeTexts",
           "method": "GetPinnedType",
           "instance": true,
           "parameters": [
             "Ref"
           ],
           "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetPinnedType(Selvage.Backend.Lean.ProgramKind)"
-        },
-        "observe": [
-          {
-            "o": "isnull",
-            "t": "Bool",
-            "p": [
-              {
-                "root": 1,
-                "fields": [],
-                "old": true
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Shape>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Class>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Entries>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Delegate>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Type>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          }
-        ],
-        "requires": {
-          "k": "unary",
-          "t": "Bool",
-          "op": "not",
-          "a": [
-            {
-              "k": "param",
-              "t": "Bool",
-              "i": 0
-            }
-          ]
-        },
-        "ensures": {
-          "k": "binary",
-          "t": "Bool",
-          "op": "and",
-          "a": [
-            {
-              "k": "binary",
-              "t": "Bool",
-              "op": "and",
-              "a": [
-                {
-                  "k": "binary",
-                  "t": "Bool",
-                  "op": "and",
-                  "a": [
-                    {
-                      "k": "binary",
-                      "t": "Bool",
-                      "op": "and",
-                      "a": [
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "eq",
-                          "a": [
-                            {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 1
-                            },
-                            {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "12"
-                            }
-                          ]
-                        },
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "eq",
-                          "a": [
-                            {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 2
-                            },
-                            {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "0"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "k": "binary",
-                      "t": "Bool",
-                      "op": "eq",
-                      "a": [
-                        {
-                          "k": "param",
-                          "t": "Int32",
-                          "i": 3
-                        },
-                        {
-                          "k": "const",
-                          "t": "Int32",
-                          "v": "0"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "k": "binary",
-                  "t": "Bool",
-                  "op": "eq",
-                  "a": [
-                    {
-                      "k": "param",
-                      "t": "Int32",
-                      "i": 4
-                    },
-                    {
-                      "k": "const",
-                      "t": "Int32",
-                      "v": "0"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "k": "binary",
-              "t": "Bool",
-              "op": "eq",
-              "a": [
-                {
-                  "k": "param",
-                  "t": "Int32",
-                  "i": 5
-                },
-                {
-                  "k": "const",
-                  "t": "Int32",
-                  "v": "0"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "clauses": [
-        "Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0)"
-      ]
-    },
-    {
-      "id": "GETPINNE84CA2FDF",
-      "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetPinnedType(System.String)",
-      "title": "GetPinnedType",
-      "contractSha256": "56c956f6d24ea05ed460a77318c78680dde8dff0607cd4505693b3f20efcadc0",
-      "contract": {
-        "rule": "APPROVED",
-        "target": {
-          "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/TypeTexts",
-          "method": "GetPinnedType",
-          "instance": true,
-          "parameters": [
-            "Ref"
-          ],
-          "returns": "Ref",
-          "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetPinnedType(System.String)"
+          "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetPinnedType(System.String)"
         },
         "observe": [
           {
@@ -5968,50 +5789,455 @@
       ]
     },
     {
-      "id": "GETPINNEAC13E8DE",
-      "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetPinnedType(Selvage.Backend.Lean.ProgramExtractor/Mention)",
+      "id": "GETPINNEED1C3758",
+      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetPinnedType(Selvage.Backend.Lean.ProgramKind)",
       "title": "GetPinnedType",
-      "contractSha256": "5867bd269098f038df10190e18b3bf0381b78fda39ba4d2af65014705f7b64f2",
+      "contractSha256": "46d6c357538f30808368d6dfd36bb2cabd8b0cc4a25ed957023b337e27799402",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/MentionProvider",
+          "type": "Selvage.Backend.Lean.ProgramKinds",
           "method": "GetPinnedType",
           "instance": true,
           "parameters": [
             "Ref"
           ],
           "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramExtractor/Mention Selvage.Backend.Lean.ProgramExtractor/MentionProvider::GetPinnedType(Selvage.Backend.Lean.ProgramExtractor/Mention)"
+          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetPinnedType(Selvage.Backend.Lean.ProgramKind)"
         },
         "observe": [
           {
-            "o": "same",
+            "o": "isnull",
             "t": "Bool",
             "p": [
-              {
-                "root": "result",
-                "fields": [],
-                "old": false
-              },
               {
                 "root": 1,
                 "fields": [],
                 "old": true
               }
             ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Shape>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Class>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Entries>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Delegate>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Type>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
           }
         ],
-        "requires": null,
-        "ensures": {
-          "k": "param",
+        "requires": {
+          "k": "unary",
           "t": "Bool",
-          "i": 0
+          "op": "not",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            }
+          ]
+        },
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "and",
+          "a": [
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "and",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "and",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "and",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 1
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "12"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 3
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int32",
+                          "v": "0"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "eq",
+                  "a": [
+                    {
+                      "k": "param",
+                      "t": "Int32",
+                      "i": 4
+                    },
+                    {
+                      "k": "const",
+                      "t": "Int32",
+                      "v": "0"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "eq",
+              "a": [
+                {
+                  "k": "param",
+                  "t": "Int32",
+                  "i": 5
+                },
+                {
+                  "k": "const",
+                  "t": "Int32",
+                  "v": "0"
+                }
+              ]
+            }
+          ]
         }
       },
       "clauses": [
-        "Spec.Ensures((Mention r) => ReferenceEquals(r, elementType))"
+        "Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0)"
+      ]
+    },
+    {
+      "id": "GETPOINT42606D22",
+      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetPointerType(Selvage.Backend.Lean.ProgramKind)",
+      "title": "GetPointerType",
+      "contractSha256": "839bc9c99f4fe6ad0cf8a214215f2d7b19029ce783d461dcca761e56b86ba7f5",
+      "contract": {
+        "rule": "APPROVED",
+        "target": {
+          "assembly": "Selvage.Backend.Lean",
+          "type": "Selvage.Backend.Lean.ProgramKinds",
+          "method": "GetPointerType",
+          "instance": true,
+          "parameters": [
+            "Ref"
+          ],
+          "returns": "Ref",
+          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramKinds::GetPointerType(Selvage.Backend.Lean.ProgramKind)"
+        },
+        "observe": [
+          {
+            "o": "isnull",
+            "t": "Bool",
+            "p": [
+              {
+                "root": 1,
+                "fields": [],
+                "old": true
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Shape>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Class>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Entries>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Delegate>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          },
+          {
+            "o": "value",
+            "t": "Int32",
+            "p": [
+              {
+                "root": "result",
+                "fields": [
+                  "Selvage.Backend.Lean.ProgramKind::<Type>k__BackingField"
+                ],
+                "old": false
+              }
+            ]
+          }
+        ],
+        "requires": {
+          "k": "unary",
+          "t": "Bool",
+          "op": "not",
+          "a": [
+            {
+              "k": "param",
+              "t": "Bool",
+              "i": 0
+            }
+          ]
+        },
+        "ensures": {
+          "k": "binary",
+          "t": "Bool",
+          "op": "and",
+          "a": [
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "and",
+              "a": [
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "and",
+                  "a": [
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "and",
+                      "a": [
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 1
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "12"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "binary",
+                          "t": "Bool",
+                          "op": "eq",
+                          "a": [
+                            {
+                              "k": "param",
+                              "t": "Int32",
+                              "i": 2
+                            },
+                            {
+                              "k": "const",
+                              "t": "Int32",
+                              "v": "0"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "binary",
+                      "t": "Bool",
+                      "op": "eq",
+                      "a": [
+                        {
+                          "k": "param",
+                          "t": "Int32",
+                          "i": 3
+                        },
+                        {
+                          "k": "const",
+                          "t": "Int32",
+                          "v": "0"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "k": "binary",
+                  "t": "Bool",
+                  "op": "eq",
+                  "a": [
+                    {
+                      "k": "param",
+                      "t": "Int32",
+                      "i": 4
+                    },
+                    {
+                      "k": "const",
+                      "t": "Int32",
+                      "v": "0"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "binary",
+              "t": "Bool",
+              "op": "eq",
+              "a": [
+                {
+                  "k": "param",
+                  "t": "Int32",
+                  "i": 5
+                },
+                {
+                  "k": "const",
+                  "t": "Int32",
+                  "v": "0"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "clauses": [
+        "Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0)"
       ]
     },
     {
@@ -6237,22 +6463,22 @@
       ]
     },
     {
-      "id": "GETPOINTD91ED7FD",
-      "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetPointerType(System.String)",
+      "id": "GETPOINTE4456CC3",
+      "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetPointerType(System.String)",
       "title": "GetPointerType",
-      "contractSha256": "efcf66876d73bb576c142d87eea7b0db5bed00d189f624ebd7fc92351574ee98",
+      "contractSha256": "aa079b5a12820f15a37f1d506682128f81b24d6e28bc202e83655f4675036bd0",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/TypeTexts",
+          "type": "Selvage.Backend.Lean.TypeTexts",
           "method": "GetPointerType",
           "instance": true,
           "parameters": [
             "Ref"
           ],
           "returns": "Ref",
-          "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetPointerType(System.String)"
+          "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetPointerType(System.String)"
         },
         "observe": [
           {
@@ -6459,232 +6685,6 @@
       ]
     },
     {
-      "id": "GETPOINTE3D8E050",
-      "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetPointerType(Selvage.Backend.Lean.ProgramKind)",
-      "title": "GetPointerType",
-      "contractSha256": "59a779b24924afac41647fdf3ba79a3dbe1659725e18d87471fb7c829af3d1ea",
-      "contract": {
-        "rule": "APPROVED",
-        "target": {
-          "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/KindProvider",
-          "method": "GetPointerType",
-          "instance": true,
-          "parameters": [
-            "Ref"
-          ],
-          "returns": "Ref",
-          "signature": "Selvage.Backend.Lean.ProgramKind Selvage.Backend.Lean.ProgramExtractor/KindProvider::GetPointerType(Selvage.Backend.Lean.ProgramKind)"
-        },
-        "observe": [
-          {
-            "o": "isnull",
-            "t": "Bool",
-            "p": [
-              {
-                "root": 1,
-                "fields": [],
-                "old": true
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Shape>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Class>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Entries>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Delegate>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          },
-          {
-            "o": "value",
-            "t": "Int32",
-            "p": [
-              {
-                "root": "result",
-                "fields": [
-                  "Selvage.Backend.Lean.ProgramKind::<Type>k__BackingField"
-                ],
-                "old": false
-              }
-            ]
-          }
-        ],
-        "requires": {
-          "k": "unary",
-          "t": "Bool",
-          "op": "not",
-          "a": [
-            {
-              "k": "param",
-              "t": "Bool",
-              "i": 0
-            }
-          ]
-        },
-        "ensures": {
-          "k": "binary",
-          "t": "Bool",
-          "op": "and",
-          "a": [
-            {
-              "k": "binary",
-              "t": "Bool",
-              "op": "and",
-              "a": [
-                {
-                  "k": "binary",
-                  "t": "Bool",
-                  "op": "and",
-                  "a": [
-                    {
-                      "k": "binary",
-                      "t": "Bool",
-                      "op": "and",
-                      "a": [
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "eq",
-                          "a": [
-                            {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 1
-                            },
-                            {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "12"
-                            }
-                          ]
-                        },
-                        {
-                          "k": "binary",
-                          "t": "Bool",
-                          "op": "eq",
-                          "a": [
-                            {
-                              "k": "param",
-                              "t": "Int32",
-                              "i": 2
-                            },
-                            {
-                              "k": "const",
-                              "t": "Int32",
-                              "v": "0"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "k": "binary",
-                      "t": "Bool",
-                      "op": "eq",
-                      "a": [
-                        {
-                          "k": "param",
-                          "t": "Int32",
-                          "i": 3
-                        },
-                        {
-                          "k": "const",
-                          "t": "Int32",
-                          "v": "0"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "k": "binary",
-                  "t": "Bool",
-                  "op": "eq",
-                  "a": [
-                    {
-                      "k": "param",
-                      "t": "Int32",
-                      "i": 4
-                    },
-                    {
-                      "k": "const",
-                      "t": "Int32",
-                      "v": "0"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "k": "binary",
-              "t": "Bool",
-              "op": "eq",
-              "a": [
-                {
-                  "k": "param",
-                  "t": "Int32",
-                  "i": 5
-                },
-                {
-                  "k": "const",
-                  "t": "Int32",
-                  "v": "0"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "clauses": [
-        "Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0 && r.Entries == ProgramShape.Bool && r.Delegate == 0 && r.Type == 0)"
-      ]
-    },
-    {
       "id": "GETREADY3441AE6F",
       "signature": "System.Boolean Selvage.Backend.Lean.LeanInstallResult::get_Ready()",
       "title": "get_Ready",
@@ -6774,22 +6774,22 @@
       ]
     },
     {
-      "id": "GETSZARR63374E6D",
-      "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetSZArrayType(System.String)",
+      "id": "GETSZARR01F56433",
+      "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetSZArrayType(System.String)",
       "title": "GetSZArrayType",
-      "contractSha256": "0d6923ecc165a218eb80d316db9933c76950d1eea9f5f4e5e0ae4f220cd087e3",
+      "contractSha256": "cf7b5e7de4e4b73f171b8470a89918fc34bddd24a8c8fe18450674258022d3c3",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/TypeTexts",
+          "type": "Selvage.Backend.Lean.TypeTexts",
           "method": "GetSZArrayType",
           "instance": true,
           "parameters": [
             "Ref"
           ],
           "returns": "Ref",
-          "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/TypeTexts::GetSZArrayType(System.String)"
+          "signature": "System.String Selvage.Backend.Lean.TypeTexts::GetSZArrayType(System.String)"
         },
         "observe": [
           {
@@ -12484,22 +12484,22 @@
       ]
     },
     {
-      "id": "ISREADONB78F8271",
-      "signature": "System.Boolean Selvage.Backend.Lean.ProgramExtractor/KindProvider::IsReadOnlyList(System.String)",
+      "id": "ISREADON55BDA7B4",
+      "signature": "System.Boolean Selvage.Backend.Lean.ProgramKinds::IsReadOnlyList(System.String)",
       "title": "IsReadOnlyList",
-      "contractSha256": "8900023ab4a6e1cdd864d40429d9a19b08512c1be0cb255bee524600bda24981",
+      "contractSha256": "fc6499a5c990b18e17b298f95040a958d68d12178f543030d39918163649f5c0",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/KindProvider",
+          "type": "Selvage.Backend.Lean.ProgramKinds",
           "method": "IsReadOnlyList",
           "instance": false,
           "parameters": [
             "Ref"
           ],
           "returns": "Bool",
-          "signature": "System.Boolean Selvage.Backend.Lean.ProgramExtractor/KindProvider::IsReadOnlyList(System.String)"
+          "signature": "System.Boolean Selvage.Backend.Lean.ProgramKinds::IsReadOnlyList(System.String)"
         },
         "observe": [
           {
@@ -15807,15 +15807,15 @@
       ]
     },
     {
-      "id": "QUALIFIE513E4F82",
-      "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/KindProvider::Qualified(System.String,System.String)",
+      "id": "QUALIFIEFD6BE7D1",
+      "signature": "System.String Selvage.Backend.Lean.ProgramKinds::Qualified(System.String,System.String)",
       "title": "Qualified",
-      "contractSha256": "cda4cd5a8f81c508cc8323b2d159ea70303af8e23c67c9b56f8c60dc4db2433a",
+      "contractSha256": "4a645d161628414e0ad6b839d3ac6a9e47826c8a0d01ae8a235294d23bf11dbb",
       "contract": {
         "rule": "APPROVED",
         "target": {
           "assembly": "Selvage.Backend.Lean",
-          "type": "Selvage.Backend.Lean.ProgramExtractor/KindProvider",
+          "type": "Selvage.Backend.Lean.ProgramKinds",
           "method": "Qualified",
           "instance": false,
           "parameters": [
@@ -15823,7 +15823,7 @@
             "Ref"
           ],
           "returns": "Ref",
-          "signature": "System.String Selvage.Backend.Lean.ProgramExtractor/KindProvider::Qualified(System.String,System.String)"
+          "signature": "System.String Selvage.Backend.Lean.ProgramKinds::Qualified(System.String,System.String)"
         },
         "observe": [
           {

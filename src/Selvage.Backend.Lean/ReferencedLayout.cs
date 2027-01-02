@@ -92,7 +92,7 @@ internal sealed partial class ReferencedAssemblies
     /// <summary>Requires that a class with its base classes has no more members than the runtime can count. It takes about 65 000 fields or methods, and counts one that gives back a <c>Task</c> several times.</summary>
     private void RequireFewMembers(Shape type)
     {
-        if (Classes(type).Where(IsLookedAt).Sum(c => c.Definition.GetFields().Count + c.Definition.GetMethods().Count) > ProgramExtractor.MostMembers)
+        if (Classes(type).Where(IsLookedAt).Sum(c => c.Definition.GetFields().Count + c.Definition.GetMethods().Count) > TypeLoading.MostMembers)
         {
             throw new NotLoaded($"{type}, which has too many members");
         }
@@ -118,7 +118,7 @@ internal sealed partial class ReferencedAssemblies
         {
             RequireEnd(type, []);
             known = Measured(type);
-            sizes[type.Key] = known.Bytes <= ProgramExtractor.MostBytes ? known : throw TooLarge(type);
+            sizes[type.Key] = known.Bytes <= TypeLoading.MostBytes ? known : throw TooLarge(type);
         }
 
         return known;

@@ -996,7 +996,7 @@ internal sealed partial class ReferencedAssemblies
             var isInRuntime = (method.ImplAttributes & MethodImplAttributes.InternalCall) != 0;
             var isGeneric = !type.Parts.IsEmpty || method.GetGenericParameters().Count > 0;
             var isNative = (method.Attributes & MethodAttributes.PinvokeImpl) != 0;
-            var allowed = ProgramExtractor.Harmless | (type.IsValue ? 0 : MethodImplAttributes.Synchronized) | (isInRuntime ? MethodImplAttributes.InternalCall : 0);
+            var allowed = TypeLoading.Harmless | (type.IsValue ? 0 : MethodImplAttributes.Synchronized) | (isInRuntime ? MethodImplAttributes.InternalCall : 0);
             var other = method.ImplAttributes & ~allowed;
             var isTaken = isDelegate ? method.ImplAttributes == MethodImplAttributes.Runtime && method.RelativeVirtualAddress == 0 && (method.Attributes & MethodAttributes.Static) == 0
                 : (other == 0 || (isInRuntime && other == MethodImplAttributes.Runtime)) && !(isInRuntime && method.RelativeVirtualAddress != 0) && !(isGeneric && (isInRuntime || isNative || (type.Definition.Attributes & TypeAttributes.Import) != 0))

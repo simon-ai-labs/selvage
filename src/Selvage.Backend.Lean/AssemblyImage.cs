@@ -83,6 +83,50 @@ public sealed class AssemblyImage : IDisposable
         return type.GetDeclaringType() is { IsNil: false } outer ? NameOf(md, outer) + "/" + name : space.Length == 0 ? name : space + "." + name;
     }
 
+    /// <summary>The name of a method of the assembly with its type, as <c>N.T::M</c>.</summary>
+    internal string MethodName(int token)
+    {
+        var definition = Metadata.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
+        return NameOf(Metadata, definition.GetDeclaringType()) + "::" + Metadata.GetString(definition.Name);
+    }
+
+    /// <summary>
+    /// What a token names that stands in a body: a type, a member, or nothing. Any four bytes can stand there. The model has numbers of its own for what no assembly
+    /// names (<see cref="SyntheticTokens"/>), and one token must not stand for two things.
+    /// </summary>
+    internal EntityHandle Entity(int token)
+        => token >> 24 is 0x01 or 0x02 or 0x04 or 0x06 or 0x0A or 0x1B or 0x2B && (token & 0xFFFFFF) is > 0 and var row && row <= Metadata.GetTableRowCount((TableIndex)(token >> 24)) ? MetadataTokens.EntityHandle(token) : default;
+
+    /// <summary>
+    /// Whether the token names a string. The first byte of the heap is not one, and neither is a place inside another string where the length is even: every
+    /// entry has one byte behind its characters (ECMA-335 II.24.2.4), also an empty one. The runtime throws there.
+    /// </summary>
+    internal bool IsText(int token)
+    {
+        var (at, size) = (token & 0xFFFFFF, Metadata.GetHeapSize(HeapIndex.UserString));
+        if (token >> 24 != (int)HandleKind.UserString || at >= size)
+        {
+            return false;
+        }
+
+        var entry = Pe.GetMetadata().GetReader(Metadata.GetHeapMetadataOffset(HeapIndex.UserString) + at, size - at);
+        return entry.TryReadCompressedInteger(out var length) && length % 2 == 1 && length <= entry.RemainingBytes;
+    }
+
+    /// <summary>The static constructor of the type, null if it has none.</summary>
+    internal MethodDefinitionHandle? Initializer(TypeDefinition type)
+    {
+        foreach (var handle in type.GetMethods())
+        {
+            if (Metadata.StringComparer.Equals(Metadata.GetMethodDefinition(handle).Name, ".cctor"))
+            {
+                return handle;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// The PDB that belongs to the DLL, which lies at <paramref name="dll"/>: a file or a part of it. Null if there is none. One that cannot be read ends with a <see cref="BadImageFormatException"/>.
     /// </summary>

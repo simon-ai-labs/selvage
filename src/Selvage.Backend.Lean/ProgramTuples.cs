@@ -97,19 +97,6 @@ public static partial class ProgramExtractor
         /// <summary>The tuple a member belongs to, or null.</summary>
         private ProgramTuple? TupleOf(EntityHandle parent) => parent.Kind == HandleKind.TypeSpecification && kinds.TypeOf(parent) is { Shape: ProgramShape.Reference } type ? kinds.Tuples.GetValueOrDefault(type.Class) : null;
 
-        private ProgramClass Class(ProgramTuple tuple)
-        {
-            var type = classes[tuple.Token] = new ProgramClass(tuple.Token, [tuple.Token], true, tuple.Name) { IsStruct = true };
-            // What a string in it is compared with is known only where strings are described.
-            AsksForTexts |= texts is null && tuple.Parts.Any(p => p.Type == Types.Text || p.Type == Types.Texts);
-            foreach (var part in tuple.Parts.Where(p => p.Class != 0 && p.Shape is ProgramShape.Reference or ProgramShape.Array or ProgramShape.List))
-            {
-                Class(part.Class);
-            }
-
-            return type;
-        }
-
         /// <summary>
         /// The constructor of a tuple, whose meaning is that of the sources of .NET (ValueTuple.cs): it stores every argument into the part with its number. Every other member stays undescribed.
         /// </summary>
@@ -125,19 +112,20 @@ public static partial class ProgramExtractor
                 throw new Refused($"{c.From} calls {tuple.Name}::{c.Name} (IL offset {c.Call.Offset}); of a tuple only its parts, == and != are described.");
             }
 
-            Class(tuple.Token);
+            tables.Class(tuple.Token);
             made[c.Token] = tuple;
-            methods[c.Token] = Constructor(c.Token, tuple);
+            tables.Set(Constructor(c.Token, tuple));
             return true;
         }
 
         /// <summary><c>instance void (!0, !1, ...)</c>, as the generic type declares it (ECMA-335 II.23.2.2).</summary>
         private static bool IsOpenConstructor(BlobReader signature, int count)
-            => Bytes(ref signature, 0x20, (byte)count, 0x01) && Enumerable.Range(0, count).All(p => Bytes(ref signature, 0x13, (byte)p)) && signature.RemainingBytes == 0;
+            => ProgramKinds.Bytes(ref signature, 0x20, (byte)count, 0x01) && Enumerable.Range(0, count).All(p => ProgramKinds.Bytes(ref signature, 0x13, (byte)p)) && signature.RemainingBytes == 0;
 
         /// <summary>A part of a tuple that an instruction reads. Its name in the source text is none of the program: the compiler writes the number of the part.</summary>
-        private bool PartOfTuple(int token, EntityHandle handle, ProgramOp op, string from)
+        private bool PartOfTuple(int token, ProgramOp op, string from)
         {
+            var handle = MetadataTokens.EntityHandle(token);
             if (handle.Kind != HandleKind.MemberReference || md.GetMemberReference((MemberReferenceHandle)handle) is var member && TupleOf(member.Parent) is not { } tuple)
             {
                 return false;
@@ -146,7 +134,7 @@ public static partial class ProgramExtractor
             var name = md.GetString(member.Name);
             var at = Enumerable.Range(0, tuple.Parts.Count).Where(p => PartName(p) == name).DefaultIfEmpty(-1).First();
             var signature = md.GetBlobReader(member.Signature);
-            if (at < 0 || !Bytes(ref signature, 0x06, 0x13, (byte)at) || signature.RemainingBytes != 0)
+            if (at < 0 || !ProgramKinds.Bytes(ref signature, 0x06, 0x13, (byte)at) || signature.RemainingBytes != 0)
             {
                 throw new Refused($"{from} uses {tuple.Name}::{name}, which is no part of the tuple.");
             }
@@ -161,7 +149,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{from} uses two tokens for {tuple.Name}::{name}; that is outside the profile.");
             }
 
-            Class(tuple.Token);
+            tables.Class(tuple.Token);
             parts[(tuple.Token, at)] = token;
             return true;
         }
@@ -187,23 +175,23 @@ public static partial class ProgramExtractor
         /// <summary>Writes the bodies of the described methods: only now it is known by which token the code names a part.</summary>
         private void DescribeTuples()
         {
-            foreach (var tuple in classes.Keys.Where(kinds.Tuples.ContainsKey).Select(t => kinds.Tuples[t]).ToList())
+            foreach (var tuple in tables.Classes.Keys.Where(kinds.Tuples.ContainsKey).Select(t => kinds.Tuples[t]).ToList())
             {
                 for (var part = 0; part < tuple.Parts.Count; part++)
                 {
                     var token = TokenOf(tuple, part);
-                    fields[token] = new ProgramField(token, tuple.Token, tuple.Parts[part], $"{tuple.Name}::{PartName(part)}");
+                    tables.Set(new ProgramField(token, tuple.Token, tuple.Parts[part], $"{tuple.Name}::{PartName(part)}"));
                 }
             }
 
             foreach (var (token, tuple) in made)
             {
-                methods[token] = Constructor(token, tuple);
+                tables.Set(Constructor(token, tuple));
             }
 
             foreach (var (token, tuple) in cleared)
             {
-                methods[ProgramTuple.ZeroOf(token)] = Zeros(ProgramTuple.ZeroOf(token), tuple);
+                tables.Set(Zeros(ProgramTuple.ZeroOf(token), tuple));
             }
         }
 
@@ -224,12 +212,15 @@ public static partial class ProgramExtractor
                 if (kinds.Tuples.TryGetValue(kind.Class, out var nested))
                 {
                     zero = nested.Zero;
-                    methods.TryAdd(zero, Zeros(zero, nested));
+                    if (!tables.Methods.ContainsKey(zero))
+                    {
+                        tables.Set(Zeros(zero, nested));
+                    }
                 }
                 else
                 {
                     zero = ProgramStruct.Zero(kind.Class);
-                    methods[zero] = ProgramStruct.ZeroMethod(kind.Class, Class(kind.Class).Name);
+                    tables.Set(ProgramStruct.ZeroMethod(kind.Class, tables.Class(kind.Class).Name));
                 }
 
                 // ldarg.0, newobj, stfld

@@ -427,7 +427,7 @@ public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class,
 }
 
 /// <summary>
-/// A reference that an initializer puts into a field or gives to a constructor. Only <see cref="ProgramInitializers"/> goes through that code, so the fourth pass of <see cref="ProgramPaths"/> gets what it does with the types.
+/// A reference that an initializer puts into a field or gives to a constructor. Only <see cref="StaticFields"/> goes through that code, so the fourth pass of <see cref="ProgramPaths"/> gets what it does with the types.
 /// </summary>
 /// <param name="Owner">The field, or the constructor.</param>
 /// <param name="At">0 for a field, otherwise the parameter; 0 is the new object.</param>

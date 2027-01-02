@@ -180,13 +180,16 @@ public static class ProgramDecoder
             : (null, $"The fat header names {size.ToString(CultureInfo.InvariantCulture)} bytes of code, the body has {Text(body.Length - 12)}.");
     }
 
+    /// <summary>The opcode at this place. One that starts with 0xFE has two bytes.</summary>
+    internal static int Opcode(ReadOnlySpan<byte> il, int offset) => il[offset] == 0xFE && offset + 1 < il.Length ? 0xFE00 | il[offset + 1] : il[offset];
+
     private static (ProgramCode?, string?) DecodeCode(ReadOnlySpan<byte> il, int maxStack)
     {
         var code = new List<ProgramInstruction>();
         var offset = 0;
         while (offset < il.Length)
         {
-            var value = il[offset] == 0xFE && offset + 1 < il.Length ? 0xFE00 | il[offset + 1] : il[offset];
+            var value = Opcode(il, offset);
             if (!ByCode.TryGetValue(value, out var entry))
             {
                 return (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.{Arrays(value)}");
