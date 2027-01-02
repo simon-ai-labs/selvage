@@ -21,6 +21,27 @@ public sealed class ProgramEachTests
     private static string Count(string type) => $"public static int M({type} a) {{ var n = 0; foreach (var x in a) n++; return n; }}";
 
     [TestMethod]
+    public void ForeachAndImmutableArrayHaveDifferentTokens()
+    {
+        var extraction = Of("public static int M(List<int> a, System.Collections.Immutable.ImmutableArray<int> b) { var n = 0; foreach (var x in a) n++; return n + b.Length; }");
+        Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+        Assert.IsNull(extraction.Uncovered);
+        var image = extraction.Image;
+        Assert.Contains(c => c.Token == ProgramImmutable.Class, image.Classes);
+        Assert.Contains(e => e.Token == ProgramEach.Count.Token, image.Externals);
+        Assert.AreNotEqual(ProgramImmutable.Class, ProgramEach.Count.Token);
+    }
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(0xFFFFFF)]
+    public void AnEntryTypeOutsideTheForeachTokenRangeIsRefused(int type)
+    {
+        var error = Assert.Throws<Exception>(() => ProgramEach.Item(ProgramKind.Int32 with { Type = type }));
+        Assert.AreEqual("The program has too many types for foreach.", error.Message);
+    }
+
+    [TestMethod]
     [DataRow("List<int>", OptimizationLevel.Release)]
     [DataRow("List<int>", OptimizationLevel.Debug)]
     [DataRow("List<long>", OptimizationLevel.Release)]
@@ -246,7 +267,15 @@ public sealed class ProgramEachTests
         Assert.IsNull(ProgramEach.Changed(changed with { Externals = [.. changed.Externals.Where(e => e.Kind != ExternalKind.EachStart)] }), "Without foreach it is no matter of this check.");
         foreach (var kind in Enum.GetValues<ExternalKind>())
         {
-            Assert.IsNull(ProgramEach.Changed(image with { Externals = [.. image.Externals, changing with { Kind = kind }] }), $"{kind} leaves every list as it is. One that changes a list belongs to the exceptions of this test.");
+            var reason = ProgramEach.Changed(image with { Externals = [.. image.Externals, changing with { Kind = kind }] });
+            if (kind == ExternalKind.SequenceAdd)
+            {
+                StringAssert.Contains(reason, "can change one");
+            }
+            else
+            {
+                Assert.IsNull(reason, $"{kind} leaves every list as it is. One that changes a list belongs to the exceptions of this test.");
+            }
         }
     }
 }

@@ -40,8 +40,8 @@ public static class CatalogCommand
         }
         else
         {
-            Directory.CreateDirectory(directory!);
-            await File.WriteAllTextAsync(output, json, ct).ConfigureAwait(false);
+            RunFiles.CreateDirectory(directory!);
+            await RunFiles.WriteAsync(output, json, ct).ConfigureAwait(false);
         }
 
         return 0;

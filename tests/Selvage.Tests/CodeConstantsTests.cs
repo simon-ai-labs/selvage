@@ -34,7 +34,7 @@ public sealed class CodeConstantsTests
     public void TextWhoseTokenNamesNoneSaysNothing()
     {
         var method = Assembly.Load(Image).GetType("T")!.GetMethod("Texts")!.MetadataToken;
-        CollectionAssert.DoesNotContain(CodeConstants.Of(TestAssemblies.WithToken(Image, method, ProgramOp.Ldstr, _ => 0x70FFFFFF), method).ToArray(), 4_294_967_338L);
+        CollectionAssert.DoesNotContain(CodeConstants.Of(ImageChanges.WithToken(Image, method, ProgramOp.Ldstr, _ => 0x70FFFFFF), method).ToArray(), 4_294_967_338L);
     }
 
     [TestMethod]
@@ -62,8 +62,8 @@ public sealed class CodeConstantsTests
     {
         var method = Assembly.Load(Image).GetType("T")!.GetMethod("Cases")!.MetadataToken;
         var calls = Assembly.Load(Image).GetType("T")!.GetMethod("Calls")!.MetadataToken;
-        CollectionAssert.IsSubsetOf(new[] { 500L }, CodeConstants.Of(TestAssemblies.WithToken(Image, calls, ProgramOp.Call, _ => method), calls).ToArray(), "Neighbouring case, a method that is there.");
-        Assert.IsEmpty(CodeConstants.Of(TestAssemblies.WithToken(Image, calls, ProgramOp.Call, _ => token), calls));
+        CollectionAssert.IsSubsetOf(new[] { 500L }, CodeConstants.Of(ImageChanges.WithToken(Image, calls, ProgramOp.Call, _ => method), calls).ToArray(), "Neighbouring case, a method that is there.");
+        Assert.IsEmpty(CodeConstants.Of(ImageChanges.WithToken(Image, calls, ProgramOp.Call, _ => token), calls));
     }
 
     [TestMethod]

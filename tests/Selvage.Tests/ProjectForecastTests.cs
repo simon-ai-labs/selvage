@@ -90,6 +90,227 @@ public sealed class ProjectForecastTests
         StringAssert.StartsWith(outer.Reason, "calls T.Inner, which uses typeof");
     }
 
+    private const string Limits = """
+        using System;
+
+        public static class T
+        {
+            private static readonly int Limit = Environment.ProcessorCount;
+            private static int _count;
+            private static int _token;
+
+            public static int Next(int a, int b)
+            {
+                if (a > 100)
+                {
+                    b = b * 2;
+                }
+
+                return a + b + Limit;
+            }
+
+            public static int NextCount(int a) => a + _count + 1;
+            public static int NextToken(int a) => a + _token + 1;
+
+            public static int Both(string s, int a)
+            {
+                if (s == "x")
+                {
+                    throw new ArgumentException(s.Trim());
+                }
+
+                return a + Environment.TickCount;
+            }
+
+            public static int Outer(string s, int a)
+            {
+                var b = a + 1;
+                return Both(s, b) + Checked(s, b);
+            }
+
+            private static int Checked(string s, int a) => s == "x" ? throw new ArgumentException(s.Trim()) : a;
+
+            public static int Inner(string s, int a)
+            {
+                Checked(s, a);
+                return a + Environment.TickCount;
+            }
+
+            public static bool Second(string a)
+            {
+                if (a == "x")
+                {
+                    throw new ArgumentException(a.Trim());
+                }
+
+                return a.Substring(1) == "x";
+            }
+
+            public static int Address(int a)
+            {
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                return a + DateTime.Now.Day;
+            }
+        }
+        """;
+
+    /// <summary>The line is that of the instruction that stands in the way, and the reason names that one, whatever else the text or the method contains.</summary>
+    [TestMethod]
+    [DataRow("Next(int, int)", 16, "uses the static field T.Limit;", DisplayName = "the initializer of the field has an offset too")]
+    [DataRow("Both(string, int)", 29, "uses System.Environment.TickCount,", DisplayName = "a method of string before a throw")]
+    [DataRow("Outer(string, int)", 29, "calls T.Both, which uses System.Environment.TickCount,", DisplayName = "the same in a called method")]
+    [DataRow("Inner(string, int)", 43, "uses System.Environment.TickCount,", DisplayName = "the method of string is in a called method")]
+    [DataRow("Second(string)", 53, "uses System.String.Substring,", DisplayName = "the second method of string")]
+    [DataRow("Address(int)", 63, "uses the address of a variable", DisplayName = "the address of a variable, below an if")]
+    public void TheReasonStandsAtWhatIsInTheWay(string method, int line, string reason) // issue 473
+    {
+        var found = Forecast(Limits).Single(m => m.Method == "T." + method);
+        StringAssert.StartsWith(found.Reason, reason);
+        Assert.AreEqual(line, found.ReasonPlace!.Line, found.Reason);
+    }
+
+    private const string Later = """
+        using System;
+        using System.Collections.Generic;
+        using System.Collections.Immutable;
+        using System.Linq;
+
+        public readonly struct Money
+        {
+            private readonly int _cents;
+            public Money(int cents) { _cents = cents; }
+            public int Twice() => _cents * 2;
+        }
+
+        public static class T
+        {
+            public static int Jumps(int a)
+            {
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                var pair = (a > 3 ? a : 1, a);
+                if (a > 1) pair = (2, pair.Item1);
+                return pair.Item1 + pair.Item2;
+            }
+
+            public static int Writes(int a)
+            {
+                var pair = (a, 1);
+                if (a > 100)
+                {
+                    pair.Item1 = 2;
+                }
+
+                return pair.Item1;
+            }
+
+            public static string Formats(int a)
+            {
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                return a.ToString("X");
+            }
+
+            public static int Member(int a)
+            {
+                var pair = (new Money(a), 1);
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                return a + pair.Item1.Twice();
+            }
+
+            public static int Searches(int[] a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.Last(x => x > 3);
+            }
+
+            public static bool Asks(List<string> a, int b)
+            {
+                if (b > 100)
+                {
+                    return true;
+                }
+
+                return a.All(x => x != null);
+            }
+
+            public static int Frozen(ImmutableArray<int> a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.IndexOf(3);
+            }
+
+            public static bool Passed(IEnumerable<int> a, int b)
+            {
+                return b > 100 || a.All(x => x > 3);
+            }
+
+            public static int Counts(int[] a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.Where(x => x > 3).Count();
+            }
+
+            public static IEnumerable<int> Made()
+            {
+                yield return 1;
+            }
+        }
+        """;
+
+    /// <summary>The same for what came later. These reasons are found in an instruction, or in a pass over the whole method.</summary>
+    [TestMethod]
+    [DataRow("Jumps(int)", 22, "makes a tuple directly in a variable", DisplayName = "a tuple with a jump in a part")]
+    [DataRow("Writes(int)", 32, "writes to Item1 of a tuple", DisplayName = "a part of a tuple that is written")]
+    [DataRow("Formats(int)", 45, "makes a text of a number", DisplayName = "a number with a format")]
+    [DataRow("Member(int)", 56, "calls a member of a part of a tuple on its address", DisplayName = "a member of a part of a tuple")]
+    [DataRow("Searches(int[], int)", 66, "uses a generic method outside the model", DisplayName = "a search that is not described")]
+    [DataRow("Asks(System.Collections.Generic.List<string>, int)", 76, "System.Linq.Enumerable.All asks a function for entries that are strings", DisplayName = "strings in a condition")] // issue 571
+    [DataRow("Frozen(System.Collections.Immutable.ImmutableArray<int>, int)", 86, "uses System.Collections.Immutable", DisplayName = "a member of an ImmutableArray that is not described")] // issue 571
+    [DataRow("Passed(System.Collections.Generic.IEnumerable<int>, int)", 91, "takes an IEnumerable<T>", DisplayName = "a sequence of the assembly, which no instruction shows")] // issue 571
+    [DataRow("Counts(int[], int)", 101, "uses a query of Where or Select for something else", DisplayName = "a query that no ToArray and no ToList ends")] // issue 569
+    public void TheReasonOfATupleATextOrASearchStandsThereToo(string method, int line, string reason) // issues 568, 574, 579
+    {
+        var found = Forecast(Later).Single(m => m.Method == "T." + method);
+        StringAssert.StartsWith(found.Reason, reason);
+        Assert.AreEqual(line, found.ReasonPlace!.Line, found.Reason);
+    }
+
+    [TestMethod]
+    public void ANameOfTheProjectDoesNotChangeTheReason() // issue 473
+    {
+        var methods = Forecast(Limits);
+        string Of(string name) => methods.Single(m => m.Method == "T." + name + "(int)").Reason!;
+        StringAssert.Contains(Of("NextCount"), "it is not readonly");
+        Assert.AreEqual(Of("NextCount"), Of("NextToken").Replace("_token", "_count", StringComparison.Ordinal));
+    }
+
     [TestMethod]
     public void AReasonOfTheSignatureStandsAtTheNameOfTheMethod()
     {
@@ -225,7 +446,7 @@ public sealed class ProjectForecastTests
         foreach (var token in tokens)
         {
             var (alone, shared) = (ProgramExtractor.Extract(image, token, [], beside: Path.GetDirectoryName(path)), ProgramExtractor.Extract(source, token, []));
-            Assert.AreEqual((alone.Unsupported, alone.Uncovered, alone.Place, alone.Image is null), (shared.Unsupported, shared.Uncovered, shared.Place, shared.Image is null));
+            Assert.AreEqual((alone.Unsupported, alone.Uncovered, alone.Refusal, alone.Image is null), (shared.Unsupported, shared.Uncovered, shared.Refusal, shared.Image is null));
         }
     }
 }

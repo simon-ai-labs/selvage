@@ -13,7 +13,8 @@ public static partial class ProgramExtractor
         /// </summary>
         private bool Search(GenericCall c)
         {
-            if (OfEntries(c, out var signature) is not { } entry)
+            // What First returns of structs would be a copy, and FirstOrDefault returns zeros and not null.
+            if (OfEntries(c, out var signature) is not { } entry || kinds.IsNullableOrStruct(entry))
             {
                 return false;
             }

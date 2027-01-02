@@ -134,7 +134,7 @@ public sealed class SharedProbesTests
         var bad = JsonSerializer.Serialize(new { Mark = "b:", Arguments = new[] { _dll } });
         using var state = new ProcessState();
         using var answers = new StringWriter { NewLine = "\n" };
-        Assert.AreEqual(0, Prober.Serve(new StringReader(good + "\n" + bad + "\n"), answers));
+        Assert.AreEqual(0, Prober.Serve(new StringReader(good + "\n" + bad + "\n"), answers, TextWriter.Null));
         Assert.AreEqual("a:ok 5\na:end 0\nb:end 4\n", answers.ToString());
     }
 }

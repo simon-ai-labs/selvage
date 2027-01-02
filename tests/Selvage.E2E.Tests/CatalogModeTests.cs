@@ -1,6 +1,4 @@
-using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
 
 namespace Selvage.E2E.Tests;
 
@@ -398,14 +396,8 @@ public sealed class CatalogModeTests
     public async Task DamageThatOnlyTheChecksOfTheWholeDllFindIsAnError()
     {
         var legacy = await Shared.LegacyAsync();
-        var bytes = File.ReadAllBytes(legacy.Fixture.AssemblyPath);
-        using (var pe = new PEReader(new MemoryStream(bytes.ToArray())))
-        {
-            var md = pe.GetMetadataReader();
-            Assert.IsGreaterThan(0, md.MemberReferences.Count);
-            // ECMA-335 II.22.25: the class, which takes two bytes here, then the name.
-            BitConverter.GetBytes((ushort)0xFFF0).CopyTo(bytes, pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MemberRef) + 2);
-        }
+        // ECMA-335 II.22.25: the class, which takes two bytes here, then the name.
+        var bytes = ImageChanges.WithRow(File.ReadAllBytes(legacy.Fixture.AssemblyPath), TableIndex.MemberRef, 1, 2, _ => 0xFFF0);
 
         var damaged = Path.Combine(E2E.NewDirectory("damaged"), "Legacy.dll");
         File.WriteAllBytes(damaged, bytes);

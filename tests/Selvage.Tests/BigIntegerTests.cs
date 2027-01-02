@@ -20,9 +20,7 @@ public sealed class BigIntegerTests
 
     private static ProgramExtraction Extract(byte[] image)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         return ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
     }
 
@@ -217,13 +215,7 @@ public sealed class BigIntegerTests
     {
         var image = Compile("public static bool M(Box b, BigInteger a) => b.N > a;");
         var field = new IrField("Box", "N");
-        var token = 0;
-        using (var pe = new PEReader(new MemoryStream(image, writable: false)))
-        {
-            var md = pe.GetMetadataReader();
-            token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
-        }
-
+        var token = TestImage.Method(image);
         var program = ProgramExtractor.Extract(image, token, [new FieldName("Box", "N")]).Image!;
         Assert.AreEqual(ProgramShape.BigInteger, program.Fields.Single().Kind.Shape);
         var above = IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(1, IrType.BigInteger), IrExpr.Const(IrType.BigInteger, "9223372036854775807"));

@@ -270,7 +270,7 @@ public static class CodeCatalog
         {
             image = File.ReadAllBytes(dll);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             foreign.Add($"{Codes.SourceMismatch}: The DLL '{dll}' cannot be compared with the project: {e.Message}");
             return;

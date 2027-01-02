@@ -158,6 +158,8 @@ The theorem is about one class at a time: if the source yields the entries `ys`,
 **Traps.** `ToArray` without entries is `Array.Empty` and can be the same object as another result; `ToList` never is. `ToArray` of an array is a copy. The function is called again for each reading. `Count()` of a query calls the function of `Select`. An array of structs that the described body makes holds null in the model where .NET has zeros; it may be seen only inside the body, after every position was written. The
 first part of `Where(p).Where(q)` is asked first, and `q` only if it holds.
 
+**Done** in [ADR-75](ADR-75-queries.md). One theorem about the loop of the end covers `Where`, `Select` and both ends. Instead of an external that makes a list from an array, the model has one for a new array or list and one that puts an entry at its end. `Any`, `Count`, `First` and `All` behind a query are not covered.
+
 ### 570: a list as a result
 
 **Mechanism.** Nothing new in the model: the kind of the result is `.items true k`, `resultVal` is not used for a reference, and `Image.step` and `Items` read the length and the entries of a place at `.result` already (`onlyPositives` has an array there).
@@ -172,6 +174,8 @@ type check in the extractor (`ProgramTypes`) and not of Lean. Null is a possible
 **Done** in [ADR-76](ADR-76-lists-as-a-result.md). The model needed nothing, as said here. What was missing above is the proof search: a condition over the entries of the result (`r.All(…)`) had none, and has one now for a new array, for null and for a parameter that is returned.
 
 ### 571: `IEnumerable<T>`, `ImmutableArray<T>` and more entries
+
+Decided and built in [ADR-77](ADR-77-more-sequences-and-entries.md). It corrects one point of this section: an `ImmutableArray<T>` is the reference to its array and not a struct with one field.
 
 **Mechanism.** A parameter of the type `IEnumerable<T>` is a list in the heap, as for `IReadOnlyList<T>`, and only the described methods of 568 and 569 take it. The assumption (a new one beside A44): the object yields finitely many entries of the type, the same ones in the same order at every pass, without an exception and without an effect that the method or the rule can see.
 

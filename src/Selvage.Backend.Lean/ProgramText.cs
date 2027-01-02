@@ -76,6 +76,8 @@ public static class ProgramText
             ExternalKind.ReadOnlyItem => $".listItem ({Kind(e.Returns!.Value)}) .other",
             ExternalKind.SequenceLength => ".sequenceLength",
             ExternalKind.SequenceItem => $".sequenceItem ({Kind(e.Returns!.Value)})",
+            ExternalKind.SequenceNew => $".sequenceNew {Flag(e.Returns!.Value.Shape == ProgramShape.List)} ({Kind(e.Returns!.Value.Element)})",
+            ExternalKind.SequenceAdd => $".sequenceAdd ({Kind(e.Parameters[1])})",
             ExternalKind.ComparerNew => ".comparerNew",
             ExternalKind.ReverseInts => ".reverseInts",
             ExternalKind.IteratorEqual => ".iteratorEqual",

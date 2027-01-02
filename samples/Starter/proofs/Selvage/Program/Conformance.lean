@@ -4,6 +4,7 @@ import Selvage.Program.ConformanceExamples
 import Selvage.Program.ConformanceExecutor
 import Selvage.Program.ConformanceFloatExamples
 import Selvage.Program.ConformanceScans
+import Selvage.Program.ConformanceQueries
 import Selvage.Program.ConformanceSequences
 
 /-!

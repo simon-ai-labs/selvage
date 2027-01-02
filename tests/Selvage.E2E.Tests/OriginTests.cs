@@ -349,7 +349,7 @@ public sealed class OriginTests
         Write(fixture, "Limits.cs", Limits("Rules", 1000));
         var plain = await BuildTests.BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, plain.ExitCode, plain.StandardOutput);
-        File.WriteAllBytes(Path.Combine(fixture.Directory, "woven.pdb"), WithoutLastDocument(File.ReadAllBytes(Path.ChangeExtension(fixture.AssemblyPath, ".pdb"))));
+        File.WriteAllBytes(Path.Combine(fixture.Directory, "woven.pdb"), ImageChanges.WithoutLastDocument(File.ReadAllBytes(Path.ChangeExtension(fixture.AssemblyPath, ".pdb"))));
         AddTargets(fixture, """<Target Name="Weave" AfterTargets="CoreCompile"><Copy SourceFiles="woven.pdb" DestinationFiles="@(_DebugSymbolsIntermediatePath)" /></Target>""");
 
         var woven = await BuildTests.BuildAsync(fixture, "-c", "Release");
@@ -396,7 +396,7 @@ public sealed class OriginTests
     {
         var bytes = File.ReadAllBytes(pdb);
         var name = "compiler-version\0"u8;
-        var start = bytes.AsSpan().IndexOf(name) + name.Length;
+        var start = ImageChanges.Only(bytes, name).End.Value;
         string Version() => System.Text.Encoding.UTF8.GetString(bytes.AsSpan(start, bytes.AsSpan(start).IndexOf((byte)0)));
         var own = Version();
         bytes[start] = (byte)(bytes[start] == '9' ? '8' : '9');
@@ -577,20 +577,5 @@ public sealed class OriginTests
             Assert.AreEqual(!accepted, run.All.Contains($"{Codes.SourceMismatch}: The DLL '{fixture.AssemblyPath}' {Changed}it was compiled with another version of the reference 'K.dll' than the one the rules were read with.",
                 StringComparison.Ordinal), run.ToString());
         }
-    }
-
-    /// <summary>The table of the documents is the first one in a PDB (ECMA-335 II.24.2.6). The tables behind it move up by one row, and the rest stays where it is.</summary>
-    private static byte[] WithoutLastDocument(byte[] pdb)
-    {
-        using var provider = MetadataReaderProvider.FromPortablePdbStream(new MemoryStream(pdb, writable: false));
-        var md = provider.GetMetadataReader();
-        var tables = Enum.GetValues<TableIndex>().Where(t => md.GetTableRowCount(t) > 0).ToList();
-        var start = md.GetTableMetadataOffset(TableIndex.Document);
-        var size = md.GetTableRowSize(TableIndex.Document);
-        var last = start + (md.Documents.Count - 1) * size;
-        var end = tables.Max(t => md.GetTableMetadataOffset(t) + md.GetTableRowCount(t) * md.GetTableRowSize(t));
-        byte[] changed = [.. pdb.AsSpan(0, last), .. pdb.AsSpan((last + size)..end), .. new byte[size], .. pdb.AsSpan(end)];
-        BitConverter.GetBytes(md.Documents.Count - 1).CopyTo(changed, start - tables.Count * sizeof(int));
-        return changed;
     }
 }

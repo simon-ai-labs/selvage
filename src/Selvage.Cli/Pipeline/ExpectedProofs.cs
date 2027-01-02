@@ -39,7 +39,7 @@ public static class ExpectedProofs
         {
             return AssemblyInspector.Inspect(dll.Image, dll.Path, dll.Beside);
         }
-        catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             return null; // The evaluator reports the rules: their digest does not match, or no proof is expected.
         }

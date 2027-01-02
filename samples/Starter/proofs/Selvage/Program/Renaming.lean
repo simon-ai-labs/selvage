@@ -82,6 +82,8 @@ def external : External → External
   | .delegateInvoke ps k => .delegateInvoke (ps.map r.kind) (k.map r.kind)
   | .listItem k e => .listItem (r.kind k) e
   | .sequenceItem k => .sequenceItem (r.kind k)
+  | .sequenceNew l k => .sequenceNew l (r.kind k)
+  | .sequenceAdd k => .sequenceAdd (r.kind k)
   | .tryGet k => .tryGet (r.kind k)
   | .opaque ps k => .opaque (ps.map r.kind) (k.map r.kind)
   | e => e
@@ -955,6 +957,21 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
       case character k =>
         rcases st with _ | ⟨v, s⟩ <;> try rfl
         cases v <;> try rfl
+      case sequenceNew l q =>
+        simp only [external, step, frame, world, List.length_map, List.map_append, List.map_cons, List.map_nil]; rfl
+      case sequenceAdd q =>
+        rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
+        cases u <;> try rfl
+        rename_i a; cases a <;> try rfl
+        rename_i a
+        simp only [external, List.map_cons, show r.value (.ref (some a)) = .ref (some a) from rfl, world, heap_get]
+        cases w.heap[a]? <;> try rfl
+        rename_i o; cases o <;> try rfl
+        rename_i l q vs
+        simp only [Option.map_some, obj, accepts, List.length_map]
+        split
+        · simp only [step, frame, world, List.map_set, obj, List.map_append, List.map_cons, List.map_nil]
+        · rfl
       case decimal wide =>
         rcases st with _ | ⟨v, s⟩ <;> try rfl
         cases v <;> try rfl

@@ -602,7 +602,7 @@ public sealed class VerifyTests
         var subject = Compile("Impostor", Source("extern alias Other; " + framework, "", "Other::System.OverflowException"), MetadataReference.CreateFromImage(library).WithAliases(["Other"]));
 
         // The runtime takes the class from the library, so its own exception passes the catch. The search does not find this input.
-        var context = E2E.NewLoadContext("Impostor");
+        var context = TestImage.NewContext("Impostor");
         context.Resolving += (at, name) => name.Name == "mscorlib" ? at.LoadFromStream(new MemoryStream(library)) : null;
         var next = context.LoadFromStream(new MemoryStream(subject)).GetType("Impostor.P")!.GetMethod("Next")!;
         Assert.IsInstanceOfType<OverflowException>(Assert.ThrowsExactly<TargetInvocationException>(() => next.Invoke(null, [123456789])).InnerException);
@@ -665,7 +665,7 @@ public sealed class VerifyTests
         var today = Compile("Library", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Moved.Limits))]", MetadataReference.CreateFromImage(subject));
 
         // The search does not find that, because it calls only Next.
-        var context = E2E.NewLoadContext("Moved");
+        var context = TestImage.NewContext("Moved");
         var moved = context.LoadFromStream(new MemoryStream(subject));
         context.Resolving += (at, name) => name.Name == "Library" ? at.LoadFromStream(new MemoryStream(today)) : name.Name == "Moved" ? moved : null;
         var limits = moved.GetType("Moved.Limits")!;
@@ -723,18 +723,11 @@ public sealed class VerifyTests
         Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, every object has the field: " + proven);
 
         var image = await File.ReadAllBytesAsync(fixture.AssemblyPath);
-        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
-        {
-            // The assembly has one field, and the flags are the first two bytes of its row (ECMA-335 II.22.15).
-            var md = pe.GetMetadataReader();
-            var field = md.GetFieldDefinition(md.FieldDefinitions.Single());
-            var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field);
-            BitConverter.GetBytes((ushort)(field.Attributes | FieldAttributes.Static)).CopyTo(image, row);
-        }
+        // The assembly has one field.
+        image = ImageChanges.WithFieldFlag(image, TestImage.Field(image, "Held", "Box"), FieldAttributes.Static);
 
         // The search does not find that, because it never calls Set.
-        var context = E2E.NewLoadContext("Shared");
-        var boxes = context.LoadFromStream(new MemoryStream(image)).GetType("Shared.Boxes")!;
+        var boxes = TestImage.Load(image).GetType("Shared.Boxes")!;
         boxes.GetMethod("Set")!.Invoke(null, [5]);
         Assert.AreEqual(5, boxes.GetMethod("Fresh")!.Invoke(null, [0]));
         Assert.AreEqual(5, boxes.GetMethod("Next")!.Invoke(null, [0]));
@@ -807,20 +800,9 @@ public sealed class VerifyTests
 
         async Task Check(string name, string[] types, TypeAttributes added, bool loads, int exitCode, string code, Dictionary<string, string> refused)
         {
-            var changed = image.ToArray();
-            using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
-            {
-                var md = pe.GetMetadataReader();
-                foreach (var type in md.TypeDefinitions.Where(t => types.Contains(md.GetString(md.GetTypeDefinition(t).Name))))
-                {
-                    // The flags are the first four bytes of the row (ECMA-335 II.22.37).
-                    var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.TypeDef) + (MetadataTokens.GetRowNumber(type) - 1) * md.GetTableRowSize(TableIndex.TypeDef);
-                    BitConverter.GetBytes((int)(md.GetTypeDefinition(type).Attributes | added)).CopyTo(changed, row);
-                }
-            }
+            var changed = types.Aggregate(image, (i, type) => ImageChanges.WithTypeFlag(i, type, added));
 
-            var context = E2E.NewLoadContext("Marked");
-            var assembly = context.LoadFromStream(new MemoryStream(changed));
+            var assembly = TestImage.Load(changed);
             // Where only the box is changed, the runtime comes to it for one number, which the search does not find.
             object? Run() => assembly.GetType("Marked.Boxes", throwOnError: true)!.GetMethod("Fresh")!.CreateDelegate<Func<int, int>>()(123456789);
             if (loads)
@@ -887,20 +869,10 @@ public sealed class VerifyTests
         var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
         Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, the DLL of the compiler: " + proven);
         var changed = await File.ReadAllBytesAsync(fixture.AssemblyPath);
-        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(changed.ToArray(), writable: false)))
-        {
-            var md = pe.GetMetadataReader();
-            foreach (var (name, flags) in new[] { ("Spare", 0x1), ("Shared", 0x100) })
-            {
-                // The flags are the first two bytes of the row (ECMA-335 II.22.15).
-                var field = md.FieldDefinitions.Single(f => md.GetString(md.GetFieldDefinition(f).Name) == name);
-                var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field) + (MetadataTokens.GetRowNumber(field) - 1) * md.GetTableRowSize(TableIndex.Field);
-                BitConverter.GetBytes((ushort)((int)md.GetFieldDefinition(field).Attributes | flags)).CopyTo(changed, row);
-            }
-        }
+        changed = ImageChanges.WithFieldFlag(changed, TestImage.Field(changed, "Spare", "Box"), FieldAttributes.Private);
+        changed = ImageChanges.WithFieldFlag(changed, TestImage.Field(changed, "Shared", "Other"), (FieldAttributes)0x100);
 
-        var context = E2E.NewLoadContext("Unused");
-        var boxes = context.LoadFromStream(new MemoryStream(changed)).GetType("Unused.Boxes", throwOnError: true)!;
+        var boxes = TestImage.Load(changed).GetType("Unused.Boxes", throwOnError: true)!;
         int Run(string method, int a) => boxes.GetMethod(method)!.CreateDelegate<Func<int, int>>()(a);
         Assert.ThrowsExactly<TypeLoadException>(() => Run("Fresh", 123456789));
         // What the runtime throws here says that it did not find the row.
@@ -950,24 +922,14 @@ public sealed class VerifyTests
         Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, every row is for the interface: " + proven);
 
         var image = await File.ReadAllBytesAsync(fixture.AssemblyPath);
-        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
+        EntityHandle Method(string type, string name) => MetadataTokens.EntityHandle(TestImage.Method(image, name, type));
+        foreach (var (type, body, of, replaced) in new[] { ("G`1", "K", "Z", "L"), ("A", "X", "Z", "K"), ("B", "L", "A", "M") })
         {
-            var md = pe.GetMetadataReader();
-            TypeDefinition Type(string name) => md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == name);
-            MethodDefinitionHandle Method(string type, string name) => Type(type).GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name);
-            foreach (var (type, body, of, replaced) in new[] { ("G`1", "K", "Z", "L"), ("A", "X", "Z", "K"), ("B", "L", "A", "M") })
-            {
-                // A row has the class, the method that takes the place and the one that had it, each in two bytes.
-                var number = MetadataTokens.GetRowNumber(Type(type).GetMethodImplementations().Single());
-                var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodImpl) + (number - 1) * md.GetTableRowSize(TableIndex.MethodImpl);
-                BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(Method(type, body)))).CopyTo(image, row + 2);
-                BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(Method(of, replaced)))).CopyTo(image, row + 4);
-            }
+            image = ImageChanges.WithOverride(image, type, Method(of, replaced), Method(type, body));
         }
 
         // The search does not find the number.
-        var context = E2E.NewLoadContext("Tied");
-        var tied = context.LoadFromStream(new MemoryStream(image));
+        var tied = TestImage.Load(image);
         Assert.AreEqual(2, tied.GetType("Tied.Calls")!.GetMethod("Above")!.Invoke(null, [Activator.CreateInstance(tied.GetType("Tied.B")!), 123456789]));
 
         var dll = fixture.WithImage(image);
@@ -1037,9 +999,7 @@ public sealed class VerifyTests
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
         byte[] il = [0x02, 0x2C, 0x02, 0x1D, 0x2A, 0x1B, 0x2A]; // ldarg.0; brfalse.s +2; ldc.i4.7; ret; ldc.i4.5; ret
-        var at = image.AsSpan().IndexOf(il);
-        Assert.IsGreaterThan(0, at, "The compiler wrote the expected code.");
-        image[at + 3] = 0x00; // nop instead of ldc.i4.7
+        image.AsSpan(ImageChanges.Only(image, il))[3] = 0x00; // nop instead of ldc.i4.7
         var damaged = fixture.WithImage(image);
 
         var outDir = fixture.NewOut();
@@ -1120,16 +1080,11 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { "Check Unknown", "Read Proven", "Call Proven", "Same Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        void Replace(int token, int at, params byte[] il)
-        {
-            var found = image.AsSpan().IndexOf(il);
-            Assert.IsGreaterThan(0, found, "The compiler wrote the expected code.");
-            BitConverter.GetBytes(token).CopyTo(image, found + at);
-        }
+        void Replace(int token, string method, ProgramOp op) => image = ImageChanges.WithToken(image, TestImage.Method(image, method, "Shop"), op, _ => token);
 
-        Replace(0x06000003, 5, 0x03, 0x16, 0x2F, 0x0B, 0x72); // ldarg.1; ldc.i4.0; bge.s; ldstr
-        Replace(0x7A000004, 2, 0x02, 0x7B, 0x01, 0x00, 0x00, 0x04, 0x2A); // ldarg.0; ldfld Box::A; ret
-        Replace(0x7A000004, 2, 0x02, 0x28, 0x04, 0x00, 0x00, 0x06, 0x2A); // ldarg.0; call Two; ret
+        Replace(0x06000003, "Check", ProgramOp.Ldstr); // the text of the exception
+        Replace(0x7A000004, "Read", ProgramOp.Ldfld);
+        Replace(0x7A000004, "Call", ProgramOp.Call);
         var changed = fixture.WithImage(image);
 
         var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Tokens=" + changed);
@@ -1206,9 +1161,7 @@ public sealed class VerifyTests
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
         byte[] il = [0x03, 0x45, 0x03, 0x00, 0x00, 0x00]; // ldarg.1; switch with three targets
-        var at = image.AsSpan().IndexOf(il);
-        Assert.IsGreaterThan(0, at, "The compiler wrote the expected code.");
-        image[at + 2] = 100;
+        image.AsSpan(ImageChanges.Only(image, il))[2] = 100;
         var changedOut = fixture.NewOut("changed");
         var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "DamagedClass=" + fixture.WithImage(image));
 
@@ -1320,25 +1273,24 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { "Reset Proven", "Read Proven", "Store Proven", "Call Proven", "Give Proven", "Both Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
-        // Every operand behind the opcode, in their order.
-        void Replace(string method, params byte[] opcode)
+        // The operands of all such instructions, in their order.
+        void Replace(string method, ProgramOp op)
         {
-            byte[] Code(string name) => shop.GetMethod(name)!.GetMethodBody()!.GetILAsByteArray()!;
-            foreach (var (to, from) in Places(Code(method), opcode).Zip(Places(Code("Other" + method), opcode)))
+            var (to, from) = (TestImage.Method(image, method, "Shop"), TestImage.Method(image, "Other" + method, "Shop"));
+            var count = Math.Min(ImageChanges.Operands(image, to, op).Count, ImageChanges.Operands(image, from, op).Count);
+            Assert.IsGreaterThan(0, count, method);
+            for (var i = 0; i < count; i++)
             {
-                Code("Other" + method).AsSpan(from, 4).CopyTo(image.AsSpan(image.AsSpan().IndexOf(Code(method)) + to));
+                image = ImageChanges.AsIn(image, op, to, from, i, i);
             }
         }
 
-        static IEnumerable<int> Places(byte[] il, byte[] opcode) => Enumerable.Range(0, il.Length - 4 - opcode.Length).Where(at => il.AsSpan(at, opcode.Length).SequenceEqual(opcode)).Select(at => at + opcode.Length);
-
-        Replace("Reset", 0xFE, 0x15);
-        Replace("Read", 0x28);
-        Replace("Store", 0x28);
-        Replace("Call", 0x28);
+        Replace("Reset", ProgramOp.Initobj);
+        Replace("Read", ProgramOp.Call);
+        Replace("Store", ProgramOp.Call);
+        Replace("Call", ProgramOp.Call);
         // Of the struct this delegate takes nothing else in the program says what it is.
-        Replace("RunRow", 0x6F);
+        Replace("RunRow", ProgramOp.Callvirt);
         var changed = fixture.WithImage(image);
         Assert.AreEqual(123456789, System.Reflection.Assembly.Load(image).GetType("Shop")!.GetMethod("Reset")!.Invoke(null, [123456789]), "The rule is false for the changed DLL.");
 
@@ -1350,8 +1302,8 @@ public sealed class VerifyTests
         foreach (var (place, reason) in new[]
         {
             ("(12,23)", "Shop::Reset clears a variable with an initobj for another type (IL offset 22); that is outside the profile."),
-            ("(22,24)", "The method Shop::Read uses a Nullable or a struct as one of another type (IL offset "),
-            ("(31,23)", "The method Shop::Store uses a Nullable or a struct as one of another type (IL offset "),
+            ("(22,24)", "The method Shop::Read uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset "),
+            ("(31,23)", "The method Shop::Store uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset "),
             ("(40,24)", "The method Shop::RunInt calls a delegate, and the program makes one of Shop::First, which takes another Nullable or struct (IL offset "),
             ("(48,24)", "The method Shop::RunRow has an invalid path: the instruction finds other values than it needs"),
         })
@@ -1399,22 +1351,16 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { "Local Proven", "Parameter Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
         // The address in front of the constructor, and the loads in front of the two fields.
-        void Replace(string method, byte[] address, byte load, byte[] otherAddress, byte otherLoad)
+        void Replace(string method, string address, string load, string otherAddress, string otherLoad)
         {
-            var code = shop.GetMethod(method)!.GetMethodBody()!.GetILAsByteArray()!;
-            var body = image.AsSpan(image.AsSpan().IndexOf(code), code.Length);
-            byte[] call = [.. address, 0x20, 0xFF, 0xFF, 0xFF, 0x7F], field = [load, 0x7B];
-            otherAddress.CopyTo(body[body.IndexOf(call)..]);
-            for (var next = body.IndexOf(field); next >= 0; next = body.IndexOf(field))
-            {
-                body[next] = otherLoad;
-            }
+            var token = TestImage.Method(image, method, "Shop");
+            image = ImageChanges.WithCode(image, token, address + "20FFFFFF7F", otherAddress + "20FFFFFF7F");
+            image = ImageChanges.WithCode(image, token, load + "7B", otherLoad + "7B");
         }
 
-        Replace("Local", [0x12, 1], 0x07, [0x12, 0], 0x06);
-        Replace("Parameter", [0x12, 0], 0x06, [0x0F, 0], 0x02);
+        Replace("Local", "1201", "07", "1200", "06");
+        Replace("Parameter", "1200", "06", "0F00", "02");
         var changed = fixture.WithImage(image);
         var other = System.Reflection.Assembly.Load(image).GetType("Shop")!;
         Assert.AreEqual(1, other.GetMethod("Local")!.Invoke(null, [1234003719]), "The rule is false for the changed DLL.");
@@ -1515,19 +1461,14 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { "Entries Proven", "Compared Proven", "Made Proven", "Handed Proven", "Base Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
-        byte[] Code(string name) => shop.GetMethod(name)!.GetMethodBody()!.GetILAsByteArray()!;
-        // The operands of the calls or of the newobj: a token of a method, a member or a generic method.
-        static int[] Operands(byte[] il, byte opcode) => [.. Enumerable.Range(1, il.Length - 4).Where(at => il[at - 1] == opcode && il[at + 3] is 0x06 or 0x0A or 0x2B)];
-        void Replace(string method, byte opcode, int to, int from)
-            => Code("Others").AsSpan(Operands(Code("Others"), opcode)[from], 4).CopyTo(image.AsSpan(image.AsSpan().IndexOf(Code(method)) + Operands(Code(method), opcode)[to]));
+        void Replace(string method, ProgramOp op, int to, int from)
+            => image = ImageChanges.AsIn(image, op, TestImage.Method(image, method, "Shop"), TestImage.Method(image, "Others", "Shop"), to, from);
 
-        const byte call = 0x28, create = 0x73;
         // In the method Others the call of OfCells comes first.
-        Replace("Entries", call, 1, 2);
-        Replace("Compared", call, 0, 1);
-        Replace("Made", create, 0, 0);
-        Replace("Handed", call, 1, 0);
+        Replace("Entries", ProgramOp.Call, 1, 2);
+        Replace("Compared", ProgramOp.Call, 0, 1);
+        Replace("Made", ProgramOp.Newobj, 0, 0);
+        Replace("Handed", ProgramOp.Call, 1, 0);
         var changed = fixture.WithImage(image);
         var loaded = System.Reflection.Assembly.Load(image);
         var rows = Array.CreateInstance(loaded.GetType("Row")!, 1);
@@ -1593,11 +1534,9 @@ public sealed class VerifyTests
         Assert.AreEqual(0, build.ExitCode, build.ToString());
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
-        int Token(string name) => shop.GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.MetadataToken;
-        var code = shop.GetMethod("Bound")!.GetMethodBody()!.GetILAsByteArray()!;
-        byte[] Call(string name) => [0x28, .. BitConverter.GetBytes(Token(name))];
-        Call("OfCell").CopyTo(image, image.AsSpan().IndexOf(code) + code.AsSpan().IndexOf(Call("OfRow")));
+        int Token(string name) => TestImage.Method(image, name, "Shop");
+        var call = ImageChanges.Operands(image, Token("Bound"), ProgramOp.Call).Single(c => BitConverter.ToInt32(image.AsSpan(c)) == Token("OfRow"));
+        BitConverter.GetBytes(Token("OfCell")).CopyTo(image.AsSpan(call));
         var changed = fixture.WithImage(image);
         var loaded = System.Reflection.Assembly.Load(image);
         var rows = Array.CreateInstance(loaded.GetType("Row")!, 1);
@@ -1665,14 +1604,14 @@ public sealed class VerifyTests
         CollectionAssert.AreEquivalent(new[] { "Virtual Proven", "Asked Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        var type = System.Reflection.Assembly.Load(image).GetType("Case")!;
-        byte[] Call(string name) => [0x28, .. BitConverter.GetBytes(type.GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.MetadataToken)];
+        int Token(string name) => TestImage.Method(image, name, "Case");
+        // Gives the offset of the call in the code: behind the header of the body, and the opcode is one byte in front of the operand.
         int Replace(string method, string from, string to)
         {
-            var code = type.GetMethod(method)!.GetMethodBody()!.GetILAsByteArray()!;
-            var at = code.AsSpan().IndexOf(Call(from));
-            Call(to).CopyTo(image, image.AsSpan().IndexOf(code) + at);
-            return at;
+            var call = ImageChanges.Operands(image, Token(method), ProgramOp.Call).Single(c => BitConverter.ToInt32(image.AsSpan(c)) == Token(from));
+            BitConverter.GetBytes(Token(to)).CopyTo(image.AsSpan(call));
+            var body = ImageChanges.Body(image, Token(method));
+            return call.Start.Value - 1 - body.Start.Value - ImageChanges.HeaderSize(image.AsSpan(body));
         }
 
         var offsets = new[] { ("(17,", "Virtual", Replace("Virtual", "OfTwo", "OfOne")), ("(28,", "Asked", Replace("Asked", "AsTwo", "AsOne")) };
@@ -1728,7 +1667,7 @@ public sealed class VerifyTests
         var image = File.ReadAllBytes(fixture.AssemblyPath);
         var row = System.Reflection.Assembly.Load(image).GetType("Row")!.MetadataToken & 0xFFFFFF;
         byte[] signature = [0x20, 1, 0x13, 1, 0x13, 0];
-        new byte[] { 0x12, checked((byte)(row << 2)) }.CopyTo(image, image.AsSpan().IndexOf(signature) + 4);
+        new byte[] { 0x12, checked((byte)(row << 2)) }.CopyTo(image.AsSpan(ImageChanges.Only(image, signature))[4..]);
         var changed = fixture.WithImage(image);
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => System.Reflection.Assembly.Load(image).GetType("Shop")!.GetMethod("Invoked")!.Invoke(null, [null, 123456789]));
         Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false for the changed DLL.");

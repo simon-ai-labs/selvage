@@ -32,7 +32,7 @@ public sealed record LiveEndpoint(string Pipe, string Lock, string Work, string 
                 Directory.CreateDirectory(directory);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (null, e.Message);
         }
@@ -105,12 +105,7 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<Func<
 
     private async Task<bool> ServeAsync(CancellationToken ct)
     {
-        FileStream held;
-        try
-        {
-            held = new FileStream(endpoint.Lock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        if (ExclusiveFile.TryOpen(endpoint.Lock) is not { } held)
         {
             return false;
         }
@@ -181,7 +176,7 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<Func<
             {
                 break;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 // Somebody else's process, or one that left at once. It has heard nothing.
                 heard = false;

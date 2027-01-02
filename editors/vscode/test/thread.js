@@ -35,7 +35,7 @@ exports.run = async () => {
 
   // The same text as plain text: the extension does not even start. An edit has nothing to wait for then, so it gets about the time that a verdict takes.
   const without = await series(await vscode.workspace.openTextDocument({ content: saved, language: "plaintext" }), () => new Promise(resolve => setTimeout(resolve, 1000)));
-  const extension = vscode.extensions.getExtension("simon-ai-labs.selvage");
+  const extension = vscode.extensions.getExtension("simon-ai-labs.selvage-live-verification");
   await extension.activate();
   const { states } = extension.exports;
   // Over is an edit when the service has said its last word, after the verdict.

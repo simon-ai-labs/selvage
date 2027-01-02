@@ -53,10 +53,11 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
         var (export, config, expected) = (Beside(proofs[0], ExportFile), Beside(proofs[0], ConfigurationFile), Beside(proofs[0], ChallengeExport));
         static string Module(KernelProof proof, string file) => proof.Rule + "." + Path.GetFileNameWithoutExtension(file);
         string[] generated = [export, config, expected, .. proofs.SelectMany(p => new[] { Beside(p, ProofModule), $"'{Module(p, ProofModule)}'", Module(p, ProofModule), Beside(p, ChallengeFile), Beside(p, ChallengeModule) })];
-        ToolCall<KernelReport> Failed(ProcessResult p, string what) => p.TimedOut
-            ? new(ToolOutcome.TimedOut, null, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p)
-            : new(p.Outcome, null, "The second kernel could not be run: "
-                + (p.Started ? ToolText.Exited(what, p.ExitCode, p.StandardError, generated) : $"{what} was not found: {p.StandardError.Trim()}"), p);
+        ToolCall<KernelReport> Failed(ProcessResult p, string what)
+        {
+            const string cannot = "The second kernel could not be run: ";
+            return new(p.Outcome, null, p.Started ? p.Problem(what, run => cannot + ToolText.Exited(what, run.ExitCode, run.StandardError, generated))! : $"{cannot}{what} was not found: {p.StandardError.Trim()}", p);
+        }
 
         var asked = await lean.EnvironmentAsync(proofRoot, ct).ConfigureAwait(false);
         if (asked.Value is not { Prefix: { } prefix } package)
@@ -93,7 +94,7 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
                 return Failed(written, "leanexport");
             }
 
-            await File.WriteAllTextAsync(config, Configuration(export, shown, axioms), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(config, Configuration(export, shown, axioms), ct).ConfigureAwait(false);
             var p = await Run(package, "nanoda_bin", config).ConfigureAwait(false);
             if (p.TimedOut || !p.Started)
             {
@@ -113,7 +114,7 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
                 var compiled = new ProcessResult[proofs.Count];
                 await Parallel.ForAsync(0, proofs.Count, new ParallelOptions { MaxDegreeOfParallelism = lean.Gate?.Places ?? 1, CancellationToken = ct }, async (i, _) =>
                 {
-                    await File.WriteAllTextAsync(Beside(proofs[i], ChallengeFile), proofs[i].Challenge, ct).ConfigureAwait(false);
+                    await RunFiles.WriteAsync(Beside(proofs[i], ChallengeFile), proofs[i].Challenge, ct).ConfigureAwait(false);
                     compiled[i] = await Run(own, "lean", "-o", Beside(proofs[i], ChallengeModule), Beside(proofs[i], ChallengeFile), "--root=" + root).ConfigureAwait(false);
                 }).ConfigureAwait(false);
                 if (Array.Find(compiled, c => c.Outcome != ToolOutcome.Ok) is { } failed)
@@ -138,14 +139,14 @@ public sealed partial class SecondKernel(LeanRunner lean, TimeSpan timeout, IRea
             }
 
             return new ToolCall<KernelReport>(ToolOutcome.Ok, new KernelReport(Name, VersionLine().Match(version.StandardOutput) is { Success: true } v ? v.Groups[1].Value : "unknown",
-                Exporter(File.ReadLines(export).FirstOrDefault(string.Empty)), p.ExitCode, p.ExitCode == 0 ? p.StandardOutput : ToolText.Quote(p.StandardError, generated), definitions), "", p);
+                Exporter(RunFiles.Use(export, file => File.ReadLines(file).FirstOrDefault(string.Empty))), p.ExitCode, p.ExitCode == 0 ? p.StandardOutput : ToolText.Quote(p.StandardError, generated), definitions), "", p);
         }
         finally
         {
             // Some ten megabytes for every call, and derived from the proof files. These stay: whoever asked may have to ask again.
             foreach (var file in new[] { export, config, expected }.Concat(proofs.SelectMany(p => new[] { Beside(p, ChallengeFile), Beside(p, ChallengeModule) })))
             {
-                File.Delete(file);
+                RunFiles.Delete(file);
             }
         }
     }

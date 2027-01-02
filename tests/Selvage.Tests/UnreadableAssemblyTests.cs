@@ -37,7 +37,7 @@ public sealed class UnreadableAssemblyTests
         var bound = ContractProject.FromCompilation(compilation, CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         var source = bound.CodeRules.Single(c => c.Signature.Contains($"::{method}(", StringComparison.Ordinal));
-        using var image = new AssemblyImage(damaged is { } table ? TestAssemblies.WithRow(bytes, table, 1, 2, _ => 0xFFF0) : bytes);
+        using var image = new AssemblyImage(damaged is { } table ? ImageChanges.WithRow(bytes, table, 1, 2, _ => 0xFFF0) : bytes);
         var facts = AssemblyInspector.Inspect(image, "x.dll");
         var token = Convert.ToInt32(facts.Methods.Single(m => m.Signature == source.Signature).Token, 16);
         Assert.IsNull(CilExtractor.WhyNoBody(image, token), "The body itself is in order.");

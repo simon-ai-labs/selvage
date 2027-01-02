@@ -49,10 +49,14 @@ public sealed class EveryBuildTests
         StringAssert.Contains(debug.StandardOutput, "a = -2147483648");
         StringAssert.Contains(debug.StandardOutput, config);
         Assert.AreEqual(ResultStatus.Refuted, E2E.ReadResult(Evidence(fixture)).Results.Single().Status);
-        Assert.AreNotEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
+        var strict = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, strict.ExitCode, strict.StandardOutput);
+        StringAssert.Contains(strict.StandardOutput, "error SEL2001");
 
         File.WriteAllText(config, """{"release":"warning"}""");
-        Assert.AreNotEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Debug")).ExitCode);
+        strict = await BuildTests.BuildAsync(fixture, "-c", "Debug");
+        Assert.AreNotEqual(0, strict.ExitCode, strict.StandardOutput);
+        StringAssert.Contains(strict.StandardOutput, "error SEL2001");
         var release = await BuildTests.BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
         StringAssert.Contains(release.StandardOutput, "warning SEL2001");

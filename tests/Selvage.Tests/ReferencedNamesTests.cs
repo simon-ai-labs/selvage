@@ -15,8 +15,7 @@ public sealed partial class ReferencedAssembliesTests
 
     private static void IsAccepted(byte[] image, params byte[][] libraries)
     {
-        Expect.Accepted(Reason(image, libraries));
-        Assert.AreEqual("True", Run(image, libraries));
+        IsAnswered(null, "True", image, libraries);
     }
 
     private static void IsRefused(string part, string thrown, byte[] image, params byte[][] libraries)
@@ -106,7 +105,7 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("A=B", "A=B", false)]
     public void AnUnusualNameIsNoFriend(string name, string written, bool isFriend)
     {
-        var library = TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{written}\")] {Library.Replace("public static string F()", "internal static string F()", StringComparison.Ordinal)}");
+        var library = TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{written}\")] {TestAssemblies.Replaced(Library, "public static string F()", "internal static string F()")}");
         var reason = Reason(Subject("throw new Exception(Its.L.F());", name: name), library);
         Assert.AreEqual(isFriend ? null : "T::M uses Its.L::F, to which Lib.dll gives no access (IL offset 4); the runtime throws there.", reason);
     }
@@ -145,12 +144,5 @@ public sealed partial class ReferencedAssembliesTests
         StringAssert.Contains(Reason(image, Renamed(library, [0xFF, 0xFE, 0xFF, 0xFE])) ?? "accepted", "has a name that is no valid text");
     }
 
-    private static byte[] Renamed(byte[] image, byte[] name)
-    {
-        var at = image.AsSpan().IndexOf<byte>([0xC3, 0xA4, 0xC3, 0xA4]);
-        Assert.IsGreaterThan(0, at);
-        var changed = (byte[])image.Clone();
-        name.CopyTo(changed, at);
-        return changed;
-    }
+    private static byte[] Renamed(byte[] image, byte[] name) => ImageChanges.WithBytes(image, "C3A4C3A4", Convert.ToHexString(name));
 }

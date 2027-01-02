@@ -24,6 +24,31 @@ public sealed class LoopRuleTests
         return (run, E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal), fixture, outDir);
     }
 
+    /// <summary>The synthetic tokens for a foreach and an immutable array are distinct, also in a proof and a refutation.</summary>
+    [TestMethod]
+    public async Task ForeachAndAnImmutableArrayKeepTheirOwnMeanings()
+    {
+        var (run, results, _, _) = await VerifyAsync("""
+            [Verify] public static int Good(List<int> xs, System.Collections.Immutable.ImmutableArray<int> frozen)
+            {
+                Spec.Requires(xs != null && !frozen.IsDefault);
+                Spec.Ensures((int r) => r == frozen.Length);
+                foreach (var x in xs) { Spec.Invariant((int passed) => passed >= 0); if (x < 0) return frozen.Length; }
+                return frozen.Length;
+            }
+            [Verify] public static int Wrong(List<int> xs, System.Collections.Immutable.ImmutableArray<int> frozen)
+            {
+                Spec.Requires(xs != null && !frozen.IsDefault);
+                Spec.Ensures((int r) => r == frozen.Length);
+                foreach (var x in xs) { Spec.Invariant((int passed) => passed >= 0); if (x < 0) return frozen.Length + 1; }
+                return frozen.Length + 1;
+            }
+            """);
+
+        Assert.AreEqual(ResultStatus.Proven, results["Good"].Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Refuted, results["Wrong"].Status, run.ToString());
+    }
+
     private const string Up = """
             [Verify] public static int Up(int n)
             {
@@ -1311,8 +1336,7 @@ public sealed class LoopRuleTests
 
         File.WriteAllText(file, EvidenceJson.Write(evidence with { Loops = [new LoopPlace(evidence.Loops![0].Head + 1, evidence.Loops[0].Slots)] }));
         var tampered = await fixture.RunAsync("check", outDir);
-        Assert.AreNotEqual(0, tampered.ExitCode, tampered.ToString());
-        StringAssert.Contains(tampered.Out + tampered.Error, Codes.StatementMismatch);
+        new RuleEvidence(outDir, results["Up"].Rule).IsRejected(tampered, Codes.StatementMismatch);
     }
 
     /// <summary>The same methods over an array, a list and a list behind the interface.</summary>

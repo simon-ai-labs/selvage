@@ -25,9 +25,12 @@ public sealed class SelfVerificationTests
 
     private const string OfAStruct = "an instance member of a struct cannot carry a rule";
     private const string ReadsAList = $"reads a list in a field or behind an interface; version {Published}, which checks this build, does not describe that (ADR-61, issue 117)";
+    private const string TakesAnImmutableArray = $"takes an ImmutableArray; version {Published}, which checks this build, does not describe that (ADR-77, issue 571)";
+    private const string TakesAListOfStructs = $"takes a list whose entries are structs; version {Published}, which checks this build, does not describe that (ADR-77, issue 571)";
     private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
     private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
     private const string SearchesAList = $"looks for the first entry of a list that meets a condition; version {Published}, which checks this build, does not describe that (ADR-74, issue 568)";
+    private const string QueriesAList = $"goes through a list with Where or Select; version {Published}, which checks this build, does not describe that (ADR-75, issue 569)";
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
     private const string WritesALong = $"makes a text of a long; version {Published}, which checks this build, does not describe that (ADR-71, issue 574)";
     private const string SearchesStrings = $"uses StartsWith or EndsWith; version {Published}, which checks this build, does not describe them (ADR-60, issue 116)";
@@ -78,9 +81,9 @@ public sealed class SelfVerificationTests
         ["ExtractedText.Instruction/1"] = WritesALong,
         ["ThreadReads.IsSettled/1"] = "adds two kinds to what a method with a rule says, so a rule would repeat the body",
         ["ProgramTypes.IsClass/1"] = AsksASet,
+        ["ProgramKinds.IsForeignEnum/1"] = AsksASet, // issue 497
         ["ProgramRegions.Own/1"] = UsesATuple,
         ["ProgramRegions.Nested/2"] = UsesATuple,
-        ["ProgramKinds.IsForeignEnum/1"] = AsksASet, // issue 497
         ["ProofIndex.Names/1"] = AsksASet,
         ["PortableProgram.Of/1"] = AsksASet, // issue 565
         ["TokenLabels.Of/1"] = AsksASet,
@@ -97,6 +100,17 @@ public sealed class SelfVerificationTests
         ["ObjectTranslator.get_FirstRoot/0"] = "a rule would repeat the body",
         ["ObjectTranslator.get_IsCondition/0"] = "a rule would repeat the body",
         ["IrObservation.get_IsCount/0"] = "a rule would repeat the body", // issue 568
+        ["IrTarget.get_Parameters/0"] = QueriesAList,
+        ["IrRule.get_Inputs/0"] = QueriesAList,
+        ["ProgramFilters.Between/3"] = QueriesAList,
+        ["ProgramTypes.IsQuery/1"] = SearchesAList, // issue 569
+        ["SyntheticTokens.IsOfQuery/1"] = "a rule would repeat the body", // issue 569
+        ["Query.get_Where/0"] = "adds a number to a field, so a rule would repeat the body", // issue 569
+        ["Query.get_Current/0"] = "adds a number to a field, so a rule would repeat the body", // issue 569
+        ["Query.get_Length/0"] = "adds a number to a field, so a rule would repeat the body", // issue 569
+        ["Query.get_Take/0"] = "adds a number to a field, so a rule would repeat the body", // issue 569
+        ["Query.get_OfSource/0"] = "adds a number to a field, so a rule would repeat the body", // issue 569
+        ["Query.get_OfWhere/0"] = "adds a number to a field, so a rule would repeat the body", // issue 569
         ["ProgramPaths.Field/2"] = SearchesAList,
         ["CallSite.Ahead/2"] = SearchesAList,
         ["CallSite.get_SecondBefore/0"] = SearchesAList,
@@ -112,6 +126,8 @@ public sealed class SelfVerificationTests
         ["IrValue.get_Overflow/0"] = OfAStruct,
         ["JobSlots.Enter/1"] = "makes an object and counts",
         ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
+        ["OutsideWords.Behind/1"] = "chooses a sentence, so a rule would repeat the body", // issue 473
+        ["ProgramExtraction.get_Unsupported/0"] = "returns a field of a field, so a rule would repeat the body", // issue 473
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
@@ -121,6 +137,16 @@ public sealed class SelfVerificationTests
         ["ProgramKinds.get_Void/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.get_OpenList/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.get_OpenNullable/0"] = "returns a constant and has no parameter",
+        ["ProgramStrings.Search/3"] = TakesAListOfStructs, // issue 571
+        ["Structs.Holds/1"] = TakesAListOfStructs, // issue 571
+        ["ProgramKinds.IsString/1"] = "a rule would repeat the body", // issue 571
+        ["ObjectTranslator.Is/2"] = "a rule would repeat the body", // issue 571
+        ["IrSlot.Immutable/1"] = "a rule would repeat the body", // issue 571
+        ["ProgramKinds.get_OpenImmutable/0"] = "returns a constant and has no parameter", // issue 571
+        ["ProgramImmutable.Load/1"] = "a table from one kind to a number, so a rule would repeat the body", // issue 571
+        ["ObjectProber.IsImmutable/1"] = SearchesStrings, // issue 571
+        ["ReferencedAssemblies.IsLoose/1"] = TakesAnImmutableArray, // issue 571
+        ["Shapes.GetGenericTypeParameter/2"] = TakesAnImmutableArray, // issue 571
         ["ProgramKinds.get_Handler/0"] = "returns a constant and has no parameter",
         ["ProgramBuilder.get_Kind/0"] = "returns a constant and has no parameter",
         ["ProgramKinds.GetFunctionPointerType/1"] = "takes a struct of .NET",
@@ -325,11 +351,12 @@ public sealed class SelfVerificationTests
         TestContext.WriteLine(Share("Without them", secured, methods - roslyn));
     }
 
-    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds.</summary>
+    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds,
+    /// also not the type with empty methods that stands for an <c>extension</c> block.</summary>
     private static List<MethodInfo> Compiled(string assembly)
     {
         const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t)).SelectMany(t => t.GetMethods(all))
+        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t) && t.Name[0] != '<').SelectMany(t => t.GetMethods(all))
             .Where(m => m.GetMethodBody() is not null && m.Name[0] != '<' && !IsGenerated(m))];
 
         static bool IsGenerated(MemberInfo member) => member.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) || member.IsDefined(typeof(GeneratedCodeAttribute), inherit: false)
@@ -378,7 +405,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or SearchesAList or WritesANumber).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or SearchesAList or QueriesAList or WritesANumber or TakesAnImmutableArray or TakesAListOfStructs).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains($"Include=\"Selvage.Build\" Version=\"{Published}\"", StringComparison.Ordinal),
             $"Selvage.Build is no longer {Published}. Give these a rule or another reason: " + string.Join(", ", waiting));

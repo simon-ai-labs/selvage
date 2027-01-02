@@ -188,7 +188,7 @@ public sealed class TupleRuleTests // issue 579
         Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Status == ResultStatus.Proven));
     }
 
-    /// <summary>A clause with a condition for the entries brings along that none of them is null, as .NET has it. The code is a loop.</summary>
+    /// <summary>A clause with a condition for the entries brings along that none of them is null, as .NET has it. The code is a loop or the same question (issue 571).</summary>
     [TestMethod]
     public async Task LoopsOverAListOfTuplesAreProvenAndRefuted()
     {
@@ -213,7 +213,7 @@ public sealed class TupleRuleTests // issue 579
         var run = await fixture.RunAsync("verify", outDir);
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         var results = E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal);
-        foreach (var right in new[] { "AllPositive", "AnyEqual" })
+        foreach (var right in new[] { "AllPositive", "AnyEqual", "Called" })
         {
             Assert.AreEqual(ResultStatus.Proven, results[right].Status, right + run);
         }
@@ -223,9 +223,6 @@ public sealed class TupleRuleTests // issue 579
             Assert.AreEqual(ResultStatus.Refuted, results[wrong].Status, wrong + run);
             Assert.IsNotNull(results[wrong].Counterexample);
         }
-
-        // The call itself is described for other entries only (issue 571).
-        Assert.AreEqual(ResultStatus.Unsupported, results["Called"].Status, run.ToString());
     }
 
     /// <summary>Of an entry that no clause names nothing is assumed: the model knows entries that are null there, and the rule stays open.</summary>
@@ -296,11 +293,11 @@ public sealed class TupleRuleTests // issue 579
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         var lines = Source(Wrong).Split('\n');
         var results = E2E.ReadResult(outDir).Results;
-        void Refuted(string title, string clause, string[] arguments, string returned)
+        void Refuted(string title, string clause, string[] arguments, string expected)
         {
             var found = results.Single(r => r.Title == title).Counterexample!;
             CollectionAssert.AreEqual(arguments, found.Args.ToArray());
-            Assert.AreEqual(returned, found.Actual);
+            Assert.AreEqual(expected, found.Actual);
             StringAssert.Contains(lines[found.Violated!.Line - 1], clause);
         }
 

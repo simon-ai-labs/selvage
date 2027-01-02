@@ -17,9 +17,16 @@ public static class BindCommand
         var contracts = await ContractProject.BindAsync(project, configuration, framework, ct).ConfigureAwait(false);
         if (json)
         {
-            if (output is not null && contracts.Errors.Count == 0)
+            try
             {
-                await File.WriteAllTextAsync(output, contracts.IrJson, ct).ConfigureAwait(false);
+                if (output is not null && contracts.Errors.Count == 0)
+                {
+                    await RunFiles.WriteAsync(output, contracts.IrJson, ct).ConfigureAwait(false);
+                }
+            }
+            catch (RunFileException e)
+            {
+                return AnswerWriter.Fail(json, CheckAnswer.ToolName, AnswerScope.Project, Codes.ToolFailure, e.Message);
             }
 
             return AnswerWriter.Write(json, CheckAnswer.Of(contracts, Path.GetDirectoryName(project)!), answer => answer.Summary);
@@ -37,7 +44,7 @@ public static class BindCommand
 
         if (output is not null)
         {
-            await File.WriteAllTextAsync(output, contracts.IrJson, ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(output, contracts.IrJson, ct).ConfigureAwait(false);
         }
 
         foreach (var (id, digest) in contracts.Digests.OrderBy(d => d.Key, StringComparer.Ordinal))

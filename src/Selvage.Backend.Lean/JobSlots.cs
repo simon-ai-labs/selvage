@@ -55,32 +55,19 @@ public sealed class JobSlots(string directory, int count, TextWriter output)
 
             for (var i = 0; i < count && !_unusable; i++)
             {
-                if (Open(Path.Combine(directory, i.ToString(CultureInfo.InvariantCulture))) is { } file)
+                if (ExclusiveFile.TryOpen(Path.Combine(directory, i.ToString(CultureInfo.InvariantCulture))) is { } file)
                 {
                     return Enter(file);
                 }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             _unusable = true;
             output.WriteLine($"Selvage: '{directory}' cannot be used, so this run does not see how many proofs others are checking: {e.Message}");
         }
 
         return _unusable ? Enter(null) : null;
-    }
-
-    /// <summary>Null if somebody holds it.</summary>
-    private static FileStream? Open(string file)
-    {
-        try
-        {
-            return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (IOException) when (File.Exists(file))
-        {
-            return null;
-        }
     }
 
     private Slot Enter(FileStream? file)

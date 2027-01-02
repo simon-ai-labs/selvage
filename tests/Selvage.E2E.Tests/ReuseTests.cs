@@ -72,10 +72,7 @@ public sealed class ReuseTests
         };
         var sample = await Shared.SampleAsync();
         var outDir = sample.CopyEvidence("altered");
-        var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
-        var evidence = E2E.ReadJson(path);
-        change(evidence);
-        File.WriteAllText(path, evidence.ToJsonString());
+        new RuleEvidence(outDir, E2E.ReadResult(outDir).Results[0].Rule).Edit(change);
 
         await VerifyAsync(sample.Fixture, outDir, kept: 0);
     }
@@ -149,10 +146,8 @@ public sealed class ReuseTests
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
         var outDir = fixture.NewOut();
         await VerifyAsync(fixture, outDir, kept: 0);
-        var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
-        var evidence = E2E.ReadJson(path);
-        evidence["durationMs"] = Written;
-        File.WriteAllText(path, evidence.ToJsonString());
+        var evidence = new RuleEvidence(outDir, E2E.ReadResult(outDir).Results[0].Rule);
+        evidence.Edit(e => e["durationMs"] = Written);
 
         // The same DLL twice, then another DLL with the same proof file, then that one again.
         foreach (var source in new[] { Sources.Ledger(), Sources.Ledger(), Sources.Ledger() + "\n// end\n", Sources.Ledger() + "\n// end\n" })
@@ -160,12 +155,12 @@ public sealed class ReuseTests
             fixture.WriteSource(source);
             var expected = source == Sources.Ledger() ? Written : 0L;
             Assert.AreEqual(expected, (await VerifyAsync(fixture, outDir, kept: 1))[0].DurationMs);
-            Assert.AreEqual(expected, E2E.ReadJson(path)["durationMs"]!.GetValue<long>());
+            Assert.AreEqual(expected, E2E.ReadJson(Path.Combine(evidence.Job, JobFile.Evidence))["durationMs"]!.GetValue<long>());
         }
 
         fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody));
         Assert.AreNotEqual(Written, (await VerifyAsync(fixture, outDir, kept: 0))[0].DurationMs);
-        Assert.AreNotEqual(Written, E2E.ReadJson(path)["durationMs"]!.GetValue<long>());
+        Assert.AreNotEqual(Written, E2E.ReadJson(Path.Combine(evidence.Job, JobFile.Evidence))["durationMs"]!.GetValue<long>());
     }
 
     [TestMethod]

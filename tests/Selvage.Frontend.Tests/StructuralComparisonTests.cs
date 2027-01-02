@@ -226,7 +226,9 @@ public sealed class StructuralComparisonTests
     [DataRow("int[][]", "int[][]")]
     [DataRow("int[,]", "int[*,*]")]
     [DataRow("System.DayOfWeek[]", "System.DayOfWeek[]")]
-    [DataRow("List<Open>", "System.Collections.Generic.List<Open>", DisplayName = "list of a class that can have derived ones")]
+    [DataRow("System.Collections.Immutable.ImmutableArray<short>", "System.Collections.Immutable.ImmutableArray<short>")] // issue 571
+    [DataRow("System.Collections.Immutable.ImmutableArray<double>", "System.Collections.Immutable.ImmutableArray<double>")]
+    [DataRow("System.Collections.Immutable.ImmutableList<int>", "System.Collections.Immutable.ImmutableList<int>")]
     [DataRow("List<bool>", "System.Collections.Generic.List<bool>")]
     [DataRow("IReadOnlyList<double>", "System.Collections.Generic.IReadOnlyList<double>")]
     [DataRow("List<int[]>", "System.Collections.Generic.List<int[]>")]
@@ -239,7 +241,17 @@ public sealed class StructuralComparisonTests
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + shown);
-        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a sealed class of the same assembly or a tuple");
+        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a sealed class or a struct of the same assembly or a tuple; as a parameter or a field also such a list of any other class of the assembly, and an ImmutableArray<T> of any of these entries; and as a parameter an IEnumerable<T> of what a list can hold");
+    }
+
+    /// <summary>Two entries of a class that is not sealed can have fields of derived classes, which nothing here compares.</summary>
+    [TestMethod] // issue 571
+    public void EntriesOfAClassThatIsNotSealedAreNotCompared()
+    {
+        var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays("List<Open>", "Spec.Ensures((bool r) => Spec.SameValues(a, b));"))).Diagnostics.Single();
+
+        TestSources.AssertAt(diagnostic, "Spec.SameValues(a, b)");
+        StringAssert.Contains(diagnostic.GetMessage(), "a finite tree of sealed classes without a custom base, found Open");
     }
 
     [TestMethod]

@@ -6,16 +6,9 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class TypeNameTests
 {
-    private static int Token(byte[] image, string method)
-    {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        return MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, method)));
-    }
+    private static string? Program(byte[] image) => ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number).Unsupported;
 
-    private static string? Program(byte[] image) => ProgramExtractor.Extract(image, Token(image, "M"), [], texts: IrText.Number).Unsupported;
-
-    private static string? Single(byte[] image) => CilExtractor.Extract(image, Token(image, "M")).Extraction!.Decoding.Reason;
+    private static string? Single(byte[] image) => CilExtractor.Extract(image, TestImage.Method(image)).Extraction!.Decoding.Reason;
 
     /// <summary>The method needs none of the renamed references: which type a name in the tables means is a question for the whole assembly.</summary>
     [TestMethod]
@@ -193,7 +186,7 @@ public sealed class TypeNameTests
     {
         var image = TestAssemblies.Compile("User", "public enum Kind { Low } public static class T { public static Kind M(Kind a) => a; }");
 
-        Assert.HasCount(expected, Enums(TestAssemblies.WithReference(image, "System.Private.CoreLib", key: key), []));
+        Assert.HasCount(expected, Enums(ImageChanges.WithReference(image, "System.Private.CoreLib", key: key), []));
     }
 
     /// <summary>

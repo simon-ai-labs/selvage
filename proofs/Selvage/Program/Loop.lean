@@ -177,8 +177,18 @@ def emptyVC (l : Loc) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld �
   | some _ => .need (.eq (.len l) (.lit 0)) (k (.bool, some (.tt, .tt)) w)
   | none => k (.int64, none) w
 
+/-- The result of a query (ADR-75): at every position of its source where it has an entry, the condition holds for that entry. -/
+def gatheredVC (ps : List Pair) (it : Items) (s : Scan) (gives : SVal) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
+  match start params 0 with
+  | some (args, _) => if w.steady = true then
+      .all (.assume (insideTerm s.of) (pathVC w.anywhere.path (knownVC params p args ⟨ps, [], [], []⟩ s.of none w.anywhere fun w =>
+          .assume s.holds (sameVC params p args r it gives gives { w with path := learn w.path s.holds true } fun t _ => .done t))))
+        (k (.bool, some (.tt, .tt)) w)
+    else k (.int64, none) w
+  | none => k (.int64, none) w
+
 /-- The value of a condition for the entries of what was returned. Of parameter `a` it is that of the comparison in its place, `n` being the first of them. -/
-def returnedVC (origins : List Nat) (n : Nat) (it : Items) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
+def returnedVC (ps : List Pair) (origins : List Nat) (n : Nat) (it : Items) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
   match r with
   | some .null => k (.bool, some (.tt, .tt)) w
   | some (.loc (.arg a)) => match origins.findIdx? (· == a) with
@@ -187,14 +197,15 @@ def returnedVC (origins : List Nat) (n : Nat) (it : Items) (w : SWorld) (k : Ty 
   | some (.loc l) => emptyVC params p l w k
   | some (.new m) => match w.news[m]? with
     | some (.items _ vs) => eachVC params p args r it vs .tt w fun t w => k (.bool, some (.tt, t)) w
+    | some (.gathered _ _ s gives _) => gatheredVC params p r ps it s gives w k
     | _ => k (.int64, none) w
   | _ => k (.int64, none) w
 
 /-- The value the comparisons have in the postcondition. -/
-def resultEntriesVC (origins : List Nat) : Nat → List Items → SWorld → (List (Ty × Option (Term × Term)) → SWorld → VC) → VC
+def resultEntriesVC (ps : List Pair) (origins : List Nat) : Nat → List Items → SWorld → (List (Ty × Option (Term × Term)) → SWorld → VC) → VC
   | _, [], w, k => k [] w
-  | n, it :: its, w, k => if it.atResult then returnedVC params p args r origins n it w fun t w => resultEntriesVC origins (n + origins.length) its w fun ts w => k (t :: ts) w
-    else resultEntriesVC origins (n + 1) its w fun ts w => k (it.value n :: ts) w
+  | n, it :: its, w, k => if it.atResult then returnedVC params p args r ps origins n it w fun t w => resultEntriesVC ps origins (n + origins.length) its w fun ts w => k (t :: ts) w
+    else resultEntriesVC ps origins (n + 1) its w fun ts w => k (it.value n :: ts) w
 end
 
 def inBoth (a b : Nat) : Term := .and (.lt .index (.len (.arg a))) (.lt .index (.len (.arg b)))
@@ -231,7 +242,7 @@ def witnessVC (params : List Kind) (p : Program) (args : List SVal) (r : Option 
 def returnVC (c : Contract) (p : Program) (ps : List Pair) (args : List SVal) (origins : List Nat) (wit : Option Nat) (scans : List Scan) (r : Option SVal) (w : SWorld) : VC :=
   if w.writes.isEmpty = true then
     observeAll c.params p args r c.observe w fun env w => witnessVC c.params p args r ps wit w fun w => foundVC c.params p args r ps 0 scans w fun w =>
-      resultEntriesVC c.params p args r origins 0 c.items w fun same _ => match scalarResult c.returns r with
+      resultEntriesVC c.params p args r ps origins 0 c.items w fun same _ => match scalarResult c.returns r with
       | some result => match translate (env ++ same) result c.ensures with
         | some (.bool, d, v) => .done (d.mkAnd v)
         | _ => .fail
@@ -887,10 +898,70 @@ theorem emptyVC_sound {args : List SVal} {l : Loc} {it : Items} {w : SWorld} {W 
   · exact ⟨_, h, items_ty _ _ _⟩
 
 include hi hE in
-theorem returnedVC_sound {args : List SVal} {r : Option SVal} {origins : List Nat} {n : Nat} {it : Items} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC}
-    (hat : it.atResult = true) (hok : ∀ n, AllOk E n args) (hr : Rep E w W) (hro : OptOk E w.news.length r)
+theorem gatheredVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps : List Pair} (hsames : E.Sames 0 ps) {args : List SVal} (hok : ∀ n, AllOk E n args) (hden : args.map (SVal.den E) = E.args)
+    (hps : ∀ q ∈ ps, q.items.params E.params args = some (q.left, q.right)) {m : Nat} {it : Items} {l : Bool} {elem : Kind} {s : Scan} {gives : SVal} {size : Term} {w : SWorld} {W : World}
+    {k : Ty × Option (Term × Term) → SWorld → VC} (hat : it.atResult = true) (hr : Rep E w W) (hw : w.writes = []) (hm : w.news[m]? = some (.gathered l elem s gives size))
+    (h : (gatheredVC E.params p (some (.new m)) ps it s gives w k).holds E) :
+    ∃ t, (k t w).holds E ∧ ObsRep E t (it.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, some (.ref (some (E.world.heap.length + m))), E.world.texts⟩) := by
+  obtain ⟨h1, h2, ho, hup, hc⟩ := atResult_spec hat
+  have unknown (h : (k (.int64, none) w).holds E) : ∃ t, (k t w).holds E ∧
+      ObsRep E t (it.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, some (.ref (some (E.world.heap.length + m))), E.world.texts⟩) := ⟨_, h, items_ty _ _ _⟩
+  unfold gatheredVC at h
+  split at h
+  case h_2 => exact unknown h
+  rename_i args' _ hstart
+  split at h
+  case isFalse => exact unknown h
+  rename_i hst
+  obtain ⟨hall, h⟩ := h
+  refine ⟨_, h, .sure ⟨true, ?_, by simp [Env.prop]⟩⟩
+  obtain ⟨O, hO, hrep⟩ := hr.news m _ hm
+  have hrep : O = .items l elem (E.gathered s gives) := hrep
+  subst hrep
+  obtain ⟨_, _, hsimple, hfixed, hgives, _, hP⟩ := hr.newsOk _ (List.mem_of_getElem? hm)
+  have hmlt : m < w.news.length := (List.getElem?_eq_some_iff.mp hm).1
+  have hpairs : ∀ (n : Nat) (q : Pair), ps[n]? = some q → E.same n = E.compares q.items q.left q.right ∧ E.Knows (.arg q.left) ∧ E.Knows (.arg q.right) := by
+    intro n q hq
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hga, hgb, _, _⟩ := params_spec (hps q (List.mem_of_getElem? hq))
+    exact ⟨by have := hsames n q hq; rwa [Nat.zero_add] at this, (hok 0).get hga, (hok 0).get hgb⟩
+  have one : ∀ i < (E.items (E.loc s.of)).length, E.meets s i = true →
+      it.entries E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, some (.ref (some (E.world.heap.length + m))), E.world.texts⟩
+        (gives.den (E.at i fun _ => .code 0)) (gives.den (E.at i fun _ => .code 0)) = true := by
+    intro i hib hmeets
+    let E' := E.at i fun _ => .code 0
+    have hl' : E'.loc s.of = E.loc s.of := loc_fixed E i _ hfixed
+    have hin : E'.position none < (E'.items (E'.loc s.of)).length := by rw [hl']; exact hib
+    have hbody := hall i (fun _ => .code 0) (by
+      show E'.int .index < E'.int (.len s.of)
+      have h1 : E'.int .index = i := by simp only [Env.int]; rfl
+      have h2 : E'.int (.len s.of) = (E.items (E.loc s.of)).length := by simp only [Env.int, hl']; rfl
+      rw [h1, h2]; omega)
+    obtain ⟨_, hden', hok'⟩ := start_sound (E := E') hA hstart
+    have hrep' : Rep E' w.anywhere W := rep_at hst hr i _
+    replace hbody := pathVC_sound hrep'.path hbody
+    obtain ⟨w2, hs2, hr2, hbody⟩ := knownVC_sound (E := E') hi hE hok' hden' hA hpairs hin hrep' hw hbody
+    have hh : E'.prop s.holds := by simpa only [Env.meets, decide_eq_true_eq] using hmeets
+    replace hbody := hbody hh
+    have hs3 : w2.Same { w2 with path := learn w2.path s.holds true } := ⟨rfl, rfl, rfl, rfl⟩
+    have hg : gives.Ok E' w2.news.length := (hP i hib hmeets _).mono (Nat.zero_le _)
+    obtain ⟨t, _, _, _, ht, hiff⟩ := sameVC_sound (E := E') (res := some (.new m)) hi hE (hr2.same hs3 (learn_sound hr2.path (by simpa using hh))) (AllOk.cons hg (AllOk.cons hg (hok' _)))
+      (by intro u hu; cases hu; show m < w2.news.length; rw [hs2.news]; exact hmlt) hbody
+    have := hiff.mp ht
+    rw [show args'.map (SVal.den E') = args.map (SVal.den E) from hden'.trans hden.symm] at this
+    exact this
+  unfold Items.read Items.cut
+  simp only [h1, h2, hc, hup, ho, Place.at, deref, hO, Bool.false_eq_true, ite_false, beq_self_eq_true, Bool.true_and]
+  congr 1
+  refine (zip_self_all _ _).trans (List.all_eq_true.mpr fun x hx => ?_)
+  obtain ⟨i, hi', rfl⟩ := List.mem_map.mp hx
+  obtain ⟨hi1, hi2⟩ := List.mem_filter.mp hi'
+  exact one i (List.mem_range.mp hi1) hi2
+
+include hi hE in
+theorem returnedVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps : List Pair} (hsames : E.Sames 0 ps) {args : List SVal} {r : Option SVal} {origins : List Nat} {n : Nat} {it : Items} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC}
+    (hat : it.atResult = true) (hok : ∀ n, AllOk E n args) (hden : args.map (SVal.den E) = E.args) (hps : ∀ q ∈ ps, q.items.params E.params args = some (q.left, q.right)) (hr : Rep E w W) (hw : w.writes = []) (hro : OptOk E w.news.length r)
     (hv : E.Values ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩ args true n (origins.map it.about))
-    (h : (returnedVC E.params p args r origins n it w k).holds E) :
+    (h : (returnedVC E.params p args r ps origins n it w k).holds E) :
     ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ ObsRep E t (it.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩) := by
   obtain ⟨h1, h2, ho, hup, hc⟩ := atResult_spec hat
   have unknown {u : SWorld} (h : (k (.int64, none) u).holds E) (hs : w.Same u) (hr : Rep E u W) : ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧
@@ -929,29 +1000,33 @@ theorem returnedVC_sound {args : List SVal} {r : Option SVal} {origins : List Na
         exact (zip_self_all _ _).trans List.all_map
       · rw [ht, List.all_eq_true]
         simp only [Env.prop, true_and]; rfl
+    · rename_i hm
+      obtain ⟨t, h, ht⟩ := gatheredVC_sound hi hE hA hsames hok hden hps hat hr hw hm h
+      exact ⟨t, w, .refl w, hr, h, ht⟩
     · exact unknown h (.refl w) hr
   · exact unknown h (.refl w) hr
 
 include hi hE in
-theorem resultEntriesVC_sound {args : List SVal} {r : Option SVal} {origins : List Nat} {W : World} (hok : ∀ n, AllOk E n args) :
-    ∀ {its : List Items} {n : Nat} {w : SWorld} {k : List (Ty × Option (Term × Term)) → SWorld → VC}, Rep E w W → OptOk E w.news.length r →
+theorem resultEntriesVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps : List Pair} (hsames : E.Sames 0 ps) {args : List SVal} {r : Option SVal} {origins : List Nat} {W : World}
+    (hok : ∀ n, AllOk E n args) (hden : args.map (SVal.den E) = E.args) (hps : ∀ q ∈ ps, q.items.params E.params args = some (q.left, q.right)) :
+    ∀ {its : List Items} {n : Nat} {w : SWorld} {k : List (Ty × Option (Term × Term)) → SWorld → VC}, Rep E w W → w.writes = [] → OptOk E w.news.length r →
       E.Values ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩ args true n (compared origins its) →
-      (resultEntriesVC E.params p args r origins n its w k).holds E →
+      (resultEntriesVC E.params p args r ps origins n its w k).holds E →
       ∃ ts w', (k ts w').holds E ∧ EnvRep E ts (its.map (·.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩))
-  | [], _, w, _, _, _, _, h => ⟨[], w, h, .nil⟩
-  | it :: its, n, w, k, hr, hro, hv, h => by
+  | [], _, w, _, _, _, _, _, h => ⟨[], w, h, .nil⟩
+  | it :: its, n, w, k, hr, hw, hro, hv, h => by
     simp only [resultEntriesVC] at h
     simp only [compared] at hv
     split at h
     · rename_i ha
       rw [ite_eq_left ha] at hv
-      obtain ⟨t, w1, hs, hr1, h, ht⟩ := returnedVC_sound hi hE ha hok hr hro (fun m it' hm => hv m it' (by
+      obtain ⟨t, w1, hs, hr1, h, ht⟩ := returnedVC_sound hi hE hA hsames ha hok hden hps hr hw hro (fun m it' hm => hv m it' (by
         rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hm).1]; exact hm)) h
-      obtain ⟨ts, w2, h, hts⟩ := resultEntriesVC_sound hok hr1 (by rw [hs.news]; exact hro) (by have := hv.tail; rwa [List.length_map] at this) h
+      obtain ⟨ts, w2, h, hts⟩ := resultEntriesVC_sound hA hsames hok hden hps hr1 (by rw [hs.writes]; exact hw) (by rw [hs.news]; exact hro) (by have := hv.tail; rwa [List.length_map] at this) h
       exact ⟨_, w2, h, .cons ht hts⟩
     · rename_i ha
       rw [ite_eq_right ha] at hv
-      obtain ⟨ts, w2, h, hts⟩ := resultEntriesVC_sound hok hr hro (Env.Values.tail (its := [it]) hv) h
+      obtain ⟨ts, w2, h, hts⟩ := resultEntriesVC_sound hA hsames hok hden hps hr hw hro (Env.Values.tail (its := [it]) hv) h
       refine ⟨_, w2, h, .cons ?_ hts⟩
       show ObsRep E _ (it.read E.image _)
       exact ((hv 0 it rfl).1 (.inr rfl)).1
@@ -1161,7 +1236,7 @@ theorem returnVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {c : C
   obtain ⟨w3, hs3, hr3, h⟩ := foundVC_sound hi hE hA hok hden hps hs hss hr2 (by rw [hs2.writes, hs'.writes]; exact hw) (by rw [hs2.news, hs'.news]; exact hro) h
   have hvalues := values_hold (returned := true) hE hA (hok 0) hden hr hw hs ht (fun q hq => short_length hE hok (hps.params q hq)) hps.params hps.plain fun _ => hps.late
   rw [hc] at hvalues
-  obtain ⟨same, _, h, hsame⟩ := resultEntriesVC_sound hi hE hok hr3 (by rw [hs3.news, hs2.news, hs'.news]; exact hro) hvalues h
+  obtain ⟨same, _, h, hsame⟩ := resultEntriesVC_sound hi hE hA hs hok hden hps.params hr3 (by rw [hs3.writes, hs2.writes, hs'.writes]; exact hw) (by rw [hs3.news, hs2.news, hs'.news]; exact hro) hvalues h
   split at h
   case h_2 => exact h.elim
   rename_i t hres

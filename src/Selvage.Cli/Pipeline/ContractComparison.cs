@@ -281,18 +281,18 @@ public static class ContractComparison
             return Undecided + (lean is null ? ": Lean is not available." : ".");
         }
 
-        var directory = Directory.CreateDirectory(workDirectory).FullName;
+        var directory = RunFiles.CreateDirectory(workDirectory);
         async Task<bool> ProvenAsync(IrRule stronger, IrRule than)
         {
             var file = Path.Combine(directory, JobFile.Comparison);
-            await File.WriteAllTextAsync(file, Theorem(stronger, than), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(file, Theorem(stronger, than), ct).ConfigureAwait(false);
             try
             {
                 return (await lean.ProvenAsync(proofRoot, file, [(Refines, Statement)], allowedAxioms, ct).ConfigureAwait(false))[0];
             }
             finally
             {
-                File.Delete(file);
+                RunFiles.Delete(file);
             }
         }
 

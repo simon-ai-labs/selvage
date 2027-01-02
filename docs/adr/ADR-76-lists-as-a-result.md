@@ -55,14 +55,14 @@ The child process reports the entries of a returned array, `List<T>` and of what
 
 ## Limits
 
-- **A method cannot make a list yet.** `new List<T>()` and `Add` are [#573](https://github.com/simon-ai-labs/selvage/issues/573), `ToList` is [#569](https://github.com/simon-ai-labs/selvage/issues/569). Until then the result is a parameter, a field, null, or a new array behind an interface.
+- **A method makes a list only with `ToList` behind `Where` or `Select`** ([ADR-75](ADR-75-queries.md)). `new List<T>()` and `Add` are [#573](https://github.com/simon-ai-labs/selvage/issues/573). Otherwise the result is a parameter, a field, null, or a new array behind an interface.
 - `r.All(…)` and `r.Any(…)` stay open for a list from a field, unless it is known to be empty, and for a method that changes an object that was there before (ADR-10).
 - Beside a condition for the entries of the result, a loop has to run over a parameter, as ADR-10 asks. A `foreach` over an array the method made stays open.
 - `r.Count(…)` with a condition ([ADR-74](ADR-74-searches.md)) is understood, and a wrong number refuted, but no number of entries of a result is proven. `r.Any()` and `r.Count()` ask for the length and are proven.
 - `Spec.SameValues` of the result stays `SEL1001`. An entry at a position that a parameter or a field says (`r[k] == xs[k]`, [ADR-79](ADR-79-entries-at-a-position.md)) is proven for a list of the caller, and stays open in an array that the method made.
 - A method that returns an array behind an interface can carry a rule; one that reads `Count` or an entry of what such a method returned stays open, as before: the model reads an array behind an interface only in a clause (A44).
-- That a tuple in a returned list is not null is known only if a clause says something about the same list as a parameter: the precondition, where ADR-78 puts it, has no result. So a loop over `xs` that returns it stays open beside `r.All(x => x.Count > 0)` alone. An array of tuples cannot be made yet.
-- Structs of the assembly and other entries belong to [#571](https://github.com/simon-ai-labs/selvage/issues/571).
+- That a tuple or a struct in a returned list is not null is known only if a clause says something about the same list as a parameter: the precondition, where ADR-78 puts it, has no result. So a loop over `xs` that returns it stays open beside `r.All(x => x.Count > 0)` alone. An array of tuples cannot be made yet.
+- Structs of the assembly are entries of a returned list since [ADR-77](ADR-77-more-sequences-and-entries.md), and objects of a class that is not sealed are not.
 
 ## How it is checked
 

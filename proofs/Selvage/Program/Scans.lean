@@ -187,23 +187,23 @@ def Scanned (kind : ScanKind) (elem : Kind) (ys : List Value) (f : Nat → Bool)
   | .count => v = .num (.i32 (.ofNat 32 ((List.range ys.length).countP f)))
   | _ => (∃ j, ys[j]? = some v ∧ f j = true ∧ ∀ i < j, f i = false) ∨ kind = .orDefault ∧ v = elem.zero ∧ ∀ i < ys.length, f i = false
 
-private abbrev int (n : Nat) : Value := .num (.i32 (.ofNat 32 n))
+abbrev int (n : Nat) : Value := .num (.i32 (.ofNat 32 n))
 
-private theorem int_ge {i n : Nat} (hi : i ≤ 0x7FFFFFC7) (hn : n ≤ 0x7FFFFFC7) : compare .ge (int i) (int n) = some (decide (n ≤ i)) := by
+theorem int_ge {i n : Nat} (hi : i ≤ 0x7FFFFFC7) (hn : n ≤ 0x7FFFFFC7) : compare .ge (int i) (int n) = some (decide (n ≤ i)) := by
   have e {n : Nat} (h : n ≤ 0x7FFFFFC7) : (BitVec.ofNat 32 n).toInt = n := by
     rw [BitVec.toInt_eq_toNat_of_lt] <;> simp only [BitVec.toNat_ofNat] <;> omega
   simp only [compare, Cil.compare, Cil.test, e hi, e hn, Int.ofNat_le]
 
-private theorem int_next (k : Nat) : BitVec.ofNat 32 k + (1 : BitVec 32) = BitVec.ofNat 32 (k + 1) := by rw [BitVec.ofNat_add]; rfl
+theorem int_next (k : Nat) : BitVec.ofNat 32 k + (1 : BitVec 32) = BitVec.ofNat 32 (k + 1) := by rw [BitVec.ofNat_add]; rfl
 
 private theorem countP_next (f : Nat → Bool) (i : Nat) : (List.range (i + 1)).countP f = (List.range i).countP f + if f i then 1 else 0 := by
   rw [List.range_succ, List.countP_append]; simp [List.countP_cons]
 
-private theorem step_at {p : Program} {f : Frame} {w : World} {i : Instr} {next : Nat} (h : fetch f.code.instrs f.pc = some (i, next)) : step p f w = exec p f w next i := by
+theorem step_at {p : Program} {f : Frame} {w : World} {i : Instr} {next : Nat} (h : fetch f.code.instrs f.pc = some (i, next)) : step p f w = exec p f w next i := by
   simp only [step, h]
 
 /-- One step at an instruction that is not only computed. -/
-private theorem go_on {p : Program} {f f' g : Frame} {w w' u : World} (i : Instr) (next : Nat) (hf : fetch f.code.instrs f.pc = some (i, next)) (h : exec p f w next i = .next f' w')
+theorem go_on {p : Program} {f f' g : Frame} {w w' u : World} (i : Instr) (next : Nat) (hf : fetch f.code.instrs f.pc = some (i, next)) (h : exec p f w next i = .next f' w')
     (hr : Reaches p f' w' g u) : Reaches p f w g u := .next ((step_at hf).trans h) hr
 
 section
@@ -227,7 +227,7 @@ private theorem gives {fr : Frame} {W : World} {v : Value} {next : Nat} (hf : fe
     (hst : fr.stack = [v]) : run p 1 fr W = .returned (some v) W := by
   simp only [run, step, hf, exec, hr, hst, hv, ite_true]; cases h : fr.code.pending <;> simp only [Frame.handle]
 
-private theorem flag_zero (b : Bool) : isZero (.num (Cil.flag b)) = some (!b) := by cases b <;> rfl
+theorem flag_zero (b : Bool) : isZero (.num (Cil.flag b)) = some (!b) := by cases b <;> rfl
 
 theorem scan_sound (h : scanOf p t = some (kind, elem)) (ha : ∀ W, I W → W.heap[a]? = some (.items l elem ys)) (hd : ∀ W, I W → W.heap[d]? = some (.delegate target k))
     (hl : ys.length ≤ 0x7FFFFFC7) (hacc : ∀ y ∈ ys, elem.accepts y = true) (hbool : (p.image.method k).any (·.returns == some .bool) = true)

@@ -35,7 +35,7 @@ public sealed record LastResult
                 : Path.Combine(Path.GetDirectoryName(project)!, "obj") is var obj && Directory.Exists(obj) ? Below(Directory.GetDirectories(obj, "selvage*")) : [];
             return (files.Where(File.Exists).Select(f => Read(f, project, build?["required"].FirstOrDefault())).FirstOrDefault(r => r is not null), null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             return (null, $"The last result cannot be read: {e.Message}");
         }

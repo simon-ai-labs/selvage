@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Reflection.Emit;
+using System.Runtime.InteropServices;
 using Selvage.Cli.Identity;
 using Selvage.Frontend.Binding;
 
@@ -302,7 +304,7 @@ public sealed class ProgramModelTests
     private static CSharpCompilation CompilationFor(string source, OptimizationLevel optimization)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll" or "netstandard.dll").Select(p => MetadataReference.CreateFromFile(p));
+            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll" or "System.Collections.Immutable.dll" or "netstandard.dll").Select(p => MetadataReference.CreateFromFile(p));
         return CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization));
     }
@@ -773,7 +775,7 @@ public sealed class ProgramModelTests
             var space = "I" + expected.Count.ToString(CultureInfo.InvariantCulture);
             var end = refused ? "invalid" : extraction.Uncovered is not null ? "loop" : EndOnTheRuntime(subject);
             expected.Add($"{subject}: {end}");
-            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Unsupported = null };
+            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Refusal = null };
             lean.Append(CultureInfo.InvariantCulture, $"namespace {space}\n{ProgramText.Section(program, space)}\n#eval endOf \"{subject}\" Extracted.body \"{end}\"\nend {space}\n\n");
         }
 
@@ -850,17 +852,16 @@ public sealed class ProgramModelTests
 
     private static string EndAfterPoke(IlPrograms.IlProgram program, int a, int b)
     {
-        var type = E2E.NewLoadContext("Generated IL").LoadFromStream(new MemoryStream(program.Image)).GetType("T")!;
+        var type = TestImage.Load(program.Image).GetType("T")!;
         type.GetMethod("Poke")!.Invoke(null, null);
         return Run(type.GetMethod("M")!, [a, b]);
     }
 
     private static string EndOnTheRuntime(IlCase subject)
     {
-        var context = E2E.NewLoadContext("IL tests");
         try
         {
-            var method = context.LoadFromStream(new MemoryStream(subject.Assembly)).ManifestModule.ResolveMethod(subject.Token)!;
+            var method = TestImage.Load(subject.Assembly).ManifestModule.ResolveMethod(subject.Token)!;
             var self = method.IsStatic ? null : RuntimeHelpers.GetUninitializedObject(method.DeclaringType!);
             return method.Invoke(self, method.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray()) switch
             {
@@ -1714,6 +1715,88 @@ public sealed class ProgramModelTests
         }
     }
 
+    private const string QueryMethods = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static int Mark(int[] r) { var s = r.Length + 1; for (var n = 0; n < r.Length; n++) s = s * 31 + r[n]; return s; }
+            static int MarkList(List<int> r) { var s = r.Count + 1; for (var n = 0; n < r.Count; n++) s = s * 31 + r[n]; return s; }
+            static int Triple(int x) => x * 3;
+            public static int Kept(List<int> a, List<int> b, int i) => Mark(a.Where(x => x > 0).ToArray());
+            public static int KeptList(List<int> a, List<int> b, int i) => MarkList(a.Where(x => x >= i).ToList());
+            public static int Made(List<int> a, List<int> b, int i) => Mark(a.Select(x => x + i).ToArray());
+            public static int MadeList(List<Item> a, List<Item> b, int i) => MarkList(a.Select(x => x == null ? 9 : x.V).ToList());
+            public static long Wide(List<int> a, List<int> b, int i) { var r = a.Select(x => x * 3L).ToArray(); return r.Length < 1 ? -1 : r[r.Length - 1]; }
+            public static int Objects(List<Item> a, List<Item> b, int i) { var r = a.Where(x => x != null).ToList(); return r.Count == 0 ? -1 : r[0].V; }
+            public static bool SameObject(List<Item> a, List<Item> b, int i) { var r = a.Select(x => x).ToArray(); return r.Length >= 1 && r[0] == Enumerable.ToArray(a)[0]; }
+            public static int Nulls(List<Item> a, List<Item> b, int i) => a.Where(x => x == null).ToArray().Length;
+            public static int Group(List<int> a, List<int> b, int i) => Mark(a.Select(Triple).ToArray());
+            public static int Chain(List<int> a, List<int> b, int i) => Mark(a.Where(x => x != 0).Where(x => x > -5).Select(x => x - 1).Where(x => x != 4).ToArray());
+            public static int MapFirst(List<int> a, List<int> b, int i) => MarkList(a.Select(x => x + 1).Select(x => x * 2).Where(x => x > 0).ToList());
+            public static int Two(List<int> a, List<int> b, int i) { var p = a.Where(x => x > 0); var q = b.Select(x => -x); return Mark(q.ToArray()) - Mark(p.ToArray()); }
+
+            // When something runs: nothing before the end, per entry first the filter and then the projection, and all of it again for a second end.
+            public static int Lazy(List<int> a, List<int> b, int i) { var n = 0; var q = a.Where(x => { n++; return x > 0; }); var before = n; var r = q.ToArray(); return before * 100 + n * 10 + r.Length; }
+            public static int Order(List<int> a, List<int> b, int i) { var n = 1; a.Where(x => { n = n * 3 + 1; return x > 0; }).Select(x => { n = n * 3 + 2; return x; }).ToList(); return n; }
+            public static int Turned(List<int> a, List<int> b, int i) { var n = 1; a.Select(x => { n = n * 3 + 2; return x; }).Where(x => { n = n * 3 + 1; return x > 0; }).ToArray(); return n; }
+            public static int Twice(List<int> a, List<int> b, int i) { var n = 0; var q = a.Select(x => { n++; return x + n; }); var s = Mark(q.ToArray()); return s * 7 + Mark(q.ToArray()); }
+            public static int Shared(List<int> a, List<int> b, int i) { var q = a.Where(x => x > 0); var r = q.Select(x => x + 1); return Mark(r.ToArray()) * 5 + Mark(q.ToArray()); }
+            public static int Later(List<Item> a, List<Item> b, int i) { var q = a.Where(x => x != null && x.V > 0); if (a.Any() && Enumerable.ToArray(a)[0] != null) { Enumerable.ToArray(a)[0].V = 77; } var r = q.ToList(); return r.Count == 0 ? -1 : r[0].V; }
+            public static int Limit(List<int> a, List<int> b, int i) { var k = 0; var q = a.Where(x => x > k); k = 5; return q.ToArray().Length; }
+
+            // The result is a new one, never null, and an array without entries is the one that Array.Empty gives.
+            public static bool Fresh(List<int> a, List<int> b, int i) { var x = a.ToList(); var y = a.ToList(); return x != y && x != (object)a; }
+            public static bool FreshArray(List<int> a, List<int> b, int i) => Enumerable.ToArray(a) != Enumerable.ToArray(a);
+            public static bool NoneLeft(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToArray() == Array.Empty<int>();
+            public static bool NoneMade(List<int> a, List<int> b, int i) => a.Select(x => x).ToArray() == Array.Empty<int>();
+            public static bool NoneInList(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToList() != a.Where(x => x > 0 && x < 0).ToList();
+            public static int Written(List<int> a, List<int> b, int i) { var r = Enumerable.ToArray(a); if (r.Length >= 1) { r[0] = 1000; } return Mark(Enumerable.ToArray(a)); }
+
+            // What throws, and when.
+            public static int Reads(List<Item> a, List<Item> b, int i) => a.Select(x => x.V).ToArray().Length;
+            public static int Checked(List<int> a, List<int> b, int i) => Mark(a.Select(x => checked(x + 1)).ToArray());
+            public static int Wraps(List<int> a, List<int> b, int i) => Mark(a.Select(x => unchecked(x + 1)).ToArray());
+            public static int FilteredAway(List<int> a, List<int> b, int i) => Mark(a.Where(x => x != 0).Select(x => 100 / x).ToArray());
+            public static int Divides(List<int> a, List<int> b, int i) => Mark(a.Select(x => 100 / x).Where(x => x != 0).ToArray());
+            public static int NoEnd(List<Item> a, List<Item> b, int i) { var q = a.Select(x => x.V); return 5; }
+            public static int AtOnce(List<int> a, List<int> b, int i) { var n = 0; try { var q = a.Where(x => x > 0); n = 1; var r = q.ToArray(); n = 2; } catch (ArgumentNullException) { n += 10; } return n; }
+            public static int AtTheEnd(List<Item> a, List<Item> b, int i) { var n = 0; try { var q = a.Select(x => x.V); n = 1; var r = q.ToArray(); n = 2; } catch (NullReferenceException) { n += 10; } return n; }
+            public static int NoCondition(List<int> a, List<int> b, int i) { Func<int, bool> none = null; return a.Where(none).ToArray().Length; }
+            public static int NoFunction(List<int> a, List<int> b, int i) { Func<int, int> none = null; return a.Select(none).ToArray().Length; }
+            public static int NotAsked(List<int> a, List<int> b, int i) { Func<int, bool> none = null; try { var q = a.Where(none); return 1; } catch (ArgumentNullException) { return 2; } }
+        }
+        """;
+
+    /// <summary>
+    /// <c>Where</c>, <c>Select</c>, <c>ToArray</c> and <c>ToList</c> over lists, arrays and what stands behind <c>IReadOnlyList</c> and <c>IEnumerable</c> (ADR-75): null in the place of all three, no entry, null entries, chains, a query
+    /// that is used twice or never, what changes between the query and its end, how often and in which order the functions run, and ones that throw.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task QueriesBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 569
+    {
+        foreach (var (shape, type, arrays) in new[] { (ProgramShape.List, "List<$1>", false), (ProgramShape.Array, "$1[]", false), (ProgramShape.List, "IReadOnlyList<$1>", true), (ProgramShape.List, "IEnumerable<$1>", false), (ProgramShape.List, "IEnumerable<$1>", true) })
+        {
+            // Only the parameters: a result is a List or an array in each of them.
+            var source = Regex.Replace(QueryMethods, @"List<(\w+)>(?= [ab], | b, )", type);
+            var expected = await ItemsAgreeAsync(source, optimization, shape, arrays);
+            foreach (var name in new[] { "Kept", "MadeList", "Chain", "Lazy", "Fresh", "NoEnd", "NoCondition", "NoFunction" })
+            {
+                Assert.Contains(name + ": threw argumentNull", expected, type);
+            }
+
+            foreach (var line in new[] { "Reads: threw nullReference", "Checked: threw overflow", "Divides: threw divideByZero", "NoEnd: 5", "Fresh: 1", "NoneLeft: 1", "NoneMade: 1", "NoneMade: 0", "NoneInList: 1", "FreshArray: 0", "FreshArray: 1", "AtOnce: 10", "AtOnce: 2",
+                "AtTheEnd: 11", "AtTheEnd: threw argumentNull", "AtTheEnd: 2", "NotAsked: 2", "Later: 77", "Limit: 1", "Lazy: 0", "Lazy: 32", "SameObject: 1", "Nulls: 1" })
+            {
+                Assert.Contains(line, expected, type);
+            }
+
+            Assert.DoesNotContain(l => l.StartsWith("FilteredAway: threw divide", StringComparison.Ordinal), expected);
+        }
+    }
+
     /// <summary>
     /// An object behind <c>IReadOnlyList</c> that is neither an array nor a list is read through its enumerator (sources of .NET: <c>TryGetSpan</c> in Enumerable.cs). If that yields the entries of the
     /// index, as assumption A44 asks, the answers are those for a list, and the condition runs as often.
@@ -2277,7 +2360,7 @@ public sealed class ProgramModelTests
             Add("Set", method, extraction, "5", "8");
             // ldloca.s 0; ldarg.0; call .ctor
             var il = method.GetMethodBody()!.GetILAsByteArray()!;
-            changed.AsSpan(image.AsSpan().IndexOf(il) + il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8).Clear();
+            changed = ImageChanges.WithCode(changed, method.MetadataToken, Convert.ToHexString(il.AsSpan(il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8)), new string('0', 16));
         }
 
         foreach (var method in Methods(changed))
@@ -2285,7 +2368,7 @@ public sealed class ProgramModelTests
             var extraction = ProgramExtractor.Extract(changed, method.MetadataToken, []);
             StringAssert.Contains(extraction.Unsupported, $"The method T::{method.Name} reads a struct in a local variable that it has not set on every path (IL offset ");
             Assert.AreEqual("0", Run(method, [8]));
-            Add("Unset", method, extraction with { Image = extraction.Rejected, Unsupported = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
+            Add("Unset", method, extraction with { Image = extraction.Rejected, Refusal = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
         }
 
         await AgreeAsync(lean.ToString(), expected);
@@ -2657,6 +2740,100 @@ public sealed class ProgramModelTests
         }
     }
 
+    private static bool IsImmutable(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>);
+
+    /// <summary>The ImmutableArray with this array in it, and the one of default for null.</summary>
+    private static object Frozen(IList? array, Type element) => typeof(ImmutableCollectionsMarshal).GetMethod(nameof(ImmutableCollectionsMarshal.AsImmutableArray))!.MakeGenericMethod(element).Invoke(null, [array])!;
+
+    /// <summary>
+    /// IEnumerable and ImmutableArray as parameters (ADR-77), behind the first a list and an array: null and default, no entry, two parameters that are the same one,
+    /// a condition that throws, reading twice, and entries that are structs or of a class that is not sealed.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task MoreSequencesBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 571
+    {
+        const string header = "using System; using System.Collections.Generic; using System.Collections.Immutable; using System.Linq; public class Item { public int V; }\npublic static class T\n{\n";
+        const string conditions = """
+            static bool Good(Item x) => x.V > 0;
+            public static bool AllPositive(SEQ<int> a, SEQ<int> b, int i) => a.All(x => x > 0);
+            public static bool AnyMore(SEQ<long> a, SEQ<long> b, int i) => a.Any(x => x > i);
+            public static bool Twice(SEQ<int> a, SEQ<int> b, int i) => a.Any(x => x == i) && a.All(x => x <= i) && b.Any(x => x > 0);
+            public static bool AllGood(SEQ<Item> a, SEQ<Item> b, int i) => a.All(Good);
+            public static bool AnyRead(SEQ<Item> a, SEQ<Item> b, int i) => a.Any(x => x.V > 0);
+            public static int Calls(SEQ<int> a, SEQ<int> b, int i) { var n = 0; a.All(x => { n++; return x > 0; }); a.Any(x => { n += 100; return x > 0; }); return n; }
+            public static bool Nothing(SEQ<int> a, SEQ<int> b, int i) { Func<int, bool> none = null; return a.All(none); }
+
+            """;
+        const string members = """
+            public static int Length(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a.Length;
+            public static bool IsEmpty(ImmutableArray<Item> a, ImmutableArray<Item> b, int i) => a.IsEmpty;
+            public static bool IsDefault(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a.IsDefault;
+            public static bool IsDefaultOrEmpty(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a.IsDefaultOrEmpty;
+            public static int At(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a[i];
+            public static int Field(ImmutableArray<Item> a, ImmutableArray<Item> b, int i) => a[i].V;
+            public static bool Same(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a == b;
+            public static bool Differ(ImmutableArray<int> a, ImmutableArray<int> b, int i) => a != b;
+            public static int Sum(ImmutableArray<int> a, ImmutableArray<int> b, int i) { var sum = 0; for (var n = 0; n < a.Length; n++) sum = unchecked(sum + a[n]); return sum; }
+
+            """;
+        const string searches = """
+            public static int Number(IEnumerable<int> a, IEnumerable<int> b, int i) => a.Count();
+            public static bool Filled(IEnumerable<Item> a, IEnumerable<Item> b, int i) => a.Any();
+            public static int Counted(IEnumerable<int> a, IEnumerable<int> b, int i) => a.Count(x => x > i);
+            public static int Found(IEnumerable<int> a, IEnumerable<int> b, int i) => a.First(x => x > i);
+            public static int OrZero(IEnumerable<int> a, IEnumerable<int> b, int i) => a.FirstOrDefault(x => x > i);
+
+            """;
+        string Of(string text, string sequence) => header + text.Replace("SEQ", sequence, StringComparison.Ordinal) + "}";
+
+        foreach (var entry in new[] { "class", "struct" })
+        {
+            string As(string source) => source.Replace("public class Item", "public " + entry + " Item", StringComparison.Ordinal);
+            foreach (var arrays in new[] { false, true })
+            {
+                var passed = await ItemsAgreeAsync(As(Of(conditions, "IEnumerable")), optimization, ProgramShape.List, arrays);
+                foreach (var name in new[] { "AllPositive", "AnyMore", "Twice", "AnyRead", "AllGood" })
+                {
+                    Assert.Contains(name + ": 1", passed);
+                    Assert.Contains(name + ": 0", passed);
+                    Assert.Contains(name + ": threw argumentNull", passed);
+                }
+
+                Assert.AreEqual(entry == "class", passed.Contains("AllGood: threw nullReference"), "Only an entry that is an object can be null.");
+                Assert.Contains("Calls: 101", passed, "Both stop at the first entry that decides.");
+            }
+
+            var frozen = await ItemsAgreeAsync(As(Of(conditions, "ImmutableArray")), optimization, ProgramShape.Array);
+            foreach (var name in new[] { "AllPositive", "AnyMore", "Twice", "AnyRead", "AllGood" })
+            {
+                Assert.Contains(name + ": 1", frozen);
+                Assert.Contains(name + ": 0", frozen);
+                Assert.Contains(name + ": threw nullReference", frozen, "The ImmutableArray of default has no array.");
+            }
+
+            Assert.Contains("Nothing: threw nullReference", frozen, "The array is asked for before the function.");
+            Assert.Contains("Nothing: threw argumentNull", frozen);
+        }
+
+        foreach (var arrays in new[] { false, true })
+        {
+            var searched = await ItemsAgreeAsync(Of(searches, ""), optimization, ProgramShape.List, arrays);
+            foreach (var line in new[] { "Number: 0", "Number: 3", "Number: threw argumentNull", "Filled: 1", "Filled: 0", "Counted: 0", "Counted: threw argumentNull", "Found: 5", "Found: threw invalidOperation", "OrZero: 5", "OrZero: 0" })
+            {
+                Assert.Contains(line, searched);
+            }
+        }
+
+        var read = await ItemsAgreeAsync(Of(members, ""), optimization, ProgramShape.Array);
+        foreach (var line in new[] { "Length: 0", "Length: 3", "Length: threw nullReference", "IsEmpty: 1", "IsEmpty: threw nullReference", "IsDefault: 1", "IsDefault: 0", "IsDefaultOrEmpty: 1", "IsDefaultOrEmpty: 0",
+            "At: 5", "At: threw indexOutOfRange", "At: threw nullReference", "Field: 5", "Field: threw nullReference", "Same: 1", "Same: 0", "Differ: 1", "Differ: 0", "Sum: threw nullReference" })
+        {
+            Assert.Contains(line, read);
+        }
+    }
+
     private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape, bool arrays = false)
     {
         var image = Compile(source, optimization);
@@ -2701,7 +2878,8 @@ public sealed class ProgramModelTests
                     return element.IsEnum ? Enum.ToObject(element, value ?? 0) : Convert.ChangeType(value ?? 0, element, CultureInfo.InvariantCulture);
                 }
 
-                var made = value is null ? null : Activator.CreateInstance(item);
+                // A struct is always there, so null stands for its zero.
+                var made = value is null && !item.IsValueType ? null : Activator.CreateInstance(item);
                 item.GetField("V")!.SetValue(made ?? Activator.CreateInstance(item), (int)(value ?? 0));
                 return made;
             }
@@ -2719,7 +2897,7 @@ public sealed class ProgramModelTests
                     array.SetValue(Entry(values[n]), n);
                 }
 
-                return type.IsArray || arrays ? array : (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element), array)!;
+                return type.IsArray || arrays || IsImmutable(type) ? array : (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element), array)!;
             }
 
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
@@ -2759,7 +2937,7 @@ public sealed class ProgramModelTests
                 foreach (var index in new[] { 0, 1, 3, -1, int.MinValue })
                 {
                     inputs.Add($"([{string.Join(", ", heap)}], [{first}, {second}, {Lean(index)}])");
-                    var ran = Run(method, [a!, b!, index]);
+                    var ran = Run(method, IsImmutable(type) ? [Frozen(a, element), Frozen(b, element), index] : [a!, b!, index]);
                     expected.Add($"{method.Name}: {(type.IsInterface && ran == "threw argumentOutOfRange" ? "threw other" : ran)}");
                 }
             }

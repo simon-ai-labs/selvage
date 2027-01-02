@@ -623,7 +623,8 @@ the enumerator. So the calls get a meaning only in the code that C# makes for `f
 def External.changesList : External → Bool
   | .objectInit | .delegateNew | .delegateInvoke _ _ | .exception _ _ | .listCount | .listItem _ _ | .sequenceLength | .sequenceItem _ | .comparerNew | .sequenceEqual | .reverseInts | .iteratorEqual
   | .monitorEnter | .monitorExit | .join _ | .joinAll | .character _ | .ask _ | .tryGet _ | .decimal _ | .invariant | .nameOf
-  | .eachStart | .eachNext | .eachEntry | .eachEnd | .big _ | .builder _ | .opaque _ _ => false
+  | .eachStart | .eachNext | .eachEntry | .eachEnd | .big _ | .builder _ | .opaque _ _ | .sequenceNew _ _ => false
+  | .sequenceAdd _ => true
 
 def External.isEach : External → Bool
   | .eachStart | .eachNext | .eachEntry | .eachEnd => true

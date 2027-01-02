@@ -34,6 +34,44 @@ public sealed class JobSlotsTests
         Assert.IsTrue(Directory.GetFiles(Slots).All(f => new FileInfo(f).Length == 0));
     }
 
+    /// <summary>Files of an earlier run that nobody can open, as on a disk that is mounted read-only. A socket is such a file without any special rights.</summary>
+    // issue 488
+    [TestMethod]
+    public void PlacesThatCannotBeOpenedAreNotTakenForTakenOnes()
+    {
+        Directory.CreateDirectory(Slots);
+        using var unusable = new UnusableFile(Path.Combine(Slots, "0"));
+        var run = new JobSlots(Slots, 1, _said);
+        using var first = run.TryEnter();
+        using var second = run.TryEnter();
+        Assert.IsNotNull(first);
+        Assert.IsNotNull(second);
+        StringAssert.StartsWith(_said.ToString(), $"Selvage: '{Slots}' cannot be used, so this run does not see how many proofs others are checking: ");
+        Assert.HasCount(2, _said.ToString().Split('\n'), "It is said once.");
+    }
+
+    // issue 488
+    [TestMethod]
+    public async Task ALockThatCannotBeOpenedIsNotWaitedFor()
+    {
+        var path = Path.Combine(_directory.Path, ".lock");
+        using (new UnusableFile(path))
+        {
+            await Assert.ThrowsAsync<IOException>(() => DirectoryLock.EnterAsync(path, "waiting", _said, Cancelled));
+            Assert.AreEqual("", _said.ToString());
+        }
+
+        File.Delete(path);
+        using (await DirectoryLock.EnterAsync(path, "waiting", _said, Cancelled))
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => DirectoryLock.EnterAsync(path, "waiting", _said, Cancelled));
+            Assert.AreEqual("waiting", _said.ToString().Trim(), "Neighbour: somebody has it open.");
+        }
+
+        using var again = await DirectoryLock.EnterAsync(path, "waiting", _said, Cancelled);
+        Assert.IsNotNull(again, "Neighbour: the file is there, and nobody has it open.");
+    }
+
     // issue 194
     [TestMethod]
     public void RunWithFewerPlacesUsesOnlyTheFirst()
