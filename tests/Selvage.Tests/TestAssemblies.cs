@@ -1,3 +1,5 @@
+using System.Runtime.Loader;
+
 namespace Selvage.Tests;
 
 /// <summary>
@@ -58,6 +60,35 @@ internal static class TestAssemblies
 
         return directory;
     }
+
+    /// <summary>Why the extractor refuses the method, or nothing if it takes it.</summary>
+    /// <param name="libraries">What lies next to the DLL.</param>
+    public static string? Refusal(byte[] image, byte[][] libraries, string method = "M", string type = "T", Func<string, long>? texts = null)
+    {
+        using var directory = Beside(libraries);
+        return ProgramExtractor.Extract(image, TestImage.Method(image, method, type), [], texts: texts, beside: directory.Path).Unsupported;
+    }
+
+    /// <summary>What .NET does with <c>T.M</c>: the name of the exception, or the result.</summary>
+    public static string Run(byte[] image, byte[][] libraries, params object?[] arguments)
+        => Run(image, (c, name) => libraries.Where(l => NameOf(l) == name.Name).Select(l => c.LoadFromStream(new MemoryStream(l))).FirstOrDefault(), arguments);
+
+    /// <param name="library">Finds what the DLL uses beside .NET.</param>
+    public static string Run(byte[] image, Func<AssemblyLoadContext, AssemblyName, Assembly?> library, params object?[] arguments)
+    {
+        try
+        {
+            return TestImage.Load(image, library).GetType("T")!.GetMethod("M")!.Invoke(null, arguments)!.ToString()!;
+        }
+        catch (TargetInvocationException e)
+        {
+            return e.InnerException!.GetType().Name;
+        }
+    }
+
+    /// <summary>The source with another text in the place of every such one. Throws if there is none, because the source would stay as it is without a word.</summary>
+    public static string Replaced(string source, string from, string to)
+        => source.Contains(from, StringComparison.Ordinal) ? source.Replace(from, to, StringComparison.Ordinal) : throw new ArgumentException($"The source has no '{from}'.", nameof(from));
 
     /// <summary>
     /// The image with another CLI header (ECMA-335 II.25.3.3): its flags, and the size of the managed native header,

@@ -79,11 +79,9 @@ public sealed partial class ReferencedAssembliesTests
 
     private static int TypeRow(byte[] image, string type) => Row(image, TableIndex.TypeDef, (md, r) => md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(r)).Name, type);
 
-    private static int MethodRow(byte[] image, string type, string method) => Row(image, TableIndex.MethodDef, (md, r) => md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(r)).Name, method,
-        (md, r) => md.StringComparer.Equals(md.GetTypeDefinition(md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(r)).GetDeclaringType()).Name, type));
+    private static int MethodRow(byte[] image, string type, string method) => TestImage.Method(image, method, type) & 0xFFFFFF;
 
-    private static int FieldRow(byte[] image, string type, string field) => Row(image, TableIndex.Field, (md, r) => md.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(r)).Name, field,
-        (md, r) => md.StringComparer.Equals(md.GetTypeDefinition(md.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(r)).GetDeclaringType()).Name, type));
+    private static int FieldRow(byte[] image, string type, string field) => TestImage.Field(image, field, type) & 0xFFFFFF;
 
     /// <summary>A change, the type of the DLL that needs the changed one, what is said about it, and what .NET 11.0.1 does. Those without a reason are the neighbours that stay accepted.</summary>
     private static readonly Dictionary<string, (Func<byte[], byte[]> Change, string User, string? Reason, string Runs)> Contradictions = new()
@@ -170,14 +168,12 @@ public sealed partial class ReferencedAssembliesTests
     {
         var (change, user, reason, runs) = Contradictions[name];
         var use = UseOfSubjects + " public class Onces : System.Collections.Generic.List<Its.Once> { public static bool Has() => true; } public class Lists : System.Collections.Generic.List<Its.Top.In> { public static bool Has() => true; }";
-        var method = $"public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if ({user}.Has()) throw new System.Exception(\"\"); }} return true; }} }}";
+        var method = Asks(user);
         var library = TestAssemblies.Compile("Lib", Subjects);
         var image = TestAssemblies.Compile("App", use + method, references: library);
-        Expect.Accepted(Reason(image, library));
-        Assert.AreEqual(Loads, Run(image, library));
+        IsAnswered(null, Loads, image, library);
 
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason} in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, change(library)));
-        Assert.AreEqual(runs, Run(image, change(library)));
+        IsAnswered(reason is null ? null : $"{reason} in Lib.dll, as no compiler writes it", runs, image, change(library));
 
         // The same in the DLL itself.
         var own = TestAssemblies.Compile("App", Subjects + use + method);
@@ -226,7 +222,7 @@ public sealed partial class ReferencedAssembliesTests
     public void TheSignatureOfAMethodNobodyCallsHasToBeOne(string bytes, bool isAccepted, string? damage = null)
     {
         var library = TestAssemblies.Compile("Lib", Subjects);
-        var image = TestAssemblies.Compile("App", UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new System.Exception(\"\"); } return true; } }", references: library);
+        var image = TestAssemblies.Compile("App", UseOfSubjects + Asks(), references: library);
         var changed = Sign(library, "Sign", bytes.Replace(" ", "", StringComparison.Ordinal));
 
         // What no reader of signatures can follow is refused with the whole library (issue 481).
@@ -249,7 +245,7 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow(TableIndex.CustomAttribute, 1, 2, DisplayName = "an attribute without a constructor")]
     public void ATableOutOfOrderIsRefused(TableIndex table, int row, int offset, int other = 0)
     {
-        var source = UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new System.Exception(\"\"); } return true; } public static bool N(int a) => true; }";
+        var source = UseOfSubjects + Asks(members: "public static bool N(int a) => true; ");
         var library = TestAssemblies.Compile("Lib", Subjects);
         var image = TestAssemblies.Compile("App", source, references: library);
         byte[] Changed(byte[] whole) => TestAssemblies.WithRow(whole, table, row, offset, _ => other > 0 ? TestAssemblies.ReadRow(whole, table, other, offset) : table == TableIndex.CustomAttribute ? 0x7FFB : table == TableIndex.MemberRef ? 0x7FF9 : 0x3FF);
@@ -269,7 +265,7 @@ public sealed partial class ReferencedAssembliesTests
     public void ALibraryWithOneNameTwiceIsRefused()
     {
         var library = TestAssemblies.Compile("Lib", Subjects);
-        var image = TestAssemblies.Compile("App", UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new System.Exception(\"\"); } return true; } }", references: library);
+        var image = TestAssemblies.Compile("App", UseOfSubjects + Asks(), references: library);
         var changed = TestAssemblies.WithRow(library, TableIndex.TypeDef, TypeRow(library, "Third"), 4, _ => TestAssemblies.ReadRow(library, TableIndex.TypeDef, TypeRow(library, "Other"), 4));
 
         Expect.Accepted(Reason(image, library));
@@ -281,7 +277,7 @@ public sealed partial class ReferencedAssembliesTests
     public void TheModuleItselfHasNoMemberOfAnObject()
     {
         var library = TestAssemblies.Compile("Lib", Subjects);
-        var image = TestAssemblies.Compile("App", UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (Inside.Has()) throw new System.Exception(\"\"); } return true; } }", references: library);
+        var image = TestAssemblies.Compile("App", UseOfSubjects + Asks("Inside"), references: library);
         var changed = TestAssemblies.WithRow(library, TableIndex.TypeDef, 2, 12, first => first + 2);
 
         Expect.Accepted(Reason(image, library));
@@ -292,7 +288,7 @@ public sealed partial class ReferencedAssembliesTests
     [TestMethod]
     public void TheMarkOfComHidesNoOtherFlag()
     {
-        var own = TestAssemblies.Compile("App", Subjects + UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (IOther.Has()) throw new System.Exception(\"\"); } return true; } }");
+        var own = TestAssemblies.Compile("App", Subjects + UseOfSubjects + Asks("IOther"));
         Expect.Accepted(Reason(own));
         Expect.Refused("Its.ICom has metadata flags the model does not know (0x30000)", Reason(Flag(own, "ICom", TypeAttributes.CustomFormatClass)));
         Expect.Accepted(Reason(Flag(own, "ICom", TypeAttributes.UnicodeClass)));

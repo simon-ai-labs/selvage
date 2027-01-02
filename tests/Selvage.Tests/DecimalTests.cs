@@ -17,9 +17,7 @@ public sealed class DecimalTests
 
     private static ProgramExtraction Extract(byte[] image)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         return ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
     }
 
@@ -187,9 +185,7 @@ public sealed class DecimalTests
     public void FieldIsFilledWithDecimals()
     {
         var image = Compile("public static bool M(Box b, decimal a) => b.N > a;", "public sealed class Box { public decimal N; }");
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         var program = ProgramExtractor.Extract(image, token, [new FieldName("Box", "N")]).Image!;
         Assert.AreEqual(ProgramShape.Decimal, program.Fields.Single().Kind.Shape);
         var rule = new IrRule("R", new IrTarget("Numbers", "T", "M", false, [IrSlot.Class("Box"), IrSlot.Of(IrType.Decimal)], IrSlot.Of(IrType.Bool)),

@@ -81,16 +81,13 @@ public sealed class ClassWritesTests // issue 354
     private static (byte[] Image, int Body, int Constructor, int Set, int Field) Damageable()
     {
         var image = TestAssemblies.Compile("Kept", "using System; public sealed class C { private int _a; private int _free; " + Writer + " }");
-        using var read = new AssemblyImage(image);
-        var md = read.Metadata;
-        int Method(string name) => MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name));
-        var field = MetadataTokens.GetToken(md.FieldDefinitions.Single(f => md.GetString(md.GetFieldDefinition(f).Name) == "_a"));
+        var field = TestImage.Field(image, "_a", "C");
 
         // ldarg.0; ldarg.1; stfld _free; ldarg.0; ldarg.1; stfld _a; ret, behind a header of one byte
         byte[] il = [0x02, 0x03, 0x7D, .. BitConverter.GetBytes(field + 1), 0x02, 0x03, 0x7D, .. BitConverter.GetBytes(field), 0x2A];
         var body = image.AsSpan().IndexOf(il);
         Assert.IsGreaterThan(0, body, "The compiler wrote the expected code.");
-        return (image, body, Method(".ctor"), Method("Set"), field);
+        return (image, body, TestImage.Method(image, ".ctor", "C"), TestImage.Method(image, "Set", "C"), field);
     }
 
     private static string? Problem(byte[] image, int constructor)

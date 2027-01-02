@@ -8,7 +8,7 @@ public sealed partial class ReferencedAssembliesTests
     private const string Forward = "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(N.X))]";
 
     private static byte[] App(string types, params byte[][] references)
-        => TestAssemblies.Compile("App", $"extern alias La; extern alias Lb; using System; {types} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: [TestAssemblies.Compile("La", Moved), TestAssemblies.Compile("Lb", Moved), .. references]);
+        => TestAssemblies.Compile("App", $"extern alias La; extern alias Lb; using System; {types} public static bool Has() => true; }} {Asks()}", references: [TestAssemblies.Compile("La", Moved), TestAssemblies.Compile("Lb", Moved), .. references]);
 
     private static void IsAnswered(string? reason, string runs, byte[] image, params byte[][] libraries)
     {
@@ -134,7 +134,7 @@ public sealed partial class ReferencedAssembliesTests
         var (li, before) = (TestAssemblies.Compile("Li", interfaces), TestAssemblies.Compile("La", "public class G<T> { }"));
         var image = TestAssemblies.Compile("App", $"extern alias La; using System; public class B<T> : I<T>, J<string> {{ }} public class G<T> : B<T> {{ }} public class Z : G<int> {{ public static bool Has() => true; }} public class K : La::G<string> {{ public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ {code} }} return true; }} }}", references: [li, before]);
         var forwards = TestAssemblies.Compile("La", "extern alias App; [assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(App::G<>))]", references: [image, li]);
-        var now = TestAssemblies.Compile("Li", interfaces.Replace("public interface I<T> { }", later, StringComparison.Ordinal));
+        var now = TestAssemblies.Compile("Li", TestAssemblies.Replaced(interfaces, "public interface I<T> { }", later));
 
         IsAnswered(null, "True", image, li, before);
         IsAnswered(reason, reason is null ? "True" : "TypeLoadException", image, now, forwards);
@@ -149,7 +149,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         const string name = "System.Xml.XDocument";
         var before = TestAssemblies.Compile("La", "public class G { }");
-        var image = TestAssemblies.Compile(name, $"extern alias La; using System; namespace System.Xml.Linq {{ {type} }} public class K : La::G {{ public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: before);
+        var image = TestAssemblies.Compile(name, $"extern alias La; using System; namespace System.Xml.Linq {{ {type} }} public class K : La::G {{ public static bool Has() => true; }} {Asks()}", references: before);
         var later = TestAssemblies.Compile("La", "public class G : System.Xml.Linq.XDocument { }", references: TestAssemblies.Compile(name, "namespace System.Xml.Linq { public class XDocument { } }"));
 
         IsAnswered(null, "True", image, before);
