@@ -3491,7 +3491,7 @@ public sealed class ProgramExtractorTests
         Expect.Accepted(Reason(image, "O"));
 
         // In the signature of M (ECMA-335 II.23.2) stands List<int>, then Loner. The other one has List without a type argument, then Loner[][][].
-        var at = image.AsSpan().IndexOf<byte>([0x00, 0x02, 0x08, 0x15, 0x12]) + 3;
+        var at = ImageChanges.Only(image, [0x00, 0x02, 0x08, 0x15, 0x12]).Start.Value + 3;
         var alone = (byte[])image.Clone();
         new byte[] { 0x12, image[at + 2], 0x1D, 0x1D, 0x1D }.CopyTo(alone, at);
         Assert.AreEqual("T::M needs System.Collections.Generic.List`1, which has another number of type parameters in .NET; that is outside the profile.", Reason(alone, "M"));

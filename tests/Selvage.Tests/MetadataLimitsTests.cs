@@ -209,7 +209,7 @@ public sealed class MetadataLimitsTests
     {
         const string source = "public enum E { A } public static class L { public static void Two(int a, int b) { } }";
         Assert.AreEqual("", Reason(source, ["E"]) ?? "");
-        var reason = Reason(source, ["E"], l => ImageChanges.WithSignature(l, md => md.GetMethodDefinition(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "Two"))).Signature, 0x00, 0x7F, 0x01, Int32, Int32));
+        var reason = Reason(source, ["E"], l => ImageChanges.WithSignature(l, md => md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(TestImage.Method(l, "Two", "L") & 0xFFFFFF)).Signature, 0x00, 0x7F, 0x01, Int32, Int32));
         StringAssert.Contains(reason, "Lib.dll is damaged: it has a signature that names 127 parameters, type arguments or sizes and ends after 3 bytes");
         StringAssert.Contains(Reason(source, ["E"], ImageChanges.WithDamagedMetadata), "Lib.dll cannot be read: The file is damaged.");
     }
