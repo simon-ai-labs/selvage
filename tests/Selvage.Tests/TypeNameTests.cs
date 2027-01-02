@@ -186,7 +186,7 @@ public sealed class TypeNameTests
     {
         var image = TestAssemblies.Compile("User", "public enum Kind { Low } public static class T { public static Kind M(Kind a) => a; }");
 
-        Assert.HasCount(expected, Enums(TestAssemblies.WithReference(image, "System.Private.CoreLib", key: key), []));
+        Assert.HasCount(expected, Enums(ImageChanges.WithReference(image, "System.Private.CoreLib", key: key), []));
     }
 
     /// <summary>

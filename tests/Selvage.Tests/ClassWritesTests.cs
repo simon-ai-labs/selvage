@@ -85,9 +85,10 @@ public sealed class ClassWritesTests // issue 354
 
         // ldarg.0; ldarg.1; stfld _free; ldarg.0; ldarg.1; stfld _a; ret, behind a header of one byte
         byte[] il = [0x02, 0x03, 0x7D, .. BitConverter.GetBytes(field + 1), 0x02, 0x03, 0x7D, .. BitConverter.GetBytes(field), 0x2A];
-        var body = image.AsSpan().IndexOf(il);
-        Assert.IsGreaterThan(0, body, "The compiler wrote the expected code.");
-        return (image, body, TestImage.Method(image, ".ctor", "C"), TestImage.Method(image, "Set", "C"), field);
+        var set = TestImage.Method(image, "Set", "C");
+        var body = ImageChanges.Body(image, set);
+        CollectionAssert.AreEqual(il, image[body][1..], "The compiler wrote the expected code.");
+        return (image, body.Start.Value + 1, TestImage.Method(image, ".ctor", "C"), set, field);
     }
 
     private static string? Problem(byte[] image, int constructor)

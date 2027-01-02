@@ -7,58 +7,36 @@ namespace Selvage.E2E.Tests;
 [TestClass]
 public sealed class CheckTests
 {
-    private static async Task<(ProvenProject Sample, string OutDir, string Job, string Rule)> EvidenceCopyAsync(string name)
+    private static async Task<(ProvenProject Sample, RuleEvidence Evidence)> EvidenceCopyAsync(string name)
     {
         var sample = await Shared.SampleAsync();
         var outDir = sample.CopyEvidence(name);
         var rule = E2E.ReadResult(sample.OutDir).Results.Single(r => r.Title == "Outstanding").Rule;
-        return (sample, outDir, Path.Combine(E2E.ProfileDirectory(outDir), rule), rule);
+        return (sample, new RuleEvidence(outDir, rule));
     }
-
-    private static void Edit(string file, Action<JsonObject> change)
-    {
-        var json = E2E.ReadJson(file);
-        change(json);
-        File.WriteAllText(file, json.ToJsonString());
-    }
-
-    private static void AssertRejected(CliResult run, string outDir, string rule, string code)
-    {
-        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        var result = E2E.ReadResult(outDir);
-        Assert.IsFalse(result.Released);
-        var rejected = result.Results.Single(r => r.Rule == rule);
-        Assert.AreEqual(ResultStatus.Error, rejected.Status, rejected.Reason);
-        Assert.AreEqual(code, rejected.Code, rejected.Reason);
-        Assert.AreEqual(EvidenceLevel.None, rejected.Level);
-        StringAssert.Contains(run.Out, code);
-        Assert.IsFalse(File.Exists(Receipt(outDir)), "What is refused here may not be delivered by a build either.");
-    }
-
-    private static string Receipt(string outDir) => Path.Combine(E2E.ProfileDirectory(outDir), EvidenceStore.ReceiptFile);
 
     /// <summary>The digest in it says what may be delivered without a build. So it has to be exactly the one of the evidence just confirmed.</summary>
     [TestMethod]
     public async Task ConfirmedCheckKeepsOnlyTheReceiptOfTheRunItConfirms()
     {
-        var (sample, outDir, _, _) = await EvidenceCopyAsync("receipt");
-        var receipt = File.ReadAllBytes(Receipt(outDir));
+        var (sample, evidence) = await EvidenceCopyAsync("receipt");
+        var receipt = File.ReadAllBytes(evidence.Receipt);
         async Task<bool> Kept()
         {
-            var run = await sample.Fixture.RunAsync("check", outDir);
+            var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
             Assert.AreEqual(0, run.ExitCode, run.ToString());
-            Assert.IsTrue(E2E.ReadResult(outDir).Released);
-            return File.Exists(Receipt(outDir));
+            Assert.IsTrue(E2E.ReadResult(evidence.OutDir).Released);
+            return File.Exists(evidence.Receipt);
         }
 
         Assert.IsTrue(await Kept());
-        CollectionAssert.AreEqual(receipt, File.ReadAllBytes(Receipt(outDir)));
+        CollectionAssert.AreEqual(receipt, File.ReadAllBytes(evidence.Receipt));
 
-        var line = File.ReadAllText(Receipt(outDir)).TrimEnd();
+        var line = File.ReadAllText(evidence.Receipt).TrimEnd();
         var words = line.Split(' ');
         foreach (var altered in new[] { line[..^64] + new string('0', 64), line + "\n" + line[..^64] + new string('0', 64), "other " + string.Join(' ', words[1..]), "" })
         {
-            File.WriteAllText(Receipt(outDir), altered);
+            File.WriteAllText(evidence.Receipt, altered);
             Assert.IsFalse(await Kept(), altered);
         }
 
@@ -68,20 +46,20 @@ public sealed class CheckTests
     [TestMethod]
     public async Task ExistingEvidenceIsAcceptedWithoutANewProof()
     {
-        var (sample, outDir, job, _) = await EvidenceCopyAsync("check");
-        var raw = Path.Combine(job, "lean.raw.json");
+        var (sample, evidence) = await EvidenceCopyAsync("check");
+        var raw = Path.Combine(evidence.Job, "lean.raw.json");
         var written = File.GetLastWriteTimeUtc(raw);
-        var proven = E2E.ReadResult(outDir).Run;
-        File.Delete(Path.Combine(E2E.ProfileDirectory(outDir), "result.json"));
+        var proven = E2E.ReadResult(evidence.OutDir).Run;
+        File.Delete(Path.Combine(E2E.ProfileDirectory(evidence.OutDir), "result.json"));
 
-        var text = await sample.Fixture.RunAsync("check", outDir);
-        var build = await sample.Fixture.RunAsync("check", outDir, "--format", "msbuild", "--run", "later");
+        var text = await sample.Fixture.RunAsync("check", evidence.OutDir);
+        var build = await sample.Fixture.RunAsync("check", evidence.OutDir, "--format", "msbuild", "--run", "later");
 
         Assert.AreEqual(0, text.ExitCode, text.ToString());
         Assert.AreEqual(0, build.ExitCode, build.ToString());
         StringAssert.Contains(build.Out, "Selvage: 2 rules proven.");
         Assert.DoesNotContain("SEL", build.Out.Replace("Selvage", "", StringComparison.Ordinal).Replace("message SEL5002", "", StringComparison.Ordinal), "Proven rules produce no warning and no error; information is allowed.");
-        var result = E2E.ReadResult(outDir);
+        var result = E2E.ReadResult(evidence.OutDir);
         Assert.IsTrue(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven));
         Assert.AreEqual("later", result.Run, "The check made this decision.");
@@ -109,37 +87,37 @@ public sealed class CheckTests
     [TestMethod]
     public async Task AlteredRawReportIsRejectedAsTampered()
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("raw");
-        File.AppendAllText(Path.Combine(job, "lean.raw.json"), " ");
+        var (sample, evidence) = await EvidenceCopyAsync("raw");
+        File.AppendAllText(Path.Combine(evidence.Job, "lean.raw.json"), " ");
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.EvidenceTampered);
+        evidence.IsRejected(run, Codes.EvidenceTampered);
     }
 
     [TestMethod]
     public async Task ReportOfAProofOfAnotherStatementIsRejected()
     {
         // The attacker adapts the digest as well; the report itself no longer states the obligation.
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("statement");
-        var raw = Path.Combine(job, "lean.raw.json");
+        var (sample, evidence) = await EvidenceCopyAsync("statement");
+        var raw = Path.Combine(evidence.Job, "lean.raw.json");
         File.WriteAllText(raw, File.ReadAllText(raw).Replace(".contract.Obligation", ".contract.Satisfiable", StringComparison.Ordinal));
-        Edit(Path.Combine(job, "evidence.json"), e => e["rawReportSha256"] = Hashing.Sha256Hex(File.ReadAllText(raw)));
+        evidence.Edit(e => e["rawReportSha256"] = Hashing.Sha256Hex(File.ReadAllText(raw)));
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.ReportInvalid);
+        evidence.IsRejected(run, Codes.ReportInvalid);
     }
 
     [TestMethod]
     public async Task AlteredNormalizedEvidenceIsRejectedAsTampered()
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("normalized");
-        Edit(Path.Combine(job, "evidence.json"), e => e["verifier"]!["axioms"] = new JsonArray());
+        var (sample, evidence) = await EvidenceCopyAsync("normalized");
+        evidence.Edit(e => e["verifier"]!["axioms"] = new JsonArray());
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.EvidenceTampered);
+        evidence.IsRejected(run, Codes.EvidenceTampered);
     }
 
     [TestMethod]
@@ -147,41 +125,41 @@ public sealed class CheckTests
     [DataRow(false, DisplayName = "raw report referenced outside the evidence directory")]
     public async Task EvidenceWithoutItsRawReportIsAMissingResult(bool delete)
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("no-raw");
+        var (sample, evidence) = await EvidenceCopyAsync("no-raw");
         if (delete)
         {
-            File.Delete(Path.Combine(job, "lean.raw.json"));
+            File.Delete(Path.Combine(evidence.Job, "lean.raw.json"));
         }
         else
         {
-            Edit(Path.Combine(job, "evidence.json"), e => e["rawReport"] = "../" + rule + "/lean.raw.json");
+            evidence.Edit(e => e["rawReport"] = "../" + evidence.Rule + "/lean.raw.json");
         }
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.MissingResult);
+        evidence.IsRejected(run, Codes.MissingResult);
     }
 
     [TestMethod]
     public async Task UnreadableAndStrayEvidenceAreReportedAsProblems()
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("unreadable");
-        var profile = E2E.ProfileDirectory(outDir);
+        var (sample, evidence) = await EvidenceCopyAsync("unreadable");
+        var profile = E2E.ProfileDirectory(evidence.OutDir);
         var stray = Path.Combine(profile, "STRAY01");
-        E2E.CopyTree(job, stray, _ => true);
-        Edit(Path.Combine(stray, "evidence.json"), e => e["rule"] = "STRAY01");
-        File.WriteAllText(Path.Combine(job, "evidence.json"), "{ \"schema\": ");
+        E2E.CopyTree(evidence.Job, stray, _ => true);
+        new RuleEvidence(evidence.OutDir, "STRAY01").Edit(e => e["rule"] = "STRAY01");
+        File.WriteAllText(Path.Combine(evidence.Job, "evidence.json"), "{ \"schema\": ");
         Directory.CreateDirectory(Path.Combine(profile, "empty"));
 
-        var run = await sample.Fixture.RunAsync("check", outDir, "--format", "msbuild");
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir, "--format", "msbuild");
 
-        AssertRejected(run, outDir, rule, Codes.MissingResult);
-        var result = E2E.ReadResult(outDir);
+        evidence.IsRejected(run, Codes.MissingResult);
+        var result = E2E.ReadResult(evidence.OutDir);
         var problems = result.Problems;
         Assert.HasCount(1, problems, string.Join("\n", problems));
         CollectionAssert.AreEqual(new[] { ProofWorkspace.NotCompared }, result.Notes.Where(n => !n.Contains("STRAY01", StringComparison.Ordinal)).ToArray(), "The tool of a checkout brings no library.");
         Assert.HasCount(2, result.Notes);
-        Assert.Contains(p => p.StartsWith(Codes.ReportInvalid, StringComparison.Ordinal) && p.Contains(rule + "/evidence.json", StringComparison.Ordinal), problems);
+        Assert.Contains(p => p.StartsWith(Codes.ReportInvalid, StringComparison.Ordinal) && p.Contains(evidence.Rule + "/evidence.json", StringComparison.Ordinal), problems);
         var lines = run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.ContainsSingle(l => l.StartsWith("Selvage: error " + Codes.ReportInvalid + ":", StringComparison.Ordinal), lines, run.Out);
         Assert.ContainsSingle(l => l.StartsWith("Selvage: Evidence for STRAY01", StringComparison.Ordinal), lines, run.Out);
@@ -191,73 +169,73 @@ public sealed class CheckTests
     [TestMethod]
     public async Task SwappedDeliveredAssemblyIsRejected()
     {
-        var (sample, outDir, _, rule) = await EvidenceCopyAsync("swapped");
+        var (sample, evidence) = await EvidenceCopyAsync("swapped");
         var other = Path.Combine(E2E.NewDirectory("delivered"), "Sample.dll");
         File.WriteAllBytes(other, [.. File.ReadAllBytes(sample.Fixture.AssemblyPath), 0]);
 
-        var same = await sample.Fixture.RunAsync("check", outDir, "--delivered", "Sample=" + sample.Fixture.AssemblyPath);
-        var swapped = await sample.Fixture.RunAsync("check", outDir, "--delivered", "Sample=" + other);
+        var same = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", "Sample=" + sample.Fixture.AssemblyPath);
+        var swapped = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", "Sample=" + other);
 
         Assert.AreEqual(0, same.ExitCode, same.ToString());
-        AssertRejected(swapped, outDir, rule, Codes.SubjectMismatch);
+        evidence.IsRejected(swapped, Codes.SubjectMismatch);
     }
 
     [TestMethod]
     public async Task DeliveredAssemblyWithNativeCodeIsRejected()
     {
-        var (sample, outDir, _, rule) = await EvidenceCopyAsync("native");
+        var (sample, evidence) = await EvidenceCopyAsync("native");
         var native = "Sample=" + sample.Fixture.PrecompiledCopy();
 
-        AssertRejected(await sample.Fixture.RunAsync("check", outDir, "--delivered", native), outDir, rule, Codes.NativeCode);
-        AssertRejected(await sample.Fixture.RunAsync("check", outDir, "--assembly", native), outDir, rule, Codes.NativeCode);
-        var own = await sample.Fixture.RunAsync("check", outDir, "--delivered", "Sample=" + sample.Fixture.AssemblyPath);
+        evidence.IsRejected(await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", native), Codes.NativeCode);
+        evidence.IsRejected(await sample.Fixture.RunAsync("check", evidence.OutDir, "--assembly", native), Codes.NativeCode);
+        var own = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", "Sample=" + sample.Fixture.AssemblyPath);
         Assert.AreEqual(0, own.ExitCode, own.ToString());
 
         // A file that is no assembly has no header to ask; it is another DLL than the proven one.
         var text = Path.Combine(E2E.NewDirectory("delivered"), "Sample.dll");
         File.WriteAllText(text, "not an assembly");
-        AssertRejected(await sample.Fixture.RunAsync("check", outDir, "--delivered", "Sample=" + text), outDir, rule, Codes.SubjectMismatch);
+        evidence.IsRejected(await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", "Sample=" + text), Codes.SubjectMismatch);
     }
 
     [TestMethod]
     public async Task MissingDeliveredAssemblyIsRejected()
     {
-        var (sample, outDir, _, rule) = await EvidenceCopyAsync("undelivered");
+        var (sample, evidence) = await EvidenceCopyAsync("undelivered");
         var absent = Path.Combine(E2E.NewDirectory("delivered"), "Sample.dll");
 
-        var run = await sample.Fixture.RunAsync("check", outDir, "--delivered", "Sample=" + absent);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", "Sample=" + absent);
 
-        AssertRejected(run, outDir, rule, Codes.SubjectMismatch);
-        Assert.Contains(p => p.Contains(absent, StringComparison.Ordinal), E2E.ReadResult(outDir).Problems);
+        evidence.IsRejected(run, Codes.SubjectMismatch);
+        Assert.Contains(p => p.Contains(absent, StringComparison.Ordinal), E2E.ReadResult(evidence.OutDir).Problems);
     }
 
     [TestMethod]
     public async Task EveryDeclaredDeliveryMustExistAndBelongToTheRules()
     {
-        var (sample, outDir, _, _) = await EvidenceCopyAsync("two-deliveries");
+        var (sample, evidence) = await EvidenceCopyAsync("two-deliveries");
         var own = "Sample=" + sample.Fixture.AssemblyPath;
         var absent = Path.Combine(E2E.NewDirectory("delivered"), "Unused.dll");
 
-        var alone = await sample.Fixture.RunAsync("check", outDir, "--delivered", own);
-        var missing = await sample.Fixture.RunAsync("check", outDir, "--delivered", own, "--delivered", "Sample.Unused=" + absent);
-        var foreign = await sample.Fixture.RunAsync("check", outDir, "--delivered", own, "--delivered", "Unused=" + E2E.ContractsDll, "--format", "msbuild");
+        var alone = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", own);
+        var missing = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", own, "--delivered", "Sample.Unused=" + absent);
+        var foreign = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", own, "--delivered", "Unused=" + E2E.ContractsDll, "--format", "msbuild");
 
         Assert.AreEqual(0, alone.ExitCode, alone.ToString());
         Assert.AreEqual(ExitCodes.TechnicalError, missing.ExitCode, missing.ToString());
         StringAssert.Contains(missing.Out, "Release: NO (code 4)");
         Assert.AreEqual(ExitCodes.TechnicalError, foreign.ExitCode, foreign.ToString());
         StringAssert.Contains(foreign.Out, "Selvage: error " + Codes.SubjectMismatch + ": --delivered names the assembly 'Unused'");
-        var result = E2E.ReadResult(outDir);
+        var result = E2E.ReadResult(evidence.OutDir);
         Assert.IsFalse(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven), "The rules themselves are proven; the unchecked input refuses the release.");
         Assert.HasCount(1, result.Problems);
-        StringAssert.Contains(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), "report.sarif")), Codes.SubjectMismatch);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(evidence.OutDir), "report.sarif")), Codes.SubjectMismatch);
     }
 
     [TestMethod]
     public async Task EverySuppliedAssemblyMustExistAndBelongToTheRules()
     {
-        var (sample, outDir, _, _) = await EvidenceCopyAsync("assemblies");
+        var (sample, evidence) = await EvidenceCopyAsync("assemblies");
         var own = "Sample=" + sample.Fixture.AssemblyPath;
         var copy = Path.Combine(E2E.NewDirectory("supplied"), "Sample.dll");
         File.Copy(sample.Fixture.AssemblyPath, copy);
@@ -267,7 +245,7 @@ public sealed class CheckTests
 
         foreach (var valid in new string[][] { ["--assembly", own], ["--assembly", "Sample=" + copy], ["--assembly", own, "--delivered", "Sample=" + copy] })
         {
-            var run = await sample.Fixture.RunAsync("check", outDir, valid);
+            var run = await sample.Fixture.RunAsync("check", evidence.OutDir, valid);
             Assert.AreEqual(0, run.ExitCode, run.ToString());
         }
 
@@ -277,7 +255,7 @@ public sealed class CheckTests
             ["--assembly", "Sample=" + swapped, "--delivered", own], ["--assembly", "sample=" + copy],
         })
         {
-            var run = await sample.Fixture.RunAsync("check", outDir, invalid);
+            var run = await sample.Fixture.RunAsync("check", evidence.OutDir, invalid);
             Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, string.Join(' ', invalid) + run);
             StringAssert.Contains(run.Out, Codes.SubjectMismatch, string.Join(' ', invalid));
         }
@@ -288,8 +266,8 @@ public sealed class CheckTests
     [DataRow("10.0.405", DisplayName = "another SDK")]
     public async Task EvidenceWithoutTheSdkOfTheLockIsRejected(string? sdk)
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("sdk");
-        Edit(Path.Combine(job, "evidence.json"), e =>
+        var (sample, evidence) = await EvidenceCopyAsync("sdk");
+        evidence.Edit(e =>
         {
             e["tool"]!.AsObject().Remove("sdkVersion");
             if (sdk is not null)
@@ -298,19 +276,19 @@ public sealed class CheckTests
             }
         });
 
-        AssertRejected(await sample.Fixture.RunAsync("check", outDir), outDir, rule, Codes.ToolchainMismatch);
+        evidence.IsRejected(await sample.Fixture.RunAsync("check", evidence.OutDir), Codes.ToolchainMismatch);
     }
 
     [TestMethod]
     public async Task EvidenceOfAnotherSchemaIsRejected()
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("schema");
-        Edit(Path.Combine(job, "evidence.json"), e => e["schema"] = "selvage.evidence/2");
+        var (sample, evidence) = await EvidenceCopyAsync("schema");
+        evidence.Edit(e => e["schema"] = "selvage.evidence/2");
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        Assert.AreEqual(ResultStatus.Error, E2E.ReadResult(outDir).Results.Single(r => r.Rule == rule).Status);
+        Assert.AreEqual(ResultStatus.Error, E2E.ReadResult(evidence.OutDir).Results.Single(r => r.Rule == evidence.Rule).Status);
     }
 
     [TestMethod]
@@ -360,7 +338,7 @@ public sealed class CheckTests
 
         var atTarget = await fixture.RunAsync("check", outDir, "--delivered", "Ledger=" + fixture.AssemblyPath);
         Assert.AreEqual(other, Hashing.Sha256File(fixture.AssemblyPath), "check only reads the delivery.");
-        AssertRejected(atTarget, outDir, E2E.ReadResult(outDir).Results.Single().Rule, Codes.SubjectMismatch);
+        new RuleEvidence(outDir, E2E.ReadResult(outDir).Results.Single().Rule).IsRejected(atTarget, Codes.SubjectMismatch);
 
         var implicitTarget = await fixture.RunAsync("check", outDir);
         Assert.AreEqual(ExitCodes.TechnicalError, implicitTarget.ExitCode, implicitTarget.ToString());
@@ -610,11 +588,11 @@ public sealed class CheckTests
         foreach (var (rule, other) in new[] { (rules[0], rules[1]), (rules[1], rules[0]) })
         {
             // The evidence keeps its method and contract but takes over the genuine proof of the other method.
-            var outDir = sample.CopyEvidence("swap");
-            var job = Path.Combine(E2E.ProfileDirectory(outDir), rule);
-            var foreign = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), other, "evidence.json"));
-            File.Copy(Path.Combine(E2E.ProfileDirectory(outDir), other, "lean.raw.json"), Path.Combine(job, "lean.raw.json"), overwrite: true);
-            Edit(Path.Combine(job, "evidence.json"), e =>
+            var evidence = new RuleEvidence(sample.CopyEvidence("swap"), rule);
+            var source = evidence with { Rule = other };
+            var foreign = E2E.ReadJson(Path.Combine(source.Job, "evidence.json"));
+            File.Copy(Path.Combine(source.Job, "lean.raw.json"), Path.Combine(evidence.Job, "lean.raw.json"), overwrite: true);
+            evidence.Edit(e =>
             {
                 foreach (var name in new[] { "verifier", "rawReportSha256", "hullTheorem" })
                 {
@@ -622,87 +600,87 @@ public sealed class CheckTests
                 }
             });
 
-            var run = await sample.Fixture.RunAsync("check", outDir);
+            var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-            AssertRejected(run, outDir, rule, Codes.StatementMismatch);
+            evidence.IsRejected(run, Codes.StatementMismatch);
         }
     }
 
     [TestMethod]
     public async Task ProofFileOfAnotherContractAboutTheSameMethodIsRejected()
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("other-hull");
-        Edit(Path.Combine(job, "evidence.json"), e => e["hullSha256"] = Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "hull.lean")).Replace("contract", "earlier", StringComparison.Ordinal)));
+        var (sample, evidence) = await EvidenceCopyAsync("other-hull");
+        evidence.Edit(e => e["hullSha256"] = Hashing.Sha256Hex(File.ReadAllText(Path.Combine(evidence.Job, "hull.lean")).Replace("contract", "earlier", StringComparison.Ordinal)));
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.StatementMismatch);
+        evidence.IsRejected(run, Codes.StatementMismatch);
     }
 
     [TestMethod]
     public async Task EvidenceWithAnIncompleteFailureIsNoVerdict()
     {
-        var (sample, outDir, job, rule) = await EvidenceCopyAsync("empty-failure");
-        File.Delete(Path.Combine(job, "lean.raw.json"));
-        Edit(Path.Combine(job, "evidence.json"), e => e["failure"] = new JsonObject());
+        var (sample, evidence) = await EvidenceCopyAsync("empty-failure");
+        File.Delete(Path.Combine(evidence.Job, "lean.raw.json"));
+        evidence.Edit(e => e["failure"] = new JsonObject());
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.MissingResult);
-        StringAssert.StartsWith(E2E.ReadResult(outDir).Problems.Single(), Codes.ReportInvalid);
+        evidence.IsRejected(run, Codes.MissingResult);
+        StringAssert.StartsWith(E2E.ReadResult(evidence.OutDir).Problems.Single(), Codes.ReportInvalid);
     }
 
     [TestMethod]
     public async Task DecisionThatCannotBeMadeLeavesNoEarlierDecisionBehind()
     {
-        var (sample, outDir, _, _) = await EvidenceCopyAsync("stale-decision");
-        var result = Path.Combine(E2E.ProfileDirectory(outDir), "result.json");
+        var (sample, evidence) = await EvidenceCopyAsync("stale-decision");
+        var result = Path.Combine(E2E.ProfileDirectory(evidence.OutDir), "result.json");
         Assert.IsTrue(File.Exists(result));
-        Assert.IsTrue(File.Exists(Receipt(outDir)));
+        Assert.IsTrue(File.Exists(evidence.Receipt));
 
-        var run = await sample.Fixture.RunAsync("check", outDir, "--required", Path.Combine(outDir, "missing.required.json"));
+        var run = await sample.Fixture.RunAsync("check", evidence.OutDir, "--required", Path.Combine(evidence.OutDir, "missing.required.json"));
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         StringAssert.Contains(run.Out, Codes.CatalogInvalid);
         StringAssert.Contains(run.Out, "missing.required.json");
         Assert.IsFalse(File.Exists(result));
-        Assert.IsFalse(File.Exists(Receipt(outDir)));
+        Assert.IsFalse(File.Exists(evidence.Receipt));
     }
 
     [TestMethod]
     public async Task EvidenceFromAnotherToolchainThanTheLockIsRejected()
     {
-        var (sample, outDir, _, rule) = await EvidenceCopyAsync("lock");
+        var (sample, evidence) = await EvidenceCopyAsync("lock");
         var otherLock = E2E.LockWith(l => l["leanToolchain"] = "leanprover/lean4:v0.0.1");
 
-        var run = await Cli.RunAsync("check", "--project", sample.Fixture.ProjectPath, "--lock", otherLock, "--proofs", E2E.ProofRoot, "--out", outDir);
+        var run = await Cli.RunAsync("check", "--project", sample.Fixture.ProjectPath, "--lock", otherLock, "--proofs", E2E.ProofRoot, "--out", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.ToolchainMismatch);
+        evidence.IsRejected(run, Codes.ToolchainMismatch);
     }
 
     [TestMethod]
     public async Task AxiomOutsideTheLockIsRejected()
     {
-        var (sample, outDir, _, rule) = await EvidenceCopyAsync("axioms");
+        var (sample, evidence) = await EvidenceCopyAsync("axioms");
         var strict = E2E.LockWith(l => l["allowedAxioms"] = new JsonArray());
 
-        var run = await Cli.RunAsync("check", "--project", sample.Fixture.ProjectPath, "--lock", strict, "--proofs", E2E.ProofRoot, "--out", outDir);
+        var run = await Cli.RunAsync("check", "--project", sample.Fixture.ProjectPath, "--lock", strict, "--proofs", E2E.ProofRoot, "--out", evidence.OutDir);
 
-        AssertRejected(run, outDir, rule, Codes.AxiomNotAllowed);
+        evidence.IsRejected(run, Codes.AxiomNotAllowed);
     }
 
     [TestMethod]
     public async Task ProofPackageChangedAfterTheProofIsRejected()
     {
-        var (sample, outDir, _, rule) = await EvidenceCopyAsync("tree");
+        var (sample, evidence) = await EvidenceCopyAsync("tree");
         var added = Path.Combine(E2E.ProofRoot, "Selvage", "Later.lean");
         try
         {
             File.WriteAllText(added, "theorem later : True := trivial\n");
 
-            var run = await sample.Fixture.RunAsync("check", outDir);
+            var run = await sample.Fixture.RunAsync("check", evidence.OutDir);
 
-            AssertRejected(run, outDir, rule, Codes.EvidenceTampered);
+            evidence.IsRejected(run, Codes.EvidenceTampered);
         }
         finally
         {

@@ -97,7 +97,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
         }
         finally
         {
-            File.Delete(_path);
+            RunFiles.Delete(_path);
         }
     }
 
@@ -127,7 +127,7 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
         }
         finally
         {
-            File.Delete(_path);
+            RunFiles.Delete(_path);
         }
     }
 
@@ -147,13 +147,13 @@ internal sealed class OpenQuestions(RunContext run, PlannedRule planned)
         var path = Path.Combine(planned.Directory, JobFile.Loops);
         try
         {
-            await File.WriteAllTextAsync(path, LoopQuestions.Text(planned.Plan.Asked!, _bound.Id, asks, fuel, questions), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(path, LoopQuestions.Text(planned.Plan.Asked!, _bound.Id, asks, fuel, questions), ct).ConfigureAwait(false);
             var shown = await run.Runner.ProvenAsync(run.Options.ProofRoot, path, questions.Select(q => (LoopQuestions.Theorem(_bound.Id, q), LoopQuestions.Statement(_bound.Id, asks, fuel, q))).ToList(), run.Inputs.Lock.AllowedAxioms, ct, budget).ConfigureAwait(false);
             return shown.Contains(true) ? LoopQuestions.Open(loops, questions, shown) : null;
         }
         finally
         {
-            File.Delete(path);
+            RunFiles.Delete(path);
         }
     }
 

@@ -49,26 +49,26 @@ public sealed partial class ReferencedAssembliesTests
         public class Calls : System.Collections.Generic.List<Its.Own> { public static bool Has() => true; }
         """;
 
-    private static byte[] Flag(byte[] image, string type, TypeAttributes turned) => TestAssemblies.WithRow(image, TableIndex.TypeDef, TypeRow(image, type), 0, f => f ^ (int)turned, size: 4);
+    private static byte[] Flag(byte[] image, string type, TypeAttributes turned) => ImageChanges.WithRow(image, TableIndex.TypeDef, TypeRow(image, type), 0, f => f ^ (int)turned, size: 4);
 
-    private static byte[] Flag(byte[] image, string type, string method, MethodAttributes turned) => TestAssemblies.WithRow(image, TableIndex.MethodDef, MethodRow(image, type, method), 6, f => f ^ (int)turned);
+    private static byte[] Flag(byte[] image, string type, string method, MethodAttributes turned) => ImageChanges.WithRow(image, TableIndex.MethodDef, MethodRow(image, type, method), 6, f => f ^ (int)turned);
 
-    private static byte[] Flag(byte[] image, string type, string field, FieldAttributes turned) => TestAssemblies.WithFieldFlag(image, 0x04000000 | FieldRow(image, type, field), turned);
+    private static byte[] Flag(byte[] image, string type, string field, FieldAttributes turned) => ImageChanges.WithFieldFlag(image, 0x04000000 | FieldRow(image, type, field), turned);
 
-    private static byte[] Parameter(byte[] image, string name, int offset, Func<int, int> number) => TestAssemblies.WithRow(image, TableIndex.GenericParam, Row(image, TableIndex.GenericParam, (md, r) => md.GetGenericParameter(MetadataTokens.GenericParameterHandle(r)).Name, name), offset, number);
+    private static byte[] Parameter(byte[] image, string name, int offset, Func<int, int> number) => ImageChanges.WithRow(image, TableIndex.GenericParam, Row(image, TableIndex.GenericParam, (md, r) => md.GetGenericParameter(MetadataTokens.GenericParameterHandle(r)).Name, name), offset, number);
 
     private static int ParameterOfAMethodRow(byte[] image, string name) => Row(image, TableIndex.GenericParam, (md, r) => md.GetGenericParameter(MetadataTokens.GenericParameterHandle(r)).Name, name,
         (md, r) => md.GetGenericParameter(MetadataTokens.GenericParameterHandle(r)).Parent.Kind == HandleKind.MethodDefinition);
 
     /// <summary>The type derives from another one that the DLL names.</summary>
-    private static byte[] Extends(byte[] image, string type, string? parent) => TestAssemblies.WithRow(image, TableIndex.TypeDef, TypeRow(image, type), 8,
+    private static byte[] Extends(byte[] image, string type, string? parent) => ImageChanges.WithRow(image, TableIndex.TypeDef, TypeRow(image, type), 8,
         _ => parent is null ? 0 : (Row(image, TableIndex.TypeRef, (md, r) => md.GetTypeReference(MetadataTokens.TypeReferenceHandle(r)).Name, parent) << 2) | 1);
 
     private static byte[] Sign(byte[] image, string method, string bytes)
-        => TestAssemblies.WithSignature(image, md => md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(MethodRow(image, "Top", method))).Signature, Convert.FromHexString(bytes));
+        => ImageChanges.WithSignature(image, md => md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(MethodRow(image, "Top", method))).Signature, Convert.FromHexString(bytes));
 
     private static byte[] SignField(byte[] image, string type, string field, string bytes)
-        => TestAssemblies.WithSignature(image, md => md.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(FieldRow(image, type, field))).Signature, Convert.FromHexString(bytes));
+        => ImageChanges.WithSignature(image, md => md.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(FieldRow(image, type, field))).Signature, Convert.FromHexString(bytes));
 
     private static int Row(byte[] image, TableIndex table, Func<MetadataReader, int, StringHandle> name, string wanted, Func<MetadataReader, int, bool>? isIt = null)
     {
@@ -78,6 +78,9 @@ public sealed partial class ReferencedAssembliesTests
     }
 
     private static int TypeRow(byte[] image, string type) => Row(image, TableIndex.TypeDef, (md, r) => md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(r)).Name, type);
+
+    /// <summary>The number of two bytes in a row of a table.</summary>
+    private static int Number(byte[] image, TableIndex table, int row, int offset) => BitConverter.ToUInt16(image.AsSpan(ImageChanges.Row(image, ImageChanges.Token(table, row)))[offset..]);
 
     private static int MethodRow(byte[] image, string type, string method) => TestImage.Method(image, method, type) & 0xFFFFFF;
 
@@ -90,7 +93,7 @@ public sealed partial class ReferencedAssembliesTests
         ["a visibility of a nested type at one that is none"] = (i => Flag(i, "Top", (TypeAttributes)3), "K", "Its.Top, which has the visibility of a nested type and is none", Throws),
         ["another visibility that fits"] = (i => Flag(i, "Hidden", TypeAttributes.NestedPrivate ^ TypeAttributes.NestedAssembly), "K", null, Loads),
         ["a nested type with the visibility of one that is not"] = (i => Flag(i, "In", (TypeAttributes)3), "Inside", "Its.Top/In, which is nested and has the visibility of a type that is not", "BadImageFormatException"),
-        ["a nested type with a namespace"] = (i => TestAssemblies.WithRow(i, TableIndex.TypeDef, TypeRow(i, "Hidden"), 6, _ => TestAssemblies.ReadRow(i, TableIndex.TypeDef, TypeRow(i, "Top"), 6)), "K", "Its.Top/Hidden, which is nested and has a namespace of its own", Loads),
+        ["a nested type with a namespace"] = (i => ImageChanges.WithRow(i, TableIndex.TypeDef, TypeRow(i, "Hidden"), 6, _ => Number(i, TableIndex.TypeDef, TypeRow(i, "Top"), 6)), "K", "Its.Top/Hidden, which is nested and has a namespace of its own", Loads),
         ["a type flag without a meaning"] = (i => Flag(i, "Top", (TypeAttributes)0x40), "K", "Its.Top, which has other flags than those of a type (0x1000C1)", Loads),
         ["both formats of strings"] = (i => Flag(i, "Top", TypeAttributes.CustomFormatClass), "K", "Its.Top, which has other flags than those of a type (0x130081)", Loads),
         ["another format of strings"] = (i => Flag(i, "Top", TypeAttributes.UnicodeClass), "K", null, Loads),
@@ -111,7 +114,7 @@ public sealed partial class ReferencedAssembliesTests
         ["an interface with both variances"] = (i => Parameter(i, "A", 2, _ => 3), "K", "Its.IVary`2, whose type parameter A has a number or flags (0x3) that do not go with its place", Throws),
         ["an interface with another variance that fits"] = (i => Parameter(i, "B", 2, _ => 1), "K", null, Loads),
         ["a type parameter with a flag without a meaning"] = (i => Parameter(i, "P", 2, _ => 0x100), "Boxed", "Its.Box`2, whose type parameter P has a number or flags (0x100) that do not go with its place", Loads),
-        ["a type parameter that has itself as a constraint"] = (i => TestAssemblies.WithRow(i, TableIndex.GenericParamConstraint, 1, 0, r => r + 1), "Boxed", "Its.Box`2, whose type parameter Q has itself as a constraint", Throws),
+        ["a type parameter that has itself as a constraint"] = (i => ImageChanges.WithRow(i, TableIndex.GenericParamConstraint, 1, 0, r => r + 1), "Boxed", "Its.Box`2, whose type parameter Q has itself as a constraint", Throws),
 
         // Fields.
         ["an access of a field without a meaning"] = (i => Flag(i, "Top", "Spare", (FieldAttributes)1), "K", "Its.Top, whose Spare has an access or a signature that no field has", Throws),
@@ -134,9 +137,9 @@ public sealed partial class ReferencedAssembliesTests
         ["a method with the mark of a constructor"] = (i => Flag(i, "Top", "Idle", MethodAttributes.RTSpecialName), "K", "Its.Top, whose Idle has the name of a constructor or the mark of one, but not both", Throws),
         ["a method with the mark for compilers"] = (i => Flag(i, "Top", "Idle", MethodAttributes.SpecialName), "K", null, Loads),
         ["a constructor without its mark"] = (i => Flag(i, "Top", ".ctor", MethodAttributes.RTSpecialName), "K", "Its.Top, whose .ctor has the name of a constructor or the mark of one, but not both", Loads),
-        ["a static constructor with a parameter"] = (i => TestAssemblies.WithRow(i, TableIndex.MethodDef, MethodRow(i, "Once", ".cctor"), 10, _ => TestAssemblies.ReadRow(i, TableIndex.MethodDef, MethodRow(i, "Once", "Of"), 10)), "Onces", "Its.Once, whose .cctor is a constructor with the flags or the signature of another method", Throws),
+        ["a static constructor with a parameter"] = (i => ImageChanges.WithRow(i, TableIndex.MethodDef, MethodRow(i, "Once", ".cctor"), 10, _ => Number(i, TableIndex.MethodDef, MethodRow(i, "Once", "Of"), 10)), "Onces", "Its.Once, whose .cctor is a constructor with the flags or the signature of another method", Throws),
         ["a native method with an object"] = (i => Flag(i, "Top", "Idle", MethodAttributes.PinvokeImpl), "K", "Its.Top, whose Idle is marked as native and has a body or an object", Loads),
-        ["a method of a type parameter that varies"] = (i => TestAssemblies.WithRow(i, TableIndex.GenericParam, ParameterOfAMethodRow(i, "P"), 2, _ => 1), "K", "Its.Top, whose Two whose type parameter P has a number or flags (0x1) that do not go with its place", Throws),
+        ["a method of a type parameter that varies"] = (i => ImageChanges.WithRow(i, TableIndex.GenericParam, ParameterOfAMethodRow(i, "P"), 2, _ => 1), "K", "Its.Top, whose Two whose type parameter P has a number or flags (0x1) that do not go with its place", Throws),
         ["a place without a method in a type of COM"] = (i => Flag(i, "ICom", "_VtblGap1_2", MethodAttributes.RTSpecialName), "IOther", null, Loads),
         ["another method with the mark of such a place"] = (i => Flag(i, "ICom", "Last", MethodAttributes.RTSpecialName), "IOther", "Its.ICom, whose Last has the name of a constructor or the mark of one, but not both", Throws),
     };
@@ -248,7 +251,7 @@ public sealed partial class ReferencedAssembliesTests
         var source = UseOfSubjects + Asks(members: "public static bool N(int a) => true; ");
         var library = TestAssemblies.Compile("Lib", Subjects);
         var image = TestAssemblies.Compile("App", source, references: library);
-        byte[] Changed(byte[] whole) => TestAssemblies.WithRow(whole, table, row, offset, _ => other > 0 ? TestAssemblies.ReadRow(whole, table, other, offset) : table == TableIndex.CustomAttribute ? 0x7FFB : table == TableIndex.MemberRef ? 0x7FF9 : 0x3FF);
+        byte[] Changed(byte[] whole) => ImageChanges.WithRow(whole, table, row, offset, _ => other > 0 ? Number(whole, table, other, offset) : table == TableIndex.CustomAttribute ? 0x7FFB : table == TableIndex.MemberRef ? 0x7FF9 : 0x3FF);
 
         Expect.Accepted(Reason(image, library));
         Expect.Refused("Lib.dll has metadata that is not in order", Reason(image, Changed(library)));
@@ -266,7 +269,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var library = TestAssemblies.Compile("Lib", Subjects);
         var image = TestAssemblies.Compile("App", UseOfSubjects + Asks(), references: library);
-        var changed = TestAssemblies.WithRow(library, TableIndex.TypeDef, TypeRow(library, "Third"), 4, _ => TestAssemblies.ReadRow(library, TableIndex.TypeDef, TypeRow(library, "Other"), 4));
+        var changed = ImageChanges.WithRow(library, TableIndex.TypeDef, TypeRow(library, "Third"), 4, _ => Number(library, TableIndex.TypeDef, TypeRow(library, "Other"), 4));
 
         Expect.Accepted(Reason(image, library));
         Expect.Refused("Lib.dll has two types with one name", Reason(image, changed));
@@ -278,7 +281,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var library = TestAssemblies.Compile("Lib", Subjects);
         var image = TestAssemblies.Compile("App", UseOfSubjects + Asks("Inside"), references: library);
-        var changed = TestAssemblies.WithRow(library, TableIndex.TypeDef, 2, 12, first => first + 2);
+        var changed = ImageChanges.WithRow(library, TableIndex.TypeDef, 2, 12, first => first + 2);
 
         Expect.Accepted(Reason(image, library));
         Assert.AreEqual("T::M needs <Module>, which has a member that is not static in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, changed));

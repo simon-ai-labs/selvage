@@ -14,7 +14,7 @@ public static class InspectCommand
         {
             facts = AssemblyInspector.Inspect(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             Console.Error.WriteLine($"{Codes.TargetNotFound}: {ForeignText.OneLine(e.Message)}");
             return ExitCodes.TechnicalError;

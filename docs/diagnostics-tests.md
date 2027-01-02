@@ -102,5 +102,8 @@ tests, not by a run of the real prover. For `SEL3002`, `ToolTests.LimitsOfLeanAr
 
 `SEL4035` is produced by a cancelled token in the place of the signal. That a signal cancels it, and that the system ends the tools when `selvage` is gone, only a process shows that gets one; this was tried by hand ([status.md](status.md#never-run-so-far)).
 
+`SEL4010` also stands for every file and directory of a run that cannot be used. `CommandLineTests.AnOutputBelowAFileIsNamed` and `McpTests.ConfigureNamesAFileThatCannotBeUsed` produce it, `UnusablePathTests` with the commands that build a project, and
+`ArchitectureTests.AFileThatCannotBeUsedEndsTheCommand` shows that no step goes on without the file. `EvidenceStoreTests.EvidenceThatCannotBeOpenedIsAProblemOfItsRule` produces `SEL4007` for evidence that is there and cannot be read.
+
 `SEL4022` stands for every argument that cannot be used. `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` produces it for a value
 outside its range, and `CommandLineTests.OnlyAnUnusableArgumentIsAUsageError` shows that an exception from inside a command does not end in it.

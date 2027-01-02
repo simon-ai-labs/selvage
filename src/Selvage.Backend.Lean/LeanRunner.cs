@@ -113,7 +113,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         List<string> arguments = ["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. options];
-        if (prepared is not null && await prepared.ImportsAsync(proofRoot, await File.ReadAllTextAsync(file, ct).ConfigureAwait(false), timeout, ct).ConfigureAwait(false) is { } imports)
+        if (prepared is not null && await prepared.ImportsAsync(proofRoot, await RunFiles.ReadAsync(file, ct).ConfigureAwait(false), timeout, ct).ConfigureAwait(false) is { } imports)
         {
             arguments.Add("--incr-load=" + imports);
         }
@@ -205,7 +205,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <param name="module">Where Lean stores the compiled proof file, for the second kernel. Null: nowhere.</param>
     public async Task<ToolCall<LeanCheck>> CheckAsync(string proofRoot, string hullPath, string theorem, CancellationToken ct = default, string? module = null)
     {
-        var lines = await File.ReadAllLinesAsync(hullPath, ct).ConfigureAwait(false);
+        var lines = await RunFiles.UseAsync(hullPath, file => File.ReadAllLinesAsync(file, ct)).ConfigureAwait(false);
         var checkLine = Array.FindIndex(lines, l => l.StartsWith("#check (", StringComparison.Ordinal)) + 1;
         if (checkLine == 0)
         {
@@ -301,7 +301,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         async Task<List<bool?>> Ask(List<int> which)
         {
             var (text, theorems) = write(which);
-            await File.WriteAllTextAsync(file, text, ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(file, text, ct).ConfigureAwait(false);
             var said = await SaidAsync(proofRoot, file, ct, budget).ConfigureAwait(false);
             return theorems.Select(t => Answered(said, t.Theorem) ? Proves(said, t.Theorem, t.Statement, allowedAxioms) : (bool?)null).ToList();
         }
@@ -403,7 +403,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var end = $"\nend SelvageGenerated.{id}\n";
         async Task<ProcessResult?> Check(string text)
         {
-            await File.WriteAllTextAsync(file, declarations + text + end, ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(file, declarations + text + end, ct).ConfigureAwait(false);
             return (await RunLarge([], Path.GetFullPath(file), proofRoot, ct).ConfigureAwait(false)).Value;
         }
 

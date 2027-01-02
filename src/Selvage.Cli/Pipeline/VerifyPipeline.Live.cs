@@ -162,7 +162,7 @@ public static partial class VerifyPipeline
         {
             return ToolchainLockFile.DigestOf(File.ReadAllText(o.LockPath)) == tools.LockDigest && ProofDirectory.ProofTreeDigest(o.ProofRoot) == tools.ProofTree;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return false;
         }
