@@ -105,12 +105,7 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
 
     private async Task<bool> ServeAsync(CancellationToken ct)
     {
-        FileStream held;
-        try
-        {
-            held = new FileStream(endpoint.Lock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        if (ExclusiveFile.TryOpen(endpoint.Lock) is not { } held)
         {
             return false;
         }

@@ -127,6 +127,10 @@ exit code and the line of Lean that failed, always with \code{SEL4010}, as \code
 \change{484}{A limit for the size of every clause}
 {Joined texts, conditionals and \code{GetValueOrDefault} repeat their operands, and a short clause could grow until the memory was full. Now every expression with more than 4096 terms is refused with \code{SEL1001} at its place, as it was for the calls of \code{Math}.}
 
+\change{488}{A lock that cannot be opened is no longer waited for}
+{If a directory could not be written to and had the lock file of an earlier run, Selvage took every error for a lock that somebody holds. \code{selvage setup} and \code{selvage verify --out} then waited without end, and a build proved one rule at a time without a word. Now only a file that another process has open counts as
+held, and everything else is said at once with its reason.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}

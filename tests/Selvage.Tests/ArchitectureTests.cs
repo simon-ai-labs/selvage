@@ -68,6 +68,11 @@ public sealed class ArchitectureTests
     public void OnlyOnePlaceOfTheSource(string text, string file)
         => CollectionAssert.AreEqual(new[] { file }, SourcesWith(text));
 
+    /// <summary>A second place that opens a lock would have to tell a held one from a broken one again.</summary>
+    [TestMethod] // issue 488
+    public void OnlyOnePlaceOpensALock()
+        => CollectionAssert.AreEqual(new[] { "ExclusiveFile.cs" }, SourcesWith("FileMode.OpenOrCreate").Intersect(SourcesWith("FileShare.None")).ToArray());
+
     private static string?[] SourcesWith(string text)
         => [.. Directory.EnumerateFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
