@@ -146,6 +146,7 @@ public sealed class SelfVerificationTests
         ["ProgramTables.get_Statics/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTables.get_Entries/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTables.get_Literals/0"] = "returns a field, so a rule would repeat the body", // issue 497
+        ["ProgramTables.get_Spelled/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["ProgramTables.get_HasTexts/0"] = "says whether a field is null, so a rule would repeat the body", // issue 497
         ["Reader.get_Tables/0"] = "returns a field, so a rule would repeat the body", // issue 497
         ["StaticFields.get_Puts/0"] = "returns a field, so a rule would repeat the body", // issue 497
