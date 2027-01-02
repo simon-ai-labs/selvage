@@ -106,7 +106,7 @@ public static class Decision
             result.Notes.Add($"Not approved yet in {o.RequiredName}: {string.Join(", ", open)}. That such a rule is removed or changed together with the code is not noticed. Record it with 'selvage approve'.");
         }
 
-        Directory.CreateDirectory(directory);
+        RunFiles.CreateDirectory(directory);
 
         // Only the receipt of the run whose evidence was just confirmed stays, and only if it says what that run proved. Any other one goes
         // before the decision is written, so that no refused release lies next to a receipt, wherever the tool is stopped. Which approved rules that run
@@ -115,22 +115,22 @@ public static class Decision
         var run = ownRun ? o.RunId : result.Results.FirstOrDefault()?.Run;
         var receipt = Receipt(result, run);
         if (receipt is null || !File.Exists(receiptFile)
-            || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).Where(l => !l.StartsWith($"{run} {EvidenceStore.ApprovedMark} ", StringComparison.Ordinal)).SequenceEqual(receipt, StringComparer.Ordinal))
+            || !(await RunFiles.UseAsync(receiptFile, file => File.ReadAllLinesAsync(file, ct)).ConfigureAwait(false)).Where(l => !l.StartsWith($"{run} {EvidenceStore.ApprovedMark} ", StringComparison.Ordinal)).SequenceEqual(receipt, StringComparer.Ordinal))
         {
-            File.Delete(receiptFile);
+            RunFiles.Delete(receiptFile);
         }
 
-        await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         // The reports name the same place as the message of the build.
         var explained = result.Results.ToDictionary(r => r.Rule, r => BuildMessages.Explain(inputs, r), StringComparer.Ordinal);
         SourcePlace? Where(RuleResult r) => explained[r.Rule].Place is { } at ? new SourcePlace(at.File, at.Line, at.Column, "") : null;
-        await File.WriteAllTextAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun
+        await RunFiles.WriteAsync(Path.Combine(directory, ExplainedRun.FileName), EvidenceJson.Write(new ExplainedRun
         {
             Run = o.RunId, Projects = [.. o.Projects, .. o.ContractsProject is { } contracts ? [Path.GetFullPath(contracts)] : Array.Empty<string>()],
             Rules = [.. result.Results.Select(r => explained[r.Rule])],
         }), ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result, Where), ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, VerifyPipeline.ToolVersion, Explanations.Help, Where), ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result, Where), ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, VerifyPipeline.ToolVersion, Explanations.Help, Where), ct).ConfigureAwait(false);
         // The build may accept open rules. Mark every DLL separately so even a partial write can never
         // supply a proof receipt. Only the bytes compared with the sources of this run are eligible.
         var warn = ownRun && o.WarningFile is not null && o.OwnReceipt is not null && o.Format == Formats.MsBuild
@@ -145,10 +145,10 @@ public static class Decision
         if (ownRun && receipt is not null)
         {
             string[] written = [.. inputs.ApprovedSha256.Select(s => $"{run} {EvidenceStore.ApprovedMark} {s}"), .. receipt];
-            await File.WriteAllLinesAsync(receiptFile, written, ct).ConfigureAwait(false);
+            await RunFiles.WriteLinesAsync(receiptFile, written, ct).ConfigureAwait(false);
             if (o.OwnReceipt is not null)
             {
-                await File.WriteAllLinesAsync(o.OwnReceipt, written, ct).ConfigureAwait(false);
+                await RunFiles.WriteLinesAsync(o.OwnReceipt, written, ct).ConfigureAwait(false);
             }
         }
 
@@ -196,7 +196,7 @@ public static class Decision
         {
             if (File.Exists(path))
             {
-                delivered[name] = new DeliveredDll(path, inputs.Beside(path), new AssemblyImage(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false)));
+                delivered[name] = new DeliveredDll(path, inputs.Beside(path), new AssemblyImage(await RunFiles.UseAsync(path, file => File.ReadAllBytesAsync(file, ct)).ConfigureAwait(false)));
             }
             else
             {
@@ -211,7 +211,7 @@ public static class Decision
             {
                 problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly was not found.");
             }
-            else if (delivered.TryGetValue(name, out var shipped) && Hashing.Sha256File(path) != shipped.Image.Sha256)
+            else if (delivered.TryGetValue(name, out var shipped) && RunFiles.Use(path, Hashing.Sha256File) != shipped.Image.Sha256)
             {
                 problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly and the delivered DLL '{shipped.Path}' are not the same.");
             }

@@ -92,7 +92,7 @@ public sealed record BuildPolicy(string? FileName, bool Debug, bool Release, boo
         {
             policy = Read(Environment.CurrentDirectory);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             Console.Error.WriteLine($"Selvage: error {Codes.BuildConfiguration}: Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}");
             return ExitCodes.TechnicalError;

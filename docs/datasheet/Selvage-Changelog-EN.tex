@@ -146,6 +146,14 @@ exit code and the line of Lean that failed, always with \code{SEL4010}, as \code
 {If a directory could not be written to and had the lock file of an earlier run, Selvage took every error for a lock that somebody holds. \code{selvage setup} and \code{selvage verify --out} then waited without end, and a build proved one rule at a time without a word. Now only a file that another process has open counts as
 held, and everything else is said at once with its reason.}
 
+\change{489}{\code{.mcp.json} and \code{selvage.required.json} stay whole if writing them fails}
+{\code{selvage mcp --configure} and \code{selvage approve} emptied the file before they filled it, so a full disk or the end of the process cost its old content, in \code{.mcp.json} also the entries of other servers. Now the new text is written beside the file, which is then replaced in one step. Links, access rights and
+the refusal of a read-only file stay. The command needs the right to write in the directory.}
+
+\change{490}{A place that cannot be used is a message and no crash}
+{If Selvage could not write where \code{--out} or \code{--required} pointed, for example below a file or on a full disk, the command ended with a stack trace, and \code{selvage bind --format json} gave no document. Now it ends with \code{SEL4010}, the path and the reason. Evidence that cannot be opened is a problem of its rule,
+\code{SEL4007}, and \code{selvage mcp --configure} no longer blames an argument when the file is the problem.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}

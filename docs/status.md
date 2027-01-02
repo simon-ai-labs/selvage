@@ -513,7 +513,7 @@ not know is refused with a text of its own. No false proof was involved. The pro
 `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
 **`verify`, `check`, `accept` and `doctor` crashed if the directory named with `--proofs` does not exist ([issue 242](https://github.com/simon-ai-labs/selvage/issues/242), 2026-12-25).** They end in `SEL4010` now, with the command that creates the directory; `init` does so if it cannot
-create it. `--out` and `--required` with an unusable path still crash. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1802 of 1802 in `Selvage.Tests`,
+create it. The same for `--out` and `--required` with an unusable path came with [issue 490](https://github.com/simon-ai-labs/selvage/issues/490). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1802 of 1802 in `Selvage.Tests`,
 1037 of 1037 in `Selvage.Frontend.Tests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
 **The tool crashed on some refuted rules with a `Nullable` ([issue 251](https://github.com/simon-ai-labs/selvage/issues/251), 2026-12-25).** If a method has `-a` or `!b` on a `Nullable` without a value, the search for the reached line ended in an exception instead of the counterexample.

@@ -72,7 +72,7 @@ public sealed class LeanInstaller(HttpMessageHandler? handler = null)
                 Directory.Delete(work, recursive: true);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception e) when (e.IsFileFailure || e is InvalidDataException)
         {
             // A full or read-only disk is the case of the user's own directory; an archive that is missing or broken says all in its message.
             var remedy = e is UnauthorizedAccessException or (IOException and not (FileNotFoundException or DirectoryNotFoundException))

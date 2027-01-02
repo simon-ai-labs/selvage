@@ -1,6 +1,6 @@
 namespace Selvage.Cli;
 
-/// <summary>Chooses the command and turns an unusable argument into its diagnostic.</summary>
+/// <summary>Chooses the command and turns an unusable argument, and a file that cannot be used, into its diagnostic.</summary>
 public static class CommandLine
 {
     public static Task<int> RunAsync(string[] args, CancellationToken ct) => RunAsync(args, DispatchAsync, ct);
@@ -25,6 +25,11 @@ public static class CommandLine
         catch (UsageException e)
         {
             Console.Error.WriteLine($"Error: {Codes.InvalidArguments}: {e.Message}");
+            return ExitCodes.TechnicalError;
+        }
+        catch (RunFileException e)
+        {
+            Console.Error.WriteLine($"Error: {Codes.ToolFailure}: {e.Message}");
             return ExitCodes.TechnicalError;
         }
     }

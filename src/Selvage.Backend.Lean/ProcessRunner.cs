@@ -127,7 +127,7 @@ public static class ProcessRunner
         var watch = Stopwatch.StartNew();
         string? refused;
         using var process = new Process { StartInfo = start };
-        using (var file = outputFile is null ? null : File.OpenHandle(outputFile, FileMode.Create, FileAccess.Write))
+        using (var file = outputFile is null ? null : RunFiles.Use(outputFile, path => File.OpenHandle(path, FileMode.Create, FileAccess.Write)))
         {
             if (file is not null)
             {

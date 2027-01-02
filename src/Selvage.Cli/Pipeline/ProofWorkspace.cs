@@ -307,7 +307,7 @@ public static partial class ProofWorkspace
 
                 await SharedLibrary.CopyAsync(shared, proofs, ct).ConfigureAwait(false);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 output.WriteLine($"Selvage: the compiled Lean library cannot be shared through '{home}': {e.Message} It is built in this package.");
             }

@@ -97,7 +97,7 @@ public static class Hints
             read(symbols.GetMetadataReader());
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             return false;
         }

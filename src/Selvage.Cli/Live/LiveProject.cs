@@ -43,7 +43,7 @@ public sealed record LiveProject
         {
             return (null, "The project has not been built with Selvage yet. Build it once.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (null, e.Message);
         }
@@ -96,7 +96,7 @@ public sealed record LiveProject
                     return $"'{file}' was changed after the last build. Build the project again.";
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 return $"'{file}' cannot be read: {e.Message} Build the project again.";
             }

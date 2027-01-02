@@ -761,7 +761,7 @@ Target method ambiguous, also by `selvage method`.
 
 A report or the evidence cannot be read.
 
-Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven", a list with `null` as an entry, a place without a file, or a status as a number.
+Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven", a list with `null` as an entry, a place without a file, or a status as a number; or a file of it cannot be opened, for example because of missing access rights. Then the message gives the reason of the system.
 
 **What to do.** Delete the output directory and verify again.
 
@@ -784,6 +784,8 @@ Toolchain state differs from `toolchain.lock.json`: another Lean, a Lean archive
 ### SEL4010
 
 A tool failed or a directory cannot be used.
+
+If a file or directory that a command reads or writes cannot be used, the message is `'<path>' cannot be used: <reason>`: the place that `--out` or `--required` names, a file of the evidence that cannot be written or deleted, its lock, `.mcp.json`, also because the disk is full. The command ends with exit code 4 and without a receipt. `selvage bind --format json` answers with one document.
 
 A tool or the probe process failed, or a tool used up its time limit (the message names it: two hours for `lake build Selvage`, one hour for a step of `selvage start`), or a step of `selvage start` failed, whose reason stands above the message; what was done before it stays (for example the method did not end within the time budget, ended the process, needs an assembly that is not next to the DLL or a native library that is not found, or the DLL or one next to it is built for an architecture that cannot run here, such as `x86`: set `PlatformTarget` to `AnyCPU` in its project; a DLL for arm64 is searched on x64 and the other way round, but not one with native code, such as a ReadyToRun DLL that .NET or a package puts next to it: that needs its build without native code or the one for this machine, for example through `RuntimeIdentifier`), or a file of the compiled Lean library is not the one this version was released with, also after a new compilation (nothing is proven then; install the package again and report it), or that library or a proof directory named with `--proofs` or `SelvageProofs` is not found or cannot be created, or that of the evidence cannot be created (in a read-only project directory set `SelvageOutput`), or a file in it cannot be read (for example a link to nothing that an editor leaves while a file is being changed) or changed while the library was compiled. If Lean, Lake or the second kernel ended with an error code, the message gives the code and the first lines of what the tool wrote, at most four lines and 400 characters, with "the generated proof file" in place of its path and without the command line that Lake prints; "without an error message" means that it wrote nothing else. For the proof of a rule, everything Lean wrote to standard error is in `lean.stderr.txt` in the output directory of the rule, for the build package below `obj/selvage`; for the library, `lake build Selvage` in the directory of the proofs shows everything. A counterexample is still searched for and reported as `SEL2001` if Lean ended this way.
 
@@ -883,7 +885,7 @@ A build of a project that does not build `net11.0`; nothing in it could be prove
 
 An argument cannot be used.
 
-Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, an empty path (`The option --project expects a path.`; spaces alone count as empty), `--catalog` or `--contracts` beside `--project` (their rules would not be checked), or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`; `text` or `json` for the commands in [answers.md](answers.md)). `selvage mcp` answers with it if a tool has no such input, if the project is not below its root or not clear, and `selvage mcp --configure` if `.mcp.json` cannot be completed. The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build.
+Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, an empty path (`The option --project expects a path.`; spaces alone count as empty), `--catalog` or `--contracts` beside `--project` (their rules would not be checked), or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`; `text` or `json` for the commands in [answers.md](answers.md)). `selvage mcp` answers with it if a tool has no such input, if the project is not below its root or not clear, and `selvage mcp --configure` if `.mcp.json` is no JSON that can be completed (a file that cannot be read or written is `SEL4010`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build.
 
 **What to do.** Compare the call with `selvage --help`.
 

@@ -290,11 +290,12 @@ public sealed class SelfVerificationTests
         TestContext.WriteLine(Share("Without them", secured, methods - roslyn));
     }
 
-    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds.</summary>
+    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds,
+    /// also not the type with empty methods that stands for an <c>extension</c> block.</summary>
     private static List<MethodInfo> Compiled(string assembly)
     {
         const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t)).SelectMany(t => t.GetMethods(all))
+        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t) && t.Name[0] != '<').SelectMany(t => t.GetMethods(all))
             .Where(m => m.GetMethodBody() is not null && m.Name[0] != '<' && !IsGenerated(m))];
 
         static bool IsGenerated(MemberInfo member) => member.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) || member.IsDefined(typeof(GeneratedCodeAttribute), inherit: false)
