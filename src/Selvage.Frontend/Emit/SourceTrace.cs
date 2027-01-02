@@ -996,6 +996,9 @@ namespace Selvage.Frontend.Emit
         /// <summary>The same for the returned value; the name of an exception stays as it is.</summary>
         public string DisplayResult(string value) => Display(method.ReturnType, value);
 
+        /// <summary>An entry of the returned array or list for the reader.</summary>
+        public string DisplayEntry(string value) => Binding.ContractBinder.EntryType(method.ReturnType) is { } entry ? Display(entry, value) : value;
+
         private static string Display(ITypeSymbol type, string value)
         {
             type = Binding.ContractBinder.OptionalValue(type) ?? type;

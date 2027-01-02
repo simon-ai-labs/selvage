@@ -552,7 +552,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly, tuple of two to seven of these" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a sealed class of the same assembly or a tuple)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly, tuple of two to seven of these" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a sealed class of the same assembly or a tuple)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)

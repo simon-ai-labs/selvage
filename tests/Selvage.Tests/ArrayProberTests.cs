@@ -60,7 +60,7 @@ public sealed class ArrayProberTests
         var length = Read(IrPlace.ResultRoot, IrType.Int32, IrArray.Length);
         var found = Search("Swapped", null, Is(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(2, IrType.Int32)), first, length, IrObservation.Value(new IrPlace(0, [], true), IrType.Int32)).Found!;
         CollectionAssert.AreEqual(new[] { "a = 0", "b = 1" }, found.Args.ToArray());
-        Assert.AreEqual("an array, afterwards result[0] = 1, result.Length = 2", found.Actual);
+        Assert.AreEqual("[1, 0]", found.Actual);
 
         Assert.IsNull(Search("Swapped", null, Is(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(2)), length).Found);
         Assert.IsNotNull(Search("Swapped", null, Is(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), Read(IrPlace.ResultRoot, IrType.Int32, IrArray.Entry(2))).Found, "There is no third entry.");
@@ -70,12 +70,15 @@ public sealed class ArrayProberTests
     public void AnEntryThatIsATextOrAnObjectIsReported()
     {
         var text = Read(IrPlace.ResultRoot, IrType.Int64, IrArray.Entry(1), IrText.Field);
-        Assert.AreEqual("an array, afterwards result[1] = \"end\"", Search("Named", null, Is(IrOp.Ne, IrExpr.Param(0, IrType.Int64), IrExpr.Literal("end")), text).Found!.Actual);
+        Assert.AreEqual("[\"end\", \"end\"]", Search("Named", null, Is(IrOp.Ne, IrExpr.Param(0, IrType.Int64), IrExpr.Literal("end")), text).Found!.Actual);
 
         var same = IrObservation.Same(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(0)], false), new IrPlace(0, [], true));
         Assert.IsNull(Search("Two", null, IrExpr.Param(0, IrType.Bool), same).Found);
         var missing = IrObservation.IsNull(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(1)], false));
-        Assert.AreEqual("an array", Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!.Actual);
+        // The entry 0 is the argument, and the first input that is tried has an object there.
+        var found = Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!;
+        Assert.AreEqual("a = new", found.Args[0]);
+        Assert.AreEqual("[Row, Row]", found.Actual);
     }
 
     // issue 567

@@ -77,9 +77,9 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasTuples(operand.Type, _method)))
+            if (place.Fields.Count > 0 || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasTuples(operand.Type, _method)))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array or a list of int, long, an enum over them or a sealed class of the same assembly, or a list of tuples");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter or a result that is an array or a list of int, long, an enum over them or a sealed class of the same assembly, or a list of tuples");
                 return null;
             }
 
@@ -97,6 +97,13 @@ namespace Selvage.Frontend.Binding
             if (read.Exists(o => o.Kind is not (IrObservationKind.Value or IrObservationKind.IsNull or IrObservationKind.Same) || o.Places.Any(p => p.Fields.Any(f => IrArray.IsStep(f) && (p.Root < IrObservation.CallRoot || !f.Equals(IrArray.Length))))))
             {
                 Unsupported(condition.Syntax, "a condition that reads an array, a list, a set, a dictionary or a joined text of an entry, or an entry of another array");
+                return null;
+            }
+
+            // An object in the result can be one that the method has made.
+            if (place.Root == IrPlace.ResultRoot && read.Exists(o => o.Places.Any(p => p.Root is >= 0 and < IrObservation.CallRoot && p.Old)))
+            {
+                Unsupported(condition.Syntax, "a condition that reads an entry of the result before the call");
                 return null;
             }
 
@@ -125,7 +132,8 @@ namespace Selvage.Frontend.Binding
                 exists = IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, IrExpr.Binary(IrOp.Or, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, length, IrExpr.Int32(0)), all));
             }
 
-            if (ContractBinder.HasTuples(operand.Type, _method))
+            // The precondition knows no result.
+            if (place.Root != IrPlace.ResultRoot && ContractBinder.HasTuples(operand.Type, _method))
             {
                 _lists.Add((place.Root, symbol.Parameters[0].Type));
             }

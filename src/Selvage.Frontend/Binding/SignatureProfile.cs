@@ -115,7 +115,7 @@ namespace Selvage.Frontend.Binding
                 ? null : ContractBinder.Outside("parameter type ", type, method, objects);
 
         private static string? Result(IMethodSymbol method, bool objects, bool floatingPoint)
-            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || ContractBinder.IsArray(method.ReturnType, method))
+            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || ContractBinder.HasEntries(method.ReturnType, method))
                 ? null : ContractBinder.Outside("return type ", method.ReturnType, method, objects);
     }
 }
