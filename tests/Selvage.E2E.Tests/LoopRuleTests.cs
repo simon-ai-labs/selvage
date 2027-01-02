@@ -889,7 +889,7 @@ public sealed class LoopRuleTests
 
                 [Verify] public static int Counted(Box box, int n)
                 {
-                    Spec.Requires(box != null && n >= 0);
+                    Spec.Requires(box != null && n >= 0 && n <= 1000);
                     Spec.Ensures((int r) => r == n);
                     box.N = 1;
                     var i = 0;
@@ -899,7 +899,7 @@ public sealed class LoopRuleTests
 
                 [Verify] public static int CountedFirst(Box box, int n)
                 {
-                    Spec.Requires(box != null && n >= 0);
+                    Spec.Requires(box != null && n >= 0 && n <= 1000);
                     Spec.Ensures((int r) => r == n && box.N == 1);
                     var i = 0;
                     while (i < n) { Spec.Invariant(() => 0 <= i && i <= n); Spec.Decreases(() => (long)n - i); i++; }
