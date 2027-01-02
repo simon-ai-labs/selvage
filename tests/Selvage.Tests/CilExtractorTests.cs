@@ -40,12 +40,12 @@ public sealed partial class CilExtractorTests
     {
         var (extraction, reason) = CilExtractor.Extract(Image, Token("T", "Sub"));
 
-        Assert.IsNull(reason);
+        Expect.Accepted(reason);
         Assert.IsNotNull(extraction);
         CollectionAssert.AreEqual(new byte[] { 0x12, 0x02, 0x03, 0xDA, 0x2A }, extraction.Body);
         Assert.AreEqual(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Image)), extraction.AssemblySha256);
         Assert.AreEqual(Token("T", "Sub"), extraction.MethodToken);
-        Assert.IsNull(extraction.Decoding.Reason);
+        Expect.Accepted(extraction.Decoding.Reason);
         Assert.AreEqual(8, extraction.Decoding.Method!.MaxStack);
         CollectionAssert.AreEqual(
             new[] { new CilInstruction(0, CilOp.Ldarg, 0, 1), new CilInstruction(1, CilOp.Ldarg, 1, 2), new CilInstruction(2, CilOp.SubOvf, 0, 3), new CilInstruction(3, CilOp.Ret, 0, 4) },
@@ -204,7 +204,7 @@ public sealed partial class CilExtractorTests
         var image = (byte[])Image.Clone();
         var offset = BodyOffset(image, Token("T", "Sub"));
         image[offset] = 0xFE; // tiny header with 63 bytes of code
-        Assert.IsNull(CilExtractor.Extract(image, Token("T", "Sub")).Reason, "63 bytes are still inside the section.");
+        Expect.Accepted(CilExtractor.Extract(image, Token("T", "Sub")).Reason, "63 bytes are still inside the section.");
         image[offset] = 0x03; // fat header that claims a size of zero words
         image[offset + 1] = 0x00;
         AssertNoBody("The method body does not fit into its section.", image, Token("T", "Sub"));
@@ -225,7 +225,7 @@ public sealed partial class CilExtractorTests
     {
         var decoding = CilDecoder.Decode([0x13, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A]);
 
-        Assert.IsNull(decoding.Reason);
+        Expect.Accepted(decoding.Reason);
         Assert.AreEqual(2, decoding.Method!.MaxStack);
         CollectionAssert.AreEqual(new[] { new CilInstruction(0, CilOp.Ret, 0, 1) }, decoding.Method.Code.ToArray());
     }
@@ -262,7 +262,7 @@ public sealed partial class CilExtractorTests
         byte[] il = [0x0E, 0x04, 0x1F, 0xFE, 0x20, 0x60, 0x79, 0xFE, 0xFF, 0x21, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x15, 0x2B, 0x00, 0x3A, 0xE6, 0xFF, 0xFF, 0xFF, 0x2A];
         var decoding = CilDecoder.Decode([(byte)((il.Length << 2) | 2), .. il]);
 
-        Assert.IsNull(decoding.Reason);
+        Expect.Accepted(decoding.Reason);
         CollectionAssert.AreEqual(new[]
         {
             new CilInstruction(0, CilOp.Ldarg, 4, 2),
@@ -392,7 +392,7 @@ public sealed partial class CilExtractorTests
     public void MethodInATypeWithAStructOfAnotherCoreLibraryIsRefused()
     {
         var image = TestAssemblies.Compile("Held", "public struct Plain { public int I; } public static class T { static Plain Held; public static int Id(int a) => a; }");
-        Assert.IsNull(CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Expect.Accepted(CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
         Assert.AreEqual("Plain derives from System.ValueType, which is not that of the core library; that is outside the profile.",
             CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "9.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
         Assert.AreEqual("The type of the method needs System.Object, but System.Private.CoreLib has the version 11.0.0.0 in .NET and not 99.0.0.0.",
