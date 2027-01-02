@@ -171,6 +171,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{526}{A test about a refused method names the reason}
 {About a hundred cases only asked whether Selvage refuses a method. If a check disappeared and another one refused the same method, nobody learned of it; three cases already tested something else than their name says. Every case now names its reason, and a test that expects a method to be accepted shows why it is not.}
 
+\change{530}{The tests find, load and run a method in one way}
+{Nearly every test class had its own copy of the code that finds the method under test, asks the extractor about it and runs it. They now share one, which also keeps a loaded DLL for the whole run, as the measurement of the coverage needs it. A test that changes a source now fails if the text to replace is not there; before, it went on with the unchanged source.}
+
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
 
