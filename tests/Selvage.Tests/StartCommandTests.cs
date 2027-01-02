@@ -221,6 +221,17 @@ public sealed class StartCommandTests
         Assert.AreEqual(message, Assert.ThrowsExactly<UsageException>(() => machine.Run("", value is null ? [option] : [option, value])).Message);
     }
 
+    // issue 510
+    [TestMethod]
+    public void ALinkToADirectoryAboveMakesNoSecondProject()
+    {
+        using var machine = new Machine("a/A.csproj");
+        Directory.CreateDirectory(Path.Combine(machine.Root, "a", "src"));
+        Directory.CreateSymbolicLink(Path.Combine(machine.Root, "a", "src", "up"), "..");
+        var (exit, output) = machine.Run("", "--yes");
+        Assert.AreEqual(0, exit, output);
+    }
+
     [TestMethod]
     public void WithoutAProjectItSaysHowToGetOne()
     {
