@@ -646,6 +646,9 @@ private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters
 /-- Whether some method of the program is one of the described searches through an array or a list. -/
 private def hasScan (p : Program) : Bool := p.image.methods.any fun m => (scanOf p m.token).isSome
 
+/-- Whether some method of the program is the loop behind `ToArray` and `ToList`. -/
+private def hasGather (p : Program) : Bool := p.image.methods.any fun m => (gatherOf p m.token).isSome
+
 elab "sel_conditions " fuel:num : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← whnfR (← instantiateMVars (← goal.getType))
@@ -671,9 +674,10 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
   let ordered := rule.inAnyOrder
   let counts := if ordered.isEmpty then [] else guessCounts decoded steps'
   let counters := counts.map (·.1)
-  -- A rule that compares nothing needs what the other path knows of a scan only where there is one.
-  let guess ← if rule.items.isEmpty ∧ !(hasScan decoded) ∨ 1 < ordered.length then pure none else guessComparisons rule decoded steps' counters
-  if rule.items.isEmpty ∧ guess.all (·.scans.isEmpty) then
+  -- A rule that compares nothing needs what the other path knows of a scan, or of a query, only where there is one.
+  let queried := hasGather decoded
+  let guess ← if rule.items.isEmpty ∧ !(hasScan decoded) ∧ !queried ∨ 1 < ordered.length then pure none else guessComparisons rule decoded steps' counters
+  if rule.items.isEmpty ∧ guess.all (fun L => L.scans.isEmpty && !queried) then
     let conds ← mkAppM ``conditions #[contract, program, steps]
     let vc := toExpr (conditions rule decoded fuel.getNat)
     let hvc ← byKernel (← mkEq conds vc) vc

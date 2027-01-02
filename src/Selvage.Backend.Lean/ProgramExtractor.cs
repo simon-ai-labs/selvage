@@ -911,6 +911,7 @@ public static partial class ProgramExtractor
             (r, c) => r.Empty(c),
             (r, c) => r.Predicate(c),
             (r, c) => r.Search(c),
+            (r, c) => r.Queried(c),
             (r, c) => r.OrDefault(c),
             (r, c) => r.Linq(c),
         ];

@@ -116,6 +116,9 @@ public static class ProgramPaths
     /// <param name="Owner">The token of the method or the field, or one of the numbers below.</param>
     private readonly record struct Place(int Owner, int At)
     {
+        /// <summary>A note that a query was put into the place (ADR-75), and none about its type.</summary>
+        public bool HoldsQuery { get; init; }
+
         /// <summary>What a call gives to any delegate, and what any delegate returns.</summary>
         public const int Delegates = 0;
 
@@ -256,7 +259,9 @@ public static class ProgramPaths
             _ => null,
         };
         Slot? Typed(Slot a, Slot b) => Meet(a, b) is var slot && (types is null || a == b || a == Slot.Null || b == Slot.Null || slot is null) ? slot
-            : types.Meet(Exact(types, a), Exact(types, b)) is > 0 and var type ? Slot.Null - type : Slot.Ref;
+            : types.Meet(Exact(types, a), Exact(types, b)) is > 0 and var type ? Slot.Null - type
+            // What is a query on one path must not be forgotten.
+            : types.IsQuery(Exact(types, a)) || types.IsQuery(Exact(types, b)) ? null : Slot.Ref;
         var met = one.Zip(other, Typed).ToList();
         return one.Length != other.Length || met.Contains(null) ? null : [.. met.Select(s => s!.Value)];
     }
@@ -319,6 +324,12 @@ public static class ProgramPaths
             }
 
             shapes[at.Offset] = at.Stack;
+            if (detail == Detail.Types && !method.TakesQuery && Escapes(image, method, instruction, at.Stack, open!))
+            {
+                throw new Stop(method, $"The method {method.Name} uses a query of Where or Select for something else than another Where or Select, ToArray or ToList (IL offset {Text(at.Offset)}). .NET reads the source only when somebody reads the query, and nobody else may have it "
+                    + "until then; so end the query with ToArray() or ToList() here, or give the condition to Any, Count or First directly.", null);
+            }
+
             if (After(image, method, instruction, at.Stack, handed, detail, open ?? []) is not { } after)
             {
                 // C# compares a length with 0 as it is; only the conversion to int gives the model a number.
@@ -336,6 +347,29 @@ public static class ProgramPaths
         }
 
         return new Flow(method, code, ProgramRegions.Runs(method.Code, shapes.Keys.ToHashSet()));
+    }
+
+    /// <summary>
+    /// Whether the instruction gives a query away: it returns it, stores it anywhere but in a local variable of its type, compares it, or calls something else with it than what a query goes into. The model knows a query
+    /// only by what the described methods do with it, and .NET has other objects there than the model. It notes the local variables that hold one.
+    /// </summary>
+    private static bool Escapes(ProgramImage image, ProgramMethod method, ProgramInstruction i, Slot[] stack, HashSet<Place> open)
+    {
+        bool IsQuery(Slot value) => image.Types.IsQuery(Exact(image.Types, value));
+        var taken = i.Op switch
+        {
+            ProgramOp.Core when i.Core is CilOp.Nop or CilOp.Br or CilOp.Dup or CilOp.Pop or CilOp.LdcI4 or CilOp.LdcI8 => 0,
+            ProgramOp.Ldnull or ProgramOp.Ldstr or ProgramOp.Ldsfld or ProgramOp.Ldftn or ProgramOp.LdcR4 or ProgramOp.LdcR8 or ProgramOp.Place or ProgramOp.Unset or ProgramOp.Leave => 0,
+            _ => Taken(image, i),
+        };
+        var at = stack.TakeLast(taken).Select(IsQuery).ToList();
+        if (i.Op == ProgramOp.Stloc && at is [true] && image.Types.WithQuery(Known(image, method.Locals[(int)i.Operand])) > 0)
+        {
+            open.Add(Place.Local(method.Token, (int)i.Operand) with { HoldsQuery = true });
+            return false;
+        }
+
+        return i.Op == ProgramOp.Call && image.Methods.Any(m => m.Token == i.Operand && m.TakesQuery) ? at.Skip(1).Contains(true) : at.Contains(true);
     }
 
     private static Slot? Shape(ProgramImage image, ProgramKind kind, Detail detail) => kind.Shape switch
@@ -476,6 +510,9 @@ public static class ProgramPaths
                 };
             case ProgramOp.Starg:
                 return !onThis && Set(Parameter(i.Operand), ProgramAddresses.OfParameter(i.Operand), Place.Parameter(method.Token, (int)i.Operand)) ? Next(1) : null;
+            case ProgramOp.Ldloc when typed && open.Contains(Place.Local(method.Token, (int)i.Operand) with { HoldsQuery = true }):
+                // With a value of an unknown type it is not known any more whether it is a query.
+                return Local(i.Operand) is < Slot.Null and var held ? Push(Slot.Null - types.WithQuery(Exact(types, held))) : null;
             case ProgramOp.Ldloc:
                 return Push(Local(i.Operand));
             case ProgramOp.Stloc when i.Operand < method.Locals.Count && method.Locals[(int)i.Operand] == ProgramBuilder.Kind:
@@ -582,7 +619,7 @@ public static class ProgramPaths
                         // A list of strings is an array of them for the check, and nothing here reads its entries.
                         ExternalKind.Ask when i.Op == ProgramOp.Call => Top(Slot.Ref, Slot.I64) || Top(Slot.Texts, Slot.I64) || Top(Slot.Ref, Slot.Big) || Top(Slot.Texts, Slot.Big) ? Next(2, Slot.I64) : null,
                         ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.SequenceLength or ExternalKind.SequenceItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
-                        ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
+                        ExternalKind.ComparerNew or ExternalKind.SequenceEqual or ExternalKind.SequenceNew or ExternalKind.SequenceAdd when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
                         ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => pair == Slot.Reversed ? Next(2, Slot.I32) : null,
                         ExternalKind.BigInteger or ExternalKind.Decimal when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
@@ -810,6 +847,16 @@ public static class ProgramPaths
         }
 
         running.Add(method);
+        if (flow.Method is { IsSearch: true, TakesQuery: true })
+        {
+            // The theorem replaces the loop, and what the functions of the queries do is shown once, in a goal of its own.
+            var functions = image.Methods.Where(m => SyntheticTokens.IsOfQuery(m.Owner)).SelectMany(m => m.Code.Instructions).Where(i => image.Externals.Any(e => e.Token == (int)i.Operand && e.Kind == ExternalKind.DelegateInvoke))
+                .SelectMany(i => Called(image, i)).Select(c => c.Method).Distinct().Where(m => !running.Contains(m)).ToList();
+            var asides = functions.Select(m => Count(image, flows, m, known, running, counts, counts)).Sum(c => c.Paths + c.Apart);
+            running.Remove(method);
+            return known[method] = (1, Math.Min(MaxPaths + 1, asides));
+        }
+
         // The theorem about a search replaces its loop, or the run follows an array of known length.
         loops |= flow.Method.IsSearch;
         var paths = new Dictionary<int, (long Paths, long Apart)>();

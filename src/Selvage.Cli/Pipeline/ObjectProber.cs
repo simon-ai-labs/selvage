@@ -764,7 +764,8 @@ public static class ObjectProber
     public static async Task<(IReadOnlyList<Output>? Outputs, string? Error, int? EndedAt)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
         IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
-        var fields = JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name));
+        // The DLL has no class for a query of Where or Select (ADR-75).
+        var fields = JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other && !SyntheticTokens.IsOfQuery(f.Owner)).Select(f => f.Name));
         var (lines, error, endedAt) = await Prober.RunAsync([.. Prober.Beside(beside), Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)

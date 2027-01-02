@@ -43,6 +43,7 @@ public sealed class ProgramTypes
     private readonly Dictionary<string, int> numbers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Origin?> origins = new(StringComparer.Ordinal);
     private readonly HashSet<int> classes = [];
+    private readonly Dictionary<int, int> queries = [];
 
     public ProgramTypes()
     {
@@ -80,7 +81,7 @@ public sealed class ProgramTypes
     public int OfClass(int token) => numbers.GetValueOrDefault(OfToken(token));
 
     /// <summary>For a type of the assembly its token, otherwise 0.</summary>
-    public int TokenOf(int type) => Math.Max(types[type - 1].Token, 0);
+    public int TokenOf(int type) => types[type - 1].Token is var token && token >> 24 == (int)HandleKind.TypeDefinition ? token : 0;
 
     /// <summary>The type parameter at this position of the generic type for which <see cref="Derives"/> is called.</summary>
     public int OfParameter(int at) => Of(-1 - at, true);
@@ -95,6 +96,19 @@ public sealed class ProgramTypes
             classes.Add(type);
         }
     }
+
+    /// <summary>The class that stands for the queries with such a sequence as their type (ADR-75).</summary>
+    public void Query(int type, int sequence)
+    {
+        Derives(type, [sequence], true);
+        queries[sequence] = type;
+    }
+
+    /// <summary>What a place for such a sequence holds once a query was put there, or 0 if the program has no query of this type.</summary>
+    public int WithQuery(int sequence) => queries.TryGetValue(sequence, out var query) ? Meet(query, sequence) : 0;
+
+    /// <summary>Whether a value of the type can be a query.</summary>
+    public bool IsQuery(int type) => type > 0 && Members(type).Any(t => SyntheticTokens.IsOfQuery(types[t - 1].Token));
 
     /// <summary>A value that has one of the two types.</summary>
     public int Meet(int one, int other) => one == other ? one
