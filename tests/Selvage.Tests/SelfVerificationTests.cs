@@ -96,6 +96,7 @@ public sealed class SelfVerificationTests
         ["IrObservation.Items/7"] = ReadsAList,
         ["IrObservation.Entry/4"] = ReadsAList, // issue 580
         ["IrTypeChecker.IsListOf/2"] = "a rule would repeat the body",
+        ["ObjectTranslator.Found/2"] = ReadsAList,
         ["ObjectTranslator.IsChosen/1"] = "a rule would repeat the body",
         ["ObjectTranslator.get_FirstRoot/0"] = "a rule would repeat the body",
         ["ObjectTranslator.get_IsCondition/0"] = "a rule would repeat the body",

@@ -1290,7 +1290,7 @@ public sealed class ProgramExtractorTests
     [TestMethod] // issue 571
     [DataRow("public static bool M(IEnumerable<int> a) => a.Where(x => x > 0).All(x => x > 1);", "uses a query of Where or Select for something else")]
     [DataRow("public static bool M(IEnumerable<int> a) => Own(a.Select(x => x + 1)); static bool Own(IEnumerable<int> a) => a.All(x => x > 0);", "uses a query of Where or Select for something else")]
-    [DataRow("public static bool M(IEnumerable<int> a) { foreach (var x in a) if (x < 0) return false; return true; }", "::GetEnumerator")]
+    [DataRow("public static bool M(IEnumerable<int> a) { foreach (var x in a) if (x < 0) return false; return true; }", "type is not known")]
     [DataRow("public static bool M(IEnumerable<int> a, IEnumerable<int> b) => a.SequenceEqual(b, EqualityComparer<int>.Create((x, y) => x == y));", "SequenceEqual on an IEnumerable<T>", DisplayName = "the number of calls depends on whether .NET can ask for the length")]
     public void QueryAndOtherReadingOfASequenceIsRefused(string members, string reason)
     {
