@@ -292,8 +292,12 @@ public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsV
     /// It decides only whether the proof is tried (ADR-05).
     /// </summary>
     public int? PathsOfACall { get; init; }
+
+    /// <summary>Whether it is a described search through an array or a list (ADR-74), whose loop Lean knows by its instructions. The loop of any other method needs a rule of its own.</summary>
+    public bool IsSearch { get; init; }
 }
 
+/// <summary>What a member outside the assembly is to the model. A new value stands at the end: approved rules of Selvage know the others by their numbers.</summary>
 public enum ExternalKind
 {
     /// <summary><c>System.Object::.ctor</c>.</summary>
@@ -365,6 +369,12 @@ public enum ExternalKind
 
     /// <summary>The number of a text as a constant, and the comparison of two of them (ADR-71), as <see cref="ProgramExternal.Operation"/> says. It is in no assembly; the described methods of <c>string</c> call it.</summary>
     TextNumber,
+
+    /// <summary>How many entries an array or a list has. Only the described methods of <c>Enumerable</c> ask (ADR-74).</summary>
+    SequenceLength,
+
+    /// <summary>An entry of an array or a list, for the same methods.</summary>
+    SequenceItem,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)

@@ -98,10 +98,79 @@ public class PredicateContractTests // issue 118
     }
 
     [TestMethod]
-    [DataRow("a.Any()")]
-    [DataRow("a.Count(x => x > 0) == 1")]
-    [DataRow("a.First(x => x > 0) == 1")]
-    public void OtherMethodsOfLinqStayUnknownCalls(string clause) => TestSources.Single(Bound(clause, "int[] a").Diagnostics, "SEL1002");
+    [DataRow("a.First(x => x > 0) == 1", "a.First(x => x > 0)")]
+    [DataRow("a.FirstOrDefault(x => x > 0) == 1", "a.FirstOrDefault(x => x > 0)")]
+    [DataRow("a.First() == 1", "a.First()")]
+    [DataRow("a.LongCount(x => x > 0) == 1", "a.LongCount(x => x > 0)")]
+    [DataRow("known.Any()", "known.Any()")]
+    [DataRow("known.Count(x => x > 0) == 1", "known.Count(x => x > 0)")]
+    public void OtherMethodsOfLinqAreRefusedWhereTheyStand(string clause, string at) // issue 568
+    {
+        var diagnostic = Bound(clause, "int[] a, HashSet<int> known").Diagnostics.Single();
+        Assert.AreEqual(at, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        Assert.AreEqual(clause.StartsWith("known.Count", StringComparison.Ordinal) ? "SEL1001" : "SEL1002", diagnostic.Id);
+    }
+
+    /// <summary>The number of entries that meet a condition (ADR-74).</summary>
+    [TestMethod] // issue 568
+    [DataRow("a.Count(x => x > 0) == 1", new[] { 1, -2 }, true)]
+    [DataRow("a.Count(x => x > 0) == 1", new[] { 1, 2 }, false)]
+    [DataRow("a.Count(x => x > 0) == 0", new int[0], true)]
+    [DataRow("Enumerable.Count(a, (x) => x == 3) >= 2", new[] { 3, 4, 3 }, true)]
+    [DataRow("a.Count(x => x > 0) + a.Count(x => x > 0) == 2", new[] { 1 }, true, DisplayName = "the same number twice is one observation")]
+    public void TheNumberOfEntriesThatMeetAConditionIsThatOfCount(string clause, int[] entries, bool holds)
+    {
+        foreach (var type in new[] { "int[]", "List<int>", "IReadOnlyList<int>" })
+        {
+            var rule = Bind(clause, type + " a");
+            var counted = rule.Observed.Single(o => o.Kind == IrObservationKind.Items);
+            Assert.AreEqual(IrType.Int32, counted.Type);
+            Assert.AreEqual(holds, Holds(rule, Numbers(entries)));
+            Assert.IsFalse(Holds(rule, null), "C# throws for null, so the clause does not hold.");
+            StringAssert.Contains(LeanEmitter.ProgramContract(rule, c => c, f => f.ToString()), "false, none, true⟩");
+        }
+
+        Assert.HasCount(2, Bind("a.Count(x => x > 0) == 1 == a.All(x => x > 0)", "int[] a").Observed.Where(o => o.Kind == IrObservationKind.Items), "All with the same condition is another observation.");
+    }
+
+    /// <summary>Without a condition it is a question about the length.</summary>
+    [TestMethod] // issue 568
+    [DataRow("a.Any()", new[] { 1 }, true)]
+    [DataRow("a.Any()", new int[0], false)]
+    [DataRow("!a.Any()", new int[0], true)]
+    [DataRow("a.Count() == 2", new[] { 1, 2 }, true)]
+    [DataRow("Enumerable.Count(a) == a.Count()", new[] { 1, 2 }, true)]
+    public void AnyAndCountWithoutAConditionReadTheLength(string clause, int[] entries, bool holds)
+    {
+        foreach (var type in new[] { "int[]", "List<int>", "IReadOnlyCollection<int>" })
+        {
+            var rule = Bind(clause, type + " a");
+            Assert.AreEqual(IrArray.Length, rule.Observed.Single().Place.Fields.Single());
+            Assert.AreEqual(holds, Holds(rule, Numbers(entries)));
+            Assert.IsFalse(Holds(rule, null), "C# throws for null, so the clause does not hold.");
+        }
+
+        Bind("a.Any() && a.Count() < 9", "List<string> a");
+    }
+
+    /// <summary>C# throws for the first entry if an object of the call is missing, and then there is no number.</summary>
+    [TestMethod] // issue 568
+    public void ANumberThatNeedsAMissingObjectIsAnErrorAsSoonAsThereIsAnEntry()
+    {
+        var rule = BindWhole("Spec.Ensures((int r) => r == a.Count(x => x < limits.Max));", "int[] a, Limits limits", "int");
+
+        Assert.IsTrue(Ensured(rule, Number(0), This(), Numbers(1), null).IsOverflow);
+        Assert.IsTrue(Ensured(rule, Number(0), This(), Numbers(), null).IsTrue);
+        Assert.IsTrue(Ensured(rule, Number(1), This(), Numbers(1, 5), Of(1, "Limits", ("Max", Number(3)))).IsTrue);
+    }
+
+    /// <summary>The record calls the number an <c>Int32</c>; a comparison is a <c>Bool</c>.</summary>
+    [TestMethod] // issue 568
+    public void TheRepresentationTellsANumberFromAComparison()
+    {
+        StringAssert.Contains(IrJsonWriter.WriteRule(Bind("a.Count(x => x > 0) == 1", "int[] a")), "{\"o\": \"items\", \"t\": \"Int32\"");
+        StringAssert.Contains(IrJsonWriter.WriteRule(Bind("a.All(x => x > 0)", "int[] a")), "{\"o\": \"items\", \"t\": \"Bool\"");
+    }
 
     private const string Limits = "public sealed class Limits { public int Max; public Limits Next; public string Name; public int[] Parts; public HashSet<int> Known; } public struct Range { public int Low; }";
 
@@ -234,7 +303,7 @@ public class PredicateContractTests // issue 118
     [DataRow("a.All(x => a.All(y => y > x))", "a.All(y => y > x)", "inside of another one", "SEL1001")]
     [DataRow("a.Take(2).All(x => x > 0)", "a.Take(2)", "", "SEL1002")]
     [DataRow("a.Take(k).All(x => x > 0)", "a.Take(k)", "", "SEL1002")]
-    [DataRow("a.Count(x => x > k) == 1", "a.Count(x => x > k)", "", "SEL1002")]
+    [DataRow("a.Count(x => x > 0 && x < limits.Max) == 1", "x > 0 && x < limits.Max", "ends in an exception for some entry", "SEL1001")]
     public void WhatACallCannotSayForEveryEntryIsRefusedWhereItStands(string clause, string at, string reason, string id)
     {
         var diagnostic = Whole("Spec.Ensures((bool r) => " + clause + ");", "int[] a, int k, Limits limits").Diagnostics.Single();

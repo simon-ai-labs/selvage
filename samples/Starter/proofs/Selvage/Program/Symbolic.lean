@@ -1,4 +1,5 @@
 import Selvage.Program.Terms
+import Selvage.Program.Scans
 
 /-!
 # Symbolic execution of a program (ADR-05)
@@ -63,12 +64,13 @@ theorem seek_eq (c : Code) (pc : Nat) : seek c pc = fetch c.instrs pc := by
 def Loc.fixed : Loc → Bool
   | .arg _ | .static _ | .target _ => true
   | .field l _ => l.fixed
-  | .item _ => false
+  | .item l q => q.isSome && l.fixed
 
 /-- The term does not depend on the position. -/
 def Term.fixed : Term → Bool
-  | .lit _ | .arg _ | .tt | .ff | .same _ => true
-  | .index | .item _ | .tally | .count _ _ => false
+  | .lit _ | .arg _ | .tt | .ff | .same _ | .total _ | .number _ => true
+  | .item l q => q.isSome && l.fixed
+  | .index | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
   | .char a _ | .cap a | .written _ a => a.fixed
@@ -144,10 +146,16 @@ def eqInt : Int → Int → Bool
   | .negSucc m, .negSucc n => Nat.beq m n
   | _, _ => false
 
+/-- Whether both are the current position, or what the same scan has found. -/
+def together : Option Nat → Option Nat → Bool
+  | none, none => true
+  | some m, some n => Nat.beq m n
+  | _, _ => false
+
 def Loc.alike : Loc → Loc → Bool
   | .arg i, .arg j | .static i, .static j | .target i, .target j => Nat.beq i j
   | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
-  | .item l, .item l' => l.alike l'
+  | .item l q, .item l' q' => bif together q q' then l.alike l' else false
   | _, _ => false
 
 /-- Whether two terms are written alike, for the kernel. -/
@@ -155,9 +163,10 @@ def Term.alike : Term → Term → Bool
   | .lit m, .lit n => eqInt m n
   | .arg i, .arg j => Nat.beq i j
   | .field l f, .field l' f' => bif Nat.beq f f' then l.alike l' else false
-  | .addr l, .addr l' | .len l, .len l' | .item l, .item l' => l.alike l'
+  | .addr l, .addr l' | .len l, .len l' => l.alike l'
+  | .item l q, .item l' q' => bif together q q' then l.alike l' else false
   | .count l m, .count l' m' => bif l.alike l' then m.alike m' else false
-  | .same n, .same m => Nat.beq n m
+  | .same n, .same m | .total n, .total m | .number n, .number m => Nat.beq n m
   | .tally, .tally | .index, .index | .tt, .tt | .ff, .ff => true
   | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' | .quot a b, .quot a' b' | .band a b, .band a' b'
   | .eq a b, .eq a' b' | .lt a b, .lt a' b' | .le a b, .le a' b' | .iff a b, .iff a' b' | .and a b, .and a' b' | .or a b, .or a' b' =>
@@ -780,7 +789,7 @@ def locClass : Loc → Option Nat
     | some (.instance c) => some c
     | _ => none
   | .target _ => none
-  | .item l => match locItems i params l with
+  | .item l _ => match locItems i params l with
     | some (_, .ref c) => c
     | _ => none
 
@@ -1078,11 +1087,11 @@ def switchVC (t : Term) (n : Nat) (targets : List Nat) (next : Nat) (w : SWorld)
   | [] => k next w
   | target :: rest => branch (t.mkEq (.lit n)) w fun b w => if b then k target w else switchVC t (n + 1) rest next w k
 
-/-- The entry at the current position, with what its type says about it. -/
-def itemValue (l : Loc) : Kind → Option (SVal × Term)
-  | .int32 => some (.i32 (.item l), Term.fits32 (.item l))
-  | .int64 => some (.i64 (.item l), Term.fits64 (.item l))
-  | .ref _ => some (.loc (.item l), .le (.lit (-1)) (.addr (.item l)))
+/-- The entry at the current position, or where a scan has found one, with what its type says about it. -/
+def itemValue (l : Loc) (k : Kind) (q : Option Nat := none) : Option (SVal × Term) := match k with
+  | .int32 => some (.i32 (.item l q), Term.fits32 (.item l q))
+  | .int64 => some (.i64 (.item l q), Term.fits64 (.item l q))
+  | .ref _ => some (.loc (.item l q), .le (.lit (-1)) (.addr (.item l q)))
   | _ => none
 
 /-- Reads the entry of an array or a list at a constant index. The run itself makes no list. -/
@@ -1311,6 +1320,61 @@ where
     | .uint64 => some (if c then (.uint64, d.mkAnd t.fitsU64, t) else (.uint64, d, t.mkUns64))
     | .big => some (.big, d, t)
 
+/-! ### One value for all paths of a call (ADR-38)
+
+A method that only reads and answers yes or no leaves the same world on all of its paths. Then the caller goes on once, with a truth value that says what
+every path returns. The paths are read off the conditions of the call themselves: they are computed for the answer and for its opposite. Where a path cannot
+return, for example because a reference is null, the caller goes on only with what excludes that path. -/
+
+/-- One way out of the call, for the question whether the answer is this truth value. It fails where the call made or changed something. -/
+def answerVC (w : SWorld) (yes : Bool) (r : Option SVal) (w' : SWorld) : VC :=
+  if w'.news = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match r with
+    | some (.i32 u) => match u.asFlag with
+      | some q => .done (if yes then q else q.mkNot)
+      | none => .need (.or (.eq u (.lit 0)) (.eq u (.lit 1))) (.done (if yes then .eq u (.lit 1) else (Term.eq u (.lit 1)).mkNot))
+    | _ => .fail
+  else .fail
+
+/-- `p` where `c` holds and `q` elsewhere, without repeating `c` where a constant makes that needless. If both say that something is not so, the result does as
+    well: then `!=` leaves the opposite of what `==` leaves, and the proof finds the one in the other. -/
+def Term.mkPick (c p q : Term) : Term :=
+  if p = q then p else
+  match p, q with
+  | .not p, .not q => .not (pick c p q)
+  | .not p, .tt => .not (pick c p .ff)
+  | .tt, .not q => .not (pick c .ff q)
+  | p, q => pick c p q
+where
+  pick (c p q : Term) : Term :=
+    match p, q with
+    | .tt, q => c.mkOr q
+    | .ff, q => c.mkNot.mkAnd q
+    | p, .tt => c.mkNot.mkOr p
+    | p, .ff => c.mkAnd p
+    | p, q => Term.mkChoice c p q
+
+/-- When the call returns, what all paths then know, and the answer. The conditions are those for the answer and for its opposite. A path that fails returns
+    never; what is left to show on a path is part of the first term. Only a comparison of entries in between gives none. -/
+def answer : VC → VC → Option (Term × Term × Term)
+  | .done p, .done q => if q = p.mkNot then some (.tt, .tt, p) else none
+  | .fail, .fail => some (.ff, .tt, .tt)
+  | .need p a, .need p' b => if p = p' then match answer a b with
+      | some (returns, known, t) => some (p.mkAnd returns, known, t)
+      | none => none
+    else none
+  | .assume h a, .assume h' b => if h = h' then match answer a b with
+      | some (returns, known, t) => some (if returns = .tt then .tt else h.mkNot.mkOr returns, h.mkAnd known, t)
+      | none => none
+    else none
+  | .fork c a a', .fork c' b b' => if c = c' then match answer a b, answer a' b' with
+      | some (returns, known, t), some (returns', known', t') =>
+        if returns = .ff then some (c.mkNot.mkAnd returns', known', t')
+        else if returns' = .ff then some (c.mkAnd returns, known, t)
+        else some (Term.mkPick c returns returns', Term.mkPick c known known', Term.mkPick c t t')
+      | _, _ => none
+    else none
+  | _, _ => none
+
 /-! ## Entries of arrays and lists -/
 
 /-- The arguments from position `n` on, and what their types say about them. -/
@@ -1336,10 +1400,10 @@ def sameVC (args : List SVal) (result : Option SVal) (it : Items) (x y : SVal) (
 /-- What the world says at any position. Of the path only the facts stay that do not depend on the position. -/
 def SWorld.anywhere (w : SWorld) : SWorld := { w with path := w.path.filter (·.1.fixed), reads := [] }
 
-/-- The entries at the current position, and whether they are the same. -/
-def entriesVC (args : List SVal) (result : Option SVal) (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Term → SWorld → VC) : VC :=
+/-- The entries at the current position, or where a scan has found one, and whether they are the same. -/
+def entriesVC (args : List SVal) (result : Option SVal) (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Term → SWorld → VC) (q : Option Nat := none) : VC :=
   match locItems p.image params la, locItems p.image params lb with
-  | some (_, ka), some (_, kb) => match itemValue la ka, itemValue lb kb with
+  | some (_, ka), some (_, kb) => match itemValue la ka q, itemValue lb kb q with
     | some (x, hx), some (y, hy) => .assume hx (.assume hy (sameVC params p args result it x y w (k x y)))
     | _, _ => .fail
   | _, _ => .fail
@@ -1387,12 +1451,12 @@ def Compared.candidates (a b : Nat) : Nat → List Pair → List (Nat × Items)
 /-- What the guess reads: this call decides one of several comparisons, and nobody has said which. It cannot be proven. -/
 def undecided (key : List Nat) : VC := .need .ff (.done (key.foldr (fun n t => .add (.lit (n : Nat)) t) .index))
 
-/-- What is known on this path about all entries holds for the one at the current position. -/
-def givenVC (args : List SVal) (a b : Nat) : Nat → List Pair → SWorld → (SWorld → VC) → VC
+/-- What is known on this path about all entries holds for the one at the current position, or where a scan has found one. -/
+def givenVC (args : List SVal) (a b : Nat) (at_ : Option Nat := none) : Nat → List Pair → SWorld → (SWorld → VC) → VC
   | _, [], w, k => k w
   | n, q :: qs, w, k => if q.left = a ∧ q.right = b ∧ q.items.anyOrder = false ∧ q.items.late = false ∧ q.items.plain p.image params = true ∧ verdict w.path (sameTrue n) = some true then
-      entriesVC params p args none q.items (.arg a) (.arg b) w fun _ _ t w => .assume t (givenVC args a b (n + 1) qs { w with path := learn w.path t true } k)
-    else givenVC args a b (n + 1) qs w k
+      entriesVC params p args none q.items (.arg a) (.arg b) w (fun _ _ t w => .assume t (givenVC args a b at_ (n + 1) qs { w with path := learn w.path t true } k)) at_
+    else givenVC args a b at_ (n + 1) qs w k
 
 /-- `SequenceEqual` on the two parameters a comparison of the rule is about: at every position the comparer returns what the rule says,
     and leaves the world as it was. Then the result is that of the rule. -/
@@ -1409,7 +1473,7 @@ def sequenceVC (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (O
             (target.all (·.steady)) = true ∧ ((locItems p.image params (.arg a)).any fun e => !p.image.areTexts e.2 && e.2 != .other) = true ∧
             ((locItems p.image params (.arg b)).any fun e => !p.image.areTexts e.2 && e.2 != .other) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
           nonNull (.loc (.arg a)) w fun w => nonNull (.loc (.arg b)) w fun w =>
-            .all (givenVC params p args a b 0 r.pairs w.anywhere fun g => entriesVC params p args none it (.arg a) (.arg b) g fun x y t w' =>
+            .all (givenVC params p args a b none 0 r.pairs w.anywhere fun g => entriesVC params p args none it (.arg a) (.arg b) g fun x y t w' =>
               enterVC p m (target.toList ++ [x, y]) fun f => each f w' fun v w'' =>
                 if w''.news = w.news ∧ w''.writes = w.writes ∧ w''.statics = w.statics then match v with
                   | some (.i32 u) => match u.asFlag with
@@ -1422,6 +1486,63 @@ def sequenceVC (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (O
       | none => if found.isEmpty then .fail else undecided key
     | none => .fail
   | _, _, _ => .fail
+
+/-! ### Scans (ADR-74) -/
+
+def Scan.number (s : Scan) : Nat → List Scan → Option Nat
+  | _, [] => none
+  | n, s' :: rest => if s'.of == s.of && s'.holds == s.holds then some n else s.number (n + 1) rest
+
+/-- What the guess reads: this call is a scan that nobody has listed. It cannot be proven. -/
+def unlisted (s : Scan) : VC := .need .ff (.done (.iff (.addr s.of) s.holds))
+
+/-- The condition of a scan asked about `x`, for the question whether the answer is this truth value. -/
+def askVC (m : Nat) (target : Option SVal) (x : SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (yes : Bool) : VC :=
+  let run := fun as => enterVC p m as fun f => each f w (answerVC w yes)
+  match target with
+  | none => run [x]
+  | some (.loc l) => .assume (.not (isNull l)) (run [.loc l, x])
+  | some o => run [o, x]
+
+/-- The current position is one of the array or the list. -/
+def insideTerm (l : Loc) : Term := .lt .index (.len l)
+/-- No more entries meet the condition than there are. -/
+def numberTerm (l : Loc) (n : Nat) : Term := .and (.le (.lit 0) (.number n)) (.le (.number n) (.len l))
+def foundTerm (n : Nat) : Term := .lt (.lit 0) (.number n)
+
+/-- What the rule says about all entries of this array or list, if it is a parameter. -/
+def knownVC (args : List SVal) (r : Compared) (l : Loc) (at_ : Option Nat) (w : SWorld) (k : SWorld → VC) : VC := match l with
+  | .arg a => if (locItems p.image params l).any (·.2 != .other) then givenVC params p args a a at_ 0 r.pairs w k else k w
+  | _ => k w
+
+/-- `Count(p)`, `First(p)` and `FirstOrDefault(p)` on an array or a list from before the call: at every position the condition answers and leaves the world as it was.
+    Then the scan has a number, and with it the run knows how many entries meet the condition and where the first one of them is. An array of this run is followed entry by entry (`split`). -/
+def scanVC (t : Nat) (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (goOn : List SVal → SWorld → VC) (split : Unit → VC) : VC :=
+  match scanOf p t, stack with
+  | some (kind, elem), c :: .loc l :: s => match w.rule, start params 0, delegateOf p w c, itemValue l elem with
+    | some r, some (args, _), some (m, target), some (x, known) =>
+      if (locItems p.image params l).map (·.2) = some elem ∧ w.steady = true ∧ target.all (·.steady) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
+        nonNull (.loc l) w fun w => nonNull c w fun w =>
+          match answer (askVC p m target x w.anywhere each true) (askVC p m target x w.anywhere each false) with
+          | none => .fail
+          | some (returns, _, holds) =>
+            match (Scan.mk l holds).number 0 r.scans with
+            | none => unlisted ⟨l, holds⟩
+            | some n =>
+              let entry := fun (w : SWorld) => match itemValue l elem (some n) with
+                | some (v, known) => .assume known (knownVC params p args r l (some n) w fun w =>
+                    .assume (holds.placed (some n)) (goOn (v :: s) { w with path := learn w.path (holds.placed (some n)) true }))
+                | none => .fail
+              if (Scan.mk l holds).simple = true ∧ l.fixed = true then
+                .all (.assume (insideTerm l) (.assume known (knownVC params p args r l none w.anywhere fun _ => .done returns)))
+                  (.assume (lengthTerm l) (.assume (numberTerm l n) (match kind with
+                    | .count => goOn (.i32 (.number n) :: s) w
+                    | .first => .need (foundTerm n) (entry { w with path := learn w.path (foundTerm n) true })
+                    | .orDefault => branch (foundTerm n) w fun b w => if b then entry w else goOn (szero elem :: s) w)))
+              else .fail
+      else .fail
+    | _, _, _, _ => .fail
+  | _, _ => split ()
 
 /-- `0 ≤ count ≤ Array.MaxLength`. -/
 def countTerm (l l' : Loc) : Term := .and (.le (.lit 0) (.count l l')) (.le (.count l l') (.lit 0x7FFFFFC7))
@@ -1648,9 +1769,10 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
       | some (.big op), stack => if op.makes then bigVC op stack fun v s => go next (v :: s) w else .fail
       | _, _ => .fail
   | .call t => match p.image.method t with
-    | some m => if isCounter w t then countVC params p m f.stack w fun s w => go next s w else match spop m.params.length f.stack with
-      | some (args, rest) => enterVC p t args fun callee => call callee w { f with pc := next, stack := rest } none
-      | none => .fail
+    | some m => if isCounter w t then countVC params p m f.stack w fun s w => go next s w else
+      scanVC params p t f.stack w each (fun s w => go next s w) fun _ => match spop m.params.length f.stack with
+        | some (args, rest) => enterVC p t args fun callee => call callee w { f with pc := next, stack := rest } none
+        | none => .fail
     | none => match assoc p.image.externals t, f.stack with
       | some .objectInit, .loc _ :: s | some .objectInit, .new _ :: s | some .objectInit, .null :: s => go next s w
       | some .comparerNew, hash :: d :: s =>
@@ -1706,67 +1828,26 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
           | _ => .fail
         | _ => .fail
       | some (.listItem k _) => elementVC params p true k f.stack w fun v s w => go next (v :: s) w
+      | some .sequenceLength => match f.stack with
+        | .loc l :: s => match locItems p.image params l with
+          | some _ => nonNull (.loc l) w fun w => .assume (lengthTerm l) (go next (.i32 (.len l) :: s) w)
+          | _ => .fail
+        | .new n :: s => match w.news[n]? with
+          | some (.items _ vs) => go next (.i32 (.lit vs.length) :: s) w
+          | _ => .fail
+        | _ => .fail
+      | some (.sequenceItem k) => elementVC params p (isList f.stack) k f.stack w fun v s w => go next (v :: s) w
       | _ => .fail
   | _ => .fail
+where
+  /-- Whether the sequence under the index is a list. The run itself makes only arrays. -/
+  isList : List SVal → Bool
+    | _ :: .loc l :: _ => (locItems p.image params l).any (·.1)
+    | _ => false
 
 def SFrame.push (f : SFrame) : Option SVal → SFrame
   | some v => { f with stack := v :: f.stack }
   | none => f
-
-/-! ### One value for all paths of a call (ADR-38)
-
-A method that only reads and answers yes or no leaves the same world on all of its paths. Then the caller goes on once, with a truth value that says what
-every path returns. The paths are read off the conditions of the call themselves: they are computed for the answer and for its opposite. Where a path cannot
-return, for example because a reference is null, the caller goes on only with what excludes that path. -/
-
-/-- One way out of the call, for the question whether the answer is this truth value. It fails where the call made or changed something. -/
-def answerVC (w : SWorld) (yes : Bool) (r : Option SVal) (w' : SWorld) : VC :=
-  if w'.news = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match r with
-    | some (.i32 u) => match u.asFlag with
-      | some q => .done (if yes then q else q.mkNot)
-      | none => .need (.or (.eq u (.lit 0)) (.eq u (.lit 1))) (.done (if yes then .eq u (.lit 1) else (Term.eq u (.lit 1)).mkNot))
-    | _ => .fail
-  else .fail
-
-/-- `p` where `c` holds and `q` elsewhere, without repeating `c` where a constant makes that needless. If both say that something is not so, the result does as
-    well: then `!=` leaves the opposite of what `==` leaves, and the proof finds the one in the other. -/
-def Term.mkPick (c p q : Term) : Term :=
-  if p = q then p else
-  match p, q with
-  | .not p, .not q => .not (pick c p q)
-  | .not p, .tt => .not (pick c p .ff)
-  | .tt, .not q => .not (pick c .ff q)
-  | p, q => pick c p q
-where
-  pick (c p q : Term) : Term :=
-    match p, q with
-    | .tt, q => c.mkOr q
-    | .ff, q => c.mkNot.mkAnd q
-    | p, .tt => c.mkNot.mkOr p
-    | p, .ff => c.mkAnd p
-    | p, q => Term.mkChoice c p q
-
-/-- When the call returns, what all paths then know, and the answer. The conditions are those for the answer and for its opposite. A path that fails returns
-    never; what is left to show on a path is part of the first term. Only a comparison of entries in between gives none. -/
-def answer : VC → VC → Option (Term × Term × Term)
-  | .done p, .done q => if q = p.mkNot then some (.tt, .tt, p) else none
-  | .fail, .fail => some (.ff, .tt, .tt)
-  | .need p a, .need p' b => if p = p' then match answer a b with
-      | some (returns, known, t) => some (p.mkAnd returns, known, t)
-      | none => none
-    else none
-  | .assume h a, .assume h' b => if h = h' then match answer a b with
-      | some (returns, known, t) => some (if returns = .tt then .tt else h.mkNot.mkOr returns, h.mkAnd known, t)
-      | none => none
-    else none
-  | .fork c a a', .fork c' b b' => if c = c' then match answer a b, answer a' b' with
-      | some (returns, known, t), some (returns', known', t') =>
-        if returns = .ff then some (c.mkNot.mkAnd returns', known', t')
-        else if returns' = .ff then some (c.mkAnd returns, known, t)
-        else some (Term.mkPick c returns returns', Term.mkPick c known known', Term.mkPick c t t')
-      | _, _ => none
-    else none
-  | _, _ => none
 
 /-- The instruction takes one of several ways. -/
 def Instr.forks : Instr → Bool

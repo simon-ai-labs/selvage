@@ -3,8 +3,6 @@ namespace Selvage.Cli.Mcp;
 /// <summary>The directory below which the server takes projects. It prevents mistakes; it is no sandbox.</summary>
 public sealed class ProjectRoot(string directory)
 {
-    private static readonly string[] Skipped = ["bin", "obj", "node_modules"];
-
     public string Directory { get; } = Path.GetFullPath(directory);
 
     /// <summary>The path of the project an assistant named, or of the only one there is.</summary>
@@ -22,7 +20,7 @@ public sealed class ProjectRoot(string directory)
             return Contains(path) ? path : throw new UsageException($"The project '{named}' is not below the root of the server. The root is set with selvage mcp --root.");
         }
 
-        var found = Projects().Take(21).ToList();
+        var found = ProjectTree.Projects(Directory).Take(21).ToList();
         return found.Count switch
         {
             1 => found[0],
@@ -34,30 +32,9 @@ public sealed class ProjectRoot(string directory)
     /// <summary>Whether the path is below the root, after every link in both is followed.</summary>
     public bool Contains(string path)
     {
-        var relative = Path.GetRelativePath(Real(Directory), Real(Path.GetFullPath(path)));
+        var relative = Path.GetRelativePath(ProjectTree.Real(Directory), ProjectTree.Real(path));
         return !Path.IsPathRooted(relative) && relative.Split(Path.DirectorySeparatorChar)[0] is not (".." or ".");
     }
 
     private string Relative(string path) => Path.GetRelativePath(Directory, path).Replace('\\', '/');
-
-    private IEnumerable<string> Projects()
-        => new System.IO.Enumeration.FileSystemEnumerable<string>(Directory, (ref System.IO.Enumeration.FileSystemEntry e) => e.ToFullPath(), new EnumerationOptions { RecurseSubdirectories = true })
-        {
-            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.IsDirectory && e.FileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase),
-            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.Attributes.HasFlag(FileAttributes.ReparsePoint) && !e.FileName.StartsWith('.') && !Skipped.Contains(e.FileName.ToString(), StringComparer.OrdinalIgnoreCase),
-        }.Order(StringComparer.Ordinal);
-
-    /// <summary>The runtime follows a link only at the end of a path, so each part is followed by itself. What is not there has no link.</summary>
-    private static string Real(string path)
-    {
-        var real = Path.GetPathRoot(path)!;
-        foreach (var part in path[real.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var next = Path.Combine(real, part);
-            FileSystemInfo info = System.IO.Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
-            real = info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target ? Real(target.FullName) : next;
-        }
-
-        return real;
-    }
 }

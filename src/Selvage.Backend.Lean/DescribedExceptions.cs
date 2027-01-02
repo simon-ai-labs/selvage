@@ -6,13 +6,13 @@ namespace Selvage.Backend.Lean;
 /// </summary>
 public static class DescribedExceptions
 {
-    /// <summary>What <c>Nullable.Value</c> throws for null.</summary>
+    /// <summary>What <c>Nullable.Value</c> throws for null, and <c>First</c> if no entry meets the condition.</summary>
     public static ProgramExternal NoValue { get; } = Of(1, "System.InvalidOperationException", "invalidOperation");
 
     /// <summary>What reading a character behind the end of a string throws.</summary>
     public static ProgramExternal NoCharacter { get; } = Of(2, "System.IndexOutOfRangeException", "indexOutOfRange");
 
-    /// <summary>What <c>ArgumentNullException.ThrowIfNull</c>, <c>Any</c> and <c>All</c> throw for null.</summary>
+    /// <summary>What <c>ArgumentNullException.ThrowIfNull</c> and the described methods of <c>Enumerable</c> throw for null.</summary>
     public static ProgramExternal NullArgument { get; } = Of(3, "System.ArgumentNullException", "argumentNull");
 
     /// <summary>What <c>Math.Clamp</c> throws for a minimum above the maximum.</summary>
