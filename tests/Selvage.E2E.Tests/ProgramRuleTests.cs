@@ -683,7 +683,7 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Refuted, throwing);
         foreach (var name in throwing)
         {
-            Assert.Contains($"({Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1},", run.Output.Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal) && l.Contains(name, StringComparison.Ordinal)));
+            Assert.Contains($"({Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1},", run.ToString().Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal) && l.Contains(name, StringComparison.Ordinal)));
         }
 
         Assert.Contains("InvalidOperationException", Result(outDir, "NoMatch").Counterexample!.Actual);
