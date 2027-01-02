@@ -16,7 +16,7 @@ public static class ObjectProber
     public sealed record Cell(string Type, Dictionary<string, string> Fields);
 
     /// <summary>One input: all objects, and the arguments with <c>this</c> first.</summary>
-    /// <remarks>The object of a string holds a number (ADR-21); <paramref name="Texts"/> says which text it stands for.</remarks>
+    /// <remarks>The object of a string holds a number (ADR-21); <paramref name="Texts"/> says which text it stands for, for the numbers of this input only.</remarks>
     public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null, [property: JsonConverter(typeof(AnyTexts))] Dictionary<string, string>? Texts = null);
 
     /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects or the invocation ran out of memory.</summary>
@@ -55,18 +55,26 @@ public static class ObjectProber
 
     /* The child process */
 
-    /// <summary>The first line lists the fields to read afterwards, every other one is an input. False if a library is missing.</summary>
-    public static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
+    /// <summary>
+    /// The first line lists the fields to read afterwards, every other one is an input. They are read one after the other, so that only one is in memory. False if a library is missing.
+    /// </summary>
+    public static bool RunChild(Assembly assembly, int token, IEnumerable<string> lines, TextWriter results, Func<Exception?, bool> lacks)
     {
         var method = assembly.ManifestModule.ResolveMethod(token)!;
         var returnType = (method as MethodInfo)?.ReturnType ?? typeof(void);
-        var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
+        using var line = lines.GetEnumerator();
+        if (!line.MoveNext())
+        {
+            throw new FormatException("The list of the fields is missing.");
+        }
+
+        var fields = JsonSerializer.Deserialize<List<string>>(line.Current)!.Where(n => !IsValue(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
         // An array in a field has the name of the field in place of that of its type.
         Type? Held(string cell) => fields.GetValueOrDefault(cell[..^2])?.FieldType;
         var types = method.GetParameters().Select(p => p.ParameterType).ToList();
-        foreach (var line in lines.Skip(1))
+        while (line.MoveNext())
         {
-            var input = JsonSerializer.Deserialize<Input>(line)!;
+            var input = JsonSerializer.Deserialize<Input>(line.Current)!;
             var made = input.Objects.Select(o => IsArray(o.Type) || IsKeyed(o.Type) || IsValue(o.Type) ? null : o.Type == Plain ? typeof(object) : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
             if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsKeyed(m.Second.Type) && !IsValue(m.Second.Type)))
             {
@@ -121,7 +129,14 @@ public static class ObjectProber
 
                 foreach (var (name, text) in cell.Fields)
                 {
-                    fields[name].SetValue(at, Value(fields[name].FieldType, text));
+                    var declared = fields[name].FieldType;
+                    // Of a plain object a rule can only ask whether it is there. The field says of what type it has to be. No other field refers to the one it replaces.
+                    if (declared != typeof(object) && text[0] == '#' && int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture) is var index && input.Objects[index].Type == Plain)
+                    {
+                        objects[index] = Filled(declared, [], null);
+                    }
+
+                    fields[name].SetValue(at, Value(declared, text));
                 }
             }
 
@@ -375,7 +390,9 @@ public static class ObjectProber
     {
         var all = new List<Slot>();
         var classes = image.Classes.ToDictionary(c => c.Token);
-        var read = rule.Observed.SelectMany(o => o.Places).Where(p => p.Root != IrPlace.ResultRoot).ToList();
+        // A condition for entries reads the arguments of the call too.
+        var read = rule.Observed.SelectMany(o => o.Places).Concat(rule.Observed.SelectMany(o => o.Entries).SelectMany(e => e.Places).Where(p => p.Root >= IrObservation.CallRoot)
+            .Select(p => new IrPlace(p.Root - IrObservation.CallRoot, p.Fields, p.Old))).Where(p => p.Root != IrPlace.ResultRoot).ToList();
         Slot Add(string path, ProgramKind kind, IrField? field, int owner, int depth, List<IrPlace> below)
         {
             var slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner };
@@ -499,7 +516,7 @@ public static class ObjectProber
             all.Add(slot);
             var entry = kind.Shape == ProgramShape.Array && rule.Target.Arguments[root].Element?.Number is { } number ? ProgramKind.Integer(number.ClrName())!.Value : kind.Element;
             var below = rule.Observed.Where(o => o.Kind == IrObservationKind.Items)
-                .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => o.Places.ElementAt(p.Root).Root == root)).ToList();
+                .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => p.Root is >= 0 and < IrObservation.CallRoot && o.Places.ElementAt(p.Root).Root == root)).ToList();
             for (var i = 0; i < MaxLength; i++)
             {
                 // What a clause reads from the entry itself starts behind the step to it.
@@ -611,7 +628,18 @@ public static class ObjectProber
             var values = all.Select((s, i) => (Slot: s, Value: choice(i))).ToDictionary(s => s.Slot, s => s.Value);
             var cells = new List<Cell>();
             var indices = new Dictionary<string, string>(StringComparer.Ordinal);
-            var candidate = new Candidate { Input = new Input(cells, [], asked, texts) };
+            // Only the texts of this input: every line for the child has its table with it, and two inputs are the same whatever texts the others have.
+            var used = texts is null ? null : new Dictionary<string, string>(StringComparer.Ordinal);
+            var candidate = new Candidate { Input = new Input(cells, [], asked, used) };
+            void Use(string number)
+            {
+                // The key of a dictionary with numbers stands for itself.
+                if (texts?.TryGetValue(number, out var text) == true)
+                {
+                    used![number] = text;
+                }
+            }
+
             string? Place(Slot slot, int root)
             {
                 var value = values[slot];
@@ -620,6 +648,11 @@ public static class ObjectProber
                 {
                     var at = Reference(cells.Count);
                     cells.Add(new Cell(slot.Array!, contents));
+                    foreach (var key in contents.Keys)
+                    {
+                        Use(key);
+                    }
+
                     return at;
                 }
 
@@ -647,6 +680,7 @@ public static class ObjectProber
                     cell.Fields[field.Field?.ToString() ?? Index(at)] = content;
                     if (field.Owner == ProgramStrings.Class)
                     {
+                        Use(content);
                         // The text says how long it is.
                         cell.Fields[ProgramStrings.Measure.Name] = Index(texts![content].Length);
                     }
@@ -723,24 +757,24 @@ public static class ObjectProber
     /* The comparison */
 
     /// <summary>Runs the inputs in a child process.</summary>
-    public static async Task<(IReadOnlyList<Output>? Outputs, string? Error)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
+    public static async Task<(IReadOnlyList<Output>? Outputs, string? Error, int? EndedAt)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
         IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
         var fields = JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name));
-        var (lines, error) = await Prober.RunAsync([.. Prober.Beside(beside), Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+        var (lines, error, endedAt) = await Prober.RunAsync([.. Prober.Beside(beside), Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)
         {
-            return (null, error);
+            return (null, error, endedAt);
         }
 
         try
         {
-            return (lines.Select(l => JsonSerializer.Deserialize<Output>(l) ?? throw new JsonException("Empty line.")).ToList(), null);
+            return (lines.Select(l => JsonSerializer.Deserialize<Output>(l) ?? throw new JsonException("Empty line.")).ToList(), null, null);
         }
         catch (JsonException e)
         {
-            return (null, "The probe process returned an unreadable result: " + e.Message);
+            return (null, "The probe process returned an unreadable result: " + e.Message, null);
         }
     }
 

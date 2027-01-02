@@ -197,12 +197,26 @@ internal static class SkillTable
         const string Two = "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == (a.Any(x => x > 3) && a.All(x => x < 9))); return a.Any(x => x > 3) && a.All(x => x < 9); }";
         Works("In a clause the source is a parameter, and the condition is a lambda with one expression about its entry that asks for null before it reads a field", Of("Line[]", "Any", "l => l != null && l.Units > 0") + Lines);
         Works("Require that the source is not null", Of("int[]", "All", "x => x > 3"));
-        Rejected("a second, different condition in the same rule, also next to `Spec.SameValues`", Two,
-            "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == (a.Any(x => x > 3) && Spec.SameValues(a, b))); return false; }");
-        Rejected("a condition in a clause that names another parameter, a field of `this` or the result",
+        // issue 567
+        Works("The condition may read parameters, fields of objects that are not null and the result, and a rule may have several: `r == (lines.All(l => l != null && l.Units <= most) && lines.All(l => l != null && l.Cents >= 0))`", Two,
+            "bool M(Line[] lines, int most) { Spec.Requires(lines != null); Spec.Ensures((bool r) => r == (lines.All(l => l != null && l.Units <= most) && lines.All(l => l != null && l.Cents >= 0))); return lines.All(l => l != null && l.Units <= most) && lines.All(l => l != null && l.Cents >= 0); } public sealed class Line { public int Units; public long Cents; }",
+            "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == (a.Any(x => x > 3) && Spec.SameValues(a, b))); return a.Any(x => x > 3) && Enumerable.SequenceEqual(a, b, EqualityComparer<int>.Create((x, y) => x == y)); }",
             "bool M(int[] a, int b) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Any(x => x > b)); return a.Any(x => x > b); }",
             "int f; [Verify] public bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Any(x => x > f)); return a.Any(x => x > f); }",
-            "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => a.All(x => r)); return true; }");
+            "bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => a.All(x => r)); return true; }",
+            "int M(int[] a, int k) { Spec.Requires(a != null && k < 9 && a.All(x => x <= k)); Spec.Ensures((int r) => a.All(x => x < r)); return k + 1; }");
+        Works("A loop that looks at each entry and returns at the first that decides", "bool M(int[] a, int k) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.All(x => x < k)); foreach (var x in a) { if (x >= k) return false; } return true; }");
+        Works("What the method asks has to stand in the rule too; what follows from it can stand beside it: `r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))`",
+            "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))); return xs.All(x => x <= k); }");
+        Open("a condition that the method asks and no clause says, only a weaker one (`!r || xs.All(x => x < k + 1)` alone)",
+            "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1)); return xs.All(x => x <= k); }");
+        const string Limits = " public sealed class Limits { public int Max; }";
+        Rejected("a condition inside of another one, or one that reads something for some entries only that may be null (`x > 9 && x > limits.Max` without `limits != null` in `Spec.Requires`)",
+            "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == a.All(x => b.All(y => y < x))); return false; }",
+            "bool M(int[] a, Limits limits) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.Any(x => x > 9 && x > limits.Max)); return a.Any(x => x > 9 && x > limits.Max); }" + Limits);
+        Open("a method that changes an object next to such a clause", "int seen; [Verify] public bool M(int[] a) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.All(x => x > 3) && seen == 1); seen = 1; return a.All(x => x > 3); }");
+        Open("the largest entry found by a loop (`xs.All(x => x <= r)`)",
+            "int M(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => xs.All(x => x <= r)); var m = xs[0]; for (var i = 1; i < xs.Length; i++) { if (xs[i] > m) m = xs[i]; } return m; }");
         Open("`Spec.Throws` or `Spec.Invariant` next to it",
             "bool M(int[] a, int b) { Spec.Requires(a != null); Spec.Throws<ArgumentException>(b < 0); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); if (b < 0) throw new ArgumentException(); return a.Any(x => x > 3); }",
             "bool M(int[] a, int b) { Spec.Requires(a != null && b < 9); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); int i = 0; while (i < b) { Spec.Invariant(() => i <= 9); Spec.Decreases(() => 9 - i); i++; } return a.Any(x => x > 3); }");

@@ -9,6 +9,9 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 public static class Prober
 {
+    /// <summary>What a child writes before the reason why it could not run the method.</summary>
+    private const string OwnFailure = "probe: ";
+
     // A user-thrown OutOfMemoryException cannot be distinguished from allocation failure.
     private const string Exhausted = Counterexample.Throw + "System.OutOfMemoryException";
     private const string BesideOption = "--beside";
@@ -65,7 +68,7 @@ public static class Prober
 
         if (args.Length is not (3 or 5))
         {
-            Console.Error.WriteLine("probe: three or five arguments expected.");
+            Console.Error.WriteLine(OwnFailure + "three or five arguments expected.");
             return 4;
         }
 
@@ -77,7 +80,7 @@ public static class Prober
             {
                 if ((thrown is FileNotFoundException ? missing : thrown is DllNotFoundException ? missingNative : null) is { } lack)
                 {
-                    Console.Error.WriteLine("probe: " + lack);
+                    Console.Error.WriteLine(OwnFailure + lack);
                     return true;
                 }
             }
@@ -125,20 +128,20 @@ public static class Prober
             };
             if (Load(Path.GetFullPath(args[0])) is not { } assembly)
             {
-                Console.Error.WriteLine("probe: " + missing);
+                Console.Error.WriteLine(OwnFailure + missing);
                 return 4;
             }
 
             if (args.Length == 3)
             {
-                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadAllLines(args[2]), results, Lacks) ? 0 : 4;
+                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadLines(args[2]), results, Lacks) ? 0 : 4;
             }
 
             var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
             var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly, PathOf)).ToArray();
             var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
                 ?? throw new MissingMethodException(args[1], args[2]);
-            foreach (var line in File.ReadAllLines(args[4]))
+            foreach (var line in File.ReadLines(args[4]))
             {
                 var parts = line.Length == 0 ? [] : line.Split(' ');
                 var values = new object[types.Length];
@@ -169,7 +172,7 @@ public static class Prober
         {
             if (!Lacks(e))
             {
-                Console.Error.WriteLine("probe: " + e.GetType().Name + ": " + e.Message);
+                Console.Error.WriteLine(OwnFailure + e.GetType().Name + ": " + e.Message);
             }
 
             return 4;
@@ -269,24 +272,24 @@ public static class Prober
     /// <summary>Executes the target method for all inputs in a child process.</summary>
     /// <param name="beside">The directory of the DLLs that this one refers to; null if they are next to it.</param>
     /// <param name="children">Children that run other rules as well, or null for a process of its own.</param>
-    public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
+    public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error, int? EndedAt)> ExecuteAsync(
         string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct,
         IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
-        var (lines, error) = await RunAsync([.. Beside(beside), Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
+        var (lines, error, endedAt) = await RunAsync([.. Beside(beside), Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
             inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)
         {
-            return (null, error);
+            return (null, error, endedAt);
         }
 
         if (lines.FirstOrDefault(l => !l.StartsWith("ok ", StringComparison.Ordinal) && !l.StartsWith("throw ", StringComparison.Ordinal)) is { } unknown)
         {
-            return (null, $"The probe process returned the unreadable result '{unknown}'.");
+            return (null, $"The probe process returned the unreadable result '{unknown}'.", null);
         }
 
-        return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
+        return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null, null);
     }
 
     internal static IReadOnlyList<string> Beside(string? directory) => directory is null ? [] : [BesideOption, directory];
@@ -304,7 +307,11 @@ public static class Prober
         => ProcessRunner.StartOpen(Host, [.. Again, ServeOption], workDirectory, settings);
 
     /// <summary>Starts the child process with an input file; every input gives one line.</summary>
-    internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
+    /// <returns>
+    /// The lines, or why there are none. EndedAt is then the position of the input at which the process ended; null if it is not known, if the child
+    /// itself says why it could not run the method, and for an answer from <paramref name="children"/>.
+    /// </returns>
+    internal static async Task<(string[]? Lines, string? Error, int? EndedAt)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
         string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, ProbeChildren? children = null)
     {
         var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
@@ -319,36 +326,37 @@ public static class Prober
         {
             var (answer, problem) = await children.RunAsync([.. target, inputFile], Path.GetDirectoryName(workDirectory)!, timeout, ReferenceEquals(environment, Optimised), settings, ct).ConfigureAwait(false);
             // How much memory there is depends on the jobs before.
-            return answer is null ? (null, problem)
-                : answer.Length != expected || answer.Any(l => l.Contains("System.OutOfMemoryException", StringComparison.Ordinal)) ? (null, "The answer is not complete.")
-                : (answer, null);
+            return answer is null ? (null, problem, null)
+                : answer.Length != expected || answer.Any(l => l.Contains("System.OutOfMemoryException", StringComparison.Ordinal)) ? (null, "The answer is not complete.", null)
+                : (answer, null, null);
         }
 
         List<string> arguments = [.. Again, .. target, inputFile];
         var run = await ProcessRunner.RunAsync(Host, arguments, workDirectory, timeout, settings, ct).ConfigureAwait(false);
         if (!run.Started)
         {
-            return (null, "The probe process could not be started: " + run.StandardError.Trim());
+            return (null, "The probe process could not be started: " + run.StandardError.Trim(), null);
         }
 
+        var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        int? endedAt = lines.Length < expected && !run.StandardError.StartsWith(OwnFailure, StringComparison.Ordinal) ? lines.Length : null;
         if (run.TimedOut)
         {
-            return (null, $"The probe process exceeded the time budget of {timeout.TotalSeconds:F0} s and was terminated.");
+            return (null, $"The probe process exceeded the time budget of {timeout.TotalSeconds:F0} s and was terminated.", endedAt);
         }
 
         if (run.ExitCode != 0)
         {
             // The first line says what happened; after a crash the stack of the runtime follows.
-            return (null, "The probe process failed: " + run.StandardError.Trim().Split('\n')[0]);
+            return (null, "The probe process failed: " + run.StandardError.Trim().Split('\n')[0], endedAt);
         }
 
-        var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length != expected)
         {
-            return (null, $"The probe process returned {lines.Length} instead of {expected} results.");
+            return (null, $"The probe process returned {lines.Length} instead of {expected} results.", endedAt);
         }
 
-        return (lines, null);
+        return (lines, null, null);
     }
 
     /// <summary>The names of the parameter types in a canonical signature.</summary>
@@ -597,6 +605,12 @@ public static class Prober
 
         Collect(rule.Requires);
         Collect(rule.Ensures);
+        // What a clause asks of every entry (ADR-73).
+        foreach (var items in rule.Observed)
+        {
+            Collect(items.Equal);
+        }
+
         foreach (var asked in rule.Throws)
         {
             Collect(asked.Condition);

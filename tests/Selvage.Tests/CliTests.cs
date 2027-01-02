@@ -286,6 +286,9 @@ public sealed class ProberDetailTests
                 public static int Raw(int a) { Console.OpenStandardOutput().WriteByte((byte)'x'); return a; }
                 public static int Crashes(int a) { Environment.FailFast("stop"); return a; }
                 public static int Leaves(int a) { Environment.Exit(0); return a; }
+                public static int LeavesAt(int a) { if (a == 7) Environment.Exit(0); return a; }
+                public static int Deep(int a) => a < 7 ? a : 1 + Deep(a);
+                public static int WritesResults(int a) { using var output = new System.IO.StreamWriter(Console.OpenStandardOutput()); output.WriteLine("ok 5"); return a; }
                 public static int OwnException(int a) => throw new System.IO.FileNotFoundException();
                 public static int UsesDependency(int a) => ProbeDep.Helper.Inc(a);
                 public static int UsesMissing(int a) => ProbeGone.Helper.Inc(a);
@@ -442,6 +445,13 @@ public sealed class ProberDetailTests
     private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> Execute(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout,
         IReadOnlyDictionary<string, string?>? environment, string[][] inputs)
     {
+        var (outcomes, error, _) = await ExecuteToItsEnd(method, parameters, timeout, environment, inputs);
+        return (outcomes, error);
+    }
+
+    private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error, int? EndedAt)> ExecuteToItsEnd(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout,
+        IReadOnlyDictionary<string, string?>? environment, string[][] inputs)
+    {
         var work = Directory.CreateTempSubdirectory("selvage-probe").FullName;
         try
         {
@@ -534,6 +544,22 @@ public sealed class ProberDetailTests
         var (unreadable, reason) = await Execute("Raw", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(unreadable);
         Assert.AreEqual("The probe process returned the unreadable result 'xok 1'.", reason);
+    }
+
+    // issue 468
+    [TestMethod]
+    [DataRow("LeavesAt", 2, DisplayName = "Environment.Exit")]
+    [DataRow("Deep", 2, DisplayName = "stack overflow")]
+    [DataRow("Crashes", 0, DisplayName = "at the first input")]
+    [DataRow("UsesMissing", null, DisplayName = "Neighbour: a missing DLL, which the child names itself")]
+    [DataRow("WritesResults", null, DisplayName = "Neighbour: more lines than inputs")]
+    [DataRow("Raw", null, DisplayName = "Neighbour: a line for every input, and one is unreadable")]
+    [DataRow("Twice", null, DisplayName = "Neighbour: a complete answer")]
+    public async Task AnUnfinishedRunSaysAtWhichInputTheProcessEnded(string method, int? endedAt)
+    {
+        var (outcomes, error, at) = await ExecuteToItsEnd(method, [IrType.Int32], TimeSpan.FromMinutes(5), null, [["1"], ["2"], ["7"], ["3"]]);
+        Assert.AreEqual(method == "Twice", outcomes is not null, error);
+        Assert.AreEqual(endedAt, at, error);
     }
 
     private static IrRule Rule(IReadOnlyList<IrType> parameters, IrType returns, IrExpr? requires, IrExpr ensures)
@@ -1033,6 +1059,23 @@ public sealed class CommandLineTests
         var bodyless = ProcessState.Run("inspect", shapes, "--method", signature);
         Assert.AreEqual(ExitCodes.TechnicalError, bodyless.Exit);
         StringAssert.StartsWith(bodyless.Error, $"SEL1101: '{signature}' is not a method with a body");
+    }
+
+    /// <summary>.NET ends with an <see cref="OverflowException"/> here, and the tool ended with it.</summary>
+    [TestMethod] // issue 480
+    public void InspectRejectsADllWithADamagedHeader()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "Cut.dll");
+        var image = TestAssemblies.Compile("Cut", "public static class T { public static int M(int a) => a; }");
+        File.WriteAllBytes(file, image);
+        Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
+
+        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        var run = ProcessState.Run("inspect", file);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");
+        Assert.AreEqual("", run.Out);
     }
 
     [TestMethod]

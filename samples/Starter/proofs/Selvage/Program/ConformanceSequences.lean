@@ -429,7 +429,7 @@ theorem condition_answers {e : Nat} (w : World) (extra : List Obj) :
 
 /-- `place.All(x => x > 0)`, as ADR-63 says it: the sequence compared with itself. -/
 def allPositive (place : Place) : Items :=
-  ⟨place, place, [.value ⟨.arg 0, [], false⟩ .int32], .binary .gt false (.param 0 .int32) (.const (.int32 0)), false⟩
+  ⟨place, place, [.value ⟨.arg 0, [], false⟩ .int32], .binary .gt false (.param 0 .int32) (.const (.int32 0)), false, none, false⟩
 
 theorem all_read {i : Image} {v : View} {place : Place} {a : Nat} {l : Bool} {bs : List (BitVec 32)} (hp : place.at i v = some (.ref (some a))) (ho : place.old = false)
     (ha : v.after[a]? = some (.items l .int32 (bs.map num))) : (allPositive place).read i v = .bool (bs.all positive) := by
@@ -442,7 +442,9 @@ theorem all_read {i : Image} {v : View} {place : Place} {a : Nat} {l : Bool} {bs
   have h1 : (allPositive place).left = place := rfl
   have h2 : (allPositive place).right = place := rfl
   have h3 : (allPositive place).anyOrder = false := rfl
-  simp only [Items.read, h1, h2, h3, hp, ho, ha, Bool.false_eq_true, ite_false, pairs, beq_self_eq_true, Bool.true_and]
+  have h4 : (allPositive place).upTo = none := rfl
+  have h5 : (allPositive place).count = false := rfl
+  simp only [Items.read, Items.cut, h1, h2, h3, h4, h5, hp, ho, ha, Bool.false_eq_true, ite_false, pairs, beq_self_eq_true, Bool.true_and]
 
 /-- `Requires(xs != null); Ensures(r => r >= 0 && r <= xs.Count && (r == xs.Count) == xs.All(x => x > 0))` -/
 def positives : Contract where
