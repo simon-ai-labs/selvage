@@ -27,7 +27,7 @@ namespace Selvage.Frontend.Binding
         /// <summary>
         /// The clauses of every loop of the method in the order of the source text, none if no loop has one, and <c>null</c> after a diagnostic.
         /// </summary>
-        public static IReadOnlyList<IrLoop>? Read(SemanticModel model, SyntaxNode syntax, IMethodSymbol method, IReadOnlyList<InvocationExpressionSyntax> calls, System.Action<Diagnostic> report)
+        public static IReadOnlyList<IrLoop>? Read(SemanticModel model, SyntaxNode syntax, IrTarget target, IMethodSymbol method, IReadOnlyList<InvocationExpressionSyntax> calls, System.Action<Diagnostic> report)
         {
             if (calls.Count == 0)
             {
@@ -68,7 +68,7 @@ namespace Selvage.Frontend.Binding
                 Refuse(call.GetLocation(), "Spec." + Name(call) + " expects a lambda of the form () => " + (Name(call) == "Decreases" ? "number" : "condition"));
             }
 
-            if (!complete || ContractBinder.TargetOf(method) is not { } target)
+            if (!complete)
             {
                 return null;
             }
