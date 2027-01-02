@@ -84,7 +84,7 @@ public sealed class HintsTests
         }
 
         Assert.AreEqual("T.cs", File(stream.ToArray()), "Neighbouring case, the DLL of the compiler.");
-        Assert.IsNull(File(TestAssemblies.WithDamagedPdbEntry(stream.ToArray())));
+        Assert.IsNull(File(ImageChanges.WithDamagedPdbEntry(stream.ToArray())));
     }
 
     private const string Hull = "import Selvage.Program\nnamespace SelvageGenerated.R\nset_option maxHeartbeats 1000000 in\ntheorem required : x := by\n  sel_program 9\n";

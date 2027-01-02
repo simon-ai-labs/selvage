@@ -72,16 +72,6 @@ public sealed class JobSlotsTests
         Assert.IsNotNull(again, "Neighbour: the file is there, and nobody has it open.");
     }
 
-    /// <summary>A file that exists and that nobody can open.</summary>
-    private sealed class UnusableFile : IDisposable
-    {
-        private readonly System.Net.Sockets.Socket _socket = new(System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
-
-        public UnusableFile(string path) => _socket.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint(path));
-
-        public void Dispose() => _socket.Dispose();
-    }
-
     // issue 194
     [TestMethod]
     public void RunWithFewerPlacesUsesOnlyTheFirst()

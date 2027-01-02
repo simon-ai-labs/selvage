@@ -28,11 +28,11 @@ public sealed class MetadataFlagsTests
                 7 or 8 or 10 or 13 or 16 or 17 or 20 => null,
                 _ => Unknown("T", 1u << bit),
             };
-            Assert.AreEqual(refused, Unsupported(TestAssemblies.WithTypeFlag(Image, "T", (TypeAttributes)(1 << bit)), "M"), $"bit {bit}");
+            Assert.AreEqual(refused, Unsupported(ImageChanges.WithTypeFlag(Image, "T", (TypeAttributes)(1 << bit)), "M"), $"bit {bit}");
         }
 
-        Assert.AreEqual("The fields of T have an explicit or extended layout; that is outside the profile.", Unsupported(TestAssemblies.WithTypeFlag(Image, "T", (TypeAttributes)0x18), "M"), "both layout bits");
-        Assert.AreEqual(Unknown("T", 0x30000), Unsupported(TestAssemblies.WithTypeFlag(Image, "T", TypeAttributes.CustomFormatClass), "M"), "both bits for the format of strings");
+        Assert.AreEqual("The fields of T have an explicit or extended layout; that is outside the profile.", Unsupported(ImageChanges.WithTypeFlag(Image, "T", (TypeAttributes)0x18), "M"), "both layout bits");
+        Assert.AreEqual(Unknown("T", 0x30000), Unsupported(ImageChanges.WithTypeFlag(Image, "T", TypeAttributes.CustomFormatClass), "M"), "both bits for the format of strings");
     }
 
     [TestMethod]
@@ -51,7 +51,7 @@ public sealed class MetadataFlagsTests
                 1 or 2 or 5 or 7 or 9 or 12 => null,
                 _ => Unknown("T::A", 1u << bit),
             };
-            Assert.AreEqual(refused, Unsupported(TestAssemblies.WithFieldFlag(Image, row, (FieldAttributes)(1 << bit)), "M"), $"bit {bit}");
+            Assert.AreEqual(refused, Unsupported(ImageChanges.WithFieldFlag(Image, row, (FieldAttributes)(1 << bit)), "M"), $"bit {bit}");
         }
     }
 
@@ -68,7 +68,7 @@ public sealed class MetadataFlagsTests
             // Not in the table: Static, which gives the signature of the method another meaning, and which Q has already.
             if (flag != MethodAttributes.Static)
             {
-                var image = TestAssemblies.WithMethodFlags(Image, TestImage.Method(Image, "Get"), MethodImplAttributes.IL, flag);
+                var image = ImageChanges.WithMethodFlags(Image, TestImage.Method(Image, "Get"), MethodImplAttributes.IL, flag);
                 Assert.AreEqual(unknown != 0 ? Unknown("T::Get", unknown)
                     : special ? "T::Get is generic, synchronized or has another special form; that is outside the profile."
                     // The runtime loads no class with an abstract method that is not abstract itself.
@@ -85,7 +85,7 @@ public sealed class MetadataFlagsTests
                 // The runtime loads no class with a static method that is virtual (see AStaticMethodOfAClassIsNotVirtual).
                 : flag == MethodAttributes.Virtual ? "The type of the method needs T, whose Q is virtual and also static or native in the assembly, as no compiler writes it."
                 : flag == MethodAttributes.RTSpecialName ? "The type of the method needs T, whose Q has the name of a constructor or the mark of one, but not both in the assembly, as no compiler writes it."
-                : null, Plain(TestAssemblies.WithMethodFlags(Image, TestImage.Method(Image, "Q"), MethodImplAttributes.IL, flag), "Q"), $"bit {bit}");
+                : null, Plain(ImageChanges.WithMethodFlags(Image, TestImage.Method(Image, "Q"), MethodImplAttributes.IL, flag), "Q"), $"bit {bit}");
         }
     }
 
@@ -108,7 +108,7 @@ public sealed class MetadataFlagsTests
     {
         var image = Compile(source);
         Expect.Accepted(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
-        Assert.AreEqual(reason.Length == 0 ? Unknown(type == "<>c" ? "T/<>c" : type, (uint)added) : reason, Unsupported(TestAssemblies.WithTypeFlag(image, type, (TypeAttributes)added), "M"));
+        Assert.AreEqual(reason.Length == 0 ? Unknown(type == "<>c" ? "T/<>c" : type, (uint)added) : reason, Unsupported(ImageChanges.WithTypeFlag(image, type, (TypeAttributes)added), "M"));
     }
 
     [TestMethod]
@@ -125,7 +125,7 @@ public sealed class MetadataFlagsTests
         var image = Compile(source);
         Expect.Accepted(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
         Assert.AreEqual(reason.Length == 0 ? Unknown((type == "<>c" ? "T/<>c" : type) + "::" + name, (uint)turned) : reason,
-            Unsupported(TestAssemblies.WithFieldFlag(image, TestImage.Field(image, name, type), (FieldAttributes)turned), "M"));
+            Unsupported(ImageChanges.WithFieldFlag(image, TestImage.Field(image, name, type), (FieldAttributes)turned), "M"));
     }
 
     [TestMethod]
@@ -133,7 +133,7 @@ public sealed class MetadataFlagsTests
     {
         var token = TestImage.Method(Image, "P");
         Expect.Accepted(ProgramExtractor.Extract(Image, token, [new FieldName("T", "A")]).Unsupported);
-        Assert.AreEqual(Unknown("T::A", 0x800), ProgramExtractor.Extract(TestAssemblies.WithFieldFlag(Image, TestImage.Field(Image, "A"), (FieldAttributes)0x800), token, [new FieldName("T", "A")]).Unsupported);
+        Assert.AreEqual(Unknown("T::A", 0x800), ProgramExtractor.Extract(ImageChanges.WithFieldFlag(Image, TestImage.Field(Image, "A"), (FieldAttributes)0x800), token, [new FieldName("T", "A")]).Unsupported);
     }
 
     [TestMethod]
@@ -148,7 +148,7 @@ public sealed class MetadataFlagsTests
         var image = Compile(source);
         Expect.Accepted(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
         Assert.AreEqual(reason.Length == 0 ? Unknown(type + "::" + method, (uint)added) : reason,
-            Unsupported(TestAssemblies.WithMethodFlags(image, TestImage.Method(image, method, type), type == "Own" ? MethodImplAttributes.Runtime : MethodImplAttributes.IL, (MethodAttributes)added), "M"));
+            Unsupported(ImageChanges.WithMethodFlags(image, TestImage.Method(image, method, type), type == "Own" ? MethodImplAttributes.Runtime : MethodImplAttributes.IL, (MethodAttributes)added), "M"));
     }
 
     /// <summary>The runtime runs a static constructor only if it is marked as one (ECMA-335 II.10.5.3). Without the mark the field with the object of the lambda stays null, and <c>newobj</c> of the delegate throws.</summary>
@@ -158,7 +158,7 @@ public sealed class MetadataFlagsTests
         var image = Compile("public class T { public static int M(int a) { Func<int, int> f = x => x + 1; return f(a); } }");
         Expect.Accepted(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
         Assert.AreEqual("T::M uses the static field T/<>c::<>9__0_0; outside the profile is every static field but a readonly one with a constant or a new object: it is not readonly.",
-            Unsupported(TestAssemblies.WithMethodFlags(image, TestImage.Method(image, ".cctor", "<>c"), MethodImplAttributes.IL, removed: MethodAttributes.RTSpecialName), "M"));
+            Unsupported(ImageChanges.WithMethodFlags(image, TestImage.Method(image, ".cctor", "<>c"), MethodImplAttributes.IL, removed: MethodAttributes.RTSpecialName), "M"));
     }
 
     /// <summary>An abstract method has no code in the tables. Selvage once stopped with an exception where one can run all the same; no compiler writes that.</summary>
@@ -170,7 +170,7 @@ public sealed class MetadataFlagsTests
     {
         var image = Compile("public class Cell { public virtual int Kind() => 1; } public class Sub : Cell { public override int Kind() => 2; } public class T { public static int One() => 1; public static int M(int a) => new Sub().Kind() + One(); }");
         Expect.Accepted(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
-        Assert.AreEqual(reason, Unsupported(TestAssemblies.WithMethodFlags(image, TestImage.Method(image, method, type), MethodImplAttributes.IL, MethodAttributes.Abstract), "M"));
+        Assert.AreEqual(reason, Unsupported(ImageChanges.WithMethodFlags(image, TestImage.Method(image, method, type), MethodImplAttributes.IL, MethodAttributes.Abstract), "M"));
     }
 
     /// <summary>The runtime loads no such class. Here the override becomes a method of its own, and the abstract one stays without any.</summary>
@@ -180,19 +180,19 @@ public sealed class MetadataFlagsTests
         var image = Compile("public abstract class Shape { public abstract int Area(); } public class Square : Shape { public override int Area() => 4; } public class T { public static int M(int a) { Shape s = new Square(); return s.Area(); } }");
         Expect.Accepted(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
         Assert.AreEqual("Square can have objects, but Shape::Area is abstract and has no override there; that is not valid code.",
-            Unsupported(TestAssemblies.WithMethodFlags(image, TestImage.Method(image, "Area", "Square"), MethodImplAttributes.IL, MethodAttributes.NewSlot), "M"));
+            Unsupported(ImageChanges.WithMethodFlags(image, TestImage.Method(image, "Area", "Square"), MethodImplAttributes.IL, MethodAttributes.NewSlot), "M"));
         var disposed = Compile("""
             public abstract class Base : IDisposable { public abstract void Dispose(); } public sealed class Res : Base { public override void Dispose() { } }
             public class T { public static int M(int a) { using (new Res()) { return a; } } }
             """);
         Expect.Accepted(Unsupported(disposed, "M"), "The neighbouring case is the image of the compiler.");
         Assert.AreEqual("Res can have objects, but Base::Dispose is abstract and has no override there; that is not valid code.",
-            Unsupported(TestAssemblies.WithMethodFlags(disposed, TestImage.Method(disposed, "Dispose", "Res"), MethodImplAttributes.IL, MethodAttributes.NewSlot, MethodAttributes.Public ^ MethodAttributes.Assembly), "M"));
+            Unsupported(ImageChanges.WithMethodFlags(disposed, TestImage.Method(disposed, "Dispose", "Res"), MethodImplAttributes.IL, MethodAttributes.NewSlot, MethodAttributes.Public ^ MethodAttributes.Assembly), "M"));
 
         // Nothing can take the place of a method that is not virtual, and none runs where the rule is about the abstract method itself.
         var area = TestImage.Method(image, "Area", "Shape");
         const string refused = "Shape::Area is abstract, but has a body or cannot be overridden; that is not valid code.";
-        Assert.AreEqual(refused, Unsupported(TestAssemblies.WithMethodFlags(image, area, MethodImplAttributes.IL, removed: MethodAttributes.Virtual), "M"));
+        Assert.AreEqual(refused, Unsupported(ImageChanges.WithMethodFlags(image, area, MethodImplAttributes.IL, removed: MethodAttributes.Virtual), "M"));
         Assert.AreEqual("Shape::Area has no body.", ProgramExtractor.Extract(image, area, []).Unsupported);
     }
 
@@ -208,12 +208,12 @@ public sealed class MetadataFlagsTests
     [TestMethod]
     public void TypeOfAMethodOverPlainValuesIsCheckedAsWell()
     {
-        Assert.AreEqual("The type has metadata flags the model does not know (0x4000).", Plain(TestAssemblies.WithTypeFlag(Image, "T", (TypeAttributes)0x4000), "Q"));
+        Assert.AreEqual("The type has metadata flags the model does not know (0x4000).", Plain(ImageChanges.WithTypeFlag(Image, "T", (TypeAttributes)0x4000), "Q"));
         // No object takes part, so an explicit layout does not count, if the runtime loads it. Without a place for the field it does not, and no compiler writes that.
         var placed = Compile("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public class T { [System.Runtime.InteropServices.FieldOffset(3)] public int A; public static bool Q(int a) => a == 7; }");
         Assert.IsNull(Plain(placed, "Q"));
         Assert.IsTrue(Call(placed));
-        var without = TestAssemblies.WithTypeFlag(Image, "T", TypeAttributes.ExplicitLayout);
+        var without = ImageChanges.WithTypeFlag(Image, "T", TypeAttributes.ExplicitLayout);
         Assert.AreEqual("The type of the method needs T, which may be too large to load.", Plain(without, "Q"));
         Assert.ThrowsExactly<TypeLoadException>(() => Call(without));
     }
@@ -222,7 +222,7 @@ public sealed class MetadataFlagsTests
     public void AStaticMethodOfAClassIsNotVirtual()
     {
         Assert.IsTrue(Call(Image));
-        Assert.ThrowsExactly<TypeLoadException>(() => Call(TestAssemblies.WithMethodFlags(Image, TestImage.Method(Image, "Q"), MethodImplAttributes.IL, MethodAttributes.Virtual)));
+        Assert.ThrowsExactly<TypeLoadException>(() => Call(ImageChanges.WithMethodFlags(Image, TestImage.Method(Image, "Q"), MethodImplAttributes.IL, MethodAttributes.Virtual)));
     }
 
     /// <summary>What .NET itself does with <c>Q(7)</c>.</summary>
@@ -263,12 +263,12 @@ public sealed class MetadataFlagsTests
         Expect.Accepted(Unsupported(image, "M"), "The neighbouring case is the image of the compiler.");
         var (spare, idle) = (TestImage.Field(image, "Spare", type), TestImage.Method(image, "Idle", type));
         // Behind the class of a static field the other check of the flags comes first.
-        Assert.AreEqual(field ?? Unknown(type + "::Spare", 7), Unsupported(TestAssemblies.WithFieldFlag(image, spare, (FieldAttributes)1), "M"), "an access without a meaning");
-        Assert.AreEqual(Unknown(type + "::Idle", 0x8), Unsupported(TestAssemblies.WithMethodFlags(image, idle, MethodImplAttributes.IL, MethodAttributes.UnmanagedExport), "M"));
-        Assert.AreEqual(implementation ?? Unknown(type + "::Idle", 0x1000), Unsupported(TestAssemblies.WithMethodFlags(image, idle, MethodImplAttributes.InternalCall), "M"));
+        Assert.AreEqual(field ?? Unknown(type + "::Spare", 7), Unsupported(ImageChanges.WithFieldFlag(image, spare, (FieldAttributes)1), "M"), "an access without a meaning");
+        Assert.AreEqual(Unknown(type + "::Idle", 0x8), Unsupported(ImageChanges.WithMethodFlags(image, idle, MethodImplAttributes.IL, MethodAttributes.UnmanagedExport), "M"));
+        Assert.AreEqual(implementation ?? Unknown(type + "::Idle", 0x1000), Unsupported(ImageChanges.WithMethodFlags(image, idle, MethodImplAttributes.InternalCall), "M"));
         // What only says something to compilers and to the JIT stays accepted there.
-        Expect.Accepted(Unsupported(TestAssemblies.WithFieldFlag(image, spare, FieldAttributes.SpecialName), "M"));
-        Expect.Accepted(Unsupported(TestAssemblies.WithMethodFlags(image, idle, MethodImplAttributes.NoInlining, MethodAttributes.SpecialName), "M"));
+        Expect.Accepted(Unsupported(ImageChanges.WithFieldFlag(image, spare, FieldAttributes.SpecialName), "M"));
+        Expect.Accepted(Unsupported(ImageChanges.WithMethodFlags(image, idle, MethodImplAttributes.NoInlining, MethodAttributes.SpecialName), "M"));
     }
 
     /// <summary>A type that the runtime does not load for the method does not count.</summary>
@@ -276,7 +276,7 @@ public sealed class MetadataFlagsTests
     public void UnknownFlagOfAnotherTypeDoesNotCount()
     {
         var image = Compile("public class Item { public int Spare; } public class Box { public int Held; Item i; Item Get() => i; } public class T { public static int M(int a) => new Box().Held; }");
-        Expect.Accepted(Unsupported(TestAssemblies.WithFieldFlag(image, TestImage.Field(image, "Spare", "Item"), (FieldAttributes)1), "M"));
+        Expect.Accepted(Unsupported(ImageChanges.WithFieldFlag(image, TestImage.Field(image, "Spare", "Item"), (FieldAttributes)1), "M"));
     }
 
     [TestMethod]
@@ -284,9 +284,9 @@ public sealed class MetadataFlagsTests
     {
         var image = Compile("public enum Tone { Low } public class T { public int A; public static int M(int a) => a; public static bool Q(int a, Tone t) => a == 7; }");
         Assert.IsNull(Plain(image, "Q"), "The neighbouring case is the image of the compiler.");
-        Assert.AreEqual("T::A has metadata flags the model does not know (0x7).", Plain(TestAssemblies.WithFieldFlag(image, TestImage.Field(image, "A"), (FieldAttributes)1), "Q"));
-        Assert.AreEqual("T::M has metadata flags the model does not know (0x1000).", Plain(TestAssemblies.WithMethodFlags(image, TestImage.Method(image), MethodImplAttributes.InternalCall), "Q"));
-        Assert.AreEqual("Tone::Low has metadata flags the model does not know (0x20).", Plain(TestAssemblies.WithFieldFlag(image, TestImage.Field(image, "Low", "Tone"), FieldAttributes.InitOnly), "Q"));
+        Assert.AreEqual("T::A has metadata flags the model does not know (0x7).", Plain(ImageChanges.WithFieldFlag(image, TestImage.Field(image, "A"), (FieldAttributes)1), "Q"));
+        Assert.AreEqual("T::M has metadata flags the model does not know (0x1000).", Plain(ImageChanges.WithMethodFlags(image, TestImage.Method(image), MethodImplAttributes.InternalCall), "Q"));
+        Assert.AreEqual("Tone::Low has metadata flags the model does not know (0x20).", Plain(ImageChanges.WithFieldFlag(image, TestImage.Field(image, "Low", "Tone"), FieldAttributes.InitOnly), "Q"));
     }
 
     /// <summary>
@@ -309,8 +309,8 @@ public sealed class MetadataFlagsTests
         Assert.IsTrue(Run(image));
         foreach (var (changed, name, flags) in new[]
         {
-            (TestAssemblies.WithFieldFlag(image, TestImage.Field(image, "Spare", type), (FieldAttributes)1), "Spare", 0x7u),
-            (TestAssemblies.WithMethodFlags(image, TestImage.Method(image, "Idle", type), MethodImplAttributes.Async), "Idle", 0x2000u),
+            (ImageChanges.WithFieldFlag(image, TestImage.Field(image, "Spare", type), (FieldAttributes)1), "Spare", 0x7u),
+            (ImageChanges.WithMethodFlags(image, TestImage.Method(image, "Idle", type), MethodImplAttributes.Async), "Idle", 0x2000u),
         })
         {
             Assert.AreEqual($"{type}::{name} has metadata flags the model does not know (0x{flags:X}).", Plain(changed, "Q"));
@@ -328,7 +328,7 @@ public sealed class MetadataFlagsTests
     public void UnknownFlagInAResultThatIsNotComparedDoesNotCount(string rest)
     {
         var image = Compile("public class Result { public int Spare; } public class Special : Result { } public class Source { public virtual Result Get() => null; } " + rest);
-        var changed = TestAssemblies.WithFieldFlag(image, TestImage.Field(image, "Spare", "Result"), (FieldAttributes)1);
+        var changed = ImageChanges.WithFieldFlag(image, TestImage.Field(image, "Spare", "Result"), (FieldAttributes)1);
         Assert.IsNull(Plain(changed, "Q"));
         Assert.IsTrue(Run(changed));
     }
@@ -364,7 +364,7 @@ public sealed class MetadataFlagsTests
                 var refused = bit switch { 0 => 7u, 3 or 13 or 15 => 1u << bit, _ => 0u };
                 // An abstract method keeps a class from loading that is not abstract itself.
                 Assert.AreEqual(refused != 0 ? Unknown("Box::Idle", refused) : bit == 10 ? "T::M needs Box, a type that may not load; that is outside the profile."
-                    : bit == 12 ? "T::M needs Box, whose Idle has the name of a constructor or the mark of one, but not both in the assembly, as no compiler writes it; that is outside the profile." : null, Unsupported(TestAssemblies.WithMethodFlags(image, TestImage.Method(image, "Idle", "Box"), MethodImplAttributes.IL, (MethodAttributes)(1 << bit)), "M"), $"bit {bit}");
+                    : bit == 12 ? "T::M needs Box, whose Idle has the name of a constructor or the mark of one, but not both in the assembly, as no compiler writes it; that is outside the profile." : null, Unsupported(ImageChanges.WithMethodFlags(image, TestImage.Method(image, "Idle", "Box"), MethodImplAttributes.IL, (MethodAttributes)(1 << bit)), "M"), $"bit {bit}");
             }
         }
 
@@ -373,7 +373,7 @@ public sealed class MetadataFlagsTests
             Expect.Accepted(Unsupported(image, method), "The neighbouring case is the image of the compiler.");
             for (var bit = 0; bit < 16; bit++)
             {
-                var changed = TestAssemblies.WithFieldFlag(image, TestImage.Field(image, name, type), (FieldAttributes)(1 << bit));
+                var changed = ImageChanges.WithFieldFlag(image, TestImage.Field(image, name, type), (FieldAttributes)(1 << bit));
                 // A field without Static is one of an object, and a constant needs all three of its flags.
                 var flags = bit == 0 ? 7 : bit == 4 && name is "Constant" or "Low" ? 0x8040 : 1 << bit;
                 if (bit == 4 && name == "Object")
@@ -402,7 +402,7 @@ public sealed class MetadataFlagsTests
             {
                 var own = type == "Own" ? MethodImplAttributes.Runtime : MethodImplAttributes.IL;
                 Assert.AreEqual(refused.Contains(bit) ? Unknown($"{type}::{name}", 1u << bit) : null,
-                    Unsupported(TestAssemblies.WithMethodFlags(image, TestImage.Method(image, name, type), own ^ (MethodImplAttributes)(1 << bit)), method), $"{type}::{name} bit {bit}");
+                    Unsupported(ImageChanges.WithMethodFlags(image, TestImage.Method(image, name, type), own ^ (MethodImplAttributes)(1 << bit)), method), $"{type}::{name} bit {bit}");
             }
         }
     }
@@ -459,12 +459,12 @@ public sealed class MetadataFlagsTests
             """);
         Expect.Accepted(Unsupported(image, "M"));
         Assert.AreEqual("T::M uses the static field K::F; outside the profile is every static field but a readonly one with a constant or a new object: its type needs ICom, a type that may not load.",
-            Unsupported(TestAssemblies.WithTypeFlag(image, "ICom", TypeAttributes.WindowsRuntime), "M"));
+            Unsupported(ImageChanges.WithTypeFlag(image, "ICom", TypeAttributes.WindowsRuntime), "M"));
         // Without a GUID, and at a class, the runtime throws.
         var plain = Compile("public interface ICom { } public class K : ICom { public static readonly int F = 7; } public class T { public static int M(int a) => K.F; }");
         Expect.Accepted(Unsupported(plain, "M"));
         Assert.AreEqual("T::M uses the static field K::F; outside the profile is every static field but a readonly one with a constant or a new object: its type needs ICom, a type that may not load.",
-            Unsupported(TestAssemblies.WithTypeFlag(plain, "ICom", TypeAttributes.Import), "M"));
+            Unsupported(ImageChanges.WithTypeFlag(plain, "ICom", TypeAttributes.Import), "M"));
     }
 
     [TestMethod]
@@ -473,8 +473,8 @@ public sealed class MetadataFlagsTests
         const string rest = "public class Low<TItem> { } public class Box : Low<int>, ICom { public int Held; } public class T { public static int M(Box b) => b.Held; }";
         var image = Compile("[System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid(\"6D5140C1-7436-11CE-8034-00AA006009FA\")] public interface ICom { } " + rest);
         Expect.Accepted(Unsupported(image, "M"));
-        Assert.AreEqual(Unknown("Low`1", 0x1000), Unsupported(TestAssemblies.WithTypeFlag(image, "Low`1", TypeAttributes.Import), "M"));
-        Assert.AreEqual(Unknown("ICom", 0x1000), Unsupported(TestAssemblies.WithTypeFlag(Compile("public interface ICom { } " + rest), "ICom", TypeAttributes.Import), "M"));
+        Assert.AreEqual(Unknown("Low`1", 0x1000), Unsupported(ImageChanges.WithTypeFlag(image, "Low`1", TypeAttributes.Import), "M"));
+        Assert.AreEqual(Unknown("ICom", 0x1000), Unsupported(ImageChanges.WithTypeFlag(Compile("public interface ICom { } " + rest), "ICom", TypeAttributes.Import), "M"));
     }
 
     private static string Unknown(string name, uint flags) => $"{name} has metadata flags the model does not know (0x{flags:X}); that is outside the profile.";

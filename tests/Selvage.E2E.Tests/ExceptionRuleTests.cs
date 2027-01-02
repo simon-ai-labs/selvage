@@ -304,24 +304,11 @@ public sealed class ExceptionRuleTests
         CollectionAssert.AreEquivalent(new[] { "Other Proven", "Sibling Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        var module = System.Reflection.Assembly.Load(image).ManifestModule;
-        int Called(string type, string method, bool constructor)
-        {
-            var from = module.GetType(type)!;
-            System.Reflection.MethodBase body = constructor ? from.GetConstructors().Single() : from.GetMethod(method)!;
-            var il = body.GetMethodBody()!.GetILAsByteArray()!;
-            // The last call of the method.
-            return BitConverter.ToInt32(il, Enumerable.Range(0, il.Length - 4).Last(i => il[i] == 0x28 && il[i + 4] is 0x06 or 0x0A) + 1);
-        }
-
+        // The last call of the method.
+        Range Call(string type, string method) => ImageChanges.Operands(image, TestImage.Method(image, method, type), ProgramOp.Call)[^1];
         foreach (var (method, thrown) in new[] { ("Other", "Fault"), ("Sibling", "Wrong") })
         {
-            var (from, to) = (Called("Shop", method, false), Called(thrown, "", true));
-            byte[] call = [0x28, .. BitConverter.GetBytes(from)];
-            var at = image.AsSpan().IndexOf(call);
-            Assert.IsGreaterThan(0, at);
-            Assert.AreEqual(-1, image.AsSpan(at + 1).IndexOf(call), "There is one such call.");
-            BitConverter.GetBytes(to).CopyTo(image, at + 1);
+            image.AsSpan(Call(thrown, ".ctor")).CopyTo(image.AsSpan(Call("Shop", method)));
         }
 
         var changed = fixture.WithImage(image);

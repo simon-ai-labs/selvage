@@ -60,7 +60,7 @@ public static class JobFile
     /// </summary>
     public static List<string> Directories(string profileDirectory)
         => Directory.Exists(profileDirectory)
-            ? Directory.EnumerateDirectories(profileDirectory).Where(d => File.Exists(Path.Join(d, Evidence)) || IsInterrupted(d)).ToList()
+            ? RunFiles.Use(profileDirectory, parent => Directory.EnumerateDirectories(parent).Where(d => File.Exists(Path.Join(d, Evidence)) || IsInterrupted(d)).ToList())
             : [];
 
     /// <summary>Removes the output for one rule. Only files that Selvage writes are deleted; a directory with anything else in it stays.</summary>
@@ -73,18 +73,21 @@ public static class JobFile
 
         foreach (var file in All.Select(name => Path.Join(jobDirectory, name)).Concat(Unfinished(jobDirectory)))
         {
-            File.Delete(file);
+            RunFiles.Delete(file);
         }
 
-        if (!Directory.EnumerateFileSystemEntries(jobDirectory).Any())
+        RunFiles.Use(jobDirectory, directory =>
         {
-            Directory.Delete(jobDirectory);
-        }
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory);
+            }
+        });
     }
 
     private static bool IsInterrupted(string directory)
         => Path.GetFileName(directory) is var name && (name == ComparisonDirectory || SelvageRuleId.IsValid(name))
             && (All.Any(file => File.Exists(Path.Join(directory, file))) || Unfinished(directory).Length > 0);
 
-    private static string[] Unfinished(string jobDirectory) => Directory.GetFiles(jobDirectory, UnfinishedModule);
+    private static string[] Unfinished(string jobDirectory) => RunFiles.Use(jobDirectory, directory => Directory.GetFiles(directory, UnfinishedModule));
 }
