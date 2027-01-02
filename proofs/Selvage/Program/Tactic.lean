@@ -206,15 +206,15 @@ private def Search.guess (q : Search) (adjust : Loop → Loop) : Option Loop := 
     facts := facts.filter fun t => t.fixed && more.all (·.2.2.contains t) }
   return settled q.pass (2 * (a.length + l.length)) (adjust L)
 
-/-- The loop of the entry. A body without one gets a `Loop` that nothing reaches, and so does one whose passes are followed one by one. -/
-def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (choices : List (List Nat × Nat)) (scans : List Scan) (origins : List Nat := []) (unrolled : Bool := false) : Option Loop := do
+/-- The loop of the entry. A body without one gets a `Loop` that nothing reaches. -/
+def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (choices : List (List Nat × Nat)) (scans : List Scan) (origins : List Nat := []) : Option Loop := do
   let (args, _) ← start c.params 0
   let m ← p.image.method p.image.entry
   let code ← assoc p.codes p.image.entry
   let pairs ← pairsOf p.image c.params args (compared origins c.items)
   let rule := some ⟨pairs, counters, choices, scans⟩
   let heads := heads code.instrs
-  if heads.isEmpty || unrolled then return { loops := false, head := code.instrs.foldl (fun n (pc, _, _) => max n (pc + 1)) 0, args := [], locals := [], facts := [], choices, scans, origins }
+  if heads.isEmpty then return { loops := false, head := code.instrs.foldl (fun n (pc, _, _) => max n (pc + 1)) 0, args := [], locals := [], facts := [], choices, scans, origins }
   heads.findSome? fun head => Search.guess {
     head
     -- With what the precondition says, as in `enterLoop`.
@@ -575,7 +575,7 @@ private def probe (vcs : List VC) : TacticM Bool := do
 
 /-- What a rule with several comparisons leaves open is tried out: which of them a call decides, which one bounds the position, and for which
     one the position refutes it. A wrong guess leaves conditions open, as the first one does if none fits. -/
-private def guessAbout (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (origins : List Nat) (unrolled : Bool) : TacticM (Option Loop) := do
+private def guessAbout (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (origins : List Nat) : TacticM (Option Loop) := do
   let some (args, _) := start c.params 0 | return none
   let some pairs := pairsOf p.image c.params args (compared origins c.items) | return none
   let conds := fun (L : Loop) => enterLoop c p fuel counters L :: if L.loops then [aroundLoop c p fuel counters L] else []
@@ -584,7 +584,7 @@ private def guessAbout (c : Contract) (p : Program) (fuel : Nat) (counters : Lis
   let mut scans : List Scan := []
   let mut found := none
   repeat
-    let some L := guessLoop c p fuel counters choices scans origins unrolled | break
+    let some L := guessLoop c p fuel counters choices scans origins | break
     found := some L
     let before := conds L
     if let some s := before.findSome? unlistedIn then
@@ -624,19 +624,19 @@ private def guessAbout (c : Contract) (p : Program) (fuel : Nat) (counters : Lis
   return some { L with witness := witness.map (·.2) }
 
 /-- A condition for the entries of the result is followed about the parameters the method can return. In a loop it then has to hold at every
-    position, so this is tried out: about all of them, about one, about none, and at last without the loop, as for a new array of known length. -/
+    position, so this is tried out: about all of them, about one, and about none. -/
 private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) : TacticM (Option Loop) := do
-  unless c.items.any (·.atResult) do return ← guessAbout c p fuel counters [] false
+  unless c.items.any (·.atResult) do return ← guessAbout c p fuel counters []
   let some (.items _ entry) := c.returns | return none
   let all := c.params.zipIdx.filterMap fun (k, n) => match k with
     | .items _ k => if k = entry ∧ k ≠ .other then some n else none
     | _ => none
   let some code := assoc p.codes p.image.entry | return none
-  if (heads code.instrs).isEmpty then return ← guessAbout c p fuel counters all false
+  if (heads code.instrs).isEmpty then return ← guessAbout c p fuel counters all
   let sets := (all :: (if all.length > 1 then all.map ([·]) ++ [[]] else if all.isEmpty then [] else [[]])).filter fun o => !(compared o c.items).isEmpty
   let mut first := none
-  for (origins, unrolled) in sets.map (·, false) ++ [(all, true)] do
-    if let some L ← guessAbout c p fuel counters origins unrolled then
+  for origins in sets do
+    if let some L ← guessAbout c p fuel counters origins then
       first := first <|> some L
       if ← probe ((enterLoop c p fuel counters L :: if L.loops then [aroundLoop c p fuel counters L] else []).flatMap fun vc => vc.rest :: vc.bodies) then return some L
   return first

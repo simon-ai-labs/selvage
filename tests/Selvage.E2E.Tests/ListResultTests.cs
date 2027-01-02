@@ -71,11 +71,10 @@ public sealed class ListResultTests // issue 570
             [Verify] public static IReadOnlyList<Line> Kept(IReadOnlyList<Line> xs, int k) { Spec.Requires(xs != null && xs.All(x => x != null && x.Units > k) && k > 0); Spec.Ensures((IReadOnlyList<Line> r) => r.All(x => x != null && x.Units > 0)); return xs; }
             [Verify] public static List<int> Either(List<int> xs, List<int> ys) { Spec.Requires(xs != null && ys != null && ys.All(x => x > 0)); Spec.Ensures((List<int> r) => r.All(x => x > 0)); return xs.All(x => x > 0) ? xs : ys; }
             [Verify] public static List<int> Looped(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0)); for (var i = 0; i < xs.Count; i++) { if (xs[i] <= 0) return null; } return xs; }
-            [Verify] public static IReadOnlyList<int> Alone(List<int> xs, int a) { Spec.Requires(xs != null && a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x > 0)); foreach (var x in new[] { a }) { if (x < 0) return null; } return new[] { a }; }
             """);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.HasCount(22, results);
+        Assert.HasCount(21, results);
         AllAre(ResultStatus.Proven, results.Values);
     }
 
@@ -119,7 +118,7 @@ public sealed class ListResultTests // issue 570
         StringAssert.Contains(run.All, "Method Swapped is refuted. Input (a = 0, b = 1): the DLL returns [1, 0].");
     }
 
-    /// <summary>What no proof is found for: a list the rule knows nothing about, a list beside changed objects, and the number of entries that meet a condition (ADR-74) of a list that is the result. A class of its own behind the interface is no list.</summary>
+    /// <summary>What no proof is found for: a list the rule knows nothing about, a list beside changed objects, and the number of entries that meet a condition (ADR-74) of a list that is the result, and a loop over something else than a parameter. A class of its own behind the interface is no list.</summary>
     [TestMethod]
     public async Task WhatIsNotShownStaysOpen()
     {
@@ -127,6 +126,7 @@ public sealed class ListResultTests // issue 570
             [Verify] public static IReadOnlyList<Line> Held(Basket b) { Spec.Requires(b != null && b.Lines != null && b.Lines.Count == 1 && b.Lines[0] != null); Spec.Ensures((IReadOnlyList<Line> r) => r.All(x => x != null)); return b.Lines; }
             [Verify] public static IReadOnlyList<int> Counted(Basket b) { Spec.Requires(b != null); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x == 1)); b.Numbers = null; return new[] { 1 }; }
             [Verify] public static IReadOnlyList<int> Number(int a) { Spec.Ensures((IReadOnlyList<int> r) => r.Count(x => x == a) == 2); return new[] { a, a }; }
+            [Verify] public static IReadOnlyList<int> Alone(List<int> xs, int a) { Spec.Requires(xs != null && a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x > 0)); foreach (var x in new[] { a }) { if (x < 0) return null; } return new[] { a }; }
             [Verify] public static IReadOnlyCollection<int> Set(HashSet<int> a) { Spec.Requires(a != null); Spec.Ensures((IReadOnlyCollection<int> r) => r.Count >= 0); return a; }
             """);
 
