@@ -38,7 +38,7 @@ public sealed class ArrayProberTests
         var names = method.GetParameters().Select(p => p.Name!).ToList();
         var rule = new IrRule("R", new IrTarget("ProbeArrays", "T", name, false, method.GetParameters().Select(p => Slot(p.ParameterType)).ToList(), Slot(method.ReturnType)), requires, ensures, observed);
         var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().Select(f => new FieldName(f.DeclaringType, f.Name)), texts: IrText.Number);
-        Assert.IsNull(program.Unsupported);
+        Expect.Accepted(program.Unsupported);
         var inputs = ObjectProber.Candidates(rule, program.Image!, names);
         var writer = new StringWriter { NewLine = "\n" };
         string[] lines = [JsonSerializer.Serialize(program.Image!.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name)), .. inputs.Select(i => JsonSerializer.Serialize(i.Input))];

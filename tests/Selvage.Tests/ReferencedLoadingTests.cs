@@ -50,7 +50,7 @@ public sealed partial class ReferencedAssembliesTests
 
     private static void IsNotLoaded(byte[] image, byte[] library, string reason)
     {
-        Assert.IsNull(Reason(image, Changed()), Reason(image, Changed()));
+        Expect.Accepted(Reason(image, Changed()));
         Assert.AreEqual("True", Run(image, Changed()));
         Assert.AreEqual($"T::M needs {reason}; that is outside the profile.", Reason(image, library));
         Assert.AreEqual("TypeLoadException", Run(image, library));
@@ -222,7 +222,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var (image, library) = (Loading("public " + type), Changed(from, to));
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
+        Expect.Accepted(Reason(image, library));
         Assert.AreEqual("True", Run(image, library));
     }
 
@@ -265,7 +265,7 @@ public sealed partial class ReferencedAssembliesTests
         var library = Changed("public struct Node", "public enum Two { A, B } public struct Node");
         var image = TestAssemblies.Compile("App", $"using System; public class K {{ {field} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (!K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: library);
 
-        Assert.IsNull(Reason(image, library));
+        Expect.Accepted(Reason(image, library));
         Assert.AreEqual(reason is null ? null : $"T::M needs Its.{reason}; that is outside the profile.", Reason(image, Changed()));
         Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, Changed()));
     }
@@ -286,10 +286,10 @@ public sealed partial class ReferencedAssembliesTests
         var first = TestAssemblies.Compile("Lib", forwards, references: TestAssemblies.Compile("Mid", full));
         var second = TestAssemblies.Compile("Mid", forwards, references: TestAssemblies.Compile("Real", full.Replace(missing, "", StringComparison.Ordinal)));
 
-        Assert.IsNull(Reason(image, TestAssemblies.Compile("Lib", forwards, references: now), now));
+        Expect.Accepted(Reason(image, TestAssemblies.Compile("Lib", forwards, references: now), now));
         Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(image, less, now));
         Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, less, now));
-        Assert.IsNull(Reason(image, first, TestAssemblies.Compile("Mid", forwards, references: now), now));
+        Expect.Accepted(Reason(image, first, TestAssemblies.Compile("Mid", forwards, references: now), now));
         Assert.AreEqual(reason is null ? null : $"T::M needs {reason.Replace("Lib", "Mid", StringComparison.Ordinal)}; that is outside the profile.", Reason(image, first, second, now));
         Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, first, second, now));
     }
@@ -312,7 +312,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = TestAssemblies.Compile("App", $"extern alias La; extern alias Lb; using System; {above} public {type} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: [first, second]);
         var later = TestAssemblies.Compile("Lb", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(N.X))]", references: first);
 
-        Assert.IsNull(Reason(image, first, second), Reason(image, first, second));
+        Expect.Accepted(Reason(image, first, second));
         Assert.AreEqual("True", Run(image, first, second));
         Assert.AreEqual(twice is null ? null : $"T::M needs K, which overrides {twice} in the assembly with more than one method; that is outside the profile.", Reason(image, first, later));
         Assert.AreEqual(twice is null ? "True" : "TypeLoadException", Run(image, first, later));
@@ -329,7 +329,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public class K {{ public List<Its.Val<string>> F; public static bool G(List<Its.Val<string>> a) => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ {code} }} return true; }} }}", references: Changed());
 
-        Assert.IsNull(Reason(image, Changed("struct Val<P>", "struct Val<P> where P : class")), Reason(image, Changed()));
+        Expect.Accepted(Reason(image, Changed("struct Val<P>", "struct Val<P> where P : class")));
         Assert.AreEqual("T::M needs Its.Val`1, whose type parameter P does not take System.String in Lib.dll; that is outside the profile.", Reason(image, Changed("struct Val<P>", "struct Val<P> where P : struct")));
         Assert.AreEqual(thrown, Run(image, Changed("struct Val<P>", "struct Val<P> where P : struct")));
     }
@@ -346,7 +346,7 @@ public sealed partial class ReferencedAssembliesTests
         var md = pe.GetMetadataReader();
         var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
 
-        Assert.IsNull(Reason(image, good.Path));
+        Expect.Accepted(Reason(image, good.Path));
         Assert.IsNotNull(CilExtractor.Extract(image, token, good.Path).Extraction?.Decoding.Method);
         Assert.AreEqual("True", Run(image, Changed(from, from + "int More() => 1; ")));
         Assert.AreEqual("T::M needs T, which has no code for Its.I::More in Lib.dll; that is outside the profile.", Reason(image, bad.Path));
@@ -387,7 +387,7 @@ public sealed partial class ReferencedAssembliesTests
         var library = TestAssemblies.Compile("Lib", $"[assembly: System.Reflection.AssemblyVersion(\"2.0.0.0\")] namespace Its {{ public {thing} }}", references: Further(null));
         var image = TestAssemblies.Compile("App", "using System; public class K : Its.Thing { public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(\"\"); } return true; } }", references: [library, Further(null)]);
 
-        Assert.IsNull(Reason(image, library, Further(good)), Reason(image, library, Further(good)));
+        Expect.Accepted(Reason(image, library, Further(good)));
         Assert.AreEqual("True", Run(image, library, Further(good)));
         var needed = reason is not null ? (reason.StartsWith("wh", StringComparison.Ordinal) ? "Its.Thing, " : "") + reason : bad.EndsWith("Kept", StringComparison.Ordinal) ? "Its.Thing/In, which needs Far.Open/Kept without access to it" : bad == "class Gone" ? "Open, which Further.dll does not have" : "Far.Val, which is written as another kind of type than it is in Further.dll";
         Assert.AreEqual($"T::M needs {needed}; that is outside the profile.", Reason(image, library, Further(bad)));
@@ -516,7 +516,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = TestAssemblies.Compile("App", "using System; public ref struct K { Thing.In a; public static bool Has() => true; } public class H : Thing { public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has() || H.Has()) throw new Exception(\"\"); } return true; } }", references: [library, TestAssemblies.Compile("Further", further)]);
         var later = TestAssemblies.Compile("Further", further.Replace("struct", "ref struct", StringComparison.Ordinal));
 
-        Assert.IsNull(Reason(image, library, later), Reason(image, library, later));
+        Expect.Accepted(Reason(image, library, later));
         Assert.AreEqual("True", Run(image, library, later));
     }
 
