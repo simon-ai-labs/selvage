@@ -1871,7 +1871,7 @@ public sealed class ProgramExtractorTests
     [DataRow("static bool S(object a, object b) => a == b; public static bool M(string a, string b) => S(a, b);", DisplayName = "passed as objects")]
     [DataRow("public static bool M(string a) { System.Func<string, bool> f = x => x == \"y\"; return f(a); }", DisplayName = "through a delegate")]
     [DataRow("static string N(int a) => \"x\"; public static bool M(string a) { System.Func<int, object> f = N; object g = f(1); return g == f(2) || a == \"y\"; }", DisplayName = "as the result of a delegate")]
-    public void StringIsNoObjectForTheCheckOfTheStack(string members) => Expect.Refused("finds other values than it needs, or one of a type outside the profil", Texts(members).Unsupported);
+    public void StringIsNoObjectForTheCheckOfTheStack(string members) => Expect.Refused("finds other values than it needs, or one of a type outside the profile", Texts(members).Unsupported);
 
     [TestMethod]
     [DataRow("public static string M(string a, object c) => string.Concat((object)a, c);", "System.String::Concat", DisplayName = "objects")]
@@ -2943,7 +2943,7 @@ public sealed class ProgramExtractorTests
     public void FieldWithAnArgumentPutTogetherIsRefusedThoughItLoads()
     {
         var image = Compile("struct Option<X> { X V; } class Cache<K, V> { Option<(K, V)> Last; } static int S(Cache<int, string> p) => p == null ? 5 : 1; public static int M(int a) => S(new Cache<int, string>()); public static int N(int a) => S(null);", Layouts);
-        Expect.Refused("a type that may not load", ProgramExtractor.Extract(image, Token(image, "T", "N"), []).Unsupported);
+        Expect.Refused("needs T/Cache`2, a type that may not load", ProgramExtractor.Extract(image, Token(image, "T", "N"), []).Unsupported);
         Assert.AreEqual(1, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 
@@ -2981,7 +2981,7 @@ public sealed class ProgramExtractorTests
         var types = string.Concat(Enumerable.Range(0, Parameters).Select(i => $"struct S{i}<{names}> {{ E<S{i + 1}<{rest}, {first}>> A; E<S{i + 1}<{rest}, {second}>> B; }} "));
         var arguments = string.Join(", ", Enumerable.Repeat("int", Parameters));
         var image = Compile($"struct E<X> {{ }} {types} struct S{Parameters}<{names}> {{ }} static int S(List<S0<{arguments}>> p) => 0; public static int M(int a) => S(null);", Layouts);
-        Expect.Refused("a type that may not load", ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Expect.Refused("needs T/S0`40, a type that may not load", ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
     }
 
     /// <summary>An argument takes eight bytes on the stack, however small it is. The runtime compiles no method that passes 8198 of them.</summary>
@@ -3048,7 +3048,7 @@ public sealed class ProgramExtractorTests
     {
         var types = string.Concat(Enumerable.Range(0, 9).Select(i => $"struct S{i} {{ {(i == 0 ? "public int V;" : string.Concat(Enumerable.Range(0, 7).Select(f => $"S{i - 1} F{f};")))} }} "));
         var image = Compile($"{types} [StructLayout(LayoutKind.Explicit)] struct U {{ [FieldOffset(0)] S8 A; }} static int S(List<U> u) => 0; public static int M(int a) => S(null);", Layouts);
-        Expect.Refused("a type that may not load", ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Expect.Refused("needs T/U, a type that may not load", ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
     }
 
     /// <summary>A type of a library has to be in its DLL. That the runtime loads it then is an assumption (A28).</summary>
