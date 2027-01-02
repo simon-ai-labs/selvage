@@ -184,6 +184,8 @@ and can be null there, which .NET excludes: `World.Ok` does not say it is not, s
 
 ### 579: tuples
 
+Decided and built in [ADR-78](ADR-78-tuples.md), which also says what the IL of `==` is.
+
 **Mechanism.** ADR-23 is enough, and the Lean model does not change. `ValueTuple<…>` with two to seven parts is a class in `Image.structs` with the fields `Item1` to `Item7` and a described constructor that stores them, one class for each list of type arguments. A tuple is then a reference to an object that only its constructor writes. The names in the source are
 another name for the same field; Roslyn says which (`IFieldSymbol.CorrespondingTupleField`).
 

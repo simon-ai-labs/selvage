@@ -177,7 +177,7 @@ public sealed class ObjectContractTests
 
     [TestMethod]
     [DataRow("public long Pay(ReadOnlySpan<int> p)", "System.ReadOnlySpan<int>", DisplayName = "struct of .NET")]
-    [DataRow("public long Pay((int A, int B) p)", "(int A, int B)", DisplayName = "tuple")]
+    [DataRow("public long Pay((int A, double B) p)", "(int A, double B)", DisplayName = "tuple with a part outside the profile")] // issue 579
     [DataRow("public long Pay(Func<long> p)", "System.Func<long>")]
     [DataRow("public long Pay(char p)", "char")]
     [DataRow("public long Pay(IDisposable p)", "System.IDisposable")]
