@@ -73,6 +73,12 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            // The binder of the rule reports the signature.
+            if (ContractBinder.TargetOf(method) is not { } target)
+            {
+                return new IrLoop[0];
+            }
+
             var assigned = new HashSet<ISymbol>(model.GetOperation(syntax)!.Descendants().SelectMany(PathTranslator.Assigned).OfType<IParameterSymbol>(), SymbolEqualityComparer.Default);
             var read = new List<IrLoop>();
             foreach (var loop in loops)

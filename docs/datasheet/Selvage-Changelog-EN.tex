@@ -204,6 +204,22 @@ the refusal of a read-only file stay. The command needs the right to write in th
 {Many tests show that Selvage refuses a DLL that no compiler writes. They now name the instruction or the row they change, and a change that finds its place not at all or more than once ends the test with that reason; before, it could land somewhere else in the file without a word.}
 
 % =============================================================================
+\section{Version 1.5.2 (in development)}
+
+Not published yet.
+
+\subsection{Safety of the verification}
+
+\change{614}{No rule is lost next to a clause at a loop}
+{A method with a parameter type that Selvage does not support, and with \code{Spec.Invariant} or \code{Spec.Decreases} at a loop, is refused with \code{SEL1009}. Before, its rule disappeared without a message and the build passed with the other rules; version 1.5.0 does this, so look for such methods if you use it.}
+
+% =============================================================================
+\section{Version 1.5.1 (release candidate)}
+
+Not published yet. The extension for VS Code is named \code{selvage-live-verification}, after what it does. The Marketplace had refused
+\code{selvage}, because another product has this name. Nothing else changes, and no issue belongs to it.
+
+% =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
 
 This version makes waiting shorter: for a release, for an unchanged build on a busy machine, for the

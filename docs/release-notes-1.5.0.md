@@ -22,7 +22,7 @@ The version before this one is `1.1.2`. `1.1.3`, `1.2.0` and `1.3.0` were prepar
 ## Mistakes are marked while you type
 
 - VS Code, Visual Studio and Rider mark a refuted rule at its `return` before the file is saved, with the input that breaks it, and take the mark back after the repair ([#379](https://github.com/simon-ai-labs/selvage/issues/379), [quickstart](quickstart.md#6-verify-while-you-type)). **What the editor shows is no evidence: only a build proves.**
-- The extensions are files of this release, `Selvage.VSCode.1.5.0.vsix`, `Selvage.VisualStudio.1.5.0.vsix` and `Selvage.Rider.1.5.0.zip`. They are not signed ([how to install them](../editors/README.md)). In VS Code the extension is called "Selvage for C#" and has the id `simon-ai-labs.selvage`.
+- The extensions are files of this release, `Selvage.VSCode.1.5.0.vsix`, `Selvage.VisualStudio.1.5.0.vsix` and `Selvage.Rider.1.5.0.zip`. They are not signed ([how to install them](../editors/README.md)). In VS Code the extension is called "Selvage for C#" and has the id `simon-ai-labs.selvage`. The Marketplace refused it because of its name, so it is only a file of this release; [1.5.1](release-notes-1.5.1.md) gives it another name.
 - `dotnet tool exec selvage start` references the package, installs the tool and Lean, installs or fetches the extension of your editor and builds once if there is a rule. It asks before it changes anything.
 
 ## What can be proven now
