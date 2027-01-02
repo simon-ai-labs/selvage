@@ -314,9 +314,14 @@ public sealed class ExceptionRuleTests
         var changed = fixture.WithImage(image);
         var run = await fixture.RunAsync("verify", changedOut, "--assembly", "Spoiled=" + changed);
 
-        Assert.HasCount(2, Statuses(changedOut));
-        Assert.DoesNotContain(s => s.EndsWith(" Proven", StringComparison.Ordinal), Statuses(changedOut), string.Join(", ", Statuses(changedOut)) + run);
-        Console.WriteLine(run);
+        // issue 529
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Other Unsupported", "Sibling Unsupported" }, Statuses(changedOut), run.ToString());
+        foreach (var rule in E2E.ReadResult(changedOut).Results)
+        {
+            Assert.AreEqual(Codes.UnsupportedExtraction, rule.Code, rule.Reason);
+            Assert.Contains("as one of another type", rule.Reason);
+        }
     }
 
     [TestMethod]
@@ -347,17 +352,9 @@ public sealed class ExceptionRuleTests
 
         // The same evidence, but Lean is said to have checked the statement without exceptions.
         var id = results["Guard"].Rule;
-        var job = Directory.GetFiles(outDir, "lean.raw.json", SearchOption.AllDirectories).Single(f => File.ReadAllText(f).Contains(id, StringComparison.Ordinal));
-        var raw = File.ReadAllText(job);
-        var weaker = raw.Replace("Throwing", "Obligation", StringComparison.Ordinal).Replace($" SelvageGenerated.{id}.asked", "", StringComparison.Ordinal);
-        Assert.AreNotEqual(raw, weaker);
-        File.WriteAllText(job, weaker);
-        var evidence = Path.Combine(Path.GetDirectoryName(job)!, "evidence.json");
-        File.WriteAllText(evidence, File.ReadAllText(evidence).Replace(Hashing.Sha256Hex(raw), Hashing.Sha256Hex(weaker), StringComparison.Ordinal));
-
-        var check = await fixture.RunAsync("check", outDir);
-        Assert.AreNotEqual(0, check.ExitCode, check.ToString());
-        StringAssert.Contains(check.Out + check.Error, Codes.StatementMismatch);
+        var evidence = new RuleEvidence(outDir, id);
+        evidence.ReplaceInReport(raw => raw.Replace("Throwing", "Obligation", StringComparison.Ordinal).Replace($" SelvageGenerated.{id}.asked", "", StringComparison.Ordinal));
+        evidence.IsRejected(await fixture.RunAsync("check", outDir), Codes.StatementMismatch);
     }
 
     // issue 353

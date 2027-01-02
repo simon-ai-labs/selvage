@@ -91,7 +91,7 @@ public sealed class DecimalRuleTests
     {
         var fixture = Fixture.Create("Bills", Bills("amount > 0m && paid + amount < total"));
         var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
-        Assert.AreEqual(2, run.ExitCode, run.ToString());
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         StringAssert.Contains(run.Out, fixture.SourcePath + "(12,9): error SEL2001");
         StringAssert.Contains(run.Out, "the DLL returns false, expected true");
         StringAssert.Contains(run.Out, "m, paid = 0m, amount = ");
@@ -120,7 +120,7 @@ public sealed class DecimalRuleTests
             }
             """);
         var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
-        Assert.AreEqual(2, run.ExitCode, run.ToString());
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         StringAssert.Contains(run.Out, "error SEL2001");
     }
 }

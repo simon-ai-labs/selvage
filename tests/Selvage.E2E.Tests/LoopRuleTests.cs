@@ -337,7 +337,6 @@ public sealed class LoopRuleTests
 
         File.WriteAllText(file, EvidenceJson.Write(evidence with { Loops = [new LoopPlace(evidence.Loops![0].Head + 1, evidence.Loops[0].Slots)] }));
         var tampered = await fixture.RunAsync("check", outDir);
-        Assert.AreNotEqual(0, tampered.ExitCode, tampered.ToString());
-        StringAssert.Contains(tampered.Out + tampered.Error, Codes.StatementMismatch);
+        new RuleEvidence(outDir, results["Up"].Rule).IsRejected(tampered, Codes.StatementMismatch);
     }
 }
