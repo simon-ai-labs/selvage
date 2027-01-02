@@ -74,6 +74,7 @@ every \code{long}. Approved rules stay approved; proofs are made anew once.}
 
 \change{570}{A method with a rule can return a list}
 {A method that returns a \code{List<T>}, an \code{IReadOnlyList<T>} or an \code{IReadOnlyCollection<T>} can carry a rule, which names \code{Count}, entries and, with \code{All} and \code{Any}, a condition for every entry, also of an array. The message of a refuted rule shows what came back, as in \code{[1, null]}, where it only said ``an array'' before. Making a list in the method is not possible yet.}
+
 \change{568}{\code{Count}, \code{First} and \code{FirstOrDefault} over arrays and lists}
 {A method can count the entries that meet a condition or search for the first one, and the rule can say so with \code{lines.Count(l => \ldots)} and \code{lines.Any(l => \ldots)}. Until now such a method was outside of what Selvage reads and had to be rewritten as a loop. \code{First} without a match is the exception of .NET and not a proof, and \code{Any()} and \code{Count()} ask for the length.}
 
@@ -183,6 +184,10 @@ exit code and the line of Lean that failed, always with \code{SEL4010}, as \code
 \change{484}{A limit for the size of every clause}
 {Joined texts, conditionals and \code{GetValueOrDefault} repeat their operands, and a short clause could grow until the memory was full. Now every expression with more than 4096 terms is refused with \code{SEL1001} at its place, as it was for the calls of \code{Math}.}
 
+\change{488}{A lock that cannot be opened is no longer waited for}
+{If a directory could not be written to and had the lock file of an earlier run, Selvage took every error for a lock that somebody holds. \code{selvage setup} and \code{selvage verify --out} then waited without end, and a build proved one rule at a time without a word. Now only a file that another process has open counts as
+held, and everything else is said at once with its reason.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
@@ -222,6 +227,9 @@ exit code and the line of Lean that failed, always with \code{SEL4010}, as \code
 
 \change{526}{A test about a refused method names the reason}
 {About a hundred cases only asked whether Selvage refuses a method. If a check disappeared and another one refused the same method, nobody learned of it; three cases already tested something else than their name says. Every case now names its reason, and a test that expects a method to be accepted shows why it is not.}
+
+\change{530}{The tests find, load and run a method in one way}
+{Nearly every test class had its own copy of the code that finds the method under test, asks the extractor about it and runs it. They now share one, which also keeps a loaded DLL for the whole run, as the measurement of the coverage needs it. A test that changes a source now fails if the text to replace is not there; before, it went on with the unchanged source.}
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}

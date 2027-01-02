@@ -27,10 +27,8 @@ public sealed class ProgramBuilderTests
 
     private static ProgramExtraction Extract(byte[] image, bool texts = true, string? beside = null)
     {
-        using var pe = new PEReader(new MemoryStream(image));
-        var md = pe.GetMetadataReader();
-        var method = md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
-        return ProgramExtractor.Extract(image, MetadataTokens.GetToken(method), [], texts: texts ? IrText.Number : null, beside: beside);
+        var method = TestImage.Method(image);
+        return ProgramExtractor.Extract(image, method, [], texts: texts ? IrText.Number : null, beside: beside);
     }
 
     private static ProgramExtraction Of(string members, OptimizationLevel level = OptimizationLevel.Release) => Extract(Emit("Built", "public static class T { " + members + " }", level));
@@ -159,9 +157,7 @@ public sealed class ProgramBuilderTests
     public void PartOfAnotherTypeIsRefused(string from, string to, string? reason)
     {
         var image = Emit("Built", "public static class T { public static string M(string a, object b, string c) => $\"x{a}y{a}z\"; }");
-        using var pe = new PEReader(new MemoryStream(image));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
 
         Expect.Answer(reason, Extract(TestAssemblies.WithCode(image, token, from, to)).Unsupported);
     }
@@ -175,7 +171,7 @@ public sealed class ProgramBuilderTests
         var image = Emit("Built", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; }");
         using var pe = new PEReader(new MemoryStream(image));
         var md = pe.GetMetadataReader();
-        var method = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var method = TestImage.Method(image);
         var literal = Convert.ToHexString(BitConverter.GetBytes(MetadataTokens.GetToken(md.MemberReferences.Single(m => md.GetString(md.GetMemberReference(m).Name) == "AppendLiteral"))));
 
         var unsupported = Extract(TestAssemblies.WithCode(image, method, "28" + literal, opcode + literal)).Unsupported;

@@ -37,9 +37,8 @@ public sealed class ReferencedMemberTests
 
     private static bool Call(byte[] image, byte[]? library = null, byte[]? middle = null)
     {
-        var context = new AssemblyLoadContext("referenced members", isCollectible: false);
-        context.Resolving += (c, name) => (name.Name == "Domain" ? library : name.Name == "Middle" ? middle : null) is { } found ? c.LoadFromStream(new MemoryStream(found)) : null;
-        return (bool)context.LoadFromStream(new MemoryStream(image)).GetType("Shop")!.GetMethod("Pos")!.Invoke(null, [123456789])!;
+        var subject = TestImage.Load(image, (c, name) => (name.Name == "Domain" ? library : name.Name == "Middle" ? middle : null) is { } found ? c.LoadFromStream(new MemoryStream(found)) : null);
+        return (bool)subject.GetType("Shop")!.GetMethod("Pos")!.Invoke(null, [123456789])!;
     }
 
     /// <summary>
@@ -299,7 +298,7 @@ public sealed class ReferencedMemberTests
         {
             using var pe = new PEReader(new MemoryStream(image, writable: false));
             var md = pe.GetMetadataReader();
-            var row = MetadataTokens.GetRowNumber(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "Unused")));
+            var row = TestImage.Method(image, "Unused", "Box") & 0xFFFFFF;
             // The flags stand behind the address and the flags of the implementation (ECMA-335 II.22.26).
             var at = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodDef) + (row - 1) * md.GetTableRowSize(TableIndex.MethodDef) + 6;
             var result = (byte[])image.Clone();

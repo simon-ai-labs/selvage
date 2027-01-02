@@ -20,9 +20,7 @@ public sealed class ProgramArraysTests
 
     private static ProgramExtraction Read(byte[] image, FieldName[]? named = null, bool texts = true)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         return ProgramExtractor.Extract(image, token, named ?? [], foreign: new Dictionary<string, ProgramKind> { ["System.DayOfWeek"] = ProgramKind.Int32 }, texts: texts ? IrText.Number : null);
     }
 
