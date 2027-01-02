@@ -1749,7 +1749,7 @@ public sealed class ProgramModelTests
     {
         var expected = await ItemsAgreeAsync(ReturnedMethods, optimization, ProgramShape.List);
 
-        foreach (var answer in new[] { "Same: 1", "Other: 0", "Count: 0", "Count: threw nullReference", "First: threw argumentRange", "KeptCount: -1", "KeptCount: 0", "KeptCount: threw argumentNull", "PairThere: 1", "NoneThere: 1", "ReadCount: threw nullReference" })
+        foreach (var answer in new[] { "Same: 1", "Other: 0", "Count: 0", "Count: threw nullReference", "First: threw argumentOutOfRange", "KeptCount: -1", "KeptCount: 0", "KeptCount: threw argumentNull", "PairThere: 1", "NoneThere: 1", "ReadCount: threw nullReference" })
         {
             Assert.Contains(answer, expected, string.Join("\n", expected.Distinct()));
         }
