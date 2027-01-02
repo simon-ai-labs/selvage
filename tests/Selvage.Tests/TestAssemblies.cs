@@ -28,6 +28,7 @@ internal static class TestAssemblies
         return md.GetString(md.GetAssemblyDefinition().Name);
     }
 
+    /// <remarks>Deterministic, as the SDK compiles a project: otherwise two small methods with the same code share one body, and a change of one is a change of both.</remarks>
     /// <param name="platform">The architecture for the header, as <c>PlatformTarget</c> gives it.</param>
     public static byte[] Compile(string name, string source, Platform platform, OutputKind kind = OutputKind.DynamicallyLinkedLibrary,
         OptimizationLevel optimization = OptimizationLevel.Release, params byte[][] references)
@@ -35,7 +36,7 @@ internal static class TestAssemblies
         var compilation = CSharpCompilation.Create(name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
             [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib", NameOf(r)]))],
-            new CSharpCompilationOptions(kind, optimizationLevel: optimization, platform: platform, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
+            new CSharpCompilationOptions(kind, optimizationLevel: optimization, platform: platform, allowUnsafe: true, deterministic: true, nullableContextOptions: NullableContextOptions.Disable));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         if (!result.Success)
