@@ -44,13 +44,13 @@ With `observe`, a `param` index selects an observation. Otherwise it selects a m
 | `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position; `joined`: the number (`Int64`) or the length (`Int32`) of a joined text; `asked`: whether the set, list or dictionary at a place has a key (`Bool`), or the value it has for the key; without that key there is no value |
 | `t` | Type of the observation |
 | `p` | One place, two for `same` and `items`, for `joined` those of the text from left to right, and for `asked` the collection and, unless `key` is given, the place of the key |
-| `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, `{"decimal": index}` the decimal text of the `int` or enum at that place ([ADR-64](../docs/adr/ADR-64-numbers-and-enums-as-text.md)), and a list of two the text that joining them gives |
+| `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, `{"decimal": index}` the decimal text of the `int`, `long` or enum at that place ([ADR-64](../docs/adr/ADR-64-numbers-and-enums-as-text.md), [ADR-71](../docs/adr/ADR-71-text-of-a-long.md)), and a list of two the text that joining them gives |
 | `text` | Only for `asked`: whether the key is a string |
 | `key` | Only for `asked`: the constant the rule asks for, as an expression. For a string it is the number of the text ([ADR-21](../docs/adr/ADR-21-strings-by-content.md)) |
-| `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array or list and root 1 that of the second |
+| `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array or list and root 1 that of the second; root `n + 2` is argument `n` of the call, and `"result"` its result ([ADR-73](../docs/adr/ADR-73-conditions-over-entries.md)) |
 | `anyOrder` | Only for `items`, and only if `true`: the position does not matter; every entry of the first occurs equally often in both |
 
-A rule has at most one observation `items`, about two parameters. `Any` and `All` with a condition are written as `items` of one parameter with itself, where `equal` is the condition for the entry of the first one ([ADR-63](../docs/adr/ADR-63-any-and-all.md)). An error in `equal` counts as not the same.
+Each observation `items` is about two parameters, or about the result and itself ([ADR-76](../docs/adr/ADR-76-lists-as-a-result.md)), and at most one of a rule has `anyOrder`. `Any` and `All` with a condition are written as `items` of one parameter with itself, where `equal` is the condition for the entry of the first one ([ADR-63](../docs/adr/ADR-63-any-and-all.md)). An error in `equal` counts as not the same. With `"t": "Int32"` the observation is the number of entries for which `equal` holds, which null does not have; it then is about one parameter and has no `anyOrder` ([ADR-74](../docs/adr/ADR-74-searches.md)).
 
 A place has a `root` (index of the argument as passed, `this` is 0 in an instance method; or `"result"`), `fields` (the way from there,
 each as `Type::field`; into an array `[]::Length` for its length and `[]::0` to `[]::255` for the entry at that index) and `old` (the fields as they were before the call). A place behind a null reference
@@ -66,10 +66,13 @@ For a string, `isnull` distinguishes null from every text, including the empty s
 For two non-null strings the model compares the low 31 bits of their `Int32` lengths (`System.String::length`,
 masked with `2147483647`). If the lengths agree and are nonzero, the `Int64` numbers in `System.String::value` must also agree.
 
+The `Int64` is a form of this record only. A literal names its text in `text`, and the proof computes with the number of [ADR-71](../docs/adr/ADR-71-text-of-a-long.md), which has more than 64 bits. The record keeps the
+number that versions before 1.7.0 computed with, so that the digest of an approved contract stays. It is made in this way:
+
 For a literal, the high 16 bits of the number hold the first UTF-16 code unit, or zero for empty text.
 The low 48 bits hold the first six bytes of SHA-256 of the UTF-16LE code units, with the first byte least significant.
 The decimal text of an `int` (`0`, `42`, `-7`) has `0xDEC1` and the 32 bits of the `int` there instead; for another text whose hash has `0xDEC1` in that place, the lowest of these 16 bits is turned around ([ADR-64](../docs/adr/ADR-64-numbers-and-enums-as-text.md)).
-The literal itself appears in `text`. Distinct texts in the proof with the same number cause `SEL1101`.
+The literal itself appears in `text`. Distinct texts in the proof with the same number of ADR-71 cause `SEL1101`.
 See [ADR-21](../docs/adr/ADR-21-strings-by-content.md) and [ADR-28](../docs/adr/ADR-28-length-and-characters.md).
 
 ## Expression

@@ -1,6 +1,6 @@
 # ADR-63 - `Any` and `All` with a condition
 
-**Status:** accepted and implemented (2026-12-31). Extends [ADR-14](ADR-14-lists-comparers-any-order.md). **What is trusted grows by one description** of two methods of .NET in the extractor and by assumption A46. `Model.lean`, `Decode.lean`, `Paths.lean` and `Rule.lean`, the axioms and the lock do not change. The proof search in `Symbolic.lean` keeps more facts;
+**Status:** accepted and implemented (2026-12-31); decisions 3 and 4 and the first three limits are extended by [ADR-73](ADR-73-conditions-over-entries.md). Extends [ADR-14](ADR-14-lists-comparers-any-order.md). **What is trusted grows by one description** of two methods of .NET in the extractor and by assumption A46. `Model.lean`, `Decode.lean`, `Paths.lean` and `Rule.lean`, the axioms and the lock do not change. The proof search in `Symbolic.lean` keeps more facts;
 its correctness is proven in `Correct.lean`.
 
 ## Context
@@ -24,9 +24,8 @@ its correctness is proven in `Correct.lean`.
 
 ## Limits
 
-- The array or the list is a parameter in a clause. Entries are `int`, `long`, enums over them or a sealed class of the assembly, not strings.
-- **A rule has one comparison of arrays or lists**, so one condition, which can stand in it more than once. A rule with two different conditions is `SEL1001`.
-- A condition in a clause cannot name another parameter, a field of `this` or the result. In the code it can, but then no clause can say the same, and the rule stays open.
+- The array or the list is a parameter in a clause. Entries are `int`, `long`, enums over them or a sealed class of the assembly. Since [ADR-77](ADR-77-more-sequences-and-entries.md) also other classes, structs and tuples, and strings in a clause, and the source can be an `IEnumerable<T>` or an `ImmutableArray<T>`.
+- ~~A rule has one comparison of arrays or lists, and a condition in a clause cannot name another parameter, a field of `this` or the result.~~ Both are possible since [ADR-73](ADR-73-conditions-over-entries.md).
 - In the condition of the **code** a string literal is a new object for the model, so `x.Name == "big"` stays open there.
 - `Spec.Throws` and `Spec.Invariant` do not go together with a comparison, as before.
 - `Any()` without a condition, `Count`, `First`, `FirstOrDefault`, `Contains` of `Enumerable`, `Where`, `Select` and `SequenceEqual` without a comparer stay outside. For `xs.Any()` write `xs.Count > 0`.

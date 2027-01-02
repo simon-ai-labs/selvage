@@ -23,8 +23,8 @@ inductive Loc where
   | field (of : Loc) (field : Nat)
   | static (field : Nat)
   | target (static : Nat)
-  /-- The entry of an array at the current position of a loop. -/
-  | item (of : Loc)
+  /-- The entry of an array at the current position of a loop, or at the place a scan of the run has found (`Env.place`, ADR-74). -/
+  | item (of : Loc) (found : Option Nat := none)
   deriving DecidableEq, Repr, Lean.ToExpr
 
 /-- Integers and propositions in one type; `Env.int` and `Env.prop` read them. -/
@@ -41,9 +41,13 @@ inductive Term where
   | tally
   /-- The current position of a loop, and the number in an array there. -/
   | index
-  | item (of : Loc)
-  /-- 1 if the comparison of the arrays yields `true` on the start, otherwise 0. -/
-  | same
+  | item (of : Loc) (found : Option Nat := none)
+  /-- For a scan of the run through an array or a list: how many entries meet its condition (ADR-74). -/
+  | number (scan : Nat)
+  /-- How many entries are the same in the comparison of arrays at this position of the rule. -/
+  | total (comparison : Nat)
+  /-- 1 if the comparison of arrays at this position of the rule yields `true` on the start, otherwise 0. -/
+  | same (comparison : Nat)
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
@@ -60,7 +64,7 @@ inductive Term where
   | ask (question : Nat) (object key : Term)
   /-- The number, or 2147483647 if it is greater: the length of a joined text. -/
   | cap (a : Term)
-  /-- The first character of the decimal text of an `int`, or the length of that text (ADR-64). -/
+  /-- The first character of the decimal text of an `int` or a `long`, or the length of that text (ADR-64). -/
   | written (length : Bool) (a : Term)
   | wrap32 (a : Term)
   | wrap64 (a : Term)
@@ -91,13 +95,90 @@ inductive VC where
   | all (body rest : VC)
   deriving Repr, Lean.ToExpr
 
-/-- What a run is about besides its start: a comparison of the parameters `left` and `right`, and the methods proven to count. -/
-structure Compared where
+/-- A comparison of a rule and the two parameters it is about. -/
+structure Pair where
   items : Items
   left : Nat
   right : Nat
-  counters : List Nat
   deriving Repr
+
+/-- A scan of the run (ADR-74): a call that goes through the array or the list `of` and asks a condition about each entry. `holds` is what the condition says about the entry
+    at the current position. -/
+structure Scan where
+  of : Loc
+  holds : Term
+  deriving DecidableEq, Repr, Lean.ToExpr
+
+/-- The place says the same at every position of an array, and nothing of it depends on what the run finds. -/
+def Loc.simple : Loc → Bool
+  | .arg _ | .static _ | .target _ => true
+  | .field l _ => l.simple
+  | .item l q => q.isNone && l.simple
+
+/-- Only the start and the entry at the current position decide what the term says: what the condition of a scan may be. -/
+def Term.simple : Term → Bool
+  | .lit _ | .arg _ | .tt | .ff => true
+  | .field l _ | .addr l | .len l => l.simple
+  | .item l q => q.isNone && l.simple
+  | .count _ _ | .tally | .index | .number _ | .total _ | .same _ => false
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b | .ask _ a b => a.simple && b.simple
+  | .join a b c d => a.simple && b.simple && c.simple && d.simple
+  | .ite a b c => a.simple && b.simple && c.simple
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => a.simple
+
+/-- A scan that the proof can follow: its array or list is the same at every position. -/
+def Scan.simple (s : Scan) : Bool := s.of.simple && s.holds.simple
+
+/-- The same about the entry that a scan has found. -/
+def Loc.placed (q : Option Nat) : Loc → Loc
+  | .field l f => .field (l.placed q) f
+  | .item l _ => .item (l.placed q) q
+  | l => l
+
+def Term.placed (q : Option Nat) : Term → Term
+  | .field l f => .field (l.placed q) f
+  | .addr l => .addr (l.placed q)
+  | .len l => .len (l.placed q)
+  | .item l _ => .item (l.placed q) q
+  | .add a b => .add (a.placed q) (b.placed q)
+  | .sub a b => .sub (a.placed q) (b.placed q)
+  | .mul a b => .mul (a.placed q) (b.placed q)
+  | .quot a b => .quot (a.placed q) (b.placed q)
+  | .band a b => .band (a.placed q) (b.placed q)
+  | .eq a b => .eq (a.placed q) (b.placed q)
+  | .lt a b => .lt (a.placed q) (b.placed q)
+  | .le a b => .le (a.placed q) (b.placed q)
+  | .iff a b => .iff (a.placed q) (b.placed q)
+  | .and a b => .and (a.placed q) (b.placed q)
+  | .or a b => .or (a.placed q) (b.placed q)
+  | .ask n a b => .ask n (a.placed q) (b.placed q)
+  | .join a b c d => .join (a.placed q) (b.placed q) (c.placed q) (d.placed q)
+  | .ite a b c => .ite (a.placed q) (b.placed q) (c.placed q)
+  | .div a n => .div (a.placed q) n
+  | .mod a n => .mod (a.placed q) n
+  | .char a n => .char (a.placed q) n
+  | .cap a => .cap (a.placed q)
+  | .written l a => .written l (a.placed q)
+  | .wrap32 a => .wrap32 (a.placed q)
+  | .wrap64 a => .wrap64 (a.placed q)
+  | .uns32 a => .uns32 (a.placed q)
+  | .uns64 a => .uns64 (a.placed q)
+  | .dec a => .dec (a.placed q)
+  | .flag a => .flag (a.placed q)
+  | .not a => .not (a.placed q)
+  | t => t
+
+/-- What a run is about besides its start: the comparisons of the rule, in its order, and the methods proven to count for the one in any order. `choices` says
+    which comparison a call of `SequenceEqual` decides, if there are several about the same parameters. It is a guess and proves nothing. `scans` lists the scans of the run, each once. -/
+structure Compared where
+  pairs : List Pair
+  counters : List Nat
+  choices : List (List Nat × Nat) := []
+  scans : List Scan := []
+  deriving Repr
+
+/-- The comparison in any order that the counting methods are about: the first one. -/
+def Compared.counted (r : Compared) : Option Pair := r.pairs.find? (·.items.anyOrder)
 
 /-- The unknown start of a run. -/
 structure Env where
@@ -108,8 +189,13 @@ structure Env where
   /-- Only for loops: the current position, what the slots hold whose value does not matter, and `Term.same`. -/
   index : Nat := 0
   junk : Nat → Value := fun _ => .code 0
-  same : Bool := false
-  /-- Only for a rule that compares entries: when two are the same, and what is asked. -/
+  same : Nat → Bool := fun _ => false
+  /-- `Term.total` and `Term.number`, and the first place that each scan of the run finds. -/
+  total : Nat → Nat := fun _ => 0
+  hits : Nat → Nat := fun _ => 0
+  place : Nat → Nat := fun _ => 0
+  /-- Only for a rule that compares entries: what the call returns, when two entries are the same for the methods that count, and what is asked. -/
+  result : Option Value := none
   equal : Value → Value → Bool := fun _ _ => false
   rule : Option Compared := none
 
@@ -140,6 +226,9 @@ def Env.items (E : Env) (r : Option Nat) : List Value :=
     | _ => []
   | none => []
 
+/-- The position an entry stands at. -/
+def Env.position (E : Env) (found : Option Nat) : Nat := found.elim E.index E.place
+
 def Env.loc (E : Env) : Loc → Option Nat
   | .arg i => (E.args[i]?.map Value.address).join
   | .field l f => (E.slot (E.loc l) f).address
@@ -149,11 +238,11 @@ def Env.loc (E : Env) : Loc → Option Nat
       | some (.delegate t _) => t
       | _ => none
     | none => none
-  | .item l => ((E.items (E.loc l))[E.index]?.map Value.address).join
+  | .item l q => ((E.items (E.loc l))[E.position q]?.map Value.address).join
 
-/-- The first character and the length of the decimal text of an `int`. Both stay names for `omega`; what is used of them is their range. -/
-def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 32 n).toInt).headD 0
-def digitsInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 32 n).toInt).length
+/-- The first character and the length of the decimal text of a `long`. Both stay names for `omega`; what is used of them is their range. -/
+def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 64 n).toInt).headD 0
+def digitsInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 64 n).toInt).length
 
 theorem digitUnits_range : ∀ (fuel n : Nat), n < 10 ^ (fuel + 1) → 1 ≤ (digitUnits fuel n).length ∧ (digitUnits fuel n).length ≤ fuel + 1 ∧ 48 ≤ (digitUnits fuel n).headD 0 ∧ (digitUnits fuel n).headD 0 ≤ 57
   | 0, n, h => by simp only [digitUnits, List.length_cons, List.length_nil, List.headD_cons]; omega
@@ -166,16 +255,16 @@ theorem digitUnits_range : ∀ (fuel n : Nat), n < 10 ^ (fuel + 1) → 1 ≤ (di
       | nil => rw [hd] at this; simp at this
       | cons d ds => rw [hd] at this; simp only [List.cons_append, List.length_cons, List.length_append, List.length_nil, List.headD_cons] at this ⊢; omega
 
-theorem decimalUnits_range (n : BitVec 32) : 1 ≤ (decimalUnits n.toInt).length ∧ (decimalUnits n.toInt).length ≤ 11 ∧ 45 ≤ (decimalUnits n.toInt).headD 0 ∧ (decimalUnits n.toInt).headD 0 ≤ 57 := by
+theorem decimalUnits_range (n : BitVec 64) : 1 ≤ (decimalUnits n.toInt).length ∧ (decimalUnits n.toInt).length ≤ 20 ∧ 45 ≤ (decimalUnits n.toInt).headD 0 ∧ (decimalUnits n.toInt).headD 0 ≤ 57 := by
   have h1 := BitVec.le_toInt n; have h2 := BitVec.toInt_lt (x := n)
-  have := digitUnits_range 9 n.toInt.natAbs (by omega)
+  have := digitUnits_range 18 n.toInt.natAbs (by omega)
   unfold decimalUnits
   split
   · simp only [List.cons_append, List.nil_append, List.length_cons, List.headD_cons]; omega
   · simp only [List.nil_append]; omega
 
-theorem lead_range (n : Int) : 45 ≤ leadInt n ∧ leadInt n ≤ 57 := by unfold leadInt; have := decimalUnits_range (BitVec.ofInt 32 n); omega
-theorem digits_range (n : Int) : 1 ≤ digitsInt n ∧ digitsInt n ≤ 11 := by unfold digitsInt; have := decimalUnits_range (BitVec.ofInt 32 n); omega
+theorem lead_range (n : Int) : 45 ≤ leadInt n ∧ leadInt n ≤ 57 := by unfold leadInt; have := decimalUnits_range (BitVec.ofInt 64 n); omega
+theorem digits_range (n : Int) : 1 ≤ digitsInt n ∧ digitsInt n ≤ 20 := by unfold digitsInt; have := decimalUnits_range (BitVec.ofInt 64 n); omega
 /-- Two numbers are different, or their texts begin and are as long as each other. -/
 theorem written_same (n m : Int) : n < m ∨ m < n ∨ (leadInt n = leadInt m ∧ digitsInt n = digitsInt m) := by
   by_cases h : n = m
@@ -199,8 +288,10 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .count l l' => (E.items (E.loc l)).countP (E.equal · (((E.items (E.loc l'))[E.index]?).getD (.code 0)))
   | .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
   | .index => E.index
-  | .same => if E.same then 1 else 0
-  | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
+  | .same n => if E.same n then 1 else 0
+  | .item l q => ((E.items (E.loc l))[E.position q]?.map Value.int).getD 0
+  | .number n => E.hits n
+  | .total n => E.total n
   | .add a b => E.int a + E.int b
   | .sub a b => E.int a - E.int b
   | .mul a b => E.int a * E.int b
@@ -208,9 +299,9 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .mod a k => E.int a % k
   | .quot a b => (E.int a).tdiv (E.int b)
   | .band a b => bitAnd (E.int a) (E.int b)
-  | .join a la b lb => (E.world.texts.joined (.ofInt 64 (E.int a), .ofInt 32 (E.int la)) (.ofInt 64 (E.int b), .ofInt 32 (E.int lb))).1.toInt
-  | .char a i => (E.world.texts.char (.ofInt 64 (E.int a)) i).toNat
-  | .ask q a k => (E.world.texts.ask q (E.int a).toNat (.ofInt 64 (E.int k))).toInt
+  | .join a la b lb => (E.world.texts.joined (E.int a, .ofInt 32 (E.int la)) (E.int b, .ofInt 32 (E.int lb))).1
+  | .char a i => (E.world.texts.char (E.int a) i).toNat
+  | .ask q a k => (E.world.texts.ask q (E.int a).toNat (E.int k)).toInt
   | .cap a => min (E.int a) 2147483647
   | .written length a => if length then digitsInt (E.int a) else leadInt (E.int a)
   | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
@@ -314,9 +405,8 @@ def Term.mkMul : Term → Term → Term
 def Term.bounds : Term → Option (Int × Int)
   | .lit n => some (n, n)
   | .flag _ => some (0, 1)
-  | .join _ _ _ _ => some (-9223372036854775808, 9223372036854775807)
   | .char _ _ => some (0, 65535)
-  | .written length _ => some (if length then (1, 11) else (45, 57))
+  | .written length _ => some (if length then (1, 20) else (45, 57))
   | .cap a => match a.bounds with
     | some (lo, hi) => some (min lo 2147483647, min hi 2147483647)
     | none => none
@@ -520,11 +610,7 @@ theorem bounds_sound {t : Term} {lo hi : Int} (h : t.bounds = some (lo, hi)) : l
   induction t generalizing lo hi with
   | lit n => cases h; simp [Env.int]
   | flag p => cases h; simp only [Env.int]; split <;> simp
-  | join a la b lb =>
-    cases h; simp only [Env.int]
-    generalize (E.world.texts.joined _ _).1 = x
-    have h1 := BitVec.le_toInt x; have h2 := BitVec.toInt_lt (x := x); omega
-  | char a i => cases h; simp only [Env.int]; have := (E.world.texts.char (.ofInt 64 (E.int a)) i).isLt; omega
+  | char a i => cases h; simp only [Env.int]; have := (E.world.texts.char (E.int a) i).isLt; omega
   | written length a =>
     have h1 := lead_range (E.int a); have h2 := digits_range (E.int a)
     cases length <;> (cases h; simp only [Env.int, Bool.false_eq_true, ite_true, ite_false]; omega)

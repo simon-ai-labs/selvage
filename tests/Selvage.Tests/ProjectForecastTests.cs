@@ -173,6 +173,135 @@ public sealed class ProjectForecastTests
         Assert.AreEqual(line, found.ReasonPlace!.Line, found.Reason);
     }
 
+    private const string Later = """
+        using System;
+        using System.Collections.Generic;
+        using System.Collections.Immutable;
+        using System.Linq;
+
+        public readonly struct Money
+        {
+            private readonly int _cents;
+            public Money(int cents) { _cents = cents; }
+            public int Twice() => _cents * 2;
+        }
+
+        public static class T
+        {
+            public static int Jumps(int a)
+            {
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                var pair = (a > 3 ? a : 1, a);
+                if (a > 1) pair = (2, pair.Item1);
+                return pair.Item1 + pair.Item2;
+            }
+
+            public static int Writes(int a)
+            {
+                var pair = (a, 1);
+                if (a > 100)
+                {
+                    pair.Item1 = 2;
+                }
+
+                return pair.Item1;
+            }
+
+            public static string Formats(int a)
+            {
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                return a.ToString("X");
+            }
+
+            public static int Member(int a)
+            {
+                var pair = (new Money(a), 1);
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                return a + pair.Item1.Twice();
+            }
+
+            public static int Searches(int[] a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.Last(x => x > 3);
+            }
+
+            public static bool Asks(List<string> a, int b)
+            {
+                if (b > 100)
+                {
+                    return true;
+                }
+
+                return a.All(x => x != null);
+            }
+
+            public static int Frozen(ImmutableArray<int> a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.IndexOf(3);
+            }
+
+            public static bool Passed(IEnumerable<int> a, int b)
+            {
+                return b > 100 || a.All(x => x > 3);
+            }
+
+            public static int Counts(int[] a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.Where(x => x > 3).Count();
+            }
+
+            public static IEnumerable<int> Made()
+            {
+                yield return 1;
+            }
+        }
+        """;
+
+    /// <summary>The same for what came later. These reasons are found in an instruction, or in a pass over the whole method.</summary>
+    [TestMethod]
+    [DataRow("Jumps(int)", 22, "makes a tuple directly in a variable", DisplayName = "a tuple with a jump in a part")]
+    [DataRow("Writes(int)", 32, "writes to Item1 of a tuple", DisplayName = "a part of a tuple that is written")]
+    [DataRow("Formats(int)", 45, "makes a text of a number", DisplayName = "a number with a format")]
+    [DataRow("Member(int)", 56, "calls a member of a part of a tuple on its address", DisplayName = "a member of a part of a tuple")]
+    [DataRow("Searches(int[], int)", 66, "uses a generic method outside the model", DisplayName = "a search that is not described")]
+    [DataRow("Asks(System.Collections.Generic.List<string>, int)", 76, "System.Linq.Enumerable.All asks a function for entries that are strings", DisplayName = "strings in a condition")] // issue 571
+    [DataRow("Frozen(System.Collections.Immutable.ImmutableArray<int>, int)", 86, "uses System.Collections.Immutable", DisplayName = "a member of an ImmutableArray that is not described")] // issue 571
+    [DataRow("Passed(System.Collections.Generic.IEnumerable<int>, int)", 91, "takes an IEnumerable<T>", DisplayName = "a sequence of the assembly, which no instruction shows")] // issue 571
+    [DataRow("Counts(int[], int)", 101, "uses a query of Where or Select for something else", DisplayName = "a query that no ToArray and no ToList ends")] // issue 569
+    public void TheReasonOfATupleATextOrASearchStandsThereToo(string method, int line, string reason) // issues 568, 574, 579
+    {
+        var found = Forecast(Later).Single(m => m.Method == "T." + method);
+        StringAssert.StartsWith(found.Reason, reason);
+        Assert.AreEqual(line, found.ReasonPlace!.Line, found.Reason);
+    }
+
     [TestMethod]
     public void ANameOfTheProjectDoesNotChangeTheReason() // issue 473
     {

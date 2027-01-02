@@ -271,9 +271,17 @@ namespace Selvage.Frontend.Binding
                 method.ReturnsVoid ? IrSlot.Void : Read(method.ReturnType));
         }
 
-        /// <summary>The type of the entries of an array or of a <c>List</c>; null for any other type.</summary>
+        /// <summary>The type of the entries of an array, of a list or of what stands behind <c>IEnumerable</c>; null for any other type.</summary>
         internal static ITypeSymbol? EntryType(ITypeSymbol? type)
-            => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
+            => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) || IsEnumerable(type) || IsImmutable(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
+
+        /// <summary>True for <c>IEnumerable</c> with a type argument. Only a parameter of this type is a list in the model (ADR-77): in a field there can be a query, which calls its functions whenever somebody reads it.</summary>
+        internal static bool IsEnumerable(ITypeSymbol? type) => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } };
+
+        /// <summary>True for the <c>ImmutableArray</c> of .NET (ADR-77). A rule speaks about it as about the array in it.</summary>
+        internal static bool IsImmutable(ITypeSymbol? type)
+            => type is INamedTypeSymbol { MetadataName: "ImmutableArray`1", TypeKind: TypeKind.Struct, ContainingType: null } array
+                && array.ContainingNamespace.ToDisplayString() == "System.Collections.Immutable" && array.DeclaringSyntaxReferences.IsEmpty;
 
         /// <summary>True for the <c>List</c> of .NET and the two interfaces that read one (ADR-61). An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
         internal static bool IsList(ITypeSymbol? type)
@@ -316,8 +324,8 @@ namespace Selvage.Frontend.Binding
             }
 
             var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
-            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
-                : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+            return EntryType(type) is { } entry ? IsImmutable(type) ? IrSlot.Immutable(Slot(entry)) : type is INamedTypeSymbol ? IrSlot.List(Slot(entry), "System.Collections.Generic." + type.MetadataName + "<") : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
+                : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(NameOf((INamedTypeSymbol)type));
         }
 
         /// <summary>
@@ -347,9 +355,27 @@ namespace Selvage.Frontend.Binding
         /// <summary>A type whose values are objects of the model: a class or a struct of this assembly.</summary>
         internal static bool IsObject(ITypeSymbol? type, IAssemblySymbol assembly) => IsObjectClass(type, assembly) || IsStruct(type, assembly);
 
-        /// <summary>A struct the model describes (ADR-23): declared in this assembly and without type parameters. The extractor refuses what only the DLL shows.</summary>
+        /// <summary>A struct the model describes: one declared in this assembly and without type parameters (ADR-23), or a tuple (ADR-78). The extractor refuses what only the DLL shows.</summary>
         internal static bool IsStruct(ITypeSymbol? type, IAssemblySymbol assembly)
-            => type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsTupleType: false } value && IsDeclared(value, assembly);
+            => IsTuple(type) || (type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsTupleType: false } value && IsDeclared(value, assembly));
+
+        /// <summary>A tuple with the number of parts the model describes (ADR-78). What the parts hold says <see cref="Outside"/>.</summary>
+        internal static bool IsTuple(ITypeSymbol? type) => type is INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } };
+
+        /// <summary>A list, an <c>ImmutableArray</c> or what stands behind <c>IEnumerable</c> with structs or tuples in it. An array of them is not described: the instructions that read its entries are not (ADR-77).</summary>
+        internal static bool HasStructs(ITypeSymbol? type, IMethodSymbol method)
+            => (IsList(type) || IsEnumerable(type) || IsImmutable(type)) && EntryType(type) is { } entry && IsStruct(entry, method.ContainingAssembly) && Outside("", entry, method, true) is null;
+
+        /// <summary>Why a tuple cannot hold a value of the type; null if it can. What a parameter can have can stand there.</summary>
+        private static string? Part(ITypeSymbol type, IMethodSymbol method)
+            => IsComparedArray(type, method) || HasEntries(type, method) || HasKeys(type, method) ? null : Outside("", type, method, true);
+
+        /// <summary>The name of a type as the DLL has it. That of a tuple says the types of its parts; what the source text calls them is no part of the type.</summary>
+        internal static string NameOf(INamedTypeSymbol type)
+            => IsTuple(type) ? "System.ValueTuple`" + type.TupleElements.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "<" + string.Join(",", type.TupleElements.Select(p => Slot(p.Type).Name)) + ">" : MetadataName(type);
+
+        /// <summary>The field as the DLL names it: a part of a tuple has the number of its place there and not the name of the source text.</summary>
+        internal static IrField FieldOf(IFieldSymbol field) => new IrField(NameOf(field.ContainingType), (field.CorrespondingTupleField ?? field).MetadataName);
 
         /// <summary>A class whose objects the model describes: declared in this assembly, without type parameters, and no delegate.</summary>
         internal static bool IsObjectClass(ITypeSymbol? type, IAssemblySymbol assembly)
@@ -377,25 +403,25 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>
-        /// An array or a list whose entries the model describes (ADR-10, ADR-14): of int, long, an enum over them or a sealed class of the assembly. With a class that
-        /// can have derived ones, an array itself could be one of a derived class.
+        /// An array or a list whose entries the model describes (ADR-10, ADR-14): of int, long, an enum over them or a class of the assembly. An array of a class that
+        /// can have derived ones could itself be one of a derived class, so there the class is sealed.
         /// </summary>
         internal static bool IsComparedArray(ITypeSymbol? type, IMethodSymbol method)
             => EntryType(type) is { } element
-                && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
+                && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : (element.IsSealed || type is INamedTypeSymbol) && IsObjectClass(element, method.ContainingAssembly));
 
-        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-61). A list has entries of int, long, an enum over them, string or a sealed class of the assembly.</summary>
+        /// <summary>An array or a list whose length and entries a clause can name (ADR-29, ADR-61). A list has entries of int, long, an enum over them, string or a class of the assembly.</summary>
         internal static bool HasEntries(ITypeSymbol? type, IMethodSymbol method)
-            => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method)));
+            => IsArray(type, method) || (IsList(type) && (IsText(EntryType(type)) || IsComparedArray(type, method))) || (!IsEnumerable(type) && HasStructs(type, method));
 
         /// <summary>
         /// An array whose length and entries a clause can name (ADR-29): of bool, an integer type, an enum over one, string or a sealed class of the assembly. An array of
-        /// <c>sbyte</c> or <c>short</c> is not described, because it can be one of <c>byte</c> or <c>ushort</c>.
+        /// <c>sbyte</c> or <c>short</c> is not described, because it can be one of <c>byte</c> or <c>ushort</c>. An <c>ImmutableArray</c> has the same entries, and those of a class that is not sealed too, because nothing stores into it.
         /// </summary>
         internal static bool IsArray(ITypeSymbol? type, IMethodSymbol method)
-            => type is IArrayTypeSymbol { IsSZArray: true, ElementType: var element }
+            => (type is IArrayTypeSymbol { IsSZArray: true } || IsImmutable(type)) && EntryType(type) is { } element
                 && !IsBigInteger(element) && !IsDecimal(element) && (IsText(element) || (MapType(element) is not null ? MapNumber(element) is not (IrNumber.SByte or IrNumber.Int16) && Outside("", element, method) is null
-                    : element.IsSealed && IsObjectClass(element, method.ContainingAssembly)));
+                    : (element.IsSealed || type is INamedTypeSymbol) && IsObjectClass(element, method.ContainingAssembly)));
 
         /// <summary>
         /// Binds the rule of a method with <c>[Verify]</c>. Its clauses are read where they stand in the method, because only there the names
@@ -489,9 +515,20 @@ namespace Selvage.Frontend.Binding
                 ensures = Both(ensures, condition);
             }
 
+            if (ExpressionTranslator.IsTooDeep(requires) || ExpressionTranslator.IsTooDeep(ensures))
+            {
+                report(ExpressionTranslator.TooManyClauses(location, method.Name));
+                return null;
+            }
+
             if (!complete)
             {
                 return null;
+            }
+
+            if (translator.Entries() is { } entries)
+            {
+                requires = requires is null ? entries : Both(requires, entries);
             }
 
             var rule = new IrRule(id, target, requires, ensures ?? IrExpr.Bool(true), target.IsScalar ? null : translator.Observations, throws.Select(t => t.Clause).ToList(), translator.Storage);
@@ -506,6 +543,12 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static string? Outside(string what, ITypeSymbol type, IMethodSymbol method, bool objects = false)
         {
+            if (objects && type is INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 } } tuple)
+            {
+                return !IsTuple(type) ? what + type.ToDisplayString() + " is outside the profile: a tuple has two to seven parts there, and with more C# puts another tuple into the last one"
+                    : tuple.TupleElements.Select(p => Part(p.Type, method) is { } problem ? what + type.ToDisplayString() + " is outside the profile because of its part " + p.Name + ": " + problem : null).FirstOrDefault(p => p != null);
+            }
+
             if (objects && (IsText(type) || IsObject(type, method.ContainingAssembly)))
             {
                 return null;
@@ -518,7 +561,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, decimal, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly, tuple of two to seven of these" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a sealed class or a struct of the same assembly or a tuple; as a parameter or a field also such a list of any other class of the assembly, and an ImmutableArray<T> of any of these entries; and as a parameter an IEnumerable<T> of what a list can hold)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
@@ -633,6 +676,54 @@ namespace Selvage.Frontend.Binding
             _rule = rule; _target = target; _report = report;
         }
 
+        /// <summary>
+        /// How many levels a condition may have. Every level is a call inside a call for all code that reads it, and .NET ends a process whose stack is used up without a word.
+        /// Lean gives up between 200 and 250 (ADR-72).
+        /// </summary>
+        internal const int MostLevels = 500;
+
+        /// <summary>Whether a tree has more than <see cref="MostLevels"/> levels. It goes level by level and needs no stack, and it looks once at what several parents of a level share.</summary>
+        internal static bool IsTooDeep<T>(T root, System.Func<T, IEnumerable<T>> children)
+            where T : class
+        {
+            var level = new List<T> { root };
+            for (var levels = 1; levels <= MostLevels; levels++)
+            {
+                level = level.SelectMany(children).Distinct().ToList();
+                if (level.Count == 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal static bool IsTooDeep(IrExpr? condition) => condition != null && IsTooDeep(condition, e => e.Children);
+
+        /// <summary>That several clauses, each of which may be read, are too many together.</summary>
+        internal static Diagnostic TooManyClauses(Location location, string rule)
+            => Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, location, rule, Inv($"more than {MostLevels} clauses and operations inside each other"));
+
+        /// <summary>A condition from its first operation on. Everything that reads one comes in here.</summary>
+        protected IrExpr? TranslateWhole(IOperation op)
+        {
+            // The operations first, because the translation itself goes down level by level. A few of them, such as Math.Clamp, become several levels.
+            if (!IsTooDeep(op, o => o.ChildOperations))
+            {
+                var condition = Translate(op);
+                if (!IsTooDeep(condition))
+                {
+                    return condition;
+                }
+            }
+
+            Unsupported(op.Syntax, Inv($"a condition with more than {MostLevels} operations inside each other"));
+            return null;
+        }
+
+        private static string Inv(System.FormattableString text) => System.FormattableString.Invariant(text);
+
         // ADR-44. Only the integer overloads on the same core library as the primitive result type.
         internal static bool IsIntegerMath(IMethodSymbol method)
             => method.IsStatic && method.Name is "Min" or "Max" or "Clamp"
@@ -688,7 +779,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var body = Translate(ret.ReturnedValue);
+            var body = TranslateWhole(ret.ReturnedValue);
             if (body != null && body.Type != IrType.Bool)
             {
                 Unsupported(ret.ReturnedValue.Syntax, "predicate without Bool result");

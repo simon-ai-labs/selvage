@@ -600,7 +600,7 @@ public static class Prober
                 return;
             }
 
-            if (e.Kind == IrKind.Const && e.Type != IrType.Bool)
+            if (e is { Kind: IrKind.Const, Text: null } && e.Type != IrType.Bool)
             {
                 add(e.Type, BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture));
             }
@@ -613,6 +613,12 @@ public static class Prober
 
         Collect(rule.Requires);
         Collect(rule.Ensures);
+        // What a clause asks of every entry (ADR-73).
+        foreach (var items in rule.Observed)
+        {
+            Collect(items.Equal);
+        }
+
         foreach (var asked in rule.Throws)
         {
             Collect(asked.Condition);

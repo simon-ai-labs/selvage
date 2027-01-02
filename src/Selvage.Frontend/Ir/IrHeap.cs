@@ -22,7 +22,7 @@ namespace Selvage.Frontend.Ir
         public List<object?>? Items { get; set; }
 
         /// <summary>What a set or a dictionary has: every key with its value, which says nothing for a set.</summary>
-        public Dictionary<long, long>? Keys { get; set; }
+        public Dictionary<BigInteger, long>? Keys { get; set; }
     }
 
     /// <summary>What a rule about objects can see of one call.</summary>
@@ -55,7 +55,7 @@ namespace Selvage.Frontend.Ir
         {
             if (observation.Text != null)
             {
-                return TryJoin(observation.Text, out var text) ? observation.Type == IrType.Int32 ? IrValue.Of(IrType.Int32, text.Length) : IrValue.Of(IrType.Int64, IrText.Number(text)) : IrValue.Overflow;
+                return TryJoin(observation.Text, out var text) ? observation.Type == IrType.Int32 ? IrValue.Of(IrType.Int32, text.Length) : IrValue.Of(IrType.BigInteger, IrText.Number(text)) : IrValue.Overflow;
             }
 
             if (!TryFind(observation.Place, out var first))
@@ -83,21 +83,21 @@ namespace Selvage.Frontend.Ir
         }
 
         /// <summary>The object that <see cref="IrObservationKind.Asked"/> asks, and the number of the key; false if one of them does not exist.</summary>
-        public bool TryAsk(IrObservation observation, out IrObject asked, out long key)
+        public bool TryAsk(IrObservation observation, out IrObject asked, out BigInteger key)
         {
             object? found = null;
             var exists = TryFind(observation.Place, out var place) & (observation.Key!.Place is null || TryFind(observation.Key.Place, out found));
             asked = (place as IrObject)!;
-            var number = observation.Key.Constant is { } constant ? long.Parse(constant.Value!, System.Globalization.CultureInfo.InvariantCulture) : NumberOf(found);
+            var number = observation.Key.Constant is { } constant ? BigInteger.Parse(constant.Value!, System.Globalization.CultureInfo.InvariantCulture) : NumberOf(found);
             key = number ?? 0;
             return exists && asked != null && number != null;
         }
 
         /// <summary>The number the model has for a key: of a string that of its text, of a truth value 1 or 0. Null for what is no key.</summary>
-        private static long? NumberOf(object? value) => value is IrObject { Text: { } text } ? IrText.Number(text)
-            : value is IrValue number ? number.Type == IrType.Bool ? number.IsTrue ? 1 : 0 : (long?)number.Number : null;
+        private static BigInteger? NumberOf(object? value) => value is IrObject { Text: { } text } ? IrText.Number(text)
+            : value is IrValue number ? number.Type == IrType.Bool ? number.IsTrue ? 1 : 0 : number.Number : (BigInteger?)null;
 
-        private static bool TryAnswer(IrObject asked, long key, out bool has, out long value)
+        private static bool TryAnswer(IrObject asked, BigInteger key, out bool has, out long value)
         {
             value = 0;
             has = asked.Items != null ? asked.Items.Any(i => NumberOf(i) == key) : asked.Keys != null && asked.Keys.TryGetValue(key, out value);
@@ -131,11 +131,11 @@ namespace Selvage.Frontend.Ir
             return found && (value is null || value is IrObject { Text: { } });
         }
 
-        private static IrValue Compare(IrObservation observation, IrObject? left, IrObject? right)
+        private IrValue Compare(IrObservation observation, IrObject? left, IrObject? right)
         {
             if (left is null || right is null)
             {
-                return IrValue.Of(left is null && right is null);
+                return observation.IsCount ? IrValue.Overflow : IrValue.Of(left is null && right is null);
             }
 
             if (left.Items is null || right.Items is null)
@@ -143,15 +143,41 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
+            // The entry is a reference, and its fields are read as they were or as they are.
+            var moved = observation.Entries.Any(e => e.Places.Any(p => p.Root is 0 or 1 && p.Fields.Count > 0 && p.Old != observation.Place.Old));
+            object? At(IReadOnlyList<object?> heap, object? entry) => moved && entry is IrObject { Id: var id } ? Reachable(heap).FirstOrDefault(o => o.Id == id) ?? entry : entry;
+
             bool Same(object? x, object? y)
             {
-                var entries = Entered(new[] { x, y });
+                var entries = new IrCall(new[] { At(Before, x), At(Before, y) }.Concat(Before).ToList(), new[] { At(After, x), At(After, y) }.Concat(After).ToList(), returned, result);
                 return IrEvaluator.Evaluate(observation.Equal!, observation.Entries.Select(entries.Read).ToList(), null).IsTrue;
+            }
+
+            if (observation.IsCount)
+            {
+                return IrValue.Of(IrType.Int32, left.Items.Zip(right.Items, Same).Count(same => same));
             }
 
             return IrValue.Of(left.Items.Count == right.Items.Count && (observation.AnyOrder
                 ? left.Items.All(x => left.Items.Count(y => Same(y, x)) == right.Items.Count(y => Same(y, x)))
                 : left.Items.Zip(right.Items, Same).All(same => same)));
+        }
+
+        private static IEnumerable<IrObject> Reachable(IReadOnlyList<object?> heap)
+        {
+            var seen = new HashSet<int>();
+            var open = new Stack<object?>(heap);
+            while (open.Count > 0)
+            {
+                if (open.Pop() is IrObject at && seen.Add(at.Id))
+                {
+                    yield return at;
+                    foreach (var next in at.Fields.Values.Concat(at.Items ?? new List<object?>()))
+                    {
+                        open.Push(next);
+                    }
+                }
+            }
         }
 
         private bool TryFind(IrPlace place, out object? value)

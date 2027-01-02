@@ -96,6 +96,12 @@ namespace Selvage.Frontend.Binding
                     }
                 }
 
+                if (IsTooDeep(invariant))
+                {
+                    report(TooManyClauses(loop.GetFirstToken().GetLocation(), method.Name));
+                    complete = false;
+                }
+
                 if (complete)
                 {
                     read.Add(new IrLoop(translator.Observations, translator._locals.Select(l => l.Name).ToList(), invariant!, measure!)
@@ -120,6 +126,8 @@ namespace Selvage.Frontend.Binding
             return (body as BlockSyntax)?.Statements.TakeWhile(s => s is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax _ })
                 .Select(s => (InvocationExpressionSyntax)((ExpressionStatementSyntax)s).Expression) ?? Enumerable.Empty<InvocationExpressionSyntax>();
         }
+
+        protected override bool KnowsEntries => false;
 
         protected override IrExpr? TranslateOne(IOperation op)
         {

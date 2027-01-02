@@ -81,6 +81,9 @@ def method (m : Method) : Method :=
 def external : External → External
   | .delegateInvoke ps k => .delegateInvoke (ps.map r.kind) (k.map r.kind)
   | .listItem k e => .listItem (r.kind k) e
+  | .sequenceItem k => .sequenceItem (r.kind k)
+  | .sequenceNew l k => .sequenceNew l (r.kind k)
+  | .sequenceAdd k => .sequenceAdd (r.kind k)
   | .tryGet k => .tryGet (r.kind k)
   | .opaque ps k => .opaque (ps.map r.kind) (k.map r.kind)
   | e => e
@@ -310,8 +313,8 @@ theorem elementAt {k : Kind} (hk : r.kind k = k) (h : List Obj) (l : Bool) (a : 
     rw [List.find?_map]; congr 2; funext f
     simp only [Function.comp, field, hk]
     congr 1; rw [Bool.eq_iff_iff]; simp [r.inj]
-  rw [this .int64 (by intro q; cases q <;> rfl), this .int32 (by intro q; cases q <;> rfl)]
-  generalize i.fields.find? (fun f => f.owner == c && f.kind == .int64) = x, i.fields.find? (fun f => f.owner == c && f.kind == .int32) = y
+  rw [this .big (by intro q; cases q <;> rfl), this .int32 (by intro q; cases q <;> rfl)]
+  generalize i.fields.find? (fun f => f.owner == c && f.kind == .big) = x, i.fields.find? (fun f => f.owner == c && f.kind == .int32) = y
   cases x <;> cases y <;> rfl
 
 @[simp] theorem textClass (i : Image) : (r.image i).textClass = i.textClass.map r.cls := by
@@ -348,7 +351,7 @@ theorem elementAt {k : Kind} (hk : r.kind k = k) (h : List Obj) (l : Bool) (a : 
   rw [this]
   cases i.field (r.back t) <;> simp [field, value, r.zero]
 
-@[simp] theorem textObj (i : Image) (c : Class) (t : BitVec 64 × BitVec 32) : (r.image i).textObj (r.cls c) t = (i.textObj c t).map r.obj := by
+@[simp] theorem textObj (i : Image) (c : Class) (t : Int × BitVec 32) : (r.image i).textObj (r.cls c) t = (i.textObj c t).map r.obj := by
   unfold Image.textObj
   simp only [textFields, blank]
   cases i.textFields <;> try rfl
@@ -954,14 +957,28 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
       case character k =>
         rcases st with _ | ⟨v, s⟩ <;> try rfl
         cases v <;> try rfl
-        rename_i v; cases v <;> rfl
-      case decimal =>
+      case sequenceNew l q =>
+        simp only [external, step, frame, world, List.length_map, List.map_append, List.map_cons, List.map_nil]; rfl
+      case sequenceAdd q =>
+        rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
+        cases u <;> try rfl
+        rename_i a; cases a <;> try rfl
+        rename_i a
+        simp only [external, List.map_cons, show r.value (.ref (some a)) = .ref (some a) from rfl, world, heap_get]
+        cases w.heap[a]? <;> try rfl
+        rename_i o; cases o <;> try rfl
+        rename_i l q vs
+        simp only [Option.map_some, obj, accepts, List.length_map]
+        split
+        · simp only [step, frame, world, List.map_set, obj, List.map_append, List.map_cons, List.map_nil]
+        · rfl
+      case decimal wide =>
         rcases st with _ | ⟨v, s⟩ <;> try rfl
         cases v <;> try rfl
-        rename_i v; cases v <;> try rfl
-        rename_i x
+        rename_i v
         simp only [external, List.map_cons, value, textClass]
-        cases p.image.textClass <;> try rfl
+        cases Program.written wide v <;> cases p.image.textClass <;> try rfl
+        rename_i x _
         rename_i k
         simp only [Option.map_some, textObj]
         cases p.image.textObj k (Program.decimal x) <;> try rfl
@@ -971,9 +988,11 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
         · cases v <;> try rfl
           rename_i v; cases v <;> rfl
         · cases v <;> try rfl
-          rename_i v; cases v <;> try rfl
-          cases u <;> try rfl
-          rename_i u; cases u <;> rfl
+          · rename_i v; cases v <;> try rfl
+            cases u <;> try rfl
+            rename_i u; cases u <;> rfl
+          · cases u <;> try rfl
+            rename_i u; cases u <;> rfl
       case comparerNew =>
         rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
         · cases v <;> rfl
@@ -1139,6 +1158,30 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
           simp only [external, List.map_cons, value, world, element]
           generalize Program.element _ _ _ _ _ = e
           rcases e with _ | _ | v <;> rfl
+      case sequenceLength =>
+        rcases st with _ | ⟨v, s⟩ <;> try rfl
+        cases v <;> try rfl
+        rename_i a; cases a <;> try rfl
+        rename_i a
+        simp only [external, List.map_cons, value, world, heap_get]
+        cases w.heap[a]? <;> try rfl
+        rename_i o; cases o <;> try rfl
+        simp only [Option.map_some, obj, List.length_map]; rfl
+      case sequenceItem q =>
+        rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
+        · cases v <;> try rfl
+          rename_i v; cases v <;> rfl
+        · cases v <;> try rfl
+          rename_i v; cases v <;> try rfl
+          cases u <;> try rfl
+          rename_i x u; cases u <;> try rfl
+          rename_i a
+          simp only [external, List.map_cons, value, world, heap_get, element]
+          cases w.heap[a]? <;> try rfl
+          rename_i o; cases o <;> try rfl
+          simp only [Option.map_some, obj]
+          generalize Program.element _ _ _ _ _ = e
+          rcases e with _ | _ | v <;> rfl
 
 theorem step_eq (p : Program) (f : Frame) (w : World) : Program.step (r.program p) (r.frame f) (r.world w) = r.step (Program.step p f w) := by
   unfold Program.step
@@ -1234,7 +1277,7 @@ def observation : Observation → Observation
   | .joined t l => .joined (r.joined t) l
   | .asked p k t => .asked (r.place p) (r.key k) t
 
-def items (c : Items) : Items := { c with left := r.place c.left, right := r.place c.right, observe := c.observe.map r.observation }
+def items (c : Items) : Items := { c with left := r.place c.left, right := r.place c.right, observe := c.observe.map r.observation, upTo := c.upTo.map r.observation }
 
 def contract (c : Contract) : Contract :=
   { c with params := c.params.map r.kind, returns := c.returns.map r.kind, observe := c.observe.map r.observation, items := c.items.map r.items }
@@ -1331,11 +1374,20 @@ theorem observation_read (i : Image) (v : View) (o : Observation) : (r.observati
 
 theorem items_entries (i : Image) (v : View) (c : Items) (x y : Value) : (r.items c).entries (r.image i) (r.view v) (r.value x) (r.value y) = c.entries i v x y := by
   unfold Items.entries
-  have : (r.items c).observe.map (·.read (r.image i) { r.view v with args := [r.value x, r.value y], result := none }) = c.observe.map (·.read i { v with args := [x, y], result := none }) := by
+  have : (r.items c).observe.map (·.read (r.image i) { r.view v with args := r.value x :: r.value y :: (r.view v).args }) = c.observe.map (·.read i { v with args := x :: y :: v.args }) := by
     simp only [items, List.map_map]
     congr 1; funext o
-    exact r.observation_read i { v with args := [x, y], result := none } o
+    exact r.observation_read i { v with args := x :: y :: v.args } o
   rw [this]; rfl
+
+theorem items_cut (i : Image) (v : View) (c : Items) (xs : List Value) : (r.items c).cut (r.image i) (r.view v) (xs.map r.value) = (c.cut i v xs).map (·.map r.value) := by
+  unfold Items.cut
+  show (match c.upTo.map r.observation with | none => _ | some n => _) = _
+  cases c.upTo with
+  | none => rfl
+  | some n =>
+    simp only [Option.map_some, r.observation_read]
+    split <;> simp [List.map_take]
 
 theorem items_read (i : Image) (v : View) (c : Items) : (r.items c).read (r.image i) (r.view v) = c.read i v := by
   have entries (x y : Value) : (r.items c).entries (r.image i) (r.view v) (r.value x) (r.value y) = c.entries i v x y := r.items_entries i v c x y
@@ -1347,6 +1399,9 @@ theorem items_read (i : Image) (v : View) (c : Items) : (r.items c).read (r.imag
   have any (xs ys : List Value) : ((xs.map r.value).all fun x => (xs.map r.value).countP ((r.items c).entries (r.image i) (r.view v) · x) == (ys.map r.value).countP ((r.items c).entries (r.image i) (r.view v) · x))
       = xs.all fun x => xs.countP (c.entries i v · x) == ys.countP (c.entries i v · x) := by
     rw [List.all_map]; congr 1; funext x; simp only [Function.comp, count]
+  have number (xs ys : List Value) : ((xs.map r.value).zip (ys.map r.value)).countP (fun e => (r.items c).entries (r.image i) (r.view v) e.1 e.2)
+      = (xs.zip ys).countP fun e => c.entries i v e.1 e.2 := by
+    rw [List.zip_map, List.countP_map]; congr 1; funext e; exact entries _ _
   have left : (if (r.items c).left.old then (r.view v).before else (r.view v).after) = (if c.left.old then v.before else v.after).map r.obj := by
     show (if c.left.old then _ else _) = _; split <;> rfl
   have right : (if (r.items c).right.old then (r.view v).before else (r.view v).after) = (if c.right.old then v.before else v.after).map r.obj := by
@@ -1369,7 +1424,12 @@ theorem items_read (i : Image) (v : View) (c : Items) : (r.items c).read (r.imag
   · cases o <;> rfl
   cases o <;> cases o' <;> try rfl
   rename_i xs _ _ ys
-  simp only [Option.map_some, obj, List.length_map, any, pairs]; rfl
+  simp only [Option.map_some, obj, items_cut]
+  rcases c.cut i v xs with _ | xs
+  · rfl
+  rcases c.cut i v ys with _ | ys
+  · rfl
+  simp only [Option.map_some, List.length_map, any, pairs, number]; rfl
 
 theorem contract_read (c : Contract) (i : Image) (v : View) : (r.contract c).read (r.image i) (r.view v) = c.read i v := by
   simp only [Contract.read, contract, List.map_map]

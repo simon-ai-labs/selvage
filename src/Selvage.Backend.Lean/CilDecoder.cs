@@ -127,100 +127,30 @@ public static class CilDecoder
         (0xFE04, "clt", CilOp.Clt, 0, CilOperand.None),
     ];
 
-    private static readonly FrozenDictionary<int, (int Code, string Name, CilOp Op, long Fixed, CilOperand Operand)> ByCode =
-        Opcodes.ToFrozenDictionary(o => o.Code);
-
-    /// <summary>Decodes header and IL; see the Lean definition for the rules.</summary>
+    /// <summary>
+    /// Takes what <see cref="ProgramDecoder"/> reads, if the model of a single method has all of it: no local variables, no sections behind the code, and the opcodes above only.
+    /// </summary>
     public static CilDecoding Decode(ReadOnlySpan<byte> body)
     {
-        if (body.IsEmpty)
+        var read = ProgramDecoder.Decode(body, hasLocals: false);
+        if (read.Code is not { } code)
         {
-            return new CilDecoding(null, "The method body is empty.");
+            return new(null, read.Reason);
         }
 
-        var header = body[0];
-        if (MethodFormat.IsTiny(header))
+        // The header counts, not the table: one without an entry is still a section, which Lean does not read here.
+        if (!MethodFormat.IsTiny(body[0]) && MethodFormat.HasSections(body[0]))
         {
-            var size = MethodFormat.TinyCode(header);
-            return body.Length - 1 == size
-                ? DecodeCode(body[1..], 8)
-                : new CilDecoding(null, $"The tiny header names {size} bytes of code, the body has {body.Length - 1}.");
+            return new(null, "The method has further sections (exception handlers); they are outside the profile.");
         }
 
-        if (!MethodFormat.IsFat(header))
+        if (ProgramDecoder.LocalsToken(body) != 0)
         {
-            return new CilDecoding(null, "The method header is neither tiny nor fat.");
+            return new(null, "The method has local variables; they are outside the profile.");
         }
 
-        if (body.Length < 12)
-        {
-            return new CilDecoding(null, "The fat method header is incomplete.");
-        }
-
-        if (MethodFormat.HeaderSize(body[1]) != MethodFormat.FatHeader)
-        {
-            return new CilDecoding(null, "The fat method header does not have the size of three words.");
-        }
-
-        if (MethodFormat.HasSections(header))
-        {
-            return new CilDecoding(null, "The method has further sections (exception handlers); they are outside the profile.");
-        }
-
-        var maxStack = body[2] | (body[3] << 8);
-        var codeSize = ReadUInt32(body[4..8]);
-        if (ReadUInt32(body[8..12]) != 0)
-        {
-            return new CilDecoding(null, "The method has local variables; they are outside the profile.");
-        }
-
-        return codeSize == (uint)(body.Length - 12)
-            ? DecodeCode(body[12..], maxStack)
-            : new CilDecoding(null, $"The fat header names {codeSize} bytes of code, the body has {body.Length - 12}.");
+        return code.Instructions.FirstOrDefault(i => i.Op != ProgramOp.Core) is { } other
+            ? new(null, $"The opcode 0x{ProgramDecoder.Opcode(body[(MethodFormat.IsTiny(body[0]) ? 1 : MethodFormat.FatHeader)..], other.Offset):X2} at IL offset {other.Offset} is outside the profile.")
+            : new(new CilMethod(code.MaxStack, [.. code.Instructions.Select(i => new CilInstruction(i.Offset, i.Core, i.Operand, i.Next))]), null);
     }
-
-    private static CilDecoding DecodeCode(ReadOnlySpan<byte> il, int maxStack)
-    {
-        var code = new List<CilInstruction>();
-        var offset = 0;
-        while (offset < il.Length)
-        {
-            var value = il[offset] == 0xFE && offset + 1 < il.Length ? 0xFE00 | il[offset + 1] : il[offset];
-            if (!ByCode.TryGetValue(value, out var entry))
-            {
-                return new CilDecoding(null, $"The opcode 0x{value:X2} at IL offset {offset} is outside the profile.");
-            }
-
-            var start = offset + MethodFormat.OpcodeSize(value);
-            var width = MethodFormat.Width(entry.Operand);
-            if (start + width > il.Length)
-            {
-                return new CilDecoding(null, $"The operand of '{entry.Name}' at IL offset {offset} is cut off.");
-            }
-
-            var next = start + width;
-            var operand = il.Slice(start, width);
-            long argument = entry.Operand switch
-            {
-                CilOperand.None => entry.Fixed,
-                CilOperand.UInt8 => operand[0],
-                CilOperand.Int8 => (sbyte)operand[0],
-                CilOperand.Int32 => (int)ReadUInt32(operand),
-                CilOperand.Int64 => (long)(ReadUInt32(operand[..4]) | ((ulong)ReadUInt32(operand[4..]) << 32)),
-                CilOperand.ShortBranch => next + (sbyte)operand[0],
-                _ => next + (long)(int)ReadUInt32(operand),
-            };
-            if (MethodFormat.JumpsOut(entry.Operand, argument))
-            {
-                return new CilDecoding(null, $"The branch at IL offset {offset} jumps before the start of the method.");
-            }
-
-            code.Add(new CilInstruction(offset, entry.Op, argument, next));
-            offset = next;
-        }
-
-        return new CilDecoding(new CilMethod(maxStack, code), null);
-    }
-
-    private static uint ReadUInt32(ReadOnlySpan<byte> b) => (uint)(b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24));
 }

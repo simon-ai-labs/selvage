@@ -9,35 +9,30 @@ public static partial class ProgramExtractor
         /// <c>HResult</c>, which no verified code can read. C# calls it only for the object that is being made; other IL can call it for any object. For null it throws, and for an object of another class it would
         /// write over the fields of that object: there the cast has no result, so nothing is proven about such a call.
         /// </summary>
-        private bool BaseOfException(int token, MemberReference member, string type, string name, MethodSignature<ProgramKind> signature)
+        private bool BaseOfException(CallSite c)
         {
-            if (name != ".ctor" || !signature.Header.IsInstance || !IsException(member.Parent) || Returned(signature) is not null || signature.ParameterTypes.Any(p => p.Shape != ProgramShape.Reference))
+            var (member, signature) = (c.Member, c.Signature);
+            if (c.Call.Op != ProgramOp.Call || c.Name != ".ctor" || !signature.Header.IsInstance || !kinds.IsException(member.Parent) || ProgramKinds.Returned(signature) is not null || signature.ParameterTypes.Any(p => p.Shape != ProgramShape.Reference))
             {
                 return false;
             }
 
-            const int isNull = SyntheticTokens.Exceptions + 5;
             var parent = MetadataTokens.GetToken(member.Parent);
             // ldarg.0, brtrue.s over (newobj NullReferenceException, throw), ldarg.0, castclass, pop, ret
-            byte[] il = [0x02, 0x2D, 6, 0x73, .. BitConverter.GetBytes(isNull), 0x7A, 0x02, 0x74, .. BitConverter.GetBytes(parent), 0x26, 0x2A];
-            byte[] body = [(byte)(il.Length << 2 | 2), .. il];
-            externals[isNull] = new ProgramExternal(isNull, ExternalKind.Exception, [], null, "System.NullReferenceException::.ctor") { Exception = Exceptions["System.NullReferenceException"] };
-            classes[parent] = new ProgramClass(parent, [parent], false, type);
-            methods[token] = new ProgramMethod(token, parent, false, false, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }, .. signature.ParameterTypes], null, 0, [], body,
-                ProgramDecoder.Decode(body, false).Code!, $"{type}::{name}");
-            AsksForTexts |= texts is null;
+            byte[] il = [0x02, 0x2D, 6, .. Raise(DescribedExceptions.NoObject), 0x02, 0x74, .. BitConverter.GetBytes(parent), 0x26, 0x2A];
+            var (body, code) = DescribedCode.Of(c.FullName, il);
+            tables.Set(new ProgramClass(parent, [parent], false, c.Type));
+            tables.Set(new ProgramMethod(c.Token, parent, false, false, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }, .. signature.ParameterTypes], null, 0, [], body, code, c.FullName));
+            tables.AskForTexts();
             return true;
         }
 
-        /// <summary>Whether the reference names <c>System.Exception</c> or one of the exceptions the model tells apart, those of .NET itself.</summary>
-        private bool IsException(EntityHandle type)
-            => type.Kind == HandleKind.TypeReference && kinds.IsCollections(type) && kinds.Parent(type).Name is var name && (name == "System.Exception" || Exceptions.ContainsKey(name));
-
         // ADR-44. Match the complete static signature (ECMA-335 II.23.2.2), including the result.
         // Lean decodes these small bodies just like the ones for Nullable and string.
-        private bool RuntimeCall(int token, MemberReference member, string type, string name, MethodSignature<ProgramKind> signature)
+        private bool RuntimeCall(CallSite c)
         {
-            if (member.Parent.Kind != HandleKind.TypeReference || !kinds.IsCore(member.Parent))
+            var (member, type, name, signature) = (c.Member, c.Type, c.Name, c.Signature);
+            if (c.Call.Op != ProgramOp.Call || type is not ("System.Math" or "System.ArgumentNullException") || member.Parent.Kind != HandleKind.TypeReference || !kinds.IsCore(member.Parent))
             {
                 return false;
             }
@@ -45,10 +40,10 @@ public static partial class ProgramExtractor
             var bytes = md.GetBlobBytes(member.Signature);
             byte[] il;
             ProgramKind? result;
-            if (type == "System.ArgumentNullException" && name == "ThrowIfNull" && bytes is [0, 2, 1, 0x1C, 0x0E])
+            if (type == "System.ArgumentNullException" && name == "ThrowIfNull" && ProgramKinds.Whole(md.GetBlobReader(member.Signature), 0, 2, 1, 0x1C, 0x0E))
             {
                 // ldarg.0, brtrue.s over newobj and throw, ret. Both arguments have already been evaluated.
-                il = [0x02, 0x2D, 6, .. Raise(SyntheticTokens.Exceptions + 3, type), 0x2A];
+                il = [0x02, 0x2D, 6, .. Raise(DescribedExceptions.NullArgument), 0x2A];
                 result = null;
             }
             else if (type == "System.Math" && name is "Min" or "Max" or "Clamp"
@@ -63,7 +58,7 @@ public static partial class ProgramExtractor
                 il = name == "Clamp"
                     ? [
                         // min <= max or throw, then value >= min or return min, value <= max or return max.
-                        0x03, 0x04, le, 6, .. Raise(SyntheticTokens.Exceptions + 4, "System.ArgumentException"),
+                        0x03, 0x04, le, 6, .. Raise(DescribedExceptions.WrongBounds),
                         0x02, 0x03, ge, 2, 0x03, 0x2A, 0x02, 0x04, le, 2, 0x04, 0x2A, 0x02, 0x2A,
                     ]
                     : [0x02, 0x03, name == "Min" ? le : ge, 2, 0x03, 0x2A, 0x02, 0x2A];
@@ -73,16 +68,16 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            byte[] body = [(byte)(il.Length << 2 | 2), .. il];
-            methods[token] = new ProgramMethod(token, 0, true, false, signature.ParameterTypes, result, 0, [], body,
-                ProgramDecoder.Decode(body, false).Code!, $"{type}::{name}");
+            var (body, code) = DescribedCode.Of(c.FullName, il);
+            tables.Set(new ProgramMethod(c.Token, 0, true, false, signature.ParameterTypes, result, 0, [], body, code, c.FullName));
             return true;
+        }
 
-            byte[] Raise(int constructor, string exception)
-            {
-                externals[constructor] = new ProgramExternal(constructor, ExternalKind.Exception, [], null, exception + "::.ctor") { Exception = Exceptions[exception] };
-                return [0x73, .. BitConverter.GetBytes(constructor), 0x7A];
-            }
+        /// <summary><c>newobj</c> and <c>throw</c> for an exception, which the program then knows.</summary>
+        private byte[] Raise(ProgramExternal exception)
+        {
+            tables.Set(exception);
+            return [0x73, .. BitConverter.GetBytes(exception.Token), 0x7A];
         }
     }
 }

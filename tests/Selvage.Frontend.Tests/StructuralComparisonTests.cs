@@ -226,7 +226,9 @@ public sealed class StructuralComparisonTests
     [DataRow("int[][]", "int[][]")]
     [DataRow("int[,]", "int[*,*]")]
     [DataRow("System.DayOfWeek[]", "System.DayOfWeek[]")]
-    [DataRow("List<Open>", "System.Collections.Generic.List<Open>", DisplayName = "list of a class that can have derived ones")]
+    [DataRow("System.Collections.Immutable.ImmutableArray<short>", "System.Collections.Immutable.ImmutableArray<short>")] // issue 571
+    [DataRow("System.Collections.Immutable.ImmutableArray<double>", "System.Collections.Immutable.ImmutableArray<double>")]
+    [DataRow("System.Collections.Immutable.ImmutableList<int>", "System.Collections.Immutable.ImmutableList<int>")]
     [DataRow("List<bool>", "System.Collections.Generic.List<bool>")]
     [DataRow("IReadOnlyList<double>", "System.Collections.Generic.IReadOnlyList<double>")]
     [DataRow("List<int[]>", "System.Collections.Generic.List<int[]>")]
@@ -239,15 +241,25 @@ public sealed class StructuralComparisonTests
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + shown);
-        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter or a field a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string or a sealed class of the same assembly");
+        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and a List<T>, IReadOnlyList<T> or IReadOnlyCollection<T> of int, long, an enum over them, string, a sealed class or a struct of the same assembly or a tuple; as a parameter or a field also such a list of any other class of the assembly, and an ImmutableArray<T> of any of these entries; and as a parameter an IEnumerable<T> of what a list can hold");
+    }
+
+    /// <summary>Two entries of a class that is not sealed can have fields of derived classes, which nothing here compares.</summary>
+    [TestMethod] // issue 571
+    public void EntriesOfAClassThatIsNotSealedAreNotCompared()
+    {
+        var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays("List<Open>", "Spec.Ensures((bool r) => Spec.SameValues(a, b));"))).Diagnostics.Single();
+
+        TestSources.AssertAt(diagnostic, "Spec.SameValues(a, b)");
+        StringAssert.Contains(diagnostic.GetMessage(), "a finite tree of sealed classes without a custom base, found Open");
     }
 
     [TestMethod]
-    public void OnlyOnePairOfParametersIsComparedAsArrays()
+    public void OnlyParametersAreComparedAsArrays()
     {
         const string both = "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(a, b));";
         Assert.HasCount(1, Bind(Arrays("int[]", both)).Observed, "The same comparison twice is one.");
-        Reject(Arrays("int[]", "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(b, a));"), "SEL1001", "Spec.SameValues(b, a)");
+        Assert.HasCount(2, Bind(Arrays("int[]", "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(b, a));")).Observed, "Two comparisons are two (issue 567).");
         Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValues(a.Lines, b.Lines));"), "SEL1001", "Spec.SameValues(a.Lines, b.Lines)");
     }
 
@@ -329,8 +341,8 @@ public sealed class StructuralComparisonTests
         Assert.AreNotEqual(IrJsonWriter.WriteRule(ordered), IrJsonWriter.WriteRule(free));
         StringAssert.Contains(IrJsonWriter.WriteRule(free), "\"anyOrder\": true");
         Assert.DoesNotContain("anyOrder", IrJsonWriter.WriteRule(ordered), "Contracts from before keep their hash.");
-        StringAssert.Contains(LeanEmitter.ProgramContract(free, _ => "0", _ => "0"), ",\n    true⟩]");
-        StringAssert.Contains(LeanEmitter.ProgramContract(ordered, _ => "0", _ => "0"), ",\n    false⟩]");
+        StringAssert.Contains(LeanEmitter.ProgramContract(free, _ => "0", _ => "0"), ",\n    true, none, false⟩]");
+        StringAssert.Contains(LeanEmitter.ProgramContract(ordered, _ => "0", _ => "0"), ",\n    false, none, false⟩]");
     }
 
     [TestMethod]
@@ -338,7 +350,7 @@ public sealed class StructuralComparisonTests
     {
         Reject(Arrays("Line", InAnyOrder), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
         Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a.More, b.More));"), "SEL1001", "Spec.SameValuesInAnyOrder(a.More, b.More)");
-        Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValues(a, b) || Spec.SameValuesInAnyOrder(a, b));"), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
+        Assert.HasCount(2, Bind(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValues(a, b) || Spec.SameValuesInAnyOrder(a, b));")).Observed, "One of them may be in any order (issue 567).");
         Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(b, a));"), "SEL1001", "Spec.SameValuesInAnyOrder(b, a)");
         Assert.HasCount(1, Bind(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(a, b));")).Observed);
     }

@@ -24,6 +24,7 @@ def countEnter (p : Program) (fuel t : Nat) (L : Loop) : VC :=
 
 /-- One pass: the entry is counted if it is the same as the value, and after the last one the method returns the number. -/
 def countAround (it : Items) (p : Program) (fuel t : Nat) (L : Loop) : VC :=
+  if it.own = false ∨ it.observe.all (·.plain p.image) = false then .fail else
   match p.image.method t, assoc p.codes t with
   | some m, some code => match m.params, start m.params 0 with
     | [.items _ k, _], some ([_, y], known) => match itemValue (.arg 0) k with
@@ -31,7 +32,7 @@ def countAround (it : Items) (p : Program) (fuel t : Nat) (L : Loop) : VC :=
         .assume known (assumeAll L.facts (.assume (.and (.le (.lit 0) .index) (.and (.lt .index (.lit 2147483648)) (.le .index (.len (.arg 0)))))
           (.assume (lengthTerm (.arg 0)) (.assume (.and (.le (.lit 0) .tally) (.le .tally .index)) (
             branch (.lt .index (.len (.arg 0))) ⟨[], [], [], learnAll [] L.facts, [], none⟩ fun inside w =>
-              if inside then .assume hx (sameVC m.params p it x y w fun t w => branch t w fun hit w =>
+              if inside then .assume hx (sameVC m.params p [] none it x y w fun t w => branch t w fun hit w =>
                 runToVC m.params p L.head fuel ⟨m, code, L.args, L.locals, [], L.head⟩ w
                   (arriveVC L m code (.add .index (.lit 1)) (some (if hit then .add .tally (.lit 1) else .tally)) .tt) fun _ _ => .fail)
               else runToVC m.params p L.head fuel ⟨m, code, L.args, L.locals, [], L.head⟩ w (fun _ _ => .fail) fun r w => match r with
@@ -45,7 +46,7 @@ theorem count_sound {it : Items} {p : Program} {t : Nat} (fuel : Nat) (L : Loop)
     (around : ∀ E, (countAround it p fuel t L).holds E) : it.Counted p t := by
   intro W hW m b k kx hm hparams r ys x hget hkx
   let args : List Value := [.ref (some r), x]
-  let E0 : Env := { image := p.image, params := m.params, args := args, world := W }
+  let E0 : Env := { image := p.image, params := [], args := [], world := W }
   let E : Nat → (Nat → Value) → Env := fun i J => { image := p.image, params := m.params, args := args, world := W, index := i, junk := J, equal := E0.entries it }
   have hA : ArgsOk p.image W.heap m.params args := by
     rw [hparams]; exact .cons ⟨_, rfl, fun a ha => by cases ha; exact ⟨ys, hget⟩⟩ (.cons hkx .nil)
@@ -93,6 +94,12 @@ theorem count_sound {it : Items} {p : Program} {t : Nat} (fuel : Nat) (L : Loop)
     rintro n g u ⟨i, J, rfl, rfl, hfr, hle, hfacts, rfl⟩
     have h := around (E i J)
     unfold countAround at h
+    split at h
+    · exact h.elim
+    rename_i hown
+    simp only [not_or, Bool.not_eq_false] at hown
+    obtain ⟨hown, hplain⟩ := hown
+    have hplain : ∀ o ∈ it.observe, o.plain p.image = true := fun o ho => List.all_eq_true.mp hplain o ho
     simp only [hm, hcode] at h
     split at h
     case h_2 => exact h.elim
@@ -139,13 +146,13 @@ theorem count_sound {it : Items} {p : Program} {t : Nat} (fuel : Nat) (L : Loop)
     · have hi : i < ys.length := by have := hb.mp rfl; exact_mod_cast this
       simp only [ite_true] at h
       have hl : locItems p.image m.params (.arg 0) = some (b, k) := by simp only [locItems, hparams]; rfl
-      obtain ⟨gx, okx, knx⟩ := itemValue_sound (E := E i J) hW (hloc i J) hl hget hi hitem
+      obtain ⟨gx, okx, knx⟩ := itemValue_sound (E := E i J) (q := none) hW (hloc i J) hl hget hi hitem
       have hargs : (E i J).args = [l.den (E i J), y.den (E i J)] := (facts0 i J).2.1.symm
       have hyx : y.den (E i J) = x := by
         have : args = [l.den (E i J), y.den (E i J)] := hargs
         simp only [args, List.cons.injEq, and_true] at this; exact this.2.symm
       obtain ⟨t', w3, hs3, hr3, h, ht'⟩ := sameVC_sound (E := E i J) rfl hW hr2
-        (AllOk.cons (okx _) (AllOk.cons (((facts0 i J).2.2 _) y (by simp)) (by intro v hv; cases hv))) (h knx)
+        (AllOk.cons (okx _) (AllOk.cons (((facts0 i J).2.2 _) y (by simp)) (by intro v hv; cases hv))) (by intro u hu; cases hu) (h knx)
       obtain ⟨hit, w4, hs4, hp4, hhit, h⟩ := branch_sound hr3.path h
       have hsames := (hsame.trans hs3).trans hs4
       rcases runTo_sound (E := E i J) rfl hW (hR i J) L.head fuel (hr3.same hs4 hp4) (by rw [hsames.news]; exact hfr) h with ⟨_, _, _, _, _, _, _, _, _, hk⟩ | ⟨g, w', W', hreach, hr', hg, hk⟩
@@ -198,13 +205,22 @@ theorem AllCounted.sound {it : Items} {p : Program} {fuel : Nat} {ts : List Nat}
     · exact count_sound fuel L h1 h2
     · exact ih t ht
 
-/-- `loop_obligation` for the one comparison of a rule, with the proofs about its counting methods. -/
+def Contract.inAnyOrder (c : Contract) : List Items := c.items.filter (·.anyOrder)
+
+/-- `loop_obligation` for a rule without a comparison in any order. -/
+theorem loop_ordered {c : Contract} {body : Image} (p : Program) (fuel : Nat) (L : Loop) (hload : load body = some p) (hvalid : p.valid = true)
+    (htypes : (body.method body.entry).any (fun m => m.params == c.params && m.returns == c.returns) = true)
+    (enter : ∀ E, (enterLoop c p fuel [] L).holds E) (around : L.loops = true → ∀ E, (aroundLoop c p fuel [] L).holds E) : c.Obligation body :=
+  loop_obligation p fuel [] L hload hvalid htypes (fun _ _ _ _ ht => by cases ht) enter around
+
+/-- `loop_obligation` for a rule whose comparisons in any order all are `it`, with the proofs about its counting methods. -/
 theorem loop_obligation' {c : Contract} {body : Image} {it : Items} (p : Program) (fuel : Nat) (counters : List Nat) (L : Loop)
-    (hitems : c.items = [it]) (hload : load body = some p) (hvalid : p.valid = true)
+    (hitems : c.inAnyOrder = [it]) (hload : load body = some p) (hvalid : p.valid = true)
     (htypes : (body.method body.entry).any (fun m => m.params == c.params && m.returns == c.returns) = true)
     (counted : AllCounted it p fuel counters)
     (enter : ∀ E, (enterLoop c p fuel counters L).holds E) (around : L.loops = true → ∀ E, (aroundLoop c p fuel counters L).holds E) : c.Obligation body :=
-  loop_obligation p fuel counters L hload hvalid htypes (fun q hq t ht => by
+  loop_obligation p fuel counters L hload hvalid htypes (fun q hq ho t ht => by
+    have hq : q ∈ c.inAnyOrder := List.mem_filter.mpr ⟨hq, ho⟩
     rw [hitems] at hq; rw [List.mem_singleton.mp hq]; exact counted.sound t ht) enter around
 
 /-! ## What comparing the numbers means -/

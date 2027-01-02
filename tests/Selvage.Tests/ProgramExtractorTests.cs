@@ -275,6 +275,22 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(joined ? null : "the method has more than 512 paths", Extract($"{method} public static bool M(int n) => {questions};").Uncovered);
     }
 
+    /// <summary>What a condition does for an entry is shown in a goal of its own (ADR-73). Its paths add to those of the method and do not multiply them, as they did; of a method that asks often enough the paths are still too many.</summary>
+    // issue 567
+    [TestMethod]
+    [DataRow("xs.Any(x => x < 0) || ys.All(y => y == 1)", null, OptimizationLevel.Debug)]
+    [DataRow("xs.Any(x => x < 0) || ys.All(y => y == 1)", null, OptimizationLevel.Release)]
+    [DataRow("xs.Any(x => x < 0) && xs.Any(x => x > 1) && ys.Any(x => x < 2) && ys.All(y => y == 1)", "the method has more than 512 paths", OptimizationLevel.Release)]
+    public void PathsOfConditionsForEntriesAdd(string body, string? uncovered, OptimizationLevel optimization)
+    {
+        var image = TestAssemblies.Compile("Conditions", $"using System.Linq; public static class T {{ public static bool M(int[] xs, int[] ys) => {body}; }}", optimization: optimization);
+
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.AreEqual(uncovered, extraction.Uncovered);
+    }
+
     /// <summary>The same for a method that asks an object. It may read the fields; if it stores one, or an override could answer, its paths stay apart.</summary>
     [TestMethod]
     [DataRow("public bool Is(int k) => A > k && A < 50;", null, DisplayName = "one that reads a field")]
@@ -888,7 +904,9 @@ public sealed class ProgramExtractorTests
     [DataRow("System.Collections.Generic.List<Tone>", ProgramShape.Int32)]
     [DataRow("System.Collections.Generic.List<Wide>", ProgramShape.Int64)]
     [DataRow("System.Collections.Generic.List<Loner>", ProgramShape.Reference)]
-    [DataRow("System.Collections.Generic.List<Cell>", null, DisplayName = "class that can have derived ones")]
+    [DataRow("System.Collections.Generic.List<Cell>", ProgramShape.Reference, DisplayName = "class that can have derived ones (issue 571)")]
+    [DataRow("System.Collections.Generic.IEnumerable<int>", ProgramShape.Int32)]
+    [DataRow("System.Collections.Generic.IEnumerable<System.Collections.Generic.List<int>>", null)]
     [DataRow("System.Collections.Generic.List<string>", null)]
     [DataRow("System.Collections.Generic.List<int[]>", null)]
     [DataRow("System.Collections.Generic.List<System.Collections.Generic.List<int>>", null)]
@@ -1100,10 +1118,44 @@ public sealed class ProgramExtractorTests
         CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
     }
 
+    /// <summary>Any and Count without a condition, and the searches with one (ADR-74). The loop of a search is no loop of the method.</summary>
+    [TestMethod] // issue 568
+    [DataRow("public static bool M(int[] a) => a.Any();", "Any")]
+    [DataRow("public static int M(List<long> a) => a.Count();", "Count")]
+    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);", "Count")]
+    [DataRow("public static long M(IReadOnlyList<long> a) => a.First(x => x > 0);", "First")]
+    [DataRow("public sealed class C { public int V; } public static C M(List<C> a) => a.FirstOrDefault(x => x.V > 0);", "FirstOrDefault")]
+    [DataRow("static bool Is(int x) => x > 0; public static int M(int[] a) => a.Count(Is) + a.First(Is);", "Count, First", DisplayName = "a method group, and two searches")]
+    public void SearchesThroughASequenceAreRead(string members, string names)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Debug, OptimizationLevel.Release })
+        {
+            var image = TestAssemblies.Compile("Searches", $"using System.Collections.Generic; using System.Linq; {Types} public static class T {{ {members} }}", optimization: optimization);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+            Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+            Assert.IsNull(extraction.Uncovered, extraction.Uncovered);
+            const string linq = "System.Linq.Enumerable::";
+            Assert.AreEqual(names, string.Join(", ", extraction.Image.Methods.Where(m => m.Name.StartsWith(linq, StringComparison.Ordinal)).Select(m => m.Name[linq.Length..]).Order(StringComparer.Ordinal)));
+            CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
+        }
+    }
+
+    /// <summary>Neighbouring case of the loop of a search: one of the method itself.</summary>
+    [TestMethod] // issue 568
+    public void ALoopBesideASearchIsNotCovered()
+    {
+        var image = Compile("public static int M(int[] a) { var n = a.Count(x => x > 0); while (n > 9) n -= 9; return n; }", "using System.Collections.Generic; using System.Linq; " + Types);
+        StringAssert.Contains(ProgramExtractor.Extract(image, TestImage.Method(image), []).Uncovered, "M contains a loop");
+    }
+
     [TestMethod]
-    [DataRow("public static bool M(int[] a) => a.Any();", "uses a generic method outside the profile (IL offset 1)")]
-    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
-    [DataRow("public static int M(int[] a) => a.First(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
+    [DataRow("public static int M(int[] a) => a.First();", "uses a generic method outside the profile (IL offset 1)")]
+    [DataRow("public static int M(int[] a) => a.Last(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
+    [DataRow("public static int M(int[] a) => a.FirstOrDefault(x => x > 0, 7);", "uses a generic method outside the profile (IL offset 33)", DisplayName = "a default of its own")]
+    [DataRow("public static long M(int[] a) => a.LongCount(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
+    [DataRow("public static int M(int[] a) => a.FirstOrDefault();", "uses a generic method outside the profile (IL offset 1)")]
+    [DataRow("public struct P { public int X; } public static int M(P[] a) => a.FirstOrDefault(x => x.X > 0).X;", "uses a generic method outside the profile (IL offset 32)", DisplayName = "a struct")]
+    [DataRow("public static int M((int A, int B)[] a) => a.FirstOrDefault(x => x.A > 0).B;", "uses a generic method outside the profile (IL offset 32)", DisplayName = "a tuple")]
     [DataRow("public static bool M(int?[] a) => a.Any(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
     [DataRow("public static bool M(int[] a) => a.SkipWhile(x => x > 0) == null;", "uses a generic method outside the profile (IL offset 32)", DisplayName = "another method with the same shape")]
     public void OtherConditionsForEntriesStayUnknown(string members, string reason) // issue 118
@@ -1113,16 +1165,241 @@ public sealed class ProgramExtractorTests
         Expect.Refused(reason, extraction.Unsupported ?? extraction.Uncovered);
     }
 
+    /// <summary>What the caller passes behind <c>IEnumerable</c> is a list of the model (ADR-77). A class of the assembly that yields other entries is none of it.</summary>
+    [TestMethod] // issue 571
+    [DataRow("public static bool M(IEnumerable<int> a) => a.All(x => x > 0);")]
+    [DataRow("public static bool M(IEnumerable<Tone> a) => a.Any(x => x == Tone.High);")]
+    [DataRow("public static bool M(IEnumerable<Cell> a) => a.Any(x => x.A > 0);", DisplayName = "entries of a class that can have derived ones")]
+    [DataRow("public static bool M(IEnumerable<int> a) => Own(a); static bool Own(IEnumerable<int> a) => a.All(x => x > 0);", DisplayName = "handed on")]
+    [DataRow("public static bool M(IEnumerable<int> a) => a.All(x => x > 0); sealed class Own : IEnumerable<long> " + Yields, DisplayName = "a class of other entries beside it")]
+    [DataRow("public static bool M(IEnumerable<Sub> a) => a.All(x => x.A > 0); sealed class Own : IEnumerable<Cell> { public IEnumerator<Cell> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }", DisplayName = "a class of entries that need not be one")]
+    [DataRow("static IReadOnlyList<int> Two(int a) => [a, a]; public static bool M(IEnumerable<int> a) => a.All(x => x > 0);", DisplayName = "next to a class C# makes for a collection")]
+    public void SequenceThatIsPassedIsAList(string members)
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+
+        Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+        Assert.IsNull(extraction.Uncovered);
+        Assert.AreEqual(ProgramShape.List, extraction.Image.Methods.First(m => m.Token == extraction.Image.Entry).Parameters[0].Shape);
+    }
+
+    private const string Yields = "{ public IEnumerator<long> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }";
+
+    [TestMethod] // issue 571
+    [DataRow("public static bool M(IEnumerable<long> a) => a.All(x => x > 0); sealed class Own : IEnumerable<long> " + Yields, "T/Own of the assembly is one", DisplayName = "a class of the assembly")]
+    [DataRow("public static bool M(IEnumerable<long> a) => a.All(x => x > 0); struct Own : IEnumerable<long> " + Yields, "T/Own of the assembly is one", DisplayName = "a struct of the assembly")]
+    [DataRow("public static bool M(IEnumerable<long> a) => a.All(x => x > 0); interface IOwn : IReadOnlyCollection<long> { }", "T/IOwn of the assembly is one", DisplayName = "an interface of the assembly")]
+    [DataRow("public static bool M(IEnumerable<long> a) => a.All(x => x > 0); static IEnumerable<long> Own() { yield return 1; }", "of the assembly is one", DisplayName = "the class C# makes for yield")]
+    [DataRow("public static bool M(IEnumerable<Cell> a) => a.All(x => x.A > 0); sealed class Own : IEnumerable<Sub> { public IEnumerator<Sub> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }", "T/Own of the assembly is one", DisplayName = "a class of derived entries")]
+    [DataRow("public static bool M(IEnumerable<long> a) => a.All(x => x > 0); sealed class Own<P> : IEnumerable<P> { public IEnumerator<P> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }", "of the assembly is one", DisplayName = "a class of any entries")]
+    [DataRow("public static bool M(IEnumerable<long> a) => a.All(x => x > 0); sealed class Own : List<long>, IEnumerable<long> { IEnumerator<long> IEnumerable<long>.GetEnumerator() => null; }", "T/Own of the assembly is one", DisplayName = "a list that yields something else")]
+    public void SequenceOfTheAssemblyIsRefused(string members, string reason)
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+
+        StringAssert.Contains(extraction.Unsupported, "T::M takes an IEnumerable<T>, and ");
+        StringAssert.Contains(extraction.Unsupported, reason);
+        Assert.AreEqual((TestImage.Method(image), 0), (extraction.Refusal!.Method, extraction.Refusal.Offset));
+    }
+
+    /// <summary>An <c>ImmutableArray</c> is the array in it, and its members are described as IL on that array (ADR-77).</summary>
+    [TestMethod] // issue 571
+    [DataRow("public static int M(ImmutableArray<int> a) => a.Length;", "get_Length")]
+    [DataRow("public static bool M(ImmutableArray<byte> a) => a.IsEmpty;", "get_IsEmpty")]
+    [DataRow("public static bool M(ImmutableArray<Cell> a) => a.IsDefault;", "get_IsDefault")]
+    [DataRow("public static bool M(ImmutableArray<Tone> a) => a.IsDefaultOrEmpty;", "get_IsDefaultOrEmpty")]
+    [DataRow("public static long M(ImmutableArray<long> a) => a[1];", "get_Item")]
+    [DataRow("public static uint M(ImmutableArray<uint> a) => a[1];", "get_Item")]
+    [DataRow("public static char M(ImmutableArray<char> a) => a[1];", "get_Item")]
+    [DataRow("public static bool M(ImmutableArray<bool> a) => a[1];", "get_Item")]
+    [DataRow("public static Cell M(ImmutableArray<Cell> a) => a[1];", "get_Item")]
+    [DataRow("public static int M(ImmutableArray<string> a) => a.Length;", "get_Length")]
+    [DataRow("public static bool M(ImmutableArray<int> a, ImmutableArray<int> b) => a == b;", "op_Equality")]
+    [DataRow("public static bool M(ImmutableArray<int> a, ImmutableArray<int> b) => a != b;", "op_Inequality")]
+    [DataRow("public static bool M(ImmutableArray<int> a) => a.All(x => x > 0);", "All")]
+    [DataRow("public static bool M(ImmutableArray<Cell> a) => a.Any(x => x.A > 0);", "Any")]
+    [DataRow("public static int M(Box b) => b.Kept.Length; public sealed class Box { public ImmutableArray<int> Kept; }", "get_Length", DisplayName = "in a field")]
+    [DataRow("public static int M(ImmutableArray<int> a) => Own(a); static int Own(ImmutableArray<int> b) { var c = b; return c.Length; }", "get_Length", DisplayName = "handed on")]
+    public void MembersOfAnImmutableArrayAreDescribed(string members, string member)
+    {
+        var image = Compile(members, "using System.Collections.Immutable; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: _ => 0);
+
+        Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+        Assert.IsNull(extraction.Uncovered);
+        Assert.Contains(m => m.ReadsImmutable && m.Name.EndsWith("::" + member, StringComparison.Ordinal), extraction.Image.Methods);
+    }
+
+    /// <summary>Only its described members take the value. None of them makes one, and nothing reads it as the array it is in the model.</summary>
+    [TestMethod] // issue 571
+    [DataRow("public static int M(int[] a) => ImmutableArray.Create(a).Length;", DisplayName = "making one")]
+    [DataRow("public static int M(int a) { ImmutableArray<int> b = default; return b.Length; }", DisplayName = "the one of default, made here")]
+    [DataRow("public static int M(ImmutableArray<int> a) { a = default; return a.Length; }", DisplayName = "the one of default, stored")]
+    [DataRow("public static int M(int a) { ImmutableArray<int> b = [a]; return b.Length; }", DisplayName = "a collection expression")]
+    [DataRow("public static bool M(ImmutableArray<int> a) => Own(a); static bool Own(System.Collections.Generic.IEnumerable<int> a) => a.All(x => x > 0);", DisplayName = "boxed")]
+    [DataRow("public static object M(ImmutableArray<int> a) => a;", DisplayName = "boxed as an object")]
+    [DataRow("public static bool M(ImmutableArray<int> a) { foreach (var x in a) if (x < 0) return false; return true; }", DisplayName = "foreach")]
+    [DataRow("public static int M(ImmutableArray<int> a) => a.First();", DisplayName = "First")]
+    [DataRow("public static bool M(ImmutableArray<int> a) => a.Contains(1);", DisplayName = "Contains")]
+    [DataRow("public static int M(ImmutableArray<int> a) => a.Add(1).Length;", DisplayName = "Add")]
+    [DataRow("public static int M(ImmutableArray<short> a) => a.Length;", DisplayName = "entries the model does not describe")]
+    [DataRow("public static string M(ImmutableArray<string> a) => a[1];", DisplayName = "a string as an entry, which the model of a described member does not tell from an object")]
+    [DataRow("public static int M(ImmutableArray<Cell> a) => a.As<Sub>().Length;", DisplayName = "As, which can give the one of default")]
+    [DataRow("public static int M(ImmutableArray<(int, int)> a) => a[1].Item1;", DisplayName = "a tuple as an entry")]
+    [DataRow("public struct Pair { public int A; } public static int M(ImmutableArray<Pair> a) => a[1].A;", DisplayName = "a struct as an entry")]
+    public void OtherUsesOfAnImmutableArrayAreRefused(string members)
+    {
+        var image = Compile(members, "using System.Collections.Immutable; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: _ => 0);
+
+        Assert.IsNull(extraction.Image);
+        StringAssert.Contains(extraction.Unsupported, "outside the profile");
+    }
+
+    /// <summary>Structs and tuples as entries: what asks a condition for each takes them (ADR-77). An array of them is not described.</summary>
+    [TestMethod] // issue 571
+    [DataRow("public static bool M(List<Pair> a) => a.All(x => x.A > 0);", null)]
+    [DataRow("public static bool M(IReadOnlyCollection<Pair> a) => a.Any(x => x.IsNone);", null, DisplayName = "a property of the struct")]
+    [DataRow("public static bool M(IEnumerable<Pair> a) => a.All(x => x.A > 0);", null)]
+    [DataRow("public static bool M(IEnumerable<(int, Pair)> a) => a.All(x => x.Item1 > x.Item2.A);", null)]
+    [DataRow("public static bool M(ImmutableArray<(int, int)> a) => a.Any(x => x.Item1 > x.Item2);", null)]
+    [DataRow("public static int M(List<Pair> a) => a[1].A;", null, DisplayName = "the entry of a list")]
+    [DataRow("public static bool M(List<string> a) => a.All(x => x != null);", "System.Linq.Enumerable::All asks a function for entries that are strings", DisplayName = "a string as an entry, which no function takes")]
+    [DataRow("public static int M(IEnumerable<int> a) => a.Count(x => x > 0);", null)]
+    [DataRow("public static bool M(IEnumerable<int> a) => a.Any();", null)]
+    [DataRow("public static int M(IEnumerable<int> a) => a.Count() + a.First(x => x > 0);", null)]
+    [DataRow("public static int M(IEnumerable<int> a) => a.FirstOrDefault(x => x > 0);", null)]
+    [DataRow("public static int M(List<Pair> a) => a.Count(x => x.A > 0);", "a generic method outside the profile")]
+    [DataRow("public static int M(List<Pair> a) => a.First(x => x.A > 0).A;", "a generic method outside the profile")]
+    [DataRow("public static int M(IEnumerable<(int, int)> a) => a.FirstOrDefault(x => x.Item1 > 0).Item1;", "a generic method outside the profile", DisplayName = "zeros and not null without a match")]
+    [DataRow("public static int M(ImmutableArray<int> a) => a.First(x => x > 0);", "a generic method outside the profile")]
+    [DataRow("public static int M(Pair[] a) => a[1].A;", "outside the profile", DisplayName = "an array of structs")]
+    [DataRow("public static bool M(IEnumerable<int?> a) => a.All(x => x > 0);", "a generic method outside the profile", DisplayName = "a Nullable as an entry")]
+    public void EntriesThatAreStructsAreDescribed(string members, string? reason)
+    {
+        var image = Compile(members + " public struct Pair { public int A; public readonly bool IsNone => A == 0; }", "using System.Collections.Generic; using System.Collections.Immutable; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: _ => 0);
+
+        Assert.AreEqual(reason is null, extraction.Image is not null && extraction.Uncovered is null, extraction.Unsupported ?? extraction.Uncovered);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered ?? "", reason ?? "");
+    }
+
+    /// <summary>A query calls its functions when it is read. Nothing in the model is one.</summary>
+    [TestMethod] // issue 571
+    [DataRow("public static bool M(IEnumerable<int> a) => a.Where(x => x > 0).All(x => x > 1);", "uses a query of Where or Select for something else")]
+    [DataRow("public static bool M(IEnumerable<int> a) => Own(a.Select(x => x + 1)); static bool Own(IEnumerable<int> a) => a.All(x => x > 0);", "uses a query of Where or Select for something else")]
+    [DataRow("public static bool M(IEnumerable<int> a) { foreach (var x in a) if (x < 0) return false; return true; }", "::GetEnumerator")]
+    [DataRow("public static bool M(IEnumerable<int> a, IEnumerable<int> b) => a.SequenceEqual(b, EqualityComparer<int>.Create((x, y) => x == y));", "SequenceEqual on an IEnumerable<T>", DisplayName = "the number of calls depends on whether .NET can ask for the length")]
+    public void QueryAndOtherReadingOfASequenceIsRefused(string members, string reason)
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+    }
+
+    /// <summary>Where, Select, ToArray and ToList (ADR-75): the classes of a query, its methods and the loop of the end, in which nothing is a loop of the method.</summary>
+    [TestMethod] // issue 569
+    [DataRow("public static int[] M(int[] a) => a.Where(x => x > 0).ToArray();", "ToArray, Where")]
+    [DataRow("public static List<int> M(List<int> a) => a.Select(x => x + 1).ToList();", "Select, ToList")]
+    [DataRow("public static List<long> M(IReadOnlyList<int> a) => a.Select(x => (long)x).Where(x => x > 1).ToList();", "Select, ToList, Where", DisplayName = "entries of another type")]
+    [DataRow("public static int M(int[] a) { var q = a.Where(x => x > 0); return q.ToArray().Length - q.ToList().Count; }", "ToArray, ToList, Where", DisplayName = "a query in a local variable, used twice")]
+    [DataRow("public static int[] M(int[] a, bool b) { IEnumerable<int> q = a; if (b) q = q.Where(x => x > 0); return q.ToArray(); }", "ToArray, Where", DisplayName = "a query on one path")]
+    [DataRow("public sealed class C { public int V; } public static C[] M(List<C> a) => a.Where(x => x != null).ToArray();", "ToArray, Where")]
+    [DataRow("public static List<int> M(int[] a) => a.ToList();", "ToList")]
+    [DataRow("public static int[] M(IEnumerable<int> a) => [.. a];", "ToArray", DisplayName = "a spread alone")]
+    public void QueriesOverASequenceAreRead(string members, string names)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Debug, OptimizationLevel.Release })
+        {
+            var image = TestAssemblies.Compile("Queries", $"using System; using System.Collections.Generic; using System.Linq; {Types} public static class T {{ {members} }}", optimization: optimization);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+            Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+            Assert.IsNull(extraction.Uncovered, extraction.Uncovered);
+            const string linq = "System.Linq.Enumerable::";
+            Assert.AreEqual(names, string.Join(", ", extraction.Image.Methods.Where(m => m.Token >> 24 == 0x2B).Select(m => m.Name[linq.Length..]).Distinct().Order(StringComparer.Ordinal)));
+            CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).Concat(extraction.Image.Fields.Select(f => f.Token)).Concat(extraction.Image.Classes.Select(c => c.Token)).ToList());
+        }
+    }
+
+    /// <summary>A query that somebody else gets, or that is used for something else than an end, is refused and never accepted silently (ADR-75).</summary>
+    [TestMethod] // issue 569
+    [DataRow("static IEnumerable<int> Kept; public static void M(int[] a) { Kept = a.Where(x => x > 0); }", DisplayName = "a static field")]
+    [DataRow("public sealed class C { public IEnumerable<int> Q; } public static void M(C c, int[] a) { c.Q = a.Select(x => x); }", DisplayName = "a field")]
+    [DataRow("public static IEnumerable<int> M(int[] a) => a.Where(x => x > 0);", DisplayName = "the result")]
+    [DataRow("static IEnumerable<int> Out(int[] a) => a.Where(x => x > 0); public static int M(int[] a) => Out(a).ToArray().Length;", DisplayName = "the result of another method")]
+    [DataRow("static int In(IEnumerable<int> q) => 1; public static int M(int[] a) => In(a.Where(x => x > 0));", DisplayName = "an argument")]
+    [DataRow("static int In(IEnumerable<int> q) => 1; public static int M(int[] a, bool b) { IEnumerable<int> q = a; if (b) q = a.Where(x => x > 0); return In(q); }", DisplayName = "an argument on one path")]
+    [DataRow("public static int M(int[] a) { var q = a.Where(x => x > 0); Func<int> f = () => q.ToArray().Length; return f(); }", DisplayName = "captured")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0) == null;", DisplayName = "compared with null")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0) == a.Where(x => x > 0);", DisplayName = "compared")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0) is int[];", DisplayName = "asked for its type")]
+    [DataRow("public static object M(int[] a) { object q = a.Where(x => x > 0); return q; }", DisplayName = "in a variable of another type")]
+    [DataRow("public static int M(int[] a) { IEnumerable<int>[] q = new IEnumerable<int>[1]; q[0] = a.Where(x => x > 0); return 1; }", DisplayName = "in an array")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0).Any();")]
+    [DataRow("public static int M(int[] a) => a.Where(x => x > 0).Count();")]
+    [DataRow("public static int M(int[] a) => a.Select(x => x + 1).First(x => x > 0);")]
+    [DataRow("public static bool M(int[] a) => a.Select(x => x + 1).All(x => x > 0);")]
+    [DataRow("public static int M(int[] a) { var n = 0; foreach (var x in a.Where(x => x > 0)) n = x; return n; }", DisplayName = "foreach")]
+    public void AQueryThatLeavesTheMethodIsRefused(string members)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Debug, OptimizationLevel.Release })
+        {
+            var image = TestAssemblies.Compile("Queries", $"using System; using System.Collections.Generic; using System.Linq; {Types} public static class T {{ {members} }}", optimization: optimization);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+            Assert.IsNotNull(extraction.Unsupported ?? extraction.Uncovered, members);
+            Console.WriteLine($"{members}: {extraction.Unsupported ?? extraction.Uncovered}");
+        }
+    }
+
+    [TestMethod] // issue 569
+    [DataRow("public static int[] M(int[] a) => a.Where((x, i) => x > i).ToArray();", DisplayName = "with the position")]
+    [DataRow("public static int[] M(int[] a) => a.Select((x, i) => x + i).ToArray();", DisplayName = "with the position in Select")]
+    [DataRow("public static int?[] M(int[] a) => a.Select(x => (int?)x).ToArray();")]
+    [DataRow("public static int M((int A, int B)[] a) => a.Where(x => x.A > 0).ToArray().Length;", DisplayName = "a tuple")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.Where(x => x.X > 0).ToList().Count;", DisplayName = "a list of structs")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.ToList().Count;", DisplayName = "a copy of a list of structs")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.Select(x => x.X).ToArray().Length;", DisplayName = "numbers of structs")]
+    [DataRow("public static int M(List<(int A, int B)> a) => a.Where(x => x.A > 0).ToList().Count;", DisplayName = "a list of tuples")]
+    [DataRow("public static int M(int[] a) => a.Select(x => (x, x)).ToList().Count;", DisplayName = "numbers to tuples")]
+    [DataRow("public static int M(int[] a) => a.Skip(1).ToArray().Length;")]
+    [DataRow("public static int M(int[] a) => a.ToHashSet().Count;")]
+    public void OtherQueriesStayUnknown(string members)
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, "outside the profile");
+    }
+
+    /// <summary>An empty result of ToArray is the array that Array.Empty gives: one row for both.</summary>
+    [TestMethod] // issue 569
+    public void TheEmptyArrayOfAQueryIsTheOneOfTheProgram()
+    {
+        foreach (var (members, token) in new[] { ("public static bool M(int[] a) => a.Where(x => x > 0).ToArray() == Array.Empty<int>();", 0x2B), ("public static bool M(int[] a) => Array.Empty<long>() == null && a.Where(x => x > 0).ToArray() == a;", 0x74) })
+        {
+            var image = Compile(members, "using System; using System.Collections.Generic; using System.Linq; " + Types);
+            var program = ProgramExtractor.Extract(image, TestImage.Method(image), []).Image!;
+            var empty = program.Statics.Single(s => s.Empty is { Shape: ProgramShape.Int32 });
+            Assert.AreEqual(token, empty.Token >> 24);
+            Assert.AreEqual(empty.Token, (int)program.Methods.Single(m => m.Name.EndsWith("::ToArray", StringComparison.Ordinal)).Code.Instructions.Single(i => i.Op == ProgramOp.Ldsfld).Operand);
+        }
+    }
+
     private const string Shown = """
         public enum Tone { Low, Mid = 5 } public enum Small : byte { No, Yes = 200 } public enum Unsigned : ushort { A = 65535 } public enum Signed : sbyte { A = -1 } public enum Short : short { A = -300 }
         [System.Flags] public enum Rights { None, Read } public enum Twice { One = 1, Eins = 1 } public enum Wide : long { A } public enum Much : uint { A } public enum NoneOfThem : ulong { }
-        public class Holder { public Tone T; public int V; } public struct Point { public int X; public override string ToString() => null; }
+        public class Holder { public Tone T; public int V; } public class Counted { public long N; } public struct Point { public int X; public override string ToString() => null; }
         """;
 
     /// <summary>The text of an int and of an enum (ADR-64).</summary>
     [TestMethod]
     [DataRow("public static string M(int a) => a.ToString(CultureInfo.InvariantCulture);", "", true)]
     [DataRow("public static string M(Holder a) => a.V.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(long a) => a.ToString(CultureInfo.InvariantCulture);", "", true)] // issue 574
+    [DataRow("public static string M(Counted a) => a.N.ToString(CultureInfo.InvariantCulture);", "", true)]
+    [DataRow("public static string M(long a, int b) => a.ToString(CultureInfo.InvariantCulture) + b.ToString(CultureInfo.InvariantCulture);", "", true)]
     [DataRow("public static string M(Tone a) => a.ToString();", "Low,Mid", false)]
     [DataRow("public static string M(Holder a) => a.T.ToString();", "Low,Mid", false)]
     [DataRow("public static string M(Small a) => a.ToString();", "No,Yes", false)]
@@ -1145,14 +1422,19 @@ public sealed class ProgramExtractorTests
         CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
     }
 
-    private const string OtherNumber = "Described is only ToString(CultureInfo.InvariantCulture) of an int";
-    private const string OtherUse = "Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field";
+    private const string OtherNumber = "Described is only ToString(CultureInfo.InvariantCulture) of an int or a long";
+    private const string OtherUse = "Described are ToString(CultureInfo.InvariantCulture) of an int or a long and ToString() of an enum of the assembly, on a variable or a field";
 
     [TestMethod]
     [DataRow("public static string M(int a) => a.ToString();", OtherNumber)]
     [DataRow("public static string M(int a) => a.ToString(\"N2\");", OtherNumber)]
     [DataRow("public static string M(int a) => a.ToString(\"N2\", CultureInfo.InvariantCulture);", OtherNumber)]
-    [DataRow("public static string M(long a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString();", OtherNumber)] // issue 574
+    [DataRow("public static string M(long a) => a.ToString(\"N2\");", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString(\"N2\", CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(long a) => a.ToString(CultureInfo.CurrentCulture);", OtherUse)]
+    [DataRow("public static string M(ulong a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
+    [DataRow("public static string M(uint a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
     [DataRow("public static string M(byte a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
     [DataRow("public static string M(double a) => a.ToString(CultureInfo.InvariantCulture);", OtherNumber)]
     [DataRow("public static string M(int a) => a.ToString(CultureInfo.CurrentCulture);", OtherUse)]
@@ -1227,7 +1509,7 @@ public sealed class ProgramExtractorTests
     [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]
     [DataRow("{ a[0] = null; return 0; }", "::set_Item, which is not part of the assembly")]
     [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "uses a generic method", DisplayName = "without a comparer Equals of the entries decides")]
-    [DataRow("=> System.Linq.Enumerable.Count(a);", "uses a generic method")]
+    [DataRow("=> (int)System.Linq.Enumerable.LongCount(a);", "uses a generic method")]
     [DataRow("=> a.Capacity;", "::get_Capacity, which is not part of the assembly")]
     public void OtherMethodsOfListsStayUnknown(string body, string reason)
     {
@@ -1738,7 +2020,7 @@ public sealed class ProgramExtractorTests
 
     /* Strings (ADR-21) */
 
-    private static ProgramExtraction Texts(string members, string types = Types, Func<string, long>? number = null)
+    private static ProgramExtraction Texts(string members, string types = Types, Func<string, BigInteger>? number = null)
     {
         var image = Compile(members, types);
         return ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: number ?? IrText.Number);
@@ -1793,7 +2075,8 @@ public sealed class ProgramExtractorTests
         var image = Texts("public static bool M(string a) => a == \"high\" || a == \"low\";").Image!;
         CollectionAssert.IsSubsetOf(new[] { "high", "low" }, image.Texts.Values.ToList());
         var literals = image.Methods.Where(m => m.Token >> 24 == 0x70).ToList();
-        CollectionAssert.AreEquivalent(new[] { IrText.Number("high"), IrText.Number("low") }, literals.Select(l => l.Code.Instructions[0].Operand).ToArray());
+        string Constant(ProgramInstruction call) => image.Externals.Single(e => e.Kind == ExternalKind.TextNumber && call.Op == ProgramOp.Call && e.Token == call.Operand).Operation!;
+        CollectionAssert.AreEquivalent(new[] { "high", "low" }.Select(t => $".const {IrText.Number(t)}").ToArray(), literals.Select(l => Constant(l.Code.Instructions[0])).ToArray());
         CollectionAssert.AreEquivalent(new long[] { 4, 3 }, literals.Select(l => l.Code.Instructions[1].Operand).ToArray(), "The length is known, too.");
         Assert.DoesNotContain(i => image.Texts.ContainsKey((int)i.Operand), image.Methods.SelectMany(m => m.Code.Instructions).Where(i => i.Op == ProgramOp.Ldstr));
         Expect.Refused("have the same number", Texts("public static bool M(string a) => a == \"high\" || a == \"low\";", number: _ => 1).Unsupported);
@@ -1842,6 +2125,7 @@ public sealed class ProgramExtractorTests
                 {
                     ("literals", "System.String::a literal"), ("structs of zeros", "Price::initobj"),
                     ("strings", "System.String"), ("strings", "System.String::value"), ("strings", "System.String::length"), ("strings", "System.String::.ctor"), ("strings", "System.String::character 1"),
+                    ("numbers of texts", "System.String::number"), ("strings", "System.String::same number"),
                     ("exceptions of described methods", "System.IndexOutOfRangeException::.ctor"), ("exceptions of described methods", "System.InvalidOperationException::.ctor"),
                     ("fields of Nullable", "System.Nullable`1<System.Int32>::value"), ("classes of Nullable", "System.Nullable`1<System.Int32>"),
                 },
@@ -1870,13 +2154,13 @@ public sealed class ProgramExtractorTests
 
     /// <summary>A search at the start or the end of a string (issue 116, ADR-60).</summary>
     [TestMethod]
-    [DataRow("public static bool M(string a) => a.StartsWith(\"xyz\", System.StringComparison.Ordinal);", "StartsWith", new[] { 1, 2 })]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"xyz\", System.StringComparison.Ordinal);", "StartsWith", new[] { 0, 1, 2 })]
     [DataRow("public static bool M(string a) => a.EndsWith(\"xyz\", System.StringComparison.Ordinal);", "EndsWith", new[] { 0x1000, 0x1001, 0x1002 })]
-    [DataRow("public static bool M(string a) => a.StartsWith(\"x\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "one character at the start")]
+    [DataRow("public static bool M(string a) => a.StartsWith(\"x\", System.StringComparison.Ordinal);", "StartsWith", new[] { 0 }, DisplayName = "one character at the start")]
     [DataRow("public static bool M(string a) => a.StartsWith(\"\", System.StringComparison.Ordinal);", "StartsWith", new int[0], DisplayName = "the empty text at the start")]
     [DataRow("public static bool M(string a) => a.EndsWith(\"\", System.StringComparison.Ordinal);", "EndsWith", new int[0], DisplayName = "the empty text at the end")]
-    [DataRow("public static bool M(string a, char c) => a.StartsWith(c);", "StartsWith", new int[0], DisplayName = "a character")]
-    [DataRow("public static bool M(string a, char c) => a.EndsWith(c);", "EndsWith", new[] { 0x1000 }, DisplayName = "a character at the end")]
+    [DataRow("public static bool M(string a, char c) => a.StartsWith(c);", "StartsWith", new[] { 0 }, DisplayName = "a character")]
+    [DataRow("public static bool M(string a, char c) => a.EndsWith(c);", "EndsWith", new[] { 0, 0x1000 }, DisplayName = "a character at the end")]
     public void SearchAtTheStartOrTheEndIsDescribed(string members, string method, int[] characters)
     {
         var extraction = Texts(members);
@@ -1947,7 +2231,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Texts(members);
         Expect.Accepted(extraction.Unsupported);
-        var join = extraction.Image!.Externals.Single();
+        var join = extraction.Image!.Externals.Single(e => e.Kind != ExternalKind.TextNumber);
         Assert.AreEqual(ExternalKind.JoinAll, join.Kind);
         CollectionAssert.AreEqual(new[] { ProgramKind.ArrayOf(ProgramKind.Of(ProgramStrings.Class)) }, join.Parameters.ToArray());
         StringAssert.Contains(ProgramText.Section(extraction, "M"), ", .joinAll)");
@@ -1983,12 +2267,13 @@ public sealed class ProgramExtractorTests
     public void TextsOfTheProgramAndTheRuleStandInTheOrderOfTheirNumbers()
     {
         var extraction = Texts("public static bool M(string a) => a == \"high\" || a == \"l\\ud83d\\ude00\";");
-        var both = extraction with { Image = extraction.Image! with { RuleTexts = new Dictionary<long, string> { [IrText.Number("high")] = "high", [IrText.Number("\uffff")] = "\uffff" } } };
+        var both = extraction with { Image = extraction.Image! with { RuleTexts = new Dictionary<BigInteger, string> { [IrText.Number("high")] = "high", [IrText.Number("\uffff")] = "\uffff" } } };
         var text = ProgramText.Section(both, "M");
         var lines = text[text.IndexOf("  literals := [", StringComparison.Ordinal)..];
-        StringAssert.Contains(lines, $"(0x{IrText.Number("high").ToString("X16", System.Globalization.CultureInfo.InvariantCulture)}, [104, 105, 103, 104]),");
+        StringAssert.Contains(lines, $"(0x{IrText.Number("high").ToString("X24", System.Globalization.CultureInfo.InvariantCulture)}, [104, 105, 103, 104]),");
         StringAssert.Contains(lines, "[108, 55357, 56832]),");
-        // A first character from 0x8000 on makes the number negative in C#; in Lean it is the highest one.
+        // Hexadecimal digits that begin with F are those of a negative BigInteger; here they never are.
+        StringAssert.Contains(lines, "(0xFFFF00000000");
         StringAssert.Contains(lines, ", [65535])]");
         Assert.AreEqual(3, lines.Split("(0x").Length - 1, "No text stands there twice.");
     }
@@ -2015,14 +2300,15 @@ public sealed class ProgramExtractorTests
     {
         var image = Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";").Image!;
         CollectionAssert.AreEquivalent(new[] { "System.String::value", "System.String::length" }, image.Fields.Where(f => f.Owner == ProgramStrings.Class).Select(f => f.Name).ToArray());
-        var character = image.Externals.Single(e => e.Kind == ExternalKind.Character);
-        Assert.AreEqual("System.String::character 2", character.Name, "The first character comes out of the number.");
+        CollectionAssert.AreEqual(new[] { 0, 2 }, image.Externals.Where(e => e.Kind == ExternalKind.Character).Select(e => e.Index).Order().ToArray());
+        var character = image.Externals.Single(e => e is { Kind: ExternalKind.Character, Index: 2 });
+        Assert.AreEqual("System.String::character 2", character.Name);
         Assert.AreEqual(2, character.Index);
         StringAssert.Contains(ProgramText.Section(Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";"), "M"), $"({ProgramText.Token(character.Token)}, .character 2)");
-        Assert.Contains(e => e.Token == ProgramStrings.NoCharacter && e.Exception == "indexOutOfRange", image.Externals);
+        Assert.Contains(e => e.Token == DescribedExceptions.NoCharacter.Token && e.Exception == "indexOutOfRange", image.Externals);
         var read = image.Methods.Single(m => m.Name == ProgramStrings.CharacterName);
         Assert.Contains(i => i is { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 'g' }, read.Code.Instructions, "The character of a literal is known.");
-        Assert.DoesNotContain(e => e.Token == ProgramStrings.NoCharacter, Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals);
+        Assert.DoesNotContain(e => e.Token == DescribedExceptions.NoCharacter.Token, Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals);
     }
 
     [TestMethod]
@@ -2067,7 +2353,7 @@ public sealed class ProgramExtractorTests
     {
         // A string in the signature would ask for them anyway.
         var image = Compile("public static int M(Named n, int a) { if (a < 0) throw new System.ArgumentException" + arguments + "; return a; }", "public sealed class Named { public string Text; }");
-        ProgramExtraction Extract(Func<string, long>? texts, bool throws) => ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: texts, throws: throws);
+        ProgramExtraction Extract(Func<string, BigInteger>? texts, bool throws) => ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: texts, throws: throws);
         Assert.AreEqual(described, Extract(IrText.Number, true).Image!.HasTexts);
         Assert.IsFalse(Extract(IrText.Number, false).Image!.HasTexts, "Without Spec.Throws the path has to be excluded anyway.");
         Assert.IsFalse(Extract(null, true).Image!.HasTexts);
@@ -3571,7 +3857,7 @@ public sealed class ProgramExtractorTests
         var image = Compile(members, Lengths);
         Expect.Accepted(TestAssemblies.Refusal(image, []));
         var extraction = ProgramExtractor.Extract(AsIn(image, op), TestImage.Method(image), []);
-        Assert.AreEqual($"The method T::M uses a Nullable or a struct as one of another type (IL offset {offset}); that is outside the profile.", extraction.Unsupported);
+        Assert.AreEqual($"The method T::M uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset {offset}); that is outside the profile.", extraction.Unsupported);
         Assert.IsNull(extraction.Image);
     }
 
@@ -3852,7 +4138,7 @@ public sealed class ProgramExtractorTests
     /// </summary>
     [TestMethod]
     [DataRow("M(SortedSet<Row> s, Row[] r) { IEnumerable<Row> x = s; return x.Asked() && Of(r); }", "M", DisplayName = "a local variable")]
-    [DataRow("M(SortedSet<Row> s, Row[] r, IEnumerable<Row> x) { if (r == null) x = s; return x.Asked() && Of(r); }", "M", DisplayName = "a parameter that is set")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) => Take(s, r, null) && Of(r); static bool Take(SortedSet<Row> s, Row[] r, IEnumerable<Row> x) { if (r == null) x = s; return x.Asked(); }", "Take", DisplayName = "a parameter that is set")]
     [DataRow("M(SortedSet<Row> s, Row[] r) => Take(s) && Of(r); static bool Take(IEnumerable<Row> x) => x.Asked();", "Take", DisplayName = "an argument")]
     [DataRow("M(SortedSet<Row> s, Row[] r) => Give(s).Asked() && Of(r); static IEnumerable<Row> Give(SortedSet<Row> s) => s;", "M", DisplayName = "a result")]
     [DataRow("M(SortedSet<Row> s, Row[] r, Holder h) => Read(h) && Put(h, s) && Of(r); static bool Read(Holder h) => h.S.Asked(); static bool Put(Holder h, SortedSet<Row> s) { h.S = s; return true; }", "Read", DisplayName = "a field")]
@@ -4165,7 +4451,7 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile($"{ShapeMembers} public static int {method}", Shapes, optimization);
-            foreach (var texts in new Func<string, long>?[] { null, IrText.Number })
+            foreach (var texts in new Func<string, BigInteger>?[] { null, IrText.Number })
             {
                 Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: texts).Unsupported, optimization.ToString());
             }

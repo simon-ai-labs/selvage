@@ -1,18 +1,22 @@
+using static Selvage.Backend.Lean.DescribedCode;
+
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// The text of an <c>int</c> with the invariant culture and that of an enum of the assembly (ADR-64). The model makes the decimal text of a number itself; an enum is a method in IL here that compares the value with
+/// The text of an <c>int</c> or a <c>long</c> with the invariant culture and that of an enum of the assembly (ADR-64, ADR-71). The model makes the decimal text of a number itself; an enum is a method in IL here that compares the value with
 /// each constant and otherwise writes the number, as <c>Enum.ToString</c> does for an enum without <c>[Flags]</c> (sources of the runtime: Number.Formatting.cs and Enum.cs).
 /// </summary>
 public static class ProgramWritten
 {
     /// <summary>What writes the number of a value without a name.</summary>
-    public static ProgramExternal Number { get; } = Decimal(SyntheticTokens.Strings + 5);
+    public static ProgramExternal Number { get; } = Decimal(SyntheticTokens.Strings + 5, false);
 
     /// <summary>The first token of a name. The assembly has no literal of its own there, or the program is refused.</summary>
     public const int FirstName = SyntheticTokens.Literals + 0x800000;
 
-    public static ProgramExternal Decimal(int token) => new(token, ExternalKind.IntText, [ProgramKind.Int32], ProgramKind.Of(ProgramStrings.Class), "System.Int32::ToString");
+    /// <param name="wide">Whether it is the text of a <c>long</c>.</param>
+    public static ProgramExternal Decimal(int token, bool wide)
+        => new(token, ExternalKind.IntText, [wide ? ProgramKind.Int64 : ProgramKind.Int32], ProgramKind.Of(ProgramStrings.Class), wide ? "System.Int64::ToString" : "System.Int32::ToString");
 
     /// <summary>What <c>ToString</c> of the enum does. The method has the token of the type.</summary>
     /// <param name="names">The value of each constant and the token of the literal with its name.</param>
@@ -21,8 +25,9 @@ public static class ProgramWritten
         ArgumentNullException.ThrowIfNull(names);
         // ldarg.0, ldc.i4, bne.un.s over (ldstr, ret); at the end ldarg.0, call, ret
         byte[] il = [.. names.SelectMany(n => (byte[])[0x02, 0x20, .. Bytes(n.Value), 0x33, 0x06, 0x72, .. Bytes(n.Name), 0x2A]), 0x02, 0x28, .. Bytes(Number.Token), 0x2A];
-        byte[] body = il.Length < 64 ? [(byte)(il.Length << 2 | 2), .. il] : [0x13, 0x30, 8, 0, .. Bytes(il.Length), 0, 0, 0, 0, .. il];
-        return new(type, 0, true, false, [kind], ProgramKind.Of(ProgramStrings.Class), 0, [], body, ProgramStrings.Resolve(ProgramDecoder.Decode(body, false).Code!), $"{name}::ToString") { PathsOfACall = names.Count + 1 };
+        var full = $"{name}::ToString";
+        var (body, code) = Of(full, il);
+        return new(type, 0, true, false, [kind], ProgramKind.Of(ProgramStrings.Class), 0, [], body, ProgramStrings.Resolve(code), full) { PathsOfACall = names.Count + 1 };
     }
 
     /// <summary>
@@ -68,6 +73,4 @@ public static class ProgramWritten
         return after.Instructions.Where((i, at) => i.Op == ProgramOp.Constrained || (i.Op is ProgramOp.Call or ProgramOp.Callvirt && externals.TryGetValue((int)i.Operand, out var external)
             && (external.Kind is ExternalKind.Invariant or ExternalKind.NameOf || (external.Kind == ExternalKind.IntText && (at == 0 || kept.Contains(after.Instructions[at - 1].Offset)))))).FirstOrDefault();
     }
-
-    private static byte[] Bytes(int token) => BitConverter.GetBytes(token);
 }

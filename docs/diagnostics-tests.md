@@ -98,7 +98,7 @@ what is left of the time and the text of that line are tested with given values.
 behind that holds the output open.
 
 `SEL2002`, `SEL3002`, `SEL4013`, `SEL4014`, `SEL4016` and `SEL4026` are produced from prepared evidence in component
-tests, not by a run of the real prover. `SEL4016` is also produced by a build: `BuildTests.ReleaseBuildWithoutOptimizeStops`.
+tests, not by a run of the real prover. For `SEL3002`, `ToolTests.LimitsOfLeanAreToldFromAFailure` runs the real Lean into each of its limits and checks how they are read, and `OracleTests.RuleThatNeedsTooMuchMemoryIsOpenAndHidesNoCounterexample` shows the whole run. `SEL4016` is also produced by a build: `BuildTests.ReleaseBuildWithoutOptimizeStops`.
 
 `SEL4035` is produced by a cancelled token in the place of the signal. That a signal cancels it, and that the system ends the tools when `selvage` is gone, only a process shows that gets one; this was tried by hand ([status.md](status.md#never-run-so-far)).
 

@@ -353,12 +353,17 @@ def markTries (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → L
   | e :: rest => e :: markTries i jumped rest
   | [] => []
 
-/-- The text of an `int` or of an enum (ADR-64), without a jump into it. `n.ToString(CultureInfo.InvariantCulture)`: the address, the culture, the call. An enum: the address, its type, and
+/-- The decimal text of a number, of an `int` or of a `long`. -/
+def External.isDecimal : External → Bool
+  | .decimal _ => true
+  | _ => false
+
+/-- The text of an `int`, a `long` or an enum (ADR-64, ADR-71), without a jump into it. `n.ToString(CultureInfo.InvariantCulture)`: the address, the culture, the call. An enum: the address, its type, and
     `Object.ToString`; the method that names the values has the token of the type, which no method of the assembly has. In both the value takes the place of the address. A call the
     assembly makes in another way is no valid code. -/
 def markNames (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | (o, .address a, o1) :: (o1', .call c, o2) :: (o2', .call t, next) :: rest =>
-    match a.value, decide (assoc i.externals c = some .invariant ∧ assoc i.externals t = some .decimal ∧ !jumped.contains o1' ∧ !jumped.contains o2') with
+    match a.value, decide (assoc i.externals c = some .invariant ∧ (assoc i.externals t).any (·.isDecimal) ∧ !jumped.contains o1' ∧ !jumped.contains o2') with
     | some v, true => (o, v, o1) :: (o1', .core .nop, o2) :: (o2', .call t, next) :: markNames i jumped rest
     | _, _ => (o, .address a, o1) :: (o1', alone c, o2) :: (o2', alone t, next) :: markNames i jumped rest
   | (o, .address a, o1) :: (o1', .address (.typed t), o2) :: (o2', .callvirt c, next) :: rest =>
@@ -369,7 +374,7 @@ def markNames (i : Image) (jumped : List Nat) : List (Nat × Instr × Nat) → L
   | e :: rest => e :: markNames i jumped rest
   | [] => []
 where
-  alone (t : Nat) : Instr := if assoc i.externals t = some .decimal ∧ t < 0x70000000 then .address (.typed 0) else .call t
+  alone (t : Nat) : Instr := if (assoc i.externals t).any (·.isDecimal) ∧ t < 0x70000000 then .address (.typed 0) else .call t
 
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
   let zeros := i.bigs fun op => op == .const 0 || op == .decConst 0
@@ -644,10 +649,10 @@ def bytesOf : Nat → Nat → List Nat
   | 0, _ => []
   | k + 1, n => n % 256 :: bytesOf k (n / 256)
 
-/-- Every text has a number of 64 bits with its first character on top, and each number is higher than the one before. So no two texts have the same. -/
+/-- Every text has a number of 96 bits with its first character on top, and each number is higher than the one before. So no two texts have the same (`ordered_same` in `Numbers.lean`). -/
 def ordered : List (Nat × List Nat) → Bool
   | [] => true
-  | (n, units) :: rest => decide (n < 2 ^ 64) && n / 2 ^ 48 == units.headD 0 && decide (units.length < 2 ^ 31) && units.all (· < 65536) &&
+  | (n, units) :: rest => decide (n < 2 ^ 96) && n / 2 ^ 80 == units.headD 0 && decide (units.length < 2 ^ 31) && units.all (· < 65536) &&
       (match rest with | [] => true | (m, _) :: _ => decide (n < m)) && ordered rest
 
 /-- The number that these code units say in decimal. -/
@@ -655,16 +660,23 @@ def saidBy (units : List Nat) : Int :=
   let value (digits : List Nat) : Nat := digits.foldl (fun n d => 10 * n + (d - 48)) 0
   if units.headD 0 = 45 then -(value units.tail : Int) else value units
 
-/-- A text that is the decimal one of an `int` has the number `decimal` gives it, and no other text has a number of this form (ADR-64). -/
+/-- A text that is the decimal one of a `long` has the number `decimal` gives it, and no other text has a number of this form (ADR-71): see `literal_same` in `Numbers.lean`. -/
 def marksDecimal (text : Nat × List Nat) : Bool :=
   let n := saidBy text.2
-  if text.2.length ≤ 11 ∧ -2147483648 ≤ n ∧ n ≤ 2147483647 ∧ text.2 = decimalUnits n then text.1 == (decimal (.ofInt 32 n)).1.toNat
-  else text.1 / 2 ^ 32 % 2 ^ 16 != decimalMark.toNat
+  if text.2.length ≤ 20 ∧ -9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807 ∧ text.2 = decimalUnits n then (text.1 : Int) == (decimal (.ofInt 64 n)).1
+  else text.1 / 2 ^ 64 % 2 ^ 16 != 1
 
-/-- The method that stands for a literal begins with the number and the length of a text of the table: `ldc.i8` and `ldc.i4` behind a header of one byte. -/
+/-- What the method that stands for a literal begins with, behind a header of one byte: the call of the constant that is the number, and `ldc.i4` with the length. -/
+def saysText (i : Image) (body : List Nat) (n length : Nat) : Bool :=
+  match body with
+  | _ :: 0x28 :: b0 :: b1 :: b2 :: b3 :: rest =>
+    let token := b0 + 256 * (b1 + 256 * (b2 + 256 * b3))
+    (i.method token).isNone && assoc i.externals token == some (.big (.const n)) && rest.take 5 == 0x20 :: bytesOf 4 length
+  | _ => false
+
+/-- The method that stands for a literal says the number and the length of a text of the table. -/
 def namesTexts (i : Image) : Bool :=
-  ordered i.literals && i.literals.all marksDecimal && i.methods.all fun m => !isText m.token || i.literals.any fun (n, units) =>
-    m.body.tail.take 14 == 0x21 :: bytesOf 8 n ++ 0x20 :: bytesOf 4 units.length
+  ordered i.literals && i.literals.all marksDecimal && i.methods.all fun m => !isText m.token || i.literals.any fun (n, units) => saysText i m.body n units.length
 
 /-- The program of an image, if every body lies within the profile. -/
 def load (image : Image) : Option Program := if !namesTexts image then none else (loadAll image image.methods).bind fun codes =>

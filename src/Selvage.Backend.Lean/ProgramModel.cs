@@ -167,8 +167,6 @@ public static class ProgramOptional
     /// <summary>The field that holds the value. A contract names it with the integer behind an enum.</summary>
     public const string ValueField = "value";
 
-    /// <summary>The constructor of <c>InvalidOperationException</c> that <c>Nullable.Value</c> calls.</summary>
-    public const int NoValue = SyntheticTokens.Exceptions + 1;
     private const int Classes = SyntheticTokens.OptionalClasses;
     private const int Fields = SyntheticTokens.OptionalFields;
 
@@ -227,8 +225,9 @@ public static class ProgramOptional
         byte[] zero = value.IsWide ? [0x16, 0x6A] : [0x16];
         ProgramMethod Described(IReadOnlyList<ProgramKind> more, ProgramKind? returns, params byte[] il)
         {
-            byte[] body = [(byte)(il.Length << 2 | 2), .. il];
-            return new(token, type, false, false, [ProgramKind.Of(type), .. more], returns, 0, [], body, ProgramDecoder.Decode(body, false).Code!, $"{Name(value.Shape)}::{name}");
+            var full = $"{Name(value.Shape)}::{name}";
+            var (body, code) = DescribedCode.Of(full, il);
+            return new(token, type, false, false, [ProgramKind.Of(type), .. more], returns, 0, [], body, code, full);
         }
 
         return (name, parameters) switch
@@ -239,7 +238,7 @@ public static class ProgramOptional
             ("GetValueOrDefault", 0) => Described([], value, [0x02, 0x2D, (byte)(zero.Length + 1), .. zero, 0x2A, 0x02, 0x7B, .. field, 0x2A]),
             ("GetValueOrDefault", 1) => Described([value], value, [0x02, 0x2D, 0x02, 0x03, 0x2A, 0x02, 0x7B, .. field, 0x2A]),
             // The same with newobj InvalidOperationException and throw in the first branch
-            ("get_Value", 0) => Described([], value, [0x02, 0x2D, 0x06, 0x73, .. BitConverter.GetBytes(NoValue), 0x7A, 0x02, 0x7B, .. field, 0x2A]),
+            ("get_Value", 0) => Described([], value, [0x02, 0x2D, 0x06, 0x73, .. BitConverter.GetBytes(DescribedExceptions.NoValue.Token), 0x7A, 0x02, 0x7B, .. field, 0x2A]),
             // ldarg.0, ldarg.1, stfld, ret
             (".ctor", 1) => Described([value], null, [0x02, 0x03, 0x7D, .. field, 0x2A]),
             _ => null,
@@ -253,7 +252,7 @@ public static class ProgramOptional
 public static class ProgramStruct
 {
     /// <summary>What turns the token of a type, 0x02000000 and its row, into one of the range for the zeros. Lean adds the same (<c>zeroOf</c>).</summary>
-    private const int Zeros = SyntheticTokens.Zeros - 0x02000000;
+    internal const int Zeros = SyntheticTokens.Zeros - 0x02000000;
 
     /// <summary>The constructor that stands for <c>initobj</c>: the row of the struct in a table that metadata does not have. Its body does nothing.</summary>
     [Verify]
@@ -267,9 +266,10 @@ public static class ProgramStruct
 
     public static ProgramMethod ZeroMethod(int type, string name)
     {
-        // Nothing but ret, behind a header of one byte.
-        byte[] body = [0x06, 0x2A];
-        return new(Zero(type), type, false, false, [ProgramKind.Of(type)], null, 0, [], body, ProgramDecoder.Decode(body, false).Code!, name + "::initobj");
+        var full = name + "::initobj";
+        // Nothing but ret.
+        var (body, code) = DescribedCode.Of(full, [0x2A]);
+        return new(Zero(type), type, false, false, [ProgramKind.Of(type)], null, 0, [], body, code, full);
     }
 }
 
@@ -292,8 +292,18 @@ public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsV
     /// It decides only whether the proof is tried (ADR-05).
     /// </summary>
     public int? PathsOfACall { get; init; }
+
+    /// <summary>Whether it is a described member of <c>ImmutableArray</c>, which looks at the array behind the value (<see cref="ProgramImmutable"/>).</summary>
+    public bool ReadsImmutable { get; init; }
+
+    /// <summary>Whether it is a described search through an array or a list (ADR-74), whose loop Lean knows by its instructions. The loop of any other method needs a rule of its own.</summary>
+    public bool IsSearch { get; init; }
+
+    /// <summary>Whether it is described and a query of <c>Where</c> or <c>Select</c> can be its first argument (ADR-75). Into any other method none goes.</summary>
+    public bool TakesQuery { get; init; }
 }
 
+/// <summary>What a member outside the assembly is to the model. A new value stands at the end: approved rules of Selvage know the others by their numbers.</summary>
 public enum ExternalKind
 {
     /// <summary><c>System.Object::.ctor</c>.</summary>
@@ -335,7 +345,7 @@ public enum ExternalKind
     /// <summary><c>string.Concat</c> with an array of strings (ADR-31).</summary>
     JoinAll,
 
-    /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>, from 1 on. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
+    /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
     Character,
 
     /// <summary>A member of <c>BigInteger</c> the model computes itself (ADR-36); <see cref="ProgramExternal.Operation"/> says which one.</summary>
@@ -356,12 +366,25 @@ public enum ExternalKind
     /// <summary><c>TryGetValue</c> of a dictionary (ADR-62). The result here is the value it writes; <see cref="ProgramQuestions.Resolve"/> puts <see cref="ProgramOp.TryGet"/> in place of the call.</summary>
     TryGet,
 
-    /// <summary><c>int.ToString(IFormatProvider)</c> and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-64).</summary>
+    /// <summary><c>int.ToString(IFormatProvider)</c> or that of <c>long</c>, and <c>CultureInfo.InvariantCulture</c>, which counts only directly before it (ADR-64, ADR-71).</summary>
     IntText,
     Invariant,
 
     /// <summary><c>Object.ToString</c> on an enum of the assembly; <see cref="ProgramWritten.Resolve"/> puts the described method in its place (ADR-64).</summary>
     NameOf,
+
+    /// <summary>The number of a text as a constant, and the comparison of two of them (ADR-71), as <see cref="ProgramExternal.Operation"/> says. It is in no assembly; the described methods of <c>string</c> call it.</summary>
+    TextNumber,
+
+    /// <summary>How many entries an array or a list has. Only the described methods of <c>Enumerable</c> ask (ADR-74).</summary>
+    SequenceLength,
+
+    /// <summary>An entry of an array or a list, for the same methods.</summary>
+    SequenceItem,
+
+    /// <summary>A new array or list without entries, and one more entry at its end. Only the loop behind <c>ToArray</c> and <c>ToList</c> calls them (ADR-75).</summary>
+    SequenceNew,
+    SequenceAdd,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -381,7 +404,7 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// <summary>The delegate type in the same way, as in <see cref="ProgramKind.Type"/>; for <see cref="ExternalKind.Opaque"/> the type that has the method, which a constructor makes.</summary>
     public int Type { get; init; }
 
-    /// <summary>For <see cref="ExternalKind.BigInteger"/> and <see cref="ExternalKind.Decimal"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
+    /// <summary>For <see cref="ExternalKind.BigInteger"/>, <see cref="ExternalKind.Decimal"/> and <see cref="ExternalKind.TextNumber"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
     public string? Operation { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
@@ -414,7 +437,7 @@ public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class,
 }
 
 /// <summary>
-/// A reference that an initializer puts into a field or gives to a constructor. Only <see cref="ProgramInitializers"/> goes through that code, so the fourth pass of <see cref="ProgramPaths"/> gets what it does with the types.
+/// A reference that an initializer puts into a field or gives to a constructor. Only <see cref="StaticFields"/> goes through that code, so the fourth pass of <see cref="ProgramPaths"/> gets what it does with the types.
 /// </summary>
 /// <param name="Owner">The field, or the constructor.</param>
 /// <param name="At">0 for a field, otherwise the parameter; 0 is the new object.</param>
@@ -428,16 +451,16 @@ public sealed record ProgramOverride(int Class, int Method, int Target);
 
 /// <summary>A method together with everything it can reach, as <c>Selvage.Program.Image</c> describes it.</summary>
 public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Methods, IReadOnlyList<ProgramExternal> Externals, IReadOnlyList<ProgramField> Fields,
-    IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics)
+    IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics, IReadOnlyList<int>? Cleared = null)
 {
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
-    public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
+    public IReadOnlyDictionary<BigInteger, string> Texts { get; init; } = new Dictionary<BigInteger, string>();
 
     /// <summary>The fields with a set or a dictionary the program asks for a key, with its type as a signature writes it.</summary>
     public IReadOnlyDictionary<int, string> Keyed { get; init; } = new Dictionary<int, string>();
 
     /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
-    public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
+    public IReadOnlyDictionary<BigInteger, string> RuleTexts { get; init; } = new Dictionary<BigInteger, string>();
     /// <summary>
     /// What the program does before a throw and the model has no meaning for: calls of .NET that are known by their types alone, exceptions that are not thrown
     /// at once, and the use of a caught exception (ADR-12). It is about the whole program, so an open path need not come to any of it.
@@ -483,10 +506,10 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     public bool HasTexts { get; } = Classes.Any(c => c.Token == ProgramStrings.Class);
 
     /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
-    public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
+    public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token) || c.Token == ProgramImmutable.Class).Select(c => c.Token)];
 
-    /// <summary>The structs. IL calls their methods on an address as well.</summary>
-    public IReadOnlyList<int> Structs { get; } = [.. Classes.Where(c => c.IsStruct).Select(c => c.Token)];
+    /// <summary>The structs. IL calls their methods on an address as well. An <c>initobj</c> names a tuple by a specification, which stands here beside the token of the tuple (<see cref="Cleared"/>).</summary>
+    public IReadOnlyList<int> Structs { get; } = [.. Classes.Where(c => c.IsStruct).Select(c => c.Token), .. Cleared ?? []];
 }
 
 /// <summary>The instructions that only the model of programs has; <see cref="Core"/> stands for one of <see cref="CilOp"/>.</summary>

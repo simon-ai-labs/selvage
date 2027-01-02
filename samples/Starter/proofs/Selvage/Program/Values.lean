@@ -24,7 +24,7 @@ noncomputable def SVal.den (E : Env) : SVal → Value
   | .double b => .double b
   | .big t => .big (E.int t)
   | .place n => .place n
-  | .built n l => .built (BitVec.ofInt 64 (E.int n), BitVec.ofInt 32 (E.int l))
+  | .built n l => .built (E.int n, BitVec.ofInt 32 (E.int l))
 
 /-- The reference names nothing, or an object from before the call that fits its class, or an array or a list of its type. -/
 def Env.Knows (E : Env) (l : Loc) : Prop := Refers E.image E.world.heap (locClass E.image E.params l) (E.loc l) ∧
@@ -37,7 +37,7 @@ def SVal.Ok (E : Env) (n : Nat) : SVal → Prop
   | .loc l => E.Knows l
   | .new m => m < n
   | .size t => 0 ≤ E.int t ∧ E.int t ≤ 0x7FFFFFC7
-  | .built n l => In64 (E.int n) ∧ 0 ≤ E.int l ∧ E.int l ≤ 0x7FFFFFFF
+  | .built _ l => 0 ≤ E.int l ∧ E.int l ≤ 0x7FFFFFFF
   | _ => True
 
 def AllOk (E : Env) (n : Nat) (vs : List SVal) : Prop := ∀ v ∈ vs, v.Ok E n
@@ -589,11 +589,15 @@ theorem eqInt_false {a b : Int} : eqInt a b = false ↔ a ≠ b := by
 
 theorem bif_false {a b : Bool} : (bif a then b else false) = true ↔ a = true ∧ b = true := by cases a <;> simp
 
+theorem together_sound {a b : Option Nat} (h : together a b = true) : a = b := by
+  cases a <;> cases b <;> simp_all [together]
+
 theorem loc_alike {a b : Loc} (h : a.alike b = true) : a = b := by
   fun_induction Loc.alike a b <;> simp_all
+  exact together_sound ‹_›
 
 theorem alike_sound {a b : Term} (h : a.alike b = true) : a = b := by
-  fun_induction Term.alike a b <;> grind [loc_alike, eqInt_iff, Nat.eq_of_beq_eq_true]
+  fun_induction Term.alike a b <;> grind [loc_alike, together_sound, eqInt_iff, Nat.eq_of_beq_eq_true]
 
 theorem lookup_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : lookup path q = some b) :
     b = true ↔ E.prop q := by
@@ -979,6 +983,17 @@ theorem learn_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term}
 
 @[simp] theorem prop_mkIff (p q : Term) : E.prop (p.mkIff q) ↔ (E.prop p ↔ E.prop q) := by
   unfold Term.mkIff; split <;> simp [Env.prop]
+
+theorem pathVC_sound {path : List (Term × Bool)} (hp : PathOk E path) {v : VC} (h : (pathVC path v).holds E) : v.holds E := by
+  induction path with
+  | nil => exact h
+  | cons e rest ih =>
+    obtain ⟨t, b⟩ := e
+    refine ih (fun e he => hp e (List.mem_cons_of_mem _ he)) (h ?_)
+    have := hp (t, b) (List.mem_cons_self ..)
+    cases b with
+    | true => exact this.mp rfl
+    | false => exact fun ht => Bool.false_ne_true (this.mpr ht)
 
 theorem under_sound {path : List (Term × Bool)} (hp : PathOk E path) (q : Term) : E.prop (q.under path) ↔ E.prop q := by
   induction q with

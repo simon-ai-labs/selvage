@@ -207,20 +207,41 @@ private def Search.guess (q : Search) (adjust : Loop → Loop) : Option Loop := 
   return settled q.pass (2 * (a.length + l.length)) (adjust L)
 
 /-- The loop of the entry. A body without one gets a `Loop` that nothing reaches. -/
-def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) : Option Loop := do
+def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (choices : List (List Nat × Nat)) (scans : List Scan) (origins : List Nat := []) : Option Loop := do
   let (args, _) ← start c.params 0
   let m ← p.image.method p.image.entry
   let code ← assoc p.codes p.image.entry
-  let [it] := c.items | none
-  let (a, b) ← it.params c.params args
-  let rule := some ⟨it, a, b, counters⟩
+  let pairs ← pairsOf p.image c.params args (compared origins c.items)
+  let rule := some ⟨pairs, counters, choices, scans⟩
   let heads := heads code.instrs
-  if heads.isEmpty then return { loops := false, head := code.instrs.foldl (fun n (pc, _, _) => max n (pc + 1)) 0, args := [], locals := [], facts := [] }
+  if heads.isEmpty then return { loops := false, head := code.instrs.foldl (fun n (pc, _, _) => max n (pc + 1)) 0, args := [], locals := [], facts := [], choices, scans, origins }
   heads.findSome? fun head => Search.guess {
     head
-    first := arrivals (enterVC p p.image.entry args fun f => runToVC c.params p head fuel f ⟨[], [], [], [], [], rule⟩ pack fun _ _ => .fail)
+    -- With what the precondition says, as in `enterLoop`.
+    first := arrivals (observeAll c.params p args none c.observe ⟨[], [], [], [], [], rule⟩ fun env w =>
+      match translate (env ++ startEntries origins 0 c.items) none c.requires with
+      | some (.bool, d, v) => enterVC p p.image.entry args fun f =>
+        runToVC c.params p head fuel f { w with path := learn w.path (d.mkAnd v) true } pack fun _ _ => .fail
+      | _ => .fail)
     pass := fun L => arrivals (runToVC c.params p head fuel ⟨m, code, L.args, L.locals, [], head⟩
-      ⟨[], [], [], learnAll [] L.facts, [], rule⟩ pack fun _ _ => .fail) } id
+      ⟨[], [], [], learnAll [] L.facts, [], rule⟩ pack fun _ _ => .fail) } ({ · with choices, scans, origins })
+
+/-- A call that decides one of several comparisons, and nobody has said which. -/
+private def unpackKey : Term → List Nat
+  | .add (.lit n) t => n.toNat :: unpackKey t
+  | _ => []
+private def undecidedIn : VC → Option (List Nat)
+  | .need .ff (.done t) => if (unpackKey t).isEmpty then none else some (unpackKey t)
+  | .need _ v | .assume _ v => undecidedIn v
+  | .fork _ a b | .all a b => undecidedIn a <|> undecidedIn b
+  | _ => none
+
+/-- A scan that nobody has listed: the marker of `unlisted`. -/
+private def unlistedIn : VC → Option Scan
+  | .need .ff (.done (.iff (.addr l) t)) => some ⟨l, t⟩
+  | .need _ v | .assume _ v => unlistedIn v
+  | .fork _ a b | .all a b => unlistedIn a <|> unlistedIn b
+  | _ => none
 
 /-- Of the slots that hold zero at first, one that grows by 1 in every pass is the position, and any other one that grows is the
     number found so far. -/
@@ -367,6 +388,10 @@ instance : FromData External := ⟨fun
   | .node ``External.exception [e, n] => return .exception (← get e) (← get n)
   | .node ``External.listCount _ => some .listCount
   | .node ``External.listItem [k, e] => return .listItem (← get k) (← get e)
+  | .node ``External.sequenceLength _ => some .sequenceLength
+  | .node ``External.sequenceItem [k] => return .sequenceItem (← get k)
+  | .node ``External.sequenceNew [l, k] => return .sequenceNew (← get l) (← get k)
+  | .node ``External.sequenceAdd [k] => return .sequenceAdd (← get k)
   | .node ``External.comparerNew _ => some .comparerNew
   | .node ``External.reverseInts _ => some .reverseInts
   | .node ``External.iteratorEqual _ => some .iteratorEqual
@@ -378,7 +403,7 @@ instance : FromData External := ⟨fun
   | .node ``External.character [n] => return .character (← get n)
   | .node ``External.ask [q] => return .ask (← get q)
   | .node ``External.tryGet [k] => return .tryGet (← get k)
-  | .node ``External.decimal _ => some .decimal
+  | .node ``External.decimal [wide] => return .decimal (← get wide)
   | .node ``External.invariant _ => some .invariant
   | .node ``External.nameOf _ => some .nameOf
   | .node ``External.big [op] => return .big (← get op)
@@ -458,7 +483,7 @@ instance : FromData Observation := ⟨fun
   | .node ``Observation.asked [p, k, ty] => return .asked (← get p) (← get k) (← get ty)
   | _ => none⟩
 instance : FromData Items := ⟨fun
-  | .node ``Items.mk [l, r, o, s, a] => return ⟨← get l, ← get r, ← get o, ← get s, ← get a⟩
+  | .node ``Items.mk [l, r, o, s, a, u, c] => return ⟨← get l, ← get r, ← get o, ← get s, ← get a, ← get u, ← get c⟩
   | _ => none⟩
 instance : FromData Contract := ⟨fun
   | .node ``Contract.mk [p, r, o, i, q, e] => return ⟨← get p, ← get r, ← get o, ← get i, ← get q, ← get e⟩
@@ -497,6 +522,9 @@ deriving instance ToExpr for Image
 deriving instance ToExpr for Code
 deriving instance ToExpr for Program
 deriving instance ToExpr for SVal
+deriving instance ToExpr for Scan
+deriving instance ToExpr for LinkKind
+deriving instance ToExpr for Link
 deriving instance ToExpr for Loop
 
 /-- `rfl` for a closed equation, left to the kernel. -/
@@ -530,6 +558,97 @@ private def withConditions (conds : Lean.Expr) (value : VC) : MetaM (Lean.Expr �
   let h2 ← byKernel (← mkEq (← mkAppM ``VC.bodies #[conds]) bodies) bodies
   return (← mkAppM ``holds_of_eqs #[h1, h2, first, proof], first.mvarId! :: goals)
 
+/-- Closes a goal or fails. What it does is said below, where the steps are. -/
+syntax "sel_probe" : tactic
+
+/-- Whether the conditions hold as far as the steps below can see. Nothing of the attempt is kept. -/
+private def probe (vcs : List VC) : TacticM Bool := do
+  let start ← saveState
+  let mut holds := true
+  for vc in vcs do
+    if holds then
+      holds ← tryCatchRuntimeEx (do
+        let goal ← holdsGoal (toExpr vc)
+        setGoals [goal.mvarId!]
+        evalTactic (← `(tactic| (intro E; sel_probe)))
+        return (← getUnsolvedGoals).isEmpty) fun _ => return false
+  start.restore
+  return holds
+
+/-- What a rule with several comparisons leaves open is tried out: which of them a call decides, which one bounds the position, and for which
+    one the position refutes it. A wrong guess leaves conditions open, as the first one does if none fits. -/
+private def guessAbout (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) (origins : List Nat) : TacticM (Option Loop) := do
+  let some (args, _) := start c.params 0 | return none
+  let some pairs := pairsOf p.image c.params args (compared origins c.items) | return none
+  let conds := fun (L : Loop) => enterLoop c p fuel counters L :: if L.loops then [aroundLoop c p fuel counters L] else []
+  let text := fun (v : VC) => toString (repr v)
+  let mut choices := []
+  let mut scans : List Scan := []
+  let mut found := none
+  repeat
+    let some L := guessLoop c p fuel counters choices scans origins | break
+    found := some L
+    let before := conds L
+    if let some s := before.findSome? unlistedIn then
+      if scans.contains s then break
+      scans := scans ++ [s]
+      continue
+    let some key := before.findSome? undecidedIn | break
+    let (a :: b :: _) := key | break
+    let others := (before.flatMap VC.bodies).map text
+    let candidates := (Compared.candidates a b 0 pairs).map (·.1)
+    let some first := candidates.head? | break
+    let fits ← candidates.findM? fun n => do
+      let bodies := (conds { L with choices := choices ++ [(key, n)] }).flatMap VC.bodies
+      probe (bodies.filter fun v => !others.contains (text v))
+    choices := choices ++ [(key, fits.getD first)]
+  let some L := found | return none
+  let numbered := pairs.zipIdx
+  -- What a scan of the run has to do with a comparison of the rule about the same entries is tried out too (ADR-74).
+  let plain := (enterLoop c p fuel counters L).bodies.map text
+  let mut links : List Link := []
+  for (s, k) in scans.zipIdx do
+    for (q, n) in numbered do
+      if s.of = .arg q.left ∧ q.left = q.right ∧ q.items.anyOrder = false ∧ q.items.late = false ∧ s.simple = true then
+        for kind in [LinkKind.sub, .sup, .apart, .cover] do
+          let bodies := (enterLoop c p fuel counters { L with links := [⟨k, n, kind⟩] }).bodies
+          if ← probe (bodies.filter fun v => !plain.contains (text v)) then links := links ++ [⟨k, n, kind⟩]
+  let L : Loop := { L with links }
+  -- One comparison for every two parameters.
+  let leads := if L.loops then (numbered.filter fun (q, n) => !(pairs.take n).any fun r => r.left = q.left ∧ r.right = q.right).map (·.2) else [0]
+  let lead ← if leads.length ≤ 1 then pure 0 else do
+    let fits ← leads.findM? fun lead => let vc := aroundLoop c p fuel counters { L with lead }; probe (vc.rest :: vc.bodies)
+    pure (fits.getD 0)
+  let L := { L with lead }
+  if pairs.length ≤ 1 ∧ pairs.all (!·.items.late) then return some L
+  if ← probe [(enterLoop c p fuel counters L).rest] then return some L
+  let witness ← (numbered.filter (!·.1.items.anyOrder)).findM? fun (_, n) => probe [(enterLoop c p fuel counters { L with witness := some n }).rest]
+  return some { L with witness := witness.map (·.2) }
+
+/-- A condition for the entries of the result is followed about the parameters the method can return. In a loop it then has to hold at every
+    position, so this is tried out: about all of them, about one, and about none. -/
+private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) : TacticM (Option Loop) := do
+  unless c.items.any (·.atResult) do return ← guessAbout c p fuel counters []
+  let some (.items _ entry) := c.returns | return none
+  let all := c.params.zipIdx.filterMap fun (k, n) => match k with
+    | .items _ k => if k = entry ∧ k ≠ .other then some n else none
+    | _ => none
+  let some code := assoc p.codes p.image.entry | return none
+  if (heads code.instrs).isEmpty then return ← guessAbout c p fuel counters all
+  let sets := (all :: (if all.length > 1 then all.map ([·]) ++ [[]] else if all.isEmpty then [] else [[]])).filter fun o => !(compared o c.items).isEmpty
+  let mut first := none
+  for origins in sets do
+    if let some L ← guessAbout c p fuel counters origins then
+      first := first <|> some L
+      if ← probe ((enterLoop c p fuel counters L :: if L.loops then [aroundLoop c p fuel counters L] else []).flatMap fun vc => vc.rest :: vc.bodies) then return some L
+  return first
+
+/-- Whether some method of the program is one of the described searches through an array or a list. -/
+private def hasScan (p : Program) : Bool := p.image.methods.any fun m => (scanOf p m.token).isSome
+
+/-- Whether some method of the program is the loop behind `ToArray` and `ToList`. -/
+private def hasGather (p : Program) : Bool := p.image.methods.any fun m => (gatherOf p m.token).isSome
+
 elab "sel_conditions " fuel:num : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← whnfR (← instantiateMVars (← goal.getType))
@@ -550,7 +669,15 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
     let (args, _, _) ← forallMetaTelescope (← inferType proof)
     goal.assign (mkAppN proof args)
     replaceMainGoal (args.toList.map (·.mvarId!))
-  else if rule.items.isEmpty then
+    return
+  let steps' := fuel.getNat
+  let ordered := rule.inAnyOrder
+  let counts := if ordered.isEmpty then [] else guessCounts decoded steps'
+  let counters := counts.map (·.1)
+  -- A rule that compares nothing needs what the other path knows of a scan, or of a query, only where there is one.
+  let queried := hasGather decoded
+  let guess ← if rule.items.isEmpty ∧ !(hasScan decoded) ∧ !queried ∨ 1 < ordered.length then pure none else guessComparisons rule decoded steps' counters
+  if rule.items.isEmpty ∧ guess.all (fun L => L.scans.isEmpty && !queried) then
     let conds ← mkAppM ``conditions #[contract, program, steps]
     let vc := toExpr (conditions rule decoded fuel.getNat)
     let hvc ← byKernel (← mkEq conds vc) vc
@@ -561,24 +688,29 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
     goal.assign (mkAppN proof args)
     replaceMainGoal [valid.mvarId!, types.mvarId!, rest.mvarId!]
   else
-    let [it] := rule.items | throwError "the rule compares more than one pair"
-    let items ← mkAppM ``Contract.items #[contract]
-    let list ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) items)
-    let some (_, item, _) := list.app3? ``List.cons | throwError "unexpected term: {list}"
-    let single ← mkListLit (← inferType item) [item]
-    let hitems ← byKernel (← mkEq items single) single
-    let counts := if it.anyOrder then guessCounts decoded fuel.getNat else []
-    let counters := counts.map (·.1)
-    let some guess := guessLoop rule decoded fuel.getNat counters | throwError "the body has no loop the proof can follow"
+    unless ordered.length ≤ 1 do throwError "the rule compares more than one pair in any order"
+    let some guess := guess | throwError "the body has no loop the proof can follow"
+    let list ← mkAppM ``Contract.inAnyOrder #[contract]
+    let item ← match ordered with
+      | [] => pure none
+      | _ => do
+        let found ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) list)
+        let some (_, item, _) := found.app3? ``List.cons | throwError "unexpected term: {found}"
+        pure (some item)
+    let single ← mkListLit (mkConst ``Items) item.toList
+    let hitems ← byKernel (← mkEq list single) single
     let mut goals := []
-    let mut counted ← mkAppOptM ``AllCounted.nil #[item, program, steps]
-    for (t, L) in counts.reverse do
-      let token := toExpr t
-      let loop := toExpr L
-      let (enter, first) ← withConditions (← mkAppM ``countEnter #[program, steps, token, loop]) (countEnter decoded fuel.getNat t L)
-      let (around, second) ← withConditions (← mkAppM ``countAround #[item, program, steps, token, loop]) (countAround it decoded fuel.getNat t L)
-      counted ← mkAppM ``AllCounted.cons #[loop, enter, around, counted]
-      goals := first ++ second ++ goals
+    let mut counted := none
+    if let (some item, [it]) := (item, ordered) then
+      let mut all ← mkAppOptM ``AllCounted.nil #[item, program, steps]
+      for (t, L) in counts.reverse do
+        let token := toExpr t
+        let loop := toExpr L
+        let (enter, first) ← withConditions (← mkAppM ``countEnter #[program, steps, token, loop]) (countEnter decoded steps' t L)
+        let (around, second) ← withConditions (← mkAppM ``countAround #[item, program, steps, token, loop]) (countAround it decoded steps' t L)
+        all ← mkAppM ``AllCounted.cons #[loop, enter, around, all]
+        goals := first ++ second ++ goals
+      counted := some all
     let loop := toExpr guess
     let tokens := toExpr counters
     let (enter, first) ← withConditions (← mkAppM ``enterLoop #[contract, program, steps, tokens, loop]) (enterLoop rule decoded fuel.getNat counters guess)
@@ -592,10 +724,16 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
           mkForallFVars #[E] (← mkAppM ``VC.holds #[← mkAppM ``aroundLoop #[contract, program, steps, tokens, loop], E])))
         let [] ← goal.mvarId!.intro1 >>= fun (h, g) => g.cases h <&> (·.toList) | throwError "unexpected loop"
         pure (goal, [])
-    let proof ← mkAppOptM ``loop_obligation' #[contract, body, item, program, steps, tokens, loop, hitems, hload]
+    let proof ← match item with
+      | some item => mkAppOptM ``loop_obligation' #[contract, body, item, program, steps, tokens, loop, hitems, hload]
+      | none => mkAppOptM ``loop_ordered #[contract, body, program, steps, loop, hload]
     let (args, _, _) ← forallMetaTelescope (← inferType proof)
-    let [valid, types, counts, enters, passes] := args.toList | throwError "unexpected statement"
-    counts.mvarId!.assign counted
+    let (valid, types, enters, passes) ← match args.toList, counted with
+      | [valid, types, counts, enters, passes], some all => do
+        counts.mvarId!.assign all
+        pure (valid, types, enters, passes)
+      | [valid, types, enters, passes], none => pure (valid, types, enters, passes)
+      | _, _ => throwError "unexpected statement"
     enters.mvarId!.assign enter
     passes.mvarId!.assign around
     goal.assign (mkAppN proof args)
@@ -1014,6 +1152,8 @@ macro "sel_all_terms" : tactic => `(tactic| (
         | sel_omega
         | sel_harder)
     | fail "a path stays open"))
+
+macro_rules | `(tactic| sel_probe) => `(tactic| sel_all_terms)
 
 macro "sel_program " fuel:num : tactic => `(tactic| (
   sel_conditions $fuel

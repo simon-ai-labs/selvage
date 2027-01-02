@@ -14,7 +14,7 @@
 \docsubtitle{What came with each version, and why}
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
-\docversion{1.6.0-dev}
+\docversion{1.7.0-dev}
 \docdate{2\,Jan\,2027}
 \docclassification{Public}
 
@@ -47,10 +47,55 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.6.0-dev}{Date}{2 January 2027}
+  {\covermeta{State}{Toolchain 1.7.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
+
+% =============================================================================
+\section{Version 1.7.0 (in development)}
+
+Not published yet. This version is about lists and the calls that go through them.
+
+\subsection{What can be proven}
+
+\change{574}{The text of a long}
+{\code{id.ToString(CultureInfo.InvariantCulture)} of a \code{long} is proven with its exact text, in the method and in the rule, as for an \code{int} before. Two texts share a number in the proof only if they are the same text, which Lean now proves for
+every \code{long}. Approved rules stay approved; proofs are made anew once.}
+
+\change{567}{Conditions over the entries of a list name what the call has}
+{A clause can say \code{lines.All(l => l != null \&\& l.Units <= most)}: the condition of \code{All} and \code{Any} may read parameters, fields and the result, and a rule may have several of them. Until now one condition about the entry alone was possible. Loops and methods with two such calls are proven too, and a wrong rule is refuted with a list that shows it.}
+
+\change{579}{Methods that take or return a tuple}
+{A tuple of two to seven parts, such as \code{(int Count, string? Problem)}, can be a parameter, a result, a local variable and an entry of a list, and a clause names its parts as you wrote them or as \code{Item1}. So a rule now notices when two parts of the same type are exchanged. Before, every method with a tuple was \code{SEL1009}. A loop over a list of tuples is proven if the rule has an \code{All} or \code{Any} about them.}
+
+\change{571}{IEnumerable, ImmutableArray and more types of entries}
+{A parameter can be an \code{IEnumerable<T>} or an \code{ImmutableArray<T>}, and the entries of these and of lists can be structs, tuples and classes that are not \code{sealed}; a clause can also ask strings, as in \code{names.Any(x => x == name)}. So a method no longer has to take a list only for the sake of its rule, and \code{default(ImmutableArray<T>)} ends in the exception that .NET throws.}
+
+\change{570}{A method with a rule can return a list}
+{A method that returns a \code{List<T>}, an \code{IReadOnlyList<T>} or an \code{IReadOnlyCollection<T>} can carry a rule, which names \code{Count}, entries and, with \code{All} and \code{Any}, a condition for every entry, also of an array. The message of a refuted rule shows what came back, as in \code{[1, null]}, where it only said ``an array'' before. A method makes such a list with \code{ToList} behind \code{Where} or \code{Select} (569); \code{new List<T>()} is not possible yet.}
+
+\change{569}{\code{Where} and \code{Select} with \code{ToArray} or \code{ToList}}
+{A method can filter and transform an array or a list, as in \code{lines.Where(l => \ldots).Select(l => l.Cents).ToList()}, and the rule can say how many entries come back and what holds for each of them. The source is read where .NET reads it, at \code{ToList} and not at \code{Where}. A query that leaves the method, such as one in a field, is refused, because nobody knows when it runs.}
+
+\change{568}{\code{Count}, \code{First} and \code{FirstOrDefault} over arrays and lists}
+{A method can count the entries that meet a condition or search for the first one, and the rule can say so with \code{lines.Count(l => \ldots)} and \code{lines.Any(l => \ldots)}. Until now such a method was outside of what Selvage reads and had to be rewritten as a loop. \code{First} without a match is the exception of .NET and not a proof, and \code{Any()} and \code{Count()} ask for the length.}
+
+\subsection{Clearer results}
+
+\change{575}{A rule that is too large always says so}
+{If a proof needs more memory than Lean may use, the rule is open with \code{SEL3002} also where Lean crashed over it, and a contract that is too deep is \code{SEL1001} instead of ending the build without a message. A Lean that the system ended is \code{SEL4010} now, because that says nothing about the rule.}
+
+\subsection{For contributors}
+
+\change{566}{How LINQ calls on a list will be proven is decided}
+{\code{Count}, \code{First}, \code{Where} and \code{Select} will be read as ordinary loops, so the order of the calls, their effects and their exceptions are those of .NET, and nobody writes an invariant for them. ADR-70 has the decision, and a trial proves a rule about \code{Count} and one about \code{Where} for lists of every length. No method is proven that was not proven before.}
+
+\change{496}{Each described member of .NET stands in one table}
+{What the model knows about a member such as \code{Math.Clamp} or \code{Enumerable.Any} is now a method of its own, and two tables name these methods in the order in which they are asked. Bodies written for such members share one header, which also fits long ones, and their exceptions one list of numbers. The proof files are the same as before.}
+
+\change{497}{Reading the metadata of a DLL has parts of its own}
+{The class that read a program from a DLL answered many questions at once. What a type is, who may use a member, what the runtime may not load, which override a virtual call reaches and what a static field holds are classes of their own now. Only one class adds rows to the tables of methods, fields and classes that Lean believes. The proof files are the same as before.}
 
 % =============================================================================
 \section{Version 1.6.0 (in development)}

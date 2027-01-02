@@ -176,6 +176,6 @@ Neither did anything compare the signatures of decision 9 for `Invoke` of an `Ac
   **A rule about such a method can have been proven and now ends in `SEL1101`**, without a search.
 - **Outside ADR-14:** `foreach` over a list; `SequenceEqual` without a comparer, with one from a field or a parameter, or on entries that are a `Nullable<T>` or a struct; on arrays the call `a.SequenceEqual(b, …)`,
   which the compiler binds to `MemoryExtensions` (write `Enumerable.SequenceEqual(a, b, …)`); LINQ such as `All`, `Count` and `Order`; sorting; spans and `IEnumerable<T>`;
-  a list as a result, or changed by the method (in a field and behind an interface it is read since [ADR-61](ADR-61-lists-in-fields-and-interfaces.md)); a list against an array; more than one pair in a rule.
+  a list as a result (possible since [ADR-76](ADR-76-lists-as-a-result.md)), or changed by the method (in a field and behind an interface it is read since [ADR-61](ADR-61-lists-in-fields-and-interfaces.md)); a list against an array; more than one pair in a rule (since [ADR-73](ADR-73-conditions-over-entries.md) only more than one in any order).
 - **Evidence.** The digest of the library changes, so every rule is proven again. The contract format gets `anyOrder` and the list types; a
   contract without them keeps its digest.

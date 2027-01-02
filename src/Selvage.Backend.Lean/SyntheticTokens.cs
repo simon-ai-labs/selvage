@@ -8,15 +8,22 @@ namespace Selvage.Backend.Lean;
 /// </summary>
 /// <remarks>
 /// 0x70: the literals of the assembly, and row 0 for a literal no table explains. 0x71: a metadata token that no body
-/// names (<see cref="TokenLabels"/>, ADR-52); only the text of a proof file has it. 0x77: what asks a condition for every entry (ADR-63), by the type of the entry. 0x78: the questions for a key (ADR-62).
+/// names (<see cref="TokenLabels"/>, ADR-52); only the text of a proof file has it. 0x72: a part of a tuple that no instruction names, and 0x73: a tuple of zeros within another one, by the exact type (ADR-78). 0x74: the class with the members of <c>ImmutableArray</c> (ADR-77), and from 0x74010000 on the classes and methods that stand for a query of <c>Where</c> or <c>Select</c> (ADR-75), by the types of its entries.
+/// 0x75: what the searches through a sequence call, and their local variables (ADR-74), by the type of the entry. 0x76: the numbers of the texts the program compares with (ADR-71). 0x77: what asks a condition for every entry (ADR-63), by the type of the entry. 0x78: the questions for a key (ADR-62).
 /// 0x79: the length and the entries of an array as steps of a place (ADR-29).
 /// 0x7A: <c>initobj</c> of a struct, by the row of its type (ADR-23). 0x7B: <c>string</c>, its fields and its constructor (ADR-21), and its
-/// characters from index 1 on (ADR-28). 0x7C: constructors of exceptions that described methods call. 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
+/// characters (ADR-28). 0x7C: constructors of exceptions that described methods call (<see cref="DescribedExceptions"/>). 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
 /// </remarks>
 public static class SyntheticTokens
 {
     public const int Literals = 0x70000000;
     public const int Labels = 0x71000000;
+    public const int Parts = 0x72000000;
+    public const int EmptyTuples = 0x73000000;
+    public const int Immutables = 0x74000000;
+    public const int Queries = Immutables + 0x10000;
+    public const int Searches = 0x75000000;
+    public const int Numbers = 0x76000000;
     public const int Predicates = 0x77000000;
     public const int Questions = 0x78000000;
     public const int Steps = 0x79000000;
@@ -26,11 +33,19 @@ public static class SyntheticTokens
     public const int OptionalFields = 0x7D000000;
     public const int OptionalClasses = 0x7E000000;
 
+    /// <summary>Whether the token is that of a class, a field or a method of a query (ADR-75).</summary>
+    public static bool IsOfQuery(int token) => token is >= Queries and < Searches;
+
     /// <summary>Every range, with what it is for.</summary>
     public static IReadOnlyList<(int Start, string Use)> Ranges { get; } =
     [
         (Literals, "literals"),
         (Labels, "tokens that no body names"),
+        (Parts, "parts of tuples that no instruction names"),
+        (EmptyTuples, "tuples of zeros in another tuple"),
+        (Immutables, "the class of ImmutableArray and queries over a sequence"),
+        (Searches, "searches through a sequence"),
+        (Numbers, "numbers of texts"),
         (Predicates, "conditions for all entries"),
         (Questions, "questions about keys"),
         (Steps, "steps into an array"),

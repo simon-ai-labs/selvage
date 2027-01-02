@@ -68,6 +68,38 @@ public sealed class OracleTests
             """);
     }
 
+    /// <summary>The proof passed the memory that Lean may use, and Lean could not say so in its output. That is about the rule and no failure of the tool.</summary>
+    // issue 575
+    [TestMethod]
+    public async Task RuleThatNeedsTooMuchMemoryIsOpenAndHidesNoCounterexample()
+    {
+        const string says = "libc++abi: terminating due to uncaught exception of type lean::memory_exception: excessive memory consumption detected at 'interpreter' (potential solution: increase memory consumption threshold)\n";
+        var fixture = Fixture.Create("Large", Source() + """
+
+            public static class Single
+            {
+                [Verify]
+                public static long Same(long a)
+                {
+                    Spec.Ensures((long r) => r == a);
+                    return a;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--lake", LakeWhoseLeanCrashes(says));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "Code.cs(16,24): error SEL3002: Method Same is not proven. The proof needs more memory than the prover may use.");
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.AreEqual(Codes.Refuted, results.Single(r => r.Title == "Rare").Code, run.ToString());
+        Assert.AreEqual(ResultStatus.Unknown, results.Single(r => r.Title == "Same").Status);
+
+        var check = await fixture.RunAsync("check", outDir);
+        StringAssert.Contains(check.Out, "SEL3002", "The decision from the evidence says the same as the run.");
+    }
+
     [TestMethod]
     public async Task CrashOfLeanIsExplainedAndHidesNoCounterexample()
     {

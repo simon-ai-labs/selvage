@@ -466,7 +466,6 @@ public sealed class ProgramRuleTests
                 [Verify] public static string InLong(Wide s) { Spec.Ensures((string r) => r != null); return s.ToString(); }
                 [Verify] public static string Foreign(int n) { Spec.Ensures((string r) => r != null); return ((DayOfWeek)n).ToString(); }
                 [Verify] public static string Local(int n) { Spec.Ensures((string r) => r != null); return n.ToString(); }
-                [Verify] public static string Long(long n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.InvariantCulture); }
                 [Verify] public static string Format(int n) { Spec.Ensures((string r) => r != null); return n.ToString("N2", CultureInfo.InvariantCulture); }
                 [Verify] public static string Current(int n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.CurrentCulture); }
                 [Verify] public static string Hole(int n) { Spec.Ensures((string r) => r != null); return $"{n}"; }
@@ -479,15 +478,72 @@ public sealed class ProgramRuleTests
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Is(ResultStatus.Proven, "Number", "Name", "Chosen", "Line", "Same", "Is", "Never", "Kept");
         Is(ResultStatus.Refuted, "NumberWrong", "AlwaysNamed");
-        Is(ResultStatus.Unsupported, "Flags", "Doubled", "InLong", "Foreign", "Local", "Long", "Format", "Current", "Hole");
+        Is(ResultStatus.Unsupported, "Flags", "Doubled", "InLong", "Foreign", "Local", "Format", "Current", "Hole");
         Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason);
         Assert.Contains("[Flags]", Result(outDir, "Flags").Reason);
         Assert.Contains("One and Eins have the same value", Result(outDir, "Doubled").Reason);
         Assert.Contains("an enum of uint, long or ulong", Result(outDir, "InLong").Reason);
         Assert.Contains("only ToString() of an enum of the assembly", Result(outDir, "Foreign").Reason);
-        foreach (var other in new[] { "Local", "Long", "Format" })
+        foreach (var other in new[] { "Local", "Format" })
         {
-            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int", Result(outDir, other).Reason);
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason);
+        }
+
+        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason);
+    }
+
+    /// <summary>The text of a long, in the code and in the rule, and beside the text of an int (ADR-71).</summary>
+    [TestMethod]
+    public async Task LongsAsTextsAreProvenAndRefuted() // issue 574
+    {
+        var fixture = Fixture.Create("WrittenLong", """
+            using System;
+            using System.Collections.Generic;
+            using System.Globalization;
+            using Selvage;
+
+            namespace WrittenLong;
+
+            public sealed class Order { public long Id; public int Part; }
+            public static class T
+            {
+                [Verify] public static string Number(long n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Line(Order o) { Spec.Requires(o != null); Spec.Ensures((string r) => r == "Order " + o.Id.ToString(CultureInfo.InvariantCulture) + "/" + o.Part.ToString(CultureInfo.InvariantCulture)); return "Order " + o.Id.ToString(CultureInfo.InvariantCulture) + "/" + o.Part.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool Same(long n, long m) { Spec.Ensures((bool r) => r == (n == m)); return n.ToString(CultureInfo.InvariantCulture) == m.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool SameAsInt(long n, int m) { Spec.Ensures((bool r) => r == (n == m)); return n.ToString(CultureInfo.InvariantCulture) == m.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool Is(long n) { Spec.Ensures((bool r) => r == (n == 4294967338)); return n.ToString(CultureInfo.InvariantCulture) == "4294967338"; }
+                [Verify] public static bool Least(long n) { Spec.Ensures((bool r) => r == (n == long.MinValue)); return n.ToString(CultureInfo.InvariantCulture) == "-9223372036854775808"; }
+                [Verify] public static bool Never(long n) { Spec.Ensures((bool r) => !r); return n.ToString(CultureInfo.InvariantCulture) == "9223372036854775808"; }
+                [Verify] public static string Kept(string code) { Spec.Requires(code == "9223372036854775807"); Spec.Ensures((string r) => r == code); var most = long.MaxValue; return most.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Widened(int n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); long w = n; return w.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool Known(HashSet<string> ids, long n) { Spec.Requires(ids != null); Spec.Ensures((bool r) => r || !r); return ids.Contains(n.ToString(CultureInfo.InvariantCulture)); }
+
+                [Verify] public static string NumberWrong(long n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); return (n == 12 ? 13 : n).ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string NarrowWrong(long n) { Spec.Ensures((string r) => r == n.ToString(CultureInfo.InvariantCulture)); var i = unchecked((int)n); return i.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static bool IsWrong(long n) { Spec.Ensures((bool r) => !r); return n.ToString(CultureInfo.InvariantCulture) == "4294967338"; }
+
+                [Verify] public static string Local(long n) { Spec.Ensures((string r) => r != null); return n.ToString(); }
+                [Verify] public static string Format(long n) { Spec.Ensures((string r) => r != null); return n.ToString("N2", CultureInfo.InvariantCulture); }
+                [Verify] public static string Current(long n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.CurrentCulture); }
+                [Verify] public static string Unsigned(ulong n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Small(uint n) { Spec.Ensures((string r) => r != null); return n.ToString(CultureInfo.InvariantCulture); }
+                [Verify] public static string Hole(long n) { Spec.Ensures((string r) => r != null); return $"{n}"; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles) => Array.ForEach(titles, t => Assert.AreEqual(status, Result(outDir, t).Status, t + ": " + Result(outDir, t).Reason));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Number", "Line", "Same", "SameAsInt", "Is", "Least", "Never", "Kept", "Widened", "Known");
+        Is(ResultStatus.Refuted, "NumberWrong", "NarrowWrong", "IsWrong");
+        Is(ResultStatus.Unsupported, "Local", "Format", "Current", "Unsigned", "Small", "Hole");
+        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason);
+        Assert.Contains("Input (4294967338)", Result(outDir, "IsWrong").Reason);
+        Assert.Contains("n = ", Result(outDir, "NarrowWrong").Reason);
+        foreach (var other in new[] { "Local", "Format", "Unsigned", "Small" })
+        {
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int or a long", Result(outDir, other).Reason);
         }
 
         Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason);
@@ -536,9 +592,183 @@ public sealed class ProgramRuleTests
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Is(ResultStatus.Proven, "Positive", "Debt", "Full", "Named", "Turned", "Fee", "Given");
         Is(ResultStatus.Refuted, "PositiveWrong", "DebtWrong", "FullWrong", "NoList");
-        // A clause cannot say what depends on another value, and a string literal in the condition is a new object for the model.
+        // No clause has the condition of the code, and a string literal in the condition is a new object for the model.
         Is(ResultStatus.Unknown, "Outer", "Big");
-        Is(ResultStatus.Unsupported, "Empty", "First");
+        // Nobody says that Any and FirstOrDefault did something wrong (ADR-74).
+        Is(ResultStatus.Proven, "Empty", "First");
+    }
+
+    /// <summary>Any and Count of an array or a list, and searches through one: Count, First and FirstOrDefault with a condition (ADR-74). Every wrong rule stands beside the right one.</summary>
+    [TestMethod]
+    public async Task SearchesAreProvenAndRefuted() // issue 568
+    {
+        var fixture = Fixture.Create("Sought", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using Selvage;
+
+            namespace Sought;
+
+            public sealed class Line { public int Units; }
+            public static class T
+            {
+                // Without a condition: the length.
+                [Verify] public static bool Some(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any()); return xs.Any(); }
+                [Verify] public static int Size(List<string> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count()); return xs.Count(); }
+                [Verify] public static bool Filled(IReadOnlyList<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Count > 0); return xs.Any(); }
+                [Verify] public static bool SomeWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any()); return xs.Count() > 1; }
+
+                // The number: what the rule says, its bounds, and a condition that names a parameter.
+                [Verify] public static int Positive(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x > 0); }
+                [Verify] public static int Turned(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => !(x <= 0)); }
+                [Verify] public static int Part(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0 && r <= xs.Count && (r == xs.Count) == xs.All(x => x > 0)); return xs.Count(x => x > 0); }
+                [Verify] public static int AtLeast(IReadOnlyList<int> xs, int least) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x >= least) && (r > 0) == xs.Any(x => x >= least)); return xs.Count(x => x >= least); }
+                [Verify] public static int Rest(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Length - xs.Count(x => x <= 0); }
+                [Verify] public static int Full(List<Line> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x != null && x.Units > 0)); return xs.Count(x => x != null && x.Units >= 1); }
+                [Verify] public static int PositiveWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x >= 0); }
+                [Verify] public static int PartWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r < xs.Count || xs.Count == 0); return xs.Count(x => x > 0); }
+                [Verify] public static int AtLeastWrong(int[] xs, int least) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x >= least)); return xs.Count(x => x > least); }
+
+                // The first entry that meets a condition. Without one it is an exception or the default value.
+                [Verify] public static int First(int[] xs) { Spec.Requires(xs != null && xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0 && xs.Any(x => x == r)); return xs.First(x => x > 0); }
+                [Verify] public static Line FirstLine(List<Line> xs) { Spec.Requires(xs != null && xs.Any(x => x != null && x.Units > 5)); Spec.Ensures((Line r) => r != null && r.Units > 5); return xs.First(x => x != null && x.Units > 5); }
+                [Verify] public static int OrZero(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => xs.Any(x => x > 0) ? r > 0 : r == 0); return xs.FirstOrDefault(x => x > 0); }
+                [Verify] public static Line? OrNull(Line[] xs, int least) { Spec.Requires(xs != null); Spec.Ensures((Line? r) => r == null || r.Units >= least); return xs.FirstOrDefault(x => x != null && x.Units >= least); }
+                [Verify] public static int Known(int[] xs) { Spec.Requires(xs != null && xs.All(x => x < 10)); Spec.Ensures((int r) => r < 10); return xs.FirstOrDefault(x => x > 3); }
+                [Verify] public static int NoMatch(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }
+                [Verify] public static int FirstWrong(int[] xs) { Spec.Requires(xs != null && xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 1); return xs.First(x => x > 0); }
+                [Verify] public static int OrZeroWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r > 0); return xs.FirstOrDefault(x => x > 0); }
+                [Verify] public static int NoList(int[] xs) { Spec.Ensures((int r) => r >= 0); return xs.Count(x => x > 0); }
+                [Verify] public static int NoCondition(int[] xs, bool b) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0); Func<int, bool> f = b ? x => x > 0 : null!; return xs.Count(f); }
+
+                // Right, and no proof is found: an array of the method itself, a second First, and an exception the rule names.
+                [Verify] public static int Made(int a) { Spec.Ensures((int r) => r == (a > 0 ? 2 : 1)); return new[] { a, 5, -1 }.Count(x => x > 0); }
+                [Verify] public static int Twice(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == 0); return xs.FirstOrDefault(x => x > 0) - xs.FirstOrDefault(x => x >= 1); }
+                [Verify] public static int Declared(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }
+
+                // Outside the profile.
+                [Verify] public static int Only(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => true); return xs.First(); }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles)
+            => Assert.AreEqual("", string.Join("\n", titles.Select(t => Result(outDir, t)).Where(r => r.Status != status).Select(r => $"{r.Title}: {r.Status}, {r.Reason}")));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Some", "Size", "Filled", "Positive", "Turned", "Part", "AtLeast", "Rest", "Full", "First", "FirstLine", "OrZero", "OrNull", "Known");
+        string[] wrong = ["SomeWrong", "PositiveWrong", "PartWrong", "AtLeastWrong", "FirstWrong", "OrZeroWrong"];
+        Is(ResultStatus.Refuted, wrong);
+        var source = await File.ReadAllLinesAsync(fixture.SourcePath);
+        foreach (var name in wrong)
+        {
+            var found = Result(outDir, name).Counterexample!;
+            Assert.AreEqual(Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1, found.Violated!.Line, name);
+            Assert.Contains("xs", string.Join(", ", found.Args), name);
+        }
+
+        // An exception violates no clause; it is reported at the method.
+        string[] throwing = ["NoMatch", "NoList", "NoCondition"];
+        Is(ResultStatus.Refuted, throwing);
+        foreach (var name in throwing)
+        {
+            Assert.Contains($"({Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1},", run.ToString().Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal) && l.Contains(name, StringComparison.Ordinal)));
+        }
+
+        Assert.Contains("InvalidOperationException", Result(outDir, "NoMatch").Counterexample!.Actual);
+        Assert.Contains("ArgumentNullException", Result(outDir, "NoList").Counterexample!.Actual);
+        Assert.Contains("ArgumentNullException", Result(outDir, "NoCondition").Counterexample!.Actual);
+        Is(ResultStatus.Unknown, "Made", "Twice", "Declared");
+        Is(ResultStatus.Unsupported, "Only");
+    }
+
+    /// <summary>Several conditions in one rule, and conditions that name the call (ADR-73). Every wrong rule stands beside the right one.</summary>
+    [TestMethod]
+    public async Task ConditionsThatNameTheCallAreProvenAndRefuted() // issue 567
+    {
+        var fixture = Fixture.Create("Within", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using Selvage;
+
+            namespace Within;
+
+            public sealed class Line { public int Units; }
+            public sealed class Limits { public int Max; }
+            public sealed class Person { public string? Name; }
+            public sealed class Shop
+            {
+                public int Least;
+                [Verify] public bool Enough(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x >= Least)); return xs.All(x => x >= Least); }
+                [Verify] public bool EnoughWrong(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x >= Least)); return xs.All(x => x > Least); }
+            }
+            public static class T
+            {
+                // Two different conditions in one rule.
+                [Verify] public static bool Inside(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.All(x => x > 0) && xs.All(x => x < 100))); return xs.All(x => x > 0) && xs.All(x => x < 100); }
+                [Verify] public static bool Mixed(int[] xs, int[] ys) { Spec.Requires(xs != null && ys != null); Spec.Ensures((bool r) => r == (xs.Any(x => x < 0) || ys.All(y => y == 1))); return xs.Any(x => x < 0) || ys.All(y => y == 1); }
+                [Verify] public static bool Follows(int[] xs) { Spec.Requires(xs != null && xs.All(x => x > 5)); Spec.Ensures((bool r) => r && xs.All(x => x > 3)); return true; }
+                [Verify] public static bool InsideWrong(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.All(x => x > 0) && xs.All(x => x < 100))); return xs.All(x => x > 0) && xs.All(x => x <= 100); }
+                [Verify] public static bool FollowsWrong(int[] xs) { Spec.Requires(xs != null && xs.All(x => x > 3)); Spec.Ensures((bool r) => r && xs.All(x => x > 4)); return true; }
+
+                // A condition that names a parameter, a field and the result.
+                [Verify] public static bool Below(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); return xs.All(x => x < k); }
+                [Verify] public static bool Lines(List<Line> xs, Limits limits) { Spec.Requires(xs != null && limits != null); Spec.Ensures((bool r) => r == xs.All(x => x != null && x.Units <= limits.Max)); return xs.All(x => x != null && x.Units <= limits.Max); }
+                [Verify] public static int Bound(int[] xs, int k) { Spec.Requires(xs != null && xs.All(x => x <= k) && k < 1000); Spec.Ensures((int r) => xs.All(x => x < r)); return k + 1; }
+                [Verify] public static bool BelowWrong(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); return xs.All(x => x <= k); }
+                [Verify] public static int BoundWrong(int[] xs, int k) { Spec.Requires(xs != null && xs.All(x => x <= k) && k < 1000); Spec.Ensures((int r) => xs.All(x => x < r)); return k; }
+                [Verify] public static bool LinesWrong(List<Line> xs, Limits limits) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == !xs.All(x => x != null && limits != null && x.Units <= limits.Max)); return !xs.All(x => x != null && x.Units <= limits.Max); }
+
+                // The same with loops.
+                [Verify] public static bool Loop(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); foreach (var x in xs) { if (x >= k) return false; } return true; }
+                [Verify] public static bool Both(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.All(x => x < k) && xs.All(x => x > 0))); for (var i = 0; i < xs.Length; i++) { if (xs[i] >= k || xs[i] <= 0) return false; } return true; }
+                [Verify] public static bool LoopWrong(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x < k)); foreach (var x in xs) { if (x > k) return false; } return true; }
+
+                // Without a proof that is found: the largest entry is known only from a loop that says so.
+                [Verify] public static int Largest(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => xs.All(x => x <= r)); var m = xs[0]; for (var i = 1; i < xs.Length; i++) { if (xs[i] > m) m = xs[i]; } return m; }
+
+                // What the method asks stands in the rule, and what follows from it beside it. Without the first, nothing connects the two.
+                [Verify] public static int Chosen(int[] xs, int k) { Spec.Requires(xs != null && k >= 0); Spec.Ensures((int r) => r == (xs.All(x => x < k) ? k : -1) && (r == -1 || xs.All(x => x < r))); return xs.All(x => x < k) ? k : -1; }
+                [Verify] public static bool Weaker(int[] xs, int k) { Spec.Requires(xs != null && k < 100); Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1)); return xs.All(x => x <= k); }
+
+                // Beside another comparison, and with an object that may be missing.
+                [Verify] public static bool WithSame(int[] xs, int[] ys, int k) { Spec.Requires(xs != null && ys != null); Spec.Ensures((bool r) => r == (Spec.SameValues(xs, ys) && xs.All(x => x < k))); return Enumerable.SequenceEqual(xs, ys, EqualityComparer<int>.Create((a, b) => a == b)) && xs.All(x => x < k); }
+                [Verify] public static bool Missing(int[] xs, Limits limits) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (limits != null && xs.Any(x => x > limits.Max))); return limits != null && xs.Any(x => x > limits.Max); }
+
+                // Texts in a condition: a parameter, a literal, and literals that are numbers (ADR-71).
+                [Verify] public static bool Named(List<Person> xs, string name) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x != null && x.Name == name)); return xs.Any(x => x != null && x.Name == name); }
+                [Verify] public static bool Texts(Person[] xs) { Spec.Requires(xs != null && xs.All(x => x != null && x.Name == "17")); Spec.Ensures((bool r) => r && xs.All(x => x != null && x.Name != "-17" && x.Name != "north")); return true; }
+                [Verify] public static bool NamedWrong(List<Person> xs, string name) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x != null && x.Name == name)); return xs.Any(x => x != null && x.Name != name); }
+                [Verify] public static bool TextsWrong(Person[] xs) { Spec.Requires(xs != null && xs.All(x => x != null && x.Name != "north")); Spec.Ensures((bool r) => r && xs.All(x => x != null && x.Name != "17")); return true; }
+
+                // The proof follows no exceptions and no invariant beside a comparison.
+                [Verify] public static bool Throwing(int[] xs, int k) { Spec.Requires(xs != null); Spec.Throws<ArgumentException>(k < 0); Spec.Ensures((bool r) => r == xs.All(x => x < k)); if (k < 0) throw new ArgumentException(); return xs.All(x => x < k); }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        void Is(ResultStatus status, params string[] titles)
+            => Assert.AreEqual("", string.Join("\n", titles.Select(t => Result(outDir, t)).Where(r => r.Status != status).Select(r => $"{r.Title}: {r.Status}, {r.Reason}")));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Is(ResultStatus.Proven, "Enough", "Inside", "Mixed", "Follows", "Below", "Lines", "Bound", "Loop", "Both", "Chosen", "WithSame", "Missing", "Named", "Texts");
+        Is(ResultStatus.Refuted, "EnoughWrong", "InsideWrong", "FollowsWrong", "BelowWrong", "BoundWrong", "LinesWrong", "LoopWrong", "NamedWrong", "TextsWrong");
+        var source = await File.ReadAllLinesAsync(fixture.SourcePath);
+        foreach (var name in new[] { "EnoughWrong", "InsideWrong", "FollowsWrong", "BelowWrong", "BoundWrong", "LoopWrong", "NamedWrong", "TextsWrong" })
+        {
+            var found = Result(outDir, name).Counterexample!;
+            Assert.AreEqual(Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1, found.Violated!.Line, name);
+            Assert.Contains("xs[0] = ", string.Join(", ", found.Args), name);
+        }
+
+        Assert.Contains("this.Least = ", string.Join(", ", Result(outDir, "EnoughWrong").Counterexample!.Args));
+        Assert.Contains("limits = null", string.Join(", ", Result(outDir, "LinesWrong").Counterexample!.Args));
+        Assert.Contains("NullReferenceException", Result(outDir, "LinesWrong").Counterexample!.Actual);
+        Assert.Contains("xs[0] = 4", string.Join(", ", Result(outDir, "FollowsWrong").Counterexample!.Args));
+        Assert.Contains("xs[0].Name = \"17\"", string.Join(", ", Result(outDir, "TextsWrong").Counterexample!.Args));
+        Is(ResultStatus.Unknown, "Largest", "Weaker", "Throwing");
     }
 
     /// <summary>Questions to a set, a list and a dictionary for a key, in the code and in the rule (ADR-62).</summary>

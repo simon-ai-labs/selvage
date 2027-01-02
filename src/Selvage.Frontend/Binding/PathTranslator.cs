@@ -47,7 +47,7 @@ namespace Selvage.Frontend.Binding
         public PathTranslator Copy() => new PathTranslator(this);
 
         /// <summary>The value of an expression, or null if it cannot be expressed.</summary>
-        public IrExpr? Read(IOperation operation) => Translate(operation);
+        public IrExpr? Read(IOperation operation) => TranslateWhole(operation);
 
         /// <summary>Follows a statement that does not branch.</summary>
         public void Run(IOperation statement)
@@ -100,7 +100,7 @@ namespace Selvage.Frontend.Binding
             => operation is ILocalReferenceOperation local ? local.Local : (operation as IParameterReferenceOperation)?.Parameter;
 
         protected override IrExpr? TranslateOne(IOperation op)
-            => Variable(op) is { } variable && _values.TryGetValue(variable, out var value) ? value : base.TranslateOne(op);
+            => Variable(op) is { } variable && _values.TryGetValue(variable, out var value) ? IsCondition ? null : value : base.TranslateOne(op);
 
         protected override IrPlace? PlaceOf(IOperation op)
             => (op is IMemberReferenceOperation && _changed) || (Variable(op) is { } variable && _values.ContainsKey(variable)) ? null : base.PlaceOf(op);

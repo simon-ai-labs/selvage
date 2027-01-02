@@ -36,7 +36,7 @@ public static class ProgramText
         string Returned(ProgramKind? kind) => kind is { } k ? $"(some ({Kind(k)}))" : "none";
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
-        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.ComparerNew
+        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ReadOnlyItem or ExternalKind.SequenceLength or ExternalKind.ComparerNew
             or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual or ExternalKind.Ask or ExternalKind.TryGet) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
@@ -74,6 +74,10 @@ public static class ProgramText
             ExternalKind.ListCount => ".listCount",
             ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)}) .argumentOutOfRange",
             ExternalKind.ReadOnlyItem => $".listItem ({Kind(e.Returns!.Value)}) .other",
+            ExternalKind.SequenceLength => ".sequenceLength",
+            ExternalKind.SequenceItem => $".sequenceItem ({Kind(e.Returns!.Value)})",
+            ExternalKind.SequenceNew => $".sequenceNew {Flag(e.Returns!.Value.Shape == ProgramShape.List)} ({Kind(e.Returns!.Value.Element)})",
+            ExternalKind.SequenceAdd => $".sequenceAdd ({Kind(e.Parameters[1])})",
             ExternalKind.ComparerNew => ".comparerNew",
             ExternalKind.ReverseInts => ".reverseInts",
             ExternalKind.IteratorEqual => ".iteratorEqual",
@@ -85,10 +89,10 @@ public static class ProgramText
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.Ask => $".ask {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.TryGet => $".tryGet {Kind(e.Returns!.Value)}",
-            ExternalKind.IntText => ".decimal",
+            ExternalKind.IntText => $".decimal {Flag(e.Parameters[0].IsWide)}",
             ExternalKind.Invariant => ".invariant",
             ExternalKind.NameOf => ".nameOf",
-            ExternalKind.BigInteger or ExternalKind.Decimal => $".big ({e.Operation})",
+            ExternalKind.BigInteger or ExternalKind.Decimal or ExternalKind.TextNumber => $".big ({e.Operation})",
             ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
@@ -132,9 +136,9 @@ public static class ProgramText
     }
 
     /// <summary>Texts as Lean has them: the number and the UTF-16 code units, in the order of the numbers.</summary>
-    public static string Texts(IEnumerable<KeyValuePair<long, string>> texts)
-        => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => unchecked((ulong)t.Key)).ThenBy(t => t.Value, StringComparer.Ordinal)
-            .Select(t => $"(0x{t.Key.ToString("X16", CultureInfo.InvariantCulture)}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
+    public static string Texts(IEnumerable<KeyValuePair<BigInteger, string>> texts)
+        => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => t.Key).ThenBy(t => t.Value, StringComparer.Ordinal)
+            .Select(t => $"(0x{t.Key.ToString("X25", CultureInfo.InvariantCulture)[1..]}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
 
     private static readonly ConcurrentDictionary<System.Reflection.Assembly, Lazy<string>> Libraries = new();
 

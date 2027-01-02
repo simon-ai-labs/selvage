@@ -1302,8 +1302,8 @@ public sealed class VerifyTests
         foreach (var (place, reason) in new[]
         {
             ("(12,23)", "Shop::Reset clears a variable with an initobj for another type (IL offset 22); that is outside the profile."),
-            ("(22,24)", "The method Shop::Read uses a Nullable or a struct as one of another type (IL offset "),
-            ("(31,23)", "The method Shop::Store uses a Nullable or a struct as one of another type (IL offset "),
+            ("(22,24)", "The method Shop::Read uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset "),
+            ("(31,23)", "The method Shop::Store uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset "),
             ("(40,24)", "The method Shop::RunInt calls a delegate, and the program makes one of Shop::First, which takes another Nullable or struct (IL offset "),
             ("(48,24)", "The method Shop::RunRow has an invalid path: the instruction finds other values than it needs"),
         })

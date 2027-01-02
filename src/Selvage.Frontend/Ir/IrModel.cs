@@ -187,7 +187,7 @@ namespace Selvage.Frontend.Ir
         public static IrExpr Bool(bool value) => Const(IrType.Bool, value ? "true" : "false");
         public static IrExpr Int32(int value) => Const(IrType.Int32, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         public static IrExpr Int64(long value) => Const(IrType.Int64, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        public static IrExpr Literal(string text) => new IrExpr(IrKind.Const, IrType.Int64, IrOp.None, false, IrText.Number(text).ToString(System.Globalization.CultureInfo.InvariantCulture), -1, None) { Text = text };
+        public static IrExpr Literal(string text) => new IrExpr(IrKind.Const, IrType.BigInteger, IrOp.None, false, IrText.Number(text).ToString(System.Globalization.CultureInfo.InvariantCulture), -1, None) { Text = text };
         public static IrExpr Param(int index, IrType type) => new IrExpr(IrKind.Param, type, IrOp.None, false, null, index, None);
         public static IrExpr Result(IrType type) => new IrExpr(IrKind.Result, type, IrOp.None, false, null, -1, None);
 

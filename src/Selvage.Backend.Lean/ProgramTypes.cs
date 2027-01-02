@@ -15,6 +15,7 @@ public sealed class ProgramTypes
     public const string List = "System.Collections.Generic.List`1";
     public const string DefaultComparer = "System.Collections.Generic.EqualityComparer`1";
     public const string Function = "System.Func`";
+    public const string Immutable = "System.Collections.Immutable.ImmutableArray`1";
     private const string Collection = "System.Collections.Generic.ICollection`1";
     private const string Indexed = "System.Collections.Generic.IList`1";
     public const string ReadOnlyCollection = "System.Collections.Generic.IReadOnlyCollection`1";
@@ -43,6 +44,7 @@ public sealed class ProgramTypes
     private readonly Dictionary<string, int> numbers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Origin?> origins = new(StringComparer.Ordinal);
     private readonly HashSet<int> classes = [];
+    private readonly Dictionary<int, int> queries = [];
 
     public ProgramTypes()
     {
@@ -74,13 +76,28 @@ public sealed class ProgramTypes
     public int ArrayOf(int entry) => Of(Array, entry);
 
     /// <summary>The type of the entries of an array, or 0. Of one of several arrays it is one of the types of their entries.</summary>
-    public int EntryOf(int type) => type == 0 ? 0 : Members(type).Select(t => types[t - 1] is { Name: Array } array ? array.Arguments[0] : 0).Aggregate(Meet);
+    public int EntryOf(int type) => ArgumentOf(type, Array);
+
+    /// <summary>The first type argument of this generic type, or 0 for any other type.</summary>
+    public int ArgumentOf(int type, string generic) => type == 0 ? 0 : Members(type).Select(t => types[t - 1] is { Arguments: [var argument, ..] } named && named.Name == generic ? argument : 0).Aggregate(Meet);
 
     /// <summary>The number of a type of the assembly, or 0 if nothing names it.</summary>
     public int OfClass(int token) => numbers.GetValueOrDefault(OfToken(token));
 
     /// <summary>For a type of the assembly its token, otherwise 0.</summary>
-    public int TokenOf(int type) => Math.Max(types[type - 1].Token, 0);
+    public int TokenOf(int type) => types[type - 1].Token is var token && token >> 24 == (int)HandleKind.TypeDefinition ? token : 0;
+
+    /// <summary>The name of a type as a signature writes it, without the assembly it comes from.</summary>
+    /// <param name="own">The name of a type of the assembly by its token.</param>
+    public string NameOf(int type, Func<int, string> own)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        var named = types[type - 1];
+        var arguments = named.Arguments.Select(a => NameOf(a, own)).ToList();
+        return named.Token > 0 ? own(named.Token)
+            : named.Name.StartsWith('[') ? arguments[0] + (named.Name == Array ? Array : $"[{new string(',', int.Parse(named.Name[1..^1], CultureInfo.InvariantCulture) - 1)}]")
+            : named.Name[(named.Name.IndexOf(' ', StringComparison.Ordinal) + 1)..] + (arguments.Count == 0 ? "" : $"<{string.Join(',', arguments)}>");
+    }
 
     /// <summary>The type parameter at this position of the generic type for which <see cref="Derives"/> is called.</summary>
     public int OfParameter(int at) => Of(-1 - at, true);
@@ -95,6 +112,19 @@ public sealed class ProgramTypes
             classes.Add(type);
         }
     }
+
+    /// <summary>The class that stands for the queries with such a sequence as their type (ADR-75).</summary>
+    public void Query(int type, int sequence)
+    {
+        Derives(type, [sequence], true);
+        queries[sequence] = type;
+    }
+
+    /// <summary>What a place for such a sequence holds once a query was put there, or 0 if the program has no query of this type.</summary>
+    public int WithQuery(int sequence) => queries.TryGetValue(sequence, out var query) ? Meet(query, sequence) : 0;
+
+    /// <summary>Whether a value of the type can be a query.</summary>
+    public bool IsQuery(int type) => type > 0 && Members(type).Any(t => SyntheticTokens.IsOfQuery(types[t - 1].Token));
 
     /// <summary>A value that has one of the two types.</summary>
     public int Meet(int one, int other) => one == other ? one

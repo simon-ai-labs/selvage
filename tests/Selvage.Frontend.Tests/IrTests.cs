@@ -302,13 +302,53 @@ public sealed class IrTypeCheckerTests
 
         Assert.IsEmpty(Errors(IrExpr.Param(0, IrType.Bool), Items()));
         Assert.IsEmpty(Errors(null, Items(old: false)), "A postcondition may read the entries after the call.");
-        CollectionAssert.Contains(Errors(null, Items(right: 2)).ToList(), "observe/0: only two parameters that are arrays or lists are compared entry by entry.");
-        CollectionAssert.Contains(Errors(null, Items(right: 7)).ToList(), "observe/0: only two parameters that are arrays or lists are compared entry by entry.");
-        CollectionAssert.Contains(Errors(null, Items(), Items(old: false)).ToList(), "observe: a rule compares at most one pair of arrays or lists.");
+        CollectionAssert.Contains(Errors(null, Items(right: 2)).ToList(), "observe/0: only parameters and results that are arrays or lists are compared entry by entry.");
+        CollectionAssert.Contains(Errors(null, Items(right: 7)).ToList(), "observe/0: only parameters and results that are arrays or lists are compared entry by entry.");
+        Assert.IsEmpty(Errors(null, Items(), Items(old: false)));
         CollectionAssert.Contains(Errors(IrExpr.Param(0, IrType.Bool), Items(old: false)).ToList(), "observe/0: the precondition reads fields as they are before the call.");
         CollectionAssert.Contains(Errors(null, Items(read: [Items()])).ToList(), "observe/0: entries are not compared as arrays.");
         Assert.Contains(e => e.EndsWith("postcondition must be Bool.", StringComparison.Ordinal), Errors(null, Items(same: IrExpr.Param(0, IrType.Int32))));
         Assert.Contains(e => e.Contains("parameter index 9", StringComparison.Ordinal), Errors(null, Items(same: Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(9, IrType.Int32)))));
+    }
+
+    [TestMethod] // issue 567
+    public void TheComparisonOfEntriesCanReadTheCall()
+    {
+        static IrPlace At(int root, bool old = true, params IrField[] fields) => new(root, fields, old);
+        var less = Ir.Bin(IrOp.Lt, IrExpr.Param(0, IrType.Int32), IrExpr.Param(1, IrType.Int32));
+        var array = IrSlot.Array(IrSlot.Of(IrType.Int32));
+        IReadOnlyList<string> Errors(IrExpr? requires, IrPlace other, bool anyOrder = false, int times = 1)
+            => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [array, IrSlot.Of(IrType.Int32), IrSlot.Class("N.C")], IrSlot.Of(IrType.Int32)), requires, Ir.True,
+                Enumerable.Range(0, times).Select(n => IrObservation.Items(At(0, n == 0), At(0, n == 0), [IrObservation.Value(At(0), IrType.Int32), IrObservation.Value(other, IrType.Int32)], less, anyOrder)).ToList()));
+        var before = IrExpr.Param(0, IrType.Bool);
+        var result = At(IrPlace.ResultRoot, false);
+        var field = new IrField("N.C", "Max");
+
+        Assert.IsEmpty(Errors(before, At(3)));
+        Assert.IsEmpty(Errors(before, At(4, true, field)));
+        Assert.IsEmpty(Errors(null, At(4, false, field)));
+        Assert.IsEmpty(Errors(null, result));
+        Assert.IsNotEmpty(Errors(null, At(4)), "a reference is no number");
+        Assert.IsNotEmpty(Errors(null, At(5)), "there is no such argument");
+        CollectionAssert.Contains(Errors(before, result).ToList(), "observe/0: the result does not exist before the call.");
+        CollectionAssert.Contains(Errors(before, At(4, false, field)).ToList(), "observe/0: the precondition reads fields as they are before the call.");
+        CollectionAssert.Contains(Errors(null, At(3), anyOrder: true).ToList(), "observe/0: a comparison in any order reads nothing but the entries.");
+        CollectionAssert.Contains(Errors(null, At(1), anyOrder: true, times: 2).ToList(), "observe: a rule compares at most one pair of arrays or lists in any order.");
+    }
+
+    /// <summary>Only the entries of one array or list are counted (ADR-74).</summary>
+    [TestMethod] // issue 568
+    public void ANumberOfEntriesIsAboutOneArray()
+    {
+        static IrPlace At(int root) => new(root, [], true);
+        var array = IrSlot.Array(IrSlot.Of(IrType.Int32));
+        IReadOnlyList<string> Errors(int right, bool anyOrder = false)
+            => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [array, array], IrSlot.Of(IrType.Int32)), null, Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Result(IrType.Int32)),
+                [IrObservation.Items(At(0), At(right), [IrObservation.Value(At(0), IrType.Int32)], Ir.Bin(IrOp.Gt, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), anyOrder, counts: true)]));
+
+        Assert.IsEmpty(Errors(0));
+        CollectionAssert.Contains(Errors(1).ToList(), "observe/0: only the entries of one array or list are counted.");
+        CollectionAssert.Contains(Errors(0, anyOrder: true).ToList(), "observe/0: only the entries of one array or list are counted.");
     }
 
     [TestMethod]

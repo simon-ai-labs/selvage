@@ -1,12 +1,13 @@
 {
   "schema": "selvage.proofs/2",
-  "selvageVersion": "1.5.0",
+  "selvageVersion": "1.7.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "275278ad0bccbf994d0621a0144562e80252328520df8f2d1ca5039be4d9c35e",
+  "proofLibrarySha256": "55a12c4bddf4665b292539c6f55509fb95c4c103c0f994ab18b79798a54d653a",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "System.Int64 Invoice.Amounts::ApplyDiscount(System.Int64,System.Int64)": "0ef346b494ddd436410759574cf99e0d156b6072022397eaaf5ebbd0ff6998b3",
-    "System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)": "11dff5b6c8cabf9760274f231acd7fcc5a45f943b89ade447e9654d54c56fd63"
+    "System.Int64 Invoice.Amounts::ApplyDiscount(System.Int64,System.Int64)": "6d0781592746a4fa57605662d6be50e00499c59375da1a45167063e696e7e2b8",
+    "System.Int64 Invoice.Amounts::Gross(System.Int64,System.Int64)": "8b7c3fb67a11be74014aad482b9c83d3b0062b9ca201d22acd6d46b18c155d66",
+    "System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)": "3d53b9e7840ed8e68b9b9da2accccee915a5160c9f947a2b955f352ec81e8f56"
   },
   "portable": {}
 }

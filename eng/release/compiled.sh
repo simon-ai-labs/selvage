@@ -34,7 +34,7 @@ failed=0
 wait "$first" || failed=1
 wait "$second" || failed=1
 [ $failed -eq 0 ] || { echo "compiled.sh: a compilation of the library failed" >&2; exit 1; }
-diff "$work/first.sha256" "$work/another/second.sha256" || { echo "compiled.sh: two compilations of the library are not the same" >&2; exit 1; }
+diff "$work/first.sha256" "$work/another/second.sha256" || { echo "compiled.sh: two compilations of the library are not the same. Lean stores the path of a file in which a linter warns, so look for a warning of lake build first." >&2; exit 1; }
 mkdir -p "$(dirname "$target")"
 cp "$work/first.sha256" "$target"
 echo "$(wc -l < "$target") compiled modules listed in $target"
