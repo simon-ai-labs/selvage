@@ -37,7 +37,7 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
     /// <summary>The texts of the program by their number.</summary>
     public IReadOnlyDictionary<BigInteger, string> Literals => literals;
 
-    /// <summary>The literals by their token. What their methods call is set when all numbers are known.</summary>
+    /// <summary>The literals of the code and the names of enums, by the token of the method that stands for one.</summary>
     public IReadOnlyDictionary<int, string> Spelled => spelled;
 
     /// <summary>Whether strings are described.</summary>
@@ -51,7 +51,7 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
 
     public void Set(ProgramExternal external) => externals[external.Token] = external;
 
-    /// <summary>A field of a class that no assembly has. Those of the assembly are read by <see cref="Field(int, string)"/>.</summary>
+    /// <summary>A part of a tuple, or a field of a class that no assembly has. Those of the assembly are read by <see cref="Field(int, string)"/>.</summary>
     public void Set(ProgramField field) => fields[field.Token] = field;
 
     public void Set(ProgramStatic field) => statics[field.Token] = field;
@@ -141,6 +141,11 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
             return known;
         }
 
+        if (kinds.Tuples.TryGetValue(token, out var tuple))
+        {
+            return Class(tuple);
+        }
+
         if (ProgramOptional.IsClass(token))
         {
             var value = ProgramOptional.Field(token);
@@ -200,6 +205,19 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
         return classes[token] = new ProgramClass(token, bases, (definition.Attributes & TypeAttributes.Sealed) != 0, kinds.NameOf(handle)) { IsStruct = kinds.IsStruct(token) };
     }
 
+    private ProgramClass Class(ProgramTuple tuple)
+    {
+        var type = classes[tuple.Token] = new ProgramClass(tuple.Token, [tuple.Token], true, tuple.Name) { IsStruct = true };
+        // What a string in it is compared with is known only where strings are described.
+        AsksForTexts |= texts is null && tuple.Parts.Any(p => p.Type == kinds.Types.Text || p.Type == kinds.Types.Texts);
+        foreach (var part in tuple.Parts.Where(p => p.Class != 0 && p.Shape is ProgramShape.Reference or ProgramShape.Array or ProgramShape.List))
+        {
+            Class(part.Class);
+        }
+
+        return type;
+    }
+
     /* Fields */
 
     /// <summary>Reads the row of a field of an object, unless it is there.</summary>
@@ -228,7 +246,7 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
         var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
         // A struct in a field changes through the address of the field; the model has no such place.
         var kind = definition.DecodeSignature(kinds, []);
-        fields[token] = new ProgramField(token, owner, kinds.IsStruct(kind.Class) ? ProgramKind.Other : kind, $"{Class(owner).Name}::{md.GetString(definition.Name)}");
+        fields[token] = new ProgramField(token, owner, kind.Shape == ProgramShape.Reference && kinds.IsStruct(kind.Class) ? ProgramKind.Other : kind, $"{Class(owner).Name}::{md.GetString(definition.Name)}");
     }
 
     /// <summary>The token of a field the contract names, with its row.</summary>

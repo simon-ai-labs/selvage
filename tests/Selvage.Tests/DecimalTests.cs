@@ -51,7 +51,7 @@ public sealed class DecimalTests
     public void DescribedMemberIsInTheTableWithItsOperation(string members, string operation)
     {
         var extraction = Extract(Compile(members));
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var external = extraction.Image!.Externals.Single();
         Assert.AreEqual((ExternalKind.Decimal, operation), (external.Kind, external.Operation));
         Assert.DoesNotContain(i => ProgramAddresses.IsAddress(i.Op), extraction.Image.Methods.SelectMany(m => m.Code.Instructions), "No address is left.");
@@ -66,7 +66,7 @@ public sealed class DecimalTests
     public void ConstantOfAVariableIsMadeInPlace()
     {
         var extraction = Extract(Compile("public static bool M(decimal a) { decimal limit = 19.99m; for (var i = 0; i < 3; i++) { limit = limit + a; } return limit < a; }"));
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         CollectionAssert.AreEquivalent(new[] { ".decParts", ".decAdd", ".decCompare .lt" }, extraction.Image!.Externals.Select(e => e.Operation).ToArray());
         Assert.Contains(i => i.Op == ProgramOp.Newobj, extraction.Image.Methods.Single().Code.Instructions);
         StringAssert.Contains(ProgramText.Section(extraction, "M"), ".dec");
@@ -135,7 +135,7 @@ public sealed class DecimalTests
         var dec = new ProgramKind(ProgramShape.Decimal);
         Assert.IsNotNull(Invalid(dec, ProgramKind.Int32, 0x02, 0x02, 0xFE, 0x01, 0x2A), "ceq");
         Assert.IsNotNull(Invalid(dec, new ProgramKind(ProgramShape.BigInteger), 0x02, 0x2A));
-        Assert.IsNull(Invalid(dec, dec, 0x02, 0x2A));
+        Expect.Accepted(Invalid(dec, dec, 0x02, 0x2A));
     }
 
     /* The search */

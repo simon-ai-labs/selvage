@@ -9,7 +9,7 @@ internal static class TestAssemblies
 {
     internal static readonly MetadataReference[] Runtime =
     [
-        .. new[] { typeof(object), typeof(Console), typeof(System.Runtime.GCSettings), typeof(List<>), typeof(System.Collections.Generic.Dictionary<,>), typeof(Stack<>), typeof(Enumerable), typeof(System.Numerics.BigInteger) }
+        .. new[] { typeof(object), typeof(Console), typeof(System.Runtime.GCSettings), typeof(List<>), typeof(System.Collections.Generic.Dictionary<,>), typeof(Stack<>), typeof(Enumerable), typeof(System.Collections.Immutable.ImmutableArray), typeof(System.Numerics.BigInteger) }
             .Select(t => t.Assembly.Location).Distinct(StringComparer.Ordinal).Select(l => MetadataReference.CreateFromFile(l)),
         MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll")),
     ];
@@ -32,7 +32,8 @@ internal static class TestAssemblies
     {
         var compilation = CSharpCompilation.Create(name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
-            [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib", NameOf(r)]))],
+            // A library takes the place of the one of .NET with its name.
+            [.. Runtime.Where(r => !references.Any(l => NameOf(l) == Path.GetFileNameWithoutExtension(r.Display))), .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib", NameOf(r)]))],
             new CSharpCompilationOptions(kind, optimizationLevel: optimization, platform: platform, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);

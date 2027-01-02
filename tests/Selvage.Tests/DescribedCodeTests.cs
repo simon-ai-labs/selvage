@@ -231,29 +231,29 @@ public sealed class DescribedCodeTests
     {
         var program = Program("public static long[] M(int[] a) => a.Where(x => x > 1).Select(x => (long)x).ToArray();");
         AreEqual("""
-            System.Linq.Enumerable::Where 2B000001: A6022D06730300007C7A032D06730300007C7A027500000074252D072602730D00007403730E0000742A
-            System.Linq.Enumerable::Select 2B000002: A6022D06730300007C7A032D06730300007C7A027500000074252D072602730D0000740373450000742A
-            System.Linq.Enumerable::ToArray 2B000003: AA022D06730300007C7A027520000074252D072602732D0000742835000074258E692D06267E320000742A
-            a query of System.Linq.Enumerable::the positions 74000007:
-            a query of System.Linq.Enumerable::the entry at a position 74000008:
-            a query of System.Linq.Enumerable over an array or a list::the positions 74000009: 32027B040000746F0F0000742A
-            a query of System.Linq.Enumerable over an array or a list::the entry at a position 7400000A: 5202027B04000074036F100000747D03000074172A
-            a query of System.Linq.Enumerable::Where::the positions 7400000B: 32027B050000746F070000742A
-            a query of System.Linq.Enumerable::Where::the entry at a position 7400000C: F6027B05000074036F080000742D02162A027B06000074027B050000747B030000746F110000742D02162A02027B050000747B030000747D03000074172A
-            a query of System.Linq.Enumerable over an array or a list::.ctor 7400000D: 2202037D040000742A
-            a query of System.Linq.Enumerable::Where::.ctor 7400000E: 3E02037D0500007402047D060000742A
-            a query of System.Linq.Enumerable::the positions 74000027:
-            a query of System.Linq.Enumerable::the entry at a position 74000028:
-            a query of System.Linq.Enumerable over an array or a list::the positions 74000029: 32027B240000746F2F0000742A
-            a query of System.Linq.Enumerable over an array or a list::the entry at a position 7400002A: 5202027B24000074036F300000747D23000074172A
-            a query of System.Linq.Enumerable::Where::the positions 7400002B: 32027B250000746F270000742A
-            a query of System.Linq.Enumerable::Where::the entry at a position 7400002C: F6027B25000074036F280000742D02162A027B26000074027B250000747B230000746F310000742D02162A02027B250000747B230000747D23000074172A
-            a query of System.Linq.Enumerable over an array or a list::.ctor 7400002D: 2202037D240000742A
-            a query of System.Linq.Enumerable::Where::.ctor 7400002E: 3E02037D2500007402047D260000742A
-            System.Linq.Enumerable::the entries of a query 74000035: 133008003000000036000074026F270000740A28330000740C160B07062F1B02076F280000742C0C08027B2300007428340000740717580B2BE1082A
-            a query of System.Linq.Enumerable::Select::the positions 74000043: 32027B410000746F070000742A
-            a query of System.Linq.Enumerable::Select::the entry at a position 74000044: BA027B41000074036F080000742D02162A02027B42000074027B410000747B030000746F460000747D23000074172A
-            a query of System.Linq.Enumerable::Select::.ctor 74000045: 3E02037D4100007402047D420000742A
+            System.Linq.Enumerable::Where 2B000001: A6022D06730300007C7A032D06730300007C7A027500000174252D072602730D00017403730E0001742A
+            System.Linq.Enumerable::Select 2B000002: A6022D06730300007C7A032D06730300007C7A027500000174252D072602730D0001740373450001742A
+            System.Linq.Enumerable::ToArray 2B000003: AA022D06730300007C7A027520000174252D072602732D0001742835000174258E692D06267E320001742A
+            a query of System.Linq.Enumerable::the positions 74010007:
+            a query of System.Linq.Enumerable::the entry at a position 74010008:
+            a query of System.Linq.Enumerable over an array or a list::the positions 74010009: 32027B040001746F0F0001742A
+            a query of System.Linq.Enumerable over an array or a list::the entry at a position 7401000A: 5202027B04000174036F100001747D03000174172A
+            a query of System.Linq.Enumerable::Where::the positions 7401000B: 32027B050001746F070001742A
+            a query of System.Linq.Enumerable::Where::the entry at a position 7401000C: F6027B05000174036F080001742D02162A027B06000174027B050001747B030001746F110001742D02162A02027B050001747B030001747D03000174172A
+            a query of System.Linq.Enumerable over an array or a list::.ctor 7401000D: 2202037D040001742A
+            a query of System.Linq.Enumerable::Where::.ctor 7401000E: 3E02037D0500017402047D060001742A
+            a query of System.Linq.Enumerable::the positions 74010027:
+            a query of System.Linq.Enumerable::the entry at a position 74010028:
+            a query of System.Linq.Enumerable over an array or a list::the positions 74010029: 32027B240001746F2F0001742A
+            a query of System.Linq.Enumerable over an array or a list::the entry at a position 7401002A: 5202027B24000174036F300001747D23000174172A
+            a query of System.Linq.Enumerable::Where::the positions 7401002B: 32027B250001746F270001742A
+            a query of System.Linq.Enumerable::Where::the entry at a position 7401002C: F6027B25000174036F280001742D02162A027B26000174027B250001747B230001746F310001742D02162A02027B250001747B230001747D23000174172A
+            a query of System.Linq.Enumerable over an array or a list::.ctor 7401002D: 2202037D240001742A
+            a query of System.Linq.Enumerable::Where::.ctor 7401002E: 3E02037D2500017402047D260001742A
+            System.Linq.Enumerable::the entries of a query 74010035: 133008003000000036000174026F270001740A28330001740C160B07062F1B02076F280001742C0C08027B2300017428340001740717580B2BE1082A
+            a query of System.Linq.Enumerable::Select::the positions 74010043: 32027B410001746F070001742A
+            a query of System.Linq.Enumerable::Select::the entry at a position 74010044: BA027B41000174036F080001742D02162A02027B42000174027B410001747B030001746F460001747D23000174172A
+            a query of System.Linq.Enumerable::Select::.ctor 74010045: 3E02037D4100017402047D420001742A
             """,
             program.Methods.Where(m => m.Token >> 24 != 6)
             .Select(m => $"{m.Name} {m.Token.ToString("X", CultureInfo.InvariantCulture)}: {Convert.ToHexString(m.Body)}".TrimEnd()));

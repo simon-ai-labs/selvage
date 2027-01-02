@@ -16,7 +16,7 @@ public static partial class ProgramExtractor
             const string sequence = ProgramTypes.Sequence;
             var types = c.Specification.DecodeSignature(kinds, []);
             var signature = md.GetBlobReader(c.Member.Signature);
-            if (types.Length is not (1 or 2) || types.Any(t => t.Type == 0 || kinds.IsNullableOrStruct(t)) || !kinds.IsLinq(c.Member.Parent) || kinds.Parent(c.Member.Parent).Name != enumerable || !ProgramKinds.Bytes(ref signature, 0x10, (byte)types.Length)
+            if (types.Length is not (1 or 2) || types.Any(t => t.Type == 0 || kinds.IsNullableOrStruct(t) || kinds.IsImmutable(t)) || !kinds.IsLinq(c.Member.Parent) || kinds.Parent(c.Member.Parent).Name != enumerable || !ProgramKinds.Bytes(ref signature, 0x10, (byte)types.Length)
                 || md.GetString(c.Member.Name) is not ("Where" or "Select" or "ToArray" or "ToList"))
             {
                 return false;

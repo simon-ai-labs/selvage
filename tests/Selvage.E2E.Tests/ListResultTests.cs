@@ -61,6 +61,10 @@ public sealed class ListResultTests // issue 570
             // The number of entries of a parameter, beside a condition for the result, which is followed about the same parameter.
             [Verify] public static List<int> Beside(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r == null ? xs.Count(x => x > 0) < xs.Count : r.All(x => x > 0)); return xs.All(x => x > 0) ? xs : null; }
 
+            // Tuples as entries (ADR-78).
+            [Verify] public static List<(int N, bool B)> Tuples(List<(int N, bool B)> xs) { Spec.Requires(xs != null && xs.Count > 0); Spec.Ensures((List<(int N, bool B)> r) => r == xs && r[0].N == xs[0].N); return xs; }
+            [Verify] public static IReadOnlyList<(int N, bool B)> TuplesKept(IReadOnlyList<(int N, bool B)> xs) { Spec.Requires(xs != null && xs.All(x => x.N > 1)); Spec.Ensures((IReadOnlyList<(int N, bool B)> r) => r.All(x => x.N > 0)); return xs; }
+
             // A condition for the entries of a new array.
             [Verify] public static IReadOnlyList<int> Above(int a) { Spec.Requires(a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.Count == 2 && r.All(x => x > 0)); return new[] { a, 7 }; }
             [Verify] public static int[] AnyOf(int a) { Spec.Ensures((int[] r) => r.Any(x => x == a) && r.All(x => x == a || x == 1)); return new[] { 1, a }; }
@@ -74,7 +78,7 @@ public sealed class ListResultTests // issue 570
             """);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.HasCount(21, results);
+        Assert.HasCount(23, results);
         AllAre(ResultStatus.Proven, results.Values);
     }
 
@@ -94,12 +98,13 @@ public sealed class ListResultTests // issue 570
             [Verify] public static IReadOnlyList<string> Names(string a) { Spec.Ensures((IReadOnlyList<string> r) => r[0] != null); return new[] { a, "b" }; }
             [Verify] public static IReadOnlyList<int> Long(int a) { Spec.Ensures((IReadOnlyList<int> r) => r.Count < 12); return new int[12]; }
             [Verify] public static List<int> Other(List<int> xs, List<int> ys) { Spec.Ensures((List<int> r) => r == xs); return ys; }
+            [Verify] public static List<(int N, bool B)> Tuples(List<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((List<(int N, bool B)> r) => r.All(x => x.N > 0)); return xs; }
             [Verify] public static IReadOnlyList<int> Number(int a) { Spec.Ensures((IReadOnlyList<int> r) => r.Count(x => x == 1) == 2); return new[] { 1, a }; }
             """);
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         results = results.Where(r => r.Key != "Given").ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
-        Assert.HasCount(13, results);
+        Assert.HasCount(14, results);
         AllAre(ResultStatus.Refuted, results.Values);
         foreach (var (name, result) in results)
         {
@@ -109,7 +114,7 @@ public sealed class ListResultTests // issue 570
         foreach (var (name, returned) in new[]
         {
             ("Swapped", "[1, 0]"), ("SameWrong", "[0, 0, 0]"), ("CheckedWrong", "[0, 0, 0]"), ("LoopedWrong", "[0, 0, 0]"), ("Empty", "[]"), ("Nothing", "null"), ("NothingAll", "null"),
-            ("Lines", "[Line { Units = 5 }, Line { Units = 0 }]"), ("Ways", "[Road (0), Rail (1)]"), ("Number", "[1, 0]"), ("Names", "[null, \"b\"]"), ("Long", "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...] with 12 entries"),
+            ("Lines", "[Line { Units = 5 }, Line { Units = 0 }]"), ("Ways", "[Road (0), Rail (1)]"), ("Number", "[1, 0]"), ("Tuples", "[(0, false), (0, false), (0, false)]"), ("Names", "[null, \"b\"]"), ("Long", "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...] with 12 entries"),
         })
         {
             Assert.AreEqual(returned, results[name].Counterexample!.Actual, name);
@@ -127,6 +132,7 @@ public sealed class ListResultTests // issue 570
             [Verify] public static IReadOnlyList<int> Counted(Basket b) { Spec.Requires(b != null); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x == 1)); b.Numbers = null; return new[] { 1 }; }
             [Verify] public static IReadOnlyList<int> Number(int a) { Spec.Ensures((IReadOnlyList<int> r) => r.Count(x => x == a) == 2); return new[] { a, a }; }
             [Verify] public static IReadOnlyList<int> Alone(List<int> xs, int a) { Spec.Requires(xs != null && a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x > 0)); foreach (var x in new[] { a }) { if (x < 0) return null; } return new[] { a }; }
+            [Verify] public static List<(int N, bool B)> Tuples(List<(int N, bool B)> xs) { Spec.Requires(xs != null); Spec.Ensures((List<(int N, bool B)> r) => r == null || r.All(x => x.N > 0)); for (var i = 0; i < xs.Count; i++) { if (xs[i].N <= 0) return null; } return xs; }
             [Verify] public static IReadOnlyCollection<int> Set(HashSet<int> a) { Spec.Requires(a != null); Spec.Ensures((IReadOnlyCollection<int> r) => r.Count >= 0); return a; }
             """);
 

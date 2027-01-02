@@ -12,7 +12,7 @@
 1. **A query is an object of a class that the extractor writes.** `Where` and `Select` become methods that check the source, then the function, and make that object. Nothing is read there. The classes are written once for each type of entries: one for a query over an array or a list, one for `Where`, and one for `Select` from one type to another. In .NET the source of `Where` can be an array as well as a query, so these methods ask with `isinst` which of the two it is.
 2. **`ToArray` and `ToList` are a loop over that object** (`QueryRows.cs`). It asks each position of the source from the front whether there is an entry, takes it, and puts it at the end of a new array or list. They also take an array or a list directly, which is a copy. So the source is read at the end, and a second end reads it again and calls the functions again.
 3. **The loop needs no invariant.** `gatherOf` in Lean recognises exactly these instructions, and one theorem for both ends, `gather_sound`, says for every length what they return: a new object whose entries are the results of the positions that were taken, in their order. As in ADR-74, nobody trusts the recognition. A body that is not exactly this one is an ordinary loop, and the rule stays open.
-4. **A query does not leave its method.** It may be the source of another `Where` or `Select` or of an end, and may stand in a local variable. Everything else is `SEL1101` with what to do about it: a query in a field, a static field, an array or a captured variable, as an argument or a result, compared, asked for its type, or read by `foreach`. A query that runs later would read a source that the rule knows nothing about.
+4. **A query does not leave its method.** It may be the source of another `Where` or `Select` or of an end, and may stand in a local variable. Everything else is `SEL1101` with what to do about it: a query in a field, a parameter, a static field, an array or a captured variable, as an argument or a result, compared, asked for its type, or read by `foreach`. A query that runs later would read a source that the rule knows nothing about.
 5. **`Any`, `Count`, `First` and `All` over a query are refused.** `xs.Where(p).Count()` needs a theorem of its own, and `xs.Count(p)` says the same. For `Any`, `First` and `All` the condition can be written into the call as well.
 
 ## What .NET does
@@ -49,15 +49,15 @@ These rules stay open; none is ever reported as proven or refuted for that reaso
 These are refused (`SEL1101`):
 
 - a query that leaves the method, and every other method on a query (decisions 4 and 5);
-- `Where` and `Select` with the index, entries that are strings, structs, tuples or `Nullable`, and a `Select` to one of them;
+- `Where` and `Select` with the index, entries that are strings, structs, tuples or `Nullable`, and a `Select` to one of them, and an `ImmutableArray<T>`, which has methods of its own for that;
 - `list.ToArray()` of `List<T>`, which is a method of the list and not of LINQ; `Enumerable.ToArray(list)` is read.
 
-A parameter of the type `IEnumerable<T>` is [#571](https://github.com/simon-ai-labs/selvage/issues/571).
+The source can also be an `IEnumerable<T>` that the caller passes, and its entries objects of a class that is not `sealed` ([ADR-77](ADR-77-more-sequences-and-entries.md)). `ToArray` of such objects is refused, because an array of them is no kind of the model.
 
 ## How it is checked
 
-- `ProgramModelTests.QueriesBehaveInTheModelAsOnTheRuntime` runs methods in the model and on .NET, with and without optimization: null for the source and the functions, no entries, the order and the number of the calls, functions that throw, a source that changes before the end, a query read twice, overflow, and whether a result is a new object.
-- `ConformanceQueries.lean` has the bytes and examples that Lean proves, four wrong or unrecognised ones for which it finds no proof, and a loop with other instructions that is not recognised. `DescribedCodeTests.BodiesOfQueries` has the same bytes on the side of the extractor.
+- `ProgramModelTests.QueriesBehaveInTheModelAsOnTheRuntime` runs methods in the model and on .NET, with and without optimization: a `List<T>`, an array, and both behind `IReadOnlyList<T>` and `IEnumerable<T>`; null for the source and the functions, no entries, the order and the number of the calls, functions that throw, a source that changes before the end, a query read twice, overflow, and whether a result is a new object.
+- `ConformanceQueries.lean` has the bytes and examples that Lean proves, three wrong ones for which it finds no proof, and a loop with one instruction more, which is not recognised and about which a right rule stays open. `DescribedCodeTests.BodiesOfQueries` has the same bytes on the side of the extractor.
 - `QueryRuleTests` proves and refutes rules with the real prover, the refuted ones with an input at the line of the rule, and shows what stays open and what is refused.
 - `ProgramExtractorTests` has which calls are read and where a query that leaves the method is refused.
 - `samples/Programs/Checkout.cs`: one method with `Where`, `Select` and `ToList` and one with `Select` and `ToArray`, each with a wrong variant.

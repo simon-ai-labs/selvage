@@ -29,7 +29,7 @@ public sealed class ProgramArraysTests
     private static ProgramImage Program(string members, params FieldName[] named)
     {
         var extraction = Extract(members, named);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;
     }
 
@@ -95,7 +95,7 @@ public sealed class ProgramArraysTests
     public void AStructInRowThreeAndAStringAreTwoMethods()
     {
         var extraction = Extract("public static bool M(string a) { Point p = default; return a == \"x\" && p.X == 0; }");
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var tokens = extraction.Image!.Methods.Select(m => m.Token).ToList();
         CollectionAssert.AllItemsAreUnique(tokens);
         Assert.Contains(ProgramStruct.Zero(0x02000003), tokens, "The struct has row 3: <Module>, Tone, Point.");
@@ -121,7 +121,7 @@ public sealed class ProgramArraysTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var extraction = Extract($"public static int M({type} a) {{ var x = new[] {{ a, a }}; return x.Length; }}", optimization: optimization);
-            Assert.IsNull(extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             var image = extraction.Image!;
             var code = image.Methods[0].Code.Instructions;
             Assert.AreEqual(2, code.Count(i => i.Op == store));
@@ -156,7 +156,7 @@ public sealed class ProgramArraysTests
     [DataRow("public static Version[] M(int a) => new Version[2];", "T::M creates an array of System.Version (IL offset 1)")]
     [DataRow("public static DayOfWeek[] M(int a) => new DayOfWeek[2];", "T::M creates an array of System.DayOfWeek (IL offset 1)", DisplayName = "enum of another assembly")]
     [DataRow("public static int[][] M(int a) => new int[2][];", "T::M creates an array of arrays or generic types (IL offset 1)")]
-    [DataRow("public static int[] M(IEnumerable<int> a) => [.. a];", "T::M uses a generic method outside the profile", DisplayName = "spread")]
+    [DataRow("public static int[] M(IEnumerable<int> a) => [1, .. a];", "which is not part of the assembly", DisplayName = "spread behind an entry")]
     [DataRow("public static IReadOnlyList<int> M(int a) => [a, a];", "which is not part of the assembly", DisplayName = "collection expression for an interface")]
     [DataRow("public static List<int> M(int a) => [a, a];", "outside the profile", DisplayName = "collection expression for a list")]
     [DataRow("public static double[] M(int a) => [];", "uses a generic method outside the profile", DisplayName = "Array.Empty of a type that is not described")]
@@ -209,7 +209,7 @@ public sealed class ProgramArraysTests
     {
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
-            Assert.IsNull(Extract(members, [ProgramStrings.Value], optimization).Unsupported);
+            Expect.Accepted(Extract(members, [ProgramStrings.Value], optimization).Unsupported);
         }
     }
 
@@ -264,7 +264,7 @@ public sealed class ProgramArraysTests
     public void AStepNeedsNoField()
     {
         var extraction = Extract("public static int[] M(int a) => new[] { a };", [new FieldName("[]", "Length"), new FieldName("[]", "7")]);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsEmpty(extraction.Image!.Fields);
         Assert.AreEqual(ProgramArrays.Length, extraction.Named[new FieldName("[]", "Length")]);
         Assert.AreEqual(ProgramArrays.Entry(7), extraction.Named[new FieldName("[]", "7")]);

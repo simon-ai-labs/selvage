@@ -175,6 +175,8 @@ type check in the extractor (`ProgramTypes`) and not of Lean. Null is a possible
 
 ### 571: `IEnumerable<T>`, `ImmutableArray<T>` and more entries
 
+Decided and built in [ADR-77](ADR-77-more-sequences-and-entries.md). It corrects one point of this section: an `ImmutableArray<T>` is the reference to its array and not a struct with one field.
+
 **Mechanism.** A parameter of the type `IEnumerable<T>` is a list in the heap, as for `IReadOnlyList<T>`, and only the described methods of 568 and 569 take it. The assumption (a new one beside A44): the object yields finitely many entries of the type, the same ones in the same order at every pass, without an exception and without an effect that the method or the rule can see.
 
 `ImmutableArray<T>` is a struct of ADR-23 with one field, the array. `default` is the struct with null there. `Length`, `IsEmpty` and the indexer are an access to the array and end in `NullReferenceException` by themselves; `IsDefault` is a comparison with null. Its LINQ methods are those of `ImmutableArrayExtensions`, with their own exceptions, and are described separately.
@@ -187,6 +189,8 @@ type check in the extractor (`ProgramTypes`) and not of Lean. Null is a possible
 and can be null there, which .NET excludes: `World.Ok` does not say it is not, so either the rule gets it as a hidden condition over all entries (567), or the rule stays open. It must not be taken for granted in the proof search alone.
 
 ### 579: tuples
+
+Decided and built in [ADR-78](ADR-78-tuples.md), which also says what the IL of `==` is.
 
 **Mechanism.** ADR-23 is enough, and the Lean model does not change. `ValueTuple<…>` with two to seven parts is a class in `Image.structs` with the fields `Item1` to `Item7` and a described constructor that stores them, one class for each list of type arguments. A tuple is then a reference to an object that only its constructor writes. The names in the source are
 another name for the same field; Roslyn says which (`IFieldSymbol.CorrespondingTupleField`).

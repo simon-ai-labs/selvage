@@ -15,6 +15,7 @@ public sealed class QueryRuleTests // issue 569
             namespace Queries;
 
             public sealed class Line { public int Units; public long Price; }
+            public class Open { public int N; }
             public sealed class Order { public List<Line> Lines; public int[] Numbers; public IEnumerable<int> Kept; }
 
             public static class T
@@ -57,10 +58,15 @@ public sealed class QueryRuleTests // issue 569
             // Without a query: a new list or array with the same length.
             [Verify] public static List<int> Copy(int[] xs) { Spec.Requires(xs != null && xs.All(x => x > 0)); Spec.Ensures((List<int> r) => r.Count == xs.Length && r.All(x => x > 0)); return xs.ToList(); }
             [Verify] public static int[] Held(Order o) { Spec.Requires(o != null && o.Numbers != null); Spec.Ensures((int[] r) => r.Length == o.Numbers.Length); return o.Numbers.ToArray(); }
+
+            // What the caller passes as IEnumerable, and entries of a class that is not sealed (ADR-77).
+            [Verify] public static int[] Passed(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int[] r) => r.All(x => x > 0) && r.Length == xs.Count(x => x > 0)); return xs.Where(x => x > 0).ToArray(); }
+            [Verify] public static int[] Spread(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int[] r) => r.Length == xs.Count()); return [.. xs]; }
+            [Verify] public static int[] Opened(List<Open> xs) { Spec.Requires(xs != null && xs.All(x => x != null)); Spec.Ensures((int[] r) => r.Length == xs.Count); return xs.Select(x => x.N).ToArray(); }
             """);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.HasCount(14, results);
+        Assert.HasCount(17, results);
         AllAre(ResultStatus.Proven, results.Values);
     }
 
@@ -77,12 +83,13 @@ public sealed class QueryRuleTests // issue 569
             [Verify] public static int[] NoSource(int[] xs) { Spec.Ensures((int[] r) => r != null); return xs.Where(x => x > 0).ToArray(); }
             [Verify] public static List<int> NoEntry(List<Line> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r.Count == xs.Count); return xs.Select(x => x.Units).ToList(); }
             [Verify] public static int[] Checked(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int[] r) => r.Length == xs.Length); return xs.Select(x => checked(x * 2)).ToArray(); }
+            [Verify] public static int[] Given(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int[] r) => r.All(x => x > 0)); return xs.Where(x => x >= 0).ToArray(); }
             """);
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
-        Assert.HasCount(8, results);
+        Assert.HasCount(9, results);
         AllAre(ResultStatus.Refuted, results.Values);
-        foreach (var name in new[] { "Shorter", "Zero", "Number", "Wraps", "Order" })
+        foreach (var name in new[] { "Shorter", "Zero", "Number", "Wraps", "Order", "Given" })
         {
             Assert.AreEqual(Array.FindIndex(source, l => l.Contains(" " + name + "(", StringComparison.Ordinal)) + 1, results[name].Counterexample!.Violated!.Line, name);
             Assert.Contains("xs", string.Join(", ", results[name].Counterexample!.Args), name);

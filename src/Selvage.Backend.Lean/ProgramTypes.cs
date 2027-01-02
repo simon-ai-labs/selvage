@@ -15,6 +15,7 @@ public sealed class ProgramTypes
     public const string List = "System.Collections.Generic.List`1";
     public const string DefaultComparer = "System.Collections.Generic.EqualityComparer`1";
     public const string Function = "System.Func`";
+    public const string Immutable = "System.Collections.Immutable.ImmutableArray`1";
     private const string Collection = "System.Collections.Generic.ICollection`1";
     private const string Indexed = "System.Collections.Generic.IList`1";
     public const string ReadOnlyCollection = "System.Collections.Generic.IReadOnlyCollection`1";
@@ -75,13 +76,28 @@ public sealed class ProgramTypes
     public int ArrayOf(int entry) => Of(Array, entry);
 
     /// <summary>The type of the entries of an array, or 0. Of one of several arrays it is one of the types of their entries.</summary>
-    public int EntryOf(int type) => type == 0 ? 0 : Members(type).Select(t => types[t - 1] is { Name: Array } array ? array.Arguments[0] : 0).Aggregate(Meet);
+    public int EntryOf(int type) => ArgumentOf(type, Array);
+
+    /// <summary>The first type argument of this generic type, or 0 for any other type.</summary>
+    public int ArgumentOf(int type, string generic) => type == 0 ? 0 : Members(type).Select(t => types[t - 1] is { Arguments: [var argument, ..] } named && named.Name == generic ? argument : 0).Aggregate(Meet);
 
     /// <summary>The number of a type of the assembly, or 0 if nothing names it.</summary>
     public int OfClass(int token) => numbers.GetValueOrDefault(OfToken(token));
 
     /// <summary>For a type of the assembly its token, otherwise 0.</summary>
     public int TokenOf(int type) => types[type - 1].Token is var token && token >> 24 == (int)HandleKind.TypeDefinition ? token : 0;
+
+    /// <summary>The name of a type as a signature writes it, without the assembly it comes from.</summary>
+    /// <param name="own">The name of a type of the assembly by its token.</param>
+    public string NameOf(int type, Func<int, string> own)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        var named = types[type - 1];
+        var arguments = named.Arguments.Select(a => NameOf(a, own)).ToList();
+        return named.Token > 0 ? own(named.Token)
+            : named.Name.StartsWith('[') ? arguments[0] + (named.Name == Array ? Array : $"[{new string(',', int.Parse(named.Name[1..^1], CultureInfo.InvariantCulture) - 1)}]")
+            : named.Name[(named.Name.IndexOf(' ', StringComparison.Ordinal) + 1)..] + (arguments.Count == 0 ? "" : $"<{string.Join(',', arguments)}>");
+    }
 
     /// <summary>The type parameter at this position of the generic type for which <see cref="Derives"/> is called.</summary>
     public int OfParameter(int at) => Of(-1 - at, true);

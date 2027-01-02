@@ -45,11 +45,11 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        /// <summary>That no argument that is a struct is null; <c>null</c> without such an argument.</summary>
+        /// <summary>That no argument that is a struct is null, and no struct in a tuple; <c>null</c> without such an argument.</summary>
         public IrExpr? Structs()
         {
-            return _method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly))
-                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), [], true)))))
+            return _method.Parameters.SelectMany(p => Values(p.Type, new IrPlace(Argument(p), [], true)))
+                .Select(p => Not(Observe(IrObservation.IsNull(p))))
                 .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
         }
 
@@ -192,6 +192,9 @@ namespace Selvage.Frontend.Binding
                 case IBinaryOperation binary:
                     return OfBinary(binary);
 
+                case ITupleBinaryOperation tuples:
+                    return OfTuples(tuples);
+
                 case ICoalesceOperation choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
                     return Optional(choice.Value) is not { } first || Translate(choice.WhenNull) is not { } second ? null
                         : first.Value.Type == second.Type ? IrExpr.Cond(second.Type, first.IsNull, second, first.Value)
@@ -273,6 +276,11 @@ namespace Selvage.Frontend.Binding
                 return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
             }
 
+            if (ContractBinder.IsImmutable(property.Property.ContainingType) && property.Property is { Name: "Length" or "IsEmpty" or "IsDefault" or "IsDefaultOrEmpty" } asked)
+            {
+                return OfImmutable(property.Instance!, asked.Name, property);
+            }
+
             if (property.Property.Name == "Count" && ContractBinder.IsList(property.Property.ContainingType))
             {
                 return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
@@ -290,6 +298,26 @@ namespace Selvage.Frontend.Binding
             }
 
             return ContractBinder.IsBigInteger(property.Property.ContainingType) || property.ConstantValue.HasValue ? base.TranslateOne(property) : OfPlace(property);
+        }
+
+        /// <summary>A question to an <c>ImmutableArray</c> (ADR-77). <c>Length</c> and <c>IsEmpty</c> read the array, which the one of <c>default</c> does not have; the other two ask for it first.</summary>
+        private IrExpr? OfImmutable(IOperation owner, string asked, IOperation op)
+        {
+            if (Into(op, owner, IrArray.Length) is not { } counted)
+            {
+                return null;
+            }
+
+            var length = IrObservation.Value(counted, IrType.Int32);
+            var array = IrObservation.IsNull(new IrPlace(counted.Root, counted.Fields.Take(counted.Fields.Count - 1).ToList(), counted.Old));
+            IrExpr Empty() => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, Observe(length), IrExpr.Int32(0));
+            return asked switch
+            {
+                "Length" => Observe(length),
+                "IsEmpty" => Empty(),
+                "IsDefault" => Observe(array),
+                _ => IrExpr.Cond(IrType.Bool, Observe(array), IrExpr.Bool(true), Empty()),
+            };
         }
 
         private IrExpr? OfBinary(IBinaryOperation binary)
@@ -464,9 +492,17 @@ namespace Selvage.Frontend.Binding
         /// <summary>Where the arguments of the call begin: in a condition for entries behind the two entries.</summary>
         private int FirstRoot => _entry is null ? 0 : IrObservation.CallRoot;
 
-        /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
+        /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are, and neither is a struct in a tuple.</summary>
         private bool CanFail(IrPlace place)
-            => place.Fields.Count > (place.Root == FirstRoot && _target.IsInstance || _method.Parameters.Any(p => Argument(p) + FirstRoot == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
+        {
+            if (place.Root == FirstRoot && _target.IsInstance)
+            {
+                return place.Fields.Count > 1;
+            }
+
+            var type = place.Root == 0 && _entry != null ? _entry.Type : _method.Parameters.FirstOrDefault(p => Argument(p) + FirstRoot == place.Root)?.Type;
+            return place.Fields.Count > (type is null ? 0 : Values(type, new IrPlace(place.Root, [], place.Old)).Count(v => place.Fields.Take(v.Fields.Count).SequenceEqual(v.Fields)));
+        }
 
         /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
         private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
@@ -1167,7 +1203,7 @@ namespace Selvage.Frontend.Binding
                 case IArrayElementReferenceOperation entry:
                     return entry.Indices.Length == 1 ? Entry(op, entry.ArrayReference, entry.Indices[0]) : Entry(op, entry.ArrayReference, op);
 
-                case IPropertyReferenceOperation { Instance: { } list, Property: { IsIndexer: true, ContainingType: var type }, Arguments: { Length: 1 } at } when ContractBinder.IsList(type):
+                case IPropertyReferenceOperation { Instance: { } list, Property: { IsIndexer: true, ContainingType: var type }, Arguments: { Length: 1 } at } when ContractBinder.IsList(type) || ContractBinder.IsImmutable(type):
                     return Entry(op, list, at[0].Value);
 
                 case IPropertyReferenceOperation { Instance: { } owner, Property: var property }:
@@ -1239,10 +1275,16 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (!ContractBinder.HasEntries(owner.Type, _method))
+            // An IEnumerable<T> is a list for the model only if it was passed (ADR-77). It has no members, so this is Any() or Count().
+            if (!ContractBinder.HasEntries(owner.Type, _method) && !(ContractBinder.IsEnumerable(owner.Type) && place.Fields.Count == 0 && place.Root != IrPlace.ResultRoot))
             {
                 Unsupported(op.Syntax, Describe(op) + " on " + owner.Type?.ToDisplayString());
                 return null;
+            }
+
+            if (!step.Equals(IrArray.Length) && ContractBinder.EntryType(owner.Type) is { } entry && ContractBinder.IsStruct(entry, _method.ContainingAssembly) && place.Root != IrPlace.ResultRoot)
+            {
+                _entries.Add((new IrPlace(place.Root, place.Fields, true), step, entry));
             }
 
             return new IrPlace(place.Root, place.Fields.Concat(new[] { step }).ToList(), _old);
@@ -1268,7 +1310,8 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || ContractBinder.IsStruct(field.Type, _method.ContainingAssembly)
+            var isPart = ContractBinder.IsTuple(field.ContainingType);
+            if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || (!isPart && ContractBinder.IsStruct(field.Type, _method.ContainingAssembly))
                 || (!plain && !ContractBinder.HasEntries(field.Type, _method) && !(_floatingPoint && ContractBinder.FloatingType(field.Type) != null)
                     && ContractBinder.Outside("", field.Type, _method, true) != null))
             {
@@ -1276,7 +1319,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return new IrPlace(place.Root, place.Fields.Concat(new[] { new IrField(ContractBinder.MetadataName(field.ContainingType), field.MetadataName) }).ToList(), _old);
+            return new IrPlace(place.Root, place.Fields.Concat(new[] { ContractBinder.FieldOf(field) }).ToList(), _old);
         }
 
         /// <summary>

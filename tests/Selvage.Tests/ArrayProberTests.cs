@@ -39,7 +39,7 @@ public sealed class ArrayProberTests
         var names = method.GetParameters().Select(p => p.Name!).ToList();
         var rule = new IrRule("R", new IrTarget("ProbeArrays", "T", name, false, method.GetParameters().Select(p => Slot(p.ParameterType)).ToList(), Slot(method.ReturnType)), requires, ensures, observed);
         var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().Select(f => new FieldName(f.DeclaringType, f.Name)), texts: IrText.Number);
-        Assert.IsNull(program.Unsupported);
+        Expect.Accepted(program.Unsupported);
         var inputs = ObjectProber.Candidates(rule, program.Image!, names);
         var writer = new StringWriter { NewLine = "\n" };
         string[] lines = [JsonSerializer.Serialize(program.Image!.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name)), .. inputs.Select(i => JsonSerializer.Serialize(i.Input))];
@@ -75,7 +75,10 @@ public sealed class ArrayProberTests
         var same = IrObservation.Same(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(0)], false), new IrPlace(0, [], true));
         Assert.IsNull(Search("Two", null, IrExpr.Param(0, IrType.Bool), same).Found);
         var missing = IrObservation.IsNull(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(1)], false));
-        Assert.AreEqual("[null, Row]", Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!.Actual);
+        // The entry 0 is the argument, and the first input that is tried has an object there.
+        var found = Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!;
+        Assert.AreEqual("a = new", found.Args[0]);
+        Assert.AreEqual("[Row, Row]", found.Actual);
     }
 
     // issue 567

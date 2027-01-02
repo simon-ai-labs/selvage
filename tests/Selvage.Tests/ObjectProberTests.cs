@@ -111,6 +111,12 @@ public sealed class ObjectProberTests
                 public static int OrFive(int? a) => a ?? 5;
                 public static int? Next(int? a) { if (a == null) return null; return unchecked(a.Value + 1); }
             }
+            public static class Pairs
+            {
+                public static (int A, int B) Turn((int A, int B) t) => (t.B, t.A);
+                public static (string Name, (bool Open, int? Limit) More, Line Line) Deep((string Name, (bool Open, int? Limit) More, Line Line) t) => t;
+                public static int First(System.Collections.Generic.List<(int N, (Mode Mode, long Sum) More)> xs) => xs == null || xs.Count < 2 ? 0 : xs[1].N;
+            }
             public readonly record struct Span(int From, int To) { public static Span Turn(Span s, bool b) => b ? new Span(s.To, s.From) : s; }
             public abstract class Never { public int Area; public int Get() => Area; }
         }
@@ -125,7 +131,7 @@ public sealed class ObjectProberTests
     private static MethodInfo Method(string type, string name) => Loaded.GetType("N." + type)!.GetMethod(name)!;
 
     private static IrSlot Slot(Type type) => type is { IsGenericType: true, Namespace: "System.Collections.Generic" } && IrSlot.Class(Keyed(type)) is { IsKeyed: true } keyed ? keyed : type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
-        : type == typeof(string) ? IrSlot.Class("System.String") : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : Nullable.GetUnderlyingType(type) is { } value ? IrSlot.Class($"System.Nullable`1<{value.FullName}>") : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
+        : type == typeof(string) ? IrSlot.Class("System.String") : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : Nullable.GetUnderlyingType(type) is { } value ? IrSlot.Class($"System.Nullable`1<{value.FullName}>") : type is { IsGenericType: true, IsValueType: true } ? IrSlot.Class($"{type.GetGenericTypeDefinition().FullName}<{string.Join(',', type.GetGenericArguments().Select(a => Slot(a).Name))}>") : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
 
     private static (IrRule Rule, ProgramImage Image) Rule(string type, string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
     {
@@ -376,6 +382,68 @@ public sealed class ObjectProberTests
         var found = Judge("Span", "Turn", wrong, "s", "b").Counterexample!;
         CollectionAssert.AreEqual(new[] { "s = new", "s.From = 0", "s.To = 1", "b = true" }, found.Args.ToArray());
         StringAssert.Contains(found.Actual, "result.From = 1");
+    }
+
+    /* Tuples (ADR-78) */
+
+    [TestMethod]
+    public void TupleIsNeverNullAndIsShownWithItsParts() // issue 579
+    {
+        const string Two = "System.ValueTuple`2<System.Int32,System.Int32>";
+        IrObservation Part(int root, int part) => IrObservation.Value(At(root, root >= 0, new IrField(Two, "Item" + part)), IrType.Int32);
+        IrExpr Equal(int a, int b) => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(a, IrType.Int32), IrExpr.Param(b, IrType.Int32));
+        var turned = Rule("Pairs", "Turn", null, Equal(0, 1), Part(IrPlace.ResultRoot, 1), Part(0, 2));
+        Assert.IsTrue(ObjectProber.Candidates(turned.Rule, turned.Image, ["t"]).All(c => c.Input.Arguments[0] == "#0"), "No input without the tuple.");
+        Assert.IsNull(Judge("Pairs", "Turn", turned, "t").Counterexample);
+
+        var found = Judge("Pairs", "Turn", Rule("Pairs", "Turn", null, Equal(0, 1), Part(IrPlace.ResultRoot, 1), Part(0, 1)), "t").Counterexample!;
+        CollectionAssert.AreEqual(new[] { "t = new", "t.Item1 = 0", "t.Item2 = 1" }, found.Args.ToArray());
+        Assert.AreEqual("(1, 0)", found.Actual);
+    }
+
+    [TestMethod]
+    public void EveryPartOfATupleReachesTheMethodAndComesBack() // issue 579
+    {
+        const string Inner = "System.ValueTuple`2<System.Boolean,System.Nullable`1<System.Int32>>", Outer = "System.ValueTuple`3<System.String," + Inner + ",N.Line>";
+        IrPlace Rest(int root, int part) => At(root, root >= 0, new IrField(Outer, "Item2"), new IrField(Inner, "Item" + part));
+        var (_, image) = Rule("Pairs", "Deep", null, True, IrObservation.Value(Rest(0, 1), IrType.Bool), IrObservation.Value(At(0, true, new IrField(Outer, "Item3"), new IrField("N.Line", "Units")), IrType.Int32));
+        var input = new ObjectProber.Input(
+        [
+            new(Outer, new() { [Outer + "::Item1"] = "#1", [Outer + "::Item2"] = "#2", [Outer + "::Item3"] = "#4" }),
+            new("System.String", new() { ["System.String::value"] = "7" }),
+            new(Inner, new() { [Inner + "::Item1"] = "true", [Inner + "::Item2"] = "#3" }),
+            new("System.Nullable`1<System.Int32>", new() { ["System.Nullable`1<System.Int32>::value"] = "5" }),
+            new("N.Line", new() { ["N.Line::Units"] = "9" }),
+        ], ["#0"], null, new() { ["7"] = "seven" });
+        var output = Run("Pairs", "Deep", image, [input]).Single();
+        ObjectProber.Cell Held(string reference) => output.Objects[int.Parse(reference.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)];
+        var result = Held(output.Result);
+        Assert.AreEqual(Outer, result.Type);
+        Assert.AreEqual("seven", output.Texts![Held(result.Fields[Outer + "::Item1"]).Fields["System.String::value"]]);
+        var inner = Held(result.Fields[Outer + "::Item2"]);
+        Assert.AreEqual("true", inner.Fields[Inner + "::Item1"]);
+        Assert.AreEqual("5", Held(inner.Fields[Inner + "::Item2"]).Fields.Values.Single());
+        Assert.AreEqual("#4", result.Fields[Outer + "::Item3"], "The same object.");
+
+        var wrong = Rule("Pairs", "Deep", null, IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool)), IrObservation.Value(Rest(IrPlace.ResultRoot, 1), IrType.Bool));
+        StringAssert.Contains(Judge("Pairs", "Deep", wrong, "t").Counterexample!.Actual, ", (true, ");
+    }
+
+    [TestMethod]
+    public void EntriesOfAListCanBeTuples() // issue 579
+    {
+        const string Inner = "System.ValueTuple`2<N.Mode,System.Int64>", Entry = "System.ValueTuple`2<System.Int32," + Inner + ">";
+        var first = IrObservation.Value(At(0, false, IrArray.Entry(1), new IrField(Entry, "Item1")), IrType.Int32);
+        var inner = IrObservation.Value(At(0, false, IrArray.Entry(1), new IrField(Entry, "Item2"), new IrField(Inner, "Item2")), IrType.Int64);
+        var length = IrObservation.Value(At(0, true, IrArray.Length), IrType.Int32);
+        var two = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(2));
+        var right = Rule("Pairs", "First", two, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Param(1, IrType.Int32)), length, first, inner);
+        Assert.IsTrue(ObjectProber.Candidates(right.Rule, right.Image, ["xs"]).All(c => c.Input.Objects[0].Fields.Values.All(v => v[0] == '#')), "No entry is null.");
+        var judged = Judge("Pairs", "First", right, "xs");
+        Assert.IsGreaterThan(0, judged.InDomain);
+        Assert.IsNull(judged.Counterexample);
+        var wrong = Rule("Pairs", "First", two, IrExpr.Binary(IrOp.Ne, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Param(1, IrType.Int32)), length, first, inner);
+        CollectionAssert.Contains(Judge("Pairs", "First", wrong, "xs").Counterexample!.Args.ToArray(), "xs[1].Item2 = new");
     }
 
     /* Nullable (ADR-20) */

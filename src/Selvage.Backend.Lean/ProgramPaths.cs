@@ -104,6 +104,9 @@ public static class ProgramPaths
         /// <summary>A struct of the assembly. It is a reference in the model as well. In the second pass the token of the struct stands here, a higher number.</summary>
         Value = 0x02000000,
 
+        /// <summary>An <c>ImmutableArray</c> (ADR-77), from the second pass on, with the number of its type added. Only its described members take it, and nothing else goes into its place, null neither.</summary>
+        Immutable = 0x60000000,
+
         /// <summary>
         /// A <c>Nullable</c>. The model knows it as a reference; code that uses it as one is no valid code. In the second pass the token of its class stands here (<see cref="ProgramOptional.Class"/>).
         /// </summary>
@@ -291,7 +294,7 @@ public static class ProgramPaths
         while (work.TryPop(out var at))
         {
             Stop Invalid(string what) => new(method, detail == Detail.Types ? $"The method {method.Name} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}); that is outside the profile."
-                : detail > Detail.Shapes ? $"The method {method.Name} uses a Nullable or a struct as one of another type (IL offset {Text(at.Offset)}); that is outside the profile."
+                : detail > Detail.Shapes ? $"The method {method.Name} uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset {Text(at.Offset)}); that is outside the profile."
                 : $"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
             if (shapes.TryGetValue(at.Offset, out var known))
             {
@@ -375,6 +378,7 @@ public static class ProgramPaths
     private static Slot? Shape(ProgramImage image, ProgramKind kind, Detail detail) => kind.Shape switch
     {
         ProgramShape.Bool => Slot.I32,
+        ProgramShape.Array when detail > Detail.Shapes && image.Types.ArgumentOf(kind.Type, ProgramTypes.Immutable) != 0 => Slot.Immutable + kind.Type,
         ProgramShape.Reference when detail == Detail.Delegates && kind.Delegate > 0 => Slot.Null - kind.Delegate,
         ProgramShape.Reference when image.Structs.Contains(kind.Class) => detail > Detail.Shapes ? (Slot)kind.Class : Slot.Value,
         ProgramShape.Reference when ProgramOptional.IsClass(kind.Class) => detail > Detail.Shapes ? (Slot)kind.Class : Slot.Optional,
@@ -400,7 +404,8 @@ public static class ProgramPaths
         var types = image.Types;
         // Only the described methods of Nullable and string themselves look into the object that stands for the value.
         var inside = ProgramOptional.IsClass(method.Owner) || method.Owner == ProgramStrings.Class;
-        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(image, kind, detail) is var slot && slot is Slot.Text or >= Slot.Optional && inside ? Slot.Ref : slot;
+        ProgramKind Inner(ProgramKind kind) => method.ReadsImmutable && types.ArgumentOf(kind.Type, ProgramTypes.Immutable) is not 0 and var entry ? kind with { Type = types.ArrayOf(entry) } : kind;
+        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(image, Inner(kind), detail) is var slot && slot is Slot.Text or >= Slot.Optional && inside ? Slot.Ref : slot;
         // Null is a string as well, and an array of strings. For a method outside the assembly both are objects.
         bool FitsPlain(Slot? want, Slot value, bool outside) => want == value || (value == Slot.NoValue && want >= Slot.Optional) || (want is Slot.Text or Slot.Texts && value == Slot.Ref) || (want == Slot.Ref && ((outside && value == Slot.Text) || ((outside || handed) && value == Slot.Texts)));
         // A method that a virtual call runs gets what the call gives to the method it names, and that call returns what it returns.
