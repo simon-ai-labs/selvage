@@ -12,7 +12,7 @@ public static partial class ProgramExtractor
         private bool BaseOfException(CallSite c)
         {
             var (member, signature) = (c.Member, c.Signature);
-            if (c.Call.Op != ProgramOp.Call || c.Name != ".ctor" || !signature.Header.IsInstance || !IsException(member.Parent) || Returned(signature) is not null || signature.ParameterTypes.Any(p => p.Shape != ProgramShape.Reference))
+            if (c.Call.Op != ProgramOp.Call || c.Name != ".ctor" || !signature.Header.IsInstance || !kinds.IsException(member.Parent) || ProgramKinds.Returned(signature) is not null || signature.ParameterTypes.Any(p => p.Shape != ProgramShape.Reference))
             {
                 return false;
             }
@@ -21,15 +21,11 @@ public static partial class ProgramExtractor
             // ldarg.0, brtrue.s over (newobj NullReferenceException, throw), ldarg.0, castclass, pop, ret
             byte[] il = [0x02, 0x2D, 6, .. Raise(DescribedExceptions.NoObject), 0x02, 0x74, .. BitConverter.GetBytes(parent), 0x26, 0x2A];
             var (body, code) = DescribedCode.Of(c.FullName, il);
-            classes[parent] = new ProgramClass(parent, [parent], false, c.Type);
-            methods[c.Token] = new ProgramMethod(c.Token, parent, false, false, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }, .. signature.ParameterTypes], null, 0, [], body, code, c.FullName);
-            AskForTexts();
+            tables.Set(new ProgramClass(parent, [parent], false, c.Type));
+            tables.Set(new ProgramMethod(c.Token, parent, false, false, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }, .. signature.ParameterTypes], null, 0, [], body, code, c.FullName));
+            tables.AskForTexts();
             return true;
         }
-
-        /// <summary>Whether the reference names <c>System.Exception</c> or one of the exceptions the model tells apart, those of .NET itself.</summary>
-        private bool IsException(EntityHandle type)
-            => type.Kind == HandleKind.TypeReference && kinds.IsCollections(type) && kinds.Parent(type).Name is var name && (name == "System.Exception" || Exceptions.ContainsKey(name));
 
         // ADR-44. Match the complete static signature (ECMA-335 II.23.2.2), including the result.
         // Lean decodes these small bodies just like the ones for Nullable and string.
@@ -44,7 +40,7 @@ public static partial class ProgramExtractor
             var bytes = md.GetBlobBytes(member.Signature);
             byte[] il;
             ProgramKind? result;
-            if (type == "System.ArgumentNullException" && name == "ThrowIfNull" && Whole(md.GetBlobReader(member.Signature), 0, 2, 1, 0x1C, 0x0E))
+            if (type == "System.ArgumentNullException" && name == "ThrowIfNull" && ProgramKinds.Whole(md.GetBlobReader(member.Signature), 0, 2, 1, 0x1C, 0x0E))
             {
                 // ldarg.0, brtrue.s over newobj and throw, ret. Both arguments have already been evaluated.
                 il = [0x02, 0x2D, 6, .. Raise(DescribedExceptions.NullArgument), 0x2A];
@@ -73,14 +69,14 @@ public static partial class ProgramExtractor
             }
 
             var (body, code) = DescribedCode.Of(c.FullName, il);
-            methods[c.Token] = new ProgramMethod(c.Token, 0, true, false, signature.ParameterTypes, result, 0, [], body, code, c.FullName);
+            tables.Set(new ProgramMethod(c.Token, 0, true, false, signature.ParameterTypes, result, 0, [], body, code, c.FullName));
             return true;
         }
 
         /// <summary><c>newobj</c> and <c>throw</c> for an exception, which the program then knows.</summary>
         private byte[] Raise(ProgramExternal exception)
         {
-            externals[exception.Token] = exception;
+            tables.Set(exception);
             return [0x73, .. BitConverter.GetBytes(exception.Token), 0x7A];
         }
     }

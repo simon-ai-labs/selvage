@@ -25,6 +25,12 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
+    /// <summary>
+    /// Why the assembly cannot be read, null if nothing was found. Some damage in the metadata shows only to the checks of the whole DLL. That is an error and no method outside the model, which
+    /// <c>selvage.config</c> can turn into a warning.
+    /// </summary>
+    public string? Unreadable { get; init; }
+
     /// <summary>Why no proof can start from the rule of the class.</summary>
     public string? ClassProblem { get; init; }
 
@@ -59,6 +65,23 @@ public sealed record ProofPlan(string? Hull, string Strategy, string? Unsupporte
     /// <param name="beside">The directory of the DLL. The libraries in it must have the types and members the method names.</param>
     public static ProofPlan For(IrRule bound, CodeRule? source, AssemblyImage image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, string? beside, IReadOnlyList<CatalogExample>? examples = null,
         Func<ProgramMethod, (IReadOnlyList<LoopPlace>? Places, string? Problem)>? places = null)
+    {
+        ProofPlan plan;
+        try
+        {
+            plan = Make(bound, source, image, methodToken, enums, beside, examples, places);
+        }
+        catch (BadImageFormatException) when (CilExtractor.Extract(image, methodToken).Reason is not null)
+        {
+            plan = new ProofPlan(null, "", null, null);
+        }
+
+        // Without a proof file something else may have been said before the damage was found. A proof file exists only after these checks.
+        return plan.Hull is null ? plan with { Unreadable = CilExtractor.Extract(image, methodToken).Reason } : plan;
+    }
+
+    private static ProofPlan Make(IrRule bound, CodeRule? source, AssemblyImage image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, string? beside, IReadOnlyList<CatalogExample>? examples,
+        Func<ProgramMethod, (IReadOnlyList<LoopPlace>? Places, string? Problem)>? places)
     {
         if (source is null)
         {

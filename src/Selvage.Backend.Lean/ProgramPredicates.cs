@@ -19,8 +19,8 @@ public static partial class ProgramExtractor
             }
 
             var isAny = md.StringComparer.Equals(c.Member.Name, "Any");
-            if (!(isAny || md.StringComparer.Equals(c.Member.Name, "All")) || !Bytes(ref signature, 2, 0x02) || !GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0)
-                || !GenericClass(ref signature, "System.Func`2", 2, 0x1e, 0, 0x02) || signature.RemainingBytes != 0)
+            if (!(isAny || md.StringComparer.Equals(c.Member.Name, "All")) || !ProgramKinds.Bytes(ref signature, 2, 0x02) || !kinds.GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0)
+                || !kinds.GenericClass(ref signature, "System.Func`2", 2, 0x1e, 0, 0x02) || signature.RemainingBytes != 0)
             {
                 return false;
             }
@@ -32,10 +32,10 @@ public static partial class ProgramExtractor
             var comparer = ProgramKind.Object with { Type = Types.Of(ProgramTypes.DefaultComparer, entry.Type) };
             var own = SyntheticTokens.Predicates + entry.Type * PredicateMembers;
             var (invoke, make, compare, equal, asks) = (own, own + 1, own + 2, own + 3, own + (isAny ? 5 : 4));
-            externals[invoke] = new ProgramExternal(invoke, ExternalKind.DelegateInvoke, [entry], ProgramKind.Bool, "delegate Invoke") { Delegate = condition.Delegate, Type = condition.Type };
-            externals[make] = new ProgramExternal(make, ExternalKind.DelegateNew, [entry, entry], ProgramKind.Bool, "delegate constructor") { Delegate = comparing.Delegate, Type = comparing.Type };
-            externals[compare] = new ProgramExternal(compare, ExternalKind.ComparerNew, [comparing, ProgramKind.Object], comparer, "System.Collections.Generic.EqualityComparer::Create");
-            externals[equal] = new ProgramExternal(equal, ExternalKind.SequenceEqual, [sequence, sequence, ProgramKind.Object with { Type = Types.Of(ProgramTypes.Comparer, entry.Type) }], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual");
+            tables.Set(new ProgramExternal(invoke, ExternalKind.DelegateInvoke, [entry], ProgramKind.Bool, "delegate Invoke") { Delegate = condition.Delegate, Type = condition.Type });
+            tables.Set(new ProgramExternal(make, ExternalKind.DelegateNew, [entry, entry], ProgramKind.Bool, "delegate constructor") { Delegate = comparing.Delegate, Type = comparing.Type });
+            tables.Set(new ProgramExternal(compare, ExternalKind.ComparerNew, [comparing, ProgramKind.Object], comparer, "System.Collections.Generic.EqualityComparer::Create"));
+            tables.Set(new ProgramExternal(equal, ExternalKind.SequenceEqual, [sequence, sequence, ProgramKind.Object with { Type = Types.Of(ProgramTypes.Comparer, entry.Type) }], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual"));
 
             // ldc.i4.0, ceq
             byte[] not = isAny ? [0x16, 0xFE, 0x01] : [];
@@ -54,7 +54,7 @@ public static partial class ProgramExtractor
             void Described(int method, bool isStatic, IReadOnlyList<ProgramKind> parameters, string title, byte[] il)
             {
                 var (body, code) = DescribedCode.Of(title, il);
-                methods[method] = new ProgramMethod(method, 0, isStatic, false, parameters, ProgramKind.Bool, 0, [], body, code, title);
+                tables.Set(new ProgramMethod(method, 0, isStatic, false, parameters, ProgramKind.Bool, 0, [], body, code, title));
             }
         }
     }

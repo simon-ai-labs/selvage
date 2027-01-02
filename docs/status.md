@@ -192,7 +192,7 @@ and conversions between widths remain outside the model.
 
 **Every rule of the five projects is approved ([issue 163](https://github.com/simon-ai-labs/selvage/issues/163), [ADR-16](adr/ADR-16-self-verification.md)).**
 80 of the rules were proven, but not recorded in `selvage.required.json`, so a clause could be changed together with its code. An AI assistant read the 80 contracts with their code and decided on them on behalf of the maintainer;
-no second person has read them. Four were made stronger before: `GetByReferenceType`, `GetPointerType` and `GetPinnedType` of `KindProvider`, and `ProgramFilters.Variable`, which now requires a number of 16 bits. `DecisionTableTests` checks the decisions that
+no second person has read them. Four were made stronger before: `GetByReferenceType`, `GetPointerType` and `GetPinnedType` of `ProgramKinds`, and `ProgramFilters.Variable`, which now requires a number of 16 bits. `DecisionTableTests` checks the decisions that
 unit tests did not cover completely against tables of what must come out. Not proven, only tested, is that `ReferencedAssemblies.Up` gives a multiple of the boundary. `SelfVerificationTests.EveryRuleIsApproved` keeps the lists complete.
 
 **Rules about `decimal` ([issue 350](https://github.com/simon-ai-labs/selvage/issues/350), [ADR-48](adr/ADR-48-decimal-values.md)).**

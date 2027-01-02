@@ -11,7 +11,8 @@
    `Decode.lean`, `Paths.lean`, `Rule.lean`; [ADR-05](adr/ADR-05-objects-enums-lambdas.md)). It is Selvage's own code as well.
 4. The rest of the reviewed Lean library `proofs/Selvage/` (expression semantics, `Obligation`).
 5. The extractor (`Selvage.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
-   body of the named method in the DLL with the hash in the evidence. For a program (`ProgramExtractor.cs`) also that its tables
+   body of the named method in the DLL with the hash in the evidence. For a program also that its tables (`ProgramTables.cs` for methods, members of .NET,
+   fields, classes and static fields, the only place that adds a row to them; `VirtualCalls.cs` for the overrides; `ProgramExtractor.cs` reads the methods and says what goes into a row)
    say what the metadata of the DLL says: which method, field or class a token names, the types and the base classes,
    which override a virtual call reaches, and which static fields only ever hold one cached lambda, one constant or one object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)).
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
