@@ -253,7 +253,9 @@ public sealed class ToolTests
         Assert.AreEqual(0, accepted.ExitCode, accepted.Output);
         StringAssert.StartsWith(accepted.Exporter, "lean4export ");
         Assert.AreNotEqual("unknown", accepted.Version);
-        Assert.AreNotEqual(0, (await AskAsync("propext", "Quot.sound")).ExitCode);
+        var refused = await AskAsync("propext", "Quot.sound");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.Output);
+        StringAssert.Contains(refused.Output, "Classical.choice TODO");
     }
 
     /// <summary>A proof of another statement under the required name. The text of the statement is the same in both; only what stands behind its names differs.</summary>

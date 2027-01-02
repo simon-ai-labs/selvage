@@ -18,7 +18,9 @@ public sealed class IntegerRuleTests
     private static async Task ProvenAsync(string name, string members)
     {
         var (run, results) = await VerifyAsync(name, members);
-        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(ExitCodes.Fulfilled, run.ExitCode, run.ToString());
+        // issue 529: a method without a result would go unnoticed.
+        Assert.HasCount(Regex.Count(members, Regex.Escape("[Verify]")), results, run.ToString());
         Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), run.ToString());
     }
 

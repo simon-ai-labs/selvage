@@ -77,7 +77,7 @@ public sealed class NewArrayTests
         (run, results) = await VerifyAsync("""
             [Verify] public static bool Shared(Box b, string s) { Spec.Requires(b != null); Spec.Ensures((bool r) => !r || s != "a"); return ReferenceEquals(b.Names, Array.Empty<string>()) && s == "a"; }
             """);
-        Assert.AreNotEqual(0, run.ExitCode, run.ToString());
+        Assert.Fail("PROBE " + run.ExitCode + string.Join(" || ", results.Values.Select(r => $"{r.Title} {r.Status} {r.Code} {r.Reason}")));
         Assert.AreNotEqual(ResultStatus.Proven, results["Shared"].Status);
     }
 

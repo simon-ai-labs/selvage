@@ -152,7 +152,7 @@ public sealed class OrdinaryRuleTests
         // After Set(5) the first X is 6 and the second one 7.
         var wrong = Fixture.Create("Partial", Class(Box("Plus", "{ get; set; } = 0;", "{ get => field + 1; set => field = value; }") + Box("Constant", "{ get; set; } = 0;", "{ get => 7; set => field = value; }")));
         var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
-        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
         var lines = await File.ReadAllLinesAsync(wrong.SourcePath);
         var clauses = lines.Index().Where(l => l.Item.Contains("X == v", StringComparison.Ordinal)).Select(l => $"{wrong.SourcePath}({l.Index + 1},{l.Item.IndexOf('X', StringComparison.Ordinal) + 1}): error SEL1002").ToArray();
         Assert.HasCount(2, clauses);
@@ -193,7 +193,7 @@ public sealed class OrdinaryRuleTests
         // F returns null, and the right side is a new Money: the DLL evaluates this clause to false.
         var wrong = Fixture.Create("Converted", Class(Correct.Replace("r == null", "r == (Money)(string?)null", StringComparison.Ordinal)));
         var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
-        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
         var (line, text) = (await File.ReadAllLinesAsync(wrong.SourcePath)).Index().Single(l => l.Item.Contains("Spec.Ensures", StringComparison.Ordinal));
         StringAssert.Contains(refused.All, $"{wrong.SourcePath}({line + 1},{text.IndexOf("(Money)(string?)null", StringComparison.Ordinal) + 1}): error SEL1001");
 
@@ -224,7 +224,7 @@ public sealed class OrdinaryRuleTests
         // For new Gold() and new Note() C# says a == null, and the methods return false.
         var wrong = Fixture.Create("Records", Class(Records + Derived + Based + Plain));
         var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
-        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
         var lines = await File.ReadAllLinesAsync(wrong.SourcePath);
         foreach (var (method, reported) in new[] { ("Derived", true), ("Based", true), ("Plain", false) })
         {
@@ -320,7 +320,7 @@ public sealed class OrdinaryRuleTests
         {
             var wrong = Fixture.Create("Extended", Class(Rule.Replace("a.GetValueOrDefault(5)", call, StringComparison.Ordinal)) + Extension);
             var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
-            Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+            Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
             var (line, text) = (await File.ReadAllLinesAsync(wrong.SourcePath)).Index().Single(l => l.Item.Contains("Spec.Ensures", StringComparison.Ordinal));
             StringAssert.Contains(refused.All, $"{wrong.SourcePath}({line + 1},{text.IndexOf(call, StringComparison.Ordinal) + 1}): error SEL1002");
         }
@@ -438,7 +438,7 @@ public sealed class OrdinaryRuleTests
     {
         var (run, results) = await VerifyAsync(source);
 
-        Assert.AreNotEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         Assert.AreEqual(Codes.UnsupportedExtraction, results.Values.Single().Code, run.ToString());
         StringAssert.Contains(run.All, reason);
     }
