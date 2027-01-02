@@ -120,7 +120,7 @@ public static class McpCommand
                 return ExitCodes.Fulfilled;
             }
 
-            File.WriteAllText(file, text);
+            AtomicFile.Write(file, text);
             Console.Out.Write($"Written to {McpConfiguration.FileName}:\n\n{text}\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)

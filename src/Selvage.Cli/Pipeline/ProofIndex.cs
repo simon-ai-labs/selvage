@@ -109,7 +109,6 @@ public sealed class ProofIndex
     {
         ct.ThrowIfCancellationRequested();
         var directory = Path.GetDirectoryName(_path)!;
-        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             var locks = Directory.CreateDirectory(Path.Combine(directory, "obj")).FullName;
@@ -144,15 +143,8 @@ public sealed class ProofIndex
                 return;
             }
 
-            try
-            {
-                await File.WriteAllTextAsync(temporary, text, ct).ConfigureAwait(false);
-                File.Move(temporary, _path, overwrite: true);
-            }
-            finally
-            {
-                File.Delete(temporary);
-            }
+            ct.ThrowIfCancellationRequested();
+            AtomicFile.Write(_path, text);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

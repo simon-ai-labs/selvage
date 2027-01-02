@@ -76,7 +76,8 @@ public static partial class VerifyPipeline
             }
         }
 
-        await File.WriteAllTextAsync(path, EvidenceJson.Write(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = o.Profile, Rules = rules }), ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        AtomicFile.Write(path, EvidenceJson.Write(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = o.Profile, Rules = rules }));
         o.Out.WriteLine($"Selvage: {rules.Count} required rules recorded in {path}.");
         return 0;
     }

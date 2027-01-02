@@ -34,7 +34,15 @@ public sealed class ReleaseTests
         fixture.WriteSource(both);
         Assert.AreEqual(1, Missing(await Run("verify", outDir, ExitCodes.TechnicalError, "--require-approval")));
         StringAssert.Contains(await Run("verify", outDir, 0), "Not approved yet");
-        await Run("approve", fixture.NewOut("approve"), 0, "--required", file);
+        // issue 489: whoever reads the approval meanwhile gets all of the old one.
+        var earlier = await File.ReadAllTextAsync(file);
+        using (var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+        {
+            await Run("approve", fixture.NewOut("approve"), 0, "--required", file);
+            Assert.AreEqual(earlier, await reader.ReadToEndAsync());
+            Assert.AreNotEqual(earlier, await File.ReadAllTextAsync(file));
+        }
+
         await Run("verify", outDir, 0, "--require-approval");
 
         // Neighbouring case: a refuted rule keeps its own code.
