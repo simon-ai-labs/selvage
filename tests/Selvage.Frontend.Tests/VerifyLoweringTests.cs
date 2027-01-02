@@ -133,7 +133,7 @@ public sealed class VerifyLoweringTests
 
         Assert.IsEmpty(result.Diagnostics, string.Join("\n", result.Diagnostics));
         Assert.HasCount(4, result.Rules);
-        Assert.AreEqual(4, result.Rules.Select(r => r.Rule.Id).Distinct().Count());
+        Assert.HasCount(4, result.Rules.Select(r => r.Rule.Id).Distinct());
     }
 
     [TestMethod]

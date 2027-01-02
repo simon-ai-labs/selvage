@@ -327,9 +327,14 @@ public sealed class ExceptionRuleTests
         var changed = fixture.WithImage(image);
         var run = await fixture.RunAsync("verify", changedOut, "--assembly", "Spoiled=" + changed);
 
-        Assert.HasCount(2, Statuses(changedOut));
-        Assert.Fail("PROBE " + run.ExitCode + string.Join(" || ", E2E.ReadResult(changedOut).Results.Select(r => $"{r.Title} {r.Status} {r.Code} {r.Reason}")));
-        Assert.IsFalse(Statuses(changedOut).Any(s => s.EndsWith(" Proven", StringComparison.Ordinal)), string.Join(", ", Statuses(changedOut)) + run);
+        // issue 529
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Other Unsupported", "Sibling Unsupported" }, Statuses(changedOut), run.ToString());
+        foreach (var rule in E2E.ReadResult(changedOut).Results)
+        {
+            Assert.AreEqual(Codes.UnsupportedExtraction, rule.Code, rule.Reason);
+            Assert.Contains("as one of another type", rule.Reason);
+        }
     }
 
     [TestMethod]

@@ -44,7 +44,7 @@ public sealed class SignatureProfileTests
         StringAssert.EndsWith(TestSources.Single(Bind(refused), "SEL1009").GetMessage(System.Globalization.CultureInfo.InvariantCulture), reason);
 
         Assert.IsNull(Reason(allowed), what);
-        Assert.IsFalse(Bind(allowed).Any(d => d.Id == "SEL1009"), TestSources.Show(Bind(allowed)));
+        Assert.DoesNotContain(d => d.Id == "SEL1009", Bind(allowed), TestSources.Show(Bind(allowed)));
     }
 
     /// <summary>A rule is translated where it stands, so the method and its class need not be visible (issue 145).</summary>
@@ -55,7 +55,7 @@ public sealed class SignatureProfileTests
     public void AMethodMayBePrivate(string source)
     {
         Assert.IsNull(Reason(source));
-        Assert.IsFalse(Bind(source).Any(d => d.Id == "SEL1009"));
+        Assert.DoesNotContain(d => d.Id == "SEL1009", Bind(source));
     }
 
     /// <summary>Only the outer form can be changed; a type that is outside stays outside (issue 409).</summary>

@@ -38,7 +38,8 @@ public sealed class ComparisonTests
         var output = fixture.NewOut();
         var run = await fixture.RunAsync("verify", output);
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        var evidence = new RuleEvidence(output, E2E.ReadResult(output).Results.Single().Rule);
+        var rule = E2E.ReadResult(output).Results.Single();
+        var evidence = new RuleEvidence(output, rule.Rule);
         StringAssert.Contains(File.ReadAllText(Path.Combine(evidence.Job, JobFile.Hull)), "System.Linq, Version=");
         evidence.ReplaceInProof(" SHA-256 ", " stale ");
         evidence.IsRejected(await fixture.RunAsync("check", output), Codes.StatementMismatch);

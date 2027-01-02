@@ -255,7 +255,7 @@ public sealed class ToolTests
         Assert.AreNotEqual("unknown", accepted.Version);
         var refused = await AskAsync("propext", "Quot.sound");
         Assert.AreNotEqual(0, refused.ExitCode, refused.Output);
-        StringAssert.Contains(refused.Output, "Classical.choice TODO");
+        StringAssert.Contains(refused.Output, "unpermitted axiom \"Classical.choice\"");
     }
 
     /// <summary>A proof of another statement under the required name. The text of the statement is the same in both; only what stands behind its names differs.</summary>

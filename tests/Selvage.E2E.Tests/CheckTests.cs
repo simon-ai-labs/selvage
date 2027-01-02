@@ -67,7 +67,7 @@ public sealed class CheckTests
         Assert.IsTrue(result.Results.All(r => r.Run == proven), "It proved nothing: the rules name the run of their evidence.");
         CollectionAssert.Contains(result.Notes, ProofWorkspace.NotCompared, "The tool of a checkout brings no library, and says so.");
         Assert.AreEqual(written, File.GetLastWriteTimeUtc(raw), "check does not run the prover.");
-        Assert.IsFalse(text.Out.Split('\n').Any(l => l.StartsWith('[')), "check does not start a job per rule.");
+        Assert.DoesNotContain(l => l.StartsWith('['), text.Out.Split('\n'), "check does not start a job per rule.");
     }
 
     [TestMethod]
@@ -159,11 +159,11 @@ public sealed class CheckTests
         Assert.HasCount(1, problems, string.Join("\n", problems));
         CollectionAssert.AreEqual(new[] { ProofWorkspace.NotCompared }, result.Notes.Where(n => !n.Contains("STRAY01", StringComparison.Ordinal)).ToArray(), "The tool of a checkout brings no library.");
         Assert.HasCount(2, result.Notes);
-        Assert.IsTrue(problems.Any(p => p.StartsWith(Codes.ReportInvalid, StringComparison.Ordinal) && p.Contains(evidence.Rule + "/evidence.json", StringComparison.Ordinal)));
+        Assert.Contains(p => p.StartsWith(Codes.ReportInvalid, StringComparison.Ordinal) && p.Contains(evidence.Rule + "/evidence.json", StringComparison.Ordinal), problems);
         var lines = run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.AreEqual(1, lines.Count(l => l.StartsWith("Selvage: error " + Codes.ReportInvalid + ":", StringComparison.Ordinal)), run.Out);
-        Assert.AreEqual(1, lines.Count(l => l.StartsWith("Selvage: Evidence for STRAY01", StringComparison.Ordinal)), run.Out);
-        Assert.IsTrue(lines.Any(l => l.StartsWith(sample.Fixture.SourcePath + "(", StringComparison.Ordinal) && l.Contains(Codes.MissingResult, StringComparison.Ordinal)), run.Out);
+        Assert.ContainsSingle(l => l.StartsWith("Selvage: error " + Codes.ReportInvalid + ":", StringComparison.Ordinal), lines, run.Out);
+        Assert.ContainsSingle(l => l.StartsWith("Selvage: Evidence for STRAY01", StringComparison.Ordinal), lines, run.Out);
+        Assert.Contains(l => l.StartsWith(sample.Fixture.SourcePath + "(", StringComparison.Ordinal) && l.Contains(Codes.MissingResult, StringComparison.Ordinal), lines, run.Out);
     }
 
     [TestMethod]
@@ -206,7 +206,7 @@ public sealed class CheckTests
         var run = await sample.Fixture.RunAsync("check", evidence.OutDir, "--delivered", "Sample=" + absent);
 
         evidence.IsRejected(run, Codes.SubjectMismatch);
-        Assert.IsTrue(E2E.ReadResult(evidence.OutDir).Problems.Any(p => p.Contains(absent, StringComparison.Ordinal)));
+        Assert.Contains(p => p.Contains(absent, StringComparison.Ordinal), E2E.ReadResult(evidence.OutDir).Problems);
     }
 
     [TestMethod]

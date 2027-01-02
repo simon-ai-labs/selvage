@@ -151,7 +151,7 @@ public sealed class IntegerRuleTests
         Assert.HasCount(3, results, run.ToString());
         Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Refuted), run.ToString());
         var wraps = int.Parse(results["Wraps"].Counterexample!.Args[0]);
-        Assert.IsTrue(unchecked(wraps * wraps) < 0);
+        Assert.IsLessThan(0, unchecked(wraps * wraps));
         Assert.AreEqual("0", results["Positive"].Counterexample!.Args[0]);
         var distance = results["Distance"].Counterexample!.Args;
         Assert.AreEqual(distance[0], distance[1]);
@@ -172,11 +172,11 @@ public sealed class IntegerRuleTests
             """);
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Refuted), run.ToString());
-        Assert.IsTrue(uint.Parse(results["HALF"].Counterexample!.Args[0]) >= 4294967294u);
-        Assert.IsTrue(byte.Parse(results["CUT"].Counterexample!.Args[0]) >= 128);
+        Assert.IsGreaterThanOrEqualTo(4294967294u, uint.Parse(results["HALF"].Counterexample!.Args[0]));
+        Assert.IsGreaterThanOrEqualTo(128, byte.Parse(results["CUT"].Counterexample!.Args[0]));
         Assert.AreEqual("0", results["SHARE"].Counterexample!.Args[1]);
         StringAssert.Contains(results["SHARE"].Counterexample!.Actual, "System.DivideByZeroException");
-        Assert.IsTrue(int.Parse(results["SIGNED"].Counterexample!.Args[0]) < 0);
+        Assert.IsLessThan(0, int.Parse(results["SIGNED"].Counterexample!.Args[0]));
         Assert.AreEqual("18446744073709551615", results["TOP"].Counterexample!.Args[0]);
     }
 
