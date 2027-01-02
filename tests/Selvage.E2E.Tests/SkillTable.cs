@@ -150,7 +150,7 @@ internal static class SkillTable
             "int M(C a) { Spec.Requires(a != null && a.X != null); Spec.Ensures((int r) => r == a.X.Length); return a.X.Length; } public int[] X;");
         Works("`r.Length` and `r[0]` with constant indices, in the method and in clauses",
             "int M(int[] r) { Spec.Requires(r != null && r.Length > 0); Spec.Ensures((int x) => x == r[0]); return r.Length >= 1 ? r[0] : 0; }");
-        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings, or classes, structs or tuples of the same assembly, as parameter or field, in the method and in clauses; also as a result, there with entries that are numbers, strings or of a sealed class",
+        Works("`Count` and `list[0]` with constant indices of a `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>` (this one has only `Count`) of `int`, `long`, enums over them, strings, or classes, structs or tuples of the same assembly, as parameter, result or field, in the method and in clauses (as a result only with sealed classes)",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((int r) => r == a[0]); return a.Count > 0 ? a[0] : 0; }",
             "long M(IReadOnlyList<long> a) { Spec.Requires(a != null && a.Count > 1); Spec.Ensures((long r) => r == a[1]); return a[1]; }",
             "string M(IReadOnlyList<string> a) { Spec.Requires(a != null && a.Count > 0); Spec.Ensures((string r) => r == a[0]); return a[0]; }",
@@ -294,6 +294,7 @@ internal static class SkillTable
         Open("an array that the method itself makes", "int M(int a) { Spec.Ensures((int r) => r >= 1); return new[] { a, 5 }.Count(x => x > 0); }");
         Open("`Spec.Throws` next to it", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }");
         Open("a loop that counts, against `Count` in the rule", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; for (var i = 0; i < xs.Length; i++) { if (xs[i] > 0) n++; } return n; }");
+        Open("`Count` with a condition about a returned list (`r.Count(x => x > 0)`)", "int[] M(int a) { Spec.Ensures((int[] r) => r.Count(x => x > 0) == 1); return new[] { 5, 0 }; }"); // issue 570
 
         row = "Sets and dictionaries";
         static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";

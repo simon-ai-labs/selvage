@@ -46,7 +46,7 @@ public sealed class CallPreconditionTests
         var token = Assembly.Load(image).GetType("Rates")!.GetMethod("Apply")!.MetadataToken;
         string Hull(string guard, int unrelated = 10)
         {
-            var bound = ContractProject.FromCompilation(Compile(guard, unrelated));
+            var bound = ContractProject.FromCompilation(Compile(guard, unrelated), CancellationToken.None);
             Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
             var source = bound.CodeRules.Single(c => c.Signature.Contains("::Apply(", StringComparison.Ordinal));
             var plan = ProofPlan.For(bound.Rules[source.Id], source, image, token, new Dictionary<string, EnumFact>(), null);
@@ -108,7 +108,7 @@ public sealed class CallPreconditionTests
         Assert.IsTrue(emitted.Success, string.Join("\n", emitted.Diagnostics));
         var image = buffer.ToArray();
         var type = Assembly.Load(image).GetType("Rates")!;
-        var bound = ContractProject.FromCompilation(compilation);
+        var bound = ContractProject.FromCompilation(compilation, CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         foreach (var (method, strategy) in new[] { ("Apply", "bool-cases"), ("Forward", "transition-cases") })
         {
@@ -139,7 +139,7 @@ public sealed class CallPreconditionTests
                     return this;
                 }
             }
-            """));
+            """), CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         var rule = bound.Rules.Values.Single();
         var entry = rule.Entry();

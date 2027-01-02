@@ -97,7 +97,7 @@ public sealed class VerifyTests
             return await VerifyPipeline.RunAsync(new VerifyOptions
             {
                 Projects = [fixture.ProjectPath], LockPath = E2E.LockPath, ProofRoot = E2E.ProofRoot, Profile = E2E.Profile, OutDir = outDir, Out = TextWriter.Null,
-            });
+            }, CancellationToken.None);
         }
 
         var codes = await Cli.InToolEnvironmentAsync(() => Task.WhenAll(Run(Sources.LedgerCorrect), Run(Sources.LedgerCorrectOtherBody)));

@@ -78,9 +78,9 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || !(ContractBinder.IsComparedArray(operand.Type, _method) || (place.Root != IrPlace.ResultRoot && (ContractBinder.HasStructs(operand.Type, _method) || ContractBinder.IsText(ContractBinder.EntryType(operand.Type))))))
+            if (place.Fields.Count > 0 || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasStructs(operand.Type, _method) || (place.Root != IrPlace.ResultRoot && ContractBinder.IsText(ContractBinder.EntryType(operand.Type)))))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them, string or a class of the same assembly, which is sealed for an array, or one of these but an array of structs of the same assembly or tuples, or a result that is an array or a list of int, long, an enum over them or a sealed class of the same assembly");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them, string or a class of the same assembly, which is sealed for an array, or one of these but an array of structs of the same assembly or tuples, or a result that is an array or a list of int, long, an enum over them or a sealed class of the same assembly, or a list of structs of it or tuples");
                 return null;
             }
 
@@ -134,7 +134,8 @@ namespace Selvage.Frontend.Binding
                 exists = IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, IrExpr.Binary(IrOp.Or, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, length, IrExpr.Int32(0)), all));
             }
 
-            if (values.Count > 0)
+            // The precondition knows no result.
+            if (place.Root != IrPlace.ResultRoot && values.Count > 0)
             {
                 _asked[new IrPlace(place.Root, [], true)] = symbol.Parameters[0].Type;
             }

@@ -435,8 +435,6 @@ public class PredicateContractTests // issue 118
 
     /// <summary>What can be a parameter and no result.</summary>
     [TestMethod] // issue 571
-    [DataRow("List<Range>")]
-    [DataRow("IReadOnlyList<(int A, int B)>")]
     [DataRow("List<Limits>")]
     [DataRow("IEnumerable<int>")]
     [DataRow("System.Collections.Immutable.ImmutableArray<int>")]

@@ -266,7 +266,7 @@ public static class ObjectProber
     /// <summary>An array, a <c>List</c>, or what C# makes for <c>[a, b]</c> behind an interface.</summary>
     private static bool HasEntries(IList made) => made is Array { Rank: 1 } || (made.GetType() is { IsGenericType: true } type && (type.GetGenericTypeDefinition() == typeof(List<>) || type.Name.StartsWith("<>z__ReadOnly", StringComparison.Ordinal)));
 
-    private static string NameOf(IList made) => made is Array ? made.GetType().GetElementType()!.FullName + "[]" : $"{IrSlot.Lists[0]}{made.GetType().GetGenericArguments()[0].FullName}>";
+    private static string NameOf(IList made) => made is Array ? NameOf(made.GetType()) : $"{IrSlot.Lists[0]}{NameOf(made.GetType().GetGenericArguments()[0])}>";
 
     /// <summary>What stands behind the name of a field in place of the type of its set or dictionary.</summary>
     private const string Contained = "{}";
@@ -951,6 +951,11 @@ public static class ObjectProber
 
         string Entry(string content)
         {
+            if (content[0] == '#' && ObjectAt(output, content) is var tuple && IsTuple(tuple.Type))
+            {
+                return Written(tuple, trace, output);
+            }
+
             var fields = content[0] == '#' && ObjectAt(output, content) is var at && !IsText(at.Type) ? read.Where(f => at.Fields.ContainsKey(f.ToString()))
                 .Select(f => $"{Display(f)} = {Shown(at.Fields[f.ToString()], v => trace?.DisplayField(f, v) ?? v)}").ToList() : [];
             return Shown(content, v => trace?.DisplayEntry(v) ?? v) + (fields.Count == 0 ? "" : $" {{ {string.Join(", ", fields)} }}");

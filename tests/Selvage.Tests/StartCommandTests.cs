@@ -36,6 +36,10 @@ public sealed class StartCommandTests
         public bool Code { get; init; }
         public int Lean { get; init; }
         public bool Interactive { get; init; } = true;
+        public CancellationToken Stop { get; init; }
+
+        /// <summary>How every download ends, if not with an answer.</summary>
+        public Func<CancellationToken, Task<byte[]>>? Unreachable { get; init; }
 
         public void Publish(string file, string? sum = null)
         {
@@ -46,20 +50,65 @@ public sealed class StartCommandTests
         public (int Exit, string Out) Run(string answers, params string[] arguments)
         {
             using var output = new StringWriter();
-            var host = new StartHost(new StringReader(answers), output, Interactive, Root, (tool, args, _) =>
+            var host = new StartHost(new StringReader(answers), output, Interactive, Root, (tool, args, _, ct) =>
             {
+                ct.ThrowIfCancellationRequested();
                 var line = Path.GetFileName(tool) + " " + string.Join(' ', args);
                 Started.Add(line.Replace(Root, "~", StringComparison.Ordinal).Replace(Home, "HOME", StringComparison.Ordinal).Replace('\\', '/'));
                 var failed = Fails is not null && line.Contains(Fails, StringComparison.Ordinal);
                 return Task.FromResult(new ProcessResult(failed ? 1 : 0, "", failed ? "the tool says why" : "", false, TimeSpan.Zero, line));
             }, tool => Code && tool == "code" ? "/usr/bin/code" : null,
-                address => Release.TryGetValue(address.Segments[^1], out var file) && address.AbsoluteUri.Contains($"/v{Version}/", StringComparison.Ordinal) ? Task.FromResult(file) : Task.FromException<byte[]>(new HttpRequestException("404")),
-                () => Task.FromResult(Lean), Home);
-            var exit = StartCommand.RunAsync(Arguments.Parse(arguments), host).GetAwaiter().GetResult();
+                (address, ct) => Unreachable is not null ? Unreachable(ct) : Release.TryGetValue(address.Segments[^1], out var file) && address.AbsoluteUri.Contains($"/v{Version}/", StringComparison.Ordinal) ? Task.FromResult(file) : Task.FromException<byte[]>(new HttpRequestException("404")),
+                _ => Task.FromResult(Lean), Home);
+            var exit = StartCommand.RunAsync(Arguments.Parse(arguments), host, Stop).GetAwaiter().GetResult();
             return (exit, output.ToString().ReplaceLineEndings("\n"));
         }
 
         public void Dispose() => _directory.Dispose();
+    }
+
+    /// <summary>The time limit of the client ends a download like a cancellation. Only when somebody stopped the command, nothing goes on.</summary>
+    [TestMethod] // issue 485
+    [DataRow(true)]
+    [DataRow(false)]
+    public void AStoppedDownloadEndsTheCommandAndASlowOneDoesNot(bool stopped)
+    {
+        using var state = new ProcessState();
+        using var stop = new CancellationTokenSource();
+        using var machine = new Machine("App.csproj")
+        {
+            Code = true,
+            Stop = stop.Token,
+            Unreachable = ct =>
+            {
+                if (stopped)
+                {
+                    stop.Cancel();
+                }
+
+                return Task.FromException<byte[]>(new TaskCanceledException("too slow", null, ct));
+            },
+        };
+
+        var (exit, output) = machine.Run("\n\n\n");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
+        Assert.AreEqual(stopped, state.Error.StartsWith($"Error: {Codes.Stopped}: ", StringComparison.Ordinal), state.Error);
+        Assert.AreEqual(!stopped, output.Contains("cannot be fetched from the release", StringComparison.Ordinal), output);
+        Assert.AreEqual(!stopped, machine.Started.Contains("dotnet build ~/App.csproj"));
+    }
+
+    /// <summary>The questions start nothing. What is stopped is the work after the last of them.</summary>
+    [TestMethod] // issue 485
+    public void AStoppedStartStartsNothing()
+    {
+        using var state = new ProcessState();
+        using var machine = new Machine("App.csproj") { Stop = new CancellationToken(canceled: true) };
+        var (exit, output) = machine.Run("\n\n\n");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
+        StringAssert.Contains(output, "Go on?");
+        StringAssert.StartsWith(state.Error, $"Error: {Codes.Stopped}: ");
+        Assert.IsEmpty(machine.Started);
     }
 
     [TestMethod]

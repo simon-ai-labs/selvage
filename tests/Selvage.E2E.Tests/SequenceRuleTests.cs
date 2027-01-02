@@ -23,6 +23,7 @@ public sealed class SequenceRuleTests // issue 571
         """ + members + "\n}\n";
 
     private const string Right = """
+        [Verify] public static List<Money> Checked(List<Money> xs) { Spec.Requires(xs != null); Spec.Ensures((List<Money> r) => r == (xs.All(x => x.Cents > 0) ? xs : null)); Spec.Ensures((List<Money> r) => r == null || r.All(x => x.Cents > 0)); return xs.All(x => x.Cents > 0) ? xs : null; }
         [Verify] public static bool Passed(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x > 0); }
         [Verify] public static int Counted(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x > 0); }
         [Verify] public static int Number(IEnumerable<Open> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count()); return xs.Count(); }
@@ -54,6 +55,7 @@ public sealed class SequenceRuleTests // issue 571
 
     /// <summary>Each of these differs from a right one in one place. The set is not what was passed, so the rule about it must not be taken for one about the other.</summary>
     private const string Wrong = """
+        [Verify] public static List<Money> Checked(List<Money> xs) { Spec.Requires(xs != null); Spec.Ensures((List<Money> r) => r == null || r.All(x => x.Cents > 0)); return xs.All(x => x.Cents >= 0) ? xs : null; }
         [Verify] public static bool Passed(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x >= 0); }
         [Verify] public static int Counted(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x >= 0); }
         [Verify] public static bool Null(IEnumerable<int> xs) { Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x > 0); }
@@ -94,6 +96,7 @@ public sealed class SequenceRuleTests // issue 571
         }
 
         Refuted("Passed", "xs[0] = 0", "true");
+        Refuted("Checked", "xs[0].Cents = 0", "Money { Cents = 0 }");
         Refuted("Counted", "xs[0] = 0", "3");
         Refuted("Null", "xs = null", "System.ArgumentNullException");
         Refuted("Objects", "xs[0] = null", "System.NullReferenceException");
