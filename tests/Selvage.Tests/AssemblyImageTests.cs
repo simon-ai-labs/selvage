@@ -52,7 +52,7 @@ public sealed class AssemblyImageTests
         {
             var program = ProgramExtractor.Extract(image, token, [new FieldName("Cell", "A"), new FieldName("Cell/Inner", "B")]);
             var body = CilExtractor.Extract(image, token).Extraction;
-            return $"{program.Unsupported ?? ProgramText.Section(program, "s")} {Convert.ToHexString(body!.Body)} {string.Join(',', CodeConstants.Of(image, token))}";
+            return $"{program.Unsupported ?? ProgramText.Section(program, "s")} {Convert.ToHexString(body!.Body)} {string.Join(',', CodeConstants.Of(image, token, IrText.Written))}";
         }
 
         var alone = tokens.ConvertAll(t =>

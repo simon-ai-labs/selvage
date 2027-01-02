@@ -16,7 +16,7 @@ public sealed record ThreadReads(IReadOnlyList<int>? Order, SecondRead? Second)
     {
         ArgumentNullException.ThrowIfNull(program);
         // Lean keeps the test of the type at the start of a filter, which the code here is without.
-        if (program.Methods.All(m => m.Code.Regions.All(r => r.Filter is null || r.Filter == r.Body) && Instructions(program, m.Code).All(i => IsFree(program, i))) && program.Externals.All(e => IsFree(e.Kind) || e.Kind == ExternalKind.Exception))
+        if (program.Methods.All(m => m.Code.Regions.All(r => r.Filter is null || r.Filter == r.Body) && Instructions(program, m.Code).All(i => IsFree(program, i))) && program.Externals.All(e => IsSettled(e) || e.Kind == ExternalKind.Exception))
         {
             return new ThreadReads([], null);
         }
@@ -59,6 +59,9 @@ public sealed record ThreadReads(IReadOnlyList<int>? Order, SecondRead? Second)
 
         return kind is ExternalKind.ObjectInit or ExternalKind.DelegateNew or ExternalKind.DelegateInvoke or ExternalKind.Opaque or ExternalKind.BigInteger or ExternalKind.Decimal;
     }
+
+    /// <summary>What <see cref="IsFree(ExternalKind)"/> says, with the numbers of texts (ADR-71), in which the first character stands; any other character depends on what the model knows about texts.</summary>
+    private static bool IsSettled(ProgramExternal external) => IsFree(external.Kind) || external is { Kind: ExternalKind.TextNumber } or { Kind: ExternalKind.Character, Index: 0 };
 
     private sealed class Walk(ProgramImage program)
     {
@@ -114,7 +117,7 @@ public sealed record ThreadReads(IReadOnlyList<int>? Order, SecondRead? Second)
                 _ when target is not null => callee(token),
                 ProgramOp.Ldfld or ProgramOp.Ldsfld => Read(token),
                 ProgramOp.Call when program.Statics.Any(s => s.Token == token) => Read(token),
-                ProgramOp.Call => program.Externals.Any(e => e.Token == token && IsFree(e.Kind)) ? None : null,
+                ProgramOp.Call => program.Externals.Any(e => e.Token == token && IsSettled(e)) ? None : null,
                 ProgramOp.Ldstr or ProgramOp.Ldnull or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Ldlen or ProgramOp.AsThis => None,
                 ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.Endfilter or ProgramOp.CaughtIs => null,
                 _ => IsFree(program, i) ? None : null,

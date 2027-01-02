@@ -6,9 +6,11 @@ namespace Selvage.Backend.Lean;
 /// </summary>
 public static class CodeConstants
 {
-    public static IReadOnlySet<long> Of(AssemblyImage image, int methodToken)
+    /// <param name="written">The number a text is the decimal text of, or null if it is none. The code can hang on such a text as well (ADR-71).</param>
+    public static IReadOnlySet<long> Of(AssemblyImage image, int methodToken, Func<string, long?> written)
     {
         ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(written);
         var (pe, md) = (image.Pe, image.Metadata);
         var found = new SortedSet<long>();
         var seen = new HashSet<int>();
@@ -45,6 +47,13 @@ public static class CodeConstants
                     var first = i >= 2 && code[i - 1].Op == ILOpCode.Sub ? code[i - 2].Literal ?? 0 : 0;
                     found.UnionWith(code[i].Targets.Select((_, n) => unchecked(first + n)));
                 }
+                else if (code[i].Op == ILOpCode.Ldstr)
+                {
+                    if (Text(md, code[i].Operand) is { } text && written(text) is { } number)
+                    {
+                        found.Add(number);
+                    }
+                }
                 else if (code[i].Op is ILOpCode.Call or ILOpCode.Callvirt or ILOpCode.Newobj or ILOpCode.Ldftn)
                 {
                     pending.Enqueue(code[i].Operand);
@@ -53,5 +62,18 @@ public static class CodeConstants
         }
 
         return found;
+    }
+
+    /// <summary>The text of an <c>ldstr</c>, or null if its token names none; the extraction refuses such a method.</summary>
+    private static string? Text(MetadataReader md, int token)
+    {
+        try
+        {
+            return md.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF));
+        }
+        catch (BadImageFormatException)
+        {
+            return null;
+        }
     }
 }

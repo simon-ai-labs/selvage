@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Selvage.Frontend.Tests;
 
 /// <summary>The text of an <c>int</c> and of an enum in a clause (ADR-64).</summary>
@@ -36,7 +38,7 @@ public class WrittenContractTests // issue 115
 
     private static bool Holds(IrRule rule, object argument, string result)
     {
-        var text = new IrObject(9, "System.String") { Text = result, Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(result)), [IrText.Length] = IrValue.Of(IrType.Int32, result.Length) } };
+        var text = new IrObject(9, "System.String") { Text = result, Fields = { [IrText.Field] = IrValue.Of(IrType.BigInteger, IrText.Number(result)), [IrText.Length] = IrValue.Of(IrType.Int32, result.Length) } };
         return IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned([argument], [argument], text).Read(rule), IrValue.Of(true)).IsTrue;
     }
 
@@ -61,6 +63,29 @@ public class WrittenContractTests // issue 115
         StringAssert.Contains(IrJsonWriter.Write([rule]), "{\"decimal\": ");
     }
 
+    /// <summary>The text of a <c>long</c>, also behind both ends of an <c>int</c>.</summary>
+    [TestMethod]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "long n", 0L, "0")]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "long n", -7L, "-7")]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "long n", 2147483648L, "2147483648")]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "long n", -2147483649L, "-2147483649")]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "long n", long.MaxValue, "9223372036854775807")]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "long n", long.MinValue, "-9223372036854775808")]
+    [DataRow("r == \"<\" + n.ToString(CultureInfo.InvariantCulture) + \">\"", "long n", -4294967296L, "<-4294967296>")]
+    [DataRow("r == Spec.Old(n.ToString(CultureInfo.InvariantCulture))", "long n", 4294967296L, "4294967296")]
+    public void TheClauseMeansTheTextOfALong(string clause, string head, long argument, string text) // issue 574
+    {
+        var rule = Bind(clause, head);
+        Assert.IsTrue(Holds(rule, IrValue.Of(IrType.Int64, argument), text));
+        foreach (var other in new[] { text + "0", "8", "", unchecked((int)argument).ToString(System.Globalization.CultureInfo.InvariantCulture) }.Where(t => t != text))
+        {
+            Assert.IsFalse(Holds(rule, IrValue.Of(IrType.Int64, argument), other), other);
+        }
+
+        StringAssert.Contains(LeanEmitter.ProgramContract(rule, _ => "1", _ => "2"), "(.decimal ⟨.arg 0, [], true⟩)");
+        StringAssert.Contains(IrJsonWriter.Write([rule]), "{\"decimal\": ");
+    }
+
     [TestMethod]
     [DataRow("i != null && r == i.T.ToString() + i.V.ToString(CultureInfo.InvariantCulture)")]
     public void AFieldIsWrittenAsItIs(string clause)
@@ -72,10 +97,14 @@ public class WrittenContractTests // issue 115
     }
 
     [TestMethod]
-    [DataRow("r == n.ToString()", "int n", "n.ToString()", "a number as text other than ToString(CultureInfo.InvariantCulture) of an int")]
+    [DataRow("r == n.ToString()", "int n", "n.ToString()", "a number as text other than ToString(CultureInfo.InvariantCulture) of an int or a long")]
     [DataRow("r == n.ToString(\"N2\")", "int n", "n.ToString(\"N2\")", "a number as text other than")]
     [DataRow("r == n.ToString(CultureInfo.CurrentCulture)", "int n", "n.ToString(CultureInfo.CurrentCulture)", "a number as text other than")]
-    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "long n", "n.ToString(CultureInfo.InvariantCulture)", "a number as text other than")]
+    [DataRow("r == n.ToString()", "long n", "n.ToString()", "a number as text other than")] // issue 574
+    [DataRow("r == n.ToString(\"N2\", CultureInfo.InvariantCulture)", "long n", "n.ToString(\"N2\", CultureInfo.InvariantCulture)", "a number as text other than")]
+    [DataRow("r == n.ToString(CultureInfo.CurrentCulture)", "long n", "n.ToString(CultureInfo.CurrentCulture)", "a number as text other than")]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "ulong n", "n.ToString(CultureInfo.InvariantCulture)", "a number as text other than")]
+    [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "uint n", "n.ToString(CultureInfo.InvariantCulture)", "a number as text other than")]
     [DataRow("r == n.ToString(CultureInfo.InvariantCulture)", "byte n", "n.ToString(CultureInfo.InvariantCulture)", "a number as text other than")]
     [DataRow("r == n.ToString()", "Rights n", "n.ToString()", "the text of an enum with [Flags]")]
     [DataRow("r == n.ToString()", "Twice n", "n.ToString()", "the text of an enum with two constants of the same value")]
@@ -90,18 +119,30 @@ public class WrittenContractTests // issue 115
         StringAssert.Contains(diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), reason);
     }
 
-    [TestMethod]
-    public void ANumberHasTheNumberOfItsTextAndNoOtherTextLooksLikeOne()
-    {
-        foreach (var n in new[] { 0, 7, -1, 42, int.MaxValue, int.MinValue })
-        {
-            var text = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.AreEqual(((long)text[0] << 48) | (0xDEC1L << 32) | (uint)n, IrText.Number(text));
-        }
+    /// <summary>The <c>long</c> with every number of digits, with both signs, both ends, and what lies around the ends of an <c>int</c> and of 32 bits.</summary>
+    private static List<long> Longs { get; } = [.. new[] { 0L, 7, 42, int.MaxValue, int.MinValue, uint.MaxValue, 1L << 32, long.MaxValue, long.MinValue + 1 }.Concat(Enumerable.Range(0, 19).Select(e => (long)BigInteger.Pow(10, e)))
+        .SelectMany(n => new[] { n - 1, n, unchecked(n + 1), -n, unchecked(-n - 1), unchecked(1 - n) }).Distinct()];
 
-        foreach (var text in new[] { "007", "+7", "-0", " 7", "7 ", "2147483648", "7.0", "", "x" }.Concat(Enumerable.Range(0, 200_000).Select(i => "x" + i)))
+    /// <summary>A text has the same number whether a <c>long</c> or an <c>int</c> made it or a literal has it, and another text has another number.</summary>
+    [TestMethod]
+    public void TwoTextsOfALongHaveTwoNumbers() // issue 574
+    {
+        var texts = Longs.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        CollectionAssert.IsSubsetOf(Enumerable.Range(1, 19).ToList(), texts.Select(t => t.TrimStart('-').Length).Distinct().ToList());
+        CollectionAssert.IsSubsetOf(new[] { "9223372036854775807", "-9223372036854775808", "-9223372036854775807", "2147483648", "-2147483649", "0" }, texts);
+        Assert.IsFalse(IrText.Collide(texts.Concat(["9223372036854775808", "-9223372036854775809", "00", "-0"]), IrText.Number));
+        foreach (var (n, text) in Longs.Zip(texts))
         {
-            Assert.AreNotEqual(0xDEC1, (IrText.Number(text) >> 32) & 0xFFFF, text);
+            Assert.AreEqual(((BigInteger)text[0] << 80) + (BigInteger.One << 64) + unchecked((ulong)n), IrText.Number(text), text);
+        }
+    }
+
+    [TestMethod]
+    public void NoOtherTextLooksLikeANumber()
+    {
+        foreach (var text in new[] { "007", "+7", "-0", " 7", "7 ", "9223372036854775808", "-9223372036854775809", "18446744073709551615", "7.0", "", "x" }.Concat(Enumerable.Range(0, 200_000).Select(i => "x" + i)))
+        {
+            Assert.AreEqual(BigInteger.Zero, (IrText.Number(text) >> 48) & uint.MaxValue, text);
         }
     }
 }

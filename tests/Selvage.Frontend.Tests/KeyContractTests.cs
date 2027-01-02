@@ -121,7 +121,7 @@ public class KeyContractTests // issue 117
         var text = LeanEmitter.ProgramContract(Bind("(bool r) => r == a.Contains(k) && a.Contains(-2)", "bool M(HashSet<int> a, int k)"), _ => throw new InvalidOperationException("no class"), f => f.Name);
         StringAssert.Contains(text, "params := [.ref none, .int32]");
         StringAssert.Contains(text, ".asked ⟨.arg 0, [], true⟩ (.place ⟨.arg 1, [], true⟩) Selvage.Ty.bool");
-        StringAssert.Contains(text, ".asked ⟨.arg 0, [], true⟩ (.literal 18446744073709551614) Selvage.Ty.bool");
+        StringAssert.Contains(text, ".asked ⟨.arg 0, [], true⟩ (.literal (-2)) Selvage.Ty.bool");
     }
 
     [TestMethod]
