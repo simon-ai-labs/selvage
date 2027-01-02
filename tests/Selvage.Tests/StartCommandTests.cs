@@ -33,6 +33,9 @@ public sealed class StartCommandTests
         public List<string> Started { get; } = [];
         public Dictionary<string, byte[]> Release { get; } = [];
         public string? Fails { get; init; }
+
+        /// <summary>What a tool that <see cref="Fails"/> leaves behind: an error of its own, a used-up time limit, or that it could not be started.</summary>
+        public ToolOutcome Ends { get; init; } = ToolOutcome.Failed;
         public bool Code { get; init; }
         public int Lean { get; init; }
         public bool Interactive { get; init; } = true;
@@ -56,7 +59,9 @@ public sealed class StartCommandTests
                 var line = Path.GetFileName(tool) + " " + string.Join(' ', args);
                 Started.Add(line.Replace(Root, "~", StringComparison.Ordinal).Replace(Home, "HOME", StringComparison.Ordinal).Replace('\\', '/'));
                 var failed = Fails is not null && line.Contains(Fails, StringComparison.Ordinal);
-                return Task.FromResult(new ProcessResult(failed ? 1 : 0, "", failed ? "the tool says why" : "", false, TimeSpan.Zero, line));
+                return Task.FromResult(failed
+                    ? new ProcessResult(Ends == ToolOutcome.Failed ? 1 : -1, "", "the tool says why", Ends == ToolOutcome.TimedOut, TimeSpan.FromHours(1), line) { Started = Ends != ToolOutcome.NotFound }
+                    : new ProcessResult(0, "", "", false, TimeSpan.Zero, line));
             }, tool => Code && tool == "code" ? "/usr/bin/code" : null,
                 (address, ct) => Unreachable is not null ? Unreachable(ct) : Release.TryGetValue(address.Segments[^1], out var file) && address.AbsoluteUri.Contains($"/v{Version}/", StringComparison.Ordinal) ? Task.FromResult(file) : Task.FromException<byte[]>(new HttpRequestException("404")),
                 _ => Task.FromResult(Lean), Home);
@@ -109,6 +114,24 @@ public sealed class StartCommandTests
         StringAssert.Contains(output, "Go on?");
         StringAssert.StartsWith(state.Error, $"Error: {Codes.Stopped}: ");
         Assert.IsEmpty(machine.Started);
+    }
+
+    /// <summary>Only a tool that ran to its end has said why it failed. Everything else the message says itself.</summary>
+    [TestMethod] // issue 487
+    [DataRow("dotnet build", ToolOutcome.Failed, "the tool says why\nError: SEL4010: 'dotnet build {0}' failed; the reason is above.\n")]
+    [DataRow("dotnet build", ToolOutcome.TimedOut, "the tool says why\nError: SEL4010: Timeout after 3600 s in 'dotnet build {0}'; the process tree was terminated.\n")]
+    [DataRow("dotnet build", ToolOutcome.NotFound, " some minutes ...\nError: SEL4010: 'dotnet build {0}' could not be started: the tool says why\n")]
+    [DataRow("code --install", ToolOutcome.Failed, "the tool says why\n           'code --install-extension' failed; the reason is above.\n  TO DO ")]
+    [DataRow("code --install", ToolOutcome.TimedOut, "the tool says why\n           Timeout after 3600 s in 'code --install-extension'; the process tree was terminated.\n  TO DO ")]
+    [DataRow("code --install", ToolOutcome.NotFound, "\n           'code --install-extension' could not be started: the tool says why\n  TO DO ")]
+    public void TheMessageSaysHowAToolEnded(string tool, ToolOutcome ends, string said)
+    {
+        using var machine = new Machine("App.csproj") { Code = true, Fails = tool, Ends = ends };
+        machine.Publish($"Selvage.VSCode.{Version}.vsix");
+        var (exit, output) = machine.Run("\n\n\n");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
+        StringAssert.Contains(output, string.Format(System.Globalization.CultureInfo.InvariantCulture, said, Path.Combine(machine.Root, "App.csproj")));
+        Assert.AreEqual(ends == ToolOutcome.Failed, output.Contains("the reason is above", StringComparison.Ordinal), output);
     }
 
     [TestMethod]
