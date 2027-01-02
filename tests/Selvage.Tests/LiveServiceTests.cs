@@ -498,7 +498,7 @@ public sealed class LiveServiceTests
         using var home = new TempDirectory();
         var endpoint = LiveEndpoint.In(home.Path, "test").Endpoint!;
         Directory.CreateDirectory(endpoint.Lock);
-        LiveServer Server() => new(endpoint, (_, _, _) => Task.FromResult(new LiveEnd(LiveOutcome.Judged)), s => s, token => Task.Delay(Timeout.Infinite, token));
+        LiveServer Server() => new(endpoint, (_, _, _) => Task.FromResult(new LiveEnd(LiveOutcome.Judged)), _ => throw new AssertFailedException("Nobody asks for the status."), token => Task.Delay(Timeout.Infinite, token));
 
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Server().RunAsync(Ct));
 
