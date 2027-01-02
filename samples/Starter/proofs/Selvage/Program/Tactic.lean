@@ -1,6 +1,7 @@
 import Selvage.Program.Count
 import Selvage.Program.Traversal
 import Selvage.Program.Invariants
+import Selvage.Program.Instances
 import Selvage.Program.Facts
 
 /-!
@@ -470,6 +471,7 @@ instance : FromData Observation := ⟨fun
   | .node ``Observation.same [p, q] => return .same (← get p) (← get q)
   | .node ``Observation.joined [t, l] => return .joined (← get t) (← get l)
   | .node ``Observation.asked [p, k, ty] => return .asked (← get p) (← get k) (← get ty)
+  | .node ``Observation.entry [p, q, fs, ty] => return .entry (← get p) (← get q) (← get fs) (← get ty)
   | _ => none⟩
 instance : FromData Items := ⟨fun
   | .node ``Items.mk [l, r, o, s, a, u, c] => return ⟨← get l, ← get r, ← get o, ← get s, ← get a, ← get u, ← get c⟩
@@ -710,8 +712,227 @@ macro "sel_ranges" place:(Parser.Tactic.location)? : tactic => `(tactic| simp (d
 /-! ## Exceptions as a result, and loops with an invariant -/
 
 instance : FromData Invariant := ⟨fun
-  | .node ``Invariant.mk [h, o, i, m] => return ⟨← get h, ← get o, ← get i, ← get m⟩
+  | .node ``Invariant.mk [h, o, i, m, s] => return ⟨← get h, ← get o, ← get i, ← get m, ← get s⟩
   | _ => none⟩
+
+deriving instance ToExpr for SObj
+deriving instance ToExpr for Slot
+deriving instance ToExpr for Made
+deriving instance ToExpr for HeadShape
+
+/-! ### The shape of a head (issue 580)
+
+What stands here is a guess and proves nothing: `allVC` shows that every arrival has the shape. The runs are the ones of `allVC` and yield only a `VC`, so
+they write the state of an arrival into its goal. -/
+
+private def listTerm (ts : List Term) : Term := ts.foldr Term.and .tt
+
+private def valueAsTerm : SVal → Term
+  | .i32 t => .eq t .tt
+  | .i64 t => .lt t .tt
+  | .null => .tt
+  | .loc l => .not (.addr l)
+  | .new n => .le (.lit n) .tt
+  | .code n => .le (.lit n) .ff
+  | .size t => .eq t .ff
+  | .big t => .lt t .ff
+  | .single b => .or (.lit b.toNat) .tt
+  | .double b => .or (.lit b.toNat) .ff
+  | .place n => .or .tt (.lit n)
+  | .built a b => .iff a b
+  | .junk _ => .ff
+
+private def termAsValue : Term → SVal
+  | .eq t .tt => .i32 t
+  | .lt t .tt => .i64 t
+  | .tt => .null
+  | .not (.addr l) => .loc l
+  | .le (.lit n) .tt => .new n.toNat
+  | .le (.lit n) .ff => .code n.toNat
+  | .eq t .ff => .size t
+  | .lt t .ff => .big t
+  | .or (.lit b) .tt => .single (.ofNat b.toNat)
+  | .or (.lit b) .ff => .double (.ofNat b.toNat)
+  | .or .tt (.lit n) => .place n.toNat
+  | .iff a b => .built a b
+  | _ => .junk 0
+
+/-- A type of an entry, as digits. -/
+private def kindAsList : Kind → List Nat
+  | .bool => [0]
+  | .int32 => [1]
+  | .int64 => [2]
+  | .num t => [3, match t with | .i8 => 0 | .u8 => 1 | .i16 => 2 | .u16 => 3 | .i32 => 4 | .u32 => 5 | .i64 => 6 | .u64 => 7]
+  | .ref none => [4]
+  | .ref (some c) => [5, c]
+  | .items b k => 6 :: b.toNat :: kindAsList k
+  | .single => [7]
+  | .double => [8]
+  | .big => [9]
+  | .dec => [10]
+  | .builder => [11]
+  | .other => [12]
+
+private def listAsKind : List Nat → Kind
+  | [0] => .bool
+  | [1] => .int32
+  | [2] => .int64
+  | [3, t] => .num (match t with | 0 => .i8 | 1 => .u8 | 2 => .i16 | 3 => .u16 | 4 => .i32 | 5 => .u32 | 6 => .i64 | _ => .u64)
+  | [4] => .ref none
+  | [5, c] => .ref (some c)
+  | 6 :: b :: k => .items (b == 1) (listAsKind k)
+  | [7] => .single
+  | [8] => .double
+  | [9] => .big
+  | [10] => .dec
+  | [11] => .builder
+  | _ => .other
+
+private def numbersTerm (ns : List Nat) : Term := listTerm (ns.map fun (n : Nat) => .lit n)
+private def termNumbers (t : Term) : List Nat := (unpackList t).filterMap fun | .lit n => some n.toNat | _ => none
+
+private def objectAsTerm : SObj → Term
+  | .inst c fields => .add (.and (.lit c.token) (.and (.lit c.isSealed.toNat) (numbersTerm c.bases))) (listTerm (fields.map fun (f, v) => .and (.lit f) (valueAsTerm v)))
+  | .delegate t m => .sub (valueAsTerm t) (.lit m)
+  | .comparer t m => .mul (valueAsTerm t) (.lit m)
+  | .items k vs => .quot (numbersTerm (kindAsList k)) (listTerm (vs.map valueAsTerm))
+
+private def termAsObject : Term → Option SObj
+  | .add (.and (.lit t) (.and (.lit s) bases)) fields => some (.inst ⟨t.toNat, termNumbers bases, s == 1⟩ ((unpackList fields).filterMap fun
+    | .and (.lit f) v => some (f.toNat, termAsValue v)
+    | _ => none))
+  | .sub t (.lit m) => some (.delegate (termAsValue t) m.toNat)
+  | .mul t (.lit m) => some (.comparer (termAsValue t) m.toNat)
+  | .quot k vs => some (.items (listAsKind (termNumbers k)) ((unpackList vs).map termAsValue))
+  | _ => none
+
+/-- The state at a head: where, the arguments and the local variables, and the objects made so far. -/
+private structure Arrival where
+  head : Nat
+  slots : List SVal
+  news : List SObj
+
+/-- `.flag`: `VC.prune` leaves a statement alone that the path does not know word for word. -/
+private def Ending.noted : Ending where
+  arrive _ _ _ _ _ f w := .done (.flag (.and (.lit f.pc) (.and (listTerm ((f.args ++ f.locals).map valueAsTerm)) (listTerm (w.news.map objectAsTerm)))))
+  close _ _ _ _ _ := .done .tt
+  raise _ _ _ := .done .tt
+
+private partial def noted : VC → List Arrival
+  | .done (.flag (.and (.lit pc) (.and slots news))) => [⟨pc.toNat, (unpackList slots).map termAsValue, (unpackList news).filterMap termAsObject⟩]
+  | .done _ | .fail => []
+  | .need _ r | .assume _ r | .all _ r => noted r
+  | .fork _ a b => noted a ++ noted b
+
+/-- A slot that held the same at every arrival holds it always. Any other one holds any value of its type. -/
+private def Slot.of (n : Nat) (kind : Kind) (vs : List SVal) : Slot := match vs with
+  | v :: rest => if v.early n && rest.all (· == v) then .is v else .any kind
+  | [] => .any kind
+
+private def Made.of (i : Image) (n : Nat) (os : List SObj) : Option (Made × List Slot) := do
+  let o :: rest := os | none
+  if o.early n && rest.all (· == o) then return (.same o, [])
+  match o with
+  | .inst c _ =>
+    let all := os.filterMap fun | .inst c' fs => if c' = c then some fs else none | _ => none
+    let fields := (all.flatMap (·.map (·.1))).eraseDups
+    let slots ← fields.mapM fun f => do
+      let fd ← i.field f
+      return Slot.of n fd.kind (all.map fun fs => (assoc fs f).getD (szero fd.kind))
+    return (.inst c fields, slots)
+  | .items k vs =>
+    let all := os.filterMap fun | .items _ vs => some vs | _ => none
+    return (.items k vs.length, (List.range vs.length).map fun j => Slot.of n k (all.filterMap (·[j]?)))
+  | _ => none
+
+private def HeadShape.of (i : Image) (n : Nat) (kinds : List Kind) (found : List Arrival) : HeadShape :=
+  let slots := kinds.mapIdx fun j k => Slot.of n k (found.filterMap (·.slots[j]?))
+  let count := (found.map (·.news.length)).foldl min ((found.head?.map (·.news.length)).getD 0)
+  let news := (List.range count).filterMap fun j => Made.of i n (found.filterMap (·.news[j]?))
+  ⟨slots ++ news.flatMap (·.2), news.map (·.1)⟩
+
+/-- The loops with the shapes of their heads: runs to them and around them until no arrival changes a shape. Every round makes a slot that was always the
+    same one that holds any value, so there are not more rounds than slots. -/
+partial def guessCuts (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (fuel : Nat) : List Cut :=
+  let kinds := match p.image.method p.image.entry with
+    | some m => m.params ++ m.locals
+    | none => []
+  let cuts (found : List Arrival) : List Cut := loops.map fun l => ⟨l, HeadShape.of p.image c.params.length kinds (found.filter (·.head = l.head))⟩
+  let rec go (found : List Arrival) (known : List (Option (List Slot × List Made))) : List Cut :=
+    let now := cuts found
+    let marks := now.map fun l => if found.any (·.head = l.loop.head) then some (l.shape.slots, l.shape.news) else none
+    let changed := (List.range now.length).filter fun j => marks[j]? != known[j]? && (marks[j]?.join).isSome
+    if changed.isEmpty then now else
+      go (found ++ changed.flatMap fun j => noted (roundWith .noted c asked now p fuel j)) marks
+  go (noted (firstWith .noted c asked (cuts []) p fuel)) (loops.map fun _ => none)
+
+/-! ### Conditions about every entry (issue 580) -/
+
+/-- What a condition names: `f` for each place, `g` for each part. -/
+private partial def placesOf {α : Type} (f : Loc → List α) : Loc → List α
+  | l => f l ++ match l with
+    | .field l _ | .len l | .item l | .over l _ | .rest l _ | .cut l _ => placesOf f l
+    | .entry a b | .plus a b | .minus a b => placesOf f a ++ placesOf f b
+    | _ => []
+private partial def termPlaces : Term → List Loc
+  | .arg i => [.arg i]
+  | .field l f => [.field l f]
+  | .addr l | .len l | .item l => [l]
+  | .entry l p => [.entry l p]
+  | .every l n p => l :: termPlaces n ++ termPlaces p
+  | .count a b => [a, b]
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => termPlaces a ++ termPlaces b
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => termPlaces a
+  | .join a b c d => termPlaces a ++ termPlaces b ++ termPlaces c ++ termPlaces d
+  | .ite a b c => termPlaces a ++ termPlaces b ++ termPlaces c
+  | .lit _ | .index | .same _ | .tally | .tt | .ff => []
+/-- Every condition about all entries in a term, with whether it helps the proof if it holds (`true`) or if it does not (`false`). In an equation it can do both. -/
+private partial def everyIn (holds : Bool) : Term → List (Every × Bool)
+  | .every l n p => [(⟨l, n, p⟩, holds)]
+  | .and a b | .or a b => everyIn holds a ++ everyIn holds b
+  | .not a => everyIn (!holds) a
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b => both a ++ both b
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a => both a
+  | .join a b c d => both a ++ both b ++ both c ++ both d
+  | .ite a b c => both a ++ both b ++ both c
+  | _ => []
+where both (t : Term) : List (Every × Bool) := everyIn true t ++ everyIn false t
+private def VC.every : VC → List (Every × Bool)
+  | .done p => everyIn false p
+  | .fail => []
+  | .need p v => everyIn true p ++ everyIn false p ++ v.every
+  | .assume p v => everyIn true p ++ v.every
+  | .fork p a b => everyIn true p ++ everyIn false p ++ a.every ++ b.every
+  | .all a b => a.every ++ b.every
+private def VC.terms : VC → List Term
+  | .done p => [p]
+  | .fail => []
+  | .need p v | .assume p v => p :: v.terms
+  | .fork p a b => p :: (a.terms ++ b.terms)
+  | .all a b => a.terms ++ b.terms
+
+/-- The condition as the steps below can read it, with a proof that it is enough, and what is left to show. The positions are those at which the run reads an
+    entry of the same array or list, and those that refute the other conditions about it. -/
+def withInstances (vc : VC) : MetaM (Lean.Expr × MVarId) := do
+  let used := vc.every.eraseDups
+  let qs := (used.map (·.1)).eraseDups
+  let open_ (vc : Lean.Expr) : MetaM Lean.Expr := do mkFreshExprSyntheticOpaqueMVar (← (← holdsGoal vc).mvarId!.getType)
+  if qs.isEmpty then
+    let goal ← open_ (toExpr vc)
+    return (goal, goal.mvarId!)
+  let places := vc.terms.flatMap termPlaces
+  let n := (places.flatMap (placesOf fun (l : Loc) => match l with | .arg i => [i + 1] | _ => [])).foldl max 0
+  let read := (places.flatMap (placesOf fun (l : Loc) => match l with | .entry l p => [(l, p)] | .field l f => (entryOf f).toList.map fun i => (l, Loc.lit (Int.ofNat i)) | _ => [])).eraseDups
+  let facts := qs.zipIdx.flatMap fun (q, j) =>
+    let here := read.filterMap fun (l, p) => if l = q.of then some p else none
+    let refuting := qs.zipIdx.filterMap fun (r, m) => if m ≠ j ∧ r.of = q.of ∧ used.contains (r, false) then some (Loc.arg (n + m)) else none
+    (if used.contains (q, true) then (here ++ refuting).map (Fact.held j) else []) ++
+      (if used.contains (q, false) then .refuted j :: here.map (Fact.apart j) else [])
+  let (n', qs', facts') := (mkRawNatLit n, toExpr qs, toExpr facts)
+  let found := toExpr (vc.instances n qs facts)
+  let goal ← open_ found
+  let same ← byKernel (← mkEq (← mkAppM ``VC.instances #[n', qs', facts', toExpr vc]) found) found
+  return (← mkAppM ``instances_sound #[← mkAppM ``holds_of_eq #[same, goal]], goal.mvarId!)
 
 theorem all_of_eq {a b : List VC} (h : a = b) (hb : AllHold b) : ∀ vc ∈ a, ∀ E, vc.holds E := by subst h; exact hb
 
@@ -729,7 +950,7 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   let exceptions : Asked ← match asked with
     | some a => readValue a
     | none => pure []
-  let cuts : List Invariant ← readValue listed
+  let loops : List Invariant ← readValue listed
   let image : Image ← readValue body
   let some decoded := load image | throwError "the body does not decode"
   let loaded ← mkAppM ``load #[body]
@@ -739,19 +960,20 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   let askedTerm ← match asked with
     | some a => pure a
     | none => mkAppOptM ``List.nil #[← mkAppM ``Prod #[mkConst ``Exn, mkConst ``Selvage.Expr]]
-  let conds ← mkAppM ``allVC #[contract, askedTerm, listed, program, steps]
+  let cuts := guessCuts rule exceptions loops decoded fuel.getNat
+  let shapes ← mkAppM ``withShapes #[listed, toExpr (cuts.map (·.shape))]
+  let conds ← mkAppM ``allVC #[contract, askedTerm, shapes, program, steps]
   let found := allVC rule exceptions cuts decoded fuel.getNat
   let vcs := toExpr found
   let hvc ← byKernel (← mkEq conds vcs) vcs
   let mut goals := []
   let mut proof := mkConst ``AllHold.nil
   for vc in found.reverse do
-    let holds ← withLocalDeclD `E (mkConst ``Env) fun E => do mkForallFVars #[E] (← mkAppM ``VC.holds #[toExpr vc, E])
-    let left ← mkFreshExprSyntheticOpaqueMVar holds
-    goals := left.mvarId! :: goals
-    proof ← mkAppM ``AllHold.cons #[left, proof]
+    let (holds, left) ← withInstances vc
+    goals := left :: goals
+    proof ← mkAppM ``AllHold.cons #[holds, proof]
   let all ← mkAppM ``all_of_eq #[hvc, proof]
-  let given := if asked.isSome then #[contract, askedTerm, listed, body, program, steps, hload] else #[contract, listed, body, program, steps, hload]
+  let given := if asked.isSome then #[contract, askedTerm, shapes, body, program, steps, hload] else #[contract, shapes, body, program, steps, hload]
   let whole ← mkAppOptM name (given.map some)
   let (args, _, _) ← forallMetaTelescope (← inferType whole)
   let [valid, types, rest] := args.toList | throwError "unexpected statement"
@@ -986,6 +1208,20 @@ elab "sel_omega" : tactic => withMainContext do
            | sel_linear)))
   else evalTactic (← `(tactic| sel_linear))
 
+/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else. -/
+private def saysOfEvery (type : Lean.Expr) : Bool :=
+  let named (e : Lean.Expr) := match e.getAppFnArgs with
+    | (``Eq, #[_, a, b]) => a.isFVar && b.int? == some 1
+    | _ => false
+  match type.getAppFnArgs with
+  | (``Or, #[a, _]) => named a || a.isAppOfArity ``Not 1 && named a.appArg!
+  | _ => false
+
+/-- One path with conditions about every entry. They leave many choices, and `lia` looks at a choice only when it matters. `omega` would go through all combinations. -/
+elab "sel_every" : tactic => withMainContext do
+  unless (← assumptions).any (saysOfEvery ·.2) do throwError "no condition about every entry"
+  evalTactic (← `(tactic| lia))
+
 /-- Fewer comparisons than this in one goal are left to `omega` together. -/
 private def manyComparisons := 6
 
@@ -1075,6 +1311,7 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals try sel_or_fail sel_answered
   all_goals try sel_or_fail sel_denied
   all_goals try sel_bounds
+  all_goals try sel_every
   all_goals try sel_decided
   all_goals try sel_omega
   all_goals first
@@ -1089,6 +1326,7 @@ macro "sel_all_terms" : tactic => `(tactic| (
   all_goals try sel_or_fail sel_answered
   all_goals try sel_or_fail sel_denied
   all_goals try sel_bounds
+  all_goals try sel_every
   all_goals try sel_decided
   first
     | (all_goals first

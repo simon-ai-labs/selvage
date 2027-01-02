@@ -15,7 +15,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
 \docversion{1.7.0-dev}
-\docdate{1\,Jan\,2027}
+\docdate{2\,Jan\,2027}
 \docclassification{Public}
 
 \renewcommand\labsdisclaimer{%
@@ -47,10 +47,20 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.7.0-dev}{Date}{1 January 2027}
+  {\covermeta{State}{Toolchain 1.7.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
+
+% =============================================================================
+\section{Version 1.8.0 (in development)}
+
+Not published yet. No rule means anything else than before. The trusted definition of a clause has one reading more, an entry at a position that a place says, and the proof library changed, so every kept proof is made again once.
+
+\subsection{What can be proven}
+
+\change{580}{Loops that read arrays and lists}
+{A loop with \code{Spec.Invariant} can read the entries of an array or a list with an index, keep references in local variables and change an object that the method made before the loop. Its clauses can say what holds for the entries passed so far, \code{xs.Take(i).All(x => x != k)}, and a rule can name the entry at the returned position, \code{xs[r] == k}. Before, such a rule stayed open or was refused, so a search of a list could not be proven. An entry at a position that is no constant is proven outside of a loop too. Still open is a loop that changes an object of the caller, or that comes after such a change.}
 
 % =============================================================================
 \section{Version 1.7.0 (in development)}

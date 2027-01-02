@@ -45,7 +45,7 @@ public sealed class ArrayContractTests
         => Assert.AreEqual(observed, string.Join("|", Bind($"Spec.Ensures({clause});", head).Observed.Select(Show)));
 
     [TestMethod]
-    [DataRow("int M(int[] a, int i)", "r == a[i]", "a[i]", "an entry of an array or a list at an index that is no constant from 0 to 255")]
+    [DataRow("int M(int[] a, int i)", "r == a[i + 1]", "a[i + 1]", "an entry of an array or a list at an index that is no constant from 0 to 255")]
     [DataRow("int M(int[] a)", "r == a[256]", "a[256]", "an entry of an array or a list at an index that is no constant from 0 to 255")]
     [DataRow("int M(int[] a)", "r == a[^1]", "a[^1]", "an entry of an array or a list at an index that is no constant from 0 to 255")]
     [DataRow("int M(int[] a)", "r == Spec.Old(a).Length", "Spec.Old(a).Length", "an array or a list after Spec.Old; write Spec.Old around the whole access")]
@@ -71,7 +71,7 @@ public sealed class ArrayContractTests
         => Assert.AreEqual(observed, string.Join("|", Bind($"Spec.Ensures((bool r) => {clause});", $"bool M({parameter})").Observed.Select(Show)));
 
     [TestMethod]
-    [DataRow("List<int> a, int i", "a[i] == 0", "a[i]", "SEL1001", "an entry of an array or a list at an index that is no constant from 0 to 255")]
+    [DataRow("List<int> a, int i", "a[i + 1] == 0", "a[i + 1]", "SEL1001", "an entry of an array or a list at an index that is no constant from 0 to 255")]
     [DataRow("List<int> a", "a.Capacity == 0", "a.Capacity", "SEL1002", "call to 'a.Capacity'")]
     [DataRow("Shelf a", "a.Sums.Count == 0", "a.Sums", "SEL1001", "of type System.Collections.Generic.List<double>")]
     [DataRow("Shelf a", "a.Open.Count == 0", "a.Open.Count", "SEL1002", "call to 'a.Open.Count'", DisplayName = "an interface that can change it")]

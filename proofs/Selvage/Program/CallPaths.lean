@@ -12,6 +12,7 @@ def entryObservation : Observation → Observation
   | .same q r => .same { q with old := false } { r with old := false }
   | .joined t b => .joined t b
   | .asked q key ty => .asked q key ty
+  | .entry q at_ fields ty => .entry { q with old := false } { at_ with old := false } fields ty
 
 def entrySupported : Observation → Bool
   | .joined .. | .asked .. => false
@@ -21,7 +22,9 @@ theorem entry_read (i : Image) (E : Env) (args : List SVal) (W : World) (o : Obs
     (h : entrySupported o = true) :
     (entryObservation o).read i (viewOf E args W none) =
       o.read i ⟨args.map (SVal.den E), W.heap, W.heap, none, W.texts⟩ := by
-  cases o <;> simp [entrySupported, entryObservation, Observation.read, Place.at, viewOf] at *
+  cases o with
+  | entry q at_ fields ty => cases ty <;> simp [entryObservation, Observation.read, Place.entryAt, Place.at, viewOf]
+  | _ => simp [entrySupported, entryObservation, Observation.read, Place.at, viewOf] at *
 
 def checkEntryVC (params : List Kind) (p : Program) (f : SFrame) (w : SWorld) (rest : VC) : Calls → VC
   | [] => rest

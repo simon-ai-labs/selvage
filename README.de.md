@@ -239,7 +239,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Discounts](samples/Discounts) (das Beispiel oben), [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Enums](samples/Enums) (sechs Methoden), [samples/Programs](samples/Programs) (86 Methoden mit lokalen Variablen, Schleifen mit Invariante, vorzeichenlosen und schmalen Ganzzahlen, `switch`, Objekten, zusammengesetzten Strings, `Spec.Old`, Aufrufen, `new` und Lambdas),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Enums](samples/Enums) (sechs Methoden), [samples/Programs](samples/Programs) (89 Methoden mit lokalen Variablen, Schleifen mit Invariante, vorzeichenlosen und schmalen Ganzzahlen, `switch`, Objekten, zusammengesetzten Strings, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),
@@ -253,7 +253,7 @@ jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richt
 
 Ausserhalb der Automatik (der Build meldet `SEL3001`): Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
 Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder` und Schleifen der markierten Methode mit
-`Spec.Invariant` und `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md))
+`Spec.Invariant` und `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md), die Eintraege von Arrays und Listen mit einem Index lesen, in Klauseln etwas ueber die bisherigen sagen (`xs.Take(i).All(x => x <= best)`, [ADR-79](docs/adr/ADR-79-entries-at-a-position.md) fuer `xs[r]`) und aendern koennen, was die Methode vor der Schleife selbst gemacht hat)
 und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ueber ein Produkt zweier Variablen, einen Quotienten und `&`, `|`, `^`
 nutzt der Beweis eine feste Menge bewiesener Tatsachen, etwa Grenzen, die aus den Grenzen der Operanden folgen, und dass ein Quadrat nicht negativ ist. Was mehr braucht, bleibt offen, ebenso ein Pfad,
 dessen Produkte in einem Schritt auf mehr als 25000 neue lineare Bedingungen fuehren.

@@ -3,6 +3,18 @@
 As of 2027-01-01, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.8.0
+
+**Loops that read arrays and lists ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580), [ADR-12](adr/ADR-12-exceptions-and-loops.md), points 10 to 16, [ADR-79](adr/ADR-79-entries-at-a-position.md)):** A loop with an invariant can read entries with an index, keep references in local variables, and write to an object or an array that the method made before it; that nothing else changed is proven.
+Its clauses can speak about the entries passed so far (`xs.Take(i).All(x => x != k)`), and a clause can name the entry at a position that a parameter, a field, a variable or the result says (`xs[r] == k`). So a search for the first entry and "all entries meet the condition" are proven, for arrays and lists.
+**This changes what is trusted:** `Rule.lean` has one observation more, the entry at a position; it only adds, and no clause of before means anything else. The model, the decoder, the statements, the axioms and the lock are unchanged. The proof library changes, so every kept proof is made again once.
+A rule whose method has a type outside the profile in its signature and a clause at a loop was left out without a word, and the other rules of the project were proven as if it were not there; it is `SEL1009` now ([issue 614](https://github.com/simon-ai-labs/selvage/issues/614), already in `main`).
+A loop that changes an object of the caller, and one that comes after such a change, leave the rule open.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02, with issue 567 and the development of 1.7.0 merged (`221893db`; after it only documents changed): the Release build without warnings with 207 of 207 rules about Selvage itself;
+the proof library with both conformance targets; the unit tests (4467 of 4467 in `Selvage.Tests`, 1702 of 1702 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramRuleTests`, `ProgramModelTests`, `SkillTests` (79 of 79) and `NewArrayTests` (5 of 5);
+and all parts of `eng/acceptance/run.sh`, with 156 of 156 methods of the small samples proven, 156 of 156 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+Thirteen clauses with conditions and eleven with an entry at a position were compared with the .NET runtime in Debug and in Release. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
 ## In development for 1.7.0
 
 **Conditions over entries that name the call ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567), [ADR-73](adr/ADR-73-conditions-over-entries.md)):** The condition of `All` and `Any` in a clause may read parameters, fields and the result, and a rule may have several of them, also beside `Spec.SameValues`. **This changes what is trusted:** in `Rule.lean` a
@@ -992,7 +1004,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 86 of 86 methods proven |
+| `samples/Programs` | 89 of 89 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

@@ -63,7 +63,7 @@ public static class ContractComparison
         IrObservation Items()
         {
             var entries = o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList();
-            return IrObservation.Items(places[0], places[1], entries, Expr(o["equal"].Required(), entries), o["anyOrder"]?.GetValue<bool>() ?? false);
+            return IrObservation.Items(places[0], places[1], entries, Expr(o["equal"].Required(), entries), o["anyOrder"]?.GetValue<bool>() ?? false, places.ElementAtOrDefault(2));
         }
 
         return o["o"].Required().GetValue<string>() switch
@@ -74,6 +74,7 @@ public static class ContractComparison
             "asked" => IrObservation.Asked(places[0], o["key"] is not { } key ? IrKey.At(places[1], o["text"].Required().GetValue<bool>())
                 : Expr(key, null) is { Text: { } text } ? IrKey.Of(text) : IrKey.Of(long.Parse(Expr(key, null).Value!, CultureInfo.InvariantCulture)), Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
             "items" => Items(),
+            "entry" => IrObservation.Entry(places[0], places[1], o["below"].Required().AsArray().Select(Field).ToList(), o["null"].Required().GetValue<bool>() ? null : Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
             _ => IrObservation.Same(places[0], places[1]),
         };
     }
@@ -161,7 +162,7 @@ public static class ContractComparison
         var rule = new IrRule("COMPARED", new IrTarget("", "", "", false, slots, IrSlot.Of(IrType.Bool)), null, all);
         var objects = observed.Any(o => o.Kind != IrObservationKind.Value) ? " All objects the rule names exist and are different ones." : "";
         string? promised = null;
-        foreach (var candidate in Prober.Candidates(rule, [], limit: 20_000).Where(c => observed.Select((o, i) => o.Kind == IrObservationKind.Value || c[i] == "false").All(x => x)))
+        foreach (var candidate in Prober.Candidates(rule, [], limit: 20_000).Where(c => observed.Select((o, i) => o.Kind == IrObservationKind.Value || (o.Kind != IrObservationKind.Entry && c[i] == "false")).All(x => x)))
         {
             var values = candidate.Select((v, i) => Prober.ToValue(types[i], v)).ToList();
             bool Holds(int clause) => IrEvaluator.Evaluate(clauses[clause], values, null).IsTrue;

@@ -14,32 +14,21 @@ namespace Selvage.Frontend.Binding
         /// <summary>Whether what is being read lies in a condition for entries.</summary>
         protected bool IsCondition => _entry != null;
 
-        /// <summary>A clause of a loop has places of its own, which a condition cannot name.</summary>
-        protected virtual bool KnowsEntries => true;
-
         private static bool IsPredicate(IMethodSymbol method) => method is { Name: "All" or "Any", IsStatic: true, Parameters: { Length: 2 } }
-            && ContractBinder.MetadataName(method.ContainingType) == "System.Linq.Enumerable" && method.ContainingAssembly.Name == "System.Linq";
+            && IsLinq(method);
+
+        private static bool IsLinq(IMethodSymbol method) => ContractBinder.MetadataName(method.ContainingType) == "System.Linq.Enumerable" && method.ContainingAssembly.Name == "System.Linq";
 
         private IrExpr? OfEntries(IInvocationOperation call)
         {
             var isAny = call.TargetMethod.Name == "Any";
-            if (!KnowsEntries)
-            {
-                Unsupported(call.Syntax, "a condition for the entries of an array or a list in a clause of a loop");
-                return null;
-            }
-
             if (_entry != null)
             {
                 Unsupported(call.Syntax, "a condition for the entries of an array or a list inside of another one");
                 return null;
             }
 
-            var operand = call.Arguments[0].Value;
-            while (operand is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } })
-            {
-                operand = operand is IConversionOperation widening ? widening.Operand : ((IParenthesizedOperation)operand).Operand;
-            }
+            var (operand, number) = Cut(Plain(call.Arguments[0].Value));
 
             if (ContractBinder.Unwrap(call.Arguments[1].Value) is not IAnonymousFunctionOperation { Symbol: { Parameters: { Length: 1 } } symbol, Body: { Operations: { Length: 1 } body } } || body[0] is not IReturnOperation { ReturnedValue: { } condition })
             {
@@ -47,7 +36,8 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (Operand(operand) is not { } place)
+            IrPlace? upTo = null;
+            if ((number != null && (upTo = Number(number, number, "a number of entries that is no parameter, variable, field or result")) is null) || Operand(operand) is not { } place)
             {
                 return null;
             }
@@ -92,15 +82,50 @@ namespace Selvage.Frontend.Binding
             var exists = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, length, length);
             if (needed.Count > 0)
             {
-                // The same for what is missing in the call, as soon as there is an entry.
+                // The same for what is missing in the call, as soon as an entry counts.
+                var none = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, length, IrExpr.Int32(0));
+                if (upTo != null)
+                {
+                    none = IrExpr.Binary(IrOp.Or, IrType.Bool, false, none, IrExpr.Binary(IrOp.Le, IrType.Bool, false, Observe(IrObservation.Value(upTo, IrType.Int32)), IrExpr.Int32(0)));
+                }
+
                 var all = needed.Select(n => (n.Kind, n.Type, Place: new IrPlace(n.Place.Root - IrObservation.CallRoot, n.Place.Fields, n.Place.Old)))
                     .Select(n => Observe(n.Kind == IrObservationKind.Value ? IrObservation.Value(n.Place, n.Type) : IrObservation.IsNull(n.Place))).Distinct()
                     .Select(o => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, o, o)).Aggregate((a, b) => IrExpr.Binary(IrOp.And, IrType.Bool, false, a, b));
-                exists = IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, IrExpr.Binary(IrOp.Or, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, length, IrExpr.Int32(0)), all));
+                exists = IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, IrExpr.Binary(IrOp.Or, IrType.Bool, false, none, all));
             }
 
-            var every = Observe(IrObservation.Items(place, place, read, isAny ? Not(met) : met));
+            var every = Observe(IrObservation.Items(place, place, read, isAny ? Not(met) : met, upTo: upTo));
             return IrExpr.Binary(IrOp.And, IrType.Bool, false, exists, isAny ? Not(every) : every);
+        }
+
+        private static IOperation Plain(IOperation op)
+            => op switch
+            {
+                IParenthesizedOperation inner => Plain(inner.Operand),
+                IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } } widening => Plain(widening.Operand),
+                _ => op,
+            };
+
+        /// <summary>The array or the list, and with <c>Take</c> the number of entries that count (ADR-12).</summary>
+        private static (IOperation Entries, IOperation? Number) Cut(IOperation op)
+            => op is IInvocationOperation { TargetMethod: { Name: "Take", IsStatic: true, Parameters: { Length: 2 } } method } taken && IsLinq(method) ? (Plain(taken.Arguments[0].Value), taken.Arguments[1].Value) : (op, null);
+
+        /// <summary>The place of an <c>int</c>, or <c>null</c> after a diagnostic, which says at <paramref name="at"/> that <paramref name="what"/> has no meaning.</summary>
+        private IrPlace? Number(IOperation op, IOperation at, string what)
+        {
+            var (observations, indices) = (_observations, _indices);
+            (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
+            var isNumber = op.Type?.SpecialType == SpecialType.System_Int32;
+            var value = isNumber ? Translate(op) : null;
+            var place = value?.Kind == IrKind.Result ? new IrPlace(IrPlace.ResultRoot, [], false) : value?.Kind == IrKind.Param && _observations[value.Index] is { Kind: IrObservationKind.Value, Type: IrType.Int32 } ? _observations[value.Index].Place : null;
+            (_observations, _indices) = (observations, indices);
+            if (place is null && (!isNumber || value != null))
+            {
+                Unsupported(at.Syntax, what);
+            }
+
+            return place;
         }
 
         /// <summary>The operands of <c>&amp;&amp;</c>.</summary>

@@ -220,6 +220,29 @@ public sealed class ContractComparisonTests
     }
 
     [TestMethod]
+    public async Task RecordOfAnEntryAtAComputedPositionIsReadBackAndComparedByLean() // issue 580
+    {
+        IrPlace Argument(int index, bool old = true) => new(index, [], old);
+        IrSlot[] slots = [IrSlot.Array(IrSlot.Class("N.Line")), IrSlot.Of(IrType.Int32)];
+        IrRule Reads(params IrObservation[] observed) => new("R", new IrTarget("A", "N.T", "M", false, slots, IrSlot.Of(IrType.Int32)), null,
+            IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, observed[0].Type), IrExpr.Param(0, observed[0].Type)), observed);
+        var (units, result) = (new IrField("N.Line", "Units"), new IrPlace(IrPlace.ResultRoot, [], false));
+        var rule = Reads(IrObservation.Entry(Argument(0, false), result, [units], IrType.Int32), IrObservation.Entry(Argument(0), Argument(1), [], null));
+        var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
+        Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
+        CollectionAssert.AreEqual(rule.Observed.ToList(), read.Observed.ToList());
+        var theorem = ContractComparison.Theorem(rule, rule);
+        StringAssert.Contains(theorem, ".entry ⟨.arg 0, [], false⟩ ⟨.result, [], false⟩ [2] (some Selvage.Ty.int32)");
+        StringAssert.Contains(theorem, ".entry ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩ [] none");
+
+        // The position can be the same as another one, so an input with independent values shows nothing.
+        var there = Reads(IrObservation.Entry(Argument(0), Argument(1), [], null));
+        var never = new IrRule("R", there.Target, null, IrExpr.Bool(true), there.Observed);
+        var always = new IrRule("R", there.Target, null, IrExpr.Param(0, IrType.Bool), there.Observed);
+        Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(always, never));
+    }
+
+    [TestMethod]
     public async Task RecordOfJoinedTextsIsReadBackAndAnotherWayToJoinThemIsNotCalledWeaker()
     {
         IrPlace Argument(int index) => new(index, [], true);
