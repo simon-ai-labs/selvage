@@ -1659,9 +1659,9 @@ public sealed class ProgramModelTests
             public static int KeptList(List<int> a, List<int> b, int i) => MarkList(a.Where(x => x >= i).ToList());
             public static int Made(List<int> a, List<int> b, int i) => Mark(a.Select(x => x + i).ToArray());
             public static int MadeList(List<Item> a, List<Item> b, int i) => MarkList(a.Select(x => x == null ? 9 : x.V).ToList());
-            public static long Wide(List<int> a, List<int> b, int i) { var r = a.Select(x => x * 3L).ToArray(); return r.Length == 0 ? -1 : r[r.Length - 1]; }
+            public static long Wide(List<int> a, List<int> b, int i) { var r = a.Select(x => x * 3L).ToArray(); return r.Length < 1 ? -1 : r[r.Length - 1]; }
             public static int Objects(List<Item> a, List<Item> b, int i) { var r = a.Where(x => x != null).ToList(); return r.Count == 0 ? -1 : r[0].V; }
-            public static bool SameObject(List<Item> a, List<Item> b, int i) { var r = a.Select(x => x).ToArray(); return r.Length > 0 && r[0] == a.ToArray()[0]; }
+            public static bool SameObject(List<Item> a, List<Item> b, int i) { var r = a.Select(x => x).ToArray(); return r.Length >= 1 && r[0] == a.ToArray()[0]; }
             public static int Nulls(List<Item> a, List<Item> b, int i) => a.Where(x => x == null).ToArray().Length;
             public static int Group(List<int> a, List<int> b, int i) => Mark(a.Select(Triple).ToArray());
             public static int Chain(List<int> a, List<int> b, int i) => Mark(a.Where(x => x != 0).Where(x => x > -5).Select(x => x - 1).Where(x => x != 4).ToArray());
@@ -1683,7 +1683,7 @@ public sealed class ProgramModelTests
             public static bool NoneLeft(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToArray() == Array.Empty<int>();
             public static bool NoneMade(List<int> a, List<int> b, int i) => a.Select(x => x).ToArray() == Array.Empty<int>();
             public static bool NoneInList(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToList() != a.Where(x => x > 0 && x < 0).ToList();
-            public static int Written(List<int> a, List<int> b, int i) { var r = a.ToArray(); if (r.Length > 0) { r[0] = 1000; } return Mark(a.ToArray()); }
+            public static int Written(List<int> a, List<int> b, int i) { var r = a.ToArray(); if (r.Length >= 1) { r[0] = 1000; } return Mark(a.ToArray()); }
 
             // What throws, and when.
             public static int Reads(List<Item> a, List<Item> b, int i) => a.Select(x => x.V).ToArray().Length;
