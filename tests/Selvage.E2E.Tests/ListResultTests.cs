@@ -55,6 +55,8 @@ public sealed class ListResultTests // issue 570
             [Verify] public static IReadOnlyList<string> Names(string a) { Spec.Ensures((IReadOnlyList<string> r) => r[0] == a && r[1] == "b"); return new[] { a, "b" }; }
             [Verify] public static IReadOnlyList<Way> Ways(Way a) { Spec.Ensures((IReadOnlyList<Way> r) => r[0] == a && r[1] == Way.Rail); return new[] { a, Way.Rail }; }
 
+            [Verify] public static IReadOnlyList<Line> Bare(Basket b) { Spec.Requires(b != null && b.Lines != null && b.Lines.Count == 0); Spec.Ensures((IReadOnlyList<Line> r) => r.All(x => x != null)); return b.Lines; }
+
             // A condition for the entries of a new array.
             [Verify] public static IReadOnlyList<int> Above(int a) { Spec.Requires(a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.Count == 2 && r.All(x => x > 0)); return new[] { a, 7 }; }
             [Verify] public static int[] AnyOf(int a) { Spec.Ensures((int[] r) => r.Any(x => x == a) && r.All(x => x == a || x == 1)); return new[] { 1, a }; }
@@ -69,7 +71,7 @@ public sealed class ListResultTests // issue 570
             """);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.HasCount(19, results);
+        Assert.HasCount(20, results);
         AllAre(ResultStatus.Proven, results.Values);
     }
 
@@ -117,7 +119,7 @@ public sealed class ListResultTests // issue 570
     public async Task WhatIsNotShownStaysOpen()
     {
         var (run, results, _) = await VerifyAsync("""
-            [Verify] public static IReadOnlyList<Line> Held(Basket b) { Spec.Requires(b != null && b.Lines != null && b.Lines.Count == 0); Spec.Ensures((IReadOnlyList<Line> r) => r.All(x => x != null)); return b.Lines; }
+            [Verify] public static IReadOnlyList<Line> Held(Basket b) { Spec.Requires(b != null && b.Lines != null && b.Lines.Count == 1 && b.Lines[0] != null); Spec.Ensures((IReadOnlyList<Line> r) => r.All(x => x != null)); return b.Lines; }
             [Verify] public static IReadOnlyList<int> Counted(Basket b) { Spec.Requires(b != null); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x == 1)); b.Numbers = null; return new[] { 1 }; }
             [Verify] public static IReadOnlyCollection<int> Set(HashSet<int> a) { Spec.Requires(a != null); Spec.Ensures((IReadOnlyCollection<int> r) => r.Count >= 0); return a; }
             """);

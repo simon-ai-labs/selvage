@@ -140,13 +140,20 @@ def eachVC (it : Items) : List SVal → Term → SWorld → (Term → SWorld →
   | [], t, w, k => k t w
   | v :: vs, t, w, k => sameVC params p args r it v v w fun u w => eachVC it vs (t.mkAnd u) w k
 
+/-- Of a list from before the call that nothing else is known of: without entries every condition holds. -/
+def emptyVC (l : Loc) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
+  match locItems p.image params l with
+  | some _ => .need (.eq (.len l) (.lit 0)) (k (.bool, some (.tt, .tt)) w)
+  | none => k (.int64, none) w
+
 /-- The value of a condition for the entries of what was returned. Of parameter `a` it is that of the comparison in its place, `n` being the first of them. -/
 def returnedVC (origins : List Nat) (n : Nat) (it : Items) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
   match r with
   | some .null => k (.bool, some (.tt, .tt)) w
   | some (.loc (.arg a)) => match origins.findIdx? (· == a) with
     | some m => k (.bool, some (.tt, sameTrue (n + m))) w
-    | none => k (.int64, none) w
+    | none => emptyVC params p (.arg a) w k
+  | some (.loc l) => emptyVC params p l w k
   | some (.new m) => match w.news[m]? with
     | some (.items _ vs) => eachVC params p args r it vs .tt w fun t w => k (.bool, some (.tt, t)) w
     | _ => k (.int64, none) w
@@ -761,6 +768,31 @@ theorem eachVC_sound {args : List SVal} {r : Option SVal} {it : Items} {W : Worl
     rw [ht, prop_mkAnd, hu]
     simp only [List.mem_cons, forall_eq_or_imp, and_assoc]
 
+include hi in
+theorem emptyVC_sound {args : List SVal} {l : Loc} {it : Items} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC}
+    (hat : it.atResult = true) (hr : Rep E w W) (hl : E.Knows l) (h : (emptyVC E.params p l w k).holds E) :
+    ∃ t, (k t w).holds E ∧ ObsRep E t (it.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, some (.ref (E.loc l)), E.world.texts⟩) := by
+  obtain ⟨h1, h2, ho, hup, hc⟩ := atResult_spec hat
+  unfold emptyVC at h
+  rw [hi] at h
+  split at h
+  · rename_i e he
+    obtain ⟨b, kd⟩ := e
+    refine ⟨_, h.2 h.1, .sure ⟨true, ?_, by simp [Env.prop]⟩⟩
+    have hlen := h.1
+    unfold Items.read Items.cut
+    rw [h1, h2, hc, hup, ho]
+    cases hq : E.loc l with
+    | none => rfl
+    | some a =>
+      obtain ⟨xs, hxs⟩ := hl.2 b kd he a hq
+      have hnil : xs = [] := by
+        simp only [Env.prop] at hlen; simp only [Env.int, items_eq hq hxs] at hlen
+        exact List.eq_nil_of_length_eq_zero (by omega)
+      subst hnil
+      simp only [Place.at, deref, hr.arrays a b kd _ hxs, Bool.false_eq_true, ite_false]; rfl
+  · exact ⟨_, h, not_long hat _ _⟩
+
 include hi hE in
 theorem returnedVC_sound {args : List SVal} {r : Option SVal} {origins : List Nat} {n : Nat} {it : Items} {w : SWorld} {W : World} {k : Ty × Option (Term × Term) → SWorld → VC}
     (hat : it.atResult = true) (hok : ∀ n, AllOk E n args) (hr : Rep E w W) (hro : OptOk E w.news.length r)
@@ -785,7 +817,10 @@ theorem returnedVC_sound {args : List SVal} {r : Option SVal} {origins : List Na
       obtain ⟨_, h3, h4⟩ := hv m _ hget
       rw [← h3 (.inr rfl)]
       exact (about_read hat (by simp only [List.getElem?_map, h4 a false rfl, Option.map_some])).symm
-    · exact unknown h (.refl w) hr
+    · obtain ⟨t, h, ht⟩ := emptyVC_sound (args := args) hi hat hr (hro _ rfl) h
+      exact ⟨t, w, .refl w, hr, h, ht⟩
+  · obtain ⟨t, h, ht⟩ := emptyVC_sound (args := args) hi hat hr (hro _ rfl) h
+    exact ⟨t, w, .refl w, hr, h, ht⟩
   · rename_i m
     split at h
     · rename_i elem vs hm

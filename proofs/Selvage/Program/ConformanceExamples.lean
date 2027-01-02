@@ -389,6 +389,16 @@ example : True := by
   fail_if_success (refine ignore (p := (backRule 3 5).Obligation backImage) ?_; sel_program 20; done)
   trivial
 
+-- A method that returns null: a clause that allows null and otherwise asks for a length is proven, and one that only asks for the length is not.
+private def nullRule (free : Bool) : Contract :=
+  let two := Expr.binary .eq false (.param 1 .int32) (.const (.int32 2))
+  ⟨[ints], some ints, [.isNull ⟨.result, [], false⟩, .value ⟨.result, [lengthStep], false⟩ .int32], [], .const (.bool true), if free then .binary .or false (.param 0 .bool) two else two⟩
+private def nullImage : Image := { backImage with methods := [⟨40, 1, true, false, [ints], some ints, 0, [], [0x0A, 0x14, 0x2A]⟩] }
+example : (nullRule true).Obligation nullImage := by sel_program 20
+example : True := by
+  fail_if_success (refine ignore (p := (nullRule false).Obligation nullImage) ?_; sel_program 20; done)
+  trivial
+
 /-! A start named as data, for `requires a.N > 5` on a cell. -/
 
 private def above (observed : Place) : Contract where

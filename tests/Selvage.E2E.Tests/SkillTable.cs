@@ -218,7 +218,7 @@ internal static class SkillTable
             "List<int> M(List<int> xs) { Spec.Requires(xs != null); Spec.Ensures((List<int> r) => r == null || r.All(x => x > 0)); return xs.All(x => x > 0) ? xs : null; }",
             "IReadOnlyList<int> M(int a) { Spec.Requires(a > 0); Spec.Ensures((IReadOnlyList<int> r) => r.All(x => x > 0)); return new[] { a, 7 }; }");
         Open("a condition for the entries of a returned list that comes from a field (`r.All(x => x > 0)` for `return Numbers;`)",
-            "List<int> Numbers; [Verify] public List<int> M() { Spec.Requires(Numbers != null && Numbers.Count == 0); Spec.Ensures((List<int> r) => r.All(x => x > 0)); return Numbers; }");
+            "List<int> Numbers; [Verify] public List<int> M() { Spec.Requires(Numbers != null && Numbers.Count == 1 && Numbers[0] > 0); Spec.Ensures((List<int> r) => r.All(x => x > 0)); return Numbers; }");
         Open("a condition that the method asks and no clause says, only a weaker one (`!r || xs.All(x => x < k + 1)` alone)",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1)); return xs.All(x => x <= k); }");
         const string Limits = " public sealed class Limits { public int Max; }";
