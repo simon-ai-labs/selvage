@@ -1,7 +1,7 @@
 # ADR-75 - `Where` and `Select` with `ToArray` or `ToList`
 
 **Status:** accepted and implemented (2027-01-02). Part of [issue 569](https://github.com/simon-ai-labs/selvage/issues/569). Carries out [ADR-70](ADR-70-sequences.md), uses the mechanism of [ADR-74](ADR-74-searches.md) and needs the results of [ADR-76](ADR-76-lists-as-a-result.md).
-**This changes what is trusted:** two externals in `Model.lean` ("a new array or list for this many entries" and "put this entry at the next position"), the instructions and the classes that the extractor writes for `Where`, `Select`, `ToArray` and `ToList`, and A49, which now names them. `Rule.lean`, `Decode.lean`, the axioms and the lock do not change.
+**This changes what is trusted:** two externals in `Model.lean` ("a new array or list without entries" and "one more entry at its end"), which `Paths.lean` lets the type check follow, `isinst` in `Model.lean`, which now says null for an array or a list instead of nothing, the instructions and the classes that the extractor writes for `Where`, `Select`, `ToArray` and `ToList`, and A49, which now names them. `Rule.lean`, `Decode.lean`, the axioms and the lock do not change.
 
 ## Context
 
@@ -9,7 +9,7 @@
 
 ## Decision
 
-1. **A query is an object of a class that the extractor writes.** `Where` and `Select` become methods that check the source, then the function, and make that object. Nothing is read there. Each place in the program that makes a query has a class for its entries, source and function.
+1. **A query is an object of a class that the extractor writes.** `Where` and `Select` become methods that check the source, then the function, and make that object. Nothing is read there. The classes are written once for each type of entries: one for a query over an array or a list, one for `Where`, and one for `Select` from one type to another. In .NET the source of `Where` can be an array as well as a query, so these methods ask with `isinst` which of the two it is.
 2. **`ToArray` and `ToList` are a loop over that object** (`QueryRows.cs`). It asks each position of the source from the front whether there is an entry, takes it, and puts it at the end of a new array or list. They also take an array or a list directly, which is a copy. So the source is read at the end, and a second end reads it again and calls the functions again.
 3. **The loop needs no invariant.** `gatherOf` in Lean recognises exactly these instructions, and one theorem for both ends, `gather_sound`, says for every length what they return: a new object whose entries are the results of the positions that were taken, in their order. As in ADR-74, nobody trusts the recognition. A body that is not exactly this one is an ordinary loop, and the rule stays open.
 4. **A query does not leave its method.** It may be the source of another `Where` or `Select` or of an end, and may stand in a local variable. Everything else is `SEL1101` with what to do about it: a query in a field, a static field, an array or a captured variable, as an argument or a result, compared, asked for its type, or read by `foreach`. A query that runs later would read a source that the rule knows nothing about.
