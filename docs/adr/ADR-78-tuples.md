@@ -37,13 +37,12 @@ A method that returns two values without a type of its own returns a tuple, such
 
 ## Limits
 
-- `SEL1009` or `SEL1101` are tuples of eight and more parts, `(int, int)?`, arrays of tuples, and sets and dictionaries of them. Arrays and further entries belong to [issue 571](https://github.com/simon-ai-labs/selvage/issues/571).
+- `SEL1009` or `SEL1101` are tuples of eight and more parts, `(int, int)?`, arrays of tuples, and sets and dictionaries of them. [ADR-77](ADR-77-more-sequences-and-entries.md) says why arrays are refused.
 - A tuple in a field of a class or struct is outside, as a struct is (ADR-23). A list of tuples in a field works.
 - `Equals`, `GetHashCode`, `CompareTo`, `ToString`, `ValueTuple.Create` and boxing are outside. They ask `EqualityComparer<T>.Default` and `Comparer<T>.Default` for every part, which need not say what `==` says.
 - A property or a method of a struct in a tuple runs on the address of the part (`t.Price.Cents`) and is `SEL1101`. Take the part into a variable first: `var price = t.Price;`. A public field works, and so do `HasValue` and `Value` of a `Nullable<T>`.
 - A tuple that the compiler makes directly in a variable, with a `?:`, `??`, `&&`, `||` or `switch` in one of its parts, is `SEL1101`, and the message says so. Put the value of that part into a variable first.
 - `Spec.Invariant` and `Spec.Decreases` cannot name a local variable that holds a tuple (`SEL1001`). Take its parts into variables. Only the clauses of the rule say that the entries of a list are not null, not those at a loop.
-- `All` and `Any` over a list of tuples can stand in a clause. In the method such a call is `SEL1101`, because the described ones take other entries ([issue 571](https://github.com/simon-ai-labs/selvage/issues/571)); write the loop.
 
 ## How it is checked
 

@@ -756,6 +756,7 @@ internal sealed class StaticFields(ProgramSource source, ProgramKinds kinds, Mem
     private Held? HeldIn(ProgramKind kind) => kind switch
     {
         { Shape: ProgramShape.Reference, Class: var type } when kinds.IsStruct(type) || ProgramOptional.IsClass(type) => null,
+        _ when kinds.IsImmutable(kind) => null,
         { Shape: ProgramShape.Reference or ProgramShape.Array or ProgramShape.List } => Held.Reference,
         { Shape: ProgramShape.Bool } => Held.Int32,
         { IsInteger: true } => kind.IsWide ? Held.Int64 : Held.Int32,

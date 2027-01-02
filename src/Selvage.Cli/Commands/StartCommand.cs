@@ -170,7 +170,7 @@ public static class StartCommand
         {
             return Fail(host, e.Message);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return Fail(host, e.Message);
         }
@@ -214,13 +214,24 @@ public static class StartCommand
         }
 
         var run = await host.Run(tool, arguments, directory, ct).ConfigureAwait(false);
-        if (run.ExitCode != 0)
+        var what = $"'{Path.GetFileNameWithoutExtension(tool)} {string.Join(' ', arguments)}'";
+        if (run.Problem(what, _ => $"{what} failed; the reason is above.") is { } problem)
         {
-            host.Output.WriteLine((run.StandardOutput + run.StandardError).TrimEnd());
-            throw new StepFailedException($"'{Path.GetFileNameWithoutExtension(tool)} {string.Join(' ', arguments)}' failed; the reason is above.");
+            WriteSaid(host, run);
+            throw new StepFailedException(problem);
         }
 
         host.Output.WriteLine($"  ok       {done}");
+    }
+
+    /// <summary>What a tool has written before it failed. A tool that could not be started has written nothing, and its problem says why.</summary>
+    private static void WriteSaid(StartHost host, ProcessResult run)
+    {
+        var said = run.Started ? (run.StandardOutput + run.StandardError).TrimEnd() : "";
+        if (said.Length > 0)
+        {
+            host.Output.WriteLine(said);
+        }
     }
 
     /// <returns>The file of the extension, or null if the release has none or another one than its checksums say. The output says so then.</returns>
@@ -271,13 +282,14 @@ public static class StartCommand
         if (editor.Option == "vscode" && host.Locate("code") is { } code)
         {
             var run = await host.Run(code, ["--install-extension", file, "--force"], host.Directory, ct).ConfigureAwait(false);
-            if (run.ExitCode == 0)
+            if (run.Problem("'code --install-extension'", _ => "'code --install-extension' failed; the reason is above.") is not { } problem)
             {
                 host.Output.WriteLine("  ok       Extension installed in VS Code");
                 return true;
             }
 
-            host.Output.WriteLine((run.StandardOutput + run.StandardError).TrimEnd());
+            WriteSaid(host, run);
+            host.Output.WriteLine("           " + problem);
         }
 
         host.Output.WriteLine($"  TO DO    Install the extension in {editor.Name} yourself: {editor.HowTo}\n           File: {file}");

@@ -20,9 +20,7 @@ public sealed class ProgramArraysTests
 
     private static ProgramExtraction Read(byte[] image, FieldName[]? named = null, bool texts = true)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         return ProgramExtractor.Extract(image, token, named ?? [], foreign: new Dictionary<string, ProgramKind> { ["System.DayOfWeek"] = ProgramKind.Int32 }, texts: texts ? IrText.Number : null);
     }
 
@@ -38,7 +36,7 @@ public sealed class ProgramArraysTests
     {
         var starts = SyntheticTokens.Ranges.Select(r => r.Start).ToList();
         CollectionAssert.AllItemsAreUnique(starts.Select(s => s >> 24).ToList());
-        Assert.IsTrue(starts.All(s => (s & 0xFFFFFF) == 0 && s >> 24 > 0x2C), "The tables of an assembly end at 0x2C (ECMA-335 II.22).");
+        Assert.IsTrue(starts.All(s => (s & 0xFFFFFF) == 0 && unchecked((uint)s) >> 24 > 0x2C), "The tables of an assembly end at 0x2C (ECMA-335 II.22).");
         int Range(int token) => token >> 24 << 24;
 
         Assert.AreEqual(SyntheticTokens.Zeros, Range(ProgramStruct.Zero(0x02000001)));
@@ -56,6 +54,10 @@ public sealed class ProgramArraysTests
         Assert.AreEqual(SyntheticTokens.OptionalFields, Range(ProgramOptional.Field(ProgramOptional.Class(ProgramShape.UInt64)).Token));
         Assert.AreEqual(SyntheticTokens.Steps, Range(ProgramArrays.Length));
         Assert.AreEqual(SyntheticTokens.Steps, Range(ProgramArrays.Entry(ProgramArrays.MaxIndex)));
+        Assert.AreEqual(SyntheticTokens.Each, Range(ProgramEach.Count.Token));
+        Assert.AreEqual(SyntheticTokens.Each, Range(ProgramEach.Item(ProgramKind.Int32 with { Type = 0xFFFFFE }).Token));
+        Assert.AreNotEqual(ProgramImmutable.Class, ProgramEach.Count.Token);
+        Assert.AreNotEqual(SyntheticTokens.Queries, ProgramEach.Item(ProgramKind.Int32 with { Type = 1 }).Token);
         var fixedOnes = Enumerable.Range(0, ProgramArrays.MaxIndex + 1).Select(ProgramArrays.Entry).Append(ProgramArrays.Length)
             .Concat(Enumerable.Range(1, ProgramStrings.MaxIndex).Select(i => ProgramStrings.Character(i).Token))
             .Concat([ProgramStrings.Class, ProgramStrings.Field, ProgramStrings.Made.Token, ProgramStrings.Measure.Token])
@@ -156,7 +158,7 @@ public sealed class ProgramArraysTests
     [DataRow("public static Version[] M(int a) => new Version[2];", "T::M creates an array of System.Version (IL offset 1)")]
     [DataRow("public static DayOfWeek[] M(int a) => new DayOfWeek[2];", "T::M creates an array of System.DayOfWeek (IL offset 1)", DisplayName = "enum of another assembly")]
     [DataRow("public static int[][] M(int a) => new int[2][];", "T::M creates an array of arrays or generic types (IL offset 1)")]
-    [DataRow("public static int[] M(IEnumerable<int> a) => [.. a];", "T::M uses a generic method outside the profile", DisplayName = "spread")]
+    [DataRow("public static int[] M(IEnumerable<int> a) => [1, .. a];", "which is not part of the assembly", DisplayName = "spread behind an entry")]
     [DataRow("public static IReadOnlyList<int> M(int a) => [a, a];", "which is not part of the assembly", DisplayName = "collection expression for an interface")]
     [DataRow("public static List<int> M(int a) => [a, a];", "outside the profile", DisplayName = "collection expression for a list")]
     [DataRow("public static double[] M(int a) => [];", "uses a generic method outside the profile", DisplayName = "Array.Empty of a type that is not described")]
@@ -225,7 +227,7 @@ public sealed class ProgramArraysTests
     public void ATypeWithoutAccessIsRefused(string expression)
     {
         var image = TestAssemblies.Compile("Extract", $"{Types}\npublic class Holder<X> {{ }}\npublic class Outer {{ public sealed class P {{ }} }}\npublic static class T {{ public static bool M(int a) => {expression}; }}\n");
-        var hidden = TestAssemblies.WithTypeFlag(image, "P", TypeAttributes.NestedPrivate);
+        var hidden = ImageChanges.WithTypeFlag(image, "P", TypeAttributes.NestedPrivate);
 
         StringAssert.Contains(Read(hidden).Unsupported, "T::M has no access to Outer/P (IL offset ");
         Assert.DoesNotContain("has no access", Read(image).Unsupported ?? "", "Neighbouring case.");

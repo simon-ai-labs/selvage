@@ -79,7 +79,7 @@ public sealed class PreparedLean(LeanEnvironment lean, IReadOnlyDictionary<strin
 
             return Convert.ToHexStringLower(hash.GetHashAndReset());
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return null;
         }

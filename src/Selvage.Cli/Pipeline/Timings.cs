@@ -127,7 +127,7 @@ public sealed class Timings
     {
         var document = Document(o, Toolchain.Workers());
         var file = Path.Combine(EvidenceStore.ProfileDirectory(o), FileName);
-        await File.WriteAllTextAsync(file, EvidenceJson.Write(document), ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(file, EvidenceJson.Write(document), ct).ConfigureAwait(false);
         if (o.Timings)
         {
             foreach (var line in Summary(document, Path.GetRelativePath(Environment.CurrentDirectory, file).Replace('\\', '/')))

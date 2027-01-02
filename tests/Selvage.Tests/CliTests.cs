@@ -98,8 +98,7 @@ public sealed class AssemblyInspectorShapeTests
     {
         var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
         // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
-        var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
-        image[at] = (byte)rank;
+        image.AsSpan(ImageChanges.Only(image, [0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]))[5] = (byte)rank;
         return image;
     }
 
@@ -111,7 +110,7 @@ public sealed class AssemblyInspectorShapeTests
     [DataRow((CorFlags)0, 0, true, DisplayName = "mixed mode")]
     public void NativeCodeBesidesTheIlIsReadFromTheHeader(CorFlags flags, int nativeHeaderSize, bool native)
     {
-        var image = TestAssemblies.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
+        var image = ImageChanges.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
 
         Assert.AreEqual(native, AssemblyInspector.HasNativeCode(image));
         Assert.AreEqual(native, InspectBytes(image).HasNativeCode);
@@ -301,6 +300,10 @@ public sealed class ProberDetailTests
                 public static int OwnException(int a) => throw new System.IO.FileNotFoundException();
                 public static int UsesDependency(int a) => ProbeDep.Helper.Inc(a);
                 public static int UsesMissing(int a) => ProbeGone.Helper.Inc(a);
+                public static int LogsAndUsesMissing(int a) { Console.Error.WriteLine("log: called"); return UsesMissing(a); }
+                public static int WritesAndUsesMissing(int a) { using (var error = new System.IO.StreamWriter(Console.OpenStandardError())) error.WriteLine("log: called"); return UsesMissing(a); }
+                public static int Floods(int a) { using var error = Console.OpenStandardError(); var some = new byte[1_000_000]; while (true) error.Write(some); }
+                public static int Asks(int a) => Console.ReadLine() is null ? a : -1;
                 internal static int Hidden(int a) => -a;
                 public static long HeapLimit(int _) => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
                 public static int Room(int n)
@@ -543,6 +546,46 @@ public sealed class ProberDetailTests
         Assert.IsFalse(reason.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
     }
 
+    // issue 486
+    [TestMethod]
+    [DataRow("LogsAndUsesMissing", "The probe process failed: probe: The method needs the assembly 'ProbeGone', which is not next to the DLL.")]
+    [DataRow("WritesAndUsesMissing", "The probe process failed: probe: The method needs the assembly 'ProbeGone', which is not next to the DLL.")]
+    [DataRow("Floods", " wrote more than 16 million characters and was ended.")]
+    public async Task WhatTheMethodWritesDoesNotHideTheCause(string method, string cause)
+    {
+        var (outcomes, error) = await Execute(method, [IrType.Int32], TimeSpan.FromMinutes(5), ["1"]);
+        Assert.IsNull(outcomes);
+        StringAssert.EndsWith(error, cause);
+    }
+
+    /// <summary>The jobs come over the same input. A method that could read it would take the next one, or wait for it.</summary>
+    [TestMethod] // issue 486
+    public void TheMethodGetsNeitherTheJobsNorTheStreamsOfTheChild()
+    {
+        var input = Path.Combine(_directory, "asks.txt");
+        File.WriteAllText(input, "1\n");
+        string Job(string mark, string method) => System.Text.Json.JsonSerializer.Serialize(new { Mark = mark, Arguments = new[] { _subject, "Probe.Subject", method, "Int32", input } });
+        var before = Console.In;
+        using var state = new ProcessState();
+        using var jobs = new StringReader(Job("a:", "Asks") + "\n" + Job("b:", "Twice") + "\n");
+        try
+        {
+            Console.SetIn(jobs);
+            var (given, output, error) = (Console.In, Console.Out, Console.Error);
+
+            Assert.AreEqual(0, Prober.RunChild(["--serve"]), state.Error);
+
+            Assert.AreEqual("a:ok 1\na:end 0\nb:ok 2\nb:end 0\n", state.Out.ReplaceLineEndings("\n"));
+            Assert.AreSame(given, Console.In);
+            Assert.AreSame(output, Console.Out);
+            Assert.AreSame(error, Console.Error);
+        }
+        finally
+        {
+            Console.SetIn(before);
+        }
+    }
+
     [TestMethod]
     public async Task OutputThatDoesNotMatchTheInputsIsAnError()
     {
@@ -561,6 +604,9 @@ public sealed class ProberDetailTests
     [DataRow("Deep", 2, DisplayName = "stack overflow")]
     [DataRow("Crashes", 0, DisplayName = "at the first input")]
     [DataRow("UsesMissing", null, DisplayName = "Neighbour: a missing DLL, which the child names itself")]
+    [DataRow("LogsAndUsesMissing", null, DisplayName = "Neighbour: as before, and the method writes to Console.Error")]
+    [DataRow("WritesAndUsesMissing", null, DisplayName = "Neighbour: as before, and the method writes to the raw error output")]
+    [DataRow("Floods", null, DisplayName = "Neighbour: more output than is kept, so the place is not known")]
     [DataRow("WritesResults", null, DisplayName = "Neighbour: more lines than inputs")]
     [DataRow("Raw", null, DisplayName = "Neighbour: a line for every input, and one is unreadable")]
     [DataRow("Twice", null, DisplayName = "Neighbour: a complete answer")]
@@ -1104,7 +1150,7 @@ public sealed class CommandLineTests
         File.WriteAllBytes(file, image);
         Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
 
-        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        File.WriteAllBytes(file, ImageChanges.WithDamagedMetadata(image));
         var run = ProcessState.Run("inspect", file);
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
         StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");
@@ -1204,7 +1250,7 @@ public sealed class CommandLineTests
     public async Task OnlyAnUnusableArgumentIsAUsageError()
     {
         using var state = new ProcessState();
-        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no") })
+        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no"), new IOException("no"), new UnauthorizedAccessException("no") }) // issue 490: what does not come from RunFiles
         {
             Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _, _) => Task.FromException<int>(mistake), CancellationToken.None)));
         }
@@ -1218,6 +1264,23 @@ public sealed class CommandLineTests
         }, CancellationToken.None));
         CollectionAssert.AreEqual(new[] { "verify", "--reuse" }, given);
         Assert.AreEqual($"Error: {Codes.InvalidArguments}: The option --out is missing.\n", state.Error);
+    }
+
+    /// <summary>A place that cannot be used is a mistake of the user or of the machine, and the message names it.</summary>
+    [TestMethod] // issue 490
+    public void AnOutputBelowAFileIsNamed()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "afile");
+        File.WriteAllText(file, "");
+        var output = Path.Combine(file, "x");
+
+        var (exit, _, error) = ProcessState.Run("accept", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--project", Path.Combine(directory.Path, "App.csproj"), "--proofs", directory.Path, "--out", output);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{output}' cannot be used: ");
+        Assert.HasCount(2, error.Split('\n'), error);
+        Assert.AreEqual("", File.ReadAllText(file));
     }
 
     /// <summary>The runtime refuses an empty path with a message about a parameter of its own. For Windows spaces alone are empty as well.</summary>

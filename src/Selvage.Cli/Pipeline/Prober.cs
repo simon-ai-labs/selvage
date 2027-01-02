@@ -25,26 +25,28 @@ public static class Prober
     public static int RunChild(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        // Only results go to the output: what the method itself writes must not be read as one.
-        var results = Console.Out;
+        // The three streams carry the jobs, the results and the messages of this tool, so the method gets none of them.
+        var (jobs, results, messages) = (Console.In, Console.Out, Console.Error);
         try
         {
-            return args is [ServeOption] ? Serve(Console.In, results) : RunJob(args, results);
+            return args is [ServeOption] ? Serve(jobs, results, messages) : RunJob(args, results, messages);
         }
         finally
         {
+            Console.SetIn(jobs);
             Console.SetOut(results);
+            Console.SetError(messages);
         }
     }
 
     /// <summary>Every job has a load context of its own, so the static fields of the DLL start from their first values.</summary>
-    public static int Serve(TextReader jobs, TextWriter results)
+    public static int Serve(TextReader jobs, TextWriter results, TextWriter messages)
     {
         while (jobs.ReadLine() is { } line)
         {
             var (mark, arguments) = JsonSerializer.Deserialize<ProbeChildren.Job>(line)!;
             using var answer = new StringWriter { NewLine = "\n" };
-            var exit = RunJob([.. arguments], answer);
+            var exit = RunJob([.. arguments], answer, messages);
             foreach (var result in answer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 results.WriteLine(mark + result);
@@ -57,9 +59,12 @@ public static class Prober
         return 0;
     }
 
-    private static int RunJob(string[] args, TextWriter results)
+    private static int RunJob(string[] args, TextWriter results, TextWriter messages)
     {
+        // Before each job: the method of the one before can have set others.
+        Console.SetIn(TextReader.Null);
         Console.SetOut(TextWriter.Null);
+        Console.SetError(TextWriter.Null);
         string? elsewhere = null;
         if (args is [BesideOption, var directoryOfOthers, ..])
         {
@@ -68,7 +73,7 @@ public static class Prober
 
         if (args.Length is not (3 or 5))
         {
-            Console.Error.WriteLine(OwnFailure + "three or five arguments expected.");
+            messages.WriteLine(OwnFailure + "three or five arguments expected.");
             return 4;
         }
 
@@ -80,7 +85,7 @@ public static class Prober
             {
                 if ((thrown is FileNotFoundException ? missing : thrown is DllNotFoundException ? missingNative : null) is { } lack)
                 {
-                    Console.Error.WriteLine(OwnFailure + lack);
+                    messages.WriteLine(OwnFailure + lack);
                     return true;
                 }
             }
@@ -128,7 +133,7 @@ public static class Prober
             };
             if (Load(Path.GetFullPath(args[0])) is not { } assembly)
             {
-                Console.Error.WriteLine(OwnFailure + missing);
+                messages.WriteLine(OwnFailure + missing);
                 return 4;
             }
 
@@ -172,7 +177,7 @@ public static class Prober
         {
             if (!Lacks(e))
             {
-                Console.Error.WriteLine(OwnFailure + e.GetType().Name + ": " + e.Message);
+                messages.WriteLine(OwnFailure + e.GetType().Name + ": " + e.Message);
             }
 
             return 4;
@@ -316,7 +321,7 @@ public static class Prober
     {
         var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
-        await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
+        await RunFiles.WriteLinesAsync(inputFile, input, ct).ConfigureAwait(false);
         // Both JIT modes and both kinds of input use the same child-only 256 MiB managed heap limit.
         var settings = new Dictionary<string, string?>(environment ?? Standard)
         {
@@ -339,7 +344,10 @@ public static class Prober
         }
 
         var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        int? endedAt = lines.Length < expected && !run.StandardError.StartsWith(OwnFailure, StringComparison.Ordinal) ? lines.Length : null;
+        // A method can still write to the raw stream, so the line of this tool need not be the first.
+        var said = run.StandardError.Trim().Split('\n');
+        var own = Array.Find(said, l => l.StartsWith(OwnFailure, StringComparison.Ordinal));
+        int? endedAt = lines.Length < expected && own is null && !run.WroteTooMuch ? lines.Length : null;
         if (run.TimedOut)
         {
             return (null, $"The probe process exceeded the time budget of {timeout.TotalSeconds:F0} s and was terminated.", endedAt);
@@ -347,8 +355,8 @@ public static class Prober
 
         if (run.ExitCode != 0)
         {
-            // The first line says what happened; after a crash the stack of the runtime follows.
-            return (null, "The probe process failed: " + run.StandardError.Trim().Split('\n')[0], endedAt);
+            // After a crash the first line says what happened, and the stack of the runtime follows.
+            return (null, "The probe process failed: " + (own ?? said[0]), endedAt);
         }
 
         if (lines.Length != expected)

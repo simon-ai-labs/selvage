@@ -69,11 +69,17 @@ namespace Selvage.Frontend.Ir
             return new IrSlot(null, element.Name + "[]", element: element);
         }
 
-        /// <summary>The types that are lists in the model, as they stand in a signature before the type of the entries.</summary>
-        public static readonly IReadOnlyList<string> Lists = new[] { "System.Collections.Generic.List`1<", "System.Collections.Generic.IReadOnlyList`1<", "System.Collections.Generic.IReadOnlyCollection`1<" };
+        /// <summary>The types that are lists in the model, as they stand in a signature before the type of the entries. The last one is a list only as a parameter (ADR-77).</summary>
+        public static readonly IReadOnlyList<string> Lists = new[] { "System.Collections.Generic.List`1<", "System.Collections.Generic.IReadOnlyList`1<", "System.Collections.Generic.IReadOnlyCollection`1<", "System.Collections.Generic.IEnumerable`1<" };
 
         /// <param name="type">One of <see cref="Lists"/>.</param>
         public static IrSlot List(IrSlot element, string? type = null) => new IrSlot(null, (type ?? Lists[0]) + element.Name + ">", element: element, isList: true);
+
+        /// <summary>The <c>ImmutableArray</c> as it stands in a signature before the type of the entries. Its value is the array in it, and null for the one of <c>default</c> (ADR-77).</summary>
+        public const string ImmutablePrefix = "System.Collections.Immutable.ImmutableArray`1<";
+
+        public static IrSlot Immutable(IrSlot element) => new IrSlot(null, ImmutablePrefix + element.Name + ">", element: element);
+
         public static readonly IrSlot Void = new IrSlot(null, VoidName);
 
         /// <summary>The types a rule can only ask for a key, as they stand in a signature before the type of the key (ADR-62).</summary>

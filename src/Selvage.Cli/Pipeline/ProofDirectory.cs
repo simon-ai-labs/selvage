@@ -44,7 +44,7 @@ public static class ProofDirectory
         {
             return (question(proofRoot), null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (default, $"A file in the proof directory '{proofRoot}' cannot be read: {e.Message}");
         }

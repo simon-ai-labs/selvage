@@ -307,7 +307,7 @@ public static partial class ProofWorkspace
 
                 await SharedLibrary.CopyAsync(shared, proofs, ct).ConfigureAwait(false);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 output.WriteLine($"Selvage: the compiled Lean library cannot be shared through '{home}': {e.Message} It is built in this package.");
             }
@@ -315,11 +315,9 @@ public static partial class ProofWorkspace
 
         // Lake compares the sources with what was compiled, and compiles what does not fit.
         output.WriteLine("Building the Lean library ...");
-        var build = await ProcessRunner.RunAsync(lake, ["build", "Selvage"], proofs, BuildLimit, null, ct).ConfigureAwait(false);
-        if (build.ExitCode != 0)
+        if (await BuildAsync(proofs, lake, output, ct).ConfigureAwait(false) is { } failed)
         {
-            output.WriteLine(build.StandardOutput);
-            Console.Error.WriteLine("Error: lake build Selvage failed. " + build.StandardError.Trim());
+            Console.Error.WriteLine("Error: " + failed);
             return ExitCodes.TechnicalError;
         }
 
@@ -330,17 +328,26 @@ public static partial class ProofWorkspace
 
     /// <summary>Compares the library of this machine with the one of this version, and compiles it first if it is missing or another one (<see cref="SharedLibrary"/>).</summary>
     /// <returns>Null, or why no proof can be checked against it, with the code.</returns>
-    public static async Task<string?> ProvideAsync(string directory, string library, ToolchainLock toolLock, TextWriter output, string lake, CancellationToken ct)
+    public static Task<string?> ProvideAsync(string directory, string library, ToolchainLock toolLock, TextWriter output, string lake, CancellationToken ct)
     {
-        string? wrong = null;
-        async Task<ProcessResult> Build(string work, CancellationToken stop)
+        async Task<string?> Build(string work, CancellationToken stop)
+            => await WrongLeanAsync(work, toolLock, lake, stop).ConfigureAwait(false) ?? await BuildAsync(work, lake, output, stop).ConfigureAwait(false);
+
+        return new SharedLibrary(toolLock.LeanToolchain, Build, output).ProvideAsync(directory, library, ct);
+    }
+
+    /// <summary>Compiles the library in a package. What Lake wrote goes to <paramref name="output"/> if that fails.</summary>
+    /// <returns>Null, or what went wrong, with the code.</returns>
+    private static async Task<string?> BuildAsync(string package, string lake, TextWriter output, CancellationToken ct)
+    {
+        var built = await new LeanRunner(lake, BuildLimit).BuildLibraryAsync(package, ct).ConfigureAwait(false);
+        if (built.Value)
         {
-            wrong = await WrongLeanAsync(work, toolLock, lake, stop).ConfigureAwait(false);
-            return wrong is null ? await ProcessRunner.RunAsync(lake, ["build", "Selvage"], work, BuildLimit, null, stop).ConfigureAwait(false) : new ProcessResult(-1, "", wrong, false, TimeSpan.Zero, "lake");
+            return null;
         }
 
-        var problem = await new SharedLibrary(toolLock.LeanToolchain, Build, output).ProvideAsync(directory, library, ct).ConfigureAwait(false);
-        return wrong ?? problem;
+        output.WriteLine(built.Process?.StandardOutput);
+        return $"{Codes.ToolFailure}: {built.Diagnostic}";
     }
 
     /// <summary>The compiled library is shared under the version in the lock, so no other Lean may fill it. Elan may have to fetch the pinned one first.</summary>

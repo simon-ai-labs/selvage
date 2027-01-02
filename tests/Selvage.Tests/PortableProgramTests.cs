@@ -23,9 +23,7 @@ public sealed class PortableProgramTests
     private static ProgramImage Extract(string members, string front = "")
     {
         var image = TestAssemblies.Compile("Portable", $"using System;\n{front}{Types}public static class T {{ {members} }}\n");
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         var extraction = ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
         Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;

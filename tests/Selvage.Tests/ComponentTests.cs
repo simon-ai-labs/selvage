@@ -325,8 +325,7 @@ public sealed class IdentityTests
         {
             // No compiler takes such a name, so it is written over one of the same length.
             var usualName = new string('z', name.Length);
-            var image = TestAssemblies.Compile("App", source, references: TestAssemblies.Compile(usualName, declared));
-            System.Text.Encoding.UTF8.GetBytes(name).CopyTo(image, image.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(usualName)));
+            var image = TypeNames.WithBytes(TestAssemblies.Compile("App", source, references: TestAssemblies.Compile(usualName, declared)), usualName, Encoding.UTF8.GetBytes(name));
             using var subject = new AssemblyImage(image);
             var refused = Assert.ThrowsExactly<BadImageFormatException>(() => AssemblyInspector.Inspect(subject, "App.dll", beside), name);
             StringAssert.Contains(refused.Message, "is no name of an assembly");

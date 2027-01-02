@@ -48,6 +48,9 @@ internal sealed class VirtualCalls(AssemblyImage image, ProgramKinds kinds, Prog
     /// <summary>What a virtual call of a method runs for an object of exactly the class.</summary>
     public IEnumerable<ProgramOverride> Overrides => overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value));
 
+    /// <summary>Of a class that no assembly has (ADR-75), for which nothing is searched: what a virtual call of the method runs.</summary>
+    public void Runs(int type, int method, int target) => overrides[(type, method)] = target;
+
     /// <summary>The program creates objects of the class.</summary>
     public void Creates(int type) => created.Add(type);
 

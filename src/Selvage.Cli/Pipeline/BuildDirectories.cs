@@ -26,7 +26,7 @@ public static class BuildDirectories
             {
                 old.Delete(recursive: true);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 // Another build reads or deletes it. Nothing is taken from it any more, and the next build tries again.
             }

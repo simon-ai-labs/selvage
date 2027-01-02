@@ -130,7 +130,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             _image = run.Image(assemblyPath);
             _facts = run.Inspect(assemblyPath);
         }
-        catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' is not a readable .NET assembly: {e.Message}");
         }
@@ -227,7 +227,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
 
         // Lean checks the file in the output of this run. A place shared through the proof package could be
         // overwritten by another run between writing and checking.
-        await File.WriteAllTextAsync(Path.Combine(directory, JobFile.Hull), hull, ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(directory, JobFile.Hull), hull, ct).ConfigureAwait(false);
         _evidence = _evidence with
         {
             ProofSource = "SelvageGenerated",
@@ -247,7 +247,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             if (_stored is null && _inputs.Index?.Carries(rule.Target.Signature, _evidence.PortableSha256) == true)
             {
                 _carried = true;
-                await File.WriteAllTextAsync(Path.Combine(directory, JobFile.Carried), _plan.Carried, ct).ConfigureAwait(false);
+                await RunFiles.WriteAsync(Path.Combine(directory, JobFile.Carried), _plan.Carried!, ct).ConfigureAwait(false);
             }
 
             return WithLean();
@@ -267,7 +267,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
     /// <summary>The report goes beside the evidence like that of a fresh proof, and the decision reads it like one.</summary>
     private async Task<JobEvidence> KeepAsync(StoredProof proof, CancellationToken ct)
     {
-        await File.WriteAllTextAsync(Path.Combine(directory, JobFile.RawReport), proof.RawReport, ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(directory, JobFile.RawReport), proof.RawReport, ct).ConfigureAwait(false);
         return Known() with
         {
             RawReport = JobFile.RawReport,
@@ -577,13 +577,13 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var verified = await times.InAsync(PhaseName.Lean, () => early.Result ?? CheckAsync(module, ct)).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
-            await File.WriteAllTextAsync(Path.Combine(directory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(Path.Combine(directory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
             _evidence = _evidence with { RawReport = JobFile.RawReport, RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
         }
 
         if (verified.Process is { Started: true, StandardError.Length: > 0 } process)
         {
-            await File.WriteAllTextAsync(Path.Combine(directory, JobFile.StandardError), process.StandardError, ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(Path.Combine(directory, JobFile.StandardError), process.StandardError, ct).ConfigureAwait(false);
         }
 
         // The time limit is for the proof. All questions about what it left open share another one.
@@ -659,7 +659,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         var question = Path.Combine(directory, JobFile.Question);
         try
         {
-            await File.WriteAllTextAsync(question, LeanEmitter.Question(_plan.Asked!), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(question, LeanEmitter.Question(_plan.Asked!), ct).ConfigureAwait(false);
             var answer = Prober.Suggested(await run.Runner.AskAsync(_o.ProofRoot, question, ct, budget).ConfigureAwait(false), _bound.Target.Declared);
             if (answer is null || !Prober.InDomain(_bound, answer))
             {
@@ -673,7 +673,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
         }
         finally
         {
-            File.Delete(question);
+            RunFiles.Delete(question);
         }
     }
 

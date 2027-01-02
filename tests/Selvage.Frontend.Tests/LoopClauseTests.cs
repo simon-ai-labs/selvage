@@ -214,6 +214,20 @@ public sealed class LoopClauseTests
         Assert.IsEmpty(Bind("Spec.Ensures((int r) => r == 0); while (n > 0) { Spec.Decreases(() => n); n--; }", "public static int M(Row day, int n)").Diagnostics);
     }
 
+    /// <summary>Without the diagnostic the rule would be gone, and the other rules of the project would be proven as if it had never been there.</summary>
+    [TestMethod]
+    [DataRow("DateTime day", DisplayName = "a type of .NET")]
+    public void ASignatureOutsideTheProfileIsReportedAlsoNextToClausesAtLoops(string parameter) // issue 614
+    {
+        const string Body = "Spec.Ensures((int r) => r == 0); while (n > 0) { Spec.Invariant(() => n >= 0); Spec.Decreases(() => n); n--; }";
+        var refused = Bind(Body, "public static int M(" + parameter + ", int n)");
+        Assert.AreEqual("SEL1009", refused.Diagnostics.Single().Id);
+        TestSources.AssertAt(refused.Diagnostics.Single().Location, "M");
+        Assert.IsEmpty(refused.Rules);
+        Assert.IsEmpty(Bind(Body, "public static int M(Row[] rows, int n)").Diagnostics);
+        Assert.HasCount(1, Bound(Body.Replace("Spec.Ensures((int r) => r == 0); ", "", StringComparison.Ordinal), "public static int M(Row row, int n)").Rules);
+    }
+
     [TestMethod]
     public void ClausesAtLoopsAreNoPartOfTheContract()
     {

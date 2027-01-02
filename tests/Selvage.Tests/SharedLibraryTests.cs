@@ -35,7 +35,7 @@ public sealed class SharedLibraryTests
         return library;
     }
 
-    private async Task<(string Directory, string? Problem)> ProvideAsync(string library, int exitCode = 0, string toolchain = Toolchain, string compiled = "compiled ")
+    private async Task<(string Directory, string? Problem)> ProvideAsync(string library, string? problem = null, string toolchain = Toolchain, string compiled = "compiled ")
     {
         var place = SharedLibrary.Place(Home, null, library, toolchain);
         return (place, await new SharedLibrary(toolchain, async (directory, ct) =>
@@ -47,7 +47,7 @@ public sealed class SharedLibraryTests
             Directory.CreateDirectory(Path.GetDirectoryName(olean)!);
             await File.WriteAllTextAsync(olean, compiled + await File.ReadAllTextAsync(Path.Combine(directory, "Selvage.lean"), ct), ct);
             await File.WriteAllTextAsync(olean + ".hash", "1", ct);
-            return new ProcessResult(exitCode, "said", "broken", false, TimeSpan.Zero, "lake build Selvage");
+            return problem;
         }, _output).ProvideAsync(place, library, CancellationToken.None));
     }
 
@@ -157,8 +157,8 @@ public sealed class SharedLibraryTests
     public async Task FailedBuildIsReportedAndLeavesNoLibrary()
     {
         var library = Library();
-        var (directory, problem) = await ProvideAsync(library, exitCode: 1);
-        Assert.AreEqual($"{Codes.ToolFailure}: lake build Selvage failed. broken", problem);
+        var (directory, problem) = await ProvideAsync(library, problem: "SEL4010: Timeout after 7200 s in lake build Selvage; the process tree was terminated."); // issue 487
+        Assert.AreEqual("SEL4010: Timeout after 7200 s in lake build Selvage; the process tree was terminated.", problem);
         Assert.IsFalse(Directory.Exists(directory));
 
         // What the failed run left behind is not taken for a library.

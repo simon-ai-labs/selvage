@@ -103,12 +103,6 @@ public static class E2E
 
     public static string WorkRoot { get; private set; } = "";
 
-    /// <summary>
-    /// A place for a DLL that a test runs in its own process. It is never unloaded: when that happens, the collector of the coverage (Microsoft.CodeCoverage, 17.13.0 and still 18.10.2) closes the standard input of
-    /// the process on Linux, or the file that has its number by then. The runtime then cannot start in any child process (0x8007FF07), and every later verification ends in <c>SEL4010</c>.
-    /// </summary>
-    public static AssemblyLoadContext NewLoadContext(string name) => new(name, isCollectible: false);
-
     /// <summary>Proof package shared by the tests: the reviewed library with its package files.</summary>
     public static string ProofRoot { get; private set; } = "";
 
@@ -321,15 +315,8 @@ internal sealed class Fixture
     public string PrecompiledCopy()
     {
         var image = File.ReadAllBytes(AssemblyPath);
-        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
-        {
-            var header = pe.PEHeaders.CorHeaderStartOffset;
-            BitConverter.GetBytes((int)System.Reflection.PortableExecutable.CorFlags.ILLibrary).CopyTo(image, header + 16);
-            BitConverter.GetBytes(pe.PEHeaders.CorHeader!.MetadataDirectory.RelativeVirtualAddress).CopyTo(image, header + 64);
-            BitConverter.GetBytes(148).CopyTo(image, header + 68);
-        }
-
-        return WithImage(image);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false));
+        return WithImage(ImageChanges.WithCliHeader(image, System.Reflection.PortableExecutable.CorFlags.ILLibrary, 148, pe.PEHeaders.CorHeader!.MetadataDirectory.RelativeVirtualAddress));
     }
 
     /// <summary>

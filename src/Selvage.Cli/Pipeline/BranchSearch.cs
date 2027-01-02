@@ -30,7 +30,7 @@ public sealed class BranchSearch(LeanRunner lean, string proofRoot, IReadOnlyCol
         async Task Ask(IReadOnlyList<int> which)
         {
             var own = new LeanBudget(budget.Left / 2, budget);
-            await File.WriteAllTextAsync(file, Hints.Together([.. which.Select(i => questions[i].Text)]), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(file, Hints.Together([.. which.Select(i => questions[i].Text)]), ct).ConfigureAwait(false);
             var answers = new Queue<bool?>(await lean.AnswersAsync(proofRoot, file, [.. which.SelectMany(i => questions[i].Theorems)], allowedAxioms, ct, own).ConfigureAwait(false));
             foreach (var i in which)
             {
@@ -61,7 +61,7 @@ public sealed class BranchSearch(LeanRunner lean, string proofRoot, IReadOnlyCol
         }
         finally
         {
-            File.Delete(file);
+            RunFiles.Delete(file);
         }
     }
 }

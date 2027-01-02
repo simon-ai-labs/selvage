@@ -111,11 +111,17 @@ namespace Selvage.Frontend.Binding
         }
 
         private static string? Parameter(ITypeSymbol type, IMethodSymbol method, bool objects, bool floatingPoint)
-            => floatingPoint && ContractBinder.FloatingType(type) != null || objects && (ContractBinder.IsComparedArray(type, method) || ContractBinder.HasEntries(type, method) || ContractBinder.HasKeys(type, method))
+            => floatingPoint && ContractBinder.FloatingType(type) != null || objects && (ContractBinder.IsComparedArray(type, method) || ContractBinder.HasEntries(type, method) || ContractBinder.HasStructs(type, method) || (ContractBinder.IsEnumerable(type) && ContractBinder.IsText(ContractBinder.EntryType(type))) || ContractBinder.HasKeys(type, method))
                 ? null : ContractBinder.Outside("parameter type ", type, method, objects);
 
         private static string? Result(IMethodSymbol method, bool objects, bool floatingPoint)
-            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || ContractBinder.HasEntries(method.ReturnType, method))
+            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || IsReturned(method.ReturnType, method))
                 ? null : ContractBinder.Outside("return type ", method.ReturnType, method, objects);
+
+        /// <summary>
+        /// An array or a list that can be a result (ADR-76, ADR-77). An entry of a class that is not sealed could be behind an interface for a list of another class. An <c>ImmutableArray</c> is not made
+        /// anywhere in the model.
+        /// </summary>
+        private static bool IsReturned(ITypeSymbol type, IMethodSymbol method) => ContractBinder.HasEntries(type, method) && !ContractBinder.IsImmutable(type) && ContractBinder.EntryType(type)!.IsSealed;
     }
 }

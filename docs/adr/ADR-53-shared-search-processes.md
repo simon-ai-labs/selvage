@@ -20,6 +20,9 @@ for every rule and was the largest part of the phase.
 
 Environment variables, the default culture and that of the thread, the state of the thread pool, `Console`, static state of the base library, threads and timers a method left behind, the working directory, and methods of the base library that were already compiled at a higher tier.
 
+Before each job `Console.In`, `Console.Out` and `Console.Error` are set to empty streams ([issue 486](https://github.com/simon-ai-labs/selvage/issues/486)). So a method that reads gets the end of the input and not the next job, and what it writes hides no message of Selvage. A method that opens the raw streams
+(`Console.OpenStandardInput`, `OpenStandardOutput`) still reaches them. Then the answer is not clean, and point 4 holds.
+
 Such a remainder cannot cause a false report, because of point 4. It could hide a violation: a method that is wrong only in a fresh process would be missed. The search never proves anything, so the rule still needs its accepted proof. What is lost in that case is a hint that the model of the runtime
 is wrong (assumption A3), and `accept`, which observes every rule alone, still gives it.
 

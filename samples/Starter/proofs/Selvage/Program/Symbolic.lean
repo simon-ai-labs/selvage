@@ -1,5 +1,5 @@
 import Selvage.Program.Terms
-import Selvage.Program.Scans
+import Selvage.Program.Gathers
 
 /-!
 # Symbolic execution of a program (ADR-05)
@@ -99,6 +99,10 @@ inductive SObj where
   | comparer (target : SVal) (method : Nat)
   /-- An array (ADR-29). -/
   | items (elem : Kind) (entries : List SVal)
+  /-- The array or the list that the loop of a query fills (ADR-75), while the query is asked for an entry. Of its entries nothing is known. -/
+  | growing (list : Bool) (elem : Kind)
+  /-- The same once it is complete: of the positions of `of`, those that meet its condition have left `gives` there, in their order. `size` is how many there are. -/
+  | gathered (list : Bool) (elem : Kind) (of : Scan) (gives : SVal) (size : Term)
   deriving DecidableEq, Repr
 
 /-- `news`: objects made during the run. `writes`: stores to objects from before, the latest first.
@@ -116,10 +120,17 @@ structure SWorld where
 /-- Nothing was made or changed on the way. -/
 def SWorld.pure (w : SWorld) : Bool := w.news.isEmpty && w.writes.isEmpty && w.statics.isEmpty
 
+def SVal.isJunk : SVal → Bool
+  | .junk _ => true
+  | _ => false
+
+/-- A field whose value is not known (`SVal.junk`) does not say anything, at no position. -/
 def SObj.steady : SObj → Bool
-  | .inst _ fields => fields.all (·.2.steady)
+  | .inst _ fields => fields.all fun e => e.2.isJunk || e.2.steady
   | .delegate t _ | .comparer t _ => t.steady
   | .items _ vs => vs.all (·.steady)
+  | .growing _ _ => false
+  | .gathered _ _ s _ size => s.of.fixed && size.fixed
 
 /-- No object from before was changed, and nothing depends on the position. -/
 def SWorld.steady (w : SWorld) : Bool := w.writes.isEmpty && w.news.all (·.steady) && w.statics.all (·.2.steady)
@@ -856,8 +867,9 @@ def isinstVC (v : SVal) (cls : Nat) (w : SWorld) (k : SVal → SWorld → VC) : 
   | .null => k .null w
   | .new n => match w.news[n]? with
     | some (.inst c _) => k (if c.bases.contains cls then .new n else .null) w
+    | some (.items _ _) | some (.gathered _ _ _ _ _) => k .null w
     | _ => .fail
-  | .loc l => match (locClass i params l).bind i.cls with
+  | .loc l => if (locItems i params l).isSome then k .null w else match (locClass i params l).bind i.cls with
     | some c => if c.bases.contains cls then k (.loc l) w
       else if (i.field cls).isNone then
         branch (isNull l) w fun b w => if b then k .null w else
@@ -881,7 +893,7 @@ def loadVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → S
   | some fd => match v with
     | .null => k none w
     | .new n => if old then .fail else match w.news[n]? with
-      | some (.inst c fields) => if c.bases.contains fd.owner then k (some ((assoc fields f).getD (szero fd.kind))) w else .fail
+      | some (.inst c fields) => if c.bases.contains fd.owner ∧ ((assoc fields f).getD (szero fd.kind)).isJunk = false then k (some ((assoc fields f).getD (szero fd.kind))) w else .fail
       | _ => .fail
     | .loc l => match (locClass i params l).bind i.cls with
       | some c => if hasFieldsOf i w l c fd.owner then
@@ -1010,6 +1022,7 @@ def stepVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → S
   match v with
   | .new n => match w.news[n]? with
     | some (.items _ vs) => if old then .fail else if f = lengthStep then k (some (.i32 (.lit vs.length))) w else k ((entryOf f).bind (vs[·]?)) w
+    | some (.gathered _ _ _ _ size) => if old = false ∧ f = lengthStep then k (some (.i32 size)) w else .fail
     | _ => loadVC i params v f old w k
   | .loc l => match locItems i params l with
     | some (_, elem) => branch (isNull l) w fun b w => if b then k none w else .assume (lengthTerm l)
@@ -1644,6 +1657,120 @@ def scanVC (t : Nat) (stack : List SVal) (w : SWorld) (each : SFrame → SWorld 
     | _, _, _, _ => .fail
   | _, _ => split ()
 
+/-! ### Queries (ADR-75) -/
+
+/-- The one value or the other, for numbers of the same width; otherwise the first, which then has to do for both. -/
+def SVal.choose (c : Term) : SVal → SVal → SVal
+  | .i32 a, .i32 b => .i32 (if a = b then a else .ite c a b)
+  | .i64 a, .i64 b => .i64 (if a = b then a else .ite c a b)
+  | v, _ => v
+
+/-- The fields in which a query leaves the entry it has found: those that an overriding method with a position and a truth value sets. -/
+def cells : List Nat := p.image.methods.flatMap fun m =>
+  if m.params.tail == [.int32] && m.returns == some .bool && p.image.overrides.any (fun o => o.2.2 == m.token) then
+    ((assoc p.codes m.token).map fun c => c.instrs.filterMap fun (_, i, _) => match i with | .stfld f => some f | _ => none).getD []
+  else []
+
+/-- The object without what these fields hold. -/
+def SObj.forget (cells : List Nat) : SObj → SObj
+  | .inst c fields => .inst c (cells.map (·, .junk 0) ++ fields.filter fun e => !cells.contains e.1)
+  | o => o
+
+/-- Only the start and the entry at the current position decide the value, see `Term.simple`. -/
+def SVal.simple : SVal → Bool
+  | .i32 t | .i64 t => t.simple
+  | .loc l => l.simple
+  | .null => true
+  | _ => false
+
+/-- When the two values are the same. Of references it says so only for two that are written the same way. -/
+def sameValue : SVal → SVal → Option Term
+  | .i32 a, .i32 b | .i64 a, .i64 b => some (if a = b then .tt else .eq a b)
+  | .loc l, .loc l' => if l = l' then some .tt else none
+  | .null, .null => some .tt
+  | _, _ => none
+
+/-- One way out of the query at the current position: it changes nothing but what the cells hold, and says whether there is an entry as `holds` does. If there is one, the cell of the object `m` has the
+    value `gives`. -/
+def takenVC (cells : List Nat) (m current : Nat) (elem : Kind) (w : SWorld) (holds : Term) (gives : SVal) (v : Option SVal) (w' : SWorld) : VC :=
+  if w'.news.map (·.forget cells) = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match v with
+    | some (.i32 (.lit 0)) => .done (holds.mkNot.under w'.path)
+    | some (.i32 (.lit 1)) => .need (holds.under w'.path) (loadVC p.image params (.new m) current false w' fun u w' => match u with
+      | some u => match acceptTerm elem u, sameValue u gives with
+        | some ok, some same => need ok (.done (same.under w'.path))
+        | _, _ => .fail
+      | none => .fail)
+    | _ => .fail
+  else .fail
+
+/-- What the guess reads off a way out: whether there is an entry, and its value. -/
+def leftVC (m current : Nat) (v : Option SVal) (w' : SWorld) : VC :=
+  match v, w'.news[m]? with
+  | some (.i32 (.lit 0)), _ => .all (.done .ff) (.done .ff)
+  | some (.i32 (.lit 1)), some (.inst _ fields) => match assoc fields current with
+    | some (.i32 t) => .all (.done .tt) (.done (.eq t .tt))
+    | some (.i64 t) => .all (.done .tt) (.done (.lt t .tt))
+    | some (.loc l) => .all (.done .tt) (.done (.addr l))
+    | some .null => .all (.done .tt) (.done .tt)
+    | _ => .fail
+  | _, _ => .fail
+
+/-- The condition and the value, read off all ways out. It is a guess: `takenVC` has to follow for every one of them. -/
+def leftOf : VC → Option (Term × Option SVal)
+  | .all (.done .ff) _ => some (.ff, none)
+  | .all (.done .tt) (.done (.eq t .tt)) => some (.tt, some (.i32 t))
+  | .all (.done .tt) (.done (.lt t .tt)) => some (.tt, some (.i64 t))
+  | .all (.done .tt) (.done (.addr l)) => some (.tt, some (.loc l))
+  | .all (.done .tt) (.done .tt) => some (.tt, some .null)
+  | .need _ a | .assume _ a => leftOf a
+  | .fork c a b => match leftOf a, leftOf b with
+    | some (h, v), some (h', v') => some (Term.mkPick c h h', match v, v' with
+      | some v, some v' => some (SVal.choose c v v')
+      | none, v' => v'
+      | v, none => v)
+    | none, r => r
+    | r, none => r
+  | _ => none
+
+/-- What the path knows, said again where a position has a goal of its own. -/
+def pathVC : List (Term × Bool) → VC → VC
+  | [], v => v
+  | (t, b) :: rest, v => .assume (if b then t else .not t) (pathVC rest v)
+
+/-- The loop that fills the result of a query over `l`. At every position the query answers and changes nothing but its cells; then the result has an entry for each position that meets the condition,
+    and how many that are is the number of a scan, or the length where all of them do. -/
+def fillVC (g : Gather) (mt : Method) (m : Nat) (l : Loc) (s : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (goOn : List SVal → SWorld → VC) : VC :=
+  let cs := cells p
+  let w0 : SWorld := { w with news := w.news.map (·.forget cs) }
+  let inside : SWorld := { w0 with news := w0.news ++ [.growing g.list g.elem] }
+  match dispatchTo params p mt inside (.new m) with
+  | none => .fail
+  | some take =>
+  let run := fun (w : SWorld) (k : Option SVal → SWorld → VC) => enterVC p take [.new m, .i32 .index] fun f => each f w k
+  match w.rule, start params 0, leftOf (run inside.anywhere (leftVC m g.current)) with
+  | some r, some (args, _), some (holds, some gives) =>
+    if (locItems p.image params l).isSome = true ∧ w0.steady = true ∧ (Scan.mk l holds).simple = true ∧ l.fixed = true ∧ gives.simple = true then
+      let body := .assume (insideTerm l) (pathVC inside.anywhere.path (knownVC params p args r l none inside.anywhere fun w' => run w' (takenVC params p cs m g.current g.elem inside.anywhere holds gives)))
+      let after := fun (size : Term) => goOn (.new w0.news.length :: s) { w0 with news := w0.news ++ [.gathered g.list g.elem ⟨l, holds⟩ gives size] }
+      if holds = .tt then .all body (.assume (lengthTerm l) (after (.len l)))
+      else match (Scan.mk l holds).number 0 r.scans with
+        | none => unlisted ⟨l, holds⟩
+        | some n => .all body (.assume (lengthTerm l) (.assume (numberTerm l n) (after (.number n))))
+    else .fail
+  | _, _, _ => .fail
+
+/-- A call of the loop behind `ToArray` and `ToList`, with a query that the run has made. It says first how many positions there are: the length of the array or the list it goes through. -/
+def gatherVC (t : Nat) (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (goOn : List SVal → SWorld → VC) (split : Unit → VC) : VC :=
+  match gatherOf p t, stack with
+  | some (g, ml, mt), .new m :: s => match dispatchTo params p ml w (.new m) with
+    | some length => enterVC p length [.new m] fun f => each f w fun v w' =>
+        if w'.news = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match v with
+          | some (.i32 (.len l)) => fillVC params p g mt m l s w' each goOn
+          | _ => .fail
+        else .fail
+    | none => .fail
+  | _, _ => split ()
+
 /-- `0 ≤ count ≤ Array.MaxLength`. -/
 def countTerm (l l' : Loc) : Term := .and (.le (.lit 0) (.count l l')) (.le (.count l l') (.lit 0x7FFFFFC7))
 
@@ -1725,6 +1852,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
       | _ => .fail
     | .new n :: s => match w.news[n]? with
       | some (.items _ vs) => go next (.size (.lit vs.length) :: s) w
+      | some (.gathered false _ _ _ size) => go next (.size size :: s) w
       | _ => .fail
     | _ => .fail
   | .newarr t => match assoc p.image.entries t, f.stack with
@@ -1870,7 +1998,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
       | _, _ => .fail
   | .call t => match p.image.method t with
     | some m => if isCounter w t then countVC params p m f.stack w fun s w => go next s w else
-      scanVC params p t f.stack w each (fun s w => go next s w) fun _ => match spop m.params.length f.stack with
+      scanVC params p t f.stack w each (fun s w => go next s w) fun _ => gatherVC params p t f.stack w each (fun s w => go next s w) fun _ => match spop m.params.length f.stack with
         | some (args, rest) => enterVC p t args fun callee => call callee w { f with pc := next, stack := rest } none
         | none => .fail
     | none => match assoc p.image.externals t, f.stack with
@@ -1926,6 +2054,9 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | .loc l :: s => match locItems p.image params l with
           | some (true, _) => nonNull (.loc l) w fun w => .assume (lengthTerm l) (go next (.i32 (.len l) :: s) w)
           | _ => .fail
+        | .new n :: s => match w.news[n]? with
+          | some (.gathered true _ _ _ size) => go next (.i32 size :: s) w
+          | _ => .fail
         | _ => .fail
       | some (.listItem k _) => elementVC params p true k f.stack w fun v s w => go next (v :: s) w
       | some .sequenceLength => match f.stack with
@@ -1934,6 +2065,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
           | _ => .fail
         | .new n :: s => match w.news[n]? with
           | some (.items _ vs) => go next (.i32 (.lit vs.length) :: s) w
+          | some (.gathered _ _ _ _ size) => go next (.i32 size :: s) w
           | _ => .fail
         | _ => .fail
       | some (.sequenceItem k) => elementVC params p (isList f.stack) k f.stack w fun v s w => go next (v :: s) w

@@ -116,6 +116,7 @@ def SObj.early (n : Nat) : SObj → Bool
   | .inst _ fields => fields.all (·.2.early n)
   | .delegate t _ | .comparer t _ => t.early n
   | .items _ vs => vs.all (·.early n)
+  | .growing _ _ | .gathered _ _ _ _ _ => false
 
 /-- Under which condition the value is one of this type that every round can start with: no reference to an object made by the method. -/
 def kindTerm (i : Image) (params : List Kind) (k : Kind) (v : SVal) : Option Term :=
@@ -154,10 +155,16 @@ def fieldsOf (i : Image) (fields : List (Nat × SVal)) : List Nat → Option (Li
 
 /-- What is in the object, if it is the one of the shape. -/
 def Made.slots (i : Image) (n : Nat) : Made → SObj → Option (List SVal)
-  | .inst c fs, .inst c' fields => if c = c' ∧ fields.all (fs.contains ·.1) = true then fieldsOf i fields fs else none
+  | .inst c fs, .inst c' fields => if c = c' ∧ fields.all (fs.contains ·.1) = true ∧ fields.all (fun e => !e.2.isJunk) = true then fieldsOf i fields fs else none
   | .items k n, .items k' vs => if k = k' ∧ vs.length = n then some vs else none
   | .same o, o' => if o = o' ∧ o.early n = true then some [] else none
   | _, _ => none
+
+-- A field whose value is unknown cannot become a known slot at the next loop head.
+example (i : Image) (c : Class) : Made.slots i 0 (.inst c [1]) (.inst c [(1, .junk 0)]) = none := by
+  simp [Made.slots, SVal.isJunk]
+example (i : Image) (c : Class) : Made.slots i 0 (.inst c [1]) (.inst c [(1, .i32 (.lit 0))]) = some [.i32 (.lit 0)] := by
+  simp [Made.slots, fieldsOf, assoc, SVal.isJunk]
 
 def buildAll : List Made → List SVal → List SObj
   | [], _ => []
@@ -610,8 +617,8 @@ theorem object_early {n N : Nat} {F : Env} (hF : E.Alike n F) {o : SObj} (ho : o
     simp only [SObj.early, List.all_eq_true] at ho
     refine ⟨fun e he => (value_early hF (ho e he)).2 N (hok e he), ?_⟩
     rintro O ⟨values, rfl, hval⟩
-    refine ⟨values, rfl, fun f fd hf => ?_⟩
-    rw [hval f fd hf]
+    refine ⟨values, rfl, fun f fd hf known => ?_⟩
+    rw [hval f fd hf known]
     cases hx : assoc fields f with
     | none => simp only [Option.getD_none, den_szero]
     | some v => exact (value_early hF (ho _ (assoc_mem hx))).1.symm
@@ -622,6 +629,7 @@ theorem object_early {n N : Nat} {F : Env} (hF : E.Alike n F) {o : SObj} (ho : o
     show _ = _
     congr 1
     exact List.map_congr_left fun v hv => (value_early hF (ho v hv)).1.symm
+  | growing _ _ | gathered _ _ _ _ _ => cases ho
   | delegate t c | comparer t c =>
     have ht := value_early hF ho
     refine ⟨⟨ht.2 N hok.1, fun l hl => ?_⟩, ?_⟩
@@ -636,14 +644,24 @@ theorem made_sound {n N : Nat} {F : Env} (hF : E.Alike n F) {m : Made} {o : SObj
   · rename_i c fs c' fields
     split at h
     case isFalse => cases h
-    rename_i hc; obtain ⟨rfl, hc⟩ := hc
+    rename_i hc; obtain ⟨rfl, hc, hknown⟩ := hc
     obtain ⟨h1, h2, h3⟩ := fieldsOf_sound (n := n) (F := F) hok h
     refine ⟨h1, h2, fun vs hvs hv => ?_⟩
     obtain ⟨j1, j2⟩ := h3 vs hvs hv
     refine ⟨j1, ?_⟩
     rintro O ⟨values, rfl, hval⟩
-    refine ⟨values, rfl, fun f fd hf => ?_⟩
-    rw [hval f fd hf]
+    refine ⟨values, rfl, fun f fd hf known => ?_⟩
+    have hold : ((assoc fields f).getD (szero fd.kind)).isJunk = false := by
+      cases hx : assoc fields f with
+      | none =>
+        simp only [Option.getD_none]
+        cases fd.kind with
+        | num t => simp only [szero]; split <;> rfl
+        | _ => rfl
+      | some v =>
+        have hv := List.all_eq_true.mp hknown _ (assoc_mem hx)
+        simpa [hx] using hv
+    rw [hval f fd hf hold]
     by_cases hin : f ∈ fs
     · exact (j2 f hin fd hf).symm
     · have hnone : assoc fields f = none := by

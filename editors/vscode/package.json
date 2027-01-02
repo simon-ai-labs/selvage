@@ -1,6 +1,6 @@
 {
-  "name": "selvage",
-  "displayName": "Selvage for C#",
+  "name": "selvage-live-verification",
+  "displayName": "Selvage: Live Verification for C#",
   "description": "Shows while you type whether your C# methods keep the rules written on them.",
   "version": "1.7.0",
   "publisher": "simon-ai-labs",

@@ -16,8 +16,10 @@
     <ProjectReference Include="..\..\src\Selvage.Cli\Selvage.Cli.csproj" />
     <ProjectReference Include="..\..\src\Selvage.Contracts\Selvage.Contracts.csproj" />
     <Compile Include="..\fixtures\ILVerification\IlVerification.cs" Link="Fixtures\IlVerification.cs" />
+    <Compile Include="..\fixtures\Images\ImageChanges.cs" Link="Fixtures\ImageChanges.cs" />
     <Compile Include="..\fixtures\Images\ImageOverloads.cs" Link="Fixtures\ImageOverloads.cs" />
     <Compile Include="..\fixtures\Images\RawTokens.cs" Link="Fixtures\RawTokens.cs" />
+    <Compile Include="..\fixtures\Images\TestImage.cs" Link="Fixtures\TestImage.cs" />
     <Compile Include="..\fixtures\TypeNames\TypeNames.cs" Link="Fixtures\TypeNames.cs" />
   </ItemGroup>
   <!--

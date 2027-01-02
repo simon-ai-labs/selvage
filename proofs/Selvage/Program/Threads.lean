@@ -372,8 +372,9 @@ theorem exec_reads {p : Program} {callees : List (Nat × List Nat)} {f : Frame} 
         obtain ⟨o', ho', hsh⟩ := hs.at ho
         rw [ho']
         cases o <;> cases o' <;> simp only [Obj.sameShape, reduceCtorEq] at hsh <;> try exact ⟨rfl, trivial⟩
-        obtain ⟨rfl, rfl⟩ := hsh
-        exact ⟨rfl, rfl, by simp [Instr.nexts]⟩
+        · obtain ⟨rfl, rfl⟩ := hsh
+          exact ⟨rfl, rfl, by simp [Instr.nexts]⟩
+        · exact ⟨rfl, rfl, by simp [Instr.nexts]⟩
     · exact ⟨rfl, trivial⟩
   case castclass t =>
     simp only [exec]

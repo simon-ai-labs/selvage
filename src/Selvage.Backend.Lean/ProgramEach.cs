@@ -21,7 +21,7 @@ public static class ProgramEach
         ExternalKind.ObjectInit, ExternalKind.DelegateNew, ExternalKind.DelegateInvoke, ExternalKind.ListCount, ExternalKind.ListItem, ExternalKind.ComparerNew, ExternalKind.SequenceEqual, ExternalKind.ReverseInts,
         ExternalKind.IteratorEqual, ExternalKind.Exception, ExternalKind.Opaque, ExternalKind.MonitorEnter, ExternalKind.MonitorExit, ExternalKind.BigInteger, ExternalKind.Join, ExternalKind.JoinAll,
         ExternalKind.Character, ExternalKind.Builder, ExternalKind.Decimal, ExternalKind.ReadOnlyItem, ExternalKind.Ask, ExternalKind.TryGet, ExternalKind.IntText, ExternalKind.Invariant, ExternalKind.NameOf, ExternalKind.TextNumber,
-        ExternalKind.SequenceLength, ExternalKind.SequenceItem,
+        ExternalKind.SequenceLength, ExternalKind.SequenceItem, ExternalKind.SequenceNew,
         ExternalKind.EachStart, ExternalKind.EachNext, ExternalKind.EachEntry, ExternalKind.EachEnd,
     }.ToFrozenSet();
 
@@ -55,7 +55,15 @@ public static class ProgramEach
         ]);
 
     /// <summary>The indexer that <see cref="Entry"/> calls.</summary>
-    public static ProgramExternal Item(ProgramKind entry) => new(Count.Token + 1 + entry.Type, ExternalKind.ReadOnlyItem, [ProgramKind.Object, ProgramKind.Int32], entry, "foreach::Item");
+    public static ProgramExternal Item(ProgramKind entry)
+    {
+        if (entry.Type is < 0 or >= 0xFFFFFF)
+        {
+            throw new Refused("The program has too many types for foreach.");
+        }
+
+        return new(Count.Token + 1 + entry.Type, ExternalKind.ReadOnlyItem, [ProgramKind.Object, ProgramKind.Int32], entry, "foreach::Item");
+    }
 
     /// <summary><c>get_Current</c>: the last one of the entries gone through.</summary>
     public static ProgramMethod Entry(int token, ProgramKind list, ProgramKind entry, string name)
@@ -240,7 +248,8 @@ public static partial class ProgramExtractor
             {
                 var isText = !tables.HasTexts && entry == kinds.GetPrimitiveType(PrimitiveTypeCode.String);
                 list = kinds.ListOf(entry) with { Type = Types.Of(ofList ? ProgramTypes.List : ProgramTypes.ReadOnlyIndexed, entry.Type) };
-                if (list.Shape != ProgramShape.List && !isText)
+                var openClass = entry is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !kinds.IsStruct(entry.Class) && !kinds.IsSealed(entry);
+                if ((list.Shape != ProgramShape.List || openClass) && !isText)
                 {
                     return ofList ? throw new Refused($"{c.From} goes through a list with foreach (IL offset {c.Call.Offset}) whose entries are outside the profile. Described are lists of int, long, an enum over them, strings, sealed classes of the assembly and tuples.") : false;
                 }

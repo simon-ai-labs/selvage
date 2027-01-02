@@ -617,7 +617,7 @@ public sealed class ObjectContractTests
     [DataRow("public struct P<T>", "public struct Q { [Verify] public static int |M|(int a) { Spec.Ensures((int r) => r == a); return a; } }", "non-generic types", DisplayName = "struct in a generic one")]
     [DataRow("public struct P", "[Verify] public static P |M|() { Spec.Ensures((P r) => r.X == 0); return default; }", "it is static and has no parameters", DisplayName = "static method without parameters")]
     [DataRow("public struct P", "[Verify] public static P operator |-|(P a) { return a; }", "only an ordinary method", DisplayName = "operator")]
-    [DataRow("public struct P", "[Verify] public static int |M|(System.Collections.Generic.List<P> a) { Spec.Ensures((int r) => r == 0); return 0; }", "parameter type System.Collections.Generic.List<P> is outside", DisplayName = "list of the struct itself")]
+    [DataRow("public struct P", "[Verify] public static int |M|(P[] a) { Spec.Ensures((int r) => r == 0); return 0; }", "parameter type P[] is outside", DisplayName = "array of the struct itself")]
     [DataRow("public struct P", "[Verify] public static int |M|(in P a) { Spec.Ensures((int r) => r == 0); return 0; }", "ref, out and in parameters", DisplayName = "in parameter")]
     [DataRow("public struct P", "[Verify] public static P? |M|(int a) { Spec.Ensures((P? r) => r == null); return null; }", "return type P? is outside", DisplayName = "Nullable of the struct itself")]
     public void OtherMembersOfAStructAreReportedAtTheirName(string head, string member, string reason)

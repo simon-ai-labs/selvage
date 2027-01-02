@@ -293,8 +293,14 @@ public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsV
     /// </summary>
     public int? PathsOfACall { get; init; }
 
+    /// <summary>Whether it is a described member of <c>ImmutableArray</c>, which looks at the array behind the value (<see cref="ProgramImmutable"/>).</summary>
+    public bool ReadsImmutable { get; init; }
+
     /// <summary>Whether it is a described search through an array or a list (ADR-74), whose loop Lean knows by its instructions. The loop of any other method needs a rule of its own.</summary>
     public bool IsSearch { get; init; }
+
+    /// <summary>Whether it is described and a query of <c>Where</c> or <c>Select</c> can be its first argument (ADR-75). Into any other method none goes.</summary>
+    public bool TakesQuery { get; init; }
 }
 
 /// <summary>What a member outside the assembly is to the model. A new value stands at the end: approved rules of Selvage know the others by their numbers.</summary>
@@ -384,6 +390,10 @@ public enum ExternalKind
     EachNext,
     EachEntry,
     EachEnd,
+
+    /// <summary>A new array or list without entries, and one more entry at its end. Only the loop behind <c>ToArray</c> and <c>ToList</c> calls them (ADR-75).</summary>
+    SequenceNew,
+    SequenceAdd,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -505,7 +515,7 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     public bool HasTexts { get; } = Classes.Any(c => c.Token == ProgramStrings.Class);
 
     /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
-    public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
+    public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token) || c.Token == ProgramImmutable.Class).Select(c => c.Token)];
 
     /// <summary>The structs. IL calls their methods on an address as well. An <c>initobj</c> names a tuple by a specification, which stands here beside the token of the tuple (<see cref="Cleared"/>).</summary>
     public IReadOnlyList<int> Structs { get; } = [.. Classes.Where(c => c.IsStruct).Select(c => c.Token), .. Cleared ?? []];
@@ -622,6 +632,16 @@ public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, lo
 {
     /// <summary>For <see cref="ProgramOp.TryGet"/> the token of the member, whose place the local variable has taken in <see cref="Operand"/>.</summary>
     public int Called { get; init; }
+}
+
+/// <summary>The code of a method as it was read, or the reason why it lies outside the profile.</summary>
+public sealed record ReadCode(ProgramCode? Code, string? Reason)
+{
+    /// <summary>The instruction that the reason is about, 0 for the code as a whole.</summary>
+    public int Offset { get; init; }
+
+    /// <summary>The opcode that the model does not have, if that is the reason.</summary>
+    public int? Opcode { get; init; }
 }
 
 public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions)

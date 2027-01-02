@@ -76,7 +76,7 @@ public static class PdbOrigin
             return Option(options, compilation, compilerVersion, codePage?.WebName, files) ?? Source(pdb, image, compilation, files, count) ?? Reference(References(pdb, read.Metadata), compilation, required) ?? Friend(image, compilation)
                 ?? (ownCompilation || options.Count == 0 ? null : SharedName(codePage, files));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             return $"its PDB cannot be read: {e.Message}";
         }

@@ -391,6 +391,8 @@ instance : FromData External := ⟨fun
   | .node ``External.listItem [k, e] => return .listItem (← get k) (← get e)
   | .node ``External.sequenceLength _ => some .sequenceLength
   | .node ``External.sequenceItem [k] => return .sequenceItem (← get k)
+  | .node ``External.sequenceNew [l, k] => return .sequenceNew (← get l) (← get k)
+  | .node ``External.sequenceAdd [k] => return .sequenceAdd (← get k)
   | .node ``External.comparerNew _ => some .comparerNew
   | .node ``External.reverseInts _ => some .reverseInts
   | .node ``External.iteratorEqual _ => some .iteratorEqual
@@ -650,6 +652,9 @@ private def guessComparisons (c : Contract) (p : Program) (fuel : Nat) (counters
 /-- Whether some method of the program is one of the described searches through an array or a list. -/
 private def hasScan (p : Program) : Bool := p.image.methods.any fun m => (scanOf p m.token).isSome
 
+/-- Whether some method of the program is the loop behind `ToArray` and `ToList`. -/
+private def hasGather (p : Program) : Bool := p.image.methods.any fun m => (gatherOf p m.token).isSome
+
 elab "sel_conditions " fuel:num : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← whnfR (← instantiateMVars (← goal.getType))
@@ -675,9 +680,10 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
   let ordered := rule.inAnyOrder
   let counts := if ordered.isEmpty then [] else guessCounts decoded steps'
   let counters := counts.map (·.1)
-  -- A rule that compares nothing needs what the other path knows of a scan only where there is one.
-  let guess ← if rule.items.isEmpty ∧ !(hasScan decoded) ∨ 1 < ordered.length then pure none else guessComparisons rule decoded steps' counters
-  if rule.items.isEmpty ∧ guess.all (·.scans.isEmpty) then
+  -- A rule that compares nothing needs what the other path knows of a scan, or of a query, only where there is one.
+  let queried := hasGather decoded
+  let guess ← if rule.items.isEmpty ∧ !(hasScan decoded) ∧ !queried ∨ 1 < ordered.length then pure none else guessComparisons rule decoded steps' counters
+  if rule.items.isEmpty ∧ guess.all (fun L => L.scans.isEmpty && !queried) then
     let conds ← mkAppM ``conditions #[contract, program, steps]
     let vc := toExpr (conditions rule decoded fuel.getNat)
     let hvc ← byKernel (← mkEq conds vc) vc
@@ -851,6 +857,8 @@ private def objectAsTerm : SObj → Term
   | .delegate t m => .sub (valueAsTerm t) (.lit m)
   | .comparer t m => .mul (valueAsTerm t) (.lit m)
   | .items k vs => .quot (numbersTerm (kindAsList k)) (listTerm (vs.map valueAsTerm))
+  -- There is no loop-head shape for a query sequence; the decoder below refuses this marker.
+  | .growing _ _ | .gathered _ _ _ _ _ => .lit 0
 
 private def termAsObject : Term → Option SObj
   | .add (.and (.lit t) (.and (.lit s) bases)) fields => some (.inst ⟨t.toNat, termNumbers bases, s == 1⟩ ((unpackList fields).filterMap fun
@@ -860,6 +868,8 @@ private def termAsObject : Term → Option SObj
   | .mul t (.lit m) => some (.comparer (termAsValue t) m.toNat)
   | .quot k vs => some (.items (listAsKind (termNumbers k)) ((unpackList vs).map termAsValue))
   | _ => none
+
+example : termAsObject (.lit 0) = none := rfl
 
 /-- The state at a head: where, the arguments and the local variables, and the objects made so far. -/
 private structure Arrival where

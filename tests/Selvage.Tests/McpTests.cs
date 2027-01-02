@@ -348,6 +348,22 @@ public sealed class McpTests
         Assert.IsFalse(ProcessState.Run("mcp", "--configure", "--root", root).Out.Contains("no tool manifest", StringComparison.Ordinal));
     }
 
+    /// <summary>An editor that watches the file never sees half of it, and after a failure the old one is there.</summary>
+    [TestMethod] // issue 489
+    public void WhoeverReadsTheConfigurationGetsTheWholeOldText()
+    {
+        var file = Path.Combine(root, ".mcp.json");
+        const string before = """{"mcpServers":{"other":{"command":"a"}}}""";
+        File.WriteAllText(file, before);
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+        Assert.AreEqual(0, ProcessState.Run("mcp", "--configure", "--root", root).Exit);
+
+        Assert.AreEqual(before, reader.ReadToEnd());
+        StringAssert.Contains(File.ReadAllText(file), "selvage");
+        Assert.IsEmpty(Directory.GetFiles(root, "*.tmp"));
+    }
+
     [TestMethod]
     public void ConfigureKeepsWhatIsThere()
     {
@@ -372,6 +388,18 @@ public sealed class McpTests
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         StringAssert.Contains(error, "SEL4022: .mcp.json was not changed: ");
         Assert.AreEqual(content, File.ReadAllText(file));
+    }
+
+    /// <summary>The argument is right then. Only a file that is no JSON stays SEL4022.</summary>
+    [TestMethod] // issue 490
+    public void ConfigureNamesAFileThatCannotBeUsed()
+    {
+        var file = Path.Combine(root, ".mcp.json");
+        Directory.CreateDirectory(file);
+        var (exit, text, error) = ProcessState.Run("mcp", "--configure", "--root", root);
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.AreEqual("", text);
+        StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{file}' cannot be used: ");
     }
 
     [TestMethod]
