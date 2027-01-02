@@ -15,7 +15,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
 \docversion{1.7.0-dev}
-\docdate{1\,Jan\,2027}
+\docdate{2\,Jan\,2027}
 \docclassification{Public}
 
 \renewcommand\labsdisclaimer{%
@@ -71,6 +71,9 @@ every \code{long}. Approved rules stay approved; proofs are made anew once.}
 
 \change{571}{IEnumerable, ImmutableArray and more types of entries}
 {A parameter can be an \code{IEnumerable<T>} or an \code{ImmutableArray<T>}, and the entries of these and of lists can be structs, tuples and classes that are not \code{sealed}; a clause can also ask strings, as in \code{names.Any(x => x == name)}. So a method no longer has to take a list only for the sake of its rule, and \code{default(ImmutableArray<T>)} ends in the exception that .NET throws.}
+
+\change{568}{\code{Count}, \code{First} and \code{FirstOrDefault} over arrays and lists}
+{A method can count the entries that meet a condition or search for the first one, and the rule can say so with \code{lines.Count(l => \ldots)} and \code{lines.Any(l => \ldots)}. Until now such a method was outside of what Selvage reads and had to be rewritten as a loop. \code{First} without a match is the exception of .NET and not a proof, and \code{Any()} and \code{Count()} ask for the length.}
 
 \subsection{Clearer results}
 

@@ -256,6 +256,11 @@ namespace Selvage.Frontend.Binding
                 return OfEntries(call);
             }
 
+            if (AsksForLength(call))
+            {
+                return OfLength(call);
+            }
+
             return IsQuestion(call.TargetMethod) ? Ask(call, call.Instance!, call.Arguments[0].Value, IrType.Bool) : base.TranslateOne(call);
         }
 
@@ -1270,7 +1275,8 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (!ContractBinder.HasEntries(owner.Type, _method))
+            // An IEnumerable<T> is a list for the model only if it was passed (ADR-77). It has no members, so this is Any() or Count().
+            if (!ContractBinder.HasEntries(owner.Type, _method) && !(ContractBinder.IsEnumerable(owner.Type) && place.Fields.Count == 0 && place.Root != IrPlace.ResultRoot))
             {
                 Unsupported(op.Syntax, Describe(op) + " on " + owner.Type?.ToDisplayString());
                 return null;

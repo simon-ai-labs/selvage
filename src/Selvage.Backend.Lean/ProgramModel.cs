@@ -295,6 +295,9 @@ public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsV
 
     /// <summary>Whether it is a described member of <c>ImmutableArray</c>, which looks at the array behind the value (<see cref="ProgramImmutable"/>).</summary>
     public bool ReadsImmutable { get; init; }
+
+    /// <summary>Whether it is a described search through an array or a list (ADR-74), whose loop Lean knows by its instructions. The loop of any other method needs a rule of its own.</summary>
+    public bool IsSearch { get; init; }
 }
 
 public enum ExternalKind
@@ -313,6 +316,12 @@ public enum ExternalKind
 
     /// <summary>Reading an entry of a <c>List</c>.</summary>
     ListItem,
+
+    /// <summary>How many entries an array or a list has. Only the described methods of <c>Enumerable</c> ask (ADR-74).</summary>
+    SequenceLength,
+
+    /// <summary>An entry of an array or a list, for the same methods.</summary>
+    SequenceItem,
 
     /// <summary><c>EqualityComparer.Create</c> from a delegate.</summary>
     ComparerNew,

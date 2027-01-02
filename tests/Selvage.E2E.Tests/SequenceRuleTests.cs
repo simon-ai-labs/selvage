@@ -24,6 +24,8 @@ public sealed class SequenceRuleTests // issue 571
 
     private const string Right = """
         [Verify] public static bool Passed(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x > 0); }
+        [Verify] public static int Counted(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x > 0); }
+        [Verify] public static int Number(IEnumerable<Open> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count()); return xs.Count(); }
         [Verify] public static bool Twice(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == (xs.All(x => x > 0) && xs.Any(x => x > 5))); return xs.All(x => x > 0) && xs.Any(x => x > 5); }
         [Verify] public static bool Objects(IEnumerable<Open> xs) { Spec.Requires(xs != null && xs.All(x => x != null)); Spec.Ensures((bool r) => r == xs.Any(x => x != null && x.Units > 0)); return xs.Any(x => x.Units > 0); }
         [Verify] public static bool Listed(List<Open> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x != null && x.Units > 0)); return xs.Any(x => x != null && x.Units > 0); }
@@ -53,6 +55,7 @@ public sealed class SequenceRuleTests // issue 571
     /// <summary>Each of these differs from a right one in one place. The set is not what was passed, so the rule about it must not be taken for one about the other.</summary>
     private const string Wrong = """
         [Verify] public static bool Passed(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x >= 0); }
+        [Verify] public static int Counted(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); return xs.Count(x => x >= 0); }
         [Verify] public static bool Null(IEnumerable<int> xs) { Spec.Ensures((bool r) => r == xs.All(x => x > 0)); return xs.All(x => x > 0); }
         [Verify] public static bool Objects(IEnumerable<Open> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.Any(x => x != null && x.Units > 0)); return xs.Any(x => x.Units > 0); }
         [Verify] public static int Length(ImmutableArray<int> xs) { Spec.Ensures((int r) => r >= 0); return xs.Length; }
@@ -86,11 +89,12 @@ public sealed class SequenceRuleTests // issue 571
             StringAssert.Contains(found.Actual, actual);
             if (found.Violated is { } violated)
             {
-                StringAssert.Contains(lines[violated.Line - 1], "bool " + title + "(");
+                StringAssert.Contains(lines[violated.Line - 1], " " + title + "(");
             }
         }
 
         Refuted("Passed", "xs[0] = 0", "true");
+        Refuted("Counted", "xs[0] = 0", "1");
         Refuted("Null", "xs = null", "System.ArgumentNullException");
         Refuted("Objects", "xs[0] = null", "System.NullReferenceException");
         Refuted("Length", "xs = default", "System.NullReferenceException");
@@ -104,6 +108,7 @@ public sealed class SequenceRuleTests // issue 571
     [DataRow("bool Lazy(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r); return xs.Where(x => x > 0).All(x => x > 0); }")]
     [DataRow("bool Each(IEnumerable<int> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r); foreach (var x in xs) { if (x != x) return false; } return true; }")]
     [DataRow("bool Strings(List<string> xs) { Spec.Requires(xs != null); Spec.Ensures((bool r) => r == xs.All(x => x != null)); return xs.All(x => x != null); }")]
+    [DataRow("int Count(List<Money> xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x.Cents > 0)); return xs.Count(x => x.Cents > 0); }")]
     [DataRow("int Entry(ImmutableArray<Money> xs) { Spec.Requires(!xs.IsDefaultOrEmpty); Spec.Ensures((int r) => r == xs[0].Cents); return xs[0].Cents; }")]
     public async Task WhatIsNotDescribedIsNeverProven(string method)
     {

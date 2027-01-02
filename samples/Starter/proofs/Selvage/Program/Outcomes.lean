@@ -611,7 +611,7 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
       generalize hst : step p (f.den E) W = s at this
       cases this with
       | next f' w' W' hr' hf' hn hk => exact (ih hr' hf' hk).before hn fun r he => he.next hst
-      | counted c r v w' _ hr' hok hn hc hk _ =>
+      | counted c r v w' _ W1 hr' hok hn hc hk _ =>
         obtain ⟨m, hc⟩ := hc
         refine (ih hr' hok hk).before hn fun q he => Ends.call hst ⟨by simp, m, hc⟩ (r := q) ?_
         rw [push_den] at he; exact he

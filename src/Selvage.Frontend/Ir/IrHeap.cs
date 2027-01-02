@@ -135,7 +135,7 @@ namespace Selvage.Frontend.Ir
         {
             if (left is null || right is null)
             {
-                return IrValue.Of(left is null && right is null);
+                return observation.IsCount ? IrValue.Overflow : IrValue.Of(left is null && right is null);
             }
 
             if (left.Items is null || right.Items is null)
@@ -151,6 +151,11 @@ namespace Selvage.Frontend.Ir
             {
                 var entries = new IrCall(new[] { At(Before, x), At(Before, y) }.Concat(Before).ToList(), new[] { At(After, x), At(After, y) }.Concat(After).ToList(), returned, result);
                 return IrEvaluator.Evaluate(observation.Equal!, observation.Entries.Select(entries.Read).ToList(), null).IsTrue;
+            }
+
+            if (observation.IsCount)
+            {
+                return IrValue.Of(IrType.Int32, left.Items.Zip(right.Items, Same).Count(same => same));
             }
 
             return IrValue.Of(left.Items.Count == right.Items.Count && (observation.AnyOrder

@@ -21,7 +21,7 @@ In the sources of .NET 11.0.0:
 
 ## Decision
 
-1. **An `IEnumerable<T>` that is passed is a list of the model,** as `IReadOnlyList<T>` is since ADR-61. The model describes `All` and `Any` with a condition on it, in the method and in a clause, and asking twice reads the same entries twice. That it is finite, yields the same entries in the same order each time, throws nothing and does nothing anybody can see is an
+1. **An `IEnumerable<T>` that is passed is a list of the model,** as `IReadOnlyList<T>` is since ADR-61. The model describes `All` and `Any` with a condition on it, in the method and in a clause, and asking twice reads the same entries twice. The methods of [ADR-74](ADR-74-searches.md) (`Any()`, `Count`, `First`, `FirstOrDefault`) take it as they take a list. That it is finite, yields the same entries in the same order each time, throws nothing and does nothing anybody can see is an
    assumption about the caller (A50).
 2. **If a type of the verified assembly is an `IEnumerable<X>` where `X` converts to `T`, the method is refused** (`SEL1101`, and the message names the type). That includes the classes C# makes for `yield`. Otherwise the object could be one of the assembly, and its code would count. Not counted are the classes C# writes for collection expressions.
 3. **A query that the method makes is refused** (`Where`, `Select` and the like), and so is `foreach` over an `IEnumerable<T>`. Something else that is put in the place of the parameter, such as a set, is an object of which nothing is known.
@@ -45,7 +45,8 @@ Refused, each with the reason:
 - **Making an `ImmutableArray<T>`** (`[1, 2]`, `Create`, `ToImmutableArray`, a builder), boxing it, `As`, its enumerator and every other member.
 - **`IEnumerable<T>` and `ImmutableArray<T>` as a result, and `IEnumerable<T>` in a field.** What is returned or kept as `IEnumerable<T>` can be a query that runs later. Results are [#570](https://github.com/simon-ai-labs/selvage/issues/570).
 - **`SequenceEqual` in a program that takes an `IEnumerable<T>`.** For two lists .NET compares the lengths first. Otherwise it calls the comparer before it knows that one is longer, and the model does not follow that.
-- **`foreach`** over the new sequences, which is [#572](https://github.com/simon-ai-labs/selvage/issues/572), and `Count`, `First` and others, which are [#568](https://github.com/simon-ai-labs/selvage/issues/568) and [#569](https://github.com/simon-ai-labs/selvage/issues/569).
+- **`foreach`** over the new sequences, which is [#572](https://github.com/simon-ai-labs/selvage/issues/572), and what is left of LINQ, which is [#569](https://github.com/simon-ai-labs/selvage/issues/569).
+- **`Count`, `First` and `FirstOrDefault` of ADR-74 with entries that are structs or tuples, in the method.** `FirstOrDefault` returns zeros without a match, and the model would return null. A clause can count such entries. `ImmutableArray<T>` has an `Any()` and a `First` of its own, which are not described, and for `Count` C# boxes it.
 - Entries that are a `Nullable<T>`, `bool`, `short`, `decimal`, `double` and the like, `object`, and interfaces.
 
 - A virtual call on an entry of an open class, as on a parameter. A field and a method that is not virtual work.
