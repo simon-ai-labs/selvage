@@ -930,7 +930,7 @@ theorem gatheredVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps 
     intro i hib hmeets
     let E' := E.at i fun _ => .code 0
     have hl' : E'.loc s.of = E.loc s.of := loc_fixed E i _ hfixed
-    have hin : E'.position none < (E'.items (E'.loc s.of)).length := by rw [hl']; exact hib
+    have hin : E'.spot none < (E'.items (E'.loc s.of)).length := by rw [hl']; exact hib
     have hbody := hall i (fun _ => .code 0) (by
       show E'.int .index < E'.int (.len s.of)
       have h1 : E'.int .index = i := by simp only [Env.int]; rfl

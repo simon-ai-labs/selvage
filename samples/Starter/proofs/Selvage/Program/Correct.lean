@@ -1447,7 +1447,7 @@ theorem gatherVC_sound {t : Nat} {m : Method} {stack : List SVal} {each : SFrame
     have hrep' : Rep E' (SWorld.anywhere { w0 with news := w0.news ++ [.growing g.list g.elem] }) { W0 with heap := W0.heap ++ [.items g.list g.elem vs] } :=
       (hrep0.new (o := .growing g.list g.elem) (O := .items g.list g.elem vs) (by simp only [SObj.Rep]; rw [show E'.grown = vs from grown_junkOf i vs]) trivial).again rfl rfl rfl hrep0.path hrep0.rule
     have hl' : E'.loc l = E.loc l := loc_fixed E i _ hfixed
-    have hin : E'.position none < (E'.items (E'.loc l)).length := by rw [hl']; exact hib
+    have hin : E'.spot none < (E'.items (E'.loc l)).length := by rw [hl']; exact hib
     have hbody := hall i (junkOf vs) (by
       show E'.int .index < E'.int (.len l)
       have h1 : E'.int .index = i := by simp only [Env.int]; rfl
