@@ -57,6 +57,9 @@ public sealed partial class ReferencedAssembliesTests
 
     private static byte[] Parameter(byte[] image, string name, int offset, Func<int, int> number) => TestAssemblies.WithRow(image, TableIndex.GenericParam, Row(image, TableIndex.GenericParam, (md, r) => md.GetGenericParameter(MetadataTokens.GenericParameterHandle(r)).Name, name), offset, number);
 
+    private static int ParameterOfAMethodRow(byte[] image, string name) => Row(image, TableIndex.GenericParam, (md, r) => md.GetGenericParameter(MetadataTokens.GenericParameterHandle(r)).Name, name,
+        (md, r) => md.GetGenericParameter(MetadataTokens.GenericParameterHandle(r)).Parent.Kind == HandleKind.MethodDefinition);
+
     /// <summary>The type derives from another one that the DLL names.</summary>
     private static byte[] Extends(byte[] image, string type, string? parent) => TestAssemblies.WithRow(image, TableIndex.TypeDef, TypeRow(image, type), 8,
         _ => parent is null ? 0 : (Row(image, TableIndex.TypeRef, (md, r) => md.GetTypeReference(MetadataTokens.TypeReferenceHandle(r)).Name, parent) << 2) | 1);
@@ -135,9 +138,28 @@ public sealed partial class ReferencedAssembliesTests
         ["a constructor without its mark"] = (i => Flag(i, "Top", ".ctor", MethodAttributes.RTSpecialName), "K", "Its.Top, whose .ctor has the name of a constructor or the mark of one, but not both", Loads),
         ["a static constructor with a parameter"] = (i => TestAssemblies.WithRow(i, TableIndex.MethodDef, MethodRow(i, "Once", ".cctor"), 10, _ => TestAssemblies.ReadRow(i, TableIndex.MethodDef, MethodRow(i, "Once", "Of"), 10)), "Onces", "Its.Once, whose .cctor is a constructor with the flags or the signature of another method", Throws),
         ["a native method with an object"] = (i => Flag(i, "Top", "Idle", MethodAttributes.PinvokeImpl), "K", "Its.Top, whose Idle is marked as native and has a body or an object", Loads),
-        ["a method of a type parameter that varies"] = (i => TestAssemblies.WithRow(i, TableIndex.GenericParam, 5, 2, _ => 1), "K", "Its.Top, whose Two whose type parameter P has a number or flags (0x1) that do not go with its place", Throws),
+        ["a method of a type parameter that varies"] = (i => TestAssemblies.WithRow(i, TableIndex.GenericParam, ParameterOfAMethodRow(i, "P"), 2, _ => 1), "K", "Its.Top, whose Two whose type parameter P has a number or flags (0x1) that do not go with its place", Throws),
         ["a place without a method in a type of COM"] = (i => Flag(i, "ICom", "_VtblGap1_2", MethodAttributes.RTSpecialName), "IOther", null, Loads),
         ["another method with the mark of such a place"] = (i => Flag(i, "ICom", "Last", MethodAttributes.RTSpecialName), "IOther", "Its.ICom, whose Last has the name of a constructor or the mark of one, but not both", Throws),
+    };
+
+    /// <summary>What refuses the same change in the DLL itself, where another check comes first. The others give the sentence of the library.</summary>
+    private static readonly Dictionary<string, string> Refusals = new()
+    {
+        ["a type flag without a meaning"] = "Its.Top has metadata flags the model does not know (0x40); that is outside the profile.",
+        ["both formats of strings"] = "Its.Top has metadata flags the model does not know (0x30000); that is outside the profile.",
+        ["an interface that is not abstract"] = "T::M needs Its.ISome, a type that may not load; that is outside the profile.",
+        ["a class without a base class"] = "The assembly cannot be read: Read out of bounds.",
+        ["a delegate without the methods of one"] = "Its.Top/In::.ctor has metadata flags the model does not know (0x3); that is outside the profile.",
+        ["an enum without a number"] = "Its.Tone::value__ has metadata flags the model does not know (0x400); that is outside the profile.",
+        ["an access of a field without a meaning"] = "Its.Top::Spare has metadata flags the model does not know (0x7); that is outside the profile.",
+        ["a constant that is readonly"] = "Its.Top::Constant has metadata flags the model does not know (0x20); that is outside the profile.",
+        ["a constant of an object"] = "Its.Top::Constant has metadata flags the model does not know (0x8040); that is outside the profile.",
+        ["data in the file that is not there"] = "Its.Top::Shared has metadata flags the model does not know (0x100); that is outside the profile.",
+        ["an object as data in the file"] = "Its.Top::Held has metadata flags the model does not know (0x100); that is outside the profile.",
+        ["a signature of a method at a field"] = "The assembly cannot be read: Expected signature header for 'Field', but found 'Method' (0x00).",
+        ["an access of a method without a meaning"] = "Its.Top::Idle has metadata flags the model does not know (0x7); that is outside the profile.",
+        ["a native method with an object"] = "Its.Top::Idle has metadata flags the model does not know (0x2000); that is outside the profile.",
     };
 
     public static IEnumerable<object[]> NamesOfContradictions => Contradictions.Keys.Select(k => new object[] { k });
@@ -151,16 +173,16 @@ public sealed partial class ReferencedAssembliesTests
         var method = $"public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if ({user}.Has()) throw new System.Exception(\"\"); }} return true; }} }}";
         var library = TestAssemblies.Compile("Lib", Subjects);
         var image = TestAssemblies.Compile("App", use + method, references: library);
-        Assert.IsNull(Reason(image, library), Reason(image, library));
+        Expect.Accepted(Reason(image, library));
         Assert.AreEqual(Loads, Run(image, library));
 
         Assert.AreEqual(reason is null ? null : $"T::M needs {reason} in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, change(library)));
         Assert.AreEqual(runs, Run(image, change(library)));
 
-        // The same in the DLL itself. Other checks come first there for some flags.
+        // The same in the DLL itself.
         var own = TestAssemblies.Compile("App", Subjects + use + method);
-        Assert.IsNull(Reason(own), Reason(own));
-        Assert.AreEqual(reason is null, Reason(change(own)) is null, Reason(change(own)));
+        Expect.Accepted(Reason(own));
+        Assert.AreEqual(Refusals.GetValueOrDefault(name) ?? (reason is null ? null : $"T::M needs {reason} in the assembly, as no compiler writes it; that is outside the profile."), Reason(change(own)));
         Assert.AreEqual(runs, Run(change(own)));
     }
 
@@ -211,7 +233,8 @@ public sealed partial class ReferencedAssembliesTests
         Assert.AreEqual(isAccepted ? null : damage is not null ? $"T::M needs Its.ISome, but Lib.dll is damaged: it has {damage}; that is outside the profile."
             : "T::M needs Its.Top, whose Sign has an access, a signature or type parameters that do not go together in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, changed));
         // .NET takes more than that, but nothing less.
-        Assert.IsTrue(!isAccepted || Run(image, changed) == Loads, Run(image, changed));
+        var runs = Run(image, changed);
+        Assert.IsTrue(!isAccepted || runs == Loads, runs);
     }
 
     /// <param name="other">The row whose number is taken; 0 for a number behind all rows.</param>
@@ -231,12 +254,12 @@ public sealed partial class ReferencedAssembliesTests
         var image = TestAssemblies.Compile("App", source, references: library);
         byte[] Changed(byte[] whole) => TestAssemblies.WithRow(whole, table, row, offset, _ => other > 0 ? TestAssemblies.ReadRow(whole, table, other, offset) : table == TableIndex.CustomAttribute ? 0x7FFB : table == TableIndex.MemberRef ? 0x7FF9 : 0x3FF);
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
-        Assert.Contains("Lib.dll has metadata that is not in order", Reason(image, Changed(library))!);
+        Expect.Accepted(Reason(image, library));
+        Expect.Refused("Lib.dll has metadata that is not in order", Reason(image, Changed(library)));
 
         const string disorder = "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it.";
         var own = TestAssemblies.Compile("App", Subjects + source);
-        Assert.IsNull(Reason(own), Reason(own));
+        Expect.Accepted(Reason(own));
         Assert.AreEqual(disorder, Reason(Changed(own)));
         var (extraction, _) = CilExtractor.Extract(Changed(own), 0x06000000 | MethodRow(own, "T", "N"));
         Assert.AreEqual(disorder, extraction!.Decoding.Reason);
@@ -249,8 +272,8 @@ public sealed partial class ReferencedAssembliesTests
         var image = TestAssemblies.Compile("App", UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new System.Exception(\"\"); } return true; } }", references: library);
         var changed = TestAssemblies.WithRow(library, TableIndex.TypeDef, TypeRow(library, "Third"), 4, _ => TestAssemblies.ReadRow(library, TableIndex.TypeDef, TypeRow(library, "Other"), 4));
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
-        Assert.Contains("Lib.dll has two types with one name", Reason(image, changed)!);
+        Expect.Accepted(Reason(image, library));
+        Expect.Refused("Lib.dll has two types with one name", Reason(image, changed));
     }
 
     /// <summary>The first row is the module itself. A tool that moves the start of the next type gives it the methods of that one.</summary>
@@ -261,7 +284,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = TestAssemblies.Compile("App", UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (Inside.Has()) throw new System.Exception(\"\"); } return true; } }", references: library);
         var changed = TestAssemblies.WithRow(library, TableIndex.TypeDef, 2, 12, first => first + 2);
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
+        Expect.Accepted(Reason(image, library));
         Assert.AreEqual("T::M needs <Module>, which has a member that is not static in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, changed));
     }
 
@@ -270,8 +293,8 @@ public sealed partial class ReferencedAssembliesTests
     public void TheMarkOfComHidesNoOtherFlag()
     {
         var own = TestAssemblies.Compile("App", Subjects + UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (IOther.Has()) throw new System.Exception(\"\"); } return true; } }");
-        Assert.IsNull(Reason(own), Reason(own));
-        Assert.IsNotNull(Reason(Flag(own, "ICom", TypeAttributes.CustomFormatClass)));
-        Assert.IsNull(Reason(Flag(own, "ICom", TypeAttributes.UnicodeClass)));
+        Expect.Accepted(Reason(own));
+        Expect.Refused("Its.ICom has metadata flags the model does not know (0x30000)", Reason(Flag(own, "ICom", TypeAttributes.CustomFormatClass)));
+        Expect.Accepted(Reason(Flag(own, "ICom", TypeAttributes.UnicodeClass)));
     }
 }

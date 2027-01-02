@@ -41,8 +41,7 @@ public sealed class ProgramBuilderTests
     public void InterpolationWithFivePartsIsDescribed(OptimizationLevel level)
     {
         var extraction = Of("public static string M(string a, string b, string c) => $\"{a}-{b ?? \"x\"}-{c}\";", level);
-        Assert.IsNull(extraction.Unsupported);
-        Assert.IsNull(extraction.Uncovered);
+        Expect.Covered(extraction);
         var image = extraction.Image!;
         Assert.IsTrue(image.HasTexts);
         CollectionAssert.AreEquivalent(new[] { ".start", ".literal", ".part", ".finish" }, image.Externals.Where(e => e.Kind == ExternalKind.Builder).Select(e => e.Operation).ToArray());
@@ -63,7 +62,7 @@ public sealed class ProgramBuilderTests
     public void BuilderOfATryIsStored()
     {
         var extraction = Of("public static string M(string a, string b) { try { return $\"x{a}y{b}z\"; } catch (ArgumentException) { return b; } }");
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var code = extraction.Image!.Methods[0].Code.Instructions;
         var start = extraction.Image.Externals.Single(e => e.Operation == ProgramBuilder.Start).Token;
         Assert.AreEqual(ProgramOp.Stloc, code.Zip(code.Skip(1)).Single(p => p.First.Op == ProgramOp.Newobj && p.First.Operand == start).Second.Op);
@@ -74,14 +73,14 @@ public sealed class ProgramBuilderTests
     public void MessageWithFivePartsIsDescribed()
     {
         var extraction = Of("public static int M(int n, object a) { if (n < 0) throw new ArgumentException($\"{N()} or {N()} or {N()}\"); return n; } static string N() => null;");
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsTrue(extraction.Image!.HasTexts);
     }
 
     /// <summary>The address is a value of its own, so it may come from two variables.</summary>
     [TestMethod]
     public void AddressOfOneOfTwoBuildersIsDescribed()
-        => Assert.IsNull(Of("public static string M(string a, bool c) { var h = new DefaultInterpolatedStringHandler(0, 1); var g = new DefaultInterpolatedStringHandler(0, 1); (c ? ref h : ref g).AppendFormatted(a); return h.ToStringAndClear(); }").Unsupported);
+        => Expect.Accepted(Of("public static string M(string a, bool c) { var h = new DefaultInterpolatedStringHandler(0, 1); var g = new DefaultInterpolatedStringHandler(0, 1); (c ? ref h : ref g).AppendFormatted(a); return h.ToStringAndClear(); }").Unsupported);
 
     /// <summary>What C# does with other holes, and what a user can write by hand.</summary>
     [TestMethod]
@@ -95,14 +94,14 @@ public sealed class ProgramBuilderTests
     [DataRow("public static string M(string a) { var h = new DefaultInterpolatedStringHandler(0, 1); h.AppendFormatted(a); h.Clear(); return a; }", "with Clear ", DisplayName = "Clear")]
     [DataRow("public static string M(string a) { var h = new DefaultInterpolatedStringHandler(0, 1); var other = h; h.AppendFormatted(a); return other.ToStringAndClear(); }", "finds other values than it needs", DisplayName = "a copy")]
     [DataRow("public static string M(string a) { DefaultInterpolatedStringHandler h = default; h.AppendFormatted(a); return h.ToStringAndClear(); }", "without the constructor", DisplayName = "default")]
-    [DataRow("static string N(DefaultInterpolatedStringHandler h) => h.ToStringAndClear(); public static string M(string a) => N($\"{a}\");", "outside the profile", DisplayName = "as a parameter")]
+    [DataRow("static string N(DefaultInterpolatedStringHandler h) => h.ToStringAndClear(); public static string M(string a) => N($\"{a}\");", "T::N uses the address of a variable or a field for something else than reading a struct", DisplayName = "as a parameter")]
     [DataRow("static void N(ref DefaultInterpolatedStringHandler h) => h.AppendLiteral(\"x\"); public static string M(string a) { var h = new DefaultInterpolatedStringHandler(0, 1); N(ref h); return h.ToStringAndClear(); }", "finds other values than it needs", DisplayName = "by reference")]
-    [DataRow("public ref struct Box { public DefaultInterpolatedStringHandler H; } public static string M(string a) { var b = new Box { H = new DefaultInterpolatedStringHandler(0, 1) }; b.H.AppendFormatted(a); return b.H.ToStringAndClear(); }", "outside the profile", DisplayName = "in a field")]
+    [DataRow("public ref struct Box { public DefaultInterpolatedStringHandler H; } public static string M(string a) { var b = new Box { H = new DefaultInterpolatedStringHandler(0, 1) }; b.H.AppendFormatted(a); return b.H.ToStringAndClear(); }", "T::M uses the address of a variable or a field for something else than reading a struct", DisplayName = "in a field")]
     public void OtherUsesOfTheBuilderStayOutside(string members, string reason)
     {
         var extraction = Of(members);
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, reason);
+        Expect.Refused(reason, extraction.Unsupported);
     }
 
     /// <summary>A program that calls <c>SequenceEqual</c> is followed once more with the exact types (ADR-14). A builder is none of the types that are followed, and nothing goes through it.</summary>
@@ -112,13 +111,13 @@ public sealed class ProgramBuilderTests
         const string members = "public sealed class Row { public int N; } public sealed class Cell { public int N; } static bool Same(Row x, Row y) => x == y; "
             + "public static string M(Row[] a, Row[] b, string c) => System.Linq.Enumerable.SequenceEqual(a, b, System.Collections.Generic.EqualityComparer<Row>.Create(Same)) ? $\"{c}-{c}-{(c == null ? null : c)}\" : c;";
         var extraction = Of(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsTrue(extraction.Image!.Externals.Any(e => e.Kind == ExternalKind.SequenceEqual) && extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Builder));
     }
 
     [TestMethod]
     public void WithoutNumbersForTextsNothingIsKnownAboutABuilder()
-        => StringAssert.Contains(Extract(Emit("Built", "public static class T { public static int M(int n) { if (n < 0) throw new System.Exception($\"{N()} or {N()} or {N()}\"); return n; } static string N() => null; }"), texts: false).Unsupported, "an invalid path");
+        => Expect.Refused("The method T::M has an invalid path: the instruction finds other values than it needs, or one of a type outside the profile (IL offset 8)", Extract(Emit("Built", "public static class T { public static int M(int n) { if (n < 0) throw new System.Exception($\"{N()} or {N()} or {N()}\"); return n; } static string N() => null; }"), texts: false).Unsupported);
 
     /// <summary>A builder with the same name that another library or the assembly itself declares is not the one of .NET.</summary>
     [TestMethod]
@@ -127,6 +126,7 @@ public sealed class ProgramBuilderTests
         const string own = "namespace System.Runtime.CompilerServices { public ref struct DefaultInterpolatedStringHandler { public DefaultInterpolatedStringHandler(int a, int b) { } public void AppendLiteral(string s) { } public void AppendFormatted(string s) { } public string ToStringAndClear() => \"other\"; } }";
         var inside = Extract(Emit("Own", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; } " + own));
         Assert.IsNull(inside.Image);
+        Expect.Refused("DefaultInterpolatedStringHandler::AppendLiteral returns nothing", inside.Unsupported);
         Assert.DoesNotContain("builds a text with", inside.Unsupported!);
     }
 
@@ -144,27 +144,26 @@ public sealed class ProgramBuilderTests
         var extraction = Extract(image, beside: beside.Path);
 
         Assert.AreEqual(reason is null, extraction.Image is not null, extraction.Unsupported);
-        StringAssert.Contains(extraction.Unsupported ?? "", reason ?? "");
+        Expect.Answer(reason, extraction.Unsupported);
     }
 
     /// <summary>The members are looked up as every other one of another assembly.</summary>
     [TestMethod]
     public void MemberThatDotNetDoesNotHaveIsRefused()
-        => StringAssert.Contains(Extract(TypeNames.WithBytes(Emit("Built", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; }"), "AppendFormatted", "AppendFormattex"u8.ToArray())).Unsupported,
-            "DefaultInterpolatedStringHandler::AppendFormattex, which .NET does not have");
+        => Expect.Refused("DefaultInterpolatedStringHandler::AppendFormattex, which .NET does not have", Extract(TypeNames.WithBytes(Emit("Built", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; }"), "AppendFormatted", "AppendFormattex"u8.ToArray())).Unsupported);
 
     /// <summary>In a changed DLL an object can stand where the builder takes a string. The runtime would read it as one.</summary>
     [TestMethod]
-    [DataRow("0228", "0328", false, DisplayName = "an object")]
-    [DataRow("0228", "0428", true, DisplayName = "another string")]
-    public void PartOfAnotherTypeIsRefused(string from, string to, bool valid)
+    [DataRow("0228", "0328", "uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset 24)", DisplayName = "an object")]
+    [DataRow("0228", "0428", null, DisplayName = "another string")]
+    public void PartOfAnotherTypeIsRefused(string from, string to, string? reason)
     {
         var image = Emit("Built", "public static class T { public static string M(string a, object b, string c) => $\"x{a}y{a}z\"; }");
         using var pe = new PEReader(new MemoryStream(image));
         var md = pe.GetMetadataReader();
         var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
 
-        Assert.AreEqual(valid, Extract(TestAssemblies.WithCode(image, token, from, to)).Unsupported is null);
+        Expect.Answer(reason, Extract(TestAssemblies.WithCode(image, token, from, to)).Unsupported);
     }
 
     /// <summary>The builder is a struct. Only creating it is an exception from the rule for the structs of other assemblies, not a call through a table of methods it does not have.</summary>
@@ -181,21 +180,20 @@ public sealed class ProgramBuilderTests
 
         var unsupported = Extract(TestAssemblies.WithCode(image, method, "28" + literal, opcode + literal)).Unsupported;
 
-        Assert.AreEqual(reason is null, unsupported is null, unsupported);
-        StringAssert.Contains(unsupported ?? "", reason ?? "");
+        Expect.Answer(reason, unsupported);
     }
 
     /// <summary>The runtime looks up the namespace and the name of a type, not the two as one text. A reference that splits them elsewhere finds nothing and throws.</summary>
     [TestMethod]
-    [DataRow("public static string M(string a, string b) => $\"x{a}y{b}z\";", "System.Runtime", "CompilerServices.DefaultInterpolatedStringHandler", DisplayName = "the builder")]
-    [DataRow("public static bool M(System.Numerics.BigInteger a) => a > 5L;", "System", "Numerics.BigInteger", DisplayName = "BigInteger")]
-    [DataRow("public static int M(object a, int b) { lock (a) { return b; } }", "System", "Threading.Monitor", DisplayName = "Monitor")]
-    public void NamespaceAndNameOfATypeAreNotOneText(string members, string space, string name)
+    [DataRow("public static string M(string a, string b) => $\"x{a}y{b}z\";", "System.Runtime", "CompilerServices.DefaultInterpolatedStringHandler", "a type with the name 'CompilerServices.DefaultInterpolatedStringHandler' and the namespace 'System.Runtime'", DisplayName = "the builder")]
+    [DataRow("public static bool M(System.Numerics.BigInteger a) => a > 5L;", "System", "Numerics.BigInteger", "a type with the name 'Numerics.BigInteger' and the namespace 'System'", DisplayName = "BigInteger")]
+    [DataRow("public static int M(object a, int b) { lock (a) { return b; } }", "System", "Threading.Monitor", "a type with the name 'Threading.Monitor' and the namespace 'System'", DisplayName = "Monitor")]
+    public void NamespaceAndNameOfATypeAreNotOneText(string members, string space, string name, string reason)
     {
         // Both texts have to be in the metadata: as a name with a dot, which only a namespace of the source can have.
         var fillers = string.Join(" ", new[] { space, name }.Select((n, i) => $"namespace {n} {{ public class Filler{i} {{ }} }}"));
         var image = Emit("Split", "public static class T { " + members + " } " + fillers);
-        Assert.IsNull(Extract(image).Unsupported, "Neighbouring case: the reference of the compiler.");
+        Expect.Accepted(Extract(image).Unsupported, "Neighbouring case: the reference of the compiler.");
         using (var pe = new PEReader(new MemoryStream(image, writable: false)))
         {
             var md = pe.GetMetadataReader();
@@ -217,6 +215,7 @@ public sealed class ProgramBuilderTests
 
         var extraction = Extract(image);
         Assert.IsNull(extraction.Image, "It is not taken for the type of .NET.");
+        Expect.Refused(reason, extraction.Unsupported);
         Assert.Throws<Exception>(Run, "Neither does the runtime.");
 
         void Run()
@@ -255,17 +254,17 @@ public sealed class ProgramBuilderTests
 
     /// <summary>The check of the paths, for code that no compiler writes. Lean refuses the same (<c>ConformanceExamples.lean</c>).</summary>
     [TestMethod]
-    [DataRow(new byte[] { }, true, DisplayName = "as C# does it")]
-    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x0A }, true, DisplayName = "stored again")]
-    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x26 }, true, DisplayName = "dropped")]
-    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x25, 0x0A, 0x26 }, false, DisplayName = "copied on the stack")]
-    [DataRow(new byte[] { 0x06, 0x0A }, false, DisplayName = "read from the variable")]
-    [DataRow(new byte[] { 0x02, 0x0A }, false, DisplayName = "a string in its place")]
-    [DataRow(new byte[] { 0x12, 0, 0x25, 0x26, 0x26 }, true, DisplayName = "its address twice")]
-    [DataRow(new byte[] { 0x12, 0, 0x10, 0 }, false, DisplayName = "its address in a parameter")]
-    [DataRow(new byte[] { 0x02, 0x03, 0x28, 3, 0, 0, 0x0A }, false, DisplayName = "a string as its address")]
-    [DataRow(new byte[] { 0x12, 0, 0x16, 0x28, 3, 0, 0, 0x0A }, false, DisplayName = "a number as a part")]
-    public void PathsKnowTheBuilderAndItsAddress(byte[] more, bool valid)
+    [DataRow(new byte[] { }, null, DisplayName = "as C# does it")]
+    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x0A }, null, DisplayName = "stored again")]
+    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x26 }, null, DisplayName = "dropped")]
+    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x25, 0x0A, 0x26 }, "finds other values than it needs, or one of a type outside the profile (IL offset 16)", DisplayName = "copied on the stack")]
+    [DataRow(new byte[] { 0x06, 0x0A }, "finds other values than it needs, or one of a type outside the profile (IL offset 9)", DisplayName = "read from the variable")]
+    [DataRow(new byte[] { 0x02, 0x0A }, "finds other values than it needs, or one of a type outside the profile (IL offset 10)", DisplayName = "a string in its place")]
+    [DataRow(new byte[] { 0x12, 0, 0x25, 0x26, 0x26 }, null, DisplayName = "its address twice")]
+    [DataRow(new byte[] { 0x12, 0, 0x10, 0 }, "finds other values than it needs, or one of a type outside the profile (IL offset 11)", DisplayName = "its address in a parameter")]
+    [DataRow(new byte[] { 0x02, 0x03, 0x28, 3, 0, 0, 0x0A }, "finds other values than it needs, or one of a type outside the profile (IL offset 11)", DisplayName = "a string as its address")]
+    [DataRow(new byte[] { 0x12, 0, 0x16, 0x28, 3, 0, 0, 0x0A }, "finds other values than it needs, or one of a type outside the profile (IL offset 12)", DisplayName = "a number as a part")]
+    public void PathsKnowTheBuilderAndItsAddress(byte[] more, string? reason)
     {
         var image = Of("public static string M(string a, string b) => $\"x{a}y{b}z\";").Image!;
         var entry = image.Methods[0];
@@ -286,6 +285,6 @@ public sealed class ProgramBuilderTests
         BitConverter.GetBytes(BitConverter.ToInt32(body, 4) + il.Length).CopyTo(body, 4);
         var code = ProgramStrings.Resolve(ProgramBuilder.Resolve(ProgramDecoder.Decode(body, true).Code!, entry.Locals));
         var changed = image with { Methods = [entry with { Body = body, Code = code }, .. image.Methods.Skip(1)] };
-        Assert.AreEqual(valid, ProgramPaths.Analyze(changed).Invalid is null, ProgramPaths.Analyze(changed).Invalid);
+        Expect.Answer(reason, ProgramPaths.Analyze(changed).Invalid);
     }
 }
