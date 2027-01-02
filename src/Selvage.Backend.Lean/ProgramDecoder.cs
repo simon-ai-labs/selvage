@@ -137,50 +137,55 @@ public static class ProgramDecoder
 
     /// <summary>Decodes header and IL, or says why the body lies outside the profile.</summary>
     /// <param name="hasLocals">Whether the signature of the local variables names any.</param>
-    public static (ProgramCode? Code, string? Reason) Decode(ReadOnlySpan<byte> body, bool hasLocals)
+    public static ReadCode Decode(ReadOnlySpan<byte> body, bool hasLocals)
     {
         if (body.IsEmpty)
         {
-            return (null, "The method body is empty.");
+            return new(null, "The method body is empty.");
         }
 
         if (MethodFormat.IsTiny(body[0]))
         {
             return body.Length - 1 == MethodFormat.TinyCode(body[0])
                 ? DecodeCode(body[1..], 8)
-                : (null, $"The tiny header names {Text(MethodFormat.TinyCode(body[0]))} bytes of code, the body has {Text(body.Length - 1)}.");
+                : new(null, $"The tiny header names {Text(MethodFormat.TinyCode(body[0]))} bytes of code, the body has {Text(body.Length - 1)}.");
         }
 
         if (!MethodFormat.IsFat(body[0]) || body.Length < MethodFormat.FatHeader || MethodFormat.HeaderSize(body[1]) != MethodFormat.FatHeader)
         {
-            return (null, "The method header is neither tiny nor a fat one of three words.");
+            return new(null, "The method header is neither tiny nor a fat one of three words.");
         }
 
         if ((body[0] & 4) != 0)
         {
-            return (null, "The method header has a flag that ECMA-335 does not know.");
+            return new(null, "The method header has a flag that ECMA-335 does not know.");
         }
 
         if (hasLocals && !MethodFormat.InitializesLocals(body[0]))
         {
-            return (null, "The method does not initialize its local variables (SkipLocalsInit); that is outside the profile.");
+            return new(null, "The method does not initialize its local variables (SkipLocalsInit); that is outside the profile.");
         }
 
         var size = BinaryPrimitives.ReadUInt32LittleEndian(body[4..8]);
         if (MethodFormat.HasSections(body[0]) && size <= (uint)(body.Length - 12))
         {
-            var (code, reason) = DecodeCode(body.Slice(12, (int)size), BinaryPrimitives.ReadUInt16LittleEndian(body[2..4]));
+            var read = DecodeCode(body.Slice(12, (int)size), BinaryPrimitives.ReadUInt16LittleEndian(body[2..4]));
+            if (read.Code is not { } code)
+            {
+                return read;
+            }
+
             var behind = body[(12 + (int)size)..];
-            var (regions, problem) = code is null || behind.Length < ProgramRegions.Padding((int)size) ? (null, reason ?? "The table of exception handlers is cut off.") : ProgramRegions.Read(behind[ProgramRegions.Padding((int)size)..]);
-            return regions is null ? (null, problem) : (code! with { Regions = regions }, null);
+            var (regions, problem) = behind.Length < ProgramRegions.Padding((int)size) ? (null, "The table of exception handlers is cut off.") : ProgramRegions.Read(behind[ProgramRegions.Padding((int)size)..]);
+            return regions is null ? new(null, problem) : new(code with { Regions = regions }, null);
         }
 
         return size == (uint)(body.Length - 12)
             ? DecodeCode(body[12..], BinaryPrimitives.ReadUInt16LittleEndian(body[2..4]))
-            : (null, $"The fat header names {size.ToString(CultureInfo.InvariantCulture)} bytes of code, the body has {Text(body.Length - 12)}.");
+            : new(null, $"The fat header names {size.ToString(CultureInfo.InvariantCulture)} bytes of code, the body has {Text(body.Length - 12)}.");
     }
 
-    private static (ProgramCode?, string?) DecodeCode(ReadOnlySpan<byte> il, int maxStack)
+    private static ReadCode DecodeCode(ReadOnlySpan<byte> il, int maxStack)
     {
         var code = new List<ProgramInstruction>();
         var offset = 0;
@@ -189,7 +194,7 @@ public static class ProgramDecoder
             var value = il[offset] == 0xFE && offset + 1 < il.Length ? 0xFE00 | il[offset + 1] : il[offset];
             if (!ByCode.TryGetValue(value, out var entry))
             {
-                return (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.{Arrays(value)}");
+                return new(null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.{Arrays(value)}") { Offset = offset, Opcode = value };
             }
 
             var start = offset + MethodFormat.OpcodeSize(value);
@@ -202,7 +207,7 @@ public static class ProgramDecoder
 
             if (start + width > il.Length)
             {
-                return (null, $"The operand of '{entry.Name}' at IL offset {Text(offset)} is cut off.");
+                return new(null, $"The operand of '{entry.Name}' at IL offset {Text(offset)} is cut off.") { Offset = offset };
             }
 
             var next = start + (int)width;
@@ -226,14 +231,14 @@ public static class ProgramDecoder
             };
             if (MethodFormat.JumpsOut(entry.Operand, argument) || targets.Exists(t => t < 0))
             {
-                return (null, $"The branch at IL offset {Text(offset)} jumps before the start of the method.");
+                return new(null, $"The branch at IL offset {Text(offset)} jumps before the start of the method.") { Offset = offset };
             }
 
             code.Add(new ProgramInstruction(offset, entry.Op, entry.Core, argument, targets, next));
             offset = next;
         }
 
-        return (new ProgramCode(maxStack, code), null);
+        return new(new ProgramCode(maxStack, code), null);
     }
 
     private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);

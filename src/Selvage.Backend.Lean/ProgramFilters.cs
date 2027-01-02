@@ -51,7 +51,7 @@ public static class ProgramFilters
     /// The code with every filter as the model runs it, without the test of the type at its start, or what stands against it. <see cref="ProgramOp.CaughtIs"/> takes the place of a type test
     /// of the exception.
     /// </summary>
-    public static (ProgramCode? Code, string? Reason) Mark(ProgramCode code)
+    public static ReadCode Mark(ProgramCode code)
     {
         var jumped = code.Instructions.SelectMany(ProgramRegions.Jumps).ToHashSet();
         var result = code.Instructions.ToList();
@@ -60,38 +60,39 @@ public static class ProgramFilters
             if (code.Regions.Any(r => r != region && (InFilter(region, r.Start) || InFilter(region, r.Filter ?? r.Handler) || InFilter(region, r.Handler)))
                 || !ProgramRegions.Closed(code, region.Filter!.Value, region.Handler, null, false))
             {
-                return (null, Shape);
+                return new(null, Shape);
             }
 
             var body = Between(code.Instructions, region.Body, region.Handler);
             var stored = body.Where(i => i.Op == ProgramOp.Stloc).Select(i => i.Operand).Distinct();
             if (body.Any(i => ProgramRegions.Jumps(i).Any(t => t <= i.Offset)))
             {
-                return (null, Shape);
+                return new(null, Shape);
             }
 
             var (marked, left) = Body(body, jumped);
             if (marked is null)
             {
-                return (null, $"An exception filter (when) uses the exception for something else than asking for its type, or a field, an element, a string or a call (IL offset {Text(left)}). "
-                    + "It may use the type of the exception, parameters, local variables and constants; " + Copy);
+                var reason = $"An exception filter (when) uses the exception for something else than asking for its type, or a field, an element, a string or a call (IL offset {Text(left)}). "
+                    + "It may use the type of the exception, parameters, local variables and constants; " + Copy;
+                return new(null, reason) { Offset = left };
             }
 
             if (!stored.All(n => IsUnseen(code, jumped, n)))
             {
-                return (null, "An exception filter (when) stores to a variable that is read elsewhere. The runtime can run a filter more than once, and the handler cannot use the exception.");
+                return new(null, "An exception filter (when) stores to a variable that is read elsewhere. The runtime can run a filter more than once, and the handler cannot use the exception.");
             }
 
             if (!IsUndisturbed(code, region, body))
             {
-                return (null, "An exception filter (when) reads a variable that a finally inside of the try changes. The runtime runs the filter before that finally; " + Copy);
+                return new(null, "An exception filter (when) reads a variable that a finally inside of the try changes. The runtime runs the filter before that finally; " + Copy);
             }
 
             result.RemoveAll(i => InFilter(region, i.Offset));
             result.InsertRange(result.FindIndex(i => i.Offset == region.Handler), marked);
         }
 
-        return (code with { Instructions = result }, null);
+        return new(code with { Instructions = result }, null);
     }
 
     [Verify]
