@@ -601,6 +601,7 @@ theorem stepVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
           refine ⟨none, w1, hs, hr1, h, (by intro u hu; cases hu), .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩
           simp only [Image.step, hheap, ite_eq_right hf, hn, Option.bind_none, Option.map_none]
     · exact other h
+  · exact ⟨none, w, .refl w, hr, h, (by intro u hu; cases hu), .inl ⟨rfl, rfl⟩⟩
   · exact other h
 
 /-! ## Writing -/

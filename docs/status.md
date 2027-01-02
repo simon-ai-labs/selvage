@@ -9,6 +9,10 @@ what is missing.
 Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. A loop over a list of tuples is proven where a clause says something about the entries with `All` or `Any`, and open where none does; outside are
 `float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
 
+**Lists as a result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570), [ADR-76](adr/ADR-76-lists-as-a-result.md)):** A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`, a clause names `Count`, entries at constant indices and, also for an array, a condition for every entry, and the message of a refuted rule shows what came back. Nothing that is trusted changes: the axioms, the model,
+`Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended. A method cannot make a list yet (#573, #569).
+RUNS570
+
 **Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,
 the instructions of the five methods in the extractor, assumption A49, and A44, which also speaks of the enumerator now. The axioms, `Rule.lean` and the lock are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #567 and the newest `dev/1.6.0` merged: the Release build, the proof library with both conformance targets, the unit tests (4616 and 1679), the end-to-end tests about searches and conditions over entries and of the skill, and in Release the samples
@@ -1007,7 +1011,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 95 of 95 methods proven |
+| `samples/Programs` | 97 of 97 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

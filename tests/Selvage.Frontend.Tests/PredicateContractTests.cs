@@ -183,7 +183,7 @@ public class PredicateContractTests // issue 118
         StringAssert.Contains(IrJsonWriter.WriteRule(Bind("a.All(x => x > 0)", "int[] a")), "{\"o\": \"items\", \"t\": \"Bool\"");
     }
 
-    private const string Limits = "public sealed class Limits { public int Max; public Limits Next; public string Name; public int[] Parts; public HashSet<int> Known; } public struct Range { public int Low; }";
+    private const string Limits = "public class Limits { public int Max; public Limits Next; public string Name; public int[] Parts; public HashSet<int> Known; } public struct Range { public int Low; }";
 
     private static BindingResult Whole(string clauses, string head, string result = "bool", string fields = "") => ContractBinder.Bind(TestSources.Compile($$"""
         using Selvage;
@@ -431,6 +431,22 @@ public class PredicateContractTests // issue 118
 
         Assert.AreEqual(code, diagnostic.Id);
         TestSources.AssertAt(diagnostic, at);
+    }
+
+    /// <summary>What can be a parameter and no result.</summary>
+    [TestMethod] // issue 571
+    [DataRow("List<Range>")]
+    [DataRow("IReadOnlyList<(int A, int B)>")]
+    [DataRow("List<Limits>")]
+    [DataRow("IEnumerable<int>")]
+    [DataRow("System.Collections.Immutable.ImmutableArray<int>")]
+    public void ASequenceWithoutADescribedResultIsRefused(string type)
+    {
+        BindWhole("Spec.Ensures((bool r) => r);", type + " a");
+        var diagnostic = Whole("Spec.Ensures((" + type + " r) => a > 0);", "int a", type).Diagnostics.Single();
+
+        Assert.AreEqual("SEL1009", diagnostic.Id);
+        StringAssert.Contains(diagnostic.GetMessage(), "return type ");
     }
 
     /// <summary><c>Count</c> is one of <c>IEnumerable</c>, which C# makes of the array.</summary>

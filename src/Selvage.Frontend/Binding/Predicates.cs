@@ -78,9 +78,9 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || place.Root == IrPlace.ResultRoot || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasStructs(operand.Type, _method) || ContractBinder.IsText(ContractBinder.EntryType(operand.Type))))
+            if (place.Fields.Count > 0 || !(ContractBinder.IsComparedArray(operand.Type, _method) || (place.Root != IrPlace.ResultRoot && (ContractBinder.HasStructs(operand.Type, _method) || ContractBinder.IsText(ContractBinder.EntryType(operand.Type))))))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them, string or a class of the same assembly, which is sealed for an array, or one of these but an array of structs of the same assembly or tuples");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them, string or a class of the same assembly, which is sealed for an array, or one of these but an array of structs of the same assembly or tuples, or a result that is an array or a list of int, long, an enum over them or a sealed class of the same assembly");
                 return null;
             }
 
@@ -99,6 +99,13 @@ namespace Selvage.Frontend.Binding
             if (read.Exists(o => o.Kind is not (IrObservationKind.Value or IrObservationKind.IsNull or IrObservationKind.Same) || o.Places.Any(p => p.Fields.Any(f => IrArray.IsStep(f) && (p.Root < IrObservation.CallRoot || !f.Equals(IrArray.Length))))))
             {
                 Unsupported(condition.Syntax, "a condition that reads an array, a list, a set, a dictionary or a joined text of an entry, or an entry of another array");
+                return null;
+            }
+
+            // An object in the result can be one that the method has made.
+            if (place.Root == IrPlace.ResultRoot && read.Exists(o => o.Places.Any(p => p.Root is >= 0 and < IrObservation.CallRoot && p.Old)))
+            {
+                Unsupported(condition.Syntax, "a condition that reads an entry of the result before the call");
                 return null;
             }
 

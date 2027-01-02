@@ -115,7 +115,14 @@ namespace Selvage.Frontend.Binding
                 ? null : ContractBinder.Outside("parameter type ", type, method, objects);
 
         private static string? Result(IMethodSymbol method, bool objects, bool floatingPoint)
-            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || (ContractBinder.IsArray(method.ReturnType, method) && !ContractBinder.IsImmutable(method.ReturnType)))
+            => floatingPoint && ContractBinder.FloatingType(method.ReturnType) != null || objects && (method.ReturnsVoid || IsReturned(method.ReturnType, method))
                 ? null : ContractBinder.Outside("return type ", method.ReturnType, method, objects);
+
+        /// <summary>
+        /// An array or a list that can be a result (ADR-76): its entries are numbers, strings or of a sealed class. Of structs nothing says in a result that they are not null, and an <c>ImmutableArray</c> is
+        /// not made anywhere in the model (ADR-77).
+        /// </summary>
+        private static bool IsReturned(ITypeSymbol type, IMethodSymbol method)
+            => ContractBinder.HasEntries(type, method) && !ContractBinder.IsImmutable(type) && !ContractBinder.HasStructs(type, method) && ContractBinder.EntryType(type)!.IsSealed;
     }
 }

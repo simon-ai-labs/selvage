@@ -360,6 +360,45 @@ example : [0, 2, 3, 6].map (readOf (lessThan ⟨.arg 3, [], true⟩ (count := tr
 example : [-1, 0, 2, 3].map (readOf (lessThan ⟨.arg 3, [], true⟩ (upTo := some (.value ⟨.arg 1, [], true⟩ .int32)) (count := true)) (some 0)) = [.int32 0, .int32 0, .int32 1, .int32 2] := by decide +kernel
 example : [none, some 1].map (fun l => readOf (lessThan ⟨.arg 3, [], true⟩ (count := true)) l 6) = [missing .int32, .int32 0] := by decide +kernel
 
+/-! ## A condition over the entries of the result (ADR-76, issue 570) -/
+
+-- Null, a list without entries, and the list of the caller, read after the call and not before it. What was not there before the call has no value.
+example : [.ref none, .ref (some 1), .ref (some 0)].map (fun r => readOf (lessThan ⟨.arg 3, [], true⟩ ⟨.result, [], false⟩) none 6 (some r)) = [.bool true, .bool true, .bool false] := by decide +kernel
+example : readOf (lessThan ⟨.arg 3, [], true⟩ ⟨.result, [], false⟩) none 6 (some (.ref (some 2))) = missing .bool := by decide +kernel
+example : readOf (lessThan ⟨.arg 3, [], true⟩ ⟨.result, [], false⟩) none 6 = missing .bool := by decide +kernel
+
+/-- Returns its list. -/
+def backImage : Image where
+  entry := 40
+  methods := [⟨40, 1, true, false, [ints], some ints, 0, [], [0x0A, 0x02, 0x2A]⟩]
+  externals := []
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+/-- If every entry of the list is above `a`, every entry of the result is above `b`. Null is allowed. -/
+def backRule (a b : Int) : Contract :=
+  let above := fun (n : Int) (list : Place) => Items.mk list list [.value ⟨.arg 0, [], false⟩ .int32] (.binary .gt false (.param 0 .int32) (.const (.int32 (BitVec.ofInt 32 n)))) false none false
+  ⟨[ints], some ints, [], [above a ⟨.arg 0, [], true⟩, above b ⟨.result, [], false⟩], .param 0 .bool, .param 1 .bool⟩
+
+example : (backRule 0 0).Obligation backImage := by sel_program 20
+example : (backRule 5 3).Obligation backImage := by sel_program 20
+-- A stronger condition for the result stays open.
+example : True := by
+  fail_if_success (refine ignore (p := (backRule 3 5).Obligation backImage) ?_; sel_program 20; done)
+  trivial
+
+-- A method that returns null: a clause that allows null and otherwise asks for a length is proven, and one that only asks for the length is not.
+private def nullRule (free : Bool) : Contract :=
+  let two := Expr.binary .eq false (.param 1 .int32) (.const (.int32 2))
+  ⟨[ints], some ints, [.isNull ⟨.result, [], false⟩, .value ⟨.result, [lengthStep], false⟩ .int32], [], .const (.bool true), if free then .binary .or false (.param 0 .bool) two else two⟩
+private def nullImage : Image := { backImage with methods := [⟨40, 1, true, false, [ints], some ints, 0, [], [0x0A, 0x14, 0x2A]⟩] }
+example : (nullRule true).Obligation nullImage := by sel_program 20
+example : True := by
+  fail_if_success (refine ignore (p := (nullRule false).Obligation nullImage) ?_; sel_program 20; done)
+  trivial
+
 /-! A start named as data, for `requires a.N > 5` on a cell. -/
 
 private def above (observed : Place) : Contract where
