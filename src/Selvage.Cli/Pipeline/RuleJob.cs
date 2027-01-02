@@ -236,7 +236,7 @@ internal sealed class RuleJob(RunContext run, CatalogRule rule, string profile, 
             if (_stored is null && _inputs.Index?.Carries(rule.Target.Signature, _evidence.PortableSha256) == true)
             {
                 _carried = true;
-                await RunFiles.WriteAsync(Path.Combine(directory, JobFile.Carried), _plan.Carried, ct).ConfigureAwait(false);
+                await RunFiles.WriteAsync(Path.Combine(directory, JobFile.Carried), _plan.Carried!, ct).ConfigureAwait(false);
             }
 
             return WithLean();
