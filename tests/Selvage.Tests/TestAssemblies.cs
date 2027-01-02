@@ -32,7 +32,8 @@ internal static class TestAssemblies
     {
         var compilation = CSharpCompilation.Create(name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
-            [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib", NameOf(r)]))],
+            // A library takes the place of the one of .NET with its name.
+            [.. Runtime.Where(r => !references.Any(l => NameOf(l) == Path.GetFileNameWithoutExtension(r.Display))), .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib", NameOf(r)]))],
             new CSharpCompilationOptions(kind, optimizationLevel: optimization, platform: platform, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);

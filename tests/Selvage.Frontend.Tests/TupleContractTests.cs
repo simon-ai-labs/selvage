@@ -237,8 +237,25 @@ public sealed class TupleContractTests // issue 579
     [DataRow("xs.All(x => x.N > 0)")]
     [DataRow("xs.Any(x => x.N == 1 && x.P.Cents > 1)")]
     public void AConditionForTheEntriesReadsTheParts(string condition)
-        => Assert.HasCount(2, Bound("Spec.Ensures((bool r) => r == " + condition + ");", "bool M(List<(int N, Money P)> xs)").Observed.Where(o => o.Kind == IrObservationKind.Items),
-            "The second one says for every entry that it and the struct in it are there (issue 571).");
+    {
+        var rule = Bound("Spec.Ensures((bool r) => r == " + condition + ");", "bool M(List<(int N, Money P)>? xs)");
+        Assert.HasCount(2, rule.Observed.Where(o => o.Kind == IrObservationKind.Items));
+
+        // That no entry is null, and no struct in one, is assumed: .NET has no such list.
+        bool Admits(IrObject? list) => IrEvaluator.Evaluate(rule.Requires!, IrCall.Entered([list]).Read(rule), null).IsTrue;
+        IrObject Entry(object? money)
+        {
+            var entry = new IrObject(1, "");
+            entry.Fields[new IrField("System.ValueTuple`2<System.Int32,Bank.Money>", "Item2")] = money;
+            return entry;
+        }
+
+        Assert.IsTrue(Admits(null));
+        Assert.IsTrue(Admits(new IrObject(0, "") { Items = [] }));
+        Assert.IsTrue(Admits(new IrObject(0, "") { Items = [Entry(new IrObject(2, "")), Entry(new IrObject(3, ""))] }));
+        Assert.IsFalse(Admits(new IrObject(0, "") { Items = [Entry(new IrObject(2, "")), null] }));
+        Assert.IsFalse(Admits(new IrObject(0, "") { Items = [Entry(null)] }), "A struct in the entry.");
+    }
 
     /* Names offered */
 

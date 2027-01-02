@@ -77,8 +77,8 @@ namespace Selvage.Frontend.Binding
             }
 
             // C# reads this for the first entry already, and throws if an object on the way is missing.
-            var there = new HashSet<IrPlace>(_method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)).Select(Argument).Concat(Enumerable.Repeat(0, _target.IsInstance ? 1 : 0))
-                .Select(n => new IrPlace(n, [], true)).Concat(_given).Select(p => new IrPlace(p.Root + IrObservation.CallRoot, p.Fields, p.Old)));
+            var there = new HashSet<IrPlace>(_method.Parameters.SelectMany(p => Values(p.Type, new IrPlace(Argument(p), [], true)).Concat(Values(p.Type, new IrPlace(Argument(p), [], false))))
+                .Concat(Enumerable.Repeat(new IrPlace(0, [], true), _target.IsInstance ? 1 : 0)).Concat(_given).Select(p => new IrPlace(p.Root + IrObservation.CallRoot, p.Fields, p.Old)));
             var needed = Always(met).Distinct().SelectMany(n => read[n].Places.Where(p => p.Root >= IrObservation.CallRoot && !Above(p).All(there.Contains)).Select(p => (Place: p, read[n].Kind, read[n].Type))).ToList();
             there.UnionWith(needed.SelectMany(n => Above(n.Place)));
 

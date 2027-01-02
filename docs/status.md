@@ -5,6 +5,10 @@ what is missing.
 
 ## In development for 1.7.0
 
+**Tuples ([issue 579](https://github.com/simon-ai-labs/selvage/issues/579), [ADR-78](adr/ADR-78-tuples.md)):** A tuple of two to seven parts can be a parameter, a result, a local variable and an entry of a `List<T>` or `IReadOnlyList<T>`. It is a struct of ADR-23 for Lean, so the proof library did not change.
+Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. A loop over a list of tuples is proven where a clause says something about the entries with `All` or `Any`, and open where none does; outside are
+`float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
+
 **Conditions over entries that name the call ([issue 567](https://github.com/simon-ai-labs/selvage/issues/567), [ADR-73](adr/ADR-73-conditions-over-entries.md)):** The condition of `All` and `Any` in a clause may read parameters, fields and the result, and a rule may have several of them, also beside `Spec.SameValues`. **This changes what is trusted:** in `Rule.lean` a
 condition sees the arguments and the result of the call, and `Items` has a bound and a number of entries that no clause uses yet. The axioms, the model, the assumptions and the lock are unchanged. Eleven clauses were compared with the .NET runtime in Debug and in Release, each for 360 calls.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #574 merged: the Release build, the proof library with both conformance targets, the unit tests (4432 and 1624), the end-to-end tests about conditions over entries and of the skill, and in Release
@@ -13,10 +17,6 @@ the samples `Programs` (86 of 86 proven), `Refuted` (153 of 153 refuted), `Start
 **More sequences and entries ([issue 571](https://github.com/simon-ai-labs/selvage/issues/571), [ADR-77](adr/ADR-77-more-sequences-and-entries.md)):** A parameter can be an `IEnumerable<T>` or an `ImmutableArray<T>`, entries of these and of lists can be structs, tuples and classes that are not sealed, and a condition in a clause can ask strings.
 **This changes what is trusted:** the extractor describes members of `ImmutableArray<T>` and takes an `IEnumerable<T>` that is passed for a list (assumptions A50 and A51). The proof library, the axioms and the lock are unchanged. Outside are strings in a condition of the method, arrays of structs, making an `ImmutableArray<T>` and returning one of the two.
 STATUSRUN571
-
-**Tuples ([issue 579](https://github.com/simon-ai-labs/selvage/issues/579), [ADR-78](adr/ADR-78-tuples.md)):** A tuple of two to seven parts can be a parameter, a result, a local variable and an entry of a `List<T>` or `IReadOnlyList<T>`. It is a struct of ADR-23 for Lean, so the proof library did not change.
-Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. Outside are
-`float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
 
 **The text of a `long` ([issue 574](https://github.com/simon-ai-labs/selvage/issues/574), [ADR-71](adr/ADR-71-text-of-a-long.md)):** `n.ToString(CultureInfo.InvariantCulture)` of a `long` can stand in a method and in a clause, with its exact text. **This changes the trusted model** (`Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`): a text is known by a
 number without a size instead of one with 64 bits, and `Numbers.lean` proves that two decimal texts, or one of them and a literal, have the same number only if they are the same text. The axioms and the lock are unchanged, and assumption A47 also names `long`. Every kept proof is made again once; approved rules stay approved. `uint`, `ulong`, formats and other cultures stay outside.

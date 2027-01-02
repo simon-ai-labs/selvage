@@ -29,9 +29,9 @@ A method that returns two values without a type of its own returns a tuple, such
    comparison, also if an earlier part differs. Two parts that are objects, or structs of the assembly, have no comparison in a clause: compare the parts one by one.
 5. **That a tuple is not null is a precondition nobody has to write.** For the model it is a reference and could be null. Each rule assumes for its parameters that it is not, as for a struct, and the same for every tuple and struct inside one. .NET has no such null,
    so nothing is lost by it.
-6. **An entry of a list that is a tuple** (`List<T>`, `IReadOnlyList<T>`) is not null by the same reason. The rule assumes it only for the entries that a clause names with a constant index, and only if the list has one there: `xs == null || xs.Count <= 0 || the entry is there`.
-   A loop over such a list reads entries that no clause names. It is proven if a clause has a condition for all entries, and stays open (`SEL3001`) without one, because the proof does not take for granted what it was not told
-   ([ADR-77](ADR-77-more-sequences-and-entries.md), decision 6).
+6. **An entry of a list that is a tuple** (`List<T>`, `IReadOnlyList<T>`) is not null by the same reason. The rule assumes it for the entries that a clause names with a constant index, if the list has one there
+   (`xs == null || xs.Count <= 0 || the entry is there`), and for all entries where a clause has a condition for them with `All` or `Any`, as a condition over entries of its own ([ADR-73](ADR-73-conditions-over-entries.md)). With that a loop over a list of tuples is proven.
+   Of an entry that no clause names nothing is assumed, and a rule whose code reads one stays open (`SEL3001`). The condition is not added where no clause speaks of the entries.
 7. **Code that changes a tuple in place is refused** (`t.Item1 = 1`), as for every struct (ADR-23, decision 2). Assign a new tuple to the variable.
 8. **The search for counterexamples makes tuples of .NET** with the parts that the model names, never null, and shows a returned one as C# writes it: `the DLL returns (0, 1)`.
 
@@ -48,5 +48,5 @@ A method that returns two values without a type of its own returns a tuple, such
 - `ProgramTuplesTests`: what the extractor describes, and every neighbour that stays refused, with and without optimization.
 - `ProgramModelTests.TuplesBehaveInTheModelAsOnTheRuntime` and `TuplesInAListBehaveInTheModelAsOnTheRuntime` run the same compiled methods in the model and on the .NET runtime, in Release and in Debug: made, read, compared, nested, `default`, taken apart, and read from a list.
 - `TupleContractTests`: names, places, `==`, what a rule assumes, and where what is refused.
-- `ObjectProberTests`: the tuples of the search. `TupleRuleTests`: right rules proven with the real prover, the same with two parts exchanged refuted with an input, and the loop that stays open without a condition for the entries.
+- `ObjectProberTests`: the tuples of the search. `TupleRuleTests`: right rules proven with the real prover, the same with two parts exchanged refuted with an input, loops over a list, and an entry that no clause names, which stays open.
 - `samples/Programs/Shares.cs`: three rules, proven, and refuted with exchanged parts, a count that stays too large and the wrong part of an entry.
