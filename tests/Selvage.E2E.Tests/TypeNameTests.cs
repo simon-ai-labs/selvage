@@ -261,7 +261,7 @@ public sealed class TypeNameTests
         Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, an attribute without a meaning: " + proven);
 
         var changed = TypeNames.RenameDefinition(await File.ReadAllBytesAsync(fixture.AssemblyPath), "MarkAttribute", "", "System.ThreadStaticAttribute");
-        var read = E2E.NewLoadContext("Marks").LoadFromStream(new MemoryStream(changed)).GetType("Marks.Rules", throwOnError: true)!.GetMethod("Read")!.CreateDelegate<Func<int, int>>();
+        var read = TestImage.Load(changed).GetType("Marks.Rules", throwOnError: true)!.GetMethod("Read")!.CreateDelegate<Func<int, int>>();
         Assert.AreEqual(7, read(0), "The first thread has run the static constructor.");
         var other = 7;
         var thread = new Thread(() => other = read(0));
@@ -281,7 +281,7 @@ public sealed class TypeNameTests
 
     private static object? Run(byte[] image, string rule, byte[]? library = null)
     {
-        var context = E2E.NewLoadContext("Alike");
+        var context = TestImage.NewContext("Alike");
         if (library is not null)
         {
             context.LoadFromStream(new MemoryStream(library));
