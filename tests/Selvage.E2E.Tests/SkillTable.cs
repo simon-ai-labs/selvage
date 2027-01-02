@@ -257,6 +257,7 @@ internal static class SkillTable
         Open("an array that the method itself makes", "int M(int a) { Spec.Ensures((int r) => r >= 1); return new[] { a, 5 }.Count(x => x > 0); }");
         Open("`Spec.Throws` next to it", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }");
         Open("a loop that counts, against `Count` in the rule", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; for (var i = 0; i < xs.Length; i++) { if (xs[i] > 0) n++; } return n; }");
+        Open("`Count` with a condition about a returned list (`r.Count(x => x > 0)`)", "int[] M(int a) { Spec.Ensures((int[] r) => r.Count(x => x > 0) == 1); return new[] { 5, 0 }; }"); // issue 570
 
         row = "Sets and dictionaries";
         static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";
